@@ -101,6 +101,12 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// </remarks>
     public RtpBandwidthEstimate? Bandwidth => engine.Bandwidth;
 
+    /// <summary>
+    /// Gets a value indicating whether the path from the server to this side is limited: what the room receives overloaded it, and nothing since has
+    /// shown more room (<see cref="RtpTransportStatistics.IsReceiveBandwidthLimited"/>). False while the room has no usable peer.
+    /// </summary>
+    public bool IsReceiveBandwidthLimited => engine.IsReceiveBandwidthLimited;
+
     /// <summary>Gets the signal connection's latest round-trip time, or null before the first keepalive pong.</summary>
     public TimeSpan? SignalRoundTripTime => engine.Signal.RoundTripTime;
 

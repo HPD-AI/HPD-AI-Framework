@@ -66,7 +66,13 @@ internal sealed class RtpNackTracker
 
     private const int InitialCapacity = 64;
 
+    // How many requested numbers are remembered, by their low bits: a power of two, above MaximumListSize, so that one full list fits.
+    private const int RememberedRequests = 1024;
+
     private readonly ulong[] received = new ulong[WindowSize / 64];
+
+    // In each slot the extended number last requested there, plus one, so that 0 is none.
+    private readonly long[] asked = new long[RememberedRequests];
     private Entry[] entries = new Entry[InitialCapacity];
     private int count;
     private bool initialized;
@@ -155,6 +161,21 @@ internal sealed class RtpNackTracker
         return index >= 0 && entries[index].Requests > 0;
     }
 
+    /// <summary>
+    /// Whether the sequence number was requested, whether or not it has arrived or been given up since: an answer to it may still come, twice
+    /// or late (RFC 4588 section 6.3 allows a request to be answered more than once). The newest thousand requests are remembered.
+    /// </summary>
+    public bool WasRequested(ushort sequenceNumber)
+    {
+        if (!initialized)
+        {
+            return false;
+        }
+
+        long extended = RtpDemultiplexer.Extend(highest, sequenceNumber);
+        return asked[extended & (RememberedRequests - 1)] == extended + 1;
+    }
+
     /// <summary>Forgets the missing numbers before <paramref name="sequenceNumber"/>: they are no longer requested.</summary>
     public void RemoveBefore(ushort sequenceNumber)
     {
@@ -183,6 +204,7 @@ internal sealed class RtpNackTracker
         count = 0;
         initialized = false;
         Array.Clear(received);
+        Array.Clear(asked);
     }
 
     /// <summary>
@@ -233,6 +255,7 @@ internal sealed class RtpNackTracker
     {
         foreach (int slot in slots)
         {
+            asked[entries[slot].Extended & (RememberedRequests - 1)] = entries[slot].Extended + 1;
             entries[slot].Requests++;
             entries[slot].LastRequestAt = now;
         }

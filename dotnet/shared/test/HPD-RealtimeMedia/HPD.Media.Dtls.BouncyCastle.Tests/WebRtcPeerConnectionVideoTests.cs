@@ -220,6 +220,86 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Equal(codecs, Regex.Matches(offer, "H264/90000").Count);
     }
 
+    private const string SendTimeLine = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
+
+    private static RtpCodecCapability Vp8WithRemb => Vp8 with { RtcpFeedback = [.. VideoFeedback, RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate] };
+
+    // The estimate behind REMB reads the send time of what arrives, so only a section that receives asks for it. goog-remb is on every video
+    // section, whatever its direction: sections of one bundle that share a payload type list the same feedback (RFC 9143 section 9.1.1).
+    [Theory]
+    [InlineData(SdpMediaDirection.SendRecv, true)]
+    [InlineData(SdpMediaDirection.RecvOnly, true)]
+    [InlineData(SdpMediaDirection.SendOnly, false)]
+    [InlineData(SdpMediaDirection.Inactive, false)]
+    public async Task Offer_ListsRembForVideo_AndAsksForTheSendTime_OnlyWhereItReceives(SdpMediaDirection direction, bool asks)
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        Add(offerer);
+        AddVideo(offerer, direction);
+        string[] sections = Sections((await offerer.CreateOfferAsync()).Description.Sdp);
+
+        Assert.Contains("goog-remb", sections[1], StringComparison.Ordinal);
+        Assert.Equal(asks, sections[1].Contains(SendTimeLine, StringComparison.Ordinal));
+        Assert.DoesNotContain("goog-remb", sections[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(SendTimeLine, sections[0], StringComparison.Ordinal);
+    }
+
+    // As when a call receives a camera and publishes one: the peer takes the offer, and the answer, with both sections in one bundle.
+    [Fact]
+    public async Task AVideoThatIsReceived_AndOneThatIsSent_ShareTheirPayloadTypes()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer, SdpMediaDirection.RecvOnly);
+        AddVideo(offerer, SdpMediaDirection.SendOnly);
+
+        await NegotiateAsync(offerer, answerer);
+
+        Assert.All(offerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+        Assert.Equal(2, answerer.Transceivers.Count);
+        Assert.All(answerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+    }
+
+    [Theory]
+    [InlineData("sendrecv")]
+    [InlineData("sendonly")]
+    [InlineData("recvonly")]
+    public async Task Answer_AgreesRembAndTheSendTime_WhateverTheDirection(string offered)
+    {
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        string offer = PeerOffer(
+            offered,
+            "a=rtpmap:96 VP8/90000",
+            "a=rtcp-fb:96 nack",
+            "a=rtcp-fb:96 goog-remb",
+            "a=extmap:2 " + SendTimeLine);
+
+        (_, string answer) = await AnswerAsync(answerer, offer);
+
+        Assert.Contains("a=rtcp-fb:96 goog-remb", answer, StringComparison.Ordinal);
+        Assert.Contains("a=extmap:2 " + SendTimeLine, answer, StringComparison.Ordinal);
+    }
+
+    // Both sides list goog-remb on a section that sends and receives: each agrees it for what it receives, and neither sends with it, so
+    // a peer's REMB does not bound what it sends.
+    [Fact]
+    public async Task AVideoSectionThatSendsAndReceives_AgreesRemb_AndItsSentCodecDoesNotTakeIt()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer);
+
+        await NegotiateAsync(offerer, answerer);
+
+        foreach (WebRtcPeerConnection side in new[] { offerer, answerer })
+        {
+            WebRtcTransceiver video = Assert.Single(side.Transceivers);
+            Assert.Contains(RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate, video.Negotiation!.ReceiveCodecs[0].RtcpFeedback);
+            Assert.DoesNotContain(RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate, video.Negotiation.Codec!.RtcpFeedback);
+            Assert.Contains(RtpRtcpFeedback.TransportCc, video.Negotiation.Codec.RtcpFeedback);
+        }
+    }
+
     private static string PeerOffer(string direction, params string[] video) => PeerSections(
         "0",
         [["m=video 9 UDP/TLS/RTP/SAVPF " + string.Join(' ', video.Where(l => l.StartsWith("a=rtpmap:", StringComparison.Ordinal)).Select(l => l[9..l.IndexOf(' ')])), "a=mid:0", "a=" + direction, .. video]]);

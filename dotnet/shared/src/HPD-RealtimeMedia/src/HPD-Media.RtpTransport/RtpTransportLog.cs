@@ -188,6 +188,8 @@ internal sealed class RtpTransportMetrics
         new("hpd.rtp.feedback", "ccfb")
     ];
 
+    public static KeyValuePair<string, object?> RembTag { get; } = new("hpd.rtp.feedback", "remb");
+
     private static readonly KeyValuePair<string, object?>[] BreakerReasonTags =
     [
         new("hpd.rtp.circuit_breaker.reason", "rtcp_timeout"),

@@ -27,6 +27,12 @@ internal interface ILiveKitMembership : IAsyncDisposable
     /// </summary>
     RtpBandwidthEstimate? Bandwidth { get; }
 
+    /// <summary>
+    /// Whether the path from the server to this side is limited (<see cref="LiveKitRoomConnection.IsReceiveBandwidthLimited"/>): one of the
+    /// conditions under which a picture counts as held back (<see cref="LiveKitReceiveHold"/>).
+    /// </summary>
+    bool IsReceiveBandwidthLimited { get; }
+
     Task<LiveKitRoomDisconnect> Completion { get; }
 
     IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync(CancellationToken cancellationToken);
@@ -74,6 +80,8 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
     public LiveKitRoomDisconnect? Disconnect => connection.Disconnect;
 
     public RtpBandwidthEstimate? Bandwidth => connection.Bandwidth;
+
+    public bool IsReceiveBandwidthLimited => connection.IsReceiveBandwidthLimited;
 
     public Task<LiveKitRoomDisconnect> Completion => connection.Completion;
 

@@ -57,7 +57,7 @@ public sealed class PacketNumberingTests
         var path = new FakePath { SendGate = gate.Task };
         TransportKit kit = TransportKit.Create(keying, Small, path);
         Send(kit.Sender, 0);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         return (kit, gate);
     }
 
@@ -213,7 +213,7 @@ public sealed class PacketNumberingTests
         ushort[] sent = [.. Wired(path.Sent, VideoSsrc).Select(static w => w.Sequence)];
         path.SendGate = gate.Task;
         Send(video, 8, marker: true, priority: RtpPacketPriority.Video);     // held in the path: the resends wait
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Video);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, sent)));   // 8 resends of about 1,000 bytes into 4,096
 
@@ -382,7 +382,7 @@ public sealed class PacketNumberingTests
         ushort first = Wire.Sequence((await path.WaitForSentAsync(1))[0]);
         path.SendGate = gate.Task;
         Send(kit.Sender, 1);                                                 // held in the path: it goes out
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Wire.LocalSsrc, [first])));
         Send(kit.Sender, 2);
@@ -425,7 +425,7 @@ public sealed class PacketNumberingTests
             Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus() }, new RtpSenderParameters { Sender = second, Codec = Codecs.Opus() }]
         });
         Send(kit.Sender, 0);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         Send(second, 1);                                                     // queued, never numbered
 
         Assert.Equal(0u, second.GetStatistics(0).PacketCount);
@@ -628,7 +628,7 @@ public sealed class PacketNumberingTests
         await path.WaitForSentAsync(1);
         path.SendGate = gate.Task;
         Send(kit.Sender, 1);                                                 // 0xFFFE, held in the path
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         for (int tag = 2; tag <= 9; tag++)
         {
             Send(kit.Sender, tag);                                           // 2 to 5 are dropped: 0xFFFF to 0x0002 are skipped
@@ -661,7 +661,7 @@ public sealed class PacketNumberingTests
         await using TransportKit kit = TransportKit.Create(
             RtpKeying.None, static o => o with { AudioRetransmission = new RtpRetransmissionOptions { MaxAge = TimeSpan.FromSeconds(1), MaxPackets = 64 } }, path);
         Send(kit.Sender, 0);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Audio);
         Send(kit.Sender, 1);
         kit.Time.Advance(TimeSpan.FromSeconds(1.5));
         gate.SetResult();

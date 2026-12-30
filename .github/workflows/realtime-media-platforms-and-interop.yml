@@ -436,9 +436,17 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid linux-x64
 
+      # The LiveKit video tests encode and decode VP8.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          sudo apt-get update && sudo apt-get install -y nasm
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid linux-x64
+
       - name: Build (Release)
         run: |
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/linux-x64/native/libopus.so" >> "$GITHUB_ENV"
+          echo "HPD_LIBVPX_PATH=$GITHUB_WORKSPACE/dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/runtimes/linux-x64/native/libvpx.so" >> "$GITHUB_ENV"
           dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
           grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
 

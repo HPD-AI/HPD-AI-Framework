@@ -174,9 +174,10 @@ public sealed record RtpHeaderExtensionCapability
     /// draft-holmer-rmcat-transport-wide-cc-extensions-01 (<see cref="RtpHeaderExtension.TransportSequenceNumberUri"/>), which transport-wide
     /// congestion control feedback is built from, both for audio and video, and for video the playout delay
     /// (<see cref="RtpHeaderExtension.PlayoutDelayUri"/>) and the video orientation (<see cref="RtpHeaderExtension.VideoOrientationUri"/>,
-    /// which RFC 7742 section 4 requires). It also answers, without ever offering them, <c>transport-wide-cc-02</c>
-    /// (<see cref="RtpHeaderExtension.TransportSequenceNumberV2Uri"/>, when offered alone: draft-01 wins when a peer offers both) and the absolute
-    /// send time (<see cref="RtpHeaderExtension.AbsoluteSendTimeUri"/>).
+    /// which RFC 7742 section 4 requires). It also answers, without ever offering it, <c>transport-wide-cc-02</c>
+    /// (<see cref="RtpHeaderExtension.TransportSequenceNumberV2Uri"/>, when offered alone: draft-01 wins when a peer offers both).
+    /// The absolute send time (<see cref="RtpHeaderExtension.AbsoluteSendTimeUri"/>) is answered for audio and video, and offered only by a
+    /// video section that receives: the receive-side estimate behind REMB reads it.
     /// </summary>
     public static IReadOnlyList<RtpHeaderExtensionCapability> Standard { get; } =
     [
@@ -186,7 +187,7 @@ public sealed record RtpHeaderExtensionCapability
         new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.PlayoutDelayUri, Kinds = [RtpMediaKind.Video] },
         new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.VideoOrientationUri, Kinds = [RtpMediaKind.Video] },
         new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.TransportSequenceNumberV2Uri, Kinds = BothKinds, AnswerOnly = true },
-        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AbsoluteSendTimeUri, Kinds = BothKinds, AnswerOnly = true }
+        new RtpHeaderExtensionCapability { Uri = RtpHeaderExtension.AbsoluteSendTimeUri, Kinds = BothKinds }
     ];
 
     internal bool OffersFor(RtpMediaKind kind)

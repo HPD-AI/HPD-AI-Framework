@@ -130,7 +130,7 @@ public sealed class SimulcastTests
         var gate = new TaskCompletionSource();
         kit.Path.SendGate = gate.Task;
         Send(sender, 0, 1);
-        await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video) == 0);
+        await SendPathTests.WaitUntilHeldAsync(kit, RtpPacketPriority.Video);
         return gate;
     }
 

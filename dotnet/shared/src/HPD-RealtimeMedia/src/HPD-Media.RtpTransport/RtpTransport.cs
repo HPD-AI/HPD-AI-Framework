@@ -200,6 +200,8 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
                     RemoteSwitches = latch.RemoteSwitches,
                     PacketsFromUnexpectedSource = latch.PacketsFromUnexpectedSource,
                     EarlyMediaDropped = Interlocked.Read(ref earlyDropped),
+                    ReceiveBandwidthEstimate = receiveFeedback.ReceiveBandwidthEstimate,
+                    IsReceiveBandwidthLimited = receiveFeedback.IsReceiveBandwidthLimited,
                     FeedbackPacketsSent = Interlocked.Read(ref feedbackSent),
                     FeedbackPacketsReceived = Interlocked.Read(ref feedbackReceived),
                     TransportFeedbackLate = Interlocked.Read(ref feedbackLate),

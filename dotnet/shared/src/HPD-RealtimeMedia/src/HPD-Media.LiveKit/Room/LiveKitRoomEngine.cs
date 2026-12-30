@@ -146,6 +146,17 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         }
     }
 
+    /// <summary>Gets whether the current peer connection's transport finds the path to this side limited; false while it is not connected.</summary>
+    public bool IsReceiveBandwidthLimited
+    {
+        get
+        {
+            WebRtcPeerConnection current = peer;
+            return current.State is WebRtcPeerConnectionState.Connected or WebRtcPeerConnectionState.Disconnected &&
+                current.Transport.Statistics.IsReceiveBandwidthLimited;
+        }
+    }
+
     /// <summary>Gets the current signal connection (every recovery replaces it).</summary>
     public LiveKitSignalClient Signal => signal;
 
