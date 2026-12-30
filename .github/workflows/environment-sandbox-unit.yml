@@ -74,6 +74,7 @@ jobs:
       - name: Host Process provider, its OS sandbox and the service supervisor (real host processes)
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
       - name: No unit left behind
         if: always()
@@ -95,6 +96,7 @@ jobs:
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
 
   macos-host-process:
@@ -113,4 +115,5 @@ jobs:
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
+        if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
