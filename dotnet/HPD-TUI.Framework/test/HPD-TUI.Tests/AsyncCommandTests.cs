@@ -1,7 +1,10 @@
+using HPD.TUI.Components;
 using HPD.TUI.Controllers;
 using HPD.TUI.Core;
+using HPD.TUI.Flows;
 using HPD.TUI.Models;
 using HPD.TUI.Rendering;
+using HPD.TUI.Terminal;
 using HPD.TUI.Views;
 
 namespace HPD.TUI.Tests;
@@ -234,6 +237,168 @@ public sealed class AsyncCommandTests
 
         Assert.True(await router.ExecuteAsync("/later"));
         Assert.Equal(3, ran.Count);
+    }
+
+    [Fact]
+    public async Task HeldRouter_WithADispatcher_StartsEveryQueuedCommandOnTheEventLoop()
+    {
+        await using var scene = new RunningApp();
+        var model = new CommandModel()
+            .Register(new CommandDescriptor("slow", async (_, _) => await Task.Delay(50)))
+            .Register(new CommandDescriptor("sync", _ => scene.Prompt.Placeholder = "changed"));
+        var router = new CommandRouter(model, ready: false) { Dispatcher = scene.App };
+        scene.App.Started += router.MarkReady;
+
+        var slow = router.ExecuteAsync("/slow");
+        var sync = router.ExecuteAsync("/sync");
+        scene.Start();
+
+        Assert.True(await slow.WaitAsync(Timeout));
+        Assert.True(await sync.WaitAsync(Timeout));
+        Assert.Equal("changed", scene.Prompt.Placeholder);
+    }
+
+    [Fact]
+    public async Task HeldRouter_WithADispatcher_AQueuedCommandCanAwaitADialog()
+    {
+        await using var scene = new RunningApp();
+        var ran = new List<string>();
+        var model = new CommandModel()
+            .Register(new CommandDescriptor("slow", async (_, _) => await Task.Delay(20)))
+            .Register(new CommandDescriptor("ask", async (_, ct) =>
+            {
+                var answer = await scene.Dialogs.ConfirmAsync("Sure?", cancellationToken: ct);
+                ran.Add($"ask {answer.IsSubmitted}");
+            }))
+            .Register(new CommandDescriptor("after", _ => ran.Add("after")));
+        var router = new CommandRouter(model, ready: false) { Dispatcher = scene.App };
+        scene.App.Started += router.MarkReady;
+
+        var slow = router.ExecuteAsync("/slow");
+        var ask = router.ExecuteAsync("/ask");
+        var after = router.ExecuteAsync("/after");
+        scene.Start();
+        Assert.True(await slow.WaitAsync(Timeout));
+
+        // The loop goes on while the command waits for the answer.
+        var open = false;
+        for (var end = DateTime.UtcNow + Timeout; !open && DateTime.UtcNow < end; await Task.Delay(5))
+            await scene.App.InvokeAsync(() => { open = scene.Host.HasOpenDialog; }).AsTask().WaitAsync(Timeout);
+        Assert.True(open);
+        Assert.False(after.IsCompleted);
+        await scene.App.InvokeAsync(() => { scene.App.HandleInput(new KeyEvent(KeyCode.Enter)); }).AsTask().WaitAsync(Timeout);
+
+        Assert.True(await ask.WaitAsync(Timeout));
+        Assert.True(await after.WaitAsync(Timeout));
+        Assert.Equal(["ask True", "after"], ran);
+    }
+
+    [Fact]
+    public async Task Failed_WithADispatcher_IsRaisedOnTheEventLoop()
+    {
+        await using var scene = new RunningApp();
+        var router = new CommandRouter(new CommandModel().Register(new CommandDescriptor("boom", async (_, _) =>
+        {
+            await Task.Delay(20);
+            throw new InvalidOperationException("late");
+        }))) { Dispatcher = scene.App };
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        router.Failed += (_, exception) =>
+        {
+            scene.Prompt.Placeholder = exception.Message;
+            shown.SetResult();
+        };
+        scene.Start();
+
+        await scene.App.InvokeAsync(() => { router.TryExecute("/boom"); }).AsTask().WaitAsync(Timeout);
+
+        await shown.Task.WaitAsync(Timeout);
+        Assert.Equal("late", scene.Prompt.Placeholder);
+    }
+
+    [Fact]
+    public async Task HeldRouter_WithADispatcherThatDoesNotRun_CanCancelACommand_AndFailsTheOthersWhenItIsGone()
+    {
+        var scene = new RunningApp();
+        var ran = false;
+        var model = new CommandModel().Register(new CommandDescriptor("a", _ => ran = true));
+        var router = new CommandRouter(model, ready: false) { Dispatcher = scene.App };
+        using var cts = new CancellationTokenSource();
+        var cancelled = router.ExecuteAsync("/a", cts.Token);
+        router.MarkReady();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Timeout));
+
+        var gone = new CommandRouter(model, ready: false) { Dispatcher = scene.App };
+        var first = gone.ExecuteAsync("/a");
+        var second = gone.ExecuteAsync("/a");
+        await scene.DisposeAsync();
+        gone.MarkReady();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => first.WaitAsync(Timeout));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => second.WaitAsync(Timeout));
+        Assert.False(ran);
+    }
+
+    private sealed class RunningApp : IAsyncDisposable
+    {
+        private readonly IdleTerminal _terminal = new();
+        private readonly CancellationTokenSource _stop = new();
+        private Task? _run;
+
+        public RunningApp()
+        {
+            App = new TuiApplication(_terminal);
+            Prompt = new PromptModel();
+            Host = new DialogHost(new PromptView(Prompt, new PromptController(Prompt)), App.Focus);
+            Dialogs = new DialogService(Host, new DialogServiceOptions { Dispatcher = App });
+            App.SetRoot(Host);
+        }
+
+        public TuiApplication App { get; }
+
+        public PromptModel Prompt { get; }
+
+        public DialogHost Host { get; }
+
+        public DialogService Dialogs { get; }
+
+        public void Start() => _run = App.RunAsync(cancellationToken: _stop.Token);
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            if (_run is not null)
+                await _run.WaitAsync(Timeout);
+            App.Dispose();
+            _stop.Dispose();
+        }
+    }
+
+    // A terminal nobody types in.
+    private sealed class IdleTerminal : ITerminal, ITerminalInput
+    {
+        public ITerminalInput Input => this;
+
+        public TerminalSize GetSize() => new(40, 10);
+
+        public void Write(ReadOnlySpan<char> text) { }
+
+        public void Flush() { }
+
+        public void HideCursor() { }
+
+        public void ShowCursor() { }
+
+        public async ValueTask<TerminalInputEvent> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(System.Threading.Timeout.Infinite, cancellationToken);
+            return default;
+        }
+
+        public void Dispose() { }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     [Fact]

@@ -22,7 +22,7 @@ public sealed class TypeConvertTransform : ITransform, IRequiresColumns
 
     public static TypeConvertTransform To<T>(string columnName) => new(columnName, typeof(T));
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
@@ -37,6 +37,6 @@ public sealed class TypeConvertTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), ComputedColumns.One<object?>(_columnName, _columnName,
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One<object?>(_columnName, _columnName,
             row => Convert.ChangeType(row.GetValue<object>(_columnName)!, _targetType)));
 }

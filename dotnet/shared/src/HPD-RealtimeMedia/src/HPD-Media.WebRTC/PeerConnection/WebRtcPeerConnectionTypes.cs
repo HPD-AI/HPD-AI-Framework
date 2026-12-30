@@ -307,8 +307,10 @@ public sealed record WebRtcTransceiverInit
     public string? TrackId { get; init; }
 
     /// <summary>
-    /// Gets the sender's encodings (W3C <c>sendEncodings</c>): one by default. More than one is simulcast, and is refused in
-    /// this release. The checks are those of <see cref="RtpTransport.AddSender"/>.
+    /// Gets the sender's encodings (W3C <c>sendEncodings</c>): one by default; a video sender takes up to three, each with a rid, which is
+    /// simulcast (RFC 8853). Give the smallest size first: it leaves the pacer first. The offer names them with <c>a=rid</c> and
+    /// <c>a=simulcast:send</c>; an answer that takes no simulcast gets the largest size alone, and this side's own answers agree to none.
+    /// The checks are those of <see cref="RtpTransport.AddSender"/>.
     /// </summary>
     public IReadOnlyList<RtpEncodingParameters>? SendEncodings { get; init; }
 
@@ -322,6 +324,9 @@ public sealed record WebRtcTransceiverInit
 /// </summary>
 public sealed class WebRtcTransceiverNegotiation
 {
+    // What the exchange took of a sender with several encodings (RtpSenderParameters.SendRids).
+    internal IReadOnlyList<string>? SendRids { get; init; }
+
     internal WebRtcTransceiverNegotiation(
         ulong generation,
         WebRtcNegotiationRole localRole,

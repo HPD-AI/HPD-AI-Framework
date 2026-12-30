@@ -366,7 +366,8 @@ public sealed class HostProcessProviderIntegrationTests
         Skip.If(RuntimeInformation.IsOSPlatform(OSPlatform.Windows), "This filesystem-enforcement test requires an accepted Windows OS confinement backend.");
         await SkipIfLocalSandboxUnavailableAsync();
 
-        var root = Path.Combine(Path.GetTempPath(), "hpd-local-sandbox-test-" + Guid.NewGuid().ToString("N"));
+        // Not under /tmp: a sandboxed process sees a private /tmp, never the host's (see HostProcessPrivateTempTests).
+        var root = Path.Combine(AppContext.BaseDirectory, "hpd-local-sandbox-test-" + Guid.NewGuid().ToString("N"));
         var publicDirectory = Path.Combine(root, "public");
         var secretDirectory = Path.Combine(root, "secret");
         var allowedFile = Path.Combine(publicDirectory, "allowed.txt");

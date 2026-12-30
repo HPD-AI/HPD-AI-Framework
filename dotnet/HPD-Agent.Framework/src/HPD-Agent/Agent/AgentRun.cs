@@ -21,7 +21,9 @@ public enum AgentBusyBehavior
     /// <summary>
     /// Cancel the running execution, whichever agent runs it, then run once the thread is free. The host or channel
     /// chooses this, never a remote client: it ends another caller's turn. <see cref="AgentRun.Started"/> reports
-    /// <see cref="AgentAdmission.Interrupted"/> when it cancelled one.
+    /// <see cref="AgentAdmission.Interrupted"/> when it cancelled one. A user message the cancelled execution has not
+    /// written yet is kept: its hooks finish and it is written first, for at most 5 seconds each. Of several inputs that
+    /// interrupt one another in quick succession, only the last is answered.
     /// </summary>
     Interrupt,
 

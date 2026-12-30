@@ -41,6 +41,15 @@ public sealed class BeforeInputContext
         if (Cancelled)
             throw new InvalidOperationException("Cannot replace an input after it has been cancelled.");
 
+        // Without its ID the message could be written twice: a hook that builds a new one need not think of it.
+        if (input is AppendUserMessageInputEvent { Message: { MessageId: null or "" } message } append &&
+            Input is AppendUserMessageInputEvent { Message.MessageId: { Length: > 0 } messageId })
+        {
+            message = message.Clone();
+            message.MessageId = messageId;
+            input = append with { Message = message };
+        }
+
         Input = input;
     }
 

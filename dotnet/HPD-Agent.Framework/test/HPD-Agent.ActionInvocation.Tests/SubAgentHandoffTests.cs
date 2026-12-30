@@ -234,10 +234,10 @@ public class SubAgentHandoffTests
             new HPD.Events.Core.EventCoordinator(), null, new HPD.Agent.Thread("s", "t"), default);
         var middleware = new CompactionMiddleware { Config = new() { Automatic = new()
         {
-            Trigger = new TurnCountCompactionTrigger(1), Compaction = SummarySpec with { Strategy = new RemovalCompaction() }
+            Trigger = new TurnCountCompactionTrigger(1), OnFailure = CompactionFailurePolicy.Fail, Compaction = SummarySpec with { Strategy = new RemovalCompaction() }
         } }, Engine = new DetectCompactionEngine() };
-        // A subagent run carries an explicit compaction policy; one without automatic compaction disables it.
-        var run = disabled ? new AgentRunConfig { Compaction = new CompactionSettings() } : new AgentRunConfig();
+        // A subagent run carries an explicit compaction policy; one that sets automatic compaction to null disables it.
+        var run = disabled ? new AgentRunConfig { Compaction = new CompactionSettings { Automatic = null } } : new AgentRunConfig();
         var iteration = context.AsBeforeIteration(0, messages, new(), run);
         if (disabled) await middleware.BeforeIterationAsync(iteration, default);
         else await Assert.ThrowsAsync<CompactionDetected>(() => middleware.BeforeIterationAsync(iteration, default));

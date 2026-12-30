@@ -48,6 +48,35 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
+        SandboxUnitSupport.RejectUnitFeatures("Host Process", request.Image, request.Unit, allowServices: true);
+        if (request.Isolation.Interactive.PrivateDesktop && !OperatingSystem.IsWindows())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "Host Process gives a unit a desktop of its own on Windows only.");
+        if (request.Isolation.Interactive.SessionAccount is not null && !OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "Host Process runs processes in another account's GUI session on macOS and Windows Server only (its session launcher).");
+        if (request.Isolation.Interactive.SessionAccount is not null && OperatingSystem.IsWindows())
+        {
+            if (!HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer())
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "An agent account's session needs Windows Server: a client edition runs one interactive session at a time, and a second would take the user's.");
+            // Not yet: the AppContainer launch inside the agent's session (the launcher would make the profile, as the account).
+            if (request.Isolation.Mode == ProcessIsolationMode.Isolated)
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "Host Process does not yet confine processes in a Windows agent session (AppContainer there is the next step); ask for isolation Disabled or ProviderDefault.");
+            if (request.Isolation.Interactive.PrivateDesktop)
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.RequestInvalid,
+                    "A unit runs either on a desktop of its own in the user's session or in an agent account's session, not both.");
+        }
+        if (request.Isolation.Filesystem.RootView == FilesystemRootView.SystemOnly && !OperatingSystem.IsLinux())
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "Host Process builds a system-only filesystem view on Linux only (bubblewrap); refusing rather than show the whole host.");
 
         var readOnlyRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadOnly).ToArray();
         var writableRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadWrite).ToArray();
@@ -170,6 +199,49 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         if (!OperatingSystem.IsWindows())
             return report;
 
+        // A Windows agent session: the account's session launcher starts, relays, stops and cleans up the processes;
+        // they are not confined there yet, so nothing that needs the AppContainer is claimed.
+        if (policy.Interactive.SessionAccount is not null)
+        {
+            bool server = HPD.Environment.HostProcess.Sessions.WindowsSessionAccounts.IsServer();
+            var launched = new HashSet<CapabilityId>
+            {
+                StandardSandboxEnvironmentCapabilities.ProcessExecution,
+                StandardSandboxEnvironmentCapabilities.ProcessOutput,
+                StandardSandboxEnvironmentCapabilities.ProcessCancellation,
+                StandardSandboxEnvironmentCapabilities.SessionCleanup,
+                StandardSandboxEnvironmentCapabilities.StandardInput,
+                StandardSandboxEnvironmentCapabilities.Services,
+            };
+            var confined = new HashSet<CapabilityId>
+            {
+                StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
+                StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
+                StandardSandboxEnvironmentCapabilities.SymlinkHandling,
+                StandardSandboxEnvironmentCapabilities.NetworkBlock,
+                StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
+            };
+            return report with
+            {
+                Capabilities = report.Capabilities.Select(fact =>
+                    launched.Contains(fact.Id) ? fact with
+                    {
+                        State = server && !hasWorkspaceBindings ? CapabilityState.Supported : CapabilityState.Unsupported,
+                        Detail = server
+                            ? hasWorkspaceBindings
+                                ? "Workspaces are not yet bound into a Windows agent session."
+                                : "The agent account's session launcher starts, relays and stops the processes in its session."
+                            : "Agent sessions need Windows Server.",
+                    }
+                    : confined.Contains(fact.Id) ? fact with
+                    {
+                        State = CapabilityState.Unsupported,
+                        Detail = "Processes in a Windows agent session are not confined yet (AppContainer there is the next step).",
+                    }
+                    : fact).ToArray(),
+            };
+        }
+
         bool supported = !hasWorkspaceBindings &&
             WindowsProcessIsolationBackend.CanUseAppContainer(SandboxIsolationCompiler.Compile(policy)) &&
             policy.Mode != ProcessIsolationMode.Disabled;
@@ -185,6 +257,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.NetworkBlock,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
+            // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.
+            StandardSandboxEnvironmentCapabilities.Services,
         };
         return report with
         {

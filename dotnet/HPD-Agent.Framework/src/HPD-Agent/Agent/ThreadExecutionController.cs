@@ -105,6 +105,18 @@ internal interface IThreadExecutionController
         string expectedThreadExecutionId,
         string? reason,
         CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Cancels the exact active execution for a newer input, once the user messages it answers are written.
+    /// </summary>
+    ValueTask<ThreadExecutionCancelResult> SupersedeAsync(
+        ThreadKey thread,
+        string expectedThreadExecutionId,
+        CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Registers an input that interrupts the thread, and supersedes the ones registered before it that have not run
+    /// yet. Dispose it when the input has ended.
+    /// </summary>
+    ThreadInterruption Interrupt(ThreadKey thread);
     /// <summary>Idempotently releases an acquired execution.</summary>
     ValueTask ReleaseAsync(
         ThreadExecutionLease lease,
@@ -116,6 +128,19 @@ internal interface IThreadExecutionController
         string expectedThreadExecutionId,
         ThreadJournalCursor from,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>An input that interrupts its thread, until it has ended.</summary>
+internal sealed class ThreadInterruption(Action<ThreadInterruption> ended) : IDisposable
+{
+    private volatile bool _superseded;
+
+    /// <summary>Whether a newer input interrupts the thread too, so nobody waits for this one's answer.</summary>
+    public bool Superseded => _superseded;
+
+    public void Supersede() => _superseded = true;
+
+    public void Dispose() => ended(this);
 }
 
 /// <summary>Resolves one shared controller for every agent using the same store instance.</summary>
@@ -136,6 +161,8 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     // Waiters per thread, in arrival order. A thread has waiters only while it has an active lease:
     // releasing a lease hands the thread straight to the first waiter, so no caller can slip in between.
     private readonly Dictionary<ThreadKey, LinkedList<LeaseWaiter>> _waiters = new();
+    // The newest input that interrupts each thread, while it waits or runs.
+    private readonly Dictionary<ThreadKey, ThreadInterruption> _interruptions = new();
     private readonly object _gate = new();
     private long _fence;
 
@@ -242,14 +269,48 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
         ThreadKey thread,
         string expectedThreadExecutionId,
         string? reason,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Cancel(thread, expectedThreadExecutionId, cancellationToken,
+            agent => agent.CancelRuntimeExecution(expectedThreadExecutionId, reason));
+
+    public ValueTask<ThreadExecutionCancelResult> SupersedeAsync(
+        ThreadKey thread,
+        string expectedThreadExecutionId,
+        CancellationToken cancellationToken = default) =>
+        Cancel(thread, expectedThreadExecutionId, cancellationToken,
+            agent => agent.CancelRuntimeExecution(expectedThreadExecutionId, "interrupted", superseded: true));
+
+    public ThreadInterruption Interrupt(ThreadKey thread)
+    {
+        var interruption = new ThreadInterruption(ended =>
+        {
+            lock (_gate)
+            {
+                if (_interruptions.TryGetValue(thread, out var newest) && ReferenceEquals(newest, ended))
+                    _interruptions.Remove(thread);
+            }
+        });
+        lock (_gate)
+        {
+            if (_interruptions.TryGetValue(thread, out var before))
+                before.Supersede();
+            _interruptions[thread] = interruption;
+        }
+        return interruption;
+    }
+
+    private ValueTask<ThreadExecutionCancelResult> Cancel(
+        ThreadKey thread,
+        string expectedThreadExecutionId,
+        CancellationToken cancellationToken,
+        Func<Agent, AgentInputResult.Control> cancel)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_active.TryGetValue(thread, out var active))
             return ValueTask.FromResult(new ThreadExecutionCancelResult(false, null, AgentInputDisposition.NoActiveExecution));
         if (!string.Equals(active.ThreadExecutionId, expectedThreadExecutionId, StringComparison.Ordinal))
             return ValueTask.FromResult(new ThreadExecutionCancelResult(false, active.ThreadExecutionId, AgentInputDisposition.ActiveExecutionMismatch));
-        var result = active.Agent.CancelRuntimeExecution(expectedThreadExecutionId, reason);
+        var result = cancel(active.Agent);
         return ValueTask.FromResult(new ThreadExecutionCancelResult(
             result.Disposition == AgentInputDisposition.Accepted,
             result.ThreadExecutionId,

@@ -233,10 +233,10 @@ public sealed partial class AudioPipeline : IAsyncDisposable
     /// Gets the peer's latest RTCP reception report about the sent stream (its view of loss, jitter, and the highest sequence
     /// received), or null before one arrives.
     /// </summary>
-    public RtcpReceptionReportBlock? RemoteReceptionReport => sender?.Statistics.RemoteReport;
+    public RtcpReceptionReportBlock? RemoteReceptionReport => sender?.GetStatistics(0).RemoteReport;
 
     /// <summary>Gets the round-trip time from the peer's latest report about the sent stream, or null before one.</summary>
-    public TimeSpan? RoundTripTime => sender?.Statistics.RoundTripTime;
+    public TimeSpan? RoundTripTime => sender?.GetStatistics(0).RoundTripTime;
 
     /// <summary>Starts the pipeline: its receive loops, and the outbound audio when the media map sends.</summary>
     /// <param name="options">The options; they are validated up front.</param>

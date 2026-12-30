@@ -47,6 +47,51 @@ sealed class LogScaleCodec : IModelCodec<LogScaleTransform>
 A model with a step from `HPD-ML-Images` or `HPD-ML-Text` needs that package in the program that loads it too. If it is
 missing, loading says which one to add.
 
+## What a model takes and gives
+
+A model says which columns to give it and which it answers with, and the file keeps that:
+
+```csharp
+foreach (var operation in IModel.Load("model.zip").Contract!.Operations)
+{
+    Console.WriteLine(operation.Name);                                           // predict
+    Console.WriteLine(string.Join(", ", operation.Inputs.Columns.Select(c => c.Name)));  // Size, Rooms
+    Console.WriteLine(string.Join(", ", operation.Outputs.Columns.Select(c => c.Name))); // Score
+}
+```
+
+A model may answer more than `predict`. It is asked by name, and the inputs and settings are checked first:
+
+```csharp
+var items = model.Invoke("recommend", users, new() { ["count"] = 20 });   // also "similar"
+var next  = forecaster.Invoke("forecast", history, new() { ["horizon"] = 30 });
+```
+
+| Operation | Takes | Gives, one row for | Settings |
+|---|---|---|---|
+| `recommend` | the user column | each user: `Items`, `Scores`, `Known` | `count` (10), `includeSeen` (false) |
+| `similar` | the item column | each item: `Items`, `Scores`, `Known` | `count` (10) |
+| `forecast` | the history, in order | the whole history: `Forecast`, `LowerBound`, `UpperBound` | `horizon` (as fitted) |
+
+`operation.Details` says what each input holds: a number, text, a file, or one of a set of values, which it lists. A call
+that gives text where a number is needed is refused.
+
+`Fit` also keeps a summary of the training data in `Contract.Reference`: how the values of each input and each answer are
+spread. It is for noticing later that new data looks different. **It puts facts about your data in the model file**: the
+bounds of ranges of numbers, and the values of columns that hold few, such as city names. Text that does not repeat is
+kept as lengths only. Pictures and files are not summarized, nor are the answers of a model that takes them, or that cannot answer some of
+its training rows.
+To keep none of it:
+
+```csharp
+var model = learner.Fit(train, keepReference: false);
+```
+
+- The inputs are the columns that the steps read and do not make themselves. The label is not one of them.
+- A step of your own says what it reads by implementing `IRequiresColumns`. A model with a step that does not has no
+  contract (`Contract` is null) and cannot be saved.
+- Files saved by an earlier version are not read. Train and save the model again.
+
 ## Not saved
 
 - `LambdaTransform` runs arbitrary delegates and cannot be saved. Metric transforms are not part of a model.

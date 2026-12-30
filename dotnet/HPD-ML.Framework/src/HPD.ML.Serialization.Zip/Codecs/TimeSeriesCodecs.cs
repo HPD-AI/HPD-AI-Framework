@@ -21,10 +21,12 @@ internal static class TimeSeriesCodecs
                 w.WriteArray(p.Eigenvectors);
                 w.WriteArray(p.SingularValues);
                 w.WriteArray(p.InitialStateVector);
+                w.Write(p.ResidualVariance);
             },
             r => new SsaModelParameters(
                 r.ReadInt32(), r.ReadInt32(), r.ReadInt32(),
-                r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadDoubleArray()));
+                r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadDoubleArray(), r.ReadDouble()),
+            version: 2);
 
         s.Transform<SsaSpikeDetector>("hpd.ml.ssa-spike-detector",
             (t, w) => WriteSsa(w, t.Parameters, t.InputColumn, t.ErrorFunction, t.Alerting, t.Threshold, t.Side, t.Martingale, t.ScoreWindowSize),

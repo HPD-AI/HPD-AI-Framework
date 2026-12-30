@@ -94,16 +94,22 @@ public sealed class SendKeyFrameTests
     public async Task AKeyFrameIsMadeFromTheKeptFrame_OnlyWhenNoNewFrameCameFor100Milliseconds()
     {
         await using SendRig rig = await SendRig.CreateAsync();
+        await rig.WriteAsync();
+
+        // Past the window of the first keyframe, inside which a request waits.
+        await rig.RunAsync(600);
+        int sent = rig.Frames.Count;
         TimeSpan written = rig.Now;
         await rig.WriteAsync();
         await rig.RunAsync(10, tick: 1);
         await rig.FirAsync();
         await rig.RunAsync(150, tick: 1);
 
-        Assert.Equal(2, rig.Frames.Count);
-        Assert.InRange((rig.Frames[1].At - written).TotalMilliseconds, 100, 102);
+        Assert.Equal(sent + 2, rig.Frames.Count);
+        Assert.InRange((rig.Frames[sent + 1].At - written).TotalMilliseconds, 100, 102);
 
         // A source that keeps running gives the frame for the keyframe itself.
+        await rig.RunAsync(600);
         await rig.WriteAsync(level: 1);
         await rig.RunAsync(40);
         await rig.FirAsync();
@@ -216,12 +222,12 @@ public sealed class SendKeyFrameTests
 
         await rig.PliAsync();
 
-        Assert.Equal(1, rig.Sender.Statistics.KeyFrameRequestsCoalesced);
-        Assert.False(rig.Sender.DiscardQueued());
+        Assert.Equal(1, rig.Sender.GetStatistics(0).KeyFrameRequestsCoalesced);
+        Assert.False(rig.Sender.DiscardQueued(0));
     }
 
     [Fact]
-    public async Task WhileAKeyFrameIsQueued_AFirMakesAnother_AndAFrameSuppressedMeanwhileWaitsForTheQueue()
+    public async Task WhileAKeyFrameIsQueued_AFirWaits_AndIsServedOnceAfterItsWindow()
     {
         await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 500_000 });
         rig.Codecs.Size = key => key ? 40_000 : 600;
@@ -230,8 +236,12 @@ public sealed class SendKeyFrameTests
         Assert.True(rig.Sender.QueuedKeyFramePacketsForTesting > 0);
 
         await rig.FirAsync();
+        await rig.FirAsync();
         await rig.RunAsync(150);
+        Assert.Equal(1, rig.Codecs.Inputs.Count(input => input.KeyFrame));
 
+        // The queue drains at 500 kbit/s, then the window of 500 ms passes: one keyframe for both requests.
+        await rig.RunAsync(3000);
         Assert.Equal(2, rig.Codecs.Inputs.Count(input => input.KeyFrame));
     }
 
@@ -245,7 +255,7 @@ public sealed class SendKeyFrameTests
         Assert.True(rig.Sender.QueuedKeyFramePacketsForTesting > 0);
 
         // Another size of the source, with less than MaxSendQueue waiting.
-        Assert.InRange(rig.Sender.QueuedDuration.TotalMilliseconds, 1, 250);
+        Assert.InRange(rig.Sender.QueuedDuration(0).TotalMilliseconds, 1, 250);
         await rig.WriteAsync(480, 270);
 
         Assert.Equal(2, rig.Codecs.Inputs.Count);
@@ -294,7 +304,7 @@ public sealed class SendKeyFrameTests
     public async Task ARequestThatArrivesWhilePaused_Waits()
     {
         await using SendRig rig = await SendRig.CreateAsync();
-        await rig.SourceAsync(0.5);
+        await rig.SourceAsync(0.6);              // past the window of the first keyframe
         int before = rig.KeyFramesSent;
 
         // The PLI is delivered while the sender can send; the half sees the sender taken away before it acts.
@@ -316,11 +326,11 @@ public sealed class SendKeyFrameTests
         await rig.SourceAsync(0.2);
         int sent = rig.Frames.Count;
 
-        rig.Sender.ReplaceSsrc();
+        rig.Sender.ReplaceSsrc(0);
         await rig.WriteAsync();
 
         Assert.True(rig.IsKeyFrame(rig.Frames[sent]));
-        Assert.Equal(rig.Sender.Ssrc, rig.Frames[sent].Packets[0].Ssrc);
+        Assert.Equal(rig.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), rig.Frames[sent].Packets[0].Ssrc);
     }
 
     [Fact]

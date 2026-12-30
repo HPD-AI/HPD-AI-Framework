@@ -1,5 +1,6 @@
 name: Build and Test
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
   workflow_dispatch:
     inputs:
@@ -45,14 +46,10 @@ on:
         required: false
         type: boolean
         default: false
-  pull_request:
-  push:
-    branches:
-      - main
-
 env:
   COVERAGE_FRAMEWORK: net10.0
   COVERAGE_THRESHOLD: 30
+  OPUS_NATIVE: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.Opus.Native
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -170,6 +167,32 @@ jobs:
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
 
+    # HPD-Agent.Voice.Tests runs LiveKit calls, which need a real Opus codec. Built from the pinned source, as the media
+    # workflows do, and before the solution: the build copies it next to what references HPD-Audio.Codecs.Opus.Native.
+    - name: Restore libopus from the cache
+      id: libopus
+      if: ${{ !inputs.skip_tests }}
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.OPUS_NATIVE }}/obj/OpusPack/runtimes
+        key: libopus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/pack/prepare-libopus.cs', env.OPUS_NATIVE)) }}
+
+    - name: Build libopus
+      if: ${{ !inputs.skip_tests && steps.libopus.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
+      working-directory: ${{ env.OPUS_NATIVE }}
+      run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ runner.os == 'macOS' && 'osx-arm64' || 'linux-x64' }}
+
+    - name: Build libopus (MSVC)
+      if: ${{ !inputs.skip_tests && steps.libopus.outputs.cache-hit != 'true' && runner.os == 'Windows' }}
+      working-directory: ${{ env.OPUS_NATIVE }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vs) { throw 'Visual Studio with the x64 C++ tools was not found.' }
+        cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid win-x64"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
     - name: Restore dependencies
       run: dotnet restore dotnet/HPD-Agent.Framework/HPD-Agent.slnx
 
@@ -201,7 +224,21 @@ jobs:
       if: matrix.os == 'windows-latest' && inputs.skip_windows_verification
       run: echo "::warning::Windows build and API verification were explicitly skipped for this emergency release."
 
+    - name: Keep a snapshot of a test process that crashes
+      if: ${{ !inputs.skip_tests }}
+      shell: bash
+      run: |
+        DUMPS="${RUNNER_TEMP//\\//}/crash-dumps"
+        mkdir -p "$DUMPS"
+        {
+          echo "CRASH_DUMPS=$DUMPS"
+          echo "DOTNET_DbgEnableMiniDump=1"
+          echo "DOTNET_DbgMiniDumpType=2"
+          echo "DOTNET_DbgMiniDumpName=$DUMPS/crash-%p.dmp"
+        } >> "$GITHUB_ENV"
+
     - name: Run tests (with coverage)
+      id: tests-net10-coverage
       if: ${{ matrix.collect-coverage && !inputs.skip_tests }}
       run: |
         bash dotnet/HPD-Agent.Framework/eng/test-agent-suite.sh \
@@ -211,6 +248,7 @@ jobs:
           --results-directory:"TestResults/net10.0/Coverage/"
 
     - name: Run tests (.NET 10, without coverage)
+      id: tests-net10
       if: ${{ !matrix.collect-coverage && !inputs.skip_tests }}
       shell: bash
       run: |
@@ -218,13 +256,20 @@ jobs:
           net10.0 \
           --logger "trx;LogFileName=test-results-net10.trx"
 
+    # Also after failed .NET 10 tests, but not after a failed build.
     - name: Run tests (.NET 11)
-      if: ${{ !inputs.skip_tests }}
+      if: ${{ !cancelled() && !inputs.skip_tests && (success() || steps.tests-net10-coverage.outcome == 'failure' || steps.tests-net10.outcome == 'failure') }}
       shell: bash
       run: |
         bash dotnet/HPD-Agent.Framework/eng/test-agent-suite.sh \
           net11.0 \
           --logger "trx;LogFileName=test-results-net11.trx"
+
+    # Read here and not uploaded: a snapshot holds the memory of the process, and artifacts can be downloaded by anyone.
+    - name: Report crashes
+      if: ${{ failure() && !inputs.skip_tests }}
+      shell: bash
+      run: bash dotnet/HPD-Agent.Framework/eng/report-crashes.sh "$CRASH_DUMPS"
 
     - name: Upload test results
       if: ${{ always() && !inputs.skip_tests }}
@@ -342,6 +387,9 @@ jobs:
         -- --output-root
         dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
 
+    - name: Build the computer harness helper
+      run: bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh linux-x64
+
     - name: Build graph source generator for packing
       run: >-
         dotnet build
@@ -385,58 +433,7 @@ jobs:
         fi
 
     - name: Test package installation
-      run: |
-        TEMP_DIR=$(mktemp -d)
-        ARTIFACTS_DIR=$(pwd)/artifacts
-        INSTALL_FAILED=false
-        dotnet nuget add source "$ARTIFACTS_DIR" --name local
-
-        # Create test console app for each framework
-        for framework in net10.0 net11.0; do
-          echo ""
-          echo "=== Testing package install on $framework ==="
-
-          APP_DIR="$TEMP_DIR/testapp-$framework"
-          dotnet new console -f $framework --name testapp --output "$APP_DIR"
-
-          cd "$APP_DIR"
-
-          # Try to install main package
-          if dotnet add package HPD-Agent.Framework --prerelease 2>/dev/null; then
-            echo "✓ HPD-Agent.Framework installed successfully on $framework"
-            if dotnet build -f $framework --nologo -v q 2>&1 | tail -1; then
-              echo "✓ Build successful"
-            else
-              echo "Build failed"
-              INSTALL_FAILED=true
-            fi
-          else
-            echo "⊘ HPD-Agent.Framework package not found (checking if packable...)"
-          fi
-
-          if dotnet add package HPD-Agent.Voice 2>/dev/null &&
-             dotnet add package HPD-Agent.Providers.Audio.OpenAI 2>/dev/null; then
-            if dotnet build -f $framework --nologo -v q 2>&1 | tail -1; then
-              echo "✓ Voice packages installed and built on $framework"
-            else
-              echo "Voice package build failed on $framework"
-              INSTALL_FAILED=true
-            fi
-          else
-            echo "Voice package installation failed on $framework"
-            INSTALL_FAILED=true
-          fi
-
-          cd - > /dev/null
-        done
-
-        rm -rf "$TEMP_DIR"
-
-        if [ "$INSTALL_FAILED" = true ]; then
-          echo ""
-          echo "Some package installations failed"
-          exit 1
-        fi
+      run: bash dotnet/eng/nuget/check-package-install.sh ./artifacts
 
     - name: Upload packages
       uses: actions/upload-artifact@v4

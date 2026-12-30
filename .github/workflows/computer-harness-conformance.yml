@@ -1,0 +1,715 @@
+name: Computer harness conformance
+
+# The computer harness lower layer, checked on real desktops.
+#   framework-linux    codegen --verify, unit tests, AT-SPI backend live smoke (JIT and Native AOT) on GTK 3,
+#                      in process, through the stdio helper, in a HostProcess unit, in a desktop container
+#                      and in a Host Process desktop (the host's OS sandbox, no container engine)
+#   framework-windows  UIA backend live smoke (JIT and Native AOT) on the WinForms fixture
+#   vocabulary, ax-headers, probe-*  copied from ewoofcoding/hpd-agent-tester
+#                      (computer-harness-conformance.yml); they check out that repository
+#                      and run only when the workflow is started by hand (macOS minutes cost 10x).
+#   framework-macos    AX backend live smoke (JIT and Native AOT) on the AppKit fixture
+#                      and, through the tools, other apps: AppKit on a French keyboard, Safari and Chrome
+#                      A push whose commit message contains [macos] also runs framework-macos, with
+#                      Linux and Windows, so one commit is checked on all three.
+#                      A push whose commit message contains [save-probe] also checks what Act says of a
+#                      save in real editors against the disk, on Windows and, with [macos], on macOS.
+#                      One that contains [pace] measures how fast text may be sent to Windows apps.
+#   framework-macos-second-session  the macOS host desktop (SandboxDesktop.WithMacHostDesktop): an agent account
+#                      logged in behind the console, its session launcher starting the Seatbelt-confined fixture and
+#                      the helper, the live smoke through them, and a sentinel on the console counting any event that
+#                      leaks. Only by hand or with [macos-session].
+#   framework-windows-session  the Windows agent session (ProcessInteractivePolicy.SessionAccount on Windows Server):
+#                      hpd-session-launcher setup makes an agent account and its loopback-only listener, the unit
+#                      connects the account's own Remote Desktop session with FreeRDP, its launcher starts the fixture
+#                      and the helper there, and the whole smoke runs, clipboard included, with this session's
+#                      clipboard and windows checked untouched. Only by hand or with [windows-session].
+#
+# Runs by hand (workflow_dispatch). The push trigger is limited to the computer harness
+# development branch, because workflow_dispatch cannot start a workflow until its file is
+# on the default branch; remove it when this lands on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hpd/serene-shannon-ozb1cy]
+    paths:
+      - ".github/workflows/computer-harness-conformance.yml"
+      - "dotnet/HPD-Agent.Framework/eng/HPD-Agent.ComputerUse.CodeGen/**"
+      - "dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer*/**"
+      - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Computer*/**"
+      - "dotnet/HPD-Agent.Framework/src/HPD-Agent.Sandbox.Desktop/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher/**"
+      - "dotnet/eng/macos/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/**"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  framework-linux:
+    name: Framework (Linux, AT-SPI backend, GTK fixture)
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0 sway bubblewrap x11-utils openbox python3-pyqt6
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the Host Process sandbox (bubblewrap) needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Generated vocabulary is up to date
+        run: dotnet run --project eng/HPD-Agent.ComputerUse.CodeGen -- --output src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/Vocabulary/Generated --verify
+      - name: Unit tests
+        run: dotnet test test/HPD-Agent.Harness.Computer.Tests -c Release
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh \
+            "$PWD/test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/bin/Release/net11.0/HPD-Agent.Harness.Computer.Linux.LiveSmoke" \
+            --python /usr/bin/python3 --record "$RUNNER_TEMP/atspi-dump.json"
+      - name: Live smoke (Native AOT)
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
+          # The window layer's EWMH routes need a window manager: the same smoke under openbox.
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --openbox
+      - name: Other toolkits through the tools (Chrome, Firefox and Qt; Native AOT)
+        run: |
+          failed=0
+          app() { test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --openbox "$@" || failed=1; }
+          app --web google-chrome
+          app --web firefox
+          app --qt
+          exit $failed
+      - name: Wayland smoke (headless sway, Native AOT)
+        run: |
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3
+      - name: Through the stdio helper (Native AOT helper; X11 and Wayland)
+        run: |
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --remote "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --remote "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+      - name: Through HPD Environment (helper as a sidecar in a HostProcess execution unit)
+        run: |
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-live.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+          test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/run-wayland.sh "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --python /usr/bin/python3 --sandbox "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+      - name: In a desktop container (Docker Containers unit; display, buses and fixture as services, helper as a sidecar)
+        # With the window manager (the default; its frame is accounted for, lessons ledger O47) and without.
+        run: |
+          src/HPD-Agent.Sandbox.Desktop/Desktop/build-image.sh "$RUNNER_TEMP/helper-aot/hpd-computer-helper" hpd/desktop-smoke:ci smoke
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci
+          env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" --container hpd/desktop-smoke:ci --no-window-manager
+          test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
+      - name: In a Host Process desktop (the host's OS sandbox; desktop and fixture as one service, helper as a sidecar)
+        run: |
+          for wm in "" --no-window-manager; do
+            env -u DISPLAY -u WAYLAND_DISPLAY "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Linux.LiveSmoke" \
+              --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper" \
+              --fixture "$PWD/test/HPD-Agent.Harness.Computer.Linux.LiveSmoke/fixtures/gtk_fixture.py" --python /usr/bin/python3 $wm
+          done
+      - name: From its packages, in an app outside the repository (built and published; nothing is uploaded)
+        run: test/HPD-Agent.Harness.Computer.PackageSmoke/run.sh "$RUNNER_TEMP/helper-aot/hpd-computer-helper"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: atspi-dump, path: "${{ runner.temp }}/atspi-dump.json", if-no-files-found: ignore }
+
+  framework-windows:
+    name: Framework (Windows, UIA backend, WinForms fixture)
+    timeout-minutes: 45
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture
+        run: dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture"
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
+            --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" --record "$RUNNER_TEMP/uia-dump.json"
+      - name: Live smoke (Native AOT)
+        if: always()
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: In a Windows desktop unit (Host Process; fixture in an AppContainer on a desktop never shown, helper on it)
+        if: always()
+        run: |
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" \
+            --host-desktop "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --fixture "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: A web page in Chrome (Native AOT)
+        if: always()
+        run: timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --web "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      - name: Line breaks, questions, long texts, ranges and held keys (Native AOT)
+        if: always()
+        run: timeout 180 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --acts "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe"
+      - name: A spreadsheet in LibreOffice (Native AOT)
+        if: always() && contains(github.event.head_commit.message, '[calc]')
+        run: |
+          choco install libreoffice-fresh -y --no-progress | tail -3
+          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --calc "C:\\Program Files\\LibreOffice\\program\\soffice.exe"
+      - name: Speed of reads, searches and a key press (Native AOT; a table, never a limit)
+        if: always()
+        shell: bash
+        run: |
+          office=(); [ -e "/c/Program Files/LibreOffice/program/soffice.exe" ] && office=("C:\\Program Files\\LibreOffice\\program\\soffice.exe")
+          timeout 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --speed "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "${office[@]}"
+      - name: What Act says of a save in real editors, against what is written on the disk
+        if: always() && contains(github.event.head_commit.message, '[save-probe]')
+        run: |
+          failed=""
+          choco install notepadplusplus libreoffice-fresh -y --no-progress | tail -3
+          for editor in notepad.exe "/c/Program Files/Notepad++/notepad++.exe" "/c/Program Files/LibreOffice/program/soffice.exe"; do
+            timeout 360 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --save-probe "$(cygpath -w "$(command -v "$editor" || echo "$editor")")" $(case "$editor" in *soffice*) echo --norestore;; esac) '{}' || failed="$failed $editor"
+          done
+          [ -z "$failed" ] || { echo "saves reported wrong:$failed"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: uia-dump, path: "${{ runner.temp }}/uia-dump.json", if-no-files-found: ignore }
+
+  framework-windows-pace:
+    name: Framework (Windows, how fast text may be sent)
+    # Only for a push whose commit message contains [pace]: a measurement, with editors installed for it.
+    if: contains(github.event.head_commit.message, '[pace]')
+    timeout-minutes: 30
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -o "$RUNNER_TEMP/fixture"
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+      - name: How fast text may be sent, app by app (Native AOT)
+        run: |
+          choco install notepadplusplus -y --no-progress | tail -3
+          powershell -NoProfile -Command "Get-AppxPackage *Notepad* | Select-Object Name, Version; (Get-Item C:\\Windows\\System32\\notepad.exe).VersionInfo.FileVersion"
+          timeout 900 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe" --pace "$RUNNER_TEMP/fixture/hpd-uia-fixture.exe" "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" "C:\\Windows\\System32\\notepad.exe" "C:\\Program Files\\Notepad++\\notepad++.exe"
+
+  framework-windows-session:
+    name: Windows agent session (an agent account's own Remote Desktop session)
+    # Only by hand or for a push whose commit message contains [windows-session]: it creates an account, a Remote
+    # Desktop listener, and restarts the Remote Desktop service.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows-session]')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: The runner (edition, sessions, Remote Desktop)
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, ProductType, BuildNumber
+          qwinsta
+          Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' | Format-List fDenyTSConnections
+          Get-Service TermService, UmRdpService | Format-Table Name, Status
+      - name: FreeRDP (MSYS2, on the runner image)
+        run: |
+          /c/msys64/usr/bin/bash.exe -lc 'pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp'
+          ls /c/msys64/ucrt64/bin/ | grep -i freerdp || true
+          # In this order (ls would sort them): sdl-freerdp is the client the agent session was proven with.
+          client=""
+          for name in sdl-freerdp sdl-freerdp3 wfreerdp wfreerdp3; do
+            [ -f "/c/msys64/ucrt64/bin/$name.exe" ] && { client="/c/msys64/ucrt64/bin/$name.exe"; break; }
+          done
+          [ -n "$client" ] || { echo "no FreeRDP client in MSYS2"; exit 1; }
+          echo "HPD_RDP_CLIENT=$(cygpath -w "$client")" >> "$GITHUB_ENV"
+          "$client" --version || true
+      - name: Build the fixture (staged where the agent can read it), the helper and the launcher (Native AOT), and the smoke
+        run: |
+          dotnet publish test/HPD-Agent.Harness.Computer.Windows.Fixture -c Release -r win-x64 --self-contained -o /c/hpd-stage
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r win-x64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+      - name: Check before setup (fails on the account; shows the checks run)
+        run: '"$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" check --account hpdagent --no-connect || true'
+      - name: Set up the agent account (the script, then setup and its live check)
+        run: |
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" setup --account hpdagent --grant "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --print
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher.exe" setup --account hpdagent --grant "$RUNNER_TEMP/helper-aot/hpd-computer-helper.exe" --yes
+      - name: Live smoke in the agent's session
+        run: |
+          test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe \
+            --session-account hpdagent --host-desktop 'C:\Program Files\HPD\hpd-computer-helper.exe' --fixture 'C:\hpd-stage\hpd-uia-fixture.exe' \
+            --record "$RUNNER_TEMP/uia-dump-session.json" 2>&1 | tee "$RUNNER_TEMP/session-smoke.log"
+      - name: The session ended with the unit
+        if: success() || failure()
+        run: |
+          sleep 5
+          qwinsta
+          if qwinsta | grep -qi hpdagent; then echo "FAIL hpdagent still has a session (logged off with the unit, not just disconnected)"; exit 1; fi
+          echo "ok   no session of hpdagent is left"
+      - name: Evidence
+        if: always()
+        shell: pwsh
+        run: |
+          qwinsta
+          Get-Content 'C:\Users\hpdagent\AppData\Local\HPD\session-launcher.log' -Tail 60 -ErrorAction SilentlyContinue
+          Get-ScheduledTask -TaskPath '\HPD\' -ErrorAction SilentlyContinue | Format-List TaskName, State
+          foreach ($log in 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational', 'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational') {
+            "--- $log"
+            Get-WinEvent -LogName $log -MaxEvents 25 -ErrorAction SilentlyContinue | Format-Table -Wrap TimeCreated, Id, Message
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-agent-session
+          path: |
+            ${{ runner.temp }}/session-smoke.log
+            ${{ runner.temp }}/uia-dump-session.json
+          if-no-files-found: ignore
+
+  framework-macos:
+    name: Framework (macOS, AX backend, AppKit fixture)
+    timeout-minutes: 45  # a hung smoke (macOS, a use after free) held a runner for over two hours
+    # Only by hand or for a push whose commit message contains [macos] (macOS minutes cost 10x).
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+    runs-on: macos-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture
+        run: swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
+      - name: Live smoke (JIT)
+        run: |
+          dotnet build "$SMOKE" -c Release
+          BIN="$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$SMOKE/macos-grant-accessibility.sh" "$BIN"
+          HPD_SCK_TRACE=1 "$BIN" --fixture "$RUNNER_TEMP/hpd-ax-fixture" --record "$RUNNER_TEMP/ax-dump.json"
+      - name: Live smoke (Native AOT)
+        if: always()
+        run: |
+          dotnet publish "$SMOKE" -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/smoke-aot"
+          "$SMOKE/macos-grant-accessibility.sh" "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --fixture "$RUNNER_TEMP/hpd-ax-fixture"
+      - name: Other apps through the tools (AppKit on a French keyboard, scrolling, Safari and Chrome; Native AOT)
+        if: always()
+        run: |
+          swiftc "$SMOKE/fixtures/scroll_fixture.swift" -o "$RUNNER_TEMP/hpd-scroll-fixture"
+          swiftc "$SMOKE/fixtures/acts_fixture.swift" -o "$RUNNER_TEMP/hpd-acts-fixture"
+          perl -e 'alarm shift; exec @ARGV' 600 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --acts "$RUNNER_TEMP/hpd-acts-fixture" --scroll "$RUNNER_TEMP/hpd-scroll-fixture" --web Safari --web "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      - name: Speed of reads, searches and a key press (Native AOT; a table, never a limit)
+        if: always()
+        run: |
+          perl -e 'alarm shift; exec @ARGV' 240 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --speed "$RUNNER_TEMP/hpd-ax-fixture" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      - name: What Act says of a save in real editors, against what is written on the disk
+        if: always() && contains(github.event.head_commit.message, '[save-probe]')
+        run: |
+          failed=""
+          probe() { perl -e 'alarm shift; exec @ARGV' 360 "$RUNNER_TEMP/smoke-aot/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --save-probe "$@" || { failed="$failed $*"; screencapture -x "$RUNNER_TEMP/missed-click-save-probe.img" || true; }; }
+          probe /usr/bin/open -a TextEdit '{}'
+          brew install --cask libreoffice > /dev/null 2>&1 || true
+          # Its first start sets up a profile, and the system scans the whole app: not part of what is checked.
+          perl -e 'alarm shift; exec @ARGV' 180 /Applications/LibreOffice.app/Contents/MacOS/soffice --headless --terminate_after_init || true
+          probe /Applications/LibreOffice.app/Contents/MacOS/soffice --norestore '{}'
+          [ -z "$failed" ] || { echo "saves reported wrong:$failed"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ax-dump
+          path: |
+            ${{ runner.temp }}/ax-dump.json
+            ${{ runner.temp }}/missed-click-*.img
+          if-no-files-found: ignore
+
+  framework-macos-second-session:
+    name: macOS host desktop (an agent account's session behind the console)
+    # Only by hand or for a push whose commit message contains [macos-session]: it creates accounts and logs them
+    # in through Screen Sharing, so it runs on its own, never with every [macos] push.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos-session]')
+    runs-on: macos-latest
+    timeout-minutes: 40  # a first login of a new account takes 2 to 5 minutes on these runners, and there are two
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+      STAGE: /Users/Shared/hpd-spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build the fixture, the sentinel, the helper and the session launcher (Native AOT), and the smoke
+        run: |
+          swiftc "$SMOKE/fixtures/ax_fixture.swift" -o "$RUNNER_TEMP/hpd-ax-fixture"
+          swiftc -swift-version 5 "$SMOKE/second-session/console_sentinel.swift" -o "$RUNNER_TEMP/hpd-console-sentinel"
+          swiftc "$SMOKE/second-session/post_events.swift" -o "$RUNNER_TEMP/hpd-post-events"
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/helper-aot"
+          dotnet publish ../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -c Release -r osx-arm64 -p:PublishAot=true -o "$RUNNER_TEMP/launcher-aot"
+          dotnet build "$SMOKE" -c Release
+      - name: Sign the helper and the launcher (a throwaway identity standing in for a Developer ID)
+        run: |
+          id=$(bash ../eng/macos/create-test-identity.sh "$RUNNER_TEMP/hpd-signing.keychain-db" "HPD CI Code Signing" | tail -1)
+          [ -n "$id" ] || { echo "no signing identity"; exit 1; }
+          { echo "SIGN_IDENTITY=$id"; echo "KEYCHAIN=$RUNNER_TEMP/hpd-signing.keychain-db"; } >> "$GITHUB_ENV"
+          bash ../eng/macos/sign-desktop-binaries.sh --identity "$id" --keychain "$RUNNER_TEMP/hpd-signing.keychain-db" \
+            "$RUNNER_TEMP/helper-aot/hpd-computer-helper" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher"
+          # Hardened runtime: the AOT binaries must still run.
+          "$RUNNER_TEMP/helper-aot/hpd-computer-helper" --check-permissions || true
+          "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" check --account nobody-here || true
+      - name: Set up an agent account behind the console (hpd-session-launcher setup, check before and after its login)
+        run: |
+          bash "$SMOKE/second-session/setup.sh" "$RUNNER_TEMP/helper-aot/hpd-computer-helper" "$RUNNER_TEMP/launcher-aot/hpd-session-launcher" \
+            "$RUNNER_TEMP/hpd-ax-fixture" "$RUNNER_TEMP/hpd-console-sentinel" "$RUNNER_TEMP/hpd-post-events"
+      - name: Live smoke on the macOS host desktop (SandboxDesktop.WithMacHostDesktop)
+        run: |
+          "$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke" --record "$RUNNER_TEMP/ax-dump-host-desktop.json" \
+            --host-desktop /usr/local/libexec/hpd/hpd-computer-helper --account hpdagent --fixture "$STAGE/hpd-ax-fixture" \
+            --outside /Users/Shared/hpd-shared-probe.txt 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+      - name: A signed update keeps the helper's grants; an ad-hoc one loses them
+        run: |
+          launcher="$RUNNER_TEMP/launcher-aot/hpd-session-launcher" installed=/usr/local/libexec/hpd/hpd-computer-helper
+          before=$(codesign -dvvv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          # A different build: another version string in the binary.
+          dotnet publish src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper -c Release -r osx-arm64 -p:PublishAot=true \
+            -p:InformationalVersion=hpd-update-test -o "$RUNNER_TEMP/helper-update"
+          "$launcher" setup --account hpdagent --grant "$RUNNER_TEMP/helper-update/hpd-computer-helper" \
+            --sign "$SIGN_IDENTITY" --keychain "$KEYCHAIN" --yes --no-wait
+          after=$(codesign -dvvv "$installed" 2>&1 | sed -n 's/^CDHash=//p')
+          echo "installed helper: $before -> $after"
+          [ -n "$after" ] && [ "$before" != "$after" ] || { echo "FAIL the update did not install a different build"; exit 1; }
+          "$launcher" check --account hpdagent --grant "$installed" || { echo "FAIL the signed update lost its grants"; exit 1; }
+          echo "ok   the signed update kept its grants"
+          # Control: the same path signed ad-hoc no longer meets the requirement the grant is keyed to.
+          sudo codesign --force --sign - --identifier dev.hpd.computer-helper --options runtime "$installed"
+          sudo pkill -x tccd || true; sleep 2
+          if "$launcher" check --account hpdagent --grant "$installed"; then echo "FAIL an ad-hoc build kept the grants"; exit 1; fi
+          echo "ok   an ad-hoc build of the same path lost them (control)"
+      - name: Isolation checks and evidence
+        if: always()
+        run: |
+          fails=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
+          owner=$(stat -f %Su /dev/console)
+          check "the console still belongs to hpdconsole [$owner]" '[ "$owner" = hpdconsole ]'
+          check "the helper reported a session that is not on the console" 'grep -q "session on console: no" "$RUNNER_TEMP/smoke.log"'
+          sentinel() { head -1 "$STAGE/run/sentinel.txt" 2>/dev/null || echo missing; }
+          baseline=$(cat "$STAGE/run/sentinel-baseline.txt" 2>/dev/null || echo missing)
+          count=$(sentinel)
+          check "no event reached the console's sentinel during the smoke [$baseline -> $count]" '[ "$count" = "$baseline" ]'
+          # Every process of the agent account is kept out of other homes by an ACL on each (the helper and Finder
+          # included); its apps also by Seatbelt (checked by the smoke, through the unit). The probe is a file of
+          # the console account's that any local account may read: without the ACL the agent reads it (staff).
+          probe=/Users/hpdconsole/hpd-probe.txt
+          check "the console account still reads its own file (control)" 'sudo -u hpdconsole cat "$probe" >/dev/null'
+          check "no process of the agent account reads it (the home's ACL) [$(ls -led /Users/hpdconsole | sed -n 2p | sed 's/^ *//')]" '! sudo -u hpdagent cat "$probe" >/dev/null 2>&1'
+          check "no process of the agent account lists the console account's home" '! sudo -u hpdagent ls /Users/hpdconsole >/dev/null 2>&1'
+          check "nor the runner's home" '! sudo -u hpdagent ls /Users/runner >/dev/null 2>&1'
+          check "an unconfined process of the agent account reads the shared probe no ACL covers (control for the smoke's Seatbelt check)" 'sudo -u hpdagent cat /Users/Shared/hpd-shared-probe.txt >/dev/null'
+          # Controls (login-loaded LaunchAgents, started by touching their trigger file): the sentinel must hear an
+          # event posted in the console's own session, or its silence proves nothing; one posted to the HID tap from
+          # the agent's session shows whether the leak the input backend avoids is real.
+          control() { sudo -u "$1" sh -c 'echo x >> "$1"' sh "$STAGE/run/trigger-$1"; sleep 4; }
+          control hpdagent
+          after_hid=$(sentinel)
+          echo "info an HID-tap key press and click from the agent's session: the console's sentinel went $count -> $after_hid ($(tail -1 "$STAGE/run/control-hpdagent.log" 2>/dev/null))"
+          control hpdconsole
+          after_console=$(sentinel)
+          check "control: the sentinel counts events posted in the console's session [$after_hid -> $after_console] ($(tail -1 "$STAGE/run/control-hpdconsole.log" 2>/dev/null))" '[ "$after_console" -gt "$after_hid" ]'
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp "$STAGE"/run/*.log "$STAGE"/run/*.txt "$RUNNER_TEMP/smoke.log" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          for f in "$STAGE"/run/*.log; do echo "--- $f"; tail -40 "$f" || true; done
+          echo "--- Seatbelt denials for the fixture"
+          sudo log show --last 30m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep -E "hpd-ax-fixture" | sed -E 's/.*(deny\([0-9]+\) [^ ]+ .*)/\1/' | sort | uniq -c | sort -rn | head -25 || true
+          echo "--- whom tccd charged the agent's requests to"
+          sudo log show --last 30m --style compact --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null \
+            | grep -E "AUTHREQ_ATTRIBUTION" | grep -E "auid=502" | grep -E "hpd-" | sed -E 's/.*responsible=\{TCCDProcess: identifier=([^,]*),.*(requesting|accessing)=\{TCCDProcess: identifier=([^,]*),.*/responsible \1 for \3/' \
+            | cut -c1-200 | sort | uniq -c | sort -rn | head -20 || true
+          [ "$fails" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-host-desktop
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/ax-dump-host-desktop.json
+          if-no-files-found: ignore
+
+  # ---- tree census (TreeDistillation.Proposal.md section 6): real apps on each OS's runner saved as tree captures,
+  # downloaded and committed under HPD-Agent.Harness.Computer.Tests/Fixtures/Trees for the replay tests.
+  census-linux:
+    name: Census (Linux, AT-SPI; Chrome, Firefox)
+    timeout-minutes: 45
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core openbox
+          which google-chrome firefox || true
+      - name: Capture
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Linux.LiveSmoke -c Release
+          S=test/HPD-Agent.Harness.Computer.Linux.LiveSmoke
+          BIN="$PWD/$S/bin/Release/net11.0/HPD-Agent.Harness.Computer.Linux.LiveSmoke"
+          OUT="$RUNNER_TEMP/trees"; PAGE="file://$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html"
+          run() { timeout --kill-after=10 300 "$S/linux-a11y-session.sh" "$BIN" --census "$@" || echo "census failed: $1"; pkill -f "Xvfb :99" || true; pkill openbox || true; sleep 1; }
+          run chrome chromium "$OUT" --openbox -- google-chrome --force-renderer-accessibility --no-first-run --no-default-browser-check --password-store=basic --user-data-dir="$RUNNER_TEMP/chrome" "$PAGE"
+          GNOME_ACCESSIBILITY=1 run firefox gecko "$OUT" --openbox -- firefox --new-instance --profile "$(mktemp -d)" "$PAGE"
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-linux, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
+  census-windows:
+    name: Census (Windows, UIA; Notepad, Explorer, Edge, Chrome)
+    timeout-minutes: 45
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: windows-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Capture
+        run: |
+          dotnet build test/HPD-Agent.Harness.Computer.Windows.LiveSmoke -c Release
+          BIN="$PWD/test/HPD-Agent.Harness.Computer.Windows.LiveSmoke/bin/Release/net11.0-windows10.0.19041.0/HPD-Agent.Harness.Computer.Windows.LiveSmoke.exe"
+          OUT="$(cygpath -w "$RUNNER_TEMP/trees")"; PAGE="file:///$(cygpath -m "$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html")"
+          run() { timeout 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
+          run notepad win32 "$OUT" -- notepad.exe
+          run explorer win32 "$OUT" -- explorer.exe "C:\\Windows"
+          run edge chromium "$OUT" -- "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --force-renderer-accessibility --no-first-run --user-data-dir="$(cygpath -w "$RUNNER_TEMP/edge")" "$PAGE"
+          run chrome chromium "$OUT" -- "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --force-renderer-accessibility --no-first-run --no-default-browser-check --user-data-dir="$(cygpath -w "$RUNNER_TEMP/chrome")" "$PAGE"
+          ls -la "$RUNNER_TEMP/trees"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-windows, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
+  census-macos:
+    name: Census (macOS, AX; TextEdit, Finder, Calculator, Safari, Chrome)
+    timeout-minutes: 45  # a hung smoke (macOS, a use after free) held a runner for over two hours
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[census]')
+    runs-on: macos-latest
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework } }
+    env:
+      SMOKE: test/HPD-Agent.Harness.Computer.MacOS.LiveSmoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "11.0.x" }
+      - name: Capture
+        run: |
+          dotnet build "$SMOKE" -c Release
+          BIN="$PWD/$SMOKE/bin/Release/net11.0/HPD-Agent.Harness.Computer.MacOS.LiveSmoke"
+          "$SMOKE/macos-grant-accessibility.sh" "$BIN"
+          OUT="$RUNNER_TEMP/trees"; PAGE="$PWD/test/HPD-Agent.Harness.Computer.LiveSmoke.Shared/census/page.html"
+          printf '{\\rtf1\\ansi Quarterly report\\par Draft for review.}' > "$RUNNER_TEMP/report.rtf"
+          run() { perl -e 'alarm shift; exec @ARGV' 300 "$BIN" --census "$@" || echo "census failed: $1"; sleep 2; }
+          run textedit appkit "$OUT" -- open -a TextEdit "$RUNNER_TEMP/report.rtf"
+          run finder appkit "$OUT" -- open /Applications
+          run calculator appkit "$OUT" -- open -a Calculator
+          run safari webkit "$OUT" -- open -a Safari "$PAGE"
+          run chrome chromium "$OUT" -- open -na "Google Chrome" --args --force-renderer-accessibility --no-first-run --no-default-browser-check --user-data-dir="$RUNNER_TEMP/chrome" "file://$PAGE"
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: trees-macos, path: "${{ runner.temp }}/trees", if-no-files-found: warn }
+
+  vocabulary:
+    name: Vocabulary (validate + regenerate OS constants)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: tester/computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: python3 -m pip install --user pyyaml
+      - name: Validate vocabulary against committed OS constants
+        run: python3 validate_vocabulary.py | tee validate.txt
+      - name: Validate physical vocabulary against committed OS constants
+        run: python3 validate_physical.py | tee validate-physical.txt
+      - name: Regenerate physical constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_physical_constants.sh tools "$WORK/"
+          (cd "$WORK" && bash extract_physical_constants.sh)
+          if diff -ru os-constants/physical "$WORK/os-constants/physical" > physical-constants.diff; then
+            echo "Physical constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream input/capture metadata changed; see the vocabulary-report artifact."
+            { echo "Upstream physical constants differ:"; echo '```diff'; head -200 physical-constants.diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Regenerate OS constants from upstream metadata
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          if diff -ru -x physical os-constants "$WORK/os-constants" > constants.diff; then
+            echo "OS constants match upstream." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Upstream metadata changed; see the constants-diff artifact."
+            echo "Upstream OS constants differ from the committed snapshots:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"; head -200 constants.diff >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Vocabulary validation'; echo '```'; grep -v '^WARN' validate.txt; echo '```';
+            echo '### Physical vocabulary validation'; echo '```'; cat validate-physical.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vocabulary-report, path: "tester/computer-harness/vocabulary/validate*.txt\ntester/computer-harness/vocabulary/*constants.diff", if-no-files-found: ignore }
+
+  ax-headers:
+    name: macOS AX constants from the runner SDK
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    defaults: { run: { working-directory: tester/computer-harness/vocabulary } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Locate HIServices headers in the active Xcode SDK
+        id: sdk
+        run: |
+          SDK=$(xcrun --show-sdk-path)
+          H=$(find "$SDK/System/Library/Frameworks/ApplicationServices.framework" -type d -name Headers -path '*HIServices.framework*' | head -1)
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"; echo "headers=$H" >> "$GITHUB_OUTPUT"
+          echo "SDK: $SDK ($(xcrun --show-sdk-version))"; ls "$H"/AX*.h
+      - name: Regenerate constants with the current SDK
+        env: { AX_HEADERS: "${{ steps.sdk.outputs.headers }}" }
+        run: |
+          WORK=$(mktemp -d)
+          cp -r extract_os_constants.sh accessibility-vocabulary.yaml tools "$WORK/"
+          (cd "$WORK" && bash extract_os_constants.sh)
+          mkdir -p ax-current && cp "$WORK"/os-constants/ax_*.txt ax-current/
+          {
+            echo "### macOS AX constants: SDK $(xcrun --show-sdk-version) vs committed snapshot (macOS 11.3 mirror)"
+            for f in ax-current/*.txt; do
+              b=$(basename "$f"); added=$(comm -13 "os-constants/$b" "$f" | wc -l | tr -d ' '); removed=$(comm -23 "os-constants/$b" "$f" | wc -l | tr -d ' ')
+              echo "- \`$b\`: $(wc -l < "$f" | tr -d ' ') entries, +$added / -$removed"
+            done
+            echo; echo "New since 11.3:"; echo '```'; for f in ax-current/*.txt; do comm -13 "os-constants/$(basename "$f")" "$f"; done | head -150; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validate the vocabulary against the current SDK's constants
+        run: |
+          python3 -m pip install --user --break-system-packages pyyaml 2>/dev/null || python3 -m pip install --user pyyaml
+          cp ax-current/*.txt os-constants/
+          python3 validate_vocabulary.py | tee validate-current-sdk.txt || true
+          { echo '### Vocabulary vs current macOS SDK'; echo '```'; grep -v '^WARN' validate-current-sdk.txt; echo '```';
+            echo "Warnings: $(grep -c '^WARN' validate-current-sdk.txt) (WebKit/AppKit strings not declared in HIServices headers)"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ax-constants-current-sdk, path: "tester/computer-harness/vocabulary/ax-current\ntester/computer-harness/vocabulary/validate-current-sdk.txt" }
+
+  probe-linux:
+    name: Probe (Linux, AT-SPI, GTK fixture)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - name: Install headless accessible desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb dbus-x11 at-spi2-core python3-gi gir1.2-gtk-3.0
+      - run: dotnet build probe -c Release
+      - name: Walk the GTK fixture
+        run: |
+          scripts/linux-a11y-session.sh probe/bin/Release/net10.0/hpd-a11y-probe \
+            --launch /usr/bin/python3 --arg fixtures/linux/gtk_fixture.py --out dump-linux.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-linux.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-linux, path: tester/computer-harness/dump-linux.json, if-no-files-found: ignore }
+
+  probe-windows:
+    name: Probe (Windows, UI Automation, Notepad)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Walk Notepad
+        run: probe/bin/Release/net10.0/hpd-a11y-probe.exe --launch notepad.exe --app-name Notepad --out dump-windows.json
+      - name: Summary
+        if: always()
+        run: python scripts/summarize_dump.py dump-windows.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-windows, path: tester/computer-harness/dump-windows.json, if-no-files-found: ignore }
+
+  probe-macos:
+    name: Probe (macOS, AX, TextEdit)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    continue-on-error: true
+    defaults: { run: { working-directory: tester/computer-harness } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: ewoofcoding/hpd-agent-tester, ref: hpd/serene-shannon-ozb1cy, path: tester }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet build probe -c Release
+      - name: Try to grant Accessibility (TCC) to the probe
+        # Hosted runners may refuse this; the probe then reports ax_process_trusted=false.
+        continue-on-error: true
+        run: scripts/macos-grant-accessibility.sh "$PWD/probe/bin/Release/net10.0/hpd-a11y-probe"
+      - name: Walk TextEdit
+        run: |
+          probe/bin/Release/net10.0/hpd-a11y-probe --launch /System/Applications/TextEdit.app/Contents/MacOS/TextEdit \
+            --settle-seconds 5 --out dump-macos.json
+      - name: Summary
+        if: always()
+        run: python3 scripts/summarize_dump.py dump-macos.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe-macos, path: tester/computer-harness/dump-macos.json, if-no-files-found: ignore }

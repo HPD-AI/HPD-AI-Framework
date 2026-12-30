@@ -20,7 +20,7 @@ public sealed class ColumnCopyTransform : ITransform, IRequiresColumns
         _destinationName = destinationName;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_sourceName)];
@@ -36,6 +36,6 @@ public sealed class ColumnCopyTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             renamed: new Dictionary<string, string> { [_destinationName] = _sourceName });
 }

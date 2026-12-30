@@ -30,7 +30,7 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
         _inputColumnNames = [.. inputColumnNames];
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _inputColumnNames.Select(name => new ColumnRequirement(name, ColumnKind.Features));
@@ -52,7 +52,7 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema), new ComputedColumns<float[]>(_inputColumnNames, () =>
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), new ComputedColumns<float[]>(_inputColumnNames, () =>
         {
             var parts = Parts(input.Schema);
             return row => Join(row, parts);

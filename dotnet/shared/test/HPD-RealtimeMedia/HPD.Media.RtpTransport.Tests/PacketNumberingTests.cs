@@ -35,7 +35,7 @@ public sealed class PacketNumberingTests
     {
         byte[] payload = new byte[length];
         BinaryPrimitives.WriteInt32BigEndian(payload, tag);
-        sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp ?? (uint)tag * 960, Marker = marker, Priority = priority });
+        sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp ?? (uint)tag * 960, Marker = marker, Priority = priority });
     }
 
     private static int Tag(byte[] datagram)
@@ -230,11 +230,11 @@ public sealed class PacketNumberingTests
         Assert.Equal(Enumerable.Range(0, 10).Select(i => (ushort)(fresh[0] + i)), fresh);
         if (rtx)
         {
-            uint rtxSsrc = video.RtxSsrc;
+            uint rtxSsrc = video.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
             List<ushort> repair = [.. path.Sent.Where(d => !Wire.IsRtcp(d) && Wire.Ssrc(d) == rtxSsrc).Select(Wire.Sequence)];
             Assert.Equal(queued, repair.Count);
             Assert.Equal(Enumerable.Range(0, queued).Select(i => (ushort)(repair[0] + i)), repair);   // the dropped ones took no RTX number
-            Assert.Equal(queued, video.Statistics.RtxPacketsSent);
+            Assert.Equal(queued, video.GetStatistics(0).RtxPacketsSent);
         }
     }
 
@@ -247,7 +247,7 @@ public sealed class PacketNumberingTests
         await using TransportKit kit = TransportKit.Create(path: path, configure: static o => o with { Keying = null });
         kit.Sender.SetNextSequenceNumberForTesting(100);
         Assert.False(kit.Sender.CanSend);
-        Assert.Equal(RtpSendResult.Suppressed, kit.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 }));
+        Assert.Equal(RtpSendResult.Suppressed, kit.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 }));
 
         (RtpKeying left, _) = Keys.Pair();
         await kit.Transport.UpdateKeyingAsync(left);
@@ -255,7 +255,7 @@ public sealed class PacketNumberingTests
         Send(kit.Sender, 2);
 
         Assert.Equal(100, Wire.Sequence((await path.WaitForSentAsync(1))[0]));
-        Assert.Equal(1, kit.Sender.Statistics.PacketsSuppressed);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).PacketsSuppressed);
         Assert.Equal(0, kit.Transport.Statistics.SendDroppedPackets);
     }
 
@@ -302,7 +302,7 @@ public sealed class PacketNumberingTests
         await path.WaitForSentAsync(1);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Wire.LocalSsrc, [Wire.Sequence(path.Sent[0])])));
-        Assert.Equal(1, kit.Sender.Statistics.RetransmissionsSkipped);             // 600 bytes do not fit 500 ms of 8 kbit/s
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmissionsSkipped);             // 600 bytes do not fit 500 ms of 8 kbit/s
 
         RtpSendParameters parameters = kit.Sender.GetParameters();
         kit.Sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Active = false }] });
@@ -332,11 +332,11 @@ public sealed class PacketNumberingTests
         }
         else
         {
-            kit.Sender.ReplaceSsrc(SecondSsrc);
+            kit.Sender.ReplaceSsrc(0, SecondSsrc);
         }
 
-        Assert.False(held.Sender!.TryRelease(ref held, kit.Time.GetTimestamp()));
-        Assert.True(remove ? kit.Sender.LastSequenceNumberForTesting == before : kit.Sender.Statistics.PacketCount == 0);
+        Assert.False(held.Stream!.TryRelease(ref held, kit.Time.GetTimestamp()));
+        Assert.True(remove ? kit.Sender.LastSequenceNumberForTesting == before : kit.Sender.GetStatistics(0).PacketCount == 0);
         RtpPacer.ReturnBuffer(held);
         gate.SetResult();
     }
@@ -353,8 +353,8 @@ public sealed class PacketNumberingTests
         {
             for (int i = 0; i < packets; i++)
             {
-                Assert.True(kit.Sender.Send(outgoing) == RtpSendResult.Queued);         // the full queue drops its oldest
-                Assert.True(kit.Sender.Send(tooLarge) == RtpSendResult.Queued);         // and refuses what can never fit
+                Assert.True(kit.Sender.Send(0, outgoing) == RtpSendResult.Queued);         // the full queue drops its oldest
+                Assert.True(kit.Sender.Send(0, tooLarge) == RtpSendResult.Queued);         // and refuses what can never fit
             }
         }
 
@@ -394,7 +394,7 @@ public sealed class PacketNumberingTests
         }
         else
         {
-            kit.Sender.ReplaceSsrc(SecondSsrc);
+            kit.Sender.ReplaceSsrc(0, SecondSsrc);
         }
 
         // Discarded at once, not at release: it takes no room and no time in the pacer.
@@ -428,9 +428,9 @@ public sealed class PacketNumberingTests
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Audio) == 0);
         Send(second, 1);                                                     // queued, never numbered
 
-        Assert.Equal(0u, second.Statistics.PacketCount);
+        Assert.Equal(0u, second.GetStatistics(0).PacketCount);
         kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = second, Codec = Codecs.Pcmu() }] });
-        Assert.NotEqual(SecondSsrc, second.Ssrc);
+        Assert.NotEqual(SecondSsrc, second.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         gate.SetResult();
         await path.WaitForSentAsync(2);
         await FakePath.SettleAsync();
@@ -549,7 +549,7 @@ public sealed class PacketNumberingTests
             ushort first = wired[0].Sequence;
             Assert.All(wired.Zip(wired.Skip(1)), static pair => Assert.True(pair.Second.Tag > pair.First.Tag, "Packets left out of order."));
             Assert.All(wired, w => Assert.Equal((ushort)(first + w.Tag), w.Sequence));
-            Assert.Equal((uint)wired.Count, sender.Statistics.PacketCount);
+            Assert.Equal((uint)wired.Count, sender.GetStatistics(0).PacketCount);
         }
     }
 
@@ -575,7 +575,7 @@ public sealed class PacketNumberingTests
         {
             int before = path.SentCount;
             await SendPathTests.WaitUntilAsync(() => path.SentCount > before + 3);
-            audio.ReplaceSsrc();
+            audio.ReplaceSsrc(0);
         }
 
         Volatile.Write(ref stop, true);
@@ -683,10 +683,10 @@ public sealed class PacketNumberingTests
             Send(kit.Sender, tag);
         }
 
-        Assert.Equal((1u, 1000u, 0u), (kit.Sender.Statistics.PacketCount, kit.Sender.Statistics.OctetCount, kit.Sender.Statistics.LastRtpTimestamp));
+        Assert.Equal((1u, 1000u, 0u), (kit.Sender.GetStatistics(0).PacketCount, kit.Sender.GetStatistics(0).OctetCount, kit.Sender.GetStatistics(0).LastRtpTimestamp));
         await DrainAsync(kit, gate, 5);
 
-        Assert.Equal((5u, 5000u, 6u * 960), (kit.Sender.Statistics.PacketCount, kit.Sender.Statistics.OctetCount, kit.Sender.Statistics.LastRtpTimestamp));
+        Assert.Equal((5u, 5000u, 6u * 960), (kit.Sender.GetStatistics(0).PacketCount, kit.Sender.GetStatistics(0).OctetCount, kit.Sender.GetStatistics(0).LastRtpTimestamp));
     }
 
     // Padding and probes between frames ------------------------------------------------------------------------

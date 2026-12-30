@@ -1,11 +1,11 @@
 {
-  "TypeCount": 160,
-  "MethodCount": 447,
-  "ConstructorCount": 120,
-  "PropertyCount": 516,
-  "FieldCount": 80,
+  "TypeCount": 164,
+  "MethodCount": 451,
+  "ConstructorCount": 121,
+  "PropertyCount": 524,
+  "FieldCount": 85,
   "EventCount": 0,
-  "Fingerprint": "e660c271e6b7ae2dab93c52ff6f5f58aaac3de372eb5c52552bc43f2be065288",
+  "Fingerprint": "9f4977e9c7a847b57f6c1a18788cbe2cdb7e7fc3a15818cbc019741f2d5ac2a6",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -350,6 +350,44 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Evaluations.Batch.EvalEnvironment",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IAsyncDisposable"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask DisposeAsync()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.AgentRuntime? Agent { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E Evaluators { get; init; }",
+        "System.String[]System.Func\u003CSystem.Threading.Tasks.ValueTask\u003E? Cleanup { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? Input { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Batch.EvalEnvironmentException",
+      "Attributes": [],
+      "BaseType": "System.Exception",
+      "Interfaces": [
+        "System.Runtime.Serialization.ISerializable"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String message,System.String[]System.Exception? innerException = null)"
+      ],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Evaluations.Batch.EvaluationReport",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -588,7 +626,8 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E options,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -632,6 +671,7 @@
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.Storage.DatasetRegistrationOptions\u003CTInput\u003E? DatasetRegistrationOptions { get; init; }",
         "System.String[]System.Action\u003CHPD.Agent.Evaluations.Batch.EvalCase\u003CTInput\u003E,HPD.Agent.Evaluations.Batch.EvaluationReport\u003E? OnCaseComplete { get; init; }",
+        "System.String[]System.Func\u003CHPD.Agent.Evaluations.Batch.EvalCase\u003CTInput\u003E,System.Threading.CancellationToken,System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvalEnvironment\u003E\u003E? PrepareCase { get; init; }",
         "System.String[]System.Func\u003CTInput,System.String\u003E? InputFormatter { get; init; }"
       ],
       "Fields": [],
@@ -1681,22 +1721,23 @@
       "Interfaces": [
         "System.IEquatable\u003CHPD.Agent.Evaluations.Evaluators.OracleResult\u003E"
       ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.Boolean Passed,System.String[]System.String? Reason = null)"
-      ],
+      "Constructors": [],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Evaluations.Evaluators.OracleResult \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Evaluators.OracleResult? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Boolean Passed,System.String[]out System.String? Reason)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()",
         "System.String[]System.String[]static HPD.Agent.Evaluations.Evaluators.OracleResult Fail(System.String[]System.String reason)",
+        "System.String[]System.String[]static HPD.Agent.Evaluations.Evaluators.OracleResult Impossible(System.String[]System.Boolean handled,System.String[]System.String? reason = null)",
+        "System.String[]System.String[]static HPD.Agent.Evaluations.Evaluators.OracleResult Partial(System.String[]System.Double score,System.String[]System.String? reason = null)",
         "System.String[]System.String[]static HPD.Agent.Evaluations.Evaluators.OracleResult Pass(System.String[]System.String? reason = null)"
       ],
       "Properties": [
-        "System.String[]System.Boolean Passed { get; init; }",
-        "System.String[]System.String? Reason { get; init; }"
+        "System.String[]System.Boolean Passed { get; }",
+        "System.String[]System.Boolean TaskPossible { get; }",
+        "System.String[]System.Double Score { get; }",
+        "System.String[]System.String? Reason { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -1950,6 +1991,42 @@
       "Methods": [],
       "Properties": [],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Evaluators.TaskClaim",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Evaluations.Evaluators.TaskClaim Done = 1",
+        "System.String[]const HPD.Agent.Evaluations.Evaluators.TaskClaim None = 0",
+        "System.String[]const HPD.Agent.Evaluations.Evaluators.TaskClaim NotDone = 2"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Evaluators.TaskClaims",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static HPD.Agent.Evaluations.Evaluators.TaskClaim Read(System.String[]System.String? answer)"
+      ],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String Instructions = \u0022End your answer with one line: RESULT: DONE when the task was done, or RESULT: NOT DONE when it was not.\u0022"
+      ],
       "Events": []
     },
     {

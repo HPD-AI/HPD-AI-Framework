@@ -64,6 +64,38 @@ internal static class ToolGraphShapes
             : new JsonObject { ["type"] = new JsonArray([.. names.Select(static name => (JsonNode?)JsonValue.Create(name))]) };
     }
 
+    /// <summary>
+    /// The schema that describes every one of the values, for a list written in a plan: their types, the properties any of the
+    /// objects has, and the items of the lists. No values: the unknown <c>{}</c>.
+    /// </summary>
+    public static JsonNode OfValues(IEnumerable<JsonElement> values)
+    {
+        var all = values.ToList();
+        var types = all.Select(static value => value.ValueKind switch
+        {
+            JsonValueKind.Object => "object",
+            JsonValueKind.Array => "array",
+            JsonValueKind.String => "string",
+            JsonValueKind.Number => value.TryGetInt64(out _) ? "integer" : "number",
+            JsonValueKind.True or JsonValueKind.False => "boolean",
+            _ => "null"
+        }).Distinct(StringComparer.Ordinal).ToList();
+        if (types.Count == 0)
+            return new JsonObject();
+        var schema = new JsonObject { ["type"] = types.Count == 1 ? types[0] : new JsonArray([.. types.Select(static type => (JsonNode?)JsonValue.Create(type))]) };
+        if (types.Contains("object"))
+        {
+            var properties = new JsonObject();
+            foreach (var property in all.Where(static value => value.ValueKind == JsonValueKind.Object).SelectMany(static value => value.EnumerateObject()).GroupBy(static p => p.Name, StringComparer.Ordinal))
+                properties[property.Key] = OfValues(property.Select(static p => p.Value));
+            schema["properties"] = properties;
+            schema["additionalProperties"] = false;
+        }
+        if (types.Contains("array"))
+            schema["items"] = OfValues(all.Where(static value => value.ValueKind == JsonValueKind.Array).SelectMany(static value => value.EnumerateArray()));
+        return schema;
+    }
+
     /// <summary>Whether two cursors describe the same schemas, for concatenated lists whose item shapes must agree.</summary>
     public static bool Same(SchemaCursor left, SchemaCursor right) =>
         !left.IsUnknown && !right.IsUnknown && left.ToSchema().ToJsonString() == right.ToSchema().ToJsonString();

@@ -69,7 +69,7 @@ public sealed class SqliteSchemaInitializationTests
         }
         finally
         {
-            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -104,7 +104,7 @@ public sealed class SqliteSchemaInitializationTests
         }
         finally
         {
-            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -130,7 +130,7 @@ public sealed class SqliteSchemaInitializationTests
         }
         finally
         {
-            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -156,7 +156,7 @@ public sealed class SqliteSchemaInitializationTests
         }
         finally
         {
-            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (var candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -210,7 +210,7 @@ public sealed class SqliteSchemaInitializationTests
             foreach (var candidate in new[] { path, path + "-wal", path + "-shm" })
             {
                 if (File.Exists(candidate))
-                    File.Delete(candidate);
+                    TestFiles.Delete(candidate);
             }
         }
     }
@@ -246,7 +246,7 @@ public sealed class SqliteSchemaInitializationTests
         }
         finally
         {
-            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -277,7 +277,7 @@ public sealed class SqliteSchemaInitializationTests
             string[] drift = await new SqliteSchemaInitializer(options).GetMissingSchemaPartsAsync(connection, CancellationToken.None);
             drift.Should().Contain("index-contract:" + PhysicalIndex("item.by-rank"));
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class SqliteSchemaInitializationTests
             command.CommandText = "SELECT sql FROM sqlite_master WHERE type='index' AND name=$name;"; command.Parameters.AddWithValue("$name", PhysicalIndex("item.tenant-normalized"));
             string sql = (string)(await command.ExecuteScalarAsync())!; sql.Should().Contain(PhysicalPresence("item.normalized") + "=1").And.Contain(PhysicalField("item.normalized") + " IS NOT NULL");
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class SqliteSchemaInitializationTests
             var names = new List<string>(); await using SqliteDataReader reader = await columns.ExecuteReaderAsync(); while (await reader.ReadAsync()) names.Add(reader.GetString(1));
             names.Should().NotContain(PhysicalRank("item.document-unique", 0)).And.NotContain(PhysicalOrder("item.document-unique", 0));
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Theory]
@@ -402,7 +402,7 @@ public sealed class SqliteSchemaInitializationTests
             duplicate.Status.Should().Be(OperationStatus.Conflict);
             duplicate.Error!.Code.Should().Be(BaseSchemaErrorCodes.UniqueConstraintViolated);
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Fact]
@@ -437,7 +437,7 @@ public sealed class SqliteSchemaInitializationTests
             values["sequence"].GetRawText().Should().Be("18446744073709551615");
             values["instant"].GetString().Should().Be("2026-08-24T12:34:56.1234567Z");
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Fact]
@@ -485,7 +485,7 @@ public sealed class SqliteSchemaInitializationTests
                 .Select(static value => value.Id.Value).ToArray();
             actual.Should().Equal(expected);
         }
-        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     private static CollectionDefinition Collection() => new() { Id = "items", Name = "items", Kind = BaseCollectionKinds.Document, SchemaMode = SchemaMode.Loose, UnknownFields = UnknownFieldPolicy.Preserve };

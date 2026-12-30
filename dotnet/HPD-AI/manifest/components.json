@@ -533,7 +533,7 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-Environment.Framework/src/HPD-Environment.HostContainers/HPD-Environment.HostContainers.csproj",
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/HPD-Environment.Containers.Docker.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"
     },

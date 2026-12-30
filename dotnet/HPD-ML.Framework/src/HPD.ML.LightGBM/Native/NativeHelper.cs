@@ -29,8 +29,8 @@ internal static class NativeHelper
                 : "lib_lightgbm.so";
             throw new DllNotFoundException(
                 $"Training needs LightGBM's native library, which could not be loaded on {RuntimeInformation.RuntimeIdentifier}. " +
-                "HPD-ML-LightGBM brings it for win-x64, linux-x64 and osx-x64, where it also needs the OpenMP runtime " +
-                "(libgomp on Linux, libomp on macOS). On any other platform, install or build LightGBM and " +
+                "HPD-ML-LightGBM brings it for win-x64, linux-x64, linux-arm64, osx-x64 and osx-arm64. On linux-x64 and " +
+                "osx-x64 it also needs the OpenMP runtime (libgomp, libomp). On any other platform, install or build LightGBM and " +
                 $"put {file} next to the application. " +
                 $"Scoring, saving and loading trained models work without it. The loader said: {ex.Message}", ex);
         }

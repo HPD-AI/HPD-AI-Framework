@@ -157,12 +157,14 @@ public sealed class ManagedTerminalProtocolTests
     [Fact]
     public async Task PublicationCoordinator_AdmitsContendersInFifoOrder()
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var transport = new OrderedBlockingTransport();
         var coordinator = new TerminalPublicationCoordinator(transport);
         var first = Task.Run(() => coordinator.TryPublish("first"));
         await transport.FirstEntered.Task;
         var second = Task.Run(() => coordinator.TryPublish("second"));
-        await Task.Delay(20);
+        while (coordinator.QueuedCount == 0) // third must not get in line first
+            await Task.Delay(1, timeout.Token);
         var third = Task.Run(() => coordinator.TryPublish("third"));
         transport.ReleaseFirst.Set();
 

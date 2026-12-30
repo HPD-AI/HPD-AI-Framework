@@ -8,7 +8,7 @@ namespace HPD.TUI.Rendering;
 
 public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
 {
-    private readonly AsyncLocal<int> _dispatcherDepth = new();
+    private readonly DispatcherTurns _turns = new();
     public static readonly TimeSpan DefaultFrameInterval = TimeSpan.FromMilliseconds(16);
 
     private readonly ITerminal _terminal;
@@ -165,9 +165,8 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
         _stopRequested = false;
         OpenMailbox(mailbox);
         _surface = new ComponentSurface(RequestRender, () => CheckAccess());
-        _dispatcherDepth.Value++;
-        try { _surface.ReplaceRoot(_root); }
-        finally { _dispatcherDepth.Value--; }
+        using (_turns.Enter())
+            _surface.ReplaceRoot(_root);
         var inputPump = PumpInputAsync(mailbox, loopCts.Token);
 
         try
@@ -185,37 +184,30 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
                         _performanceCounters?.RecordPacingDeferral();
                         await Task.Delay(nextFrame - DateTimeOffset.UtcNow, loopCts.Token).ConfigureAwait(false);
                     }
-                    _dispatcherDepth.Value++;
                     try
                     {
-                        try
-                        {
-                            _renderer.SchedulingDelay = _oldestVisualRequestTimestamp == 0
-                                ? TimeSpan.Zero
-                                : System.Diagnostics.Stopwatch.GetElapsedTime(_oldestVisualRequestTimestamp);
-                            using (StartOperationWatchdog("frame-render/publication"))
-                                Render();
-                            _framesAdmitted++;
-                            _performanceCounters?.RecordFrameAdmitted();
-                            if (_owedVisualStates > 0) _owedVisualStates--;
-                            _oldestVisualRequestTimestamp = _owedVisualStates > 0
-                                ? System.Diagnostics.Stopwatch.GetTimestamp()
-                                : 0;
-                            dirty = _owedVisualStates > 0;
-                            _urgentRender = false;
-                            nextFrame = DateTimeOffset.UtcNow + options.FramePolicy.MinimumFrameInterval;
-                        }
-                        catch (TerminalBackpressureException)
-                        {
-                            _framesDeferredByBackpressure++;
-                            _performanceCounters?.RecordBackpressureDeferral();
-                            dirty = await WaitForWritableWhileDrainingAsync(mailbox, loopCts.Token)
-                                .ConfigureAwait(false);
-                        }
+                        _renderer.SchedulingDelay = _oldestVisualRequestTimestamp == 0
+                            ? TimeSpan.Zero
+                            : System.Diagnostics.Stopwatch.GetElapsedTime(_oldestVisualRequestTimestamp);
+                        using (StartOperationWatchdog("frame-render/publication"))
+                        using (_turns.Enter())
+                            Render();
+                        _framesAdmitted++;
+                        _performanceCounters?.RecordFrameAdmitted();
+                        if (_owedVisualStates > 0) _owedVisualStates--;
+                        _oldestVisualRequestTimestamp = _owedVisualStates > 0
+                            ? System.Diagnostics.Stopwatch.GetTimestamp()
+                            : 0;
+                        dirty = _owedVisualStates > 0;
+                        _urgentRender = false;
+                        nextFrame = DateTimeOffset.UtcNow + options.FramePolicy.MinimumFrameInterval;
                     }
-                    finally
+                    catch (TerminalBackpressureException)
                     {
-                        _dispatcherDepth.Value--;
+                        _framesDeferredByBackpressure++;
+                        _performanceCounters?.RecordBackpressureDeferral();
+                        dirty = await WaitForWritableWhileDrainingAsync(mailbox, loopCts.Token)
+                            .ConfigureAwait(false);
                     }
                     if (dirty)
                         continue;
@@ -234,12 +226,10 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
         }
         finally
         {
-            _dispatcherDepth.Value++;
-            try { Stopping?.Invoke(); }
-            finally { _dispatcherDepth.Value--; }
-            _dispatcherDepth.Value++;
-            try { _surface.Detach(); }
-            finally { _dispatcherDepth.Value--; }
+            using (_turns.Enter())
+                Stopping?.Invoke();
+            using (_turns.Enter())
+                _surface.Detach();
             _surface = null;
             CloseMailbox();
             var shutdown = _renderer.Shutdown();
@@ -396,9 +386,8 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
     private void RaiseStarted()
     {
         if (Started is not { } started) return;
-        _dispatcherDepth.Value++;
-        try { started(); }
-        finally { _dispatcherDepth.Value--; }
+        using (_turns.Enter())
+            started();
     }
 
     public void RequestRender()
@@ -441,7 +430,7 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
     }
 
     /// <inheritdoc />
-    public bool CheckAccess() => _dispatcherDepth.Value > 0;
+    public bool CheckAccess() => _turns.IsInside;
 
     /// <inheritdoc />
     /// <remarks>
@@ -543,7 +532,8 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
         EnqueueCallback(new TuiLoopEvent(
             TuiLoopEventKind.Callback,
             Callback: invocation,
-            OperationName: operationName));
+            OperationName: operationName,
+            IsAsync: true));
         return new ValueTask(cancellationToken.CanBeCanceled
             ? completion.Task.WaitAsync(cancellationToken)
             : completion.Task);
@@ -673,25 +663,18 @@ public sealed class ManagedTerminalTuiApplication : IDisposable, ITuiDispatcher
                         return false;
                     }
 
-                    _dispatcherDepth.Value++;
-                    try
-                    {
-                        var handled = HandleInput(in input, requestRender: false);
-                        dirty |= handled;
-                        if (handled) OweVisualState();
-                        _urgentRender |= handled;
-                    }
-                    finally { _dispatcherDepth.Value--; }
+                    bool handled;
+                    using (_turns.Enter())
+                        handled = HandleInput(in input, requestRender: false);
+                    dirty |= handled;
+                    if (handled) OweVisualState();
+                    _urgentRender |= handled;
                 }
                 else if (evt.Kind == TuiLoopEventKind.Callback)
                 {
-                    _dispatcherDepth.Value++;
-                    try
-                    {
-                        using var watchdog = StartOperationWatchdog(evt.OperationName ?? "callback");
+                    using (evt.IsAsync ? _turns.EnterAsync() : _turns.Enter())
+                    using (StartOperationWatchdog(evt.OperationName ?? "callback"))
                         await evt.Callback!().ConfigureAwait(false);
-                    }
-                    finally { _dispatcherDepth.Value--; }
                     dirty = true;
                     OweVisualState();
                 }

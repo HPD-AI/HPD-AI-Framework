@@ -12,7 +12,7 @@ public class ModelTests
     {
         var transform = ColumnSelectTransform.Keep("A");
         var parameters = new FakeParams();
-        var model = new Model(transform, parameters);
+        var model = new Model(transform, parameters, Contract: null);
 
         Assert.Same(transform, model.Transform);
         Assert.Same(parameters, model.Parameters);
@@ -23,8 +23,8 @@ public class ModelTests
     {
         var transform = ColumnSelectTransform.Keep("A");
         var parameters = new FakeParams();
-        var a = new Model(transform, parameters);
-        var b = new Model(transform, parameters);
+        var a = new Model(transform, parameters, Contract: null);
+        var b = new Model(transform, parameters, Contract: null);
 
         Assert.Equal(a, b);
     }
@@ -33,8 +33,8 @@ public class ModelTests
     public void RecordEquality_DifferentTransform_NotEqual()
     {
         var parameters = new FakeParams();
-        var a = new Model(ColumnSelectTransform.Keep("A"), parameters);
-        var b = new Model(ColumnSelectTransform.Keep("B"), parameters);
+        var a = new Model(ColumnSelectTransform.Keep("A"), parameters, Contract: null);
+        var b = new Model(ColumnSelectTransform.Keep("B"), parameters, Contract: null);
 
         Assert.NotEqual(a, b);
     }

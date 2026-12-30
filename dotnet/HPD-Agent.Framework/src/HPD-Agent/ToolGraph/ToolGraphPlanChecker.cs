@@ -254,9 +254,7 @@ internal sealed class ToolGraphPlanChecker
         var context = new Context(node, false, null, false);
         if (run.Each is { } each)
         {
-            var at = node.Path + ".each";
-            var source = Source(each, at, context);
-            node.Binding = source is null ? null : ItemOf(source.Value, at, each, listRequired: false);
+            node.Binding = EachItem(each, node.Path + ".each", context);
             node.Binds = true;
         }
         var inside = context with { AllowSelf = true };
@@ -267,7 +265,41 @@ internal sealed class ToolGraphPlanChecker
                 Add(ToolGraphPlanError.InvalidPlan, node.Path + ".repeat.max", "repeat.max must be at least 1.");
         }
         if (run is ToolStep { Args: { } args })
-            ScanJson(args, node.Path + ".args", context, ArgumentsOf(node));
+            ScanJson(args, node.Path + ".args", context, IsUnwrapped(node, args) ? null : ArgumentsOf(node));
+    }
+
+    // A tool that takes one object (its only argument) called with that object's fields directly in args: said once, with the fix.
+    private bool IsUnwrapped(Node node, JsonElement args)
+    {
+        if (ArgumentsOf(node) is not { IsUnknown: false, PropertyNames: [var only] } arguments || arguments.Property(only) is not { IsUnknown: false, IsObject: true } inner)
+            return false;
+        if (args.ValueKind != JsonValueKind.Object || args.TryGetProperty(only, out _) || !args.EnumerateObject().Any(property => inner.Property(property.Name) is not null))
+            return false;
+        var at = node.Path + ".args";
+        node.Unwrapped = true;
+        Add(ToolGraphPlanError.InvalidPlan, at, $"{node.Tool!.Name} takes one argument, '{only}'; its fields are written directly in args.", $"Write \"args\": {{\"{only}\": {{...}}}}.");
+        _fixes.Add(new ToolGraphWrapFix(at, only));
+        return true;
+    }
+
+    // The shape of an item of each: of the list a reference reads, or of the values written there.
+    private ResultShape? EachItem(JsonElement each, string at, Context context)
+    {
+        switch (each.ValueKind)
+        {
+            case JsonValueKind.String:
+                var text = each.GetString()!;
+                return Source(text, at, context) is { } source ? ItemOf(source, at, text, listRequired: false) : null;
+            case JsonValueKind.Array when each.GetRawText().Contains("${", StringComparison.Ordinal):
+                Add(ToolGraphPlanError.InvalidPlan, at, "A list written in 'each' holds plain values, not references.",
+                    "Join lists of earlier steps in a data step (\"from\": [\"${a}\", \"${b}\"]), or build the list in a value step (\"value\": [\"${a.id}\", 3]), and use \"${that_step}\" here.");
+                return null;
+            case JsonValueKind.Array:
+                return new ResultShape(ToolGraphShapes.Of(ToolGraphShapes.OfValues(each.EnumerateArray())), false);
+            default:
+                Add(ToolGraphPlanError.InvalidPlan, at, "'each' is a reference to a list, such as \"${open.items}\", or a list of values, such as [3, 17].");
+                return null;
+        }
     }
 
     // The input schema of a plan step's tool, where an argument's type is read from (null: not known, nothing is checked against it).
@@ -845,7 +877,7 @@ internal sealed class ToolGraphPlanChecker
             var disagrees = descriptor.Category == OperatorCategory.Comparison &&
                 others.Any(static types => types != ExpressionTypes.Any && (types & ExpressionTypes.Text) == 0);
             if (!takesText || disagrees)
-                _fixes.Add(new ToolGraphFix($"{here}[{index}]", text, "${item." + text + "}"));
+                _fixes.Add(new ToolGraphFieldFix($"{here}[{index}]", text, "${item." + text + "}"));
         }
     }
 
@@ -1283,7 +1315,7 @@ internal sealed class ToolGraphPlanChecker
     private void CheckLiteralArguments(Node node)
     {
         var step = (ToolStep)node.Step;
-        if (node.Tool is not { } tool)
+        if (node.Tool is not { } tool || node.Unwrapped)
             return;
         var args = step.Args is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } written ? written : EmptyObject;
         if (args.GetRawText().Contains("${", StringComparison.Ordinal))
@@ -1292,12 +1324,19 @@ internal sealed class ToolGraphPlanChecker
         if (tool is HPDAIFunctionFactory.HPDAIFunction { CanonicalInputContract: { } contract, UsesInvocationEnvelope: false })
         {
             foreach (var error in contract.Bind(args).Errors)
-                _errors.Add(BinderError(error, at, tool.Name));
+                _errors.Add(WithArguments(BinderError(error, at, tool.Name), error, tool));
         }
         else if (tool.JsonSchema.ValueKind == JsonValueKind.Object &&
                  !ToolGraphLiteralChecker.IsAssignable(args, SchemaCursor.Create(tool.JsonSchema), out var issue))
             Add(ToolGraphPlanError.TypeMismatch, at, issue!.Message);
     }
+
+    // An argument the tool does not have: say which it has.
+    private static ToolGraphPlanError WithArguments(ToolGraphPlanError error, ValidationError cause, AIFunction tool) =>
+        cause.ErrorCode == "unknown_property" && cause.Property is { Length: > 0 } property && !property.Contains('.') && !property.Contains('[') &&
+        SchemaCursor.Create(tool.JsonSchema).PropertyNames is { Count: > 0 } names
+            ? error with { Hint = $"The arguments of {tool.Name}: {string.Join(", ", names)}." }
+            : error;
 
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement;
 
@@ -1387,6 +1426,9 @@ internal sealed class ToolGraphPlanChecker
 
         /// <summary>Set while the shape is being derived, so steps that read each other get an unknown shape instead of recursing.</summary>
         public bool Computing { get; set; }
+
+        /// <summary>The fields of the tool's one object argument were written directly in args.</summary>
+        public bool Unwrapped { get; set; }
 
         /// <summary>Whether this step binds the current item of its <c>each</c> to <see cref="AsName"/>.</summary>
         public bool Binds { get; set; }

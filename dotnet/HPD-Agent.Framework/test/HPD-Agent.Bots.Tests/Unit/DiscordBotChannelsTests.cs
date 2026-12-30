@@ -20,14 +20,19 @@ public sealed partial class DiscordBotChannelsTests
 {
     private const string Api = "/api/v10";
 
-    private static FakeHttpApi Discord() => new((call, n) => call switch
+    // Posted messages are numbered p1, p2, … on their own: a call sent beside them, such as a reaction, may come first.
+    private static FakeHttpApi Discord()
     {
-        { Method: "GET" } when call.Path == $"{Api}/channels/t1" => """{"id":"t1","type":11,"name":"thread","parent_id":"c1"}""",
-        { Method: "POST" } when ThreadPath().Match(call.Path) is { Success: true } thread => $$"""{"id":"{{thread.Groups[1].Value}}"}""",
-        { Method: "POST" } when call.Path.EndsWith("/messages", StringComparison.Ordinal) => $$"""{"id":"p{{n}}"}""",
-        { Method: "POST" } when call.Path.StartsWith($"{Api}/webhooks/", StringComparison.Ordinal) => $$"""{"id":"f{{n}}"}""",
-        _ => null,
-    });
+        var posted = 0;
+        return new((call, n) => call switch
+        {
+            { Method: "GET" } when call.Path == $"{Api}/channels/t1" => """{"id":"t1","type":11,"name":"thread","parent_id":"c1"}""",
+            { Method: "POST" } when ThreadPath().Match(call.Path) is { Success: true } thread => $$"""{"id":"{{thread.Groups[1].Value}}"}""",
+            { Method: "POST" } when call.Path.EndsWith("/messages", StringComparison.Ordinal) => $$"""{"id":"p{{Interlocked.Increment(ref posted)}}"}""",
+            { Method: "POST" } when call.Path.StartsWith($"{Api}/webhooks/", StringComparison.Ordinal) => $$"""{"id":"f{{n}}"}""",
+            _ => null,
+        });
+    }
 
     [GeneratedRegex(@"/channels/[^/]+/messages/([^/]+)/threads$")]
     private static partial Regex ThreadPath();
@@ -129,7 +134,7 @@ public sealed partial class DiscordBotChannelsTests
 
         await SendAsync(bot, Mention("m1"));
         await SendAsync(bot, Mention("m1"));
-        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p2", "Hello");
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "Hello");
 
         client.Calls.Should().Be(1);
         discord.CallsTo("POST", $"{Api}/channels/t1/messages").Should().ContainSingle("only the placeholder is posted");
@@ -160,7 +165,7 @@ public sealed partial class DiscordBotChannelsTests
         await using var bot = Bot(runtime, discord);
 
         await SendAsync(bot, Mention("m1", channelId: "c1", channelType: 0));
-        await WaitForEditAsync(discord, $"{Api}/channels/m1/messages/p2", "Hello");
+        await WaitForEditAsync(discord, $"{Api}/channels/m1/messages/p1", "Hello");
 
         discord.CallsTo("POST", $"{Api}/channels/c1/messages/m1/threads").Should().ContainSingle()
             .Which.Body.Should().Contain("Reply to Ada");
@@ -179,7 +184,7 @@ public sealed partial class DiscordBotChannelsTests
         await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
         await SendAsync(bot, Mention("m2", content: "<@app1> and this"));
         client.Release();
-        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p2", "Hello");
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "Hello");
 
         discord.CallsTo("PUT", $"{Api}/channels/t1/messages/m2/reactions/").Should().ContainSingle();
         Placeholders(discord).Should().Be(1, "the joined message starts no turn of its own");
@@ -347,7 +352,7 @@ public sealed partial class DiscordBotChannelsTests
         await discord.WaitForAsync(call =>
             (call.Method == "POST" || call.Method == "PATCH") &&
             Content(call) == "(stopped)", "the turn ended stopped");
-        Buttons(discord.CallsTo("PATCH", $"{Api}/channels/t1/messages/p2").Last()).Should().BeEmpty();
+        Buttons(discord.CallsTo("PATCH", $"{Api}/channels/t1/messages/p1").Last()).Should().BeEmpty();
     }
 
     [Fact]
@@ -359,21 +364,41 @@ public sealed partial class DiscordBotChannelsTests
         await using var bot = Bot(runtime, discord);
 
         await SendAsync(bot, Mention("m1"));
-        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
-        var response = await RespondAsync(bot, """
-            {
-              "id":"i5","application_id":"app1","type":2,"token":"tok5","version":1,
-              "data":{"name":"stop"},
-              "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
-              "user":{"id":"u1","username":"ada","global_name":"Ada"}
-            }
-            """);
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "Hel");
+        var response = await RespondAsync(bot, StopCommand);
 
         response.Should().Contain("\"type\":5");
         await discord.WaitForAsync(call => call.Method == "POST" && Content(call) == "(stopped)", "the turn ended stopped");
         await WaitForEditAsync(discord, $"{Api}/webhooks/app1/tok5/messages/@original", "Stopped.");
         client.Calls.Should().Be(1, "/stop is not sent to the agent");
     }
+
+    [Fact]
+    public async Task StopCommand_BeforeAnyText_ShowsItInThePlaceholder()
+    {
+        var client = new ScriptedChatClient { HeldBeforeText = true };
+        await using var runtime = await BotTestRuntime.BuildAsync(client);
+        var discord = Discord();
+        await using var bot = Bot(runtime, discord);
+
+        await SendAsync(bot, Mention("m1"));
+        await BotTestRuntime.WaitUntilAsync(() => client.Calls >= 1, "the turn called the model");
+        await RespondAsync(bot, StopCommand);
+
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "(stopped)");
+        await WaitForEditAsync(discord, $"{Api}/webhooks/app1/tok5/messages/@original", "Stopped.");
+        discord.Calls.Should().NotContain(call => call.Method == "POST" && Content(call) == "(stopped)");
+        client.Calls.Should().Be(1, "/stop is not sent to the agent");
+    }
+
+    private const string StopCommand = """
+        {
+          "id":"i5","application_id":"app1","type":2,"token":"tok5","version":1,
+          "data":{"name":"stop"},
+          "guild_id":"g1","channel_id":"t1","channel":{"id":"t1","type":11,"parent_id":"c1"},
+          "user":{"id":"u1","username":"ada","global_name":"Ada"}
+        }
+        """;
 
     [Fact]
     public async Task Attachments_AreDownloadedIntoTheInput_AndOneTooLargeIsNamed()
@@ -389,7 +414,7 @@ public sealed partial class DiscordBotChannelsTests
             [{"id":"a1","filename":"notes.txt","url":"{{url}}","content_type":"text/plain","size":5},
              {"id":"a2","filename":"huge.bin","url":"https://cdn.discordapp.com/huge.bin","content_type":"application/octet-stream","size":999999}]
             """));
-        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p2", "Hello");
+        await WaitForEditAsync(discord, $"{Api}/channels/t1/messages/p1", "Hello");
 
         var input = client.Requests.Single().Last(message => message.Role == ChatRole.User);
         var data = input.Contents.OfType<DataContent>().Should().ContainSingle().Subject;

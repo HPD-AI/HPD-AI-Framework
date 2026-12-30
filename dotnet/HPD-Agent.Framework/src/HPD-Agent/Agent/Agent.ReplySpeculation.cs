@@ -45,9 +45,8 @@ internal sealed partial class Agent
                 loaded, inputMessages, chatOptions, Name, cancellationToken, catalogLease?.Snapshot.Functions)
                 .ConfigureAwait(false);
             // The same tools a turn's request carries, result shapes included, so the turn can take this reply.
-            var options = _resultShapedTools.Apply(
+            var options = _modelFacingTools.Apply(
                 ComposeFirstIterationOptions(turn with { CatalogLease = catalogLease }, runConfig), Config, runConfig);
-            var messages = ProjectMessagesForModelHistory(turn.MessagesForLLM, Config?.IncludeReasoningInModelHistory == true);
 
             clientLease = await _chatClientResolver.ResolveAsync(
                 new AgentChatClientResolutionRequest
@@ -57,6 +56,12 @@ internal sealed partial class Agent
                     BuilderDefault = _defaultChatClientHandle
                 },
                 cancellationToken).ConfigureAwait(false);
+            Providers.PromptCacheKeyChatClient.Set(options, clientLease.Client, thread.SessionId, thread.ThreadId);
+            var messages = ModelHistory.Project(
+                turn.MessagesForLLM,
+                null,
+                Config?.IncludeReasoningInModelHistory != false,
+                ModelHistory.OriginOf(clientLease.Handle.ExecutionIdentity));
 
             var speculation = new ReplySpeculation(
                 thread, inputMessages[0], messages, options.Clone(), clientLease.Handle.ExecutionIdentity);

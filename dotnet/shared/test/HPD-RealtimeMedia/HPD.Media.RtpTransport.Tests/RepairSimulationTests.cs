@@ -24,7 +24,7 @@ public sealed class RepairSimulationTests(ITestOutputHelper output)
         double median = done.Count == 0 ? 0 : done[done.Count / 2];
         double max = done.Count == 0 ? 0 : done[^1];
         double share = times.Count == 0 ? 1 : within / (double)times.Count;
-        output.WriteLine($"rtx={rtx} loss={loss:P0} other={otherLoss:P0} seed={seed}: {times.Count} lost, {done.Count} recovered, {within} within {Bound} ms; median {median:F0} ms, max {max:F0} ms; NACKs sent {loop.Receiver.Statistics.NacksSent}, requests {loop.Receiver.Statistics.NackRequests}, retransmitted {loop.Sender.Statistics.RetransmittedPackets}, skipped {loop.Sender.Statistics.RetransmissionsSkipped}, recovered-flag {loop.DeliveredRecovered.Values.Count(static r => r)}");
+        output.WriteLine($"rtx={rtx} loss={loss:P0} other={otherLoss:P0} seed={seed}: {times.Count} lost, {done.Count} recovered, {within} within {Bound} ms; median {median:F0} ms, max {max:F0} ms; NACKs sent {loop.Receiver.Statistics.NacksSent}, requests {loop.Receiver.Statistics.NackRequests}, retransmitted {loop.Sender.GetStatistics(0).RetransmittedPackets}, skipped {loop.Sender.GetStatistics(0).RetransmissionsSkipped}, recovered-flag {loop.DeliveredRecovered.Values.Count(static r => r)}");
         return (times.Count, done.Count, median, max, share, loop);
     }
 
@@ -45,7 +45,7 @@ public sealed class RepairSimulationTests(ITestOutputHelper output)
         if (rtx)
         {
             Assert.True(loop.DeliveredRecovered.Count(static r => r.Value) >= lost, "every recovery went through RTX");
-            Assert.Equal(0, loop.Sender.Statistics.RetransmittedPackets - loop.Sender.Statistics.RtxPacketsSent);
+            Assert.Equal(0, loop.Sender.GetStatistics(0).RetransmittedPackets - loop.Sender.GetStatistics(0).RtxPacketsSent);
         }
         else
         {

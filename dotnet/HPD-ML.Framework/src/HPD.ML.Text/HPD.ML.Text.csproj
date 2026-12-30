@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
+    <ProjectReference Include="../HPD.ML.NeuralNetworks/HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>
 
 </Project>

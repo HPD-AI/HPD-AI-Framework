@@ -1,0 +1,24 @@
+// D3D11 and the WinRT capture interop the Windows.Graphics.Capture route needs.
+D3D11CreateDevice
+ID3D11Device
+ID3D11DeviceContext
+ID3D11Texture2D
+D3D11_TEXTURE2D_DESC
+D3D11_MAPPED_SUBRESOURCE
+D3D11_SDK_VERSION
+D3D_DRIVER_TYPE
+D3D11_CREATE_DEVICE_FLAG
+D3D11_USAGE
+D3D11_CPU_ACCESS_FLAG
+D3D11_MAP
+IDXGIDevice
+CreateDirect3D11DeviceFromDXGIDevice
+IGraphicsCaptureItemInterop
+IDirect3DDxgiInterfaceAccess
+DwmGetWindowAttribute
+DWMWINDOWATTRIBUTE
+MonitorFromPoint
+MONITOR_FROM_FLAGS
+GetMonitorInfo
+MONITORINFO
+IInspectable

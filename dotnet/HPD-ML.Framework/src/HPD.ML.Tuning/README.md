@@ -51,7 +51,7 @@ Some options are a `float`, such as `L2Regularization` here. Then write `0.001f`
 
 ## What it does
 
-1. It splits the rows into 5 parts. Each try trains 5 times, each time on 4 of the parts, and is measured on the fifth. All tries
+1. It splits the rows into 5 parts (see `SplitBy` in HPD-ML-Core). Each try trains 5 times, each time on 4 of the parts, and is measured on the fifth. All tries
    have the same parts. What a pipeline learns, such as an average to scale by, comes from the 4 parts only.
 2. The first 10 tries are random, apart from the start. The later ones stay near those that did well.
 3. A try that is worse than the best one on each of its first two parts is stopped there.
@@ -69,5 +69,7 @@ the search goes on. If the first three fail, it ends with an error that shows wh
   all rows comes on top of the limit.
 - **The same `Seed` gives the same result**, if the learners that have a `Seed` get one too and there is no `TimeLimit`.
 - **A metric of your own** needs to say which way is better: `Goal = MetricGoal.Minimize`.
-- **It splits at random.** Do not use it where later rows depend on earlier ones, such as a forecast: it would learn from the future.
+- **It splits at random**, or by the searches of a ranker. Where rows of one customer belong together, set
+  `SplitBy = SplitBy.Group("CustomerId")`. Where later rows depend on earlier ones, such as a forecast, set
+  `SplitBy = SplitBy.Time("Date")`, or it would learn from the future.
 - One try runs at a time, because the learners use all cores already.

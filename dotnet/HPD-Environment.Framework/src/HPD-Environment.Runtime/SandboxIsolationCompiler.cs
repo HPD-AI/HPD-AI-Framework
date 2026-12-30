@@ -83,6 +83,8 @@ public static class SandboxIsolationCompiler
                 AllowStdin = policy.Interactive.AllowStdin,
                 AllowLocalBinding = policy.Interactive.AllowLocalBinding,
                 AllowedMachLookups = policy.Interactive.AllowedMachLookups,
+                PrivateDesktop = policy.Interactive.PrivateDesktop,
+                SessionAccount = policy.Interactive.SessionAccount,
             },
             Violations = new SandboxViolationIsolationPlan
             {
@@ -112,6 +114,7 @@ public static class SandboxIsolationCompiler
             DangerousPaths = policy.DangerousPaths,
             Symlinks = policy.Symlinks,
             MoveProtection = policy.MoveProtection,
+            RootView = policy.RootView,
         };
     }
 

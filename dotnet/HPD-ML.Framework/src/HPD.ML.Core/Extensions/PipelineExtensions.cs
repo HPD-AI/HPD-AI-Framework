@@ -71,14 +71,23 @@ public static class PipelineExtensions
         /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
         /// </param>
         /// <param name="ct">Stops the training with an <see cref="OperationCanceledException"/>.</param>
-        public IModel Fit(IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
-            => learner.Fit(new LearnerInput(data, validation, from), ct);
+        /// <param name="keepReference">
+        /// False to keep no summary of the training data in the model (<see cref="ReferenceExtensions"/>).
+        /// </param>
+        public IModel Fit(
+            IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default,
+            bool keepReference = true)
+        {
+            var model = learner.Fit(new LearnerInput(data, validation, from), ct);
+            return keepReference ? model.WithReference(data, ct) : model;
+        }
 
         /// <summary>Fits in the background, on the thread pool.</summary>
         /// <inheritdoc cref="extension(ILearner).Fit(IDataHandle, IDataHandle?, IModel?, CancellationToken)" path="/param"/>
         public Task<IModel> FitAsync(
-            IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default)
-            => learner.FitAsync(new LearnerInput(data, validation, from), ct);
+            IDataHandle data, IDataHandle? validation = null, IModel? from = null, CancellationToken ct = default,
+            bool keepReference = true)
+            => Task.Run(() => learner.Fit(data, validation, from, ct, keepReference), ct);
 
         /// <summary>Fits in the background, on the thread pool.</summary>
         public Task<IModel> FitAsync(LearnerInput input, CancellationToken ct = default)

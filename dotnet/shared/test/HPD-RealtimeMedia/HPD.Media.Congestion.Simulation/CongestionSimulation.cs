@@ -628,7 +628,7 @@ public sealed class CongestionSimulation : IDisposable
             audioTimestamp += (uint)(clockRate / 50);
             try
             {
-                audioSender!.Send(new RtpOutgoingPayload { Payload = new byte[payload], Timestamp = audioTimestamp, Priority = RtpPacketPriority.Audio });
+                audioSender!.Send(0, new RtpOutgoingPayload { Payload = new byte[payload], Timestamp = audioTimestamp, Priority = RtpPacketPriority.Audio });
             }
             catch (ObjectDisposedException)
             {
@@ -642,7 +642,7 @@ public sealed class CongestionSimulation : IDisposable
     private void VideoTick()
     {
         long rate = VideoRate();
-        if (!Stopped && rate > 0 && !(options.DropFramesAbove is { } limit && videoSender!.QueuedDuration > limit))
+        if (!Stopped && rate > 0 && !(options.DropFramesAbove is { } limit && videoSender!.QueuedDuration(0) > limit))
         {
             int frameBytes = (int)(rate / 8 / 30);
             int maxPayload = videoSender!.MaxPayloadSize;
@@ -653,7 +653,7 @@ public sealed class CongestionSimulation : IDisposable
             {
                 for (int i = 0; i < packets; i++)
                 {
-                    videoSender.Send(new RtpOutgoingPayload
+                    videoSender.Send(0, new RtpOutgoingPayload
                     {
                         Payload = new byte[each],
                         Timestamp = videoTimestamp,
@@ -774,7 +774,7 @@ public sealed class CongestionSimulation : IDisposable
     private void AwaitKeyFrameRequests()
     {
         long started = Environment.TickCount64;
-        while (sendingPipeline!.Send!.KeyFrameRequestsReceived < videoSender!.Statistics.KeyFrameRequestsServed)
+        while (sendingPipeline!.Send!.KeyFrameRequestsReceived < videoSender!.GetStatistics(0).KeyFrameRequestsServed)
         {
             Thread.Yield();
             if (Environment.TickCount64 - started > 20_000)

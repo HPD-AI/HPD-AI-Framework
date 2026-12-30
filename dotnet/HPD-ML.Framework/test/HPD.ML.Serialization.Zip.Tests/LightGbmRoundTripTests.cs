@@ -84,7 +84,7 @@ public class LightGbmRoundTripTests
         var parameters = new TreeEnsembleParameters(new TreeEnsemble(trees, 0, 1, averagesTrees: true));
         var loaded = (TreeEnsembleParameters)RoundTrip.SaveAndLoad(new Model(
             new TreeEnsembleScoringTransform(parameters, "Inputs", TreeEnsembleScoringTransform.OutputMode.LogLinkRegression),
-            parameters)).Parameters;
+            parameters, new Schema([new Column("Inputs", FieldType.Vector<float>(1))]))).Parameters;
 
         Assert.True(loaded.Ensemble.AveragesTrees);
         Assert.Equal(routes, loaded.Ensemble.Trees.Select(t => Assert.Single(t.MissingValues)));

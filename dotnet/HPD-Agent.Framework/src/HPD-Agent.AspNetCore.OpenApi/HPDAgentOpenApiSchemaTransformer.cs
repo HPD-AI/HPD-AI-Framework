@@ -24,6 +24,7 @@ internal sealed class HPDAgentOpenApiSchemaTransformer : IOpenApiSchemaTransform
     // inside. Each one registers here with the description its generated table produces (no reflection); a later setting adds one line.
     private static readonly IReadOnlyDictionary<Type, Func<SettingsDescription>> SettingsTypes = new Dictionary<Type, Func<SettingsDescription>>
     {
+        [typeof(ToolInputSettings)] = static () => HPD.Agent.Settings.Describe<ToolInputSettings>(),
         [typeof(ToolOutputSettings)] = static () => HPD.Agent.Settings.Describe<ToolOutputSettings>(),
         [typeof(ContentRetrievalLimits)] = static () => HPD.Agent.Settings.DescribeValue<ContentRetrievalLimits>(),
         [typeof(CompactionSettings)] = static () => HPD.Agent.Settings.Describe<CompactionSettings>(),

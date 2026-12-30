@@ -135,7 +135,7 @@ public sealed class RtcpReportTests
         RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.LocalSsrc, Clock = clock });
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(TransportKit.Parameters(sender, receiver));
-        sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
+        sender.Send(0, new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 5 });
         await path.WaitForSentAsync(1);                                            // a sender reports once a packet left
 
         time.Advance(TimeSpan.FromSeconds(2.2));
@@ -197,7 +197,7 @@ public sealed class RtcpReportTests
         RtpSender second = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Later });
         RtpTransportParameters parameters = TransportKit.Parameters(kit.Sender, kit.Receiver);
         kit.Transport.Apply(parameters with { Senders = [.. parameters.Senders, parameters.Senders[0] with { Sender = second, Mid = "1" }] });
-        second.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 0 });
+        second.Send(0, new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 0 });
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets == 2);
 
         Assert.InRange(await ReportedWithinAsync(Later), 0, 1.0001);
@@ -290,7 +290,7 @@ public sealed class RtcpReportTests
             ]
         });
         await kit.SendAsync(0);
-        second.Send(new RtpOutgoingPayload { Payload = new byte[30], Timestamp = 10 });
+        second.Send(0, new RtpOutgoingPayload { Payload = new byte[30], Timestamp = 10 });
         await kit.Path.WaitForSentAsync(2);                                        // a sender reports once a packet left
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 1, 960));
         kit.Process(Wire.Rtp(Wire.PeerSsrc, 2, 1920));
@@ -471,7 +471,7 @@ public sealed class RtcpReportTests
         // Sent at now - 0.30 s (LSR), held by the peer for 0.10 s (DLSR): the round trip is 0.20 s (RFC 3550 section 6.4.1).
         kit.Process(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, lastSr: nowCompact - (uint)(0.30 * 65536), delay: (uint)(0.10 * 65536), highest: 4000)));
 
-        RtpSenderStatistics statistics = kit.Sender.Statistics;
+        RtpSenderStatistics statistics = kit.Sender.GetStatistics(0);
         Assert.Equal(4000u, statistics.RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);
         Assert.InRange(statistics.RoundTripTime!.Value.TotalSeconds, 0.19, 0.21);
     }
@@ -488,7 +488,7 @@ public sealed class RtcpReportTests
 
         kit.Process(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, lastSr: nowCompact - (uint)(0.10 * 65536), delay: (uint)(delay * 65536))));
 
-        Assert.Equal(TimeSpan.FromMilliseconds(1), kit.Sender.Statistics.RoundTripTime);
+        Assert.Equal(TimeSpan.FromMilliseconds(1), kit.Sender.GetStatistics(0).RoundTripTime);
     }
 
     [Fact]
@@ -498,8 +498,8 @@ public sealed class RtcpReportTests
         kit.Process(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(0x99999999)));
         kit.Process(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc)));
 
-        Assert.NotNull(kit.Sender.Statistics.RemoteReport);
-        Assert.Null(kit.Sender.Statistics.RoundTripTime);
+        Assert.NotNull(kit.Sender.GetStatistics(0).RemoteReport);
+        Assert.Null(kit.Sender.GetStatistics(0).RoundTripTime);
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public sealed class RtcpReportTests
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Fir(Wire.PeerSsrc, Wire.LocalSsrc)));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Remb(Wire.PeerSsrc, Wire.LocalSsrc, 300_000)));
 
-        RtpSenderStatistics statistics = kit.Sender.Statistics;
+        RtpSenderStatistics statistics = kit.Sender.GetStatistics(0);
         Assert.Equal(1, statistics.PictureLossIndicationsReceived);
         Assert.Equal(1, statistics.FullIntraRequestsReceived);
         Assert.Equal(1, statistics.RembReceived);
@@ -525,7 +525,7 @@ public sealed class RtcpReportTests
 
         kit.Process(Wire.Join(Wire.Unknown(), Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, highest: 777)), Wire.Unknown(211)));
 
-        Assert.Equal(777u, kit.Sender.Statistics.RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);
+        Assert.Equal(777u, kit.Sender.GetStatistics(0).RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);
         Assert.Equal(2, kit.Transport.Statistics.UnknownRtcpPackets);
         Assert.Equal(1, kit.Transport.Statistics.ReceivedRtcpPackets);
     }
@@ -581,7 +581,7 @@ public sealed class RtcpReportTests
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Bye(Wire.PeerSsrc)));
 
         Assert.Single(kit.Transport.Senders);
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
     }
 
     [Fact]
@@ -602,7 +602,7 @@ public sealed class RtcpReportTests
         Assert.NotNull(pair.Right.Receiver.RemoteSenderReport);
         Assert.Equal(Wire.LocalSsrc, pair.Right.Receiver.RemoteSenderReport!.Value.Ssrc);
         Assert.Equal(0, pair.Right.Transport.Statistics.RejectedSrtpPackets);
-        Assert.NotNull(pair.Left.Sender.Statistics.RemoteReport);
+        Assert.NotNull(pair.Left.Sender.GetStatistics(0).RemoteReport);
     }
 
     [Fact]

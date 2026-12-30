@@ -27,7 +27,7 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
         _threshold = threshold;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
@@ -42,7 +42,7 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, GetOutputSchema(input.Schema),
+        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
             new ComputedColumns<(double Score, double Probability)>([_featureColumn], () => row =>
             {
                 double score = _params.Score(row, _featureColumn);

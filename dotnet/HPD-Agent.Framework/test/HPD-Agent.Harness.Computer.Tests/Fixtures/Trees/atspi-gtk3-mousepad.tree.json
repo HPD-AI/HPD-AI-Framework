@@ -1,0 +1,7533 @@
+{
+  "format": "hpd-tree-capture/1",
+  "app": "mousepad",
+  "toolkit": "gtk3",
+  "platform": "Atspi",
+  "title": "Untitled 1 - Mousepad",
+  "source": "linux census, Xvfb \u002B openbox",
+  "walk_ms": 254,
+  "window": "atspi|18719|637623|:1.2|/org/a11y/atspi/accessible/1",
+  "complete": true,
+  "incomplete_reason": null,
+  "node_count": 126,
+  "nodes": [
+    {
+      "index": 0,
+      "parent": null,
+      "depth": 0,
+      "role": "window",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Untitled 1 - Mousepad"
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          319,
+          259,
+          642,
+          505
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/1",
+      "fields": {
+        "index_path": "0",
+        "name": "Untitled 1 - Mousepad",
+        "role": "FRAME"
+      },
+      "native_role": "FRAME",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ACTIVE",
+          "ENABLED",
+          "RESIZABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "parent": 0,
+      "depth": 1,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          279,
+          640,
+          480
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/2",
+      "fields": {
+        "index_path": "0.0",
+        "parent_role": "window",
+        "role": "FILLER"
+      },
+      "native_role": "FILLER",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "SHOWING",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          279,
+          640,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/3",
+      "fields": {
+        "index_path": "0.0.0",
+        "parent_role": "group",
+        "role": "FILLER"
+      },
+      "native_role": "FILLER",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "parent": 2,
+      "depth": 3,
+      "role": "menubar",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          279,
+          640,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/9",
+      "fields": {
+        "index_path": "0.0.0.0",
+        "parent_role": "group",
+        "role": "MENU_BAR"
+      },
+      "native_role": "MENU_BAR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "File"
+      },
+      "description": {
+        "known": "File menu"
+      },
+      "bounds": {
+        "known": [
+          320,
+          279,
+          38,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/10",
+      "fields": {
+        "index_path": "0.0.0.0.0",
+        "name": "File",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New      "
+      },
+      "description": {
+        "known": "Create a new document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/16",
+      "fields": {
+        "index_path": "0.0.0.0.0.0",
+        "name": "New      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New Window      "
+      },
+      "description": {
+        "known": "Create a new document in a new window"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/17",
+      "fields": {
+        "index_path": "0.0.0.0.0.1",
+        "name": "New Window      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "parent": 4,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New From Template      "
+      },
+      "description": {
+        "known": "Create a new document from a template"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/18",
+      "fields": {
+        "index_path": "0.0.0.0.0.2",
+        "name": "New From Template      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "parent": 4,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/19",
+      "fields": {
+        "index_path": "0.0.0.0.0.3",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open...      "
+      },
+      "description": {
+        "known": "Open a file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/20",
+      "fields": {
+        "index_path": "0.0.0.0.0.4",
+        "name": "Open...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "parent": 4,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open Recent      "
+      },
+      "description": {
+        "known": "Open a recently used file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/21",
+      "fields": {
+        "index_path": "0.0.0.0.0.5",
+        "name": "Open Recent      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 1,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "parent": 4,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/22",
+      "fields": {
+        "index_path": "0.0.0.0.0.6",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Save      "
+      },
+      "description": {
+        "known": "Save the current document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/23",
+      "fields": {
+        "index_path": "0.0.0.0.0.7",
+        "name": "Save      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Save As...      "
+      },
+      "description": {
+        "known": "Save current document as another file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/24",
+      "fields": {
+        "index_path": "0.0.0.0.0.8",
+        "name": "Save As...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Save All      "
+      },
+      "description": {
+        "known": "Save all document in this window"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/25",
+      "fields": {
+        "index_path": "0.0.0.0.0.9",
+        "name": "Save All      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 15,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Reload      "
+      },
+      "description": {
+        "known": "Reload file from disk"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/26",
+      "fields": {
+        "index_path": "0.0.0.0.0.10",
+        "name": "Reload      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 16,
+      "parent": 4,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/27",
+      "fields": {
+        "index_path": "0.0.0.0.0.11",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 17,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Print...      "
+      },
+      "description": {
+        "known": "Print the current document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/28",
+      "fields": {
+        "index_path": "0.0.0.0.0.12",
+        "name": "Print...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 18,
+      "parent": 4,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/29",
+      "fields": {
+        "index_path": "0.0.0.0.0.13",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 19,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Detach Tab      "
+      },
+      "description": {
+        "known": "Move the current document to a new window"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/30",
+      "fields": {
+        "index_path": "0.0.0.0.0.14",
+        "name": "Detach Tab      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 20,
+      "parent": 4,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/31",
+      "fields": {
+        "index_path": "0.0.0.0.0.15",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 21,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close Tab      "
+      },
+      "description": {
+        "known": "Close the current document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/32",
+      "fields": {
+        "index_path": "0.0.0.0.0.16",
+        "name": "Close Tab      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 22,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close Window      "
+      },
+      "description": {
+        "known": "Close this window"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/33",
+      "fields": {
+        "index_path": "0.0.0.0.0.17",
+        "name": "Close Window      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 23,
+      "parent": 4,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Quit      "
+      },
+      "description": {
+        "known": "Quit Mousepad"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/34",
+      "fields": {
+        "index_path": "0.0.0.0.0.18",
+        "name": "Quit      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 24,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Edit"
+      },
+      "description": {
+        "known": "Edit menu"
+      },
+      "bounds": {
+        "known": [
+          358,
+          279,
+          39,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/11",
+      "fields": {
+        "index_path": "0.0.0.0.1",
+        "name": "Edit",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 25,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Undo      "
+      },
+      "description": {
+        "known": "Undo the last action"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/36",
+      "fields": {
+        "index_path": "0.0.0.0.1.0",
+        "name": "Undo      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 26,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Redo      "
+      },
+      "description": {
+        "known": "Redo the last undone action"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/37",
+      "fields": {
+        "index_path": "0.0.0.0.1.1",
+        "name": "Redo      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 27,
+      "parent": 24,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/38",
+      "fields": {
+        "index_path": "0.0.0.0.1.2",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 28,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Cut      "
+      },
+      "description": {
+        "known": "Cut the selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/39",
+      "fields": {
+        "index_path": "0.0.0.0.1.3",
+        "name": "Cut      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 29,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Copy      "
+      },
+      "description": {
+        "known": "Copy the selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/40",
+      "fields": {
+        "index_path": "0.0.0.0.1.4",
+        "name": "Copy      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 30,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Paste      "
+      },
+      "description": {
+        "known": "Paste the clipboard"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/41",
+      "fields": {
+        "index_path": "0.0.0.0.1.5",
+        "name": "Paste      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 31,
+      "parent": 24,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Paste Special      "
+      },
+      "description": {
+        "known": "Paste the clipboard in a special way"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/42",
+      "fields": {
+        "index_path": "0.0.0.0.1.6",
+        "name": "Paste Special      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 2,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 32,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Delete Selection      "
+      },
+      "description": {
+        "known": "Delete the current selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/43",
+      "fields": {
+        "index_path": "0.0.0.0.1.7",
+        "name": "Delete Selection      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 33,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Delete Line      "
+      },
+      "description": {
+        "known": "Delete the current line"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/44",
+      "fields": {
+        "index_path": "0.0.0.0.1.8",
+        "name": "Delete Line      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 34,
+      "parent": 24,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/45",
+      "fields": {
+        "index_path": "0.0.0.0.1.9",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 35,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Select All      "
+      },
+      "description": {
+        "known": "Select the text in the entire document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/46",
+      "fields": {
+        "index_path": "0.0.0.0.1.10",
+        "name": "Select All      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 36,
+      "parent": 24,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/47",
+      "fields": {
+        "index_path": "0.0.0.0.1.11",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 37,
+      "parent": 24,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Convert      "
+      },
+      "description": {
+        "known": "Convert text in different ways"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/48",
+      "fields": {
+        "index_path": "0.0.0.0.1.12",
+        "name": "Convert      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 11,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 38,
+      "parent": 24,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Move      "
+      },
+      "description": {
+        "known": "Move content in different ways"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/49",
+      "fields": {
+        "index_path": "0.0.0.0.1.13",
+        "name": "Move      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 4,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 39,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Duplicate Line / Selection      "
+      },
+      "description": {
+        "known": "Duplicate the current line or selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/50",
+      "fields": {
+        "index_path": "0.0.0.0.1.14",
+        "name": "Duplicate Line / Selection      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 40,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Increase Indent      "
+      },
+      "description": {
+        "known": "Increase the indentation of the selection or current line"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/51",
+      "fields": {
+        "index_path": "0.0.0.0.1.15",
+        "name": "Increase Indent      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 41,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Decrease Indent      "
+      },
+      "description": {
+        "known": "Decrease the indentation of the selection or current line"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/52",
+      "fields": {
+        "index_path": "0.0.0.0.1.16",
+        "name": "Decrease Indent      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 42,
+      "parent": 24,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/53",
+      "fields": {
+        "index_path": "0.0.0.0.1.17",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 43,
+      "parent": 24,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Preferences...      "
+      },
+      "description": {
+        "known": "Show the preferences dialog"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/54",
+      "fields": {
+        "index_path": "0.0.0.0.1.18",
+        "name": "Preferences...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 44,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Search"
+      },
+      "description": {
+        "known": "Search menu"
+      },
+      "bounds": {
+        "known": [
+          397,
+          279,
+          61,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/12",
+      "fields": {
+        "index_path": "0.0.0.0.2",
+        "name": "Search",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 45,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find      "
+      },
+      "description": {
+        "known": "Search for text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/72",
+      "fields": {
+        "index_path": "0.0.0.0.2.0",
+        "name": "Find      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 46,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find Next      "
+      },
+      "description": {
+        "known": "Search forwards for the same text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/73",
+      "fields": {
+        "index_path": "0.0.0.0.2.1",
+        "name": "Find Next      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 47,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find Previous      "
+      },
+      "description": {
+        "known": "Search backwards for the same text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/74",
+      "fields": {
+        "index_path": "0.0.0.0.2.2",
+        "name": "Find Previous      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 48,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find and Replace...      "
+      },
+      "description": {
+        "known": "Search for and replace text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/75",
+      "fields": {
+        "index_path": "0.0.0.0.2.3",
+        "name": "Find and Replace...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 49,
+      "parent": 44,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/76",
+      "fields": {
+        "index_path": "0.0.0.0.2.4",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 50,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Incremental Search      "
+      },
+      "description": {
+        "known": "Automatically select the search result and scroll the view"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/77",
+      "fields": {
+        "index_path": "0.0.0.0.2.5",
+        "name": "Incremental Search      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 51,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Highlight All      "
+      },
+      "description": {
+        "known": "Highlight the search matches"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/78",
+      "fields": {
+        "index_path": "0.0.0.0.2.6",
+        "name": "Highlight All      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 52,
+      "parent": 44,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/79",
+      "fields": {
+        "index_path": "0.0.0.0.2.7",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 53,
+      "parent": 44,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Go to...      "
+      },
+      "description": {
+        "known": "Go to a specific location in the document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/80",
+      "fields": {
+        "index_path": "0.0.0.0.2.8",
+        "name": "Go to...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 54,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "View"
+      },
+      "description": {
+        "known": "View menu"
+      },
+      "bounds": {
+        "known": [
+          458,
+          279,
+          47,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/13",
+      "fields": {
+        "index_path": "0.0.0.0.3",
+        "name": "View",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 55,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Select Font...      "
+      },
+      "description": {
+        "known": "Change the editor font"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/81",
+      "fields": {
+        "index_path": "0.0.0.0.3.0",
+        "name": "Select Font...      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 56,
+      "parent": 54,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/82",
+      "fields": {
+        "index_path": "0.0.0.0.3.1",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 57,
+      "parent": 54,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Color Scheme      "
+      },
+      "description": {
+        "known": "Color scheme to use for the text view"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/83",
+      "fields": {
+        "index_path": "0.0.0.0.3.2",
+        "name": "Color Scheme      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 9,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 58,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Line Numbers      "
+      },
+      "description": {
+        "known": "Show line numbers"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/84",
+      "fields": {
+        "index_path": "0.0.0.0.3.3",
+        "name": "Line Numbers      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 59,
+      "parent": 54,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/85",
+      "fields": {
+        "index_path": "0.0.0.0.3.4",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 60,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Menubar      "
+      },
+      "description": {
+        "known": "Change the visibility of the main menubar"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/86",
+      "fields": {
+        "index_path": "0.0.0.0.3.5",
+        "name": "Menubar      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 61,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Toolbar      "
+      },
+      "description": {
+        "known": "Change the visibility of the toolbar"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/87",
+      "fields": {
+        "index_path": "0.0.0.0.3.6",
+        "name": "Toolbar      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 62,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Statusbar      "
+      },
+      "description": {
+        "known": "Change the visibility of the statusbar"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/88",
+      "fields": {
+        "index_path": "0.0.0.0.3.7",
+        "name": "Statusbar      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 63,
+      "parent": 54,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/89",
+      "fields": {
+        "index_path": "0.0.0.0.3.8",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 64,
+      "parent": 54,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Fullscreen      "
+      },
+      "description": {
+        "known": "Make the window fullscreen"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/90",
+      "fields": {
+        "index_path": "0.0.0.0.3.9",
+        "name": "Fullscreen      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 65,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Document"
+      },
+      "description": {
+        "known": "Document menu"
+      },
+      "bounds": {
+        "known": [
+          505,
+          279,
+          82,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/14",
+      "fields": {
+        "index_path": "0.0.0.0.4",
+        "name": "Document",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 66,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Word Wrap      "
+      },
+      "description": {
+        "known": "Toggle breaking lines in between words"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/100",
+      "fields": {
+        "index_path": "0.0.0.0.4.0",
+        "name": "Word Wrap      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 67,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Auto Indent      "
+      },
+      "description": {
+        "known": "Auto indent a new line"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/101",
+      "fields": {
+        "index_path": "0.0.0.0.4.1",
+        "name": "Auto Indent      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 68,
+      "parent": 65,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Tab Size      "
+      },
+      "description": {
+        "known": "The number of space characters for a tabulation"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/102",
+      "fields": {
+        "index_path": "0.0.0.0.4.2",
+        "name": "Tab Size      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 7,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 69,
+      "parent": 65,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/103",
+      "fields": {
+        "index_path": "0.0.0.0.4.3",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 70,
+      "parent": 65,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Filetype      "
+      },
+      "description": {
+        "known": "Language to use for syntax highlighting"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/104",
+      "fields": {
+        "index_path": "0.0.0.0.4.4",
+        "name": "Filetype      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 7,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 71,
+      "parent": 65,
+      "depth": 5,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Line Ending      "
+      },
+      "description": {
+        "known": "Character(s) to use as end of line"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/105",
+      "fields": {
+        "index_path": "0.0.0.0.4.5",
+        "name": "Line Ending      ",
+        "parent_role": "menu",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 3,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 72,
+      "parent": 65,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/106",
+      "fields": {
+        "index_path": "0.0.0.0.4.6",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 73,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Write Unicode BOM      "
+      },
+      "description": {
+        "known": "Store the byte-order mark in the file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/107",
+      "fields": {
+        "index_path": "0.0.0.0.4.7",
+        "name": "Write Unicode BOM      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 74,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Viewer Mode      "
+      },
+      "description": {
+        "known": "Disallow modifications via keyboard / mouse"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/108",
+      "fields": {
+        "index_path": "0.0.0.0.4.8",
+        "name": "Viewer Mode      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 75,
+      "parent": 65,
+      "depth": 5,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/109",
+      "fields": {
+        "index_path": "0.0.0.0.4.9",
+        "parent_role": "menu",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 76,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Previous Tab      "
+      },
+      "description": {
+        "known": "Select the previous tab"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/110",
+      "fields": {
+        "index_path": "0.0.0.0.4.10",
+        "name": "Previous Tab      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 77,
+      "parent": 65,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Next Tab      "
+      },
+      "description": {
+        "known": "Select the next tab"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/111",
+      "fields": {
+        "index_path": "0.0.0.0.4.11",
+        "name": "Next Tab      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "SELECTABLE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 78,
+      "parent": 3,
+      "depth": 4,
+      "role": "menu",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Help"
+      },
+      "description": {
+        "known": "Help menu"
+      },
+      "bounds": {
+        "known": [
+          587,
+          279,
+          45,
+          25
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/15",
+      "fields": {
+        "index_path": "0.0.0.0.5",
+        "name": "Help",
+        "parent_role": "menubar",
+        "role": "MENU"
+      },
+      "native_role": "MENU",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 79,
+      "parent": 78,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Contents      "
+      },
+      "description": {
+        "known": "Display the Mousepad user manual"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/129",
+      "fields": {
+        "index_path": "0.0.0.0.5.0",
+        "name": "Contents      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 80,
+      "parent": 78,
+      "depth": 5,
+      "role": "menuitem",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "About      "
+      },
+      "description": {
+        "known": "About this application"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/130",
+      "fields": {
+        "index_path": "0.0.0.0.5.1",
+        "name": "About      ",
+        "parent_role": "menu",
+        "role": "MENU_ITEM"
+      },
+      "native_role": "MENU_ITEM",
+      "native_subrole": null,
+      "unwalked": {
+        "kind": "closed_menu",
+        "children": 0,
+        "detail": "a menu nobody opened"
+      },
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 81,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          304,
+          640,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/4",
+      "fields": {
+        "index_path": "0.0.1",
+        "parent_role": "group",
+        "role": "FILLER"
+      },
+      "native_role": "FILLER",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 82,
+      "parent": 81,
+      "depth": 3,
+      "role": "toolbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "hidden"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/131",
+      "fields": {
+        "index_path": "0.0.1.0",
+        "parent_role": "group",
+        "role": "TOOL_BAR"
+      },
+      "native_role": "TOOL_BAR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 83,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/132",
+      "fields": {
+        "index_path": "0.0.1.0.0",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 84,
+      "parent": 83,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "New"
+      },
+      "description": {
+        "known": "Create a new document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/150",
+      "fields": {
+        "index_path": "0.0.1.0.0.0",
+        "name": "New",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 85,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/133",
+      "fields": {
+        "index_path": "0.0.1.0.1",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 86,
+      "parent": 85,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Open..."
+      },
+      "description": {
+        "known": "Open a file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/151",
+      "fields": {
+        "index_path": "0.0.1.0.1.0",
+        "name": "Open...",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 87,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/134",
+      "fields": {
+        "index_path": "0.0.1.0.2",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 88,
+      "parent": 87,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Save"
+      },
+      "description": {
+        "known": "Save the current document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/152",
+      "fields": {
+        "index_path": "0.0.1.0.2.0",
+        "name": "Save",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 89,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/135",
+      "fields": {
+        "index_path": "0.0.1.0.3",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 90,
+      "parent": 89,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Save As..."
+      },
+      "description": {
+        "known": "Save current document as another file"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/153",
+      "fields": {
+        "index_path": "0.0.1.0.3.0",
+        "name": "Save As...",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 91,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/136",
+      "fields": {
+        "index_path": "0.0.1.0.4",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 92,
+      "parent": 91,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Reload"
+      },
+      "description": {
+        "known": "Reload file from disk"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/154",
+      "fields": {
+        "index_path": "0.0.1.0.4.0",
+        "name": "Reload",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 93,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/137",
+      "fields": {
+        "index_path": "0.0.1.0.5",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 94,
+      "parent": 93,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Close Tab"
+      },
+      "description": {
+        "known": "Close the current document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/155",
+      "fields": {
+        "index_path": "0.0.1.0.5.0",
+        "name": "Close Tab",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 95,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/138",
+      "fields": {
+        "index_path": "0.0.1.0.6",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 96,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/139",
+      "fields": {
+        "index_path": "0.0.1.0.7",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 97,
+      "parent": 96,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Undo"
+      },
+      "description": {
+        "known": "Undo the last action"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/156",
+      "fields": {
+        "index_path": "0.0.1.0.7.0",
+        "name": "Undo",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 98,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/140",
+      "fields": {
+        "index_path": "0.0.1.0.8",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 99,
+      "parent": 98,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Redo"
+      },
+      "description": {
+        "known": "Redo the last undone action"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/157",
+      "fields": {
+        "index_path": "0.0.1.0.8.0",
+        "name": "Redo",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 100,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/141",
+      "fields": {
+        "index_path": "0.0.1.0.9",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 101,
+      "parent": 100,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Cut"
+      },
+      "description": {
+        "known": "Cut the selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/158",
+      "fields": {
+        "index_path": "0.0.1.0.9.0",
+        "name": "Cut",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 102,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/142",
+      "fields": {
+        "index_path": "0.0.1.0.10",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 103,
+      "parent": 102,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "disabled",
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Copy"
+      },
+      "description": {
+        "known": "Copy the selection"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/159",
+      "fields": {
+        "index_path": "0.0.1.0.10.0",
+        "name": "Copy",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 104,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/143",
+      "fields": {
+        "index_path": "0.0.1.0.11",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 105,
+      "parent": 104,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Paste"
+      },
+      "description": {
+        "known": "Paste the clipboard"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/160",
+      "fields": {
+        "index_path": "0.0.1.0.11.0",
+        "name": "Paste",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 106,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/144",
+      "fields": {
+        "index_path": "0.0.1.0.12",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 107,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/145",
+      "fields": {
+        "index_path": "0.0.1.0.13",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 108,
+      "parent": 107,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find"
+      },
+      "description": {
+        "known": "Search for text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/161",
+      "fields": {
+        "index_path": "0.0.1.0.13.0",
+        "name": "Find",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 109,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/146",
+      "fields": {
+        "index_path": "0.0.1.0.14",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 110,
+      "parent": 109,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Find and Replace..."
+      },
+      "description": {
+        "known": "Search for and replace text"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/162",
+      "fields": {
+        "index_path": "0.0.1.0.14.0",
+        "name": "Find and Replace...",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 111,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/147",
+      "fields": {
+        "index_path": "0.0.1.0.15",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 112,
+      "parent": 111,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Go to..."
+      },
+      "description": {
+        "known": "Go to a specific location in the document"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/163",
+      "fields": {
+        "index_path": "0.0.1.0.15.0",
+        "name": "Go to...",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 113,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/148",
+      "fields": {
+        "index_path": "0.0.1.0.16",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 114,
+      "parent": 82,
+      "depth": 4,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/149",
+      "fields": {
+        "index_path": "0.0.1.0.17",
+        "parent_role": "toolbar",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 115,
+      "parent": 114,
+      "depth": 5,
+      "role": "button",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Fullscreen"
+      },
+      "description": {
+        "known": "Make the window fullscreen"
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/164",
+      "fields": {
+        "index_path": "0.0.1.0.17.0",
+        "name": "Fullscreen",
+        "parent_role": "group",
+        "role": "BUTTON"
+      },
+      "native_role": "BUTTON",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [
+          "click"
+        ],
+        "interfaces": [
+          "Accessible",
+          "Action",
+          "Collection",
+          "Component",
+          "Image"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "HAS_TOOLTIP",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 116,
+      "parent": 1,
+      "depth": 2,
+      "role": "group",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          304,
+          640,
+          23
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/5",
+      "fields": {
+        "index_path": "0.0.2",
+        "parent_role": "group",
+        "role": "PANEL"
+      },
+      "native_role": "PANEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 117,
+      "parent": 116,
+      "depth": 3,
+      "role": "text",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": "Warning: you are using the root account. You may harm your system."
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          326,
+          307,
+          628,
+          17
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/165",
+      "fields": {
+        "index_path": "0.0.2.0",
+        "name": "Warning: you are using the root account. You may harm your system.",
+        "parent_role": "group",
+        "role": "LABEL"
+      },
+      "native_role": "LABEL",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "Hypertext",
+          "Text"
+        ],
+        "states": [
+          "ENABLED",
+          "MULTI_LINE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "Warning: you are using the root account. You may harm your system."
+        }
+      }
+    },
+    {
+      "index": 118,
+      "parent": 1,
+      "depth": 2,
+      "role": "separator",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          327,
+          640,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/6",
+      "fields": {
+        "index_path": "0.0.3",
+        "parent_role": "group",
+        "role": "SEPARATOR"
+      },
+      "native_role": "SEPARATOR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 119,
+      "parent": 1,
+      "depth": 2,
+      "role": "tablist",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          330,
+          640,
+          427
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/7",
+      "fields": {
+        "index_path": "0.0.4",
+        "parent_role": "group",
+        "role": "PAGE_TAB_LIST"
+      },
+      "native_role": "PAGE_TAB_LIST",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "Selection"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 120,
+      "parent": 119,
+      "depth": 3,
+      "role": "tab",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "selected"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -1,
+          -1,
+          -1,
+          -1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/166",
+      "fields": {
+        "index_path": "0.0.4.0",
+        "parent_role": "tablist",
+        "role": "PAGE_TAB"
+      },
+      "native_role": "PAGE_TAB",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "SELECTABLE",
+          "SELECTED",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 121,
+      "parent": 120,
+      "depth": 4,
+      "role": "scrollarea",
+      "variant": null,
+      "matched": true,
+      "present": [],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          320,
+          330,
+          640,
+          427
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/167",
+      "fields": {
+        "index_path": "0.0.4.0.0",
+        "parent_role": "tab",
+        "role": "SCROLL_PANE"
+      },
+      "native_role": "SCROLL_PANE",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "FOCUSABLE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    },
+    {
+      "index": 122,
+      "parent": 121,
+      "depth": 5,
+      "role": "textbox",
+      "variant": "multiline",
+      "matched": true,
+      "present": [
+        "focused"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          321,
+          331,
+          638,
+          425
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/168",
+      "fields": {
+        "index_path": "0.0.4.0.0.0",
+        "parent_role": "scrollarea",
+        "role": "TEXT"
+      },
+      "native_role": "TEXT",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "EditableText",
+          "Text"
+        ],
+        "states": [
+          "EDITABLE",
+          "ENABLED",
+          "FOCUSABLE",
+          "FOCUSED",
+          "HAS_TOOLTIP",
+          "MULTI_LINE",
+          "SENSITIVE",
+          "SHOWING",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": ""
+        }
+      }
+    },
+    {
+      "index": 123,
+      "parent": 121,
+      "depth": 5,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/169",
+      "fields": {
+        "index_path": "0.0.4.0.0.1",
+        "parent_role": "scrollarea",
+        "role": "SCROLL_BAR"
+      },
+      "native_role": "SCROLL_BAR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "Value"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 124,
+      "parent": 121,
+      "depth": 5,
+      "role": "scrollbar",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "offscreen"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/170",
+      "fields": {
+        "index_path": "0.0.4.0.0.2",
+        "parent_role": "scrollarea",
+        "role": "SCROLL_BAR"
+      },
+      "native_role": "SCROLL_BAR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component",
+          "Value"
+        ],
+        "states": [
+          "ENABLED",
+          "SENSITIVE",
+          "VERTICAL",
+          "VISIBLE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "known": "0"
+        }
+      }
+    },
+    {
+      "index": 125,
+      "parent": 1,
+      "depth": 2,
+      "role": "status",
+      "variant": null,
+      "matched": true,
+      "present": [
+        "hidden"
+      ],
+      "unknown": [],
+      "hooks": [],
+      "name": {
+        "known": ""
+      },
+      "description": {
+        "known": ""
+      },
+      "bounds": {
+        "known": [
+          -2147483648,
+          -2147483648,
+          1,
+          1
+        ]
+      },
+      "native_id": ":1.2|/org/a11y/atspi/accessible/8",
+      "fields": {
+        "index_path": "0.0.5",
+        "parent_role": "group",
+        "role": "STATUS_BAR"
+      },
+      "native_role": "STATUS_BAR",
+      "native_subrole": null,
+      "unwalked": null,
+      "detail": {
+        "actions": [],
+        "interfaces": [
+          "Accessible",
+          "Collection",
+          "Component"
+        ],
+        "states": [
+          "ENABLED",
+          "HORIZONTAL",
+          "SENSITIVE"
+        ]
+      },
+      "properties": {
+        "value": {
+          "absent": "no source answered"
+        }
+      }
+    }
+  ]
+}

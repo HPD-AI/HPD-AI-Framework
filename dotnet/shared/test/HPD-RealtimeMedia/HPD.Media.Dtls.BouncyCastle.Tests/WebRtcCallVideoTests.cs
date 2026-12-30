@@ -181,13 +181,13 @@ public sealed class WebRtcCallVideoTests
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options(new FakeVideoCodecs()));
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        RtpEncodingParameters Encoding(int section) =>
-            offerer.PeerConnection.Transceivers[section].Sender.GetParameters().Encodings[0];
+        RtpSender Sender(int section) => offerer.PeerConnection.Transceivers[section].Sender;
+        RtpEncodingParameters Encoding(int section) => Sender(section).CurrentEncoding(0);
 
-        await SendUntilAsync(() => Encoding(1).MaxBitrate == 900_000, (offerer.Video, 1));
-        await SendUntilAsync(() => Encoding(2).MaxBitrate == 600_000, (offerer.Video, 1), (offerer.Screen, 2));
+        await SendUntilAsync(() => Sender(1).MaxTotalBitrate == 900_000, (offerer.Video, 1));
+        await SendUntilAsync(() => Sender(2).MaxTotalBitrate == 600_000, (offerer.Video, 1), (offerer.Screen, 2));
 
-        Assert.Equal(300_000, Encoding(1).MaxBitrate);
+        Assert.Equal(300_000, Sender(1).MaxTotalBitrate);
         Assert.Equal(
             (RtpPriority.High, RtpPriority.Low, RtpPriority.Medium),
             (Encoding(0).Priority, Encoding(1).Priority, Encoding(2).Priority));

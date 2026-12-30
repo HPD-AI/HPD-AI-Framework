@@ -15,6 +15,12 @@ namespace HPD.Agent.Providers.OpenAICompatible;
 /// </remarks>
 public sealed class OpenAICompatibleRequestProfile
 {
+    /// <summary>
+    /// Gets or initializes whether the thinking behind an assistant message is sent back as <c>reasoning_content</c>. Some
+    /// providers refuse a tool call without it; others refuse the field.
+    /// </summary>
+    public bool ReasoningHistory { get; init; }
+
     /// <summary>Gets or initializes whether <c>temperature</c> is supported.</summary>
     public bool Temperature { get; init; }
 
@@ -113,6 +119,7 @@ public sealed class OpenAICompatibleRequestProfile
         ParallelToolCalls = true,
         StreamingUsage = true,
         Vision = true,
+        ReasoningHistory = true,
         ApplyReasoning = static (request, reasoning) =>
         {
             request.ReasoningEffort = reasoning.Effort switch

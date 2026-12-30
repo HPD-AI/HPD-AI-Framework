@@ -166,6 +166,7 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(ImageSizeSettings))]
 [JsonSerializable(typeof(UploadStrategy))]
 [JsonSerializable(typeof(ToolOutputSettings))]
+[JsonSerializable(typeof(ToolInputSettings))]
 [JsonSerializable(typeof(ContentRetrievalLimits))]
 [JsonSerializable(typeof(ToolOutputFailureMode))]
 [JsonSerializable(typeof(CompactionContinuation))]

@@ -972,6 +972,7 @@ internal static class CapabilityAnalyzer
         var invocationModeHandling = GetInvocationModeHandling(attrs);
         var replayPolicy = GetReplayPolicy(attrs);
         var readOnly = GetReadOnly(attrs);
+        var inputSchema = GetInputSchema(symbol.GetAttributes());
         var functionCollapse = AnalyzeFunctionCollapse(
             symbol,
             semanticModel.Compilation,
@@ -1009,6 +1010,7 @@ internal static class CapabilityAnalyzer
             InvocationModeHandling = invocationModeHandling,
             Replay = replayPolicy,
             ReadOnly = readOnly,
+            InputSchema = inputSchema,
             FunctionCollapse = functionCollapse,
 
             // TODO Phase 2: Add validation data
@@ -1096,6 +1098,7 @@ internal static class CapabilityAnalyzer
             InvocationModeHandling = EnumSetting("InvocationModeHandling", "Runtime"),
             Replay = EnumSetting("Replay", "Never"),
             ReadOnly = Setting("ReadOnly") is true,
+            InputSchema = GetInputSchema(declarations),
             FunctionCollapse = functionCollapse
         };
     }
@@ -1827,6 +1830,17 @@ internal static class CapabilityAnalyzer
             return memberAccess.Name.Identifier.ValueText;
 
         return "Runtime";
+    }
+
+    /// <summary>The mode named by [AIFunction(InputSchema = ...)]; null when the attribute does not name one.</summary>
+    private static string? GetInputSchema(IEnumerable<AttributeData> attributes)
+    {
+        var argument = attributes
+            .Where(static attribute => attribute.AttributeClass?.Name == "AIFunctionAttribute")
+            .SelectMany(static attribute => attribute.NamedArguments)
+            .FirstOrDefault(static pair => pair.Key == "InputSchema");
+        return argument.Value.Type?.GetMembers().OfType<IFieldSymbol>()
+            .FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, argument.Value.Value))?.Name;
     }
 
     /// <summary>Extracts the read-only declaration from [AIFunction(ReadOnly = true)].</summary>

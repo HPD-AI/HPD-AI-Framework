@@ -96,6 +96,11 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             throw new ArgumentException("A video pipeline sends on a video sender.", nameof(sender));
         }
 
+        if (sender.EncodingCount != 1)
+        {
+            throw new NotSupportedException("The video pipeline sends one encoding: give the sender one (simulcast from a pipeline is not supported).");
+        }
+
         this.sender = sender;
         this.map = map;
         this.codecs = codecs;
@@ -128,7 +133,9 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     /// Gets a value indicating whether the allocator gave the sender nothing although its encoding is wanted: rendering is
     /// wasted work. An encoding that was turned off gets nothing too, and says nothing about the link.
     /// </summary>
-    public bool IsSendPaused => sender.Allocation is { Paused: true } && sender.CurrentEncoding.Active;
+    public bool IsSendPaused => sender.Allocation is { Paused: true } && IsWanted;
+
+    private bool IsWanted => sender.CurrentEncoding(0).Active && !sender.IsSuspended(0);
 
     /// <summary>Gets the statistics of the sending side.</summary>
     public VideoSendStatistics Statistics
@@ -247,7 +254,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
     {
         wake();
-        int now = allocation.Paused && sender.CurrentEncoding.Active ? 1 : 0;
+        int now = allocation.Paused && IsWanted ? 1 : 0;
         if (Interlocked.Exchange(ref allocationPaused, now) != now)
         {
             pausedChanged?.Invoke();

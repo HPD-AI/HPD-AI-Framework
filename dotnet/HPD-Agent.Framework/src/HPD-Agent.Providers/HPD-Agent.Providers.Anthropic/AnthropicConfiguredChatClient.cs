@@ -60,56 +60,70 @@ internal sealed class AnthropicConfiguredChatClient(
         return merged;
     }
 
-    private IReadOnlyList<ChatMessage> ApplyCachePolicy(IEnumerable<ChatMessage> messages, ChatOptions options)
+    /// <summary>
+    /// Marks where the request can be read from the cache next time. The API caches nothing without marks. One goes at the end of
+    /// the system prompt, which the tools come before, and one at the end of the conversation; the one before that is where the
+    /// previous request ended, so it is found however much came after it. Four are allowed.
+    /// </summary>
+    private static IReadOnlyList<ChatMessage> ApplyCachePolicy(IEnumerable<ChatMessage> messages, ChatOptions options)
     {
-        var cacheControl = AnthropicChatRequestOptionKeys.GetCacheControl(options);
-        if (cacheControl is null)
-            return messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+        var result = messages.ToList();
+        var policy = AnthropicChatRequestOptionKeys.GetCacheControl(options) ?? new AnthropicCacheControlConfig();
+        // Marks the developer placed are a plan of their own.
+        if (!policy.Enabled || result.Any(static message => message.Contents.Any(static content => content.AdditionalProperties?.ContainsKey("anthropic:cache_control") == true)))
+            return result;
+        policy.Validate();
 
-        var materialized = messages.ToList();
-        if (materialized.Count == 0)
-            return materialized;
-
-        var result = materialized.Select(CloneMessage).ToList();
-
-        if (cacheControl.SystemMessages is { } systemTtl)
+        // The instructions cannot carry a mark. As the last system message they are sent in the same place.
+        if (!string.IsNullOrEmpty(options.Instructions))
         {
-            foreach (var message in result.Where(static m => m.Role == ChatRole.System))
-            {
-                ApplyCacheControlToTextContents(message, systemTtl);
-            }
+            result.Insert(result.FindLastIndex(static message => message.Role == ChatRole.System) + 1, new ChatMessage(ChatRole.System, options.Instructions));
+            options.Instructions = null;
         }
-
-        if (cacheControl.LastUserMessage is { } userTtl)
-        {
-            var lastUserMessage = result.LastOrDefault(static m => m.Role == ChatRole.User);
-            if (lastUserMessage is not null)
-            {
-                ApplyCacheControlToTextContents(lastUserMessage, userTtl);
-            }
-        }
-
+        Mark(result, result.FindLastIndex(static message => message.Role == ChatRole.System), policy.System);
+        var last = result.FindLastIndex(IsInput);
+        Mark(result, last, policy.Conversation);
+        if (last > 0)
+            Mark(result, result.FindLastIndex(last - 1, IsInput), policy.Conversation);
         return result;
+
+        static bool IsInput(ChatMessage message) => message.Role == ChatRole.User || message.Role == ChatRole.Tool;
     }
 
-    private static ChatMessage CloneMessage(ChatMessage message)
+    // On a copy: the messages are the agent's history.
+    private static void Mark(List<ChatMessage> messages, int index, AnthropicCacheTtl ttl)
     {
-        var clone = message.Clone();
-        clone.Contents = message.Contents.Select(CloneContent).ToList();
-        return clone;
+        if (index < 0)
+            return;
+        var contents = messages[index].Contents.ToList();
+        for (var i = contents.Count - 1; i >= 0; i--)
+        {
+            if (Copy(contents[i]) is not { } copy)
+                continue;
+            contents[i] = copy.WithCacheControl(ToAnthropicTtl(ttl));
+            messages[index] = messages[index].Clone();
+            messages[index].Contents = contents;
+            return;
+        }
     }
 
-    private static AIContent CloneContent(AIContent content)
-        => content switch
+    // Null for content that cannot carry a mark. An empty text is refused with one.
+    private static AIContent? Copy(AIContent content)
+    {
+        AIContent? copy = content switch
         {
-            TextContent text => new TextContent(text.Text)
-            {
-                AdditionalProperties = CloneAdditionalProperties(text.AdditionalProperties),
-                Annotations = text.Annotations,
-                RawRepresentation = text.RawRepresentation
-            },
-            _ => content
+            TextContent { Text.Length: > 0 } text => new TextContent(text.Text) { Annotations = text.Annotations },
+            FunctionResultContent result => new FunctionResultContent(result.CallId, result.Result) { Exception = result.Exception },
+            DataContent data => new DataContent(data.Uri, data.MediaType) { Name = data.Name },
+            UriContent uri => new UriContent(uri.Uri, uri.MediaType),
+            _ => null
         };
+        if (copy is null)
+            return null;
+        copy.RawRepresentation = content.RawRepresentation;
+        copy.AdditionalProperties = CloneAdditionalProperties(content.AdditionalProperties);
+        return copy;
+    }
 
     private static AdditionalPropertiesDictionary? CloneAdditionalProperties(
         AdditionalPropertiesDictionary? properties)
@@ -124,16 +138,6 @@ internal sealed class AnthropicConfiguredChatClient(
         }
 
         return clone;
-    }
-
-    private static void ApplyCacheControlToTextContents(
-        ChatMessage message,
-        AnthropicCacheTtl ttl)
-    {
-        foreach (var content in message.Contents.OfType<TextContent>())
-        {
-            content.WithCacheControl(ToAnthropicTtl(ttl));
-        }
     }
 
     private static Ttl ToAnthropicTtl(AnthropicCacheTtl ttl)

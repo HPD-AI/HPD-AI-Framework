@@ -763,6 +763,114 @@ public sealed class RunEvalsTests
 
     private sealed record SearchRequest(string Query, int MaxResults);
 
+    // ── A fresh environment for every run of a case ───────────────────────────
+
+    /// <summary>Records the order things happen in, and hands out an environment per run.</summary>
+    private sealed class Environments(CapturingAgent agent)
+    {
+        public List<string> Log { get; } = [];
+        public int Made { get; private set; }
+
+        public async Task<EvalEnvironment> MakeAsync(EvalCase<string> evalCase, CancellationToken ct)
+        {
+            var id = ++Made;
+            Log.Add($"made {id}");
+            return new EvalEnvironment
+            {
+                Agent = await agent.BuildAsync(),
+                Input = $"{evalCase.Input} {id}",
+                Evaluators = [new EnvironmentOracle(this, id)],
+                Cleanup = () => { Log.Add($"cleaned {id}"); return ValueTask.CompletedTask; },
+            };
+        }
+
+        private sealed class EnvironmentOracle(Environments owner, int id) : TaskOracleEvaluator
+        {
+            protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct)
+            {
+                owner.Log.Add($"judged {id}");
+                return Task.FromResult(ctx.UserInput == $"hello {id}" ? OracleResult.Pass() : OracleResult.Fail(ctx.UserInput));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PrepareCase_EveryRepeatHasItsOwnEnvironment()
+    {
+        var environments = new Environments(new CapturingAgent());
+
+        var report = await RunEvals.ExecuteAsync(
+            SingleCaseDataset("hello"),
+            new RunEvalsOptions<string> { PrepareCase = environments.MakeAsync, Repeat = 2 });
+
+        report.Cases.Should().HaveCount(2);
+        report.PassRate("Oracle").Should().Be(1);
+        environments.Log.Should().Equal("made 1", "judged 1", "cleaned 1", "made 2", "judged 2", "cleaned 2");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PrepareCase_ARetryStartsFromAFreshEnvironment()
+    {
+        var environments = new Environments(new CapturingAgent
+        {
+            FailuresBeforeSuccess = 1,
+            FailureFactory = () => new InvalidOperationException("HTTP 429 rate limit"),
+        });
+
+        var report = await RunEvals.ExecuteAsync(
+            SingleCaseDataset("hello"),
+            new RunEvalsOptions<string>
+            {
+                PrepareCase = environments.MakeAsync,
+                TaskRetryPolicy = new ModelRetryConfig { MaxRetries = 1, RetryDelay = TimeSpan.Zero, MaxRetryDelay = TimeSpan.Zero },
+            });
+
+        report.PassRate("Oracle").Should().Be(1);
+        environments.Log.Should().Equal("made 1", "cleaned 1", "made 2", "judged 2", "cleaned 2");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PrepareCase_AFailedPreparationIsNotTheAgentsFailure()
+    {
+        var agent = new CapturingAgent();
+
+        var report = await RunEvals.ExecuteAsync(
+            await agent.BuildAsync(),
+            SingleCaseDataset("hello"),
+            options: new RunEvalsOptions<string> { PrepareCase = (_, _) => throw new IOException("no display") });
+
+        agent.Configs.Should().BeEmpty();
+        report.Cases.Should().BeEmpty();
+        report.Failures.Should().ContainSingle().Which.Kind.Should().Be(FailureKind.InfrastructureError);
+        report.Failures[0].ErrorMessage.Should().Contain("no display");
+        report.InfrastructureErrorRate.Should().Be(1);
+        report.ToJson().Should().Contain("no display");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PrepareCase_AFailedCleanupKeepsTheResult()
+    {
+        var agent = new CapturingAgent();
+
+        var report = await RunEvals.ExecuteAsync(
+            await agent.BuildAsync(),
+            SingleCaseDataset("hello"),
+            [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Cleanup = () => throw new IOException("still busy") }),
+            });
+
+        var reportCase = report.Cases.Should().ContainSingle().Subject;
+        reportCase.EvaluationResult.Metrics.Should().NotBeEmpty();
+        reportCase.EvaluatorFailures.Should().ContainSingle().Which.Should().Be(new EvaluatorFailure("Cleanup", "still busy"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithoutAnAgent_NeedsPrepareCase() =>
+        await FluentActions.Awaiting(() => RunEvals.ExecuteAsync(SingleCaseDataset("hello"), new RunEvalsOptions<string>()))
+            .Should().ThrowAsync<ArgumentException>();
+
     private sealed class CapturingAgent
     {
         public const string ResponseModelId = "provider-reported-gpt-test";

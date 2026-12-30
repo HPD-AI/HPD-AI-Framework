@@ -58,10 +58,10 @@ public sealed class BeforeMessageTurnContext : HookContext
         if (replacement.Role != current.Role ||
             replacement.GetSource() != AgentMessageSource.BackgroundNotification ||
             replacement.GetVisibility() != AgentMessageVisibility.Hidden ||
-            replacement.GetPersistence() != AgentMessagePersistence.ModelContextOnly)
+            replacement.GetPersistence() != AgentMessagePersistence.ThreadHistory)
         {
             throw new InvalidOperationException(
-                "Runtime notification replacements must keep their role and remain hidden, model-context-only background notifications.");
+                "Runtime notification replacements must keep their role and remain hidden, saved background notifications.");
         }
 
         if (!string.Equals(current.MessageId, replacement.MessageId, StringComparison.Ordinal))

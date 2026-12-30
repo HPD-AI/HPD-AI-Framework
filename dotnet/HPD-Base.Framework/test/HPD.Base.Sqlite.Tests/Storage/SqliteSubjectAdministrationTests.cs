@@ -41,7 +41,7 @@ SELECT value,'example.subject',1,printf('subject-%03d',value),$epoch,$incarnatio
             var processor = new BaseSubjectAuthorityMaintenanceProcessor(); RecordMutationExecutionResult resumed = await store.ExecuteMaintenanceAsync(processor, request); resumed.Outcome.Should().Be(RecordMutationExecutionOutcome.Committed, resumed.Error?.Code); processor.LifecycleResult!.ChangedCount.Should().Be(300); processor.LifecycleResult.ExaminedCount.Should().Be(300);
             await using var verify = new SqliteConnection($"Data Source={path};Pooling=False"); await verify.OpenAsync(); await using SqliteCommand final = verify.CreateCommand(); final.CommandText = "SELECT (SELECT COUNT(*) FROM hpd_base_subject_lifecycle_facts),(SELECT COUNT(*) FROM hpd_base_subject_lifecycle_maintenance),(SELECT COUNT(*) FROM hpd_base_subject_lifecycle_scope_stage);"; await using SqliteDataReader finalReader = await final.ExecuteReaderAsync(); (await finalReader.ReadAsync()).Should().BeTrue(); finalReader.GetInt64(0).Should().Be(0); finalReader.GetInt64(1).Should().Be(0); finalReader.GetInt64(2).Should().Be(0);
         }
-        finally { SqliteConnection.ClearAllPools(); foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { SqliteConnection.ClearAllPools(); foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Theory]
@@ -77,7 +77,7 @@ SELECT value,'example.subject',1,printf('subject-%03d',value),$epoch,$incarnatio
             var processor = new BaseSubjectAuthorityMaintenanceProcessor(); RecordMutationExecutionResult resumed = await store.ExecuteMaintenanceAsync(processor, request); resumed.Outcome.Should().Be(RecordMutationExecutionOutcome.Committed, resumed.Error?.Code); processor.LifecycleResult!.ProjectionGeneration.Should().Be(2); processor.LifecycleResult.ExaminedCount.Should().Be(301); processor.LifecycleResult.ChangedCount.Should().Be(301);
             await using var verify = new SqliteConnection($"Data Source={path};Pooling=False"); await verify.OpenAsync(); await using SqliteCommand count = verify.CreateCommand(); count.CommandText = "SELECT (SELECT projection_generation FROM hpd_base_subject_lifecycle_consumers WHERE consumer_id='consumer.rebuild'),(SELECT COUNT(*) FROM hpd_base_subject_lifecycle_memberships WHERE consumer_id='consumer.rebuild' AND projection_generation=2),(SELECT COUNT(*) FROM hpd_base_subject_lifecycle_membership_stage);"; await using SqliteDataReader reader = await count.ExecuteReaderAsync(); (await reader.ReadAsync()).Should().BeTrue(); reader.GetInt64(0).Should().Be(2); reader.GetInt64(1).Should().Be(300); reader.GetInt64(2).Should().Be(0);
         }
-        finally { SqliteConnection.ClearAllPools(); foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate); }
+        finally { SqliteConnection.ClearAllPools(); foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate); }
     }
 
     [Fact]
@@ -154,7 +154,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -226,7 +226,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -329,7 +329,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         finally
         {
             SqliteConnection.ClearAllPools();
-            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) File.Delete(candidate);
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -380,7 +380,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -427,7 +427,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -463,7 +463,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -498,7 +498,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -539,7 +539,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -674,7 +674,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*"))
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
         }
     }
 
@@ -761,7 +761,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + "*"))
-                File.Delete(candidate);
+                TestFiles.Delete(candidate);
         }
     }
 
@@ -884,7 +884,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         {
             SqliteConnection.ClearAllPools();
             foreach (string candidate in new[] { path, path + "-wal", path + "-shm" })
-                if (File.Exists(candidate)) File.Delete(candidate);
+                if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 
@@ -919,7 +919,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
             return ValueTask.CompletedTask;
         }
 
-        public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteFile(string path) => TestFiles.Delete(path);
     }
 
     private sealed class OneShotPhaseInterruption(string target) : ISqliteAdministrationOperationController
@@ -932,7 +932,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
                 throw new IOException("Injected interruption before subject publication commit.");
             return ValueTask.CompletedTask;
         }
-        public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteFile(string path) => TestFiles.Delete(path);
     }
 
     private sealed class CountingPhaseController(string target) : ISqliteAdministrationOperationController
@@ -945,7 +945,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
             if (phase == target) Interlocked.Increment(ref _count);
             return ValueTask.CompletedTask;
         }
-        public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteFile(string path) => TestFiles.Delete(path);
     }
 
     private sealed class SubjectProjectionObserver : ISqliteAtomicMutationProjection, ISqliteAtomicMutationProjectionCatalog

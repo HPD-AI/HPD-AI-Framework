@@ -34,39 +34,7 @@ public sealed class LanguageServerDiagnosticFormatter
         if (emitted.Count > 0)
         {
             writer.WriteStartElement("repair_hint");
-            writer.WriteString("The edit succeeded, but language server diagnostics reported errors in this file.");
-            writer.WriteEndElement();
-        }
-
-        writer.WriteEndElement();
-        writer.Flush();
-
-        return builder.ToString();
-    }
-
-    public string FormatIterationFeedback(
-        IReadOnlyList<LanguageServerDiagnosticSet> diagnosticSets,
-        LanguageServerFeedbackOptions options)
-    {
-        if (!options.Enabled || diagnosticSets.Count == 0)
-            return string.Empty;
-
-        var builder = new StringBuilder();
-        using var writer = CreateXmlWriter(builder);
-
-        writer.WriteStartElement("language_server_feedback");
-        var emitted = WriteDiagnosticSets(writer, diagnosticSets, options, options.MaxFeedbackCharacters);
-        if (emitted.Truncated)
-        {
-            writer.WriteStartElement("truncated");
-            writer.WriteString("Additional diagnostics were omitted because feedback limits were reached.");
-            writer.WriteEndElement();
-        }
-
-        if (emitted.Count > 0)
-        {
-            writer.WriteStartElement("hint");
-            writer.WriteString("Fix the reported diagnostics before continuing unrelated edits.");
+            writer.WriteString("The edit succeeded, but language server diagnostics reported errors in this file. Fix them before continuing unrelated edits.");
             writer.WriteEndElement();
         }
 

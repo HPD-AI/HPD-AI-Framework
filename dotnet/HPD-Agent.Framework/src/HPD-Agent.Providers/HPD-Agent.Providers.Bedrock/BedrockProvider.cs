@@ -125,7 +125,7 @@ internal class BedrockProvider : IProvider, IProviderClientFactory<IChatClient>,
     /// <summary>Builds the chat client stack that the chat factory returns.</summary>
     internal static IChatClient CreateChatClient(IAmazonBedrockRuntime bedrockRuntime, string modelName) =>
         new ImageToolResultChatClient(
-            new ToolSchemaCompatibilityChatClient(bedrockRuntime.AsIChatClient(modelName), ToolSchemas),
+            new ToolSchemaCompatibilityChatClient(new ReasoningHistoryChatClient(bedrockRuntime.AsIChatClient(modelName), keepSigned: true), ToolSchemas),
             SupportsImageToolResults(modelName)).WithStreamingUsageSemantics(StreamingUsage);
 
     /// <summary>

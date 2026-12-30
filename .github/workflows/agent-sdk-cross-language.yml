@@ -1,25 +1,8 @@
 name: Agent SDK Cross-Language
 
+# Runs only when started by hand: automatic push/pull_request runs were turned off to save Actions minutes.
 on:
-  pull_request:
-    paths:
-      - 'dotnet/HPD-Agent.Framework/eng/check-agent-sdk-parity.sh'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.Hosting/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.AspNetCore.OpenApi/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.ClientGenerator/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.GoGenerator/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.PythonGenerator/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.SDK.Contract/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.SDK.Generator/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.TypeScriptGenerator/**'
-  push:
-    branches:
-      - main
-    paths:
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.Hosting/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.AspNetCore.OpenApi/**'
-      - 'dotnet/HPD-Agent.Framework/src/HPD-Agent.SDK.Contract/**'
-
+  workflow_dispatch:
 jobs:
   parity:
     runs-on: ubuntu-latest

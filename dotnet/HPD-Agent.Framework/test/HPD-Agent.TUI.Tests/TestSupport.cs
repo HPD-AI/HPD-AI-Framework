@@ -46,6 +46,22 @@ internal static class TestSupport
         }
     }
 
+    /// <summary>
+    /// Submits, and lets a gated reply start only once the thread is followed: a client whose event stream opens in the middle of a
+    /// reply gets the text whole at its end, not as it is streamed.
+    /// </summary>
+    internal static async Task SubmitFollowedAsync(this AgentTestHost host, AgentThread thread, string text)
+    {
+        var followed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Chat.Start = followed.Task;
+        await thread.Actions.SubmitAsync(text);
+        await host.WaitUntilAsync(
+            thread,
+            projection => projection.Transcript.Any(message => message.Role == "user" && message.Placement == MessagePlacement.Transcript),
+            "the thread's events are read");
+        followed.SetResult();
+    }
+
     internal static Task WaitIdleAsync(this AgentTestHost host, AgentThread thread)
         => host.WaitUntilAsync(thread, projection => !projection.Activity.IsBusy, "the run ends");
 

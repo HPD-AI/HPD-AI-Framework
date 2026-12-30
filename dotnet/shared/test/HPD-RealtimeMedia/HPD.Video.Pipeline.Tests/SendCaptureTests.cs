@@ -239,7 +239,7 @@ public sealed class SendCaptureTests
         await rig.RunAsync(40);
         int encoded = rig.Codecs.Inputs.Count;
         rig.Codecs.Size = key => key ? 3000 : 600;
-        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromMilliseconds(250));
+        Assert.True(rig.Sender.QueuedDuration(0) > TimeSpan.FromMilliseconds(250));
 
         await rig.SourceAsync(0.3);
 
@@ -253,7 +253,7 @@ public sealed class SendCaptureTests
 
         Assert.Equal(encoded + 1, rig.Codecs.Inputs.Count);
         Assert.True(rig.Codecs.Inputs[^1].KeyFrame);
-        Assert.True(rig.Sender.QueuedDuration < TimeSpan.FromMilliseconds(100));
+        Assert.True(rig.Sender.QueuedDuration(0) < TimeSpan.FromMilliseconds(100));
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class SendCaptureTests
         await rig.WriteAsync();
         await rig.RunAsync(300);                          // the repeat came due and waits for the queue
         int encoded = rig.Codecs.Inputs.Count;
-        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromSeconds(1));
+        Assert.True(rig.Sender.QueuedDuration(0) > TimeSpan.FromSeconds(1));
 
         await rig.PliAsync();
         await rig.RunAsync(150);

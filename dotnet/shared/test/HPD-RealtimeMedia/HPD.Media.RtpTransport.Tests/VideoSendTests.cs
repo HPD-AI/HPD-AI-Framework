@@ -56,7 +56,7 @@ public sealed class VideoSendTests
     }
 
     private static RtpSendResult Send(RtpSender sender, uint timestamp, bool key = false, int length = 1000, bool marker = true) =>
-        sender.Send(new RtpOutgoingPayload { Payload = new byte[length], Timestamp = timestamp, Marker = marker, IsKeyFrame = key, Priority = RtpPacketPriority.Video });
+        sender.Send(0, new RtpOutgoingPayload { Payload = new byte[length], Timestamp = timestamp, Marker = marker, IsKeyFrame = key, Priority = RtpPacketPriority.Video });
 
     private static async Task SendAndWaitAsync(TransportKit kit, RtpSender sender, uint timestamp, bool key = false)
     {
@@ -105,7 +105,7 @@ public sealed class VideoSendTests
         Assert.True(kit.Transport.Pacer.Dropped(RtpPacketPriority.Video) > 0);
         Assert.Equal(1, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission));
 
-        Assert.True(video.DiscardQueued());
+        Assert.True(video.DiscardQueued(0));
 
         Assert.Equal(0, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video));
         Assert.Equal(0, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission));
@@ -129,12 +129,12 @@ public sealed class VideoSendTests
         Send(video, 3, key: true, marker: false);
         Send(video, 3, key: true);
 
-        Assert.False(video.DiscardQueued());
+        Assert.False(video.DiscardQueued(0));
         Assert.Equal(3, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Video));
 
         gate.SetResult();
         await kit.Path.WaitForMediaAsync(4);
-        Assert.True(video.DiscardQueued());
+        Assert.True(video.DiscardQueued(0));
     }
 
     [Theory]
@@ -160,19 +160,19 @@ public sealed class VideoSendTests
         }
         else if (how == "replaced")
         {
-            video.ReplaceSsrc();
+            video.ReplaceSsrc(0);
         }
 
         Assert.Equal(0, video.QueuedKeyFramePacketsForTesting);
-        Assert.True(video.DiscardQueued());
+        Assert.True(video.DiscardQueued(0));
         gate.SetResult();
     }
 
     // Picture loss indications and full intra requests ----------------------------------------------------------
 
-    private static long Served(RtpSender video) => video.Statistics.KeyFrameRequestsServed;
+    private static long Served(RtpSender video) => video.GetStatistics(0).KeyFrameRequestsServed;
 
-    private static void Pli(TransportKit kit, RtpSender video) => video.OnPictureLossIndication(kit.Time.GetTimestamp());
+    private static void Pli(TransportKit kit, RtpSender video) => video.Stream(0).OnPictureLossIndication(kit.Time.GetTimestamp());
 
     [Fact]
     public async Task APli_IsDroppedWhileAKeyFrameIsQueued_AndTheWindowStartsAsItLeaves_NotAsItWasQueued()
@@ -187,7 +187,7 @@ public sealed class VideoSendTests
 
         gate.SetResult();
         await kit.Path.WaitForMediaAsync(2);
-        kit.Time.Advance(TimeSpan.FromMilliseconds(299));
+        kit.Time.Advance(TimeSpan.FromMilliseconds(499));
         Pli(kit, video);
         Assert.Equal(0, Served(video));
         kit.Time.Advance(TimeSpan.FromMilliseconds(1));
@@ -302,12 +302,12 @@ public sealed class VideoSendTests
         ushort last = Wire.Sequence(Wired(kit, VideoSsrc)[^1]);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, last)));
-        for (int step = 0; step < 50 && Wired(kit, video.RtxSsrc).Count == 0; step++)
+        for (int step = 0; step < 50 && Wired(kit, video.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()).Count == 0; step++)
         {
             await RepairKit.StepAsync(kit.Time, path, TimeSpan.FromMilliseconds(10));
         }
 
-        Assert.Single(Wired(kit, video.RtxSsrc));
+        Assert.Single(Wired(kit, video.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()));
     }
 
     [Fact]
@@ -316,19 +316,19 @@ public sealed class VideoSendTests
         (TransportKit kit, RtpSender video) = Create();
         await using TransportKit _ = kit;
 
-        video.OnFullIntraRequest(Requester, 1);
-        video.OnFullIntraRequest(Requester + 1, 1);                   // another requester with the same number
-        video.OnFullIntraRequest(Requester, 1);                       // a repetition
+        video.Stream(0).OnFullIntraRequest(Requester, 1, kit.Time.GetTimestamp());
+        video.Stream(0).OnFullIntraRequest(Requester + 1, 1, kit.Time.GetTimestamp());                   // another requester with the same number
+        video.Stream(0).OnFullIntraRequest(Requester, 1, kit.Time.GetTimestamp());                       // a repetition
         Assert.Equal(2, Served(video));
 
         for (uint other = 2; other <= 8; other++)
         {
-            video.OnFullIntraRequest(Requester + other, 1);           // nine requesters in all: the first is forgotten
+            video.Stream(0).OnFullIntraRequest(Requester + other, 1, kit.Time.GetTimestamp());           // nine requesters in all: the first is forgotten
         }
 
-        video.OnFullIntraRequest(Requester + 1, 1);
+        video.Stream(0).OnFullIntraRequest(Requester + 1, 1, kit.Time.GetTimestamp());
         Assert.Equal(9, Served(video));
-        video.OnFullIntraRequest(Requester, 1);
+        video.Stream(0).OnFullIntraRequest(Requester, 1, kit.Time.GetTimestamp());
         Assert.Equal(10, Served(video));
     }
 
@@ -359,7 +359,7 @@ public sealed class VideoSendTests
 
         Assert.False(video.CanSend);
         Assert.Equal(RtpSendResult.Suppressed, Send(video, 1));
-        Assert.Equal(1, video.Statistics.PacketsSuppressed);
+        Assert.Equal(1, video.GetStatistics(0).PacketsSuppressed);
     }
 
     [Fact]
@@ -368,11 +368,11 @@ public sealed class VideoSendTests
         await using TransportKit kit = TransportKit.Create(RtpKeying.None);
         await kit.SendAsync(0);
         kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = null }] });
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
 
         kit.Transport.Apply(new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Pcmu() }] });
 
-        Assert.NotEqual(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.NotEqual(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
     }
 
@@ -385,15 +385,15 @@ public sealed class VideoSendTests
         var payload = new byte[10];
         for (int round = 0; round < 3000; round++)
         {
-            kit.Sender.ReplaceSsrc();
+            kit.Sender.ReplaceSsrc(0);
             kit.Transport.Apply(opus);
-            uint before = kit.Sender.Ssrc;
+            uint before = kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault();
             using var start = new Barrier(2);
             var sending = new Thread(() =>
             {
                 start.SignalAndWait();
                 Thread.SpinWait(round % 200);
-                kit.Sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = 1 });
+                kit.Sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = 1 });
             });
             sending.Start();
             start.SignalAndWait();
@@ -410,10 +410,10 @@ public sealed class VideoSendTests
 
             // What is on this SSRC, if anything, is of the new clock: a packet that came first stayed on the old one.
             Assert.Equal(8000, kit.Sender.NegotiatedCodec!.ClockRate);
-            Assert.False(kit.Sender.NeedsNewSsrc(Codecs.Pcmu()));
+            Assert.False(kit.Sender.NeedsNewSsrc(kit.Sender.Stream(0), Codecs.Pcmu()));
             if (packetFirst)
             {
-                Assert.NotEqual(before, kit.Sender.Ssrc);
+                Assert.NotEqual(before, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
             }
         }
     }
@@ -433,7 +433,7 @@ public sealed class VideoSendTests
             PlayoutDelay = new RtpPlayoutDelay(TimeSpan.Zero, TimeSpan.FromSeconds(1))
         };
 
-        video.Send(new RtpOutgoingPayload { Payload = new byte[video.MaxPayloadSize], Timestamp = 1, Extensions = values, Priority = RtpPacketPriority.Video });
+        video.Send(0, new RtpOutgoingPayload { Payload = new byte[video.MaxPayloadSize], Timestamp = 1, Extensions = values, Priority = RtpPacketPriority.Video });
         await kit.Path.WaitForMediaAsync(1);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(RetransmissionTests.Protect(right, Wire.PeerSsrc, Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, sequence))));
@@ -472,7 +472,7 @@ public sealed class VideoSendTests
             Senders = [new RtpSenderParameters { Sender = kit.Sender, Codec = Codecs.Opus() }]
         });
 
-        kit.Sender.Send(new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1, Extensions = new RtpExtensionValues { VideoOrientation = new RtpVideoOrientation(90) } });
+        kit.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[10], Timestamp = 1, Extensions = new RtpExtensionValues { VideoOrientation = new RtpVideoOrientation(90) } });
         await kit.Path.WaitForMediaAsync(1);
         byte[] sent = kit.Path.Sent.First(FakePath.IsMedia);
 
@@ -492,17 +492,17 @@ public sealed class VideoSendTests
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         TaskCompletionSource gate = await HoldAsync(kit, video);
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, sequence)));
-        Assert.Equal(1, video.Statistics.RetransmittedPackets);
-        Assert.Equal(0, video.RetransmittedBitrate);                  // queued, not sent
+        Assert.Equal(1, video.GetStatistics(0).RetransmittedPackets);
+        Assert.Equal(0, video.RetransmittedBitrate(0));                  // queued, not sent
 
         gate.SetResult();
         await kit.Path.WaitForMediaAsync(3);
         long expected = (1000 + video.PacketOverheadBytes) * 8 / 5;
-        Assert.Equal(expected, video.RetransmittedBitrate);
+        Assert.Equal(expected, video.RetransmittedBitrate(0));
         kit.Time.Advance(TimeSpan.FromMilliseconds(4800));
-        Assert.Equal(expected, video.RetransmittedBitrate);
+        Assert.Equal(expected, video.RetransmittedBitrate(0));
         kit.Time.Advance(TimeSpan.FromMilliseconds(300));
-        Assert.Equal(0, video.RetransmittedBitrate);
+        Assert.Equal(0, video.RetransmittedBitrate(0));
     }
 
     [Fact]
@@ -518,14 +518,14 @@ public sealed class VideoSendTests
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         TaskCompletionSource gate = await HoldAsync(kit, video);
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, sequence)));
-        Assert.True(video.DiscardQueued());                            // the queued resend goes, and takes no number with it
+        Assert.True(video.DiscardQueued(0));                            // the queued resend goes, and takes no number with it
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, VideoSsrc, sequence)));
         gate.SetResult();
         await kit.Path.WaitForMediaAsync(4);
 
-        Assert.Equal(2, Wired(kit, video.RtxSsrc).Count);
-        AssertContiguous(Wired(kit, video.RtxSsrc));
+        Assert.Equal(2, Wired(kit, video.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()).Count);
+        AssertContiguous(Wired(kit, video.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()));
     }
 
     [Fact]
@@ -591,9 +591,9 @@ public sealed class VideoSendTests
         Thread[] threads =
         [
             Loop(i => Send(video, (uint)(i / 3), key: i % 30 < 12, marker: i % 3 == 2)),
-            Loop(i => { if (i % 50 == 0) { video.DiscardQueued(); } }),
-            Loop(i => { if (i % 997 == 0) { video.ReplaceSsrc(); } }),
-            Loop(_ => video.OnPictureLossIndication(TimeProvider.System.GetTimestamp()))
+            Loop(i => { if (i % 50 == 0) { video.DiscardQueued(0); } }),
+            Loop(i => { if (i % 997 == 0) { video.ReplaceSsrc(0); } }),
+            Loop(_ => video.Stream(0).OnPictureLossIndication(TimeProvider.System.GetTimestamp()))
         ];
         await Task.Delay(1500);
         stop.Cancel();
@@ -601,7 +601,7 @@ public sealed class VideoSendTests
 
         await SendPathTests.WaitUntilAsync(() => transport.Pacer.QueuedPackets(RtpPacketPriority.Video) == 0, 30_000);
         Assert.Equal(0, video.QueuedKeyFramePacketsForTesting);
-        Assert.True(video.DiscardQueued());
+        Assert.True(video.DiscardQueued(0));
         Assert.Contains(path.Sent, FakePath.IsMedia);          // the counts restart with each new SSRC, the path does not
     }
 }

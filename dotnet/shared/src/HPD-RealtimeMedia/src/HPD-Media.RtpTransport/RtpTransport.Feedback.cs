@@ -24,7 +24,7 @@ public sealed partial class RtpTransport
     private readonly RtpBufferSlab feedbackSlab;
     private readonly RtpBufferSlab rtxSlab;
     private readonly RtpReceiveFeedback receiveFeedback;
-    private readonly ReportHistory[] reportHistory = new ReportHistory[RtpTransportLimits.MaxSendersAndReceivers];
+    private readonly ReportHistory[] reportHistory = new ReportHistory[RtpTransportLimits.MaxOutboundContexts];
     private ICongestionFeedbackSink? congestionSink;
     private FeedbackObservation[] observations = [];
     private long feedbackSent;
@@ -244,16 +244,20 @@ public sealed partial class RtpTransport
         long expectedInReport = 0;
         foreach (RtcpReceptionReportBlock block in reports)
         {
-            if (FindSender(block.Ssrc, out bool aboutRtx) is not { } sender)
+            if (FindStream(block.Ssrc, out bool aboutRtx) is not { } stream)
             {
                 continue;
             }
 
             TimeSpan? rtt = scheduler.RoundTripTime(block);
-            if (!aboutRtx)
+            if (aboutRtx)
+            {
+                stream.OnRtxReportBlock();
+            }
+            else
             {
                 // The sender's own report is about its media stream; a block about its RTX stream reaches the controller below, never this.
-                sender.OnReportBlock(block, rtt);
+                stream.OnReportBlock(block, rtt);
             }
             if (rtt is { } measured)
             {
@@ -356,7 +360,7 @@ public sealed partial class RtpTransport
         }
 
         // RFC 4588 section 6.3: a NACK is for the original stream only; one that names an RTX SSRC is no request.
-        RtpSender? sender = FindMediaSender(mediaSsrc);
+        RtpSendStream? sender = FindMediaStream(mediaSsrc);
         if (sender is not null)
         {
             metrics.NackReceived.Add(1);
@@ -572,7 +576,7 @@ public sealed partial class RtpTransport
         bool ours = false;
         foreach (uint ssrc in remb.Ssrcs.Span)
         {
-            if (FindSender(ssrc) is { } sender)
+            if (FindStream(ssrc) is { } sender)
             {
                 sender.OnRemb();
                 ours = true;

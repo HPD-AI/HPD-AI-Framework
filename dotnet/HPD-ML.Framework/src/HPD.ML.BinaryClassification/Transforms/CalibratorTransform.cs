@@ -30,10 +30,10 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
         _threshold = threshold;
     }
 
-    public TransformProperties Properties => new() { PreservesRowCount = true };
+    public TransformProperties Properties => new() { PreservesRowCount = true, RowsIndependent = true };
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
-        => [new(_scoreColumn, ColumnKind.Number)];
+        => [new(_scoreColumn, ColumnKind.Number) { UsesUp = false }];
 
     public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
 

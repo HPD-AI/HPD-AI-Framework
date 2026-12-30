@@ -134,9 +134,9 @@ public sealed class RetransmissionTests
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.RetransmittedPackets == 2);
         Assert.Equal(2, kit.Transport.Statistics.RetransmittedPackets);
         Assert.Equal(5, kit.Transport.Statistics.SentRtpPackets);
-        Assert.Equal(2, kit.Sender.Statistics.RetransmittedPackets);
-        Assert.Equal(1, kit.Sender.Statistics.NacksReceived);
-        Assert.Equal(5u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(2, kit.Sender.GetStatistics(0).RetransmittedPackets);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).NacksReceived);
+        Assert.Equal(5u, kit.Sender.GetStatistics(0).PacketCount);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class RetransmissionTests
         await FakePath.SettleAsync();
 
         Assert.Equal(2, kit.Path.SentCount);
-        Assert.Equal(1, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
 
         kit.Time.Advance(TimeSpan.FromMilliseconds(60));
         kit.Process(NackFromPeer(right, sequence));
@@ -175,7 +175,7 @@ public sealed class RetransmissionTests
         await FakePath.SettleAsync();
 
         Assert.Equal(1, kit.Path.SentCount);
-        Assert.Equal(1, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class RetransmissionTests
         await FakePath.SettleAsync();
 
         Assert.Equal(1, kit.Path.SentCount);
-        Assert.Equal(1, kit.Sender.Statistics.NacksReceived);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).NacksReceived);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class RetransmissionTests
         await SendPathTests.WaitUntilAsync(() => pair.Left.Transport.Statistics.RetransmittedPackets == 2);
 
         // Packets from before the rollover are protected again with ROC - 1 (RFC 3711 section 3.3.1) and are the same bytes.
-        Assert.Equal(0, pair.Left.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(0, pair.Left.Sender.GetStatistics(0).RetransmissionsSkipped);
         Assert.Equal(sentBefore[1], pair.Left.Path.Sent[8]);
         Assert.Equal(sentBefore[5], pair.Left.Path.Sent[9]);
 

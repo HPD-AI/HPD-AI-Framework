@@ -176,7 +176,7 @@ internal sealed partial class ToolGraphCompiler
 
         var replay = ReplayOf(unit);
         var policy = Policy(unit, scope, scope);
-        if (each is null)
+        if (each is not { } over)
         {
             nodes.Add(unit.NodeId, new NodeConfig
             {
@@ -192,11 +192,10 @@ internal sealed partial class ToolGraphCompiler
             return;
         }
 
-        var mapOver = MapOver(unit, each);
         var cap = _effectiveConcurrency;
         var tasks = unit.Changes && run!.MaxConcurrency is null ? 1 : Math.Min(run!.MaxConcurrency ?? cap, cap);
         var config = Common(unit, includeOptions: false);
-        config["each"] = each;
+        config["each"] = JsonNode.Parse(over.GetRawText());
         config["as"] = unit.AsName;
         if (run.MaxConcurrency is { } stepMax)
             config["maxConcurrency"] = stepMax;
@@ -205,7 +204,8 @@ internal sealed partial class ToolGraphCompiler
             Id = unit.NodeId,
             Name = "each",
             Type = NodeKindConfig.Map,
-            MapOver = mapOver,
+            MapOver = over.ValueKind == JsonValueKind.String ? MapOver(unit, over.GetString()!) : null,
+            MapItems = over.ValueKind == JsonValueKind.Array ? over : null,
             MapProcessorGraph = innerGraph,
             MaxParallelMapTasks = tasks,
             MapErrorMode = unit.OnError == OnErrorMode.Stop ? MapErrorModeConfig.FailFast : MapErrorModeConfig.ContinueWithNulls,

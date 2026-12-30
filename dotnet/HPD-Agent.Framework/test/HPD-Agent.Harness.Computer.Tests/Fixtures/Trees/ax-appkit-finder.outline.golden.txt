@@ -1,0 +1,124 @@
+w1 "Applications"  walked 182 (complete)  shown 120  folded 5  omitted 15 in 4 places
+e1 window "Applications" (unknown: value)
+  e2 scrollarea
+    e3 tree "sidebar" (unknown: value)
+      e4 treeitem
+        e5 cell
+          e6 text "Recents"
+          e7 image "clock"
+      e8 treeitem
+        e9 cell
+          e10 text "Shared"
+          e11 image "Shared Folder"
+      e12 treeitem [expanded]
+        e13 cell
+          e14 text "Favorites"
+      e15 treeitem [selected]
+        e16 cell [selected]
+          e17 text "Applications"
+      … 3 more treeitem 5-7 [tree root=e3 from=4]
+      e18 treeitem [expanded]
+        e19 cell
+          e20 text "Locations"
+      … 5 more treeitem 9-13 [tree root=e3 from=8]
+      e21 treeitem [expanded, offscreen]
+        e22 cell [offscreen]
+          e23 text "Tags" [offscreen]
+      … 6 more treeitem 15-20 [tree root=e3 from=14]
+      e24 treeitem [offscreen]
+        e25 cell [offscreen]
+          e26 text "Gray" [offscreen]
+          e27 image [offscreen]
+      e28 treeitem [offscreen]
+        e29 cell [offscreen]
+          e30 text "All Tags…" [offscreen]
+          e31 image [offscreen]
+      e32 columnheader
+    e33 scrollbar = "0"
+      e34 handle = "0"
+      e35 button
+      e36 button
+      e37 button at 223,347
+      e38 button
+  e39 splitter [disabled] = "185"
+  e40 scrollarea
+    e41 listbox "icon view" [focused]
+      e42 list [disabled]
+        e43 group [disabled]
+          e44 image "App Store"
+        e45 group [disabled]
+          e46 image "Apps"
+        e47 group [disabled]
+          e48 image "Automator"
+        e49 group [disabled]
+          e50 image "Books"
+        e51 group [disabled]
+          e52 image "Calculator"
+        e53 group [disabled]
+          e54 image "Calendar"
+        e55 group [disabled]
+          e56 image "Chess"
+        e57 group [disabled]
+          e58 image "Clock"
+        e59 group [disabled]
+          e60 image "Contacts"
+        e61 group [disabled]
+          e62 image "Dictionary"
+        e63 group [disabled]
+          e64 image "FaceTime"
+        e65 group [disabled]
+          e66 image "Find My"
+        e67 group [disabled]
+          e68 image "Firefox"
+        e69 group [disabled]
+          e70 image "Font Book"
+        e71 group [disabled]
+          e72 image "Freeform"
+        e73 group [disabled]
+          e74 image "Games"
+        e75 group [disabled]
+          e76 image "Google Chrome"
+        e77 group [disabled]
+          e78 image "Google Chrome for Testing"
+        e79 group [disabled]
+          e80 image "Home"
+        e81 group [disabled]
+          e82 image "Image Capture"
+        e83 group [disabled]
+          e84 image "iPhone Mirroring"
+        e85 group [disabled]
+          e86 image "Journal"
+        e87 group [disabled]
+          e88 image "Mail"
+        e89 group [disabled]
+          e90 image "Maps"
+    e91 scrollbar = "0"
+      e92 handle = "0"
+      e93 button
+      e94 button
+      e95 button at 958,255
+      e96 button
+  e97 unknown [offscreen]
+    e98 text "72 items, 102.92 GB available" [offscreen]
+    e99 slider "resize icon" [offscreen] = "24"
+      e100 handle [offscreen] = "24"
+  e101 toolbar
+    e102 group
+      e103 group "Back/Forward"
+        e104 button "back" [disabled]
+        e105 button "forward" [disabled]
+    e106 group
+      e107 radiogroup = "element"
+        e108 radio "icon view" [checked] = "1"
+        e109 radio "list view" = "0"
+        e110 radio "column view" = "0"
+        e111 radio "gallery view" = "0"
+    e112 menubutton "Group"
+    e113 button "Share" [disabled] (app says: "Share the selected items")
+    e114 button "Edit Tags" [disabled]
+    e115 menubutton "Action"
+    e116 button "Search"
+  e117 button at 70,110
+  e118 button (app says: "this button also has an action to zoom the window")
+  e119 button at 93,110
+  e120 text "Applications"

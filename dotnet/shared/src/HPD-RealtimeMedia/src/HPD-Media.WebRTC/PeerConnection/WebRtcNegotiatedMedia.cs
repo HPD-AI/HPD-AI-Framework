@@ -24,6 +24,8 @@ internal sealed class WebRtcExtensionRegistry
     private const int AbsoluteSendTimeDefaultId = 2;
     private const int TransportSequenceNumberDefaultId = 3;
     private const int MidDefaultId = 4;
+    private const int RidDefaultId = 10;
+    private const int RepairedRidDefaultId = 11;
 
     private readonly IReadOnlyList<RtpHeaderExtensionCapability> capabilities;
     private readonly bool offerSequenceNumber;
@@ -63,10 +65,40 @@ internal sealed class WebRtcExtensionRegistry
                 ids[capability.Uri] = free;
             }
         }
+
+        // The stream identifiers (RFC 8852) are offered only by a section that sends simulcast, but have their numbers from the start.
+        foreach (string uri in (string[])[RtpHeaderExtension.RidUri, RtpHeaderExtension.RepairedRidUri])
+        {
+            if (!ids.ContainsKey(uri))
+            {
+                ids[uri] = ids.ContainsValue(DefaultId(uri)!.Value) ? LowestFreeLocked() : DefaultId(uri)!.Value;
+            }
+        }
     }
 
     /// <summary>Gets the extensions to offer for a kind, in the capabilities' order, with the connection's identifiers.</summary>
     public SdpExtMap[] Offer(RtpMediaKind kind) => Extensions(kind, answering: false);
+
+    /// <summary>
+    /// Gets the extensions to offer for a section that sends simulcast: those of <see cref="Offer"/>, and the stream identifier and repaired stream
+    /// identifier of RFC 8852, which name its encodings in the packets.
+    /// </summary>
+    public SdpExtMap[] OfferSimulcast(RtpMediaKind kind)
+    {
+        var offered = new List<SdpExtMap>(Offer(kind));
+        lock (gate)
+        {
+            foreach (string uri in (string[])[RtpHeaderExtension.RidUri, RtpHeaderExtension.RepairedRidUri])
+            {
+                if (!offered.Exists(map => map.Uri.Equals(uri, StringComparison.Ordinal)))
+                {
+                    offered.Add(new SdpExtMap { Id = ids[uri], Uri = uri });
+                }
+            }
+        }
+
+        return [.. offered];
+    }
 
     /// <summary>
     /// Gets the extensions an answer may keep for a kind: the ones <see cref="Offer"/> lists and the ones the connection only answers
@@ -189,6 +221,11 @@ internal sealed class WebRtcExtensionRegistry
 
     private bool Supports(string uri, RtpMediaKind kind)
     {
+        if (kind == RtpMediaKind.Video && RtpHeaderExtension.KindOf(uri) is RtpHeaderExtensionKind.Rid or RtpHeaderExtensionKind.RepairedRid)
+        {
+            return true;
+        }
+
         foreach (RtpHeaderExtensionCapability capability in capabilities)
         {
             if (capability.Uri.Equals(uri, StringComparison.Ordinal) && capability.OffersFor(kind))
@@ -208,6 +245,8 @@ internal sealed class WebRtcExtensionRegistry
         RtpHeaderExtensionKind.AbsoluteSendTime => AbsoluteSendTimeDefaultId,
         RtpHeaderExtensionKind.TransportSequenceNumber => TransportSequenceNumberDefaultId,
         RtpHeaderExtensionKind.Mid => MidDefaultId,
+        RtpHeaderExtensionKind.Rid => RidDefaultId,
+        RtpHeaderExtensionKind.RepairedRid => RepairedRidDefaultId,
         RtpHeaderExtensionKind.PlayoutDelay => PlayoutDelayDefaultId,
         RtpHeaderExtensionKind.VideoOrientation => VideoOrientationDefaultId,
         _ => null

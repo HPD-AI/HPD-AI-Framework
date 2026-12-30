@@ -62,7 +62,7 @@ internal sealed partial class VideoSendHalf
         ApplyMap();
         RtpSenderAllocation? allocation = sender.Allocation;
         bool pause = allocation is not { Paused: false } || !sender.CanSend;
-        uint current = sender.Ssrc;
+        uint current = sender.CurrentEncoding(0).Ssrc!.Value;
         bool changed;
         lock (gate)
         {
@@ -116,7 +116,7 @@ internal sealed partial class VideoSendHalf
             }
         }
 
-        TimeSpan queued = sender.QueuedDuration;
+        TimeSpan queued = sender.QueuedDuration(0);
         OwnedVideoFrame frame = default;
         long rtp = 0;
         bool first = false;

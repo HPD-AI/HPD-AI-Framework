@@ -1,0 +1,1531 @@
+# HPD Computer Harness - accessibility vocabulary (DRAFT v0.3)
+#
+# One platform-neutral vocabulary for the accessibility layer, mapped onto the
+# three native accessibility APIs. A generator reads this file and emits, per OS:
+#   - the native -> canonical role/state mapping code,
+#   - the canonical -> native action routes,
+#   - the capability matrix (what each OS can do),
+#   - the model-facing enums and schema descriptions.
+#
+# Scope: accessibility only (tree, roles, states, properties, semantic actions).
+# Physical input (SendInput, CGEvent, XTest, portals) and screen capture are a
+# separate layer and are deliberately absent.
+#
+
+version: 0.5.0
+
+sources:
+  uia:   { metadata: Microsoft.Windows.SDK.Win32Metadata 71.0.52-preview, namespace: Windows.Win32.UI.Accessibility }
+  atspi: { metadata: GNOME/at-spi2-core xml/*.xml + atspi/atspi-constants.h, commit: "2740943" }
+  ax:    { metadata: HIServices.framework headers (MacOSX11.3.sdk mirror; regenerate from current Xcode SDK) }
+
+# ---------------------------------------------------------------------------
+# Rules every generated mapping must follow
+# ---------------------------------------------------------------------------
+rules:
+  evidence: >
+    Every native read yields Known(value) | Absent | Unknown. Absent = the provider
+    answered "not supported / no value"; Unknown = the read failed or timed out.
+    Never collapse Unknown into false. Generated code returns Evidence<T>, not T.
+  roles: >
+    A role is chosen by the first matching rule for the native token. Rules with
+    `when` are tried before the unconditional rule for the same token. If a `when`
+    read is Unknown, skip that rule (fall back to the unrefined role); never guess.
+    A native token with no rule maps to `unknown`, which is a positive statement,
+    distinct from a failed role read.
+  states: >
+    A state is emitted only on positive native evidence. A missing source on an OS
+    leaves the state unproduced on that OS (see capabilities), never defaulted.
+  no_app_specific: >
+    Conditions may test patterns, interfaces, states, attributes and toolkit-level
+    class names. They may never test application names, executables, bundle ids,
+    window titles or layouts.
+  timeouts: >
+    A native call that timed out (UIA_E_TIMEOUT, an AT-SPI D-Bus timeout, AX CannotComplete) is
+    Unknown for a read. For an action it is delivery_uncertain when the request had been sent
+    and not_delivered when it had not (physical-vocabulary.yaml rules.uncertain_after_send):
+    never delivered_unverified.
+  surfaces: >
+    A surface an action opens is reported by role: an element whose role has kind `surface`
+    (dialog, alertdialog, sheet, popover, menu, tooltip) appearing in a window is a surface; a
+    new top-level window is a window. Results list both (Act.Proposal.md, section 6).
+  naming: >
+    Canonical tokens follow WAI-ARIA role names where ARIA has one, because models
+    already know that vocabulary. Desktop-only concepts (window, menubutton,
+    scrollarea, sheet, webarea, ...) are extensions. `aliases` lets the model's
+    queries use common synonyms.
+
+# Condition vocabulary used in `when` / `unless` (closed set, per OS):
+#   uia:   pattern: <PatternName>      property_true: <PropertyName>
+#          property_equals: {<PropertyName>: <value>}   parent_role: <canonical>
+#   atspi: state: <STATE>              interface: <org.a11y.atspi.X short name>
+#          xml_role: [<aria token>...]  (object attribute "xml-roles")
+#          action_name: <name>          (an Action interface action, e.g. "toggle")
+#          named: true                  (the element has a name of its own)
+#          not_state: <STATE>           (AT-SPI, the state is absent)
+#          toolkit: <name>              (object attribute "toolkit": GTK 3 says "gtk"; browsers say nothing)
+#   ax:    subrole: <AXSubrole>        attribute_settable: <AXAttribute>
+#          (in a state row: settable: <AXAttribute>, the attribute is settable on the element)
+#          attribute_equals: {<AXAttribute>: <value>}
+
+# ---------------------------------------------------------------------------
+# Roles
+# kind: interactive (gets a ref) | container | content | landmark | surface
+# ---------------------------------------------------------------------------
+roles:
+
+  # ---- interactive --------------------------------------------------------
+  button:
+    kind: interactive
+    variants: [color, dock, window_control, disclosure, scroll_part]
+    aliases: [togglebutton, pushbutton]
+    hpd: >
+      A two-state push button is `button` + state `pressed` on every OS. The seed
+      mapped UIA Button+Toggle to `switch`; HPD keeps `switch` for real toggle
+      switches only (see switch), resolving the documented macOS/Windows split.
+    uia:
+      - { control_type: Button, unless: [{ pattern: ExpandCollapse }, { property_equals: { ClassName: ToggleSwitch } }] }
+    atspi:
+      - { role: BUTTON, note: "the plain rule: menubutton and link claim theirs by condition" }
+      - { role: TOGGLE_BUTTON }
+      - { role: TOGGLE_BUTTON, when: [{ state: EXPANDABLE }], variant: disclosure, note: "GTK 3 GtkExpander (probe: action 'activate', EXPANDABLE)" }
+      - { role: DESKTOP_ICON, variant: dock }
+    ax:
+      - { role: AXButton }
+      - { role: AXCheckBox, subrole: [AXToggle], note: "an AppKit push-on/push-off button ('toggle button'): button + pressed, as on GTK (live AX run)" }
+      - { role: AXDisclosureTriangle, variant: disclosure, note: "carries expanded/collapsed; seed role `disclosure`" }
+      - { role: AXColorWell, variant: color }
+      - { role: AXDockItem, variant: dock }
+      - { role: AXDockItem, subrole: [AXApplicationDockItem, AXDocumentDockItem, AXFolderDockItem, AXMinimizedWindowDockItem, AXURLDockItem, AXDockExtraDockItem, AXTrashDockItem], variant: dock }
+      - { role: AXButton, subrole: [AXIncrementArrow, AXDecrementArrow, AXIncrementPage, AXDecrementPage], variant: scroll_part, verify: true }
+      - { role: AXButton, subrole: [AXCloseButton, AXMinimizeButton, AXZoomButton, AXFullScreenButton, AXToolbarButton, AXSortButton], variant: window_control }
+
+  checkbox:
+    kind: interactive
+    uia:   [{ control_type: CheckBox }]
+    atspi:
+      - { role: CHECK_BOX }
+      - { role: TABLE_CELL, when: [{ interface: Action }, { action_name: toggle }], unless: [{ interface: Text }, { interface: Image }, { named: true }], note: "A box in a list: GTK 3 reports the part of a row that is ticked as a cell without a name, whose first action is 'toggle' (probe). Qt offers 'toggle' on every cell of a table, by default on those that show no box too: a cell with words stays a cell (O216). Words and icons are told apart by their interfaces, so their actions are not read." }
+    ax:    [{ role: AXCheckBox }]
+
+  radio:
+    kind: interactive
+    aliases: [radiobutton]
+    uia:   [{ control_type: RadioButton }]
+    atspi: [{ role: RADIO_BUTTON }]
+    ax:    [{ role: AXRadioButton, unless: [{ parent_role: tablist }] }]
+
+  switch:
+    kind: interactive
+    aliases: [toggleswitch]
+    uia:
+      - { control_type: Button, when: [{ pattern: Toggle }, { property_equals: { ClassName: ToggleSwitch } }], verify: true }
+    atspi:
+      - { role: SWITCH }
+      - { role: TOGGLE_BUTTON, when: [{ action_name: toggle }], note: "GTK 3 GtkSwitch reports TOGGLE_BUTTON; its only action is 'toggle' where GtkToggleButton's is 'click' (probe)" }
+    ax:
+      - { role: AXCheckBox, subrole: [AXSwitch] }
+      - { role: AXButton, subrole: [AXSwitch], note: "NSSwitch is AXButton + AXSwitch (live AX run)" }
+
+  link:
+    kind: interactive
+    uia:   [{ control_type: Hyperlink }]
+    atspi:
+      - { role: LINK }
+      - { role: BUTTON, when: [{ interface: Hyperlink }, { toolkit: gtk }], note: "GTK 3 GtkLinkButton reports BUTTON with the Hyperlink interface (probe). Browsers put Hyperlink on every embedded object, their plain buttons too, so the toolkit decides (live Chrome run)" }
+    ax:    [{ role: AXLink, verify: true, note: "WebKit-emitted; not an AppKit constant" }]
+
+  textbox:
+    kind: interactive
+    aliases: [textfield, textarea, searchbox, searchfield, edit, entry]
+    variants: [search, multiline, date, time, terminal]
+    hpd: "Seed name was `textfield`; secure fields carry state `secure` rather than a separate role."
+    uia:
+      - { control_type: Edit, note: "UI Automation does not say whether it takes several lines. A native control's window style does (ES_MULTILINE): the backend adds the variant multiline. Tab, sent to end the edit, replaced a whole text (live Windows run)" }
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: false } }], variant: multiline }
+    atspi:
+      - { role: ENTRY }
+      - { role: PASSWORD_TEXT }
+      - { role: TEXT, when: [{ state: EDITABLE }, { state: SINGLE_LINE }], note: "GtkEntry is TEXT, not ENTRY (live GTK 3 run)" }
+      - { role: TEXT, when: [{ state: EDITABLE }], variant: multiline }
+      - { role: TERMINAL, when: [{ state: FOCUSABLE }], unless: [{ state: READ_ONLY }], variant: terminal }
+      - { role: DATE_EDITOR, variant: date }
+    ax:
+      - { role: AXTextField }
+      - { role: AXTextField, subrole: [AXSearchField], variant: search }
+      - { role: AXTextField, subrole: [AXSecureTextField] }
+      - { role: AXTextArea, variant: multiline }
+      - { role: AXDateField, variant: date, verify: true }
+      - { role: AXTimeField, variant: time, verify: true }
+      - { role: AXDateTimeArea, variant: date, verify: true, note: "AppKit's date picker and Safari's date and time inputs" }
+
+  combobox:
+    kind: interactive
+    aliases: [popupbutton, dropdown]
+    uia:   [{ control_type: ComboBox }]
+    atspi: [{ role: COMBO_BOX }, { role: AUTOCOMPLETE }]
+    ax:    [{ role: AXComboBox }, { role: AXPopUpButton }]
+
+  listbox:
+    kind: interactive
+    uia:   [{ control_type: List, when: [{ pattern: Selection }] }]
+    atspi: [{ role: LIST_BOX }, { role: LIST, when: [{ interface: Selection }] }]
+    ax:    [{ role: AXList, when: [{ attribute_settable: AXSelectedChildren }], verify: true }]
+
+  option:
+    kind: interactive
+    aliases: [listitem_selectable]
+    uia:   [{ control_type: ListItem, when: [{ pattern: SelectionItem }] }]
+    atspi: [{ role: LIST_ITEM, when: [{ parent_role: listbox }] }]
+    ax:    [{ role: AXCell, when: [{ parent_role: listbox }], verify: true }, { role: AXStaticText, when: [{ parent_role: listbox }], note: "a page's option is text in its list (Safari and Chrome live)" }, { role: AXStaticText, when: [{ parent_role: list }], note: "Chrome's listbox does not take a selection and reads as a list; a plain list holds items, not text" }]
+
+  menuitem:
+    kind: interactive
+    aliases: [menuitemcheckbox, menuitemradio]
+    note: "Checkable menu items are menuitem + checked, not separate roles."
+    uia:   [{ control_type: MenuItem }]
+    atspi: [{ role: MENU_ITEM }, { role: CHECK_MENU_ITEM }, { role: RADIO_MENU_ITEM }, { role: TEAROFF_MENU_ITEM }]
+    ax:    [{ role: AXMenuItem }, { role: AXMenuBarItem }]
+
+  menubutton:
+    kind: interactive
+    aliases: [splitbutton]
+    uia:
+      - { control_type: SplitButton }
+      - { control_type: Button, when: [{ pattern: ExpandCollapse }] }
+    atspi:
+      - { role: PUSH_BUTTON_MENU }
+      - { role: BUTTON, when: [{ state: HAS_POPUP }] }
+    ax: [{ role: AXMenuButton }]
+
+  tab:
+    kind: interactive
+    note: "UIA names are inverted: UIA TabItem is the ARIA tab, UIA Tab is the ARIA tablist."
+    uia:   [{ control_type: TabItem }]
+    atspi: [{ role: PAGE_TAB }]
+    ax:    [{ role: AXRadioButton, when: [{ parent_role: tablist }] }, { role: AXTab, verify: true }]
+
+  treeitem:
+    kind: interactive
+    uia:   [{ control_type: TreeItem }]
+    atspi: [{ role: TREE_ITEM }]
+    ax:    [{ role: AXRow, subrole: [AXOutlineRow] }]
+
+  slider:
+    kind: interactive
+    uia:   [{ control_type: Slider }]
+    atspi: [{ role: SLIDER }, { role: DIAL }]
+    ax:    [{ role: AXSlider }, { role: AXSlider, subrole: [AXTimeline], verify: true }]
+
+  spinbutton:
+    kind: interactive
+    aliases: [incrementor, stepper]
+    hpd: "Seed name was `incrementor` (macOS term); ARIA name chosen."
+    uia:   [{ control_type: Spinner }]
+    atspi: [{ role: SPIN_BUTTON }]
+    ax:    [{ role: AXIncrementor }]
+
+  cell:
+    kind: interactive
+    aliases: [gridcell]
+    uia:
+      - { control_type: DataItem, when: [{ pattern: GridItem }] }
+      - { control_type: DataItem, when: [{ pattern: TableItem }] }
+      - { control_type: Custom, when: [{ pattern: GridItem }], note: "WPF DataGrid reports cells as Custom" }
+    atspi: [{ role: TABLE_CELL }]
+    ax:    [{ role: AXCell }]
+
+  # ---- surfaces (top-level or overlay) ------------------------------------
+  window:
+    kind: surface
+    uia:   [{ control_type: Window }]
+    atspi: [{ role: FRAME }, { role: WINDOW }, { role: INPUT_METHOD_WINDOW }]
+    ax:    [{ role: AXWindow }, { role: AXWindow, subrole: [AXStandardWindow, AXFloatingWindow, AXSystemFloatingWindow] }]
+
+  dialog:
+    kind: surface
+    uia:   [{ control_type: Pane, when: [{ pattern: Window }] }, { control_type: Pane, when: [{ property_true: IsDialog }] }]
+    atspi: [{ role: DIALOG }, { role: FILE_CHOOSER }, { role: FONT_CHOOSER }, { role: COLOR_CHOOSER }, { role: OPTION_PANE }]
+    ax:    [{ role: AXWindow, subrole: [AXDialog, AXSystemDialog] }]
+
+  alertdialog:
+    kind: surface
+    uia:   []
+    atspi: [{ role: ALERT, when: [{ state: MODAL }], verify: true }]
+    ax:    [{ role: AXGroup, subrole: [AXApplicationAlertDialog], verify: true }]
+
+  sheet:
+    kind: surface
+    note: "macOS window-modal sheet; blocks its parent window."
+    uia:   []
+    atspi: []
+    ax:    [{ role: AXSheet }]
+
+  popover:
+    kind: surface
+    uia:   []
+    atspi: []
+    ax:    [{ role: AXPopover }]
+
+  menu:
+    kind: surface
+    uia:   [{ control_type: Menu }]
+    atspi: [{ role: MENU }, { role: POPUP_MENU }]
+    ax:    [{ role: AXMenu }]
+
+  tooltip:
+    kind: surface
+    uia:   [{ control_type: ToolTip }]
+    atspi: [{ role: TOOL_TIP }]
+    ax:    [{ role: AXHelpTag }, { role: AXGroup, subrole: [AXUserInterfaceTooltip], verify: true }]
+
+  # ---- containers ---------------------------------------------------------
+  application:
+    kind: container
+    uia:   []
+    atspi: [{ role: APPLICATION }]
+    ax:    [{ role: AXApplication }, { role: AXSystemWide, note: "system-wide root element" }]
+
+  menubar:
+    kind: container
+    hpd: "Seed folded menubars into `menu`; kept separate so the model can find the app menu."
+    uia:   [{ control_type: MenuBar }]
+    atspi: [{ role: MENU_BAR }]
+    ax:    [{ role: AXMenuBar }]
+
+  toolbar:
+    kind: container
+    uia:   [{ control_type: ToolBar }, { control_type: AppBar }]
+    atspi: [{ role: TOOL_BAR }]
+    ax:    [{ role: AXToolbar }]
+
+  tablist:
+    kind: container
+    uia:   [{ control_type: Tab }]
+    atspi: [{ role: PAGE_TAB_LIST }]
+    ax:    [{ role: AXTabGroup }]
+
+  tabpanel:
+    kind: container
+    uia:   []
+    atspi: []
+    ax:    [{ role: AXGroup, subrole: [AXTabPanel], verify: true }]
+
+  radiogroup:
+    kind: container
+    uia:   []
+    atspi: []
+    ax:    [{ role: AXRadioGroup }]
+
+  list:
+    kind: container
+    uia:   [{ control_type: List, unless: [{ pattern: Selection }] }]
+    atspi: [{ role: LIST, unless: [{ interface: Selection }] }, { role: DESCRIPTION_LIST }]
+    ax:    [{ role: AXList }, { role: AXList, subrole: [AXContentList, AXDefinitionList, AXDescriptionList, AXProcessSwitcherList] }]
+
+  listitem:
+    kind: content
+    hpd: "Not in seed (seed mapped every UIA ListItem to option). Non-selectable items are content."
+    uia:   [{ control_type: ListItem, unless: [{ pattern: SelectionItem }], verify: true }]
+    atspi: [{ role: LIST_ITEM, unless: [{ parent_role: listbox }] }]
+    ax:    []
+
+  table:
+    kind: container
+    uia:   [{ control_type: Table }]
+    atspi: [{ role: TABLE }]
+    ax:    [{ role: AXTable }]
+
+  grid:
+    kind: container
+    uia:   [{ control_type: DataGrid }]
+    atspi: [{ role: TREE_TABLE, when: [{ interface: Table }], verify: true }]
+    ax:    [{ role: AXGrid }]
+
+  row:
+    kind: container
+    uia:   [{ control_type: DataItem, unless: [{ pattern: GridItem }, { pattern: TableItem }] }]
+    atspi: [{ role: TABLE_ROW }]
+    ax:    [{ role: AXRow }, { role: AXRow, subrole: [AXTableRow] }]
+
+  columnheader:
+    kind: content
+    aliases: [column]
+    hpd: "Seed name was `column`."
+    uia:   [{ control_type: HeaderItem }]
+    atspi: [{ role: COLUMN_HEADER }, { role: TABLE_COLUMN_HEADER }]
+    ax:    [{ role: AXColumn }]
+
+  rowheader:
+    kind: content
+    hpd: "Seed folded row headers into `cell`."
+    uia:   []
+    atspi: [{ role: ROW_HEADER }, { role: TABLE_ROW_HEADER }]
+    ax:    []
+
+  tree:
+    kind: container
+    aliases: [outline]
+    hpd: "Seed name was `outline` (macOS term)."
+    uia:   [{ control_type: Tree }]
+    atspi: [{ role: TREE }, { role: TREE_TABLE, unless: [{ interface: Table }] }]
+    ax:    [{ role: AXOutline }, { role: AXBrowser }]
+
+  scrollarea:
+    kind: container
+    uia:   []
+    atspi: [{ role: SCROLL_PANE }, { role: VIEWPORT }]
+    ax:    [{ role: AXScrollArea }]
+
+  scrollbar:
+    kind: container
+    uia:   [{ control_type: ScrollBar }]
+    atspi: [{ role: SCROLL_BAR }]
+    ax:    [{ role: AXScrollBar }]
+
+  splitter:
+    kind: container
+    uia:   []
+    atspi: [{ role: SPLIT_PANE }]
+    ax:    [{ role: AXSplitter }]
+
+  separator:
+    kind: content
+    uia:   [{ control_type: Separator }]
+    atspi: [{ role: SEPARATOR }]
+    ax:    [{ role: AXDockItem, subrole: [AXSeparatorDockItem] }]
+
+  handle:
+    kind: content
+    aliases: [thumb]
+    uia:   [{ control_type: Thumb }]
+    atspi: []
+    ax:    [{ role: AXValueIndicator }, { role: AXHandle }]
+
+  document:
+    kind: container
+    uia:
+      - { control_type: Document, unless: [{ pattern: Value }] }
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }], unless: [{ property_equals: { FrameworkId: Chrome } }, { property_equals: { FrameworkId: Gecko } }] }
+    atspi:
+      - { role: TEXT, unless: [{ state: EDITABLE }] }
+      - { role: DOCUMENT_FRAME }
+      - { role: DOCUMENT_TEXT }
+      - { role: DOCUMENT_SPREADSHEET }
+      - { role: DOCUMENT_PRESENTATION }
+      - { role: DOCUMENT_EMAIL }
+      - { role: TERMINAL, unless: [{ state: FOCUSABLE }] }
+    ax: [{ role: AXDocument, verify: true }]
+
+  webarea:
+    kind: container
+    note: "Root of rendered web content; tells the harness a browser/DOM route may exist."
+    uia:
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }, { property_equals: { FrameworkId: Chrome } }], note: "Its value is the page's address (live Chrome run, ledger O132)" }
+      - { control_type: Document, when: [{ pattern: Value }, { property_equals: { ValueIsReadOnly: true } }, { property_equals: { FrameworkId: Gecko } }], verify: true }
+    atspi: [{ role: DOCUMENT_WEB }]
+    ax:    [{ role: AXWebArea, verify: true }]
+
+  group:
+    kind: container
+    aliases: [generic, pane, section, panel]
+    note: "Every neutral container lands here; the projection layer may unwrap empty groups."
+    uia:
+      - { control_type: Group }
+      - { control_type: Pane, unless: [{ pattern: Window }, { property_true: IsDialog }] }
+      - { control_type: Header }
+      - { control_type: TitleBar }
+      - { control_type: Calendar }
+      - { control_type: SemanticZoom }
+    atspi:
+      - { role: PANEL }
+      - { role: FILLER }
+      - { role: SECTION }
+      - { role: GROUPING }
+      - { role: HEADER }
+      - { role: FOOTER }
+      - { role: TITLE_BAR }
+      - { role: BLOCK_QUOTE }
+      - { role: INTERNAL_FRAME }
+      - { role: LAYERED_PANE }
+      - { role: ROOT_PANE }
+      - { role: GLASS_PANE }
+      - { role: DIRECTORY_PANE }
+      - { role: DESKTOP_FRAME }
+      - { role: HTML_CONTAINER }
+      - { role: EMBEDDED }
+      - { role: EDITBAR }
+      - { role: PAGE }
+      - { role: CALENDAR }
+      - { role: AUDIO }
+      - { role: VIDEO }
+      - { role: SUGGESTION }
+      - { role: RULER }
+    ax:
+      - { role: AXGroup }
+      - { role: AXSplitGroup }
+      - { role: AXLayoutArea }
+      - { role: AXLayoutItem }
+      - { role: AXMatte }
+      - { role: AXDrawer }
+      - { role: AXRuler }
+      - { role: AXRulerMarker }
+      - { role: AXGrowArea }
+      - { role: AXPage, verify: true }
+      - { role: AXGenericElement, verify: true }
+
+  # ---- content ------------------------------------------------------------
+  text:
+    kind: content
+    aliases: [statictext, label]
+    hpd: "Seed name was `statictext`."
+    uia:   [{ control_type: Text }]
+    atspi:
+      - { role: LABEL }
+      - { role: STATIC }
+      - { role: CAPTION }
+      - { role: ACCELERATOR_LABEL }
+      - { role: SUBSCRIPT }
+      - { role: SUPERSCRIPT }
+      - { role: CONTENT_DELETION }
+      - { role: CONTENT_INSERTION }
+      - { role: MARK }
+    ax: [{ role: AXStaticText }]
+
+  heading:
+    kind: content
+    uia:
+      # HeadingLevel is the enum UIA_HEADINGLEVEL_ID, not a boolean: HeadingLevel_None (80050) or HeadingLevel1-9.
+      - { control_type: Text, when: [{ property_in: { HeadingLevel: [HeadingLevel1, HeadingLevel2, HeadingLevel3, HeadingLevel4, HeadingLevel5, HeadingLevel6, HeadingLevel7, HeadingLevel8, HeadingLevel9] } }], verify: true }
+    atspi: [{ role: HEADING }]
+    ax:    [{ role: AXHeading, verify: true }]
+
+  paragraph:
+    kind: content
+    uia:   []
+    atspi: [{ role: PARAGRAPH }]
+    ax:    [{ role: AXParagraph, verify: true }]
+
+  image:
+    kind: content
+    aliases: [img, icon]
+    uia:   [{ control_type: Image }]
+    atspi: [{ role: IMAGE }, { role: ICON }, { role: ANIMATION }, { role: CHART }, { role: IMAGE_MAP }, { role: CANVAS }, { role: DRAWING_AREA }]
+    ax:    [{ role: AXImage }, { role: AXImage, subrole: [AXDecorative], verify: true }]
+
+  progressbar:
+    kind: content
+    uia:   [{ control_type: ProgressBar }]
+    atspi: [{ role: PROGRESS_BAR }]
+    ax:    [{ role: AXProgressIndicator }, { role: AXBusyIndicator }]
+
+  meter:
+    kind: content
+    aliases: [levelindicator, rating]
+    hpd: "Seed name was `levelindicator`; also absorbs `relevanceindicator`."
+    uia:   []
+    atspi: [{ role: LEVEL_BAR }, { role: RATING }]
+    ax:    [{ role: AXLevelIndicator }, { role: AXRelevanceIndicator }, { role: AXLevelIndicator, subrole: [AXRatingIndicator], verify: true }]
+
+  status:
+    kind: content
+    aliases: [statusbar]
+    uia:   [{ control_type: StatusBar }]
+    atspi: [{ role: STATUS_BAR }, { role: INFO_BAR }]
+    ax:    [{ role: AXGroup, subrole: [AXApplicationStatus], verify: true }]
+
+  alert:
+    kind: content
+    uia:   []
+    atspi: [{ role: ALERT, unless: [{ state: MODAL }] }, { role: NOTIFICATION }]
+    ax:    [{ role: AXGroup, subrole: [AXApplicationAlert], verify: true }]
+
+  log:      { kind: content, uia: [], atspi: [{ role: LOG }],     ax: [{ role: AXGroup, subrole: [AXApplicationLog], verify: true }] }
+  marquee:  { kind: content, uia: [], atspi: [{ role: MARQUEE }], ax: [{ role: AXGroup, subrole: [AXApplicationMarquee], verify: true }] }
+  timer:    { kind: content, uia: [], atspi: [{ role: TIMER }],   ax: [{ role: AXGroup, subrole: [AXApplicationTimer], verify: true }] }
+  math:     { kind: content, uia: [], atspi: [{ role: MATH }, { role: MATH_FRACTION }, { role: MATH_ROOT }], ax: [{ role: AXGroup, subrole: [AXDocumentMath], verify: true }] }
+  note:     { kind: content, uia: [], atspi: [{ role: COMMENT }, { role: FOOTNOTE }], ax: [{ role: AXGroup, subrole: [AXDocumentNote], verify: true }] }
+  article:  { kind: content, uia: [], atspi: [{ role: ARTICLE }], ax: [{ role: AXGroup, subrole: [AXDocumentArticle], verify: true }] }
+  definition: { kind: content, uia: [], atspi: [{ role: DEFINITION }, { role: DESCRIPTION_VALUE }], ax: [{ role: AXGroup, subrole: [AXDefinition], verify: true }] }
+  term:     { kind: content, uia: [], atspi: [{ role: DESCRIPTION_TERM }], ax: [{ role: AXGroup, subrole: [AXTerm], verify: true }] }
+
+  # ---- landmarks (mostly web content) -------------------------------------
+  banner:        { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [banner] }] }],        ax: [{ role: AXGroup, subrole: [AXLandmarkBanner], verify: true }] }
+  main:          { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [main] }] }],          ax: [{ role: AXGroup, subrole: [AXLandmarkMain], verify: true }] }
+  navigation:    { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [navigation] }] }],    ax: [{ role: AXGroup, subrole: [AXLandmarkNavigation], verify: true }] }
+  complementary: { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [complementary] }] }], ax: [{ role: AXGroup, subrole: [AXLandmarkComplementary], verify: true }] }
+  contentinfo:   { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [contentinfo] }] }],   ax: [{ role: AXGroup, subrole: [AXLandmarkContentInfo], verify: true }] }
+  search:        { kind: landmark, uia: [], atspi: [{ role: LANDMARK, when: [{ xml_role: [search] }] }],        ax: [{ role: AXGroup, subrole: [AXLandmarkSearch], verify: true }] }
+  form:          { kind: landmark, uia: [], atspi: [{ role: FORM }],                                             ax: [{ role: AXGroup, subrole: [AXLandmarkForm], verify: true }] }
+  region:        { kind: landmark, uia: [], atspi: [{ role: LANDMARK }],                                         ax: [{ role: AXGroup, subrole: [AXDocumentRegion], verify: true }] }
+
+  unknown:
+    kind: content
+    note: "Native role with no rule, or UIA Custom without grid/table patterns. Positive statement, not a failed read."
+    uia:   [{ control_type: Custom }]
+    atspi: [{ role: UNKNOWN }, { role: INVALID }, { role: EXTENDED }, { role: REDUNDANT_OBJECT }, { role: ARROW }, { role: FOCUS_TRAVERSABLE }]
+    ax:    [{ role: AXUnknown }]
+
+# ---------------------------------------------------------------------------
+# States (positive evidence only). `gate` = the pattern/interface that must be
+# Known-present before the source may be read at all.
+# ---------------------------------------------------------------------------
+states:
+  disabled:
+    uia:   { property_equals: { IsEnabled: false } }
+    atspi: { not_states: [ENABLED, SENSITIVE, READ_ONLY], note: "all three absent (read-only controls are not disabled)" }
+    ax:    { attribute_equals: { AXEnabled: false } }
+  focused:
+    uia:   { property_true: HasKeyboardFocus }
+    atspi: { state: FOCUSED }
+    ax:    { computed: "the application's AXFocusedUIElement is this element", note: "AXFocused alone is not the focus: AppKit's view-based table cells answer true while their table has focus (census: Finder's sidebar, 23 cells focused at once)" }
+  secure:
+    note: "Read side withholds value; action side never echoes the value."
+    uia:   { property_true: IsPassword }
+    atspi: { role_is: PASSWORD_TEXT }
+    ax:    { subrole: AXSecureTextField }
+  checked:
+    applies_to: [checkbox, radio, switch, menuitem]
+    uia:
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "On" } }
+      - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected, applies_to: [radio], note: "a radio button reports selection, not toggle state (WinForms live run)" }
+    atspi: { state: CHECKED, unsaid: { applies_to_roles: [CHECK_BOX], without_interface: Action }, note: "TOGGLE_BUTTON reports CHECKED, mapped to pressed (see pressed). unsaid: a box that can not be ticked through accessibility does not say that it is ticked either, so the state is unknown and not off (LibreOffice: the lines of the border picture; ledger O222)" }
+    ax:    { attribute_equals: { AXValue: 1 } }
+  indeterminate:
+    aliases: [mixed]
+    applies_to: [checkbox, menuitem]
+    uia:   { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "Indeterminate" } }
+    atspi: { state: INDETERMINATE }
+    ax:    { attribute_equals: { AXValue: 2 } }
+  pressed:
+    applies_to: [button]
+    uia:
+      - { gate: { pattern: Toggle }, property_equals: { ToggleToggleState: "On" } }
+      - { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_PRESSED } }
+    atspi: { any_states: [PRESSED, CHECKED], applies_to_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON], note: "GTK 3 toggle buttons set CHECKED, not PRESSED (probe)" }
+    ax:    { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXButton, AXCheckBox], note: "an AppKit toggle button is AXCheckBox + AXToggle (live AX run)" }
+  selected:
+    uia:
+      - { gate: { pattern: SelectionItem }, property_true: SelectionItemIsSelected }
+      - { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_SELECTED }, applies_to: [cell], note: "a LibreOffice Calc cell has no SelectionItem" }
+    atspi:
+      - { state: SELECTED }
+      - { states: [FOCUSED], not_states: [SELECTABLE], applies_to: [tab], note: "a Qt tab bar marks its current tab FOCUSED, whatever holds the keyboard, and no tab SELECTABLE (live Qt 6 run)" }
+    ax:
+      - { attribute_equals: { AXSelected: true } }
+      - { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXRadioButton], applies_to: [tab], note: "an AppKit tab (AXTabButton) reports selection in AXValue (live AX run)" }
+  expanded:
+    uia:   { gate: { pattern: ExpandCollapse }, property_equals: { ExpandCollapseExpandCollapseState: Expanded } }
+    atspi: { state: EXPANDED }
+    ax:
+      - { attribute_equals: { AXExpanded: true }, or: { AXDisclosing: true } }
+      - { attribute_equals: { AXValue: 1 }, applies_to_roles: [AXDisclosureTriangle], note: "AXDisclosureTriangle reports its state in AXValue (live AX run)" }
+  collapsed:
+    uia:   { gate: { pattern: ExpandCollapse }, property_equals: { ExpandCollapseExpandCollapseState: Collapsed } }
+    atspi: { states: [EXPANDABLE], not_states: [EXPANDED] }
+    ax:   # AXExpanded = false alone proves nothing: WebKit and Finder answer it for every element (census: Safari, all 224 nodes "collapsed").
+          # An element that can expand has the attribute settable, or is a native popup.
+      - { settable: AXExpanded, attribute_equals: { AXExpanded: false } }
+      - { listed: AXExpanded, attribute_equals: { AXExpanded: false }, note: "web engines list AXExpanded only on what expands (a web disclosure is an AXButton)" }
+      - { attribute_equals: { AXExpanded: false }, applies_to_roles: [AXPopUpButton, AXComboBox, AXMenuButton] }
+      - { settable: AXDisclosing, attribute_equals: { AXDisclosing: false } }
+      - { attribute_equals: { AXValue: 0 }, applies_to_roles: [AXDisclosureTriangle] }
+  hidden:
+    uia:   null
+    atspi: { not_states: [VISIBLE], verify: true, hpd: "seed produces no hidden on Linux" }
+    ax:    { attribute_equals: { AXHidden: true }, verify: true }
+  offscreen:
+    uia:   { property_true: IsOffscreen }
+    atspi: { states: [VISIBLE], not_states: [SHOWING], verify: true, hpd: "seed produces no offscreen on Linux" }
+    ax:    { computed: "bounds outside window bounds" }
+  busy:
+    uia:   { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_BUSY } }
+    atspi: { state: BUSY }
+    ax:    { attribute_equals: { AXElementBusy: true } }
+  minimized:
+    applies_to: [window, dialog]
+    uia:   { gate: { pattern: Window }, property_equals: { WindowWindowVisualState: "Minimized" } }
+    atspi: { state: ICONIFIED }
+    ax:    { attribute_equals: { AXMinimized: true } }
+  maximized:
+    applies_to: [window, dialog]
+    uia:   { gate: { pattern: Window }, property_equals: { WindowWindowVisualState: "Maximized" } }
+    atspi: null
+    ax:    { attribute_equals: { AXFullScreen: true }, verify: true, note: "AppKit-emitted, not in HIServices headers; macOS has no 'maximized', full screen is the nearest" }
+  modal:
+    uia:   { gate: { pattern: Window }, property_true: WindowIsModal }
+    atspi: { state: MODAL }
+    ax:    { attribute_equals: { AXModal: true } }
+  required:
+    uia:   { property_true: IsRequiredForForm }
+    atspi: { state: REQUIRED }
+    ax:    { attribute_equals: { AXRequired: true }, verify: true }
+  readonly:
+    uia:   { gate: { pattern: Value }, property_true: ValueIsReadOnly }
+    atspi: { state: READ_ONLY }
+    ax:    { not_settable: AXValue, applies_to: [textbox] }
+  invalid:
+    uia:   { property_equals: { IsDataValidForForm: false }, verify: true, hpd: "seed does not map invalid on Windows" }
+    atspi: { state: INVALID_ENTRY }
+    ax:    { attribute_equals: { AXInvalid: true }, verify: true }
+  multiselectable:
+    uia:   { gate: { pattern: Selection }, property_true: SelectionCanSelectMultiple }
+    atspi: { state: MULTISELECTABLE }
+    ax:    null
+  haspopup:
+    uia:   { gate: { pattern: LegacyIAccessible }, property_has_bit: { LegacyIAccessibleState: STATE_SYSTEM_HASPOPUP } }
+    atspi: { state: HAS_POPUP }
+    ax:    { attribute_equals: { AXHasPopup: true }, verify: true }
+
+# ---------------------------------------------------------------------------
+# Properties (read side). Each read is Evidence<T>.
+# ---------------------------------------------------------------------------
+properties:
+  # Each OS lists its sources in order: the first whose gate holds and that answers a
+  # non-empty value wins; an unreadable source makes the result Unknown unless a later
+  # one answers. An empty list = the OS does not expose it (Absent).
+  #   property: UIA property name | AT-SPI Interface.Property (two for a range)
+  #   method:   AT-SPI Interface.Method        attribute: AX attribute (two for a range/rect)
+  #   key:      object-attribute key (Accessible.GetAttributes), or relation (Accessible.GetRelationSet: its targets' names)
+  #   gate:     { pattern: P } | { interface: I } | { native_role: R } | { state: S } (AT-SPI): read only when the element has it
+  #   not_native_roles: never read for these native roles (AT-SPI), whatever the gate says
+  #   decode:   heading_level (HeadingLevelN -> N, HeadingLevel_None -> absent)
+  #             range_location (an AX CFRange; the property is its location)
+  #   computed: bus_process_id (pid of the app's bus name), table_row_of_child /
+  #             table_column_of_child (the parent Table's Get{Row,Column}AtIndex(IndexInParent))   function: AX C function
+  #   count:    the attribute is an array; the property is its length
+  # type: text | number | integer | rect (x,y,w,h) | range (min..max) | url
+  # secure: never_read = never read for an element with state secure.
+  # A number that is infinite, not a number or below the smallest normal one is none: LibreOffice's size fields answer with
+  # memory nobody wrote (6.9e-310) while nothing is selected.
+  name:
+    type: text
+    uia:   [{ property: Name }]
+    atspi:
+      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { native_role: COMBO_BOX }, note: "a GTK dropdown's own name is its chosen option, which is its value and changes; its label is its name" }
+      - { property: Accessible.Name }
+      - { method: Accessible.GetRelationSet, key: LABELLED_BY, gate: { state: FOCUSABLE }, note: "GTK names no field, it only links the label (agent task run: a form of unnamed textboxes). A label without a name says it with its text (GTK 4: every menu item, O224)" }
+    ax:    [{ attribute: AXTitle }, { attribute: AXDescription }, { attribute: AXValue, gate: { native_role: AXStaticText }, note: "a label's text is its name (live AX run)" }]
+  description:
+    type: text
+    uia:   [{ property: FullDescription }, { property: HelpText }]
+    atspi: [{ property: Accessible.Description }]
+    ax:    [{ attribute: AXHelp }]
+  value:
+    type: text
+    secure: never_read
+    uia:   [{ property: ValueValue, gate: { pattern: Value } }, { property: RangeValueValue, gate: { pattern: RangeValue } }]
+    atspi: [{ method: Text.GetText, gate: { interface: Text } }, { property: Value.CurrentValue, gate: { interface: Value }, not_native_roles: [BUTTON, PUSH_BUTTON_MENU, TOGGLE_BUTTON, SEPARATOR, TOOL_BAR, PANEL, FILLER, TABLE_CELL], note: "LibreOffice gives every toolbar item a Value of 0 in 0..1; pressed is a state. A table cell's number is not what it shows: a cell of a table in a text document has 0 beside a paragraph that says $617, and one with text of its own has Text (live)" }, { method: Selection.GetSelectedChild, gate: { native_role: COMBO_BOX }, note: "the chosen option's name" }, { method: Accessible.GetChildren, key: selected_option, gate: { native_role: COMBO_BOX }, note: "Chrome's <select> has no Selection interface, and its text is one U+FFFC, which is no value: the option under it that says SELECTED" }, { property: Accessible.Name, key: when_labelled, gate: { native_role: COMBO_BOX }, note: "Qt names a dropdown after its choice and has no Selection; read only where a label names the element" }]
+    ax:    [{ attribute: AXValue }]
+  native_id:
+    type: text
+    uia:   [{ property: AutomationId }]
+    atspi: [{ property: Accessible.AccessibleId }, { method: Accessible.GetAttributes, key: id, note: "older toolkits" }]
+    ax:    [{ attribute: AXIdentifier }, { attribute: AXDOMIdentifier, verify: true, note: "WebKit-emitted" }]
+  bounds:
+    type: rect
+    uia:   [{ property: BoundingRectangle }]
+    atspi: [{ method: Component.GetExtents, gate: { interface: Component } }]
+    ax:    [{ attribute: [AXPosition, AXSize] }]
+  placeholder:
+    type: text
+    uia:   []
+    atspi: [{ method: Accessible.GetAttributes, key: placeholder-text }]
+    ax:    [{ attribute: AXPlaceholderValue }]
+  help:
+    type: text
+    uia:   [{ property: HelpText }]
+    atspi: [{ property: Accessible.HelpText }]
+    ax:    [{ attribute: AXHelp }]
+  level:
+    type: integer
+    uia:   [{ property: HeadingLevel, decode: heading_level }]
+    atspi: [{ method: Accessible.GetAttributes, key: level }]
+    ax:    [{ attribute: AXDisclosureLevel }]
+  range:
+    type: range
+    uia:   [{ property: [RangeValueMinimum, RangeValueMaximum], gate: { pattern: RangeValue } }]
+    atspi: [{ property: [Value.MinimumValue, Value.MaximumValue], gate: { interface: Value } }]
+    ax:    [{ attribute: [AXMinValue, AXMaxValue] }]
+  number:
+    type: number
+    note: "Where in its range a control stands. Its value can be a word for it: half of the day reads AM (Chrome on Windows, live)."
+    uia:   [{ property: RangeValueValue, gate: { pattern: RangeValue } }]
+    atspi: [{ property: Value.CurrentValue, gate: { interface: Value } }]
+    ax:    [{ attribute: AXValue, gate: { native_role: AXIncrementor }, verify: true }]
+  row_count:
+    type: integer
+    uia:   [{ property: GridRowCount, gate: { pattern: Grid } }]
+    atspi: [{ property: Table.NRows, gate: { interface: Table } }]
+    ax:    [{ attribute: AXRows, count: true }]
+  column_count:
+    type: integer
+    uia:   [{ property: GridColumnCount, gate: { pattern: Grid } }]
+    atspi: [{ property: Table.NColumns, gate: { interface: Table } }]
+    ax:    [{ attribute: AXColumns, count: true }]
+  url:
+    type: url
+    uia:   []
+    atspi: [{ method: Hyperlink.GetURI, gate: { interface: Hyperlink } }]
+    ax:    [{ attribute: AXURL }]
+  row_index:
+    type: integer
+    uia:   [{ property: GridItemRow, gate: { pattern: GridItem } }]
+    atspi: [{ computed: table_row_of_child, note: "Table.GetRowAtIndex(IndexInParent) on the parent table" }]
+    ax:    [{ attribute: AXRowIndexRange, decode: range_location }]
+  column_index:
+    type: integer
+    uia:   [{ property: GridItemColumn, gate: { pattern: GridItem } }]
+    atspi: [{ computed: table_column_of_child, note: "Table.GetColumnAtIndex(IndexInParent) on the parent table" }]
+    ax:    [{ attribute: AXColumnIndexRange, decode: range_location }]
+  process_id:
+    type: integer
+    uia:   [{ property: ProcessId }]
+    atspi: [{ computed: bus_process_id, note: "AT-SPI has no pid member" }]
+    ax:    [{ function: AXUIElementGetPid }]
+
+# ---------------------------------------------------------------------------
+# Enum-valued native properties. Rules compare these properties by member name without the enum
+# prefix (ToggleToggleState: On); the names and values come from the OS metadata snapshot
+# (os-constants/uia_property_enums.txt), so a misspelled value is an error.
+# ---------------------------------------------------------------------------
+native_enums:
+  uia:
+    ToggleToggleState: ToggleState
+    ExpandCollapseExpandCollapseState: ExpandCollapseState
+    WindowWindowVisualState: WindowVisualState
+
+# ---------------------------------------------------------------------------
+# How a failed native call reads as evidence: absent (an answer: the element has no such
+# member), gone (the element no longer exists: stale), unknown (could not tell). Anything not
+# listed is unknown, never a guess.
+# ---------------------------------------------------------------------------
+errors:
+  uia:   # HRESULT
+    - { code: "0x80040201", name: UIA_E_ELEMENTNOTAVAILABLE, means: gone }
+    - { code: "0x80010108", name: RPC_E_DISCONNECTED, means: gone }
+    - { code: "0x800706BA", name: RPC_S_SERVER_UNAVAILABLE, means: gone }
+    - { code: "0x800401FD", name: CO_E_OBJNOTCONNECTED, means: gone }
+    - { code: "0x80040204", name: UIA_E_NOTSUPPORTED, means: absent, reason: not supported }
+    - { code: "0x80004001", name: E_NOTIMPL, means: absent, reason: not supported }
+    - { code: "0x80004002", name: E_NOINTERFACE, means: absent, reason: not supported }
+    - { code: "0x80040200", name: UIA_E_ELEMENTNOTENABLED, means: absent, reason: not enabled }
+    - { code: "0x80131509", name: UIA_E_INVALIDOPERATION, means: absent, reason: invalid operation }
+    - { code: "0x80131505", name: UIA_E_TIMEOUT, means: unknown, reason: timeout }
+  atspi: # D-Bus error names
+    - { code: org.freedesktop.DBus.Error.UnknownMethod, means: absent, reason: UnknownMethod }
+    - { code: org.freedesktop.DBus.Error.UnknownInterface, means: absent, reason: UnknownInterface }
+    - { code: org.freedesktop.DBus.Error.UnknownProperty, means: absent, reason: UnknownProperty }
+    - { code: org.freedesktop.DBus.Error.NotSupported, means: absent, reason: NotSupported }
+    - { code: org.freedesktop.DBus.Error.UnknownObject, means: gone }
+    - { code: org.freedesktop.DBus.Error.ServiceUnknown, means: gone }
+    - { code: org.freedesktop.DBus.Error.NameHasNoOwner, means: gone }
+  ax:    # AXError (AXError.h)
+    - { code: AttributeUnsupported, means: absent, reason: not supported }
+    - { code: NoValue, means: absent, reason: not supported }
+    - { code: ActionUnsupported, means: absent, reason: not supported }
+    - { code: ParameterizedAttributeUnsupported, means: absent, reason: not supported }
+    - { code: NotImplemented, means: absent, reason: not supported }
+    - { code: NotificationUnsupported, means: absent, reason: not supported }
+    - { code: InvalidUIElement, means: gone }
+    - { code: CannotComplete, means: unknown, reason: "cannot complete (the app is busy or did not answer in time)" }
+    - { code: APIDisabled, means: unknown, reason: accessibility is not enabled for this process }
+
+# ---------------------------------------------------------------------------
+# Semantic actions (accessibility routes only; no physical input).
+# `route` is an ordered ladder: try in order, stop at the first that applies.
+# `foreground` = may take focus / raise the window (permission middleware gates it).
+# `readback` = how the effect is verified, in canonical terms, after re-reading the element:
+#   none                   nothing generic proves it          -> unverifiable
+#   state_flips: [s...]    "on" (any listed state present) differs from before
+#   state_present: s       s is present (positive evidence); states: [..] every one present
+#   state_absent: s        s is known absent (Unknown is not absent); states: [..] every one absent
+#   value_equals           value equals the request (numbers compared as numbers);
+#                          `secure: unverifiable` = never read a secure field back
+#   value_increases / value_decreases   numeric value moved that way
+#   scroll_position_changes             scroll position differs from before
+#   window_absent          the window is missing from a *complete* window listing
+#   bounds_match           the element's bounds match the request (part: position | size) within tolerance
+# Anything else is unverifiable. Unchanged after the read-back window is "suspected no-op".
+# A state_present action whose state is already present is not sent (idempotent, like check).
+# Route steps may be limited: only_role: <canonical role>, only_native_role: <native role>, and
+# when: [conditions] (the role-rule grammar); a condition that cannot be read skips the step.
+# owner_role: R (AT-SPI) = the step acts on the nearest ancestor of role R (at most 3 up) by the element's index in
+#   its parent, and the read-back state is the owner's word for that index, not the element's own state; an owner that
+#   declines changed nothing, so the next step is tried.
+# disabled: refuse = a disabled element is refused (element_disabled) and nothing is sent. A toolkit that is asked to
+#   press a disabled button answers "done" (GTK 3, agent task run), so only the state tells. An unreadable state sends.
+#   disabled_unread: { os: [roles] } = roles whose enabled state means nothing until something else happened.
+# ---------------------------------------------------------------------------
+actions:
+  press:
+    disabled: refuse
+    disabled_unread: { ax: [menuitem] }   # AppKit validates a menu's items when the menu opens; before that AXEnabled is stale
+    aliases: [click, activate, invoke]
+    uia:
+      # Windows Forms runs the handler inside Invoke, and one that asks a question holds up the app's accessibility until it is
+      # answered (live Windows run): there the same click goes as a message (BM_CLICK, or the mouse messages to a tool bar's item).
+      route: [{ pattern: Invoke, call: Invoke }, { pattern: SelectionItem, call: Select }, { pattern: Toggle, call: Toggle }, { pattern: LegacyIAccessible, call: DoDefaultAction }]
+      selects_in: combobox   # a click on a dropdown's option closes the list; Select leaves it open (Chrome live)
+      note: "route a selection-only result to readback."
+    atspi:
+      route: [{ interface: Action, call: DoAction, action_name: [click, press, activate, jump, open, select, switch, check, uncheck, toggle] }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: button }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: menubutton }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: link }, { interface: Action, call: DoAction, action_name: [doDefault], only_role: tab }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menuitem }, { interface: Action, call: DoAction, action_name: [ShowMenu], only_role: menu }]
+      selects_in: combobox   # pressing a dropdown's option is choosing it: the option's own action only highlights it (Chrome live, agent task run)
+      focus_first: cell   # an app can act on its list's current row, not on the pressed one: pressing alone closed the list and chose nothing (LibreOffice's dropdown lists, live)
+      note: "Browsers name an element's one default action after what it does (Chrome and Firefox live: a checkbox offers only check or uncheck, a tab switch, an option select, a dropdown open); doDefault is Chrome's name for an unnamed one. Chrome puts it on plain text and containers too, so it presses only what is pressable; clickAncestor is likewise on anything inside something clickable and is no press of its own. Action names are compared without regard to case: Qt says Press and Toggle, and its menus open only by ShowMenu."
+    ax:
+      route: [{ action: AXPress }]
+    readback: { proof: none, note: "window/tree change; no generic proof" }
+  toggle:
+    disabled: refuse
+    uia:   { route: [{ pattern: Toggle, call: Toggle }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [toggle, click, press, check, uncheck] }] }
+    ax:    { route: [{ action: AXPress }] }
+    readback: { proof: state_flips, states: [checked, pressed] }
+  check:
+    note: >
+      Idempotent: when the element is already "on" (any state of toggle's readback), nothing is
+      sent. Otherwise the steps run in order, each verified as "on" flipping; the next step runs
+      only when the previous was refused or read back unchanged. A radio button uses `radio`:
+      WinForms advertises SelectionItem on RadioButton but Select does nothing; its default
+      action clicks. `radio: refuse` = a radio button is never unchecked on its own.
+    composite: { want: "on", steps: [toggle], radio: [toggle, select, press] }
+  uncheck:
+    composite: { want: "off", steps: [toggle], radio: refuse }
+  expand:
+    disabled: refuse
+    uia:   { route: [{ pattern: ExpandCollapse, call: Expand }], foreground: "may", note: "popup-opening expands can take focus" }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", expand, toggle, open, click, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "A GTK dropdown has only `press`, which toggles its popup; its popup showing is its expanded state (computed). Else only on an EXPANDABLE element: GtkExpander offers just `activate`, which on other roles means Enter. Action names are GetName(i), never GetActions (localized)." }
+    ax:    { route: [{ action: AXPress, only_role: combobox, when: [{ not_native_role: AXComboBox }] }, { action: AXPress, only_role: menubutton }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { parent_set_attribute: { AXExpanded: true }, only_native_role: AXDisclosureTriangle }, { action: AXPress, only_native_role: AXButton, when: [{ attribute_listed: AXExpanded }] }, { set_attribute: { AXDisclosing: true }, only_native_role: AXRow }, { set_attribute: { AXExpanded: true } }], note: "Pressing toggles, so an expanded one is not pressed (state check before acting). A web engine takes AXExpanded or AXDisclosing on what it does not open that way, and does nothing. WebKit lists no press on a page's disclosure triangle; the details element around it takes AXExpanded. Never AXShowMenu: on a web page and on most controls it opens the context menu, which then takes the keyboard (live Safari and Chrome run)." }
+    readback: { proof: state_present, state: expanded }
+  collapse:
+    disabled: refuse
+    uia:   { route: [{ pattern: ExpandCollapse, call: Collapse }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: ["expand or contract", collapse, toggle, close, open, activate, press], when: [{ state: EXPANDABLE }] }, { interface: Action, call: DoAction, action_name: [press], only_role: combobox }], note: "Only on an EXPANDABLE element, or a dropdown (see expand)." }
+    ax:    { route: [{ on_screen: menu, action: AXCancel, only_role: combobox }, { action: AXPress, only_native_role: AXDisclosureTriangle }, { parent_set_attribute: { AXExpanded: false }, only_native_role: AXDisclosureTriangle }, { child_role: menu, action: AXCancel }, { action: AXPress, only_native_role: AXButton, when: [{ attribute_listed: AXExpanded }] }, { set_attribute: { AXDisclosing: false }, only_native_role: AXRow }, { set_attribute: { AXExpanded: false } }, { action: AXCancel }], note: "A browser's open dropdown is a menu of the app, not of the page: the page's own menu element takes AXCancel (or AXExpanded) and nothing closes (live Safari and Chrome run). on_screen: menu is the app's open menu, found at its window (menus.close layer)." }
+    readback: { proof: state_present, state: collapsed }
+  select:
+    disabled: refuse
+    uia:   { route: [{ pattern: SelectionItem, call: Select }, { pattern: SelectionItem, call: AddToSelection, note: "for a multi-select container" }, { pattern: LegacyIAccessible, call: Select, only_role: cell, note: "TAKEFOCUS and TAKESELECTION: a LibreOffice Calc cell has no SelectionItem (live Windows run)" }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [switch, click, press, doDefault], only_role: tab }, { owner_interface: Selection, owner_role: combobox, call: SelectChild, by: index_in_parent }, { interface: Action, call: DoAction, action_name: [select] }, { parent_interface: Table, call: AddRowSelection, by: row_of_child, parent_toolkit: gtk }, { interface: Component, call: GrabFocus, only_role: cell, parent_state: MANAGES_DESCENDANTS, parent_offers: Selection, clears_selection: true, reads_back: focused }, { parent_interface: Selection, call: SelectChild, by: index_in_parent }, { parent_interface: Table, call: AddRowSelection, by: row_of_child, only_role: cell }], note: "A GTK 3 table selects rows: its SelectChild answers true and does nothing (probe). A spreadsheet's selects cells, and AddRowSelection there takes the whole row (LibreOffice probe). LibreOffice's SelectChild marks the cell without moving the cursor, and Tab and Return then stay inside the marked cell: a cell is given focus instead, which moves the cursor there, and reads back as focused: only a marked cell says SELECTED (its table manages its cells and offers Selection; a browser's does not manage them, Qt's offers no Selection, and GTK's is handled before). clears_selection: with a block selected the focus moves and the block stays, so what comes next acts on the block: Selection.ClearSelection of the parent goes first (live). A Qt 6 table has no Selection interface; a Qt dropdown's list has Table too, where a selected row is only highlighted. The other selected rows are removed: select replaces, as on the other platforms. A dropdown's option is chosen through the dropdown. Its menu's own Selection only highlights the item, and the item then reads SELECTED while the dropdown keeps its old value (GTK 3, agent task run)." }
+    ax:    { route: [{ action: AXPress, only_role: tab }, { action: AXPress, only_role: menuitem }, { set_attribute: { AXSelected: true } }, { parent_set_attribute: { AXSelected: true }, only_native_role: AXCell }, { parent_set_attribute: AXSelectedChildren }, { parent_set_attribute: AXSelectedRows }], note: "A tab is selected by pressing it: AppKit has no other way, and a web engine takes AXSelected and does nothing. A dropdown's option is a menu item: AXSelected only highlights it. A table's cell is selected with its row." }
+    readback: { proof: state_present, state: selected }
+  set_value:
+    disabled: refuse
+    note: "Replaces the whole value. Text insertion at the caret is physical typing (other layer)."
+    uia:   { route: [{ pattern: Value, call: SetValue, when: [{ property_equals: { ValueIsReadOnly: false } }] }, { pattern: RangeValue, call: SetValue }, { pattern: LegacyIAccessible, call: SetValue }], note: "LibreOffice Calc's cells (framework VCL, GridItem): refused before any call. SetValue returns done and the older interface repeats the new text, but the sheet keeps the old; IAccessible2's editable text is refused by the cell (live Windows run). Typing with mode replace, then enter, writes it. What a cell holds now, and whether it is selected, only IAccessible2 says (IAccessibleText, IAccessibleTableCell.isSelected); the older interface keeps the text the cell had when first asked for." }
+    atspi: { route: [{ interface: EditableText, call: SetTextContents, when: [{ not_state: READ_ONLY }] }, { interface: Value, set_property: CurrentValue }] }
+    ax:    { route: [{ set_attribute: { AXValue: "$value" }, when: [{ attribute_settable: AXValue }], focus_first: page }], note: "focus_first: in a web page the field takes the focus first. An engine puts the value in as typing, into whatever has the focus: without it the field stays as it was, and another could be written over." }
+    readback: { proof: value_equals, secure: unverifiable }
+  focus:
+    disabled: refuse
+    uia:   { route: [{ element_call: SetFocus }], foreground: "yes", note: "UIA SetFocus can bring the window forward" }
+    atspi: { route: [{ interface: Component, call: GrabFocus }] }
+    ax:    { route: [{ set_attribute: { AXFocused: true } }] }
+    readback: { proof: state_present, state: focused }
+  increment:
+    disabled: refuse
+    uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current + SmallChange" }] }
+    atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current + MinimumIncrement" }] }
+    ax:    { route: [{ action: AXIncrement }] }
+    readback: { proof: value_increases }
+  decrement:
+    disabled: refuse
+    uia:   { route: [{ pattern: RangeValue, call: SetValue, value: "current - SmallChange" }] }
+    atspi: { route: [{ interface: Value, set_property: CurrentValue, value: "current - MinimumIncrement" }] }
+    ax:    { route: [{ action: AXDecrement }] }
+    readback: { proof: value_decreases }
+  scroll:
+    uia:   { route: [{ pattern: Scroll, call: Scroll }, { pattern: Scroll, call: SetScrollPercent }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_by_direction: { up: scrollUp, down: scrollDown, left: scrollLeft, right: scrollRight } }, { child_role: scrollbar, interface: Value, set_property: CurrentValue }, { interface: Component, call: ScrollTo }], note: "Chrome offers the actions on whatever scrolls; other toolkits show the scroll bar of the direction, moved by the element's visible size. A bar can stand beside the element's containers instead of in them, and count in units of its own: a first small move tells how many go into a pixel (LibreOffice Writer: twips; ledger O222). Firefox has neither: the first part not wholly in view that way is brought to the opposite edge." }
+    ax:    { route: [{ child_role: scrollbar, set_attribute: { AXValue: "$position" } }, { child_role: scrollbar, action: AXIncrement, action_by_direction: { up: AXDecrement, down: AXIncrement, left: AXDecrement, right: AXIncrement } }, { action: AXScrollToVisible }], verify: true, note: "The bar is the area's AXVerticalScrollBar or AXHorizontalScrollBar, its value 0 to 1 over what does not fit; the content's place proves the move. A web region has no bar: a part about one page away is revealed. AXScrollDownByPage and its kin are not used: apps answer them with errors and some move the other way." }
+    readback: { proof: scroll_position_changes, note: "unchanged at a boundary is a no-op, not a failure" }
+  scroll_into_view:
+    uia:   { route: [{ pattern: VirtualizedItem, call: Realize, note: "returns before the item is usable: the readback re-reads it; reaches combo boxes without a Scroll pattern" },
+                     { pattern: ScrollItem, call: ScrollIntoView }] }
+    atspi: { route: [{ interface: Component, call: ScrollTo }] }
+    ax:    { route: [{ action: AXScrollToVisible, verify: true }] }
+    readback: { proof: state_absent, state: offscreen }
+  show_menu:
+    aliases: [context_menu]
+    uia:   { route: [{ pattern: ExpandCollapse, call: Expand, only_role: menuitem }, { method: IUIAutomationElement3.ShowContextMenu, note: "Windows 8 and later; an element method, not a pattern. The menu opens as a surface" }] }
+    atspi: { route: [{ interface: Action, call: DoAction, action_name: [click], only_role: menu }, { interface: Action, call: DoAction, action_name: [menu, "show menu", ShowMenu, showContextMenu] }], note: "The menu of a menu is itself: a menu bar's entry opens." }
+    ax:    { route: [{ action: AXPress, only_native_role: AXMenuBarItem }, { action: AXShowMenu }] }
+    readback: { proof: none, note: "a menu surface opening is observed on the window, not the element" }
+  confirm:
+    disabled: refuse
+    uia:   { route: [] }
+    atspi: { route: [] }
+    ax:    { route: [{ action: AXConfirm }] }
+    readback: { proof: none }
+  cancel:
+    disabled: refuse
+    uia:   { route: [] }
+    atspi: { route: [] }
+    ax:    { route: [{ child_role: menu, action: AXCancel }, { action: AXCancel }], note: "a menu item's menu is its AXMenu child, and that is what closes: AXCancel on the item answers success and leaves the menu open, tracking, where it swallows every click and Escape" }
+    readback: { proof: none }
+  raise:
+    note: "Window level. Always a foreground effect."
+    uia:   { route: [], note: "no UIA route; SetForegroundWindow is the other layer" }
+    atspi: { route: [] }
+    ax:    { route: [{ action: AXRaise }], foreground: "yes" }
+    readback: { proof: none, note: "foreground is observed through the window listing (other layer)" }
+  close_window:
+    uia:   { route: [{ pattern: Window, call: Close }] }
+    atspi: { route: [], note: "window manager / keyboard (other layer)" }
+    ax:    { route: [{ child_subrole: AXCloseButton, action: AXPress }] }
+    readback: { proof: window_absent }
+
+  # Window placement (spec window_ops.rules): never activates the window; units are points on macOS,
+  # pixels elsewhere; every write is read back with a small tolerance (compositor animation).
+  move_window:
+    note: "Value: x,y (the window's new top-left corner)."
+    uia:   { route: [{ win32: SetWindowPos, call: move, flags: [SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS], when: [{ pattern: Window }] }, { pattern: Transform, call: Move, when: [{ property_true: TransformCanMove }] }] }
+    atspi: { route: [{ interface: Component, call: SetExtents, verify: true }], note: "rarely honoured; X11 _NET_MOVERESIZE_WINDOW is the real route (other layer)" }
+    ax:    { route: [{ set_attribute: { AXPosition: "$point" }, when: [{ attribute_settable: AXPosition }] }] }
+    readback: { proof: bounds_match, part: position, tolerance: 2 }
+  resize_window:
+    note: "Value: width,height."
+    uia:   { route: [{ win32: SetWindowPos, call: resize, flags: [SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_ASYNCWINDOWPOS], when: [{ pattern: Window }] }, { pattern: Transform, call: Resize, when: [{ property_true: TransformCanResize }] }] }
+    atspi: { route: [{ interface: Component, call: SetExtents, verify: true }] }
+    ax:    { route: [{ set_attribute: { AXSize: "$size" }, when: [{ attribute_settable: AXSize }] }] }
+    readback: { proof: bounds_match, part: size, tolerance: 2 }
+  minimize_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Minimized }] }
+    atspi: { route: [], note: "a window manager hint (_NET_WM_STATE); other layer" }
+    ax:    { route: [{ set_attribute: { AXMinimized: true }, when: [{ attribute_settable: AXMinimized }] }] }
+    readback: { proof: state_present, state: minimized }
+  maximize_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Maximized }] }
+    atspi: { route: [] }
+    ax:    { route: [{ set_attribute: { AXFullScreen: true }, repeat: { every_ms: 400, for_ms: 3000 }, verify: true, when: [{ attribute_settable: AXFullScreen }] }] }
+    readback: { proof: state_present, state: maximized }
+  restore_window:
+    uia:   { route: [{ pattern: Window, call: SetWindowVisualState, value: Normal }] }
+    atspi: { route: [] }
+    ax:    { route: [{ set_attribute: { AXFullScreen: false }, repeat: { every_ms: 400, for_ms: 3000 }, verify: true, when: [{ attribute_equals: { AXFullScreen: true } }, { attribute_settable: AXFullScreen }],
+                       note: "macOS maximize is full screen (states.maximized): restoring leaves it" },
+                     { set_attribute: { AXMinimized: false }, repeat: { every_ms: 400, for_ms: 3000 }, when: [{ attribute_settable: AXMinimized }] }] }
+    # repeat: macOS answers success to a full-screen change sent while the window still animates into or out of its Space, and
+    # drops it (live AX run); restoring a window that is still minimizing was dropped the same way. Setting the state again until it reads back is safe; only a set_attribute step may repeat.
+    # Restored = neither minimized nor maximized (a proof of 'not minimized' alone confirmed a window still full screen: live AX run).
+    readback: { proof: state_absent, states: [minimized, maximized] }
+
+
+# ---------------------------------------------------------------------------
+# Text: read, page, select, caret. The model never sees native offsets.
+# ---------------------------------------------------------------------------
+text:
+  units:
+    canonical: unicode_code_points
+    note: "Offsets the model sees count Unicode code points. Each OS counts differently, so the generated layer converts at the edge."
+    uia:   { native: text_range_objects, note: "No offsets: use FindText/Move on ranges. Never turn UTF-16 offsets into provider offsets." }
+    atspi: { native: characters, note: "AT-SPI Text offsets count characters (code points).", verify: true }
+    ax:    { native: utf16_code_units, note: "AXSelectedTextRange / AXStringForRange count UTF-16 units." }
+  rules:
+    - "Select by a unique exact substring, not by offsets. Absent or repeated text fails before any input."
+    - "Every selection write is read back: exact range and exact selected text, or the result is effect_unknown."
+    - "Secure fields are never read; a write to one is never echoed and its readback is unverifiable."
+    - "Pages are at most 4000 code points and carry `total` and a next-page call. A length change during one read fails the read."
+    - "A native read can be silently capped: UIA/MSAA Value of an Edit control stops at 4096 UTF-16 units, so native Edit/RichEdit reads use WM_GETTEXT."
+  # The generated operations. Offsets and lengths are code points at this layer; each backend
+  # converts to its native unit (text.units). Steps are tried in order and the first that answers
+  # wins, as in tables.operations:
+  #   call: a UIA Text-pattern member or AT-SPI method (pattern|interface names its owner);
+  #   property: an AT-SPI D-Bus property or UIA property; attribute / parameterized_attribute: AX;
+  #   write_attribute: an AX attribute written with the target range.
+  # returns: count (code points), text (a page: text, start, total), range (start, length),
+  #          pieces (parts of the text in order, each with its range and its bounds or its formatting),
+  #          offset (a caret or a hit), rect (screen bounds of the target range),
+  #          none (a write: proven by reading the operation named by proof).
+  # Points (offset_at_point) and rects are in the backend's accessibility screen coordinates.
+  # Writes take a target: a code-point range and the unique substring at it (UIA finds ranges by text).
+  operations:
+    length:
+      returns: count
+      uia:   [{ pattern: Text, call: DocumentRange.GetText, note: "no native length: the whole text, counted" },
+              { pattern: Value, property: ValueValue }]
+      atspi: [{ interface: Text, property: CharacterCount }]
+      ax:    [{ attribute: AXNumberOfCharacters }, { attribute: AXValue }]
+    read_range:
+      returns: text
+      uia:   [{ pattern: Text, call: DocumentRange.GetText, note: "UTF-16 prefix up to twice the end, then sliced" },
+              { pattern: Value, property: ValueValue }]
+      atspi: [{ interface: Text, call: GetText }]
+      ax:    [{ parameterized_attribute: AXStringForRange }, { attribute: AXValue }]
+    read_selection:
+      returns: range
+      uia:   [{ pattern: Text, call: GetSelection }]
+      atspi: [{ interface: Text, call: GetSelection }]
+      ax:    [{ attribute: AXSelectedTextRange }]
+    read_caret:
+      returns: offset
+      uia:   [{ pattern: Text, call: GetSelection, note: "a collapsed selection is the caret; TextPattern2.GetCaretRange is not in every provider" }]
+      atspi: [{ interface: Text, property: CaretOffset }]
+      ax:    [{ attribute: AXSelectedTextRange, note: "caret = location of a zero-length selected range" }]
+    select_range:
+      returns: none
+      proof: read_selection
+      uia:   [{ pattern: Text, call: FindText, then: Select }]
+      atspi: [{ interface: Text, call: SetSelection }, { interface: Text, call: AddSelection }]
+      ax:    [{ write_attribute: AXSelectedTextRange }]
+    set_caret:
+      returns: none
+      proof: read_caret
+      uia:   [{ pattern: Text, call: FindText, then: Select, note: "the range collapsed to its start; the document end when the target is empty" }]
+      atspi: [{ interface: Text, call: SetCaretOffset }]
+      ax:    [{ write_attribute: AXSelectedTextRange, note: "length 0" }]
+    visible_range:
+      returns: range
+      uia:   [{ pattern: Text, call: GetVisibleRanges, note: "from the first range's start to the last range's end" }]
+      atspi: [{ interface: Text, call: GetBoundedRanges, note: "over the element's own extents, unclipped: GTK 3 drops the last character when clipped (live run)" }]
+      ax:    [{ attribute: AXVisibleCharacterRange }]
+    range_bounds:
+      returns: rect
+      uia:   [{ pattern: Text, call: FindText, then: GetBoundingRectangles, note: "the union of the line rectangles" }]
+      atspi: [{ interface: Text, call: GetRangeExtents }]
+      ax:    [{ parameterized_attribute: AXBoundsForRange }]
+    offset_at_point:
+      returns: offset
+      uia:   [{ pattern: Text, call: RangeFromPoint },
+              { pattern: Text, call: DocumentRange.GetBoundingRectangles, note: "hit-test each character: WinForms TextBox's RangeFromPoint fails with RPC_E_SERVERFAULT (live run)" }]
+      atspi: [{ interface: Text, call: GetOffsetAtPoint },
+              { interface: Text, call: GetCharacterExtents, note: "hit-test each visible character: GtkEntry answers -1 at a character's own centre (live run)" }]
+      ax:    [{ parameterized_attribute: AXRangeForPosition }]
+    scroll_text_into_view:
+      returns: none
+      proof: visible_range
+      uia:   [{ pattern: Text, call: FindText, then: ScrollIntoView }]
+      atspi: [{ interface: Text, call: ScrollSubstringTo }]
+      ax:    []
+      note: "Already visible is done without sending (the proof holds before). AX has no text-range scroll; selecting the range scrolls an NSTextView, which is select_range's effect. GtkEntry's ScrollSubstringTo returns false (live run)."
+    place_text:
+      returns: pieces
+      uia:   []
+      atspi: [{ interface: Text, call: GetCharacterExtents, note: "characters that follow each other on one line are one piece: a page can join separate labels without a space (Evince: POSITION HELDDEPARTMENT), and only the gap between them tells them apart" }]
+      ax:    []
+      note: "Where each part of a text is drawn, so a field without a name can be told by the words beside it (projection.near_label). Not on UIA and AX yet: there the words are elements of their own more often."
+    read_format:
+      returns: pieces
+      uia:   []
+      atspi: [{ interface: Text, call: GetAttributeRun, note: "with the defaults, so a run's own formatting is whole. A slide's paragraph in LibreOffice counts its bullet or number, which its text leaves out: the look and the place asked at n are those of character n less the mark's length, while a run's ends count the text alone (live, O180). The mark is told by its place: its characters share one box, lower than the line and apart from the first letter. A paragraph with a mark says left-margin 0 however far in it is, one without says it right: where the first letter is, from the paragraph's own box, compares both (O181). Of such a paragraph both are always said, also bullet/number none and a distance of 0: what is left out when it goes away hides the change (O216). An empty paragraph gives its caret's place with or without a mark, so its mark is unknown and no distance is said" }]
+      ax:    []
+      note: "Runs of equal formatting, in the terms of text.formats. An empty text gives one run of no length: the look of what is typed next. Not on UIA (GetAttributeValue by TextUnit_Format) and AX (AXAttributedStringForRange) yet."
+  # A document that hands out only the paragraphs on the screen, and links each to the one before and after it.
+  flow:
+    roles: [paragraph, heading, text, listitem]   # the parts of a document's text, one line each
+    atspi: { back: FLOWS_FROM, on: FLOWS_TO }      # the relation to the previous part, and to the next
+    max_parts: 5000
+    blank_run: 8   # so many parts beside each other, out of view and without text, are said to be not read rather than empty
+    note: "LibreOffice Writer keeps the text of a few hundred paragraphs ready: in a longer document the others say that they have none, exactly as an empty one does (live probe: 388 of 727). The links include the paragraphs in tables, not headers and footers."
+  # What a text looks like, in canonical terms. attribute: the native names tried in order (the first that is there
+  # decides). One test per format: in / not_in (exact values), at_least (a number), sign (a leading number below or above
+  # zero, or a word), or value (the format is the value itself: text, or a colour as #rrggbb). With value, not_in is what is
+  # not worth saying: how a text is when nobody set anything.
+  # of: paragraph = the paragraph has it as a whole, not a run of its letters. An app can say nothing of the paragraph for a
+  # while (LibreOffice's slides, while its text is edited): what one reading says and the other does not is then no change.
+  formats:
+    bold:          { atspi: { attribute: [weight, font-weight], at_least: 600, in: [bold] } }
+    italic:        { atspi: { attribute: [style, font-style], in: [italic, oblique] } }
+    underline:     { atspi: { attribute: [underline, text-underline-style], not_in: [none, "false", ""] } }
+    strikethrough: { atspi: { attribute: [strikethrough, text-line-through-style], not_in: [none, "false", ""] } }
+    subscript:     { atspi: { attribute: [vertical-align, text-position, rise], sign: below, in: [sub, subscript] } }
+    superscript:   { atspi: { attribute: [vertical-align, text-position, rise], sign: above, in: [super, superscript] } }
+    font:          { atspi: { attribute: [family-name, font-family], value: text } }
+    size:          { atspi: { attribute: [size, font-size], value: text } }
+    color:         { atspi: { attribute: [fg-color, color], value: color } }
+    highlight:     { atspi: { attribute: [bg-color, background-color], not_in: ["255,255,255"], value: color } }
+    align:         { of: paragraph, atspi: { attribute: [justification, text-align], value: text } }
+    style:         { atspi: { attribute: [paragraph-style], value: text } }
+    indent:        { of: paragraph, atspi: { attribute: [left-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    first_line:    { of: paragraph, atspi: { attribute: [indent], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    right_indent:  { of: paragraph, atspi: { attribute: [right-margin], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    line_spacing:  { of: paragraph, atspi: { attribute: [line-height], not_in: ["1", 100%, normal, ""], value: text } }
+    space_before:  { of: paragraph, atspi: { attribute: [pixels-above-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+    space_after:   { of: paragraph, atspi: { attribute: [pixels-below-lines], not_in: ["0", 0mm, 0cm, 0in, 0pt, 0px, ""], value: text } }
+  # Not generated yet (prose; the native members are the starting point):
+  planned:
+    select_across_elements: { uia: "container DocumentRange spanning both (verify)", atspi: "unsupported: one object only.", ax: "unsupported" }
+    native_edit_read:       { uia: "WM_GETTEXT via SendMessageTimeoutW for native Edit/RichEdit (the 4096-unit Value cap)", atspi: null, ax: null }
+
+# ---------------------------------------------------------------------------
+tables:
+  rules:
+    - "A cell's identity includes its text: a ref goes stale after its own write or a row move. Re-find the cell by row/column."
+    - "Never enumerate a container that manages its descendants (see virtualization). Address cells by row/column."
+    - "cell_names: a table whose cells call themselves by column letters and a row number from 1 (A12) is a spreadsheet, whatever the app: its cells are given, shown and answered by that name, and numbers counted from 0 are refused there. Every other table's cells are counted from 0 and have no names. One table, one way of counting: with both, row 12 was the wrong row and nothing showed it (O215)."
+    - "Spreadsheet cells are named by A1 address; the tree shows `cell \"A1\" = value`."
+    - "Some spreadsheets expose neither Grid nor Table (LibreOffice through IAccessible2 on Windows). Reach visible cells by hit-testing the viewport, one probe per cell, bounded."
+  # Cell position, spans and headers are properties (see properties: row_index, column_index).
+  # The operations read a table without walking it (a table may manage its descendants):
+  #   returns: text (one cell's text: its value, else its name, else its first named child's; a cell with an empty
+  #            value named by its A1 address is empty: LibreOffice names every cell so),
+  #            texts (one per item), indexes (row numbers).
+  # Selecting a row or cell is the select action on that row or cell (actions: select).
+  # A step: call (pattern | interface method) or attribute (AX; parameterized_attribute takes the
+  # arguments). per: call once for each row|column (0..row_count|column_count). at: take that item of
+  # the array. then: read this on each item (then_at: take that item of what it returns).
+  # Steps are tried in order; the first that answers wins.
+  operations:
+    cell_at:
+      note: "Arguments: row, column (0-based)."
+      returns: text
+      uia:   [{ pattern: Grid, call: GetItem }]
+      atspi: [{ interface: Table, call: GetAccessibleAt }]
+      ax:    [{ parameterized_attribute: AXCellForColumnAndRow },
+              { attribute: AXRows, at: row, then: AXChildren, then_at: column, note: "a row's children are its cells" }]
+    column_headers:
+      returns: texts
+      uia:   [{ pattern: Table, call: GetCurrentColumnHeaders }]
+      atspi: [{ interface: Table, call: GetColumnHeader, per: column }]
+      ax:    [{ attribute: AXColumnHeaderUIElements },
+              { attribute: AXColumns, then: AXHeader, note: "NSTableView answers no AXColumnHeaderUIElements; each column carries its header (live AX run)" }]
+    row_headers:
+      returns: texts
+      uia:   [{ pattern: Table, call: GetCurrentRowHeaders }]
+      atspi: [{ interface: Table, call: GetRowHeader, per: row }]
+      ax:    [{ attribute: AXRowHeaderUIElements }]
+    visible_rows:
+      note: "The rows on screen, so a virtualized table is read where it is realized (virtualization.rules)."
+      returns: indexes
+      uia:   [{ pattern: Grid, call: GetItem, then: IsOffscreen, per: row, note: "rows whose first cell is not offscreen, at most max_probe" }]
+      atspi: [{ interface: Component, call: GetAccessibleAtPoint, note: "hit-test down the table's left edge; each hit's IndexInParent through Table.GetRowAtIndex" }]
+      ax:    [{ attribute: AXVisibleRows, then: AXIndex }]
+    selected_rows:
+      returns: indexes
+      uia:   [{ pattern: Selection, call: GetCurrentSelection, then: GridItemRow, note: "WinForms DataGridView offers no Selection pattern (live UIA run)" }]
+      atspi: [{ interface: Table, call: GetSelectedRows }]
+      ax:    [{ attribute: AXSelectedRows, then: AXIndex }]
+    selected_block:
+      note: "The one block of cells that is selected: its first row and column, then its last, 0-based. None when at most one cell is, or when the cells are no single block."
+      returns: indexes
+      uia:   []
+      atspi: [{ interface: Selection, call: GetSelectedChild, note: "The first and the last of GetNSelectedChildren are the corners when the count is that of the block between them (LibreOffice Calc live: 80 cells, under 1 ms)." }]
+      ax:    []
+  # The lines around a cell, from the cell's own attributes (UIA and AX name none). One attribute per side: empty for no
+  # line, else key=value parts joined by commas. width counts hundredths of a millimetre, shown in points as apps do;
+  # inner is above 0 for a double line; color is a whole number, 0xRRGGBB. A cell with none of the attributes says nothing.
+  borders:
+    atspi: { left: LeftBorder, right: RightBorder, top: TopBorder, bottom: BottomBorder, width: OuterLineWidth, inner: InnerLineWidth, color: Color }
+
+# ---------------------------------------------------------------------------
+# Virtualization: lists and tables that build items on demand.
+# ---------------------------------------------------------------------------
+virtualization:
+  # A container is virtualized when any of its OS's conditions holds (the same condition forms as role
+  # rules). A virtualized container's children are read only up to max_probe, and the tree says so.
+  max_probe: 1200
+  collections: [list, listbox, tree, table, grid]   # only these virtualize (census: Chromium's top window on UIA offers ItemContainer, so a whole Edge window read as only realized items)
+  detect:
+    uia:   [{ pattern: ItemContainer, note: "container offers ItemContainer; unbuilt items offer VirtualizedItem" }]
+    atspi: [{ state: MANAGES_DESCENDANTS, note: "read ChildCount before GetChildren: a Calc sheet reports ~1.07 billion; a GTK 3 tree view reports its rows and can be walked under the bound" }]
+    ax:    [{ native_role: AXTable }, { native_role: AXOutline }, { native_role: AXBrowser },
+            { native_role: AXGrid, note: "AppKit realizes rows lazily; AXVisibleRows names the realized ones" }]
+  rules:
+    - "Never walk all children of a virtualized container; it is either huge or only the realized part."
+    - "A thin or short tree does not prove absence: the item may not be realized yet."
+  # Realizing an item is the scroll_into_view action (UIA VirtualizedItem.Realize is its first rung).
+  # Not generated yet (prose; the native members are the starting point):
+  planned:
+    # Visible cells are tables.operations.visible_rows (with cell_at for a cell).
+    find_unrealized: { uia: "ItemContainer.FindItemByProperty(Name)", atspi: "Table.GetAccessibleAt by row/column (tables: cell_at)", ax: "unsupported: scroll the scroll area and re-read",
+                       note: "Not generated: a found but unrealized UIA item has no observed identity to act on; address it with cell_at and realize it with scroll_into_view." }
+
+window_ops:
+  rules:
+    - "Every write is followed by a placement read-back, with a small tolerance for compositor animation."
+    - "Refuse a write to a window that is not dispatching messages (Windows: IsHungAppWindow), so a hung app is not reported as moved."
+    - "Units: points on macOS, pixels on Windows and Linux; the result names its unit."
+    - "Move and resize never activate the window."
+  # The operations are actions: move_window, resize_window, minimize_window, maximize_window,
+  # restore_window and close_window (see actions), with routes, preconditions and read-back.
+  # Hung windows are refused before input on Windows (IsHungAppWindow); AT-SPI and AX calls are
+  # bounded by their call timeouts.
+
+# ---------------------------------------------------------------------------
+# Tree walks, search and menus: how each OS reaches elements below a window.
+# ---------------------------------------------------------------------------
+# Which live element a ref means. In order: the native id (the AT-SPI object path; UIA's RuntimeId, looked up in the window
+# when the element is not where it was; the retained AXUIElement, compared with CFEqual). An element whose id is gone was
+# rebuilt or removed: what now stands at its place is accepted only when role and label match and no other element of the
+# tree had them, else a deleted row's button resolves to its neighbour's. Same id is not enough inside a row, because lists
+# reuse row widgets: the row must still hold the label it had.
+resolution:
+  row_roles: [row, listitem, treeitem, option, tab]   # the containers an element among look-alikes is told apart by
+  note: "UIA A7-3: Explorer's row-index AutomationIds re-resolved 29 of 29 after a delete, 5 on another file. AX M1-3: a removed element's reference dies, it does not land on the row that shifted into its place."
+
+tree:
+  rules:
+    - "A walk can start at any element, not only a window: the subtree of a root (Observe tree root, Act query targets, waits on part of a window). Depth and node limits apply from the root."
+    - "A root that is gone is Unknown(stale), never an empty subtree."
+  walk:
+    uia:   { method: [IUIAutomation.get_ControlViewWalker, IUIAutomationTreeWalker.GetFirstChildElementBuildCache, IUIAutomationTreeWalker.GetNextSiblingElementBuildCache], note: "the control view, with the walk's properties cached per element" }
+    atspi: { member: [Accessible.GetChildren, Accessible.ChildCount], note: "GetChildren in one call where the toolkit implements it; GetChildAtIndex otherwise" }
+    ax:    { attribute: AXChildren }
+
+search:
+  rules:
+    - "Search runs inside the app where the OS offers it, and in the helper over a walk where it does not; the agent never receives the elements that did not match."
+    - "Name and text filters are case-insensitive contains, and exact when asked; an exact match ranks before a contains match."
+    - "An element without a name is found by its description, after every element whose name matches: it is what the agent is shown of it."
+    - "A name asked for without a role that is exactly the name of one control and of plain text too (yields) is the control: its tooltip can be left in the tree after it closed, and a caption beside it says the same (GTK 4, ledger O226)."
+    - "A search over a cut-short walk reports its total as a lower bound."
+  yields: [text]
+  native:
+    uia:   { method: [IUIAutomationElement.FindAllBuildCache, IUIAutomation.CreatePropertyCondition, IUIAutomation.CreateAndCondition], matches: [role, name, state], note: "control type and Name as property conditions; text and value filters run on the results" }
+    atspi: { route: [], note: "The helper filters a walk. Collection.GetMatches is not used: the toolkit's side visits every descendant and cannot be told to skip a container that manages its own, so one call over a spreadsheet window visits a billion cells and freezes the app for half a minute (live run: Calc)." }
+    ax:    { route: [], note: "AX has no general search: the helper filters a walk" }
+
+menus:
+  rules:
+    - "A menu path names labels from the menu bar down, 1 to 8 levels. Each level is opened through accessibility and waited for; a missing label closes what was opened and refuses with the labels present (menu_item_not_found). Never pixels."
+    - "A label matches exactly, then ignoring a trailing ellipsis (… or ...), mnemonic markers (_ and &) and a shortcut after a tab (Save\tCtrl+S). Matching is case-insensitive."
+    - "Each level is found again in the live tree after the level above opened, never from an earlier read: opening a menu changes the tree, and closed submenus can stay listed."
+    - "A level is searched only among the opened item's own items: the item's subtree to level_depth, then menus that opened as windows of the same app (a classic Win32 menu is a top-level #32768 window). A closed menu is never walked, only the levels a path names are read: on macOS reading a closed menu's items runs the app's menu code and can hang it."
+    - "Two items matching one label refuse as menu_item_ambiguous and a disabled one as menu_item_disabled, with nothing activated; both close what was opened."
+    - "Where open names unopened, a path is first looked for without opening anything, one named level at a time, and its last item is activated in its closed menu: no menu appears, and none is left to close. Levels are opened only when an item is missing or disabled that way (menus that fill in or enable on opening). An ambiguous label is refused at once."
+    - "A failed walk closes what it opened, innermost first, and says whether a menu may still be open. Where close names closed_when_no_layer, only the outermost menu is closed (its submenus end with it) and the proof is that the app has no window at that layer: the element's own state is not one (live run: an item read as not selected while its menu stayed on screen for three seconds)."
+    - "A menu opened within settle_ms of another's close can vanish by itself while the app goes on tracking it, taking the next click (live run: lost after gaps of 126 to 250 ms, never after 300 ms or more). So a close ends only settle_ms after the menu left the screen, and a menu that was gone before the walk closed it may still be open."
+    - "Activating an item in an opened menu can leave the menu open: the app goes on tracking it and takes the next click for itself, and opening another menu then leaves the app tracking with no menu on screen, every later click lost (live run). So menus opened for an item are closed after it ran, too."
+    - "With a target, the walk starts in the menu the element's show_menu opens (a context menu), not the menu bar. Without such an action it is opened as a person does (physical-vocabulary.yaml act.show_menu_instead)."
+    - "A target that is itself a menu may be named first in the path (target File, path File, New): that label is the target, unless an item inside it has the same one."
+  item_roles: [menuitem, menu]
+  level_depth: 2   # an opened item's items sit at most two levels below it (item -> menu -> items on AT-SPI and AX; item -> items on UIA)
+  activate_window:
+    ax: { reason: "The on-screen menu bar belongs to the frontmost application: the window is activated first, or its items may be disabled or the bar another app's." }
+  bar:
+    uia:   { from: window, child_control_type: MenuBar }
+    atspi: { from: window, child_role: MENU_BAR }
+    ax:    { from: application, attribute: AXMenuBar, note: "the menu bar belongs to the application element (AXUIElementCreateApplication), not to a window: a window walk never reaches it" }
+  open:
+    uia:   { pattern: ExpandCollapse, call: Expand, leaf: { pattern: Invoke, call: Invoke } }
+    atspi: { interface: Action, call: DoAction, note: "the item's first action (click) opens its submenu or activates a leaf" }
+    ax:    { action: AXPress, unopened: true, note: "AXPress on a menu bar item opens its AXMenu; on a leaf it activates it" }
+  close:
+    uia:   { pattern: ExpandCollapse, call: Collapse }
+    atspi: { note: "Escape to the menu's window (physical key)" }
+    ax:    { child_role: menu, action: AXCancel, closed_when_no_layer: 101, settle_ms: 800, note: "kCGPopUpMenuWindowLevel; a success from AXCancel proves nothing" }
+
+projection:
+  rules:
+    - "Presentation never changes identity, refs, find, waits or changes: those see the real elements, the outline is built from them."
+    - "Every omission is counted where it happens and carries a request that shows what it hides. Nothing is dropped silently."
+    - "A fact that could not be read blocks every fold and omission rule: an element that could not be read is shown, never folded away."
+    - "No synthetic elements and no hidden rewriting: nothing is merged into a new line, no value is blanked, and a clipped name says so."
+    - "Distillation is always on; fold: false shows the same view undistilled (for comparison, not for models)."
+  disambiguate:   # D7: for shown targets sharing role and name, the ancestors where their paths part are kept even if they would fold
+    kinds: [interactive]
+  fold:   # D1: a wrapper with nothing of its own has no line; its children are shown one level up
+    roles: [group, scrollarea]
+    requires_empty: [name, description, value]   # Known and empty; Unknown blocks the fold
+    requires_no_states: true
+    ignore_states: [offscreen, hidden]   # visibility is where an element is, not something of its own (census: Mousepad's hidden toolbar wraps each button in an offscreen group)
+    actions: ubiquitous
+    never: [root, disambiguator]
+    note: "Census: GTK4 Files 196 of 319 nodes are such groups, Text Editor 47 of 63."
+  decorative:   # an unnamed image or separator leaf: no line, counted
+    roles: [image, separator]
+    requires_empty: [name, description]
+    leaf: true
+    actions: ubiquitous
+    note: "Census: GTK4 Files has 24 unnamed icons beside their labels."
+  ubiquitous_actions:   # actions every element has: they neither block a fold nor make an element actionable
+    unrouted: true   # an action no canonical action route names is one too (GTK4 lists app GActions such as clipboard.copy and view.zoom-in on labels and containers)
+    uia:   { detail: patterns, tokens: [LegacyIAccessible, ScrollItem, VirtualizedItem, SynchronizedInput] }
+    atspi: { detail: actions, tokens: [doDefault, showContextMenu], under_web: [], note: "Chrome lists both on plain text and containers, in the page and in its own frame." }
+    ax:    { detail: actions, tokens: [AXShowMenu, AXScrollToVisible] }
+  closed_menus:   # D4: a menu nobody opened is its item and a count
+    roles: [menu, menubutton, button, combobox]   # a button can hold its popup's items too (census: LibreOffice's sidebar "Menu" button); a collapsed combobox is a closed dropdown
+    closed_when_items: [offscreen, hidden]
+    count: entries   # its own entries, one level down through unnamed containers (a dropdown); a submenu is one entry
+    name_selected: true   # a closed menu names its selected entries: a closed combobox still says what it holds
+    walk_skip:   # the walk reads a closed menu's child count, not its items: never the walk's root (the menu walk roots its reads at the item it opened)
+      roles: [menu, menuitem]
+      when_states: [offscreen, hidden]
+      not_under: [combobox]   # a dropdown's options are few and its selected one is the combobox's value (census: Chrome's <select> value is a lone U+FFFC)
+      note: "An open GTK3 popup is SHOWING; an open VCL item is VISIBLE."
+    or_states: [collapsed]
+    note: "Census: GTK3 Mousepad lists 175 of 321 nodes inside closed menus (items VISIBLE without SHOWING = offscreen); LibreOffice Calc 1352 of 1872 (VCL items not VISIBLE at all = hidden). UIA builds a dropdown only when it opens; macOS's menu bar is outside window walks."
+  hidden:   # an element not rendered at all, with what it holds, is counted at its parent, not shown (unless it holds the focus)
+    states: [hidden]
+    zero_size_roles: [menubar]   # with no width or no height it is not on screen, whatever its states say (LibreOffice's own menu bar beside the GTK one)
+    note: "Census: Chrome lists 100 unnamed hidden alerts and links in its toolbar and a hidden bookmarks bar; Mousepad a hidden toolbar. Offscreen is not hidden: offscreen content is scrolled away and stays shown. Read them with tree root=<parent> fold=false."
+  hidden_documents:   # a document out of view outside the focused path is one line: a background tab, never the page being read
+    roles: [document, webarea]
+    when_states: [offscreen, hidden]
+    note: "Census: Firefox's first run opens its privacy notice in a background tab, 520 of 924 nodes, every one offscreen; it pushed the census page itself over the character budget. Read it with tree root=<ref>."
+  closed_tabs:   # what a tab holds while another tab of its list is the open one: a line with the count, never its controls
+    roles: [tab]
+    open_state: selected
+    inside_states: [offscreen, hidden]   # all of it; what shows although the tab is not open (a close button) keeps the tab as it is
+    walk_last: true   # what the walk limit leaves out is what a closed tab holds, never what the window shows: GIMP's Preferences has 37 pages with 2,229 elements, 107 of them in sight (ledger O226)
+    note: "GTK 3 keeps the pages of a dialog inside its tabs, all built: LibreOffice's Fields dialog lists five closed pages, some 200 controls, before the open one (ledger O222). Read one with tree root=<ref>."
+  echo:   # D5: a leaf that repeats its parent's name: a text leaf, a leaf in its parent's own role, or the button a menu button is made of
+    roles: [text]
+    same_role_as_parent: true
+    button_in: [menubutton]   # GTK 4: a menu button holds the button that does the work; found by name they are one, not two (O224)
+    equals: parent_name
+    note: "Census: GTK4 Files nests a cell named like each list cell (cell \"GConf\" > cell \"GConf\"); GTK3 tabs hold a label repeating the tab."
+  runs:   # D6: a long run of one collection role shows its head and tail
+    roles: [listitem, row, option, treeitem, menuitem, tab, cell]
+    in_collections: [list, listbox, tree, table, grid, menu, tablist]   # any one role repeated directly in these is a run too (census: WebKit's <li> is a plain AXGroup)
+    min: 10
+    head: 3
+    tail: 2
+    keep: [state, focused, given_ref]
+    given_ref_results: 3
+  budget:   # D9, D10: the outline's character budget, trimmed by priority from the ends of sibling runs
+    outline_max_chars: 12000
+    chunk: 10
+    priority: { plain: 10, named: 25, actionable: 40, given_ref: 55, state: 65 }
+    never_trim: [root, focused_path, state, surface, landmark, disambiguator]
+  automatic_view:   # what an action's answer shows without being asked, ranked by what the action did (Proposal/AutomaticView.Proposal.md)
+    areas: [dialog, alertdialog, sheet, popover, menu, menubar, toolbar, tablist, tabpanel, list, listbox, tree, table, grid, document, webarea, form, radiogroup]   # the place an element belongs to, and what the rest of a window is told in lines of
+    whole_areas: [dialog, alertdialog, sheet, popover, menu, document, webarea, form]   # worked in, these are shown with the areas in them; any other without
+    area_min_lines: 30        # a smaller area is shown with the one around it
+    around: 40                # items of a long run shown on each side of one worked on
+    priority: { at: 90, near: 70, before: 50 }   # above every priority of the budget; near falls by one for each step away
+    max_chars: 7000           # the window worked in
+    text_chars: { at: 2000, near: 400 }   # what is worked on, and what is beside it
+    names_chars: 100          # the names of what an area told in a line holds
+    before_kept: 6            # elements worked on earlier that are still shown
+    other_window_chars: 700   # each window worked in before, as it was last read
+    other_windows: 3
+    table: { rows: 40, columns: 12, above: 10 }   # cells read around the one worked on: from the top while it is near it
+    picture:                  # when the answer brings a screenshot of the window too
+      after: [window_closed, point, scroll, unread, unsaid, changed]   # unsaid: a control was turned over, or could not be, whose state the app does not tell
+      changed_tiles: 40       # parts of 32 x 32 pixels that look different, away from every change that was told
+      canvas_tiles: 1         # the same where a drawing fills much of the window
+      canvas_roles: [unknown, image, group]   # with nothing in it and no words, it is such a drawing
+      canvas_share: 25        # percent of the window
+      never_when: [window_opened]   # what opened is told whole
+    note: "355 of 748 calls of 28 agent runs only looked, 171 of them right after an action; these signs were there before 61 of 86 pictures asked for after an action (ledger O208)."
+  walk:   # D13: what a read walks, whatever the view asks
+    max_nodes: 2000
+  describe:   # an element in one of these states shows its description on its line, unless that repeats its name
+    when_states: [disabled]
+    when_unnamed: true   # an actionable element without a name shows it whatever its state: it is all that says what the element is (LibreOffice's icon buttons)
+    note: "Why it is disabled is often only in its tooltip. An agent shown a bare [disabled] spent its turns looking for what enables it (agent runs). Other descriptions stay out of the outline: Observe read gives them."
+  near_label:   # an unnamed field is told by the words beside it: "near", since it is read from the layout and may be wrong
+    min_fields: 2   # one alone needs no telling apart: beside a lone editor is a toolbar or a warning, not its label (census: Mousepad)
+    fields: [textbox, combobox, checkbox, radio, switch, spinbutton, slider]
+    sources: [text, heading]   # elements whose name is such words; and the text of a container that holds the field (text.operations.place_text)
+    place_only: [button, menubutton, link]   # with no word of their own or in them, only where they are: a picture says the rest, and the words beside a button are another control's (GIMP's toolbox, ledger O226)
+    after_roles: [checkbox, radio, switch]   # their words follow them; every other field's words are before it or above it
+    row:   # a box in a list is told by the words of its row, which are cells beside it and not words drawn there; one box is enough
+      in: [table, grid, tree, list, listbox, row, listitem, treeitem]
+      words: [cell, text]
+      note: "GTK 3 lists each part of a row as a cell of its own: 33 formats to tick were 33 blank cells between their names (LibreOffice Writer, find and replace; ledger O211). A toggle, check or uncheck of the words is done on the row's one box."
+    above_heights: 3      # how far above, in heights of the field; past other fields of the same column (a table's head) from the topmost of them
+    beside_heights: 12    # how far beside, in the same way along the row
+    max_text_chars: 4000
+    note: "Evince lists a form's fields as nameless text boxes. An agent asked where each one is, one call at a time, and ran out of turns (agent runs, ledger O148)."
+  one_focus:   # several elements beside each other that all say they have the keyboard: none is shown as focused, only what holds them
+    apart: 3   # siblings that claim it: two are enough. Claims in this many separate children too (shapes inside groups); two such can be a list and its row (census: Explorer)
+    note: "Evince copies its view's states onto every form field, so every form field said focused; LibreOffice Impress says it of every shape on a slide."
+    current_in: [list, listbox, tablist, tree, table, grid]   # what claims it right in one of these may only be its current item: not believed while a control, or one of these itself, claims it elsewhere. A mere container does not count (census: Explorer, whose pane says it beside the row that has it)
+    current_note: "Qt says focused of the current item of every list and of the open tab, whoever has the keyboard: with a field that had it that made three claims, and typing into the field again was refused (ledger O232)."
+  query_text:   # a query that finds one of these by its name shows the words right in it too: a slide's box is asked for by its name to read it
+    in: [group, listitem]
+    roles: [paragraph, heading, text]
+    max: 20
+    note: "Asked for a box by its name, the answer was its name: the agent went on clicking to see its text (agent runs, ledger O204)."
+  clip_chars: 80
+
+# ---------------------------------------------------------------------------
+# Events. They drive wait/settle; they are never a source of data.
+# ---------------------------------------------------------------------------
+events:
+  settle:
+    quiet_ms: 400
+    backlog_limit: 2000  # more queued signals than this: mark every app dirty instead of trusting a partial count
+  awareness:               # the note about what changed on the desktop (Proposal/DesktopAwareness.Middleware.Proposal.md 4.3)
+    note_max_chars: 1500
+    note_max_lines: 12
+    repeats: 3             # an element that changed in this many notes in a row is left out until it stops
+    read_gap_ms: 1000      # a window read this recently is not read again for a note
+    watch_limit_ms: 120000 # the longest one model call is watched
+    announcements_kept: 64
+  rules:
+    - >
+      The one exception to the next rule is an announcement: its text is the event, and there is nothing to read
+      afterwards. It is shown as what the app said, never as proof.
+    - "An event is a dirty bit, not data: it means \"something in this app may have changed, re-read\". Never update a value from an event payload; some apps change properties without an event on the changed object."
+    - "If the event backlog cannot be drained within budget, mark every app dirty rather than trust a partial count."
+    - "A repaint is not readiness: a changed frame ends a sleep early but never proves the UI is ready."
+    - "settle = a change after the input, then 400 ms with no further change; fail with `no change` only when nothing changed."
+    - "Window-level events (opened/closed/focus) are what waits key on."
+  kinds:
+    focus_changed:
+      uia:   { uia_event: AutomationFocusChanged }
+      atspi: { atspi_event: [Focus:Focus, Object:StateChanged] }
+      ax:    { ax_notification: AXFocusedUIElementChanged }
+    structure_changed:
+      uia:   { uia_event: [StructureChanged, LayoutInvalidated] }
+      atspi: { atspi_event: [Object:ChildrenChanged, Object:VisibleDataChanged, Object:ModelChanged] }
+      ax:    { ax_notification: [AXCreated, AXUIElementDestroyed, AXLayoutChanged] }
+    property_changed:
+      uia:   { uia_event: AutomationPropertyChanged }
+      atspi: { atspi_event: [Object:PropertyChange, Object:StateChanged, Object:AttributesChanged] }
+      ax:    { ax_notification: [AXValueChanged, AXTitleChanged, AXElementBusyChanged] }
+    text_changed:
+      uia:   { uia_event: [Text_TextChanged, TextEdit_TextChanged] }
+      atspi: { atspi_event: Object:TextChanged }
+      ax:    { ax_notification: AXValueChanged }
+    text_selection_changed:
+      uia:   { uia_event: [Text_TextSelectionChanged, ActiveTextPositionChanged] }
+      atspi: { atspi_event: [Object:TextSelectionChanged, Object:TextCaretMoved] }
+      ax:    { ax_notification: AXSelectedTextChanged }
+    selection_changed:
+      uia:   { uia_event: [SelectionItem_ElementSelected, SelectionItem_ElementAddedToSelection, SelectionItem_ElementRemovedFromSelection, Selection_Invalidated] }
+      atspi: { atspi_event: [Object:SelectionChanged, Object:ActiveDescendantChanged] }
+      ax:    { ax_notification: [AXSelectedChildrenChanged, AXSelectedRowsChanged, AXSelectedCellsChanged, AXSelectedColumnsChanged] }
+    expanded_changed:
+      uia:   { uia_event: AutomationPropertyChanged, property: ExpandCollapseExpandCollapseState }
+      atspi: { atspi_event: Object:StateChanged }
+      ax:    { ax_notification: [AXRowExpanded, AXRowCollapsed] }
+    window_opened:
+      uia:   { uia_event: Window_WindowOpened }
+      atspi: { atspi_event: [Window:Create, Window:Activate] }
+      ax:    { ax_notification: [AXWindowCreated, AXSheetCreated, AXDrawerCreated] }
+    window_closed:
+      uia:   { uia_event: Window_WindowClosed }
+      atspi: { atspi_event: [Window:Destroy, Window:Close] }
+      ax:    { ax_notification: AXUIElementDestroyed }
+    window_activated:
+      uia:   { win32: SetWinEventHook, event: EVENT_SYSTEM_FOREGROUND, note: "UIA has no foreground event" }
+      atspi: { atspi_event: [Window:Activate, Window:Deactivate] }
+      ax:    { ax_notification: [AXFocusedWindowChanged, AXMainWindowChanged, AXApplicationActivated, AXApplicationDeactivated] }
+    window_moved_resized:
+      uia:   { uia_event: AutomationPropertyChanged, property: BoundingRectangle }
+      atspi: { atspi_event: [Window:Move, Window:Resize, Object:BoundsChanged], note: "often not emitted; poll placement" }
+      ax:    { ax_notification: [AXWindowMoved, AXWindowResized, AXMoved, AXResized] }
+    window_minimized_restored:
+      uia:   { uia_event: AutomationPropertyChanged, property: WindowWindowVisualState }
+      atspi: { atspi_event: [Window:Minimize, Window:Restore, Window:Maximize] }
+      ax:    { ax_notification: [AXWindowMiniaturized, AXWindowDeminiaturized] }
+    menu_opened:
+      uia:   { uia_event: [MenuOpened, MenuModeStart] }
+      atspi: { atspi_event: Object:StateChanged, note: "showing state on a menu" }
+      ax:    { ax_notification: AXMenuOpened }
+    menu_closed:
+      uia:   { uia_event: [MenuClosed, MenuModeEnd] }
+      atspi: { atspi_event: Object:StateChanged }
+      ax:    { ax_notification: AXMenuClosed }
+    tooltip_shown:
+      uia:   { uia_event: ToolTipOpened }
+      atspi: { atspi_event: Object:StateChanged }
+      ax:    { ax_notification: AXHelpTagCreated }
+    announcement:
+      note: "Live regions and toasts; useful as a hint, never as proof."
+      uia:   { uia_event: [Notification, LiveRegionChanged, SystemAlert] }
+      atspi: { atspi_event: Object:Announcement }
+      ax:    { ax_notification: AXAnnouncementRequested }
+    content_loaded:
+      uia:   { uia_event: AsyncContentLoaded }
+      atspi: { atspi_event: [Document:LoadComplete, Document:Reload, Document:ContentChanged] }
+      ax:    { ax_notification: AXLayoutChanged, verify: true }
+    app_activated:
+      uia:   { win32: SetWinEventHook, event: EVENT_SYSTEM_FOREGROUND }
+      atspi: { atspi_event: Window:Activate }
+      ax:    { ax_notification: [AXApplicationActivated, AXApplicationShown] }

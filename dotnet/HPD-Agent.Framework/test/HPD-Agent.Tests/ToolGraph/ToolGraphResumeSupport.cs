@@ -64,11 +64,13 @@ internal sealed class DurablePlan
         var fake = new FakePlanScope(answer);
         scope?.Invoke(fake);
         LastScope = fake;
+        LastLedger = ledger;
         return await ToolGraphRun.RunAsync(plan, ToolGraphCompilerCatalog.Instance, fake, new ToolGraphRunOptions
         {
             Compile = new ToolGraphCompileOptions { Config = config },
             PlanId = "plan-1",
-            Durable = new ToolGraphDurability { Store = Store, Ledger = ledger, OwnerKey = "thread-1", Abandon = crash }
+            Durable = new ToolGraphDurability { Store = Store, Ledger = ledger, OwnerKey = "thread-1", Abandon = crash },
+            Time = Time
         }, cancellationToken);
     }
 
@@ -86,11 +88,18 @@ internal sealed class DurablePlan
         {
             Compile = new ToolGraphCompileOptions { Config = ledger.Record.ReadPolicy() },
             PlanId = ledger.Record.PlanId,
-            Durable = new ToolGraphDurability { Store = Store, Ledger = ledger, OwnerKey = "thread-1", Abandon = crash }
+            Durable = new ToolGraphDurability { Store = Store, Ledger = ledger, OwnerKey = "thread-1", Abandon = crash },
+            Time = Time
         }, cancellationToken);
     }
 
     public FakePlanScope? LastScope { get; private set; }
+
+    /// <summary>The ledger the first life of the last plan started wrote to.</summary>
+    public ToolGraphPlanLedger? LastLedger { get; private set; }
+
+    /// <summary>The clock of the plan's deadline in every life; the system's when null.</summary>
+    public TimeProvider? Time { get; init; }
 
     /// <summary>Holds a call until the test lets it go, and tells the test it is in.</summary>
     public sealed class Hold

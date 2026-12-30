@@ -544,12 +544,13 @@ public sealed class ManagedTerminalTuiRendererTests
     public async Task Application_Backpressure_RetriesLatestFrameAndCommitsScrollbackOnce()
     {
         using var terminal = new TestTerminal(40, 8);
-        var transport = new BackpressureOnceTransport();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        // The app goes on for a moment, in which a frame too many would show.
+        var transport = new BackpressureOnceTransport { FrameWritten = () => cancellation.CancelAfter(20) };
         using var app = new ManagedTerminalTuiApplication(terminal, transport);
         var source = new RecordingScrollbackSource();
         app.ScrollbackSource = source;
         app.SetRoot(new Text("live"));
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(40));
 
         await app.RunAsync(cancellationToken: cancellation.Token);
 
@@ -674,6 +675,7 @@ public sealed class ManagedTerminalTuiRendererTests
     {
         public int Attempts { get; private set; }
         public string AcceptedPayload { get; private set; } = string.Empty;
+        public Action? FrameWritten { get; init; }
 
         public ValueTask<TerminalWriteResult> TryWriteFrameAsync(
             TerminalFrameLease frame,
@@ -683,6 +685,8 @@ public sealed class ManagedTerminalTuiRendererTests
             if (Attempts == 1)
                 return ValueTask.FromResult(TerminalWriteResult.Backpressured);
             AcceptedPayload += frame.Payload.ToString();
+            if (Attempts == 2)
+                FrameWritten?.Invoke();
             return ValueTask.FromResult(TerminalWriteResult.Written);
         }
 

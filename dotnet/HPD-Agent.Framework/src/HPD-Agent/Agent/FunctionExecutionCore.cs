@@ -414,7 +414,7 @@ internal sealed class FunctionExecutionCore
                 if (validation.Errors.Count != 0)
                 {
                     return CreatePreparationRejection(functionCall, invocation, function, toolharnessName, callType,
-                        validation.Errors[0]);
+                        hpdFunction.WithExpected(validation.Errors[0], source.GetJson()));
                 }
                 var canonical = new AIFunctionArguments(validation.EffectiveJson.EnumerateObject()
                     .ToDictionary(property => property.Name, property => (object?)property.Value.Clone(), StringComparer.Ordinal));

@@ -184,6 +184,41 @@ public sealed class SendSizeAndRateTests
         Assert.Equal((640, 360), (rig.Codecs.Inputs[0].Width, rig.Codecs.Inputs[0].Height));
     }
 
+    [Fact]
+    public async Task ThePeersScaleAndFrameRate_ApplyOnTopOfTheEncodings_WhichStayAsTheyAre()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        rig.Encoding(e => e with { ScaleResolutionDownBy = 2 });
+        rig.Sender.PeerRequest = new RtpPeerVideoRequest(2, 10);
+
+        await rig.SourceAsync(2, 1280, 720);
+
+        Assert.Equal((320, 180), (rig.Codecs.Inputs[0].Width, rig.Codecs.Inputs[0].Height));
+        Assert.InRange(rig.Codecs.Inputs.Count, 19, 21);
+        Assert.Equal(2, rig.Sender.CurrentEncoding(0).ScaleResolutionDownBy);
+    }
+
+    [Fact]
+    public async Task TheLimitOnTheSendersTotal_HoldsTheEncoder()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(1, 1280, 720);
+        int free = rig.Codecs.Inputs[^1].Width;
+
+        rig.Sender.MaxTotalBitrate = 100_000;
+        await rig.SourceAsync(3, 1280, 720);
+
+        Assert.True(rig.Codecs.Inputs[^1].Width < free, $"{rig.Codecs.Inputs[^1].Width} is not below {free}");
+        Assert.True(rig.Half.Statistics.TargetBitrate <= 100_000, $"{rig.Half.Statistics.TargetBitrate}");
+    }
+
+    [Fact]
+    public async Task ASenderWithSeveralEncodings_IsRefused()
+    {
+        NotSupportedException refused = await Assert.ThrowsAsync<NotSupportedException>(() => SendRig.CreateAsync(new RigOptions { Encodings = 2 }));
+        Assert.Contains("one encoding", refused.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(VideoEncoding.Vp8, "max-fs=920", 640, 360)]         // 920 macroblocks of 256 pixels
     [InlineData(VideoEncoding.H264, "max-fs=920", 640, 360)]
@@ -302,7 +337,7 @@ public sealed class SendSizeAndRateTests
             await rig.NackAsync(packet.Sequence);
         }
 
-        long resent = rig.Sender.RetransmittedBitrate;
+        long resent = rig.Sender.RetransmittedBitrate(0);
         Assert.True(resent > 5_000, $"resent {resent}");
         await rig.SourceAsync(0.1);
 

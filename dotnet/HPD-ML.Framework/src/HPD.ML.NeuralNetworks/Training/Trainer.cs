@@ -7,8 +7,11 @@ public sealed class Trainer
     private readonly Optimizer _optimizer;
     private (Tensor Scaled, Tensor Label)? _target;
 
-    internal Trainer(Signature signature, Optimizer optimizer)
+    private readonly float? _clipTotal;
+
+    internal Trainer(Signature signature, Optimizer optimizer, float? clipTotal)
     {
+        _clipTotal = clipTotal;
         _signature = signature;
         _optimizer = optimizer;
     }
@@ -46,8 +49,20 @@ public sealed class Trainer
         return network.CallLoss(scaling.ToLabel(predicted), label) ?? Losses.Amount(predicted, target);
     }
 
-    /// <summary>Changes the weights, with the optimizer from the options.</summary>
-    public void Update(Gradients gradients) => _optimizer.Update(gradients);
+    /// <summary>For the step that is being recorded: when to change the weights with added up gradients, and its rows.</summary>
+    internal (Tensor? Apply, int Rows) Part { get; set; } = (null, 1);
+
+    /// <summary>Whether <see cref="Update"/> was called.</summary>
+    internal bool Updated { get; set; }
+
+    /// <summary>
+    /// Changes the weights, with the optimizer, ClipTotal and BatchParts from the options.
+    /// </summary>
+    public void Update(Gradients gradients)
+    {
+        Updated = true;
+        _optimizer.Update(gradients, _clipTotal, Part.Apply, Part.Rows);
+    }
 
     private Tensor OrdinaryLoss(Tensor predicted, Tensor target)
     {

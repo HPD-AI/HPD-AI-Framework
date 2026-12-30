@@ -1081,7 +1081,7 @@ static void SmokeTurnStreamRelays()
                 ValueTask<RtpIncomingPacket?> read = remote.Receiver.ReadAsync(timeout.Token);
                 for (int attempt = 0; attempt < 50 && !read.IsCompleted; attempt++)
                 {
-                    local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 160, Extensions = new RtpExtensionValues { AudioLevel = RtpAudioLevel.Silence } });
+                    local.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 160, Extensions = new RtpExtensionValues { AudioLevel = RtpAudioLevel.Silence } });
                     Thread.Sleep(20);
                 }
 

@@ -53,17 +53,17 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
         for (ushort sequence = 1; sequence <= 20; sequence++)
         {
-            local.Sender.Send(Pcmu(sequence, RtpAudioLevel.None));
-            far.Sender.Send(Pcmu(sequence, RtpAudioLevel.None));
+            local.Sender.Send(0, Pcmu(sequence, RtpAudioLevel.None));
+            far.Sender.Send(0, Pcmu(sequence, RtpAudioLevel.None));
         }
 
         // All twenty each way: the bridge's counts below are of what crossed it, so they are read only once it has all arrived.
         for (int i = 0; i < 20; i++)
         {
             using RtpIncomingPacket atFar = await ReceiveRtpAsync(far.Receiver);
-            Assert.Equal(local.Sender.Ssrc, atFar.Header.Ssrc);
+            Assert.Equal(local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), atFar.Header.Ssrc);
             using RtpIncomingPacket atLocal = await ReceiveRtpAsync(local.Receiver);
-            Assert.Equal(far.Sender.Ssrc, atLocal.Header.Ssrc);
+            Assert.Equal(far.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), atLocal.Header.Ssrc);
         }
 
         Assert.Equal(0, offerer.Transport.Statistics.RejectedSrtpPackets);

@@ -100,6 +100,9 @@ internal class FunctionCapability : BaseCapability
     /// <summary>Whether the function is declared read-only.</summary>
     public bool ReadOnly { get; set; }
 
+    /// <summary>The declared input schema mode; null when the attribute does not name one.</summary>
+    public string? InputSchema { get; set; }
+
     /// <summary>
     /// Whether this function has any conditional parameters.
     /// </summary>
@@ -145,7 +148,7 @@ internal class FunctionCapability : BaseCapability
         var nameCode = $"\"{FunctionName}\"";
         var descriptionCode = HasDynamicDescription
             ? $"Resolve{Name}Description(context)"
-            : $"\"{Description}\"";
+            : $"\"{Escape(Description)}\"";
 
         var relevantParams = Parameters.Where(p => p.IsModelFacing).ToList();
 
@@ -237,6 +240,8 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
         options.AppendLine($"                Replay = global::ReplayPolicy.{Replay},");
         if (ReadOnly)
             options.AppendLine("                ReadOnly = true,");
+        if (InputSchema is not null)
+            options.AppendLine($"                InputSchema = global::HPD.Agent.InputSchemaMode.{InputSchema},");
         var operationContract = GenerateOperationContractCode(relevantParams);
         if (operationContract is not null)
         {
@@ -292,13 +297,13 @@ $@"({asyncKeyword} (arguments, functionContext, cancellationToken) =>
                 Name);
             options.AppendLine("                    [FunctionCollapseMetadata.AdditionalPropertiesKey] = new global::HPD.Agent.FunctionCollapseMetadata");
             options.AppendLine("                    {");
-            options.AppendLine($"                        OwnerHarnessIdentity = @\"{Escape(ownerIdentity)}\",");
-            options.AppendLine($"                        DeclarationMemberName = @\"{Escape(Name)}\",");
-            options.AppendLine($"                        TargetCapabilityId = CapabilityId.Create(@\"{Escape(targetId)}\"),");
-            options.AppendLine($"                        TargetName = @\"{Escape(FunctionName)}\",");
-            options.AppendLine($"                        ActivationCapabilityId = CapabilityId.Create(@\"{Escape(activationId)}\"),");
-            options.AppendLine($"                        ActivationName = @\"{Escape(activationName ?? string.Empty)}\",");
-            options.AppendLine($"                        Description = @\"{Escape(collapse.Description ?? string.Empty)}\",");
+            options.AppendLine($"                        OwnerHarnessIdentity = \"{Escape(ownerIdentity)}\",");
+            options.AppendLine($"                        DeclarationMemberName = \"{Escape(Name)}\",");
+            options.AppendLine($"                        TargetCapabilityId = CapabilityId.Create(\"{Escape(targetId)}\"),");
+            options.AppendLine($"                        TargetName = \"{Escape(FunctionName)}\",");
+            options.AppendLine($"                        ActivationCapabilityId = CapabilityId.Create(\"{Escape(activationId)}\"),");
+            options.AppendLine($"                        ActivationName = \"{Escape(activationName ?? string.Empty)}\",");
+            options.AppendLine($"                        Description = \"{Escape(collapse.Description ?? string.Empty)}\",");
             options.AppendLine($"                        FunctionResult = {Literal(collapse.FunctionResult)},");
             options.AppendLine($"                        SystemPrompt = {Literal(collapse.SystemPrompt)}");
             options.AppendLine("                    },");
@@ -515,7 +520,7 @@ $@"HPDAIFunctionFactory.Create(
     }
 
     private static string Escape(string value) =>
-        value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
 
     private static string GetDeclaredResultType(string returnType)
     {

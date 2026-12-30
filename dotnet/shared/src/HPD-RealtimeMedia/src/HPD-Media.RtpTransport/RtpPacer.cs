@@ -54,10 +54,19 @@ internal struct PacerItem
     public RtpHeaderExtensionMap? PinnedMap;
 
     /// <summary>
-    /// The sender that queued the packet, or null for a packet the transport built (padding and probes, numbered when they are built). The send loop asks it
-    /// to number the packet when it takes it (<see cref="RtpSender.TryRelease"/>) and to keep it for resending once it is protected (<see cref="RtpSender.Keep"/>).
+    /// The stream that queued the packet, or null for a packet the transport built (padding and probes, numbered when they are built). The send loop asks it
+    /// to number the packet when it takes it (<see cref="RtpSendStream.TryRelease"/>) and to keep it for resending once it is protected (<see cref="RtpSendStream.Keep"/>).
     /// </summary>
-    public RtpSender? Sender;
+    public RtpSendStream? Stream;
+
+    /// <summary>
+    /// What the packet's SSRC shares its turns with: the SSRCs of one sender with several encodings have one group, and one turn between them. Null
+    /// for a stream that takes turns by itself.
+    /// </summary>
+    public object? Group;
+
+    /// <summary>The rank within <see cref="Group"/>: of the queued lanes of a group, a lower rank leaves first.</summary>
+    public int Rank;
 
     /// <summary>The sender's stream when the packet was queued: a packet of an earlier stream (a replaced SSRC, a removed sender) is not sent.</summary>
     public int Epoch;
@@ -159,7 +168,9 @@ internal enum PacerOutcome
 /// </para>
 /// <para>
 /// <b>Service.</b> Within the retransmission class audio retransmissions go before video ones. Within a class each SSRC has its own FIFO lane, and the
-/// lanes take turns, one packet each, so a sender with a deep queue cannot starve another.
+/// lanes take turns, one packet each, so a sender with a deep queue cannot starve another. The lanes of a sender with several encodings share one
+/// turn, and within it the lane of the lowest rank leaves first: a key frame of a large picture does not delay the small one everybody can fall
+/// back to.
 /// </para>
 /// <para>
 /// <b>Queue-time limit.</b> When the queue could not drain within <see cref="RtpPacerOptions.MaxQueueTime"/>, the rate rises to
@@ -204,7 +215,8 @@ internal sealed class RtpPacer
     internal static readonly TimeSpan PaddingRetryInterval = TimeSpan.FromMilliseconds(100);
 
     private const int ClassCount = 4;
-    private const int MaxLanesPerClass = 128;
+    // A lane for the media and the RTX SSRC of every encoding of every sender.
+    private const int MaxLanesPerClass = RtpTransportLimits.MaxOutboundContexts;
     private const int MaxPendingClusters = CongestionController.MaxPendingProbeClusters;
     private const int MaxPacketsPerCluster = 512;
 
@@ -263,6 +275,10 @@ internal sealed class RtpPacer
         public uint Ssrc { get; set; } = ssrc;
 
         public bool Audio { get; set; } = audio;
+
+        public object? Group { get; set; }
+
+        public int Rank { get; set; }
 
         public Queue<PacerItem> Queue { get; } = new();
 
@@ -512,6 +528,12 @@ internal sealed class RtpPacer
 
             // There is a lane for every live SSRC: a class holds more lanes than the transport has senders, and Discard removes those of an ended stream.
             Lane? lane = FindOrCreateLane(state, item.Ssrc, item.Kind == RtpMediaKind.Audio);
+            if (lane is not null)
+            {
+                lane.Group = item.Group;
+                lane.Rank = item.Rank;
+            }
+
             if (lane is not null && item.IsNewMedia && item.Kind == RtpMediaKind.Video)
             {
                 lane.Video = true;
@@ -926,8 +948,18 @@ internal sealed class RtpPacer
         for (int i = 0; i < count; i++)
         {
             int index = (state.Cursor + i) % count;
-            Lane lane = state.Lanes[index];
-            if (lane.Queue.Count > 0 && (audio is null || lane.Audio == audio.Value))
+            Lane? lane = state.Lanes[index];
+            if (lane.Group is { } group)
+            {
+                // A group's turn is at its first lane; the others are passed over.
+                lane = IsFirstOfGroup(state, index, group) ? NextOfGroup(state, index, group, audio) : null;
+            }
+            else if (lane.Queue.Count == 0 || (audio is not null && lane.Audio != audio.Value))
+            {
+                lane = null;
+            }
+
+            if (lane is not null)
             {
                 state.Cursor = (index + 1) % count;
                 return lane;
@@ -935,6 +967,35 @@ internal sealed class RtpPacer
         }
 
         return null;
+    }
+
+    private static bool IsFirstOfGroup(ClassState state, int index, object group)
+    {
+        for (int i = 0; i < index; i++)
+        {
+            if (ReferenceEquals(state.Lanes[i].Group, group))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Lane? NextOfGroup(ClassState state, int first, object group, bool? audio)
+    {
+        Lane? best = null;
+        for (int i = first; i < state.Lanes.Count; i++)
+        {
+            Lane lane = state.Lanes[i];
+            if (ReferenceEquals(lane.Group, group) && lane.Queue.Count > 0 && (audio is null || lane.Audio == audio.Value) &&
+                (best is null || lane.Rank < best.Rank))
+            {
+                best = lane;
+            }
+        }
+
+        return best;
     }
 
     private static PacerItem Take(ClassState state, Lane lane)

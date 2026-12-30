@@ -82,8 +82,11 @@ public abstract class RecommendationParameters : ILearnedParameters
     /// <param name="count">The most items to give. There are fewer if no more are left.</param>
     /// <param name="includeSeen">True to also give the items that the user has in the training data.</param>
     public IReadOnlyList<RecommendedItem> Recommend(object user, int count = 10, bool includeSeen = false)
+        => RecommendAt(Users.IndexOf(user), count, includeSeen);
+
+    /// <summary>The best items for the user at a place, or for nobody known if it is -1.</summary>
+    internal RecommendedItem[] RecommendAt(int place, int count, bool includeSeen)
     {
-        int place = Users.IndexOf(user);
         var seen = place < 0 || includeSeen ? [] : _seenItems.AsSpan(_seenStarts[place].._seenStarts[place + 1]);
 
         var best = new BestItems(count);
@@ -110,6 +113,13 @@ public abstract class RecommendationParameters : ILearnedParameters
         if (place < 0)
             throw new ArgumentException(
                 $"The item '{item}' is not in the training data, so nothing is known about who likes it. Ask {nameof(KnowsItem)} first.", nameof(item));
+
+        return SimilarAt(place, count);
+    }
+
+    /// <summary>The items most alike the one at a place.</summary>
+    internal RecommendedItem[] SimilarAt(int place, int count)
+    {
 
         // Made to length 1 first, so that no product can be too great for a float.
         var direction = new float[FactorCount];

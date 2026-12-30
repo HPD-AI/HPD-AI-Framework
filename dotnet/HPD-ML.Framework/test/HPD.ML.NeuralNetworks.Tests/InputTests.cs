@@ -169,8 +169,8 @@ public class InputTests
             => ILearner.NeuralNetwork("L", () => new Linear(), classes, options, features: features);
         Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { Epochs = 0 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { BatchSize = 0 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { LearningRate = 0 }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { LearningRate = float.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { Rate = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => New(new() { Rate = float.NaN }));
         Assert.Throws<ArgumentNullException>(() => ILearner.NeuralNetwork(null!, () => new Linear()));
         Assert.Throws<ArgumentNullException>(() => ILearner.NeuralNetwork<Linear>("L", null!));
         Assert.Contains("at least two", Assert.Throws<ArgumentException>(() => New(classes: 1)).Message);
@@ -182,8 +182,9 @@ public class InputTests
     {
         var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short with { Epochs = 50, Optimizer = () => new Plain(1e10f) });
         var events = Fits.Follow(learner);
-        Says(Fails(learner, Made.Amounts(50, 1)), "Training broke down in epoch", "lower LearningRate");
-        Assert.InRange(events.Count, 0, 5);
+        // The first updates make the weights huge, and from then on no gradient is finite: none of those updates is applied.
+        Says(Fails(learner, Made.Amounts(50, 1)), "Training stopped at step", "10 updates in a row", "lower the Rate");
+        Assert.Equal(10, events.Count(e => e.MetricName == "SkippedStep"));
     }
 
     [Fact]

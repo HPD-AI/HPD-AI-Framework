@@ -14,6 +14,7 @@ internal static class AgentRunConfigSnapshot
         nameof(AgentRunConfig.Harnesses),
         nameof(AgentRunConfig.Middlewares),
         nameof(AgentRunConfig.ToolOutputs),
+        nameof(AgentRunConfig.ToolInputs),
         nameof(AgentRunConfig.Resets),
         nameof(AgentRunConfig.HarnessOverrideLayers),
         nameof(AgentRunConfig.HarnessOverridePath),

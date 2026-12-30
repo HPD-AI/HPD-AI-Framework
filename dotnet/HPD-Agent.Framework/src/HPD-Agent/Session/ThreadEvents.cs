@@ -386,9 +386,11 @@ internal static class ThreadEventFactory
         string threadId,
         string? messageTurnId,
         string messageId,
-        string role) =>
+        string role,
+        string? origin) =>
         Scope(sessionId, threadId, new ReasoningMessageStartEvent(messageId, role)
         {
+            Origin = origin,
             MessageTurnId = messageTurnId
         });
 

@@ -54,7 +54,7 @@ public sealed class DbscanLearner : ILearner, IRequiresColumns
         Report("Clusters", parameters.ClusterCount);
         Report("NoiseRows", parameters.NoiseRowCount);
         _progress.OnCompleted();
-        return new Model(new DbscanScoringTransform(parameters, _featureColumn), parameters);
+        return new Model(new DbscanScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
 
     private DbscanParameters Cluster(FeatureRows rows, CancellationToken ct)

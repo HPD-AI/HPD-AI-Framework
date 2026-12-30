@@ -53,6 +53,13 @@ internal sealed class TurnLatency(string callId, string callerId, IVoiceEventSin
             _ = PublishAsync(previous);
     }
 
+    /// <summary>The turn last <see cref="Sent"/> did not reach the agent: nothing will answer it, so nothing is measured.</summary>
+    public void Withdrawn()
+    {
+        lock (_gate)
+            _pending = null;
+    }
+
     /// <summary>An output of the channel: the reply turn's start and its first text.</summary>
     public void OnOutput(ChannelOutput output)
     {

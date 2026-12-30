@@ -40,7 +40,7 @@ public sealed class LiveKitLossInteropTests(LiveKitServerFixture server, ITestOu
         await Task.Delay(2000);
 
         SeededLossDatagramPath path = losing.Path ?? throw new InvalidOperationException("The loss was never installed on a selected path.");
-        RtpSenderStatistics sent = aliceTrack.Transceiver.Sender.Statistics;
+        RtpSenderStatistics sent = aliceTrack.Transceiver.Sender.GetStatistics(0);
         RtpBandwidthEstimate? bandwidth = alice.Room.Bandwidth;
         output.WriteLine($"publish leg, {Loss:P0} seeded loss: {path.OutboundDropped} of {path.OutboundSeen} outgoing SRTP packets dropped; " +
             $"NACKs received {sent.NacksReceived}, retransmitted {sent.RetransmittedPackets}; bob received {bobHears.ReceivedRtpPackets} packets; " +

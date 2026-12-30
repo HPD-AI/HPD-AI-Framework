@@ -20,7 +20,7 @@ Choose the replacement based on the trust boundary:
 | Existing use | Replacement |
 | --- | --- |
 | Trusted local coding workspace | [`HPD-Agent.ToolHarness.Coding`](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/README.md) |
-| Untrusted commands, files, or generated code | A sandbox runtime such as [HPD Agent sandbox](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/README.md) or the Host Containers Environment provider |
+| Untrusted commands, files, or generated code | A sandbox runtime such as [HPD Agent sandbox](https://github.com/HPD-AI/HPD-AI-Framework/blob/ad6502990d4a04505cf293389651bd926f2dafd5/dotnet/HPD-Agent.Framework/src/HPD-Agent/Sandbox/README.md) or the Docker Containers Environment provider |
 | Application-specific file access | An application-owned ToolHarness over an explicitly governed storage or workspace service |
 
 For trusted coding tasks, install and register the coding harness:

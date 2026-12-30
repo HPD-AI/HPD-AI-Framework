@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text>
+<text:p>Quarterly report</text:p>
+<text:p>Acme had a good quarter. Sales at Acme grew by 12 percent, mostly in the south.</text:p>
+<text:p>Costs</text:p>
+<text:p>Travel was lower than planned. The new Acme office opened in May.</text:p>
+<text:p>Outlook</text:p>
+<text:p>We expect Acme to hire ten people before the end of the year.</text:p>
+</office:text></office:body></office:document>

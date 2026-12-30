@@ -53,9 +53,21 @@ public sealed class ToolGraphResumeRuntimeTests : IDisposable
         {
             var target = Path.Combine(to, Path.GetRelativePath(from, file));
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var output = new FileStream(target, FileMode.Create, FileAccess.Write);
-            input.CopyTo(output);
+            FileStream input;
+            try
+            {
+                input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            }
+            catch (FileNotFoundException)
+            {
+                // The store is in use: a temporary file it wrote has been moved to its place since the files were listed.
+                continue;
+            }
+            using (input)
+            {
+                using var output = new FileStream(target, FileMode.Create, FileAccess.Write);
+                input.CopyTo(output);
+            }
         }
     }
 

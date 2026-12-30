@@ -45,18 +45,18 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
         using var timeout = new CancellationTokenSource(RoomHarness.Timeout);
-        while (sender.Statistics.RetransmittedPackets < 2 && !timeout.IsCancellationRequested)
+        while (sender.GetStatistics(0).RetransmittedPackets < 2 && !timeout.IsCancellationRequested)
         {
             await Task.Delay(20);
         }
 
-        Assert.True(sender.Statistics.NacksReceived >= 1, "the SFU's NACK did not reach the room");
-        Assert.Equal(2, sender.Statistics.RetransmittedPackets);
+        Assert.True(sender.GetStatistics(0).NacksReceived >= 1, "the SFU's NACK did not reach the room");
+        Assert.Equal(2, sender.GetStatistics(0).RetransmittedPackets);
 
         // The audio-only publish leg has no congestion feedback: no estimate, no padding, no probes.
         HPD.Media.RtpTransport.RtpTransport transport = harness.Room.Peer.Transport;
@@ -91,7 +91,7 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
@@ -107,7 +107,7 @@ public sealed partial class RoomReconnectionTests
         // How often they were asked for is timing: a number is requested again every retry interval until its resend arrives, as
         // libwebrtc does (NackRequester: once per RTT), so a resend that is slow to arrive is requested, and sent, again. Every
         // resend answers a request, and both lost packets were resent.
-        long resent = sfuSender.Statistics.RetransmittedPackets;
+        long resent = sfuSender.GetStatistics(0).RetransmittedPackets;
         Assert.True(subscribed.Track.Receiver.Statistics.NacksSent >= 1, "the room sent no NACK");
         Assert.InRange(resent, 2, subscribed.Track.Receiver.Statistics.NackRequests);
         HPD.Media.RtpTransport.RtpTransport transport = harness.Room.Peer.Transport;
@@ -149,13 +149,13 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
         await Task.Delay(500);
         Assert.Equal(0, subscribed.Track.Receiver.Statistics.NacksSent);
-        Assert.Equal(0, sfuSender.Statistics.NacksReceived);
+        Assert.Equal(0, sfuSender.GetStatistics(0).NacksReceived);
     }
 
     /// <summary>Loses RTP packets of the path it wraps, by their position among the RTP packets received (counting from 1).</summary>

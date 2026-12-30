@@ -1,0 +1,62 @@
+name: HPD-ML Generated Declarations
+
+# The declarations of the native engines are written from pinned headers and checked in. This fails when a checked-in
+# file is not what the tool writes, and calls a real PJRT plugin through them, built the usual way and ahead of time.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/hpd-ml-codegen.yml'
+      - 'dotnet/HPD-ML.Framework/eng/HPD.ML.Native.CodeGen/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.*/Native/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.Native.*/**'
+      - 'dotnet/Directory.Build.*'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hpd-ml-codegen.yml'
+      - 'dotnet/HPD-ML.Framework/eng/HPD.ML.Native.CodeGen/**'
+      - 'dotnet/HPD-ML.Framework/src/HPD.ML.NeuralNetworks.*/Native/**'
+      - 'dotnet/HPD-ML.Framework/test/HPD.ML.Native.*/**'
+      - 'dotnet/Directory.Build.*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dotnet/HPD-ML.Framework
+    env:
+      # Google publishes no CPU plugin. Its CUDA plugin loads and answers about itself on a machine with no GPU.
+      PLUGIN_URL: https://files.pythonhosted.org/packages/75/20/c781872a206a9dc77cd08e2815a51108462c9c87a31a21e6f16f63395905/jax_cuda13_pjrt-0.12.2-py3-none-manylinux_2_27_x86_64.whl
+      PLUGIN_SHA256: dccd21849a3cf26779f8b5077fb42e08213fcd846191e349da3ce400de18dc1a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Verify the generated files
+        run: dotnet run --project eng/HPD.ML.Native.CodeGen -- --verify
+      - name: Get a PJRT plugin
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/plugin.whl" "$PLUGIN_URL"
+          echo "$PLUGIN_SHA256  $RUNNER_TEMP/plugin.whl" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/plugin.whl" 'jax_plugins/*.so' -d "$RUNNER_TEMP/plugin"
+          echo "HPD_ML_PJRT_PLUGIN=$RUNNER_TEMP/plugin/jax_plugins/xla_cuda13/xla_cuda_plugin.so" >> "$GITHUB_ENV"
+      - name: Test on .NET 10
+        run: dotnet test test/HPD.ML.Native.CodeGen.Tests -c Release -f net10.0
+      - name: Test on .NET 11
+        run: dotnet test test/HPD.ML.Native.CodeGen.Tests -c Release -f net11.0
+      - name: Call the plugin ahead of time
+        run: |
+          for framework in net10.0 net11.0; do
+            dotnet publish test/HPD.ML.Native.AotSmoke -c Release -f $framework -r linux-x64 -o "$RUNNER_TEMP/aot-$framework"
+            "$RUNNER_TEMP/aot-$framework/HPD.ML.Native.AotSmoke" "$HPD_ML_PJRT_PLUGIN"
+          done

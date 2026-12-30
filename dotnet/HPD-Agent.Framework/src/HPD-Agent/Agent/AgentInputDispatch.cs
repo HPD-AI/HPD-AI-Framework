@@ -106,6 +106,10 @@ internal sealed class AgentInputHandlingContext
     /// <summary>Replaces a committed message of the input's thread as part of its execution.</summary>
     public Func<ReplaceMessageInputEvent, CancellationToken, ValueTask> ReplaceMessageAsync { get; init; }
         = (_, _) => throw new NotSupportedException("This input context does not replace messages.");
+
+    /// <summary>Adds a user message to the input's thread as part of its execution, unless the thread has its ID.</summary>
+    public Func<AppendUserMessageInputEvent, CancellationToken, ValueTask> AppendUserMessageAsync { get; init; }
+        = (_, _) => throw new NotSupportedException("This input context does not append messages.");
 }
 
 internal sealed class AgentInputDispatcher
@@ -254,10 +258,11 @@ internal sealed class AgentInputDispatcher
         yield return Register(AgentInputRoutingClass.Work, new CompactThreadInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new Goals.CreateGoalInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new Goals.GoalContinuationInputHandler());
-        yield return Register(AgentInputRoutingClass.Work, new AgentOperationNotificationInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new AgentNotificationInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new RuntimeAgentInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new SayInputHandler());
         yield return Register(AgentInputRoutingClass.Work, new ReplaceMessageInputHandler());
+        yield return Register(AgentInputRoutingClass.Work, new AppendUserMessageInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new ClientToolOperationOutcomeInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new RespondInputHandler());
         yield return Register(AgentInputRoutingClass.ActiveControl, new CancelInputHandler());
@@ -360,14 +365,14 @@ internal sealed class UserMessagesInputHandler : IBuiltInInputHandler<UserMessag
     }
 }
 
-internal sealed class AgentOperationNotificationInputHandler : IBuiltInInputHandler<AgentOperationNotificationInputEvent>
+internal sealed class AgentNotificationInputHandler : IBuiltInInputHandler<AgentNotificationInputEvent>
 {
     public async ValueTask<AgentInputResult> HandleAsync(
-        AgentOperationNotificationInputEvent input,
+        AgentNotificationInputEvent input,
         AgentInputHandlingContext context,
         CancellationToken cancellationToken)
     {
-        var userInput = AgentOperationNotificationDispatcher.ToNotificationTurnInput(input);
+        var userInput = AgentNotificationDispatcher.ToNotificationTurnInput(input);
 
         var result = await context.RunMessagesAsync(input, userInput, context.ActiveInput, context.EventCoordinator, cancellationToken)
             .ConfigureAwait(false);

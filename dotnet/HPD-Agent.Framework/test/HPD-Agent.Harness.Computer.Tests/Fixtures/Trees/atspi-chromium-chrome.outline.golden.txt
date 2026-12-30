@@ -1,0 +1,83 @@
+w1 "HPD census page - Google Chrome"  walked 395 (complete)  shown 81  folded 53  omitted 190 in 18 places
+e1 window "HPD census page - Google Chrome"
+  e2 button "Minimize"
+  e3 button "Maximize"
+  e4 button "Close"
+  e5 group
+    e6 group
+      e7 toolbar
+        e8 button "Back" [disabled] (app says: "Press to go back, context menu to see history")
+        e9 button "Forward" [disabled] (app says: "Press to go forward, context menu to see history")
+        e10 button "Reload"
+        e11 button "File"
+        e12 textbox "Address and search bar" = "/home/runner/work/HPD-AI-Framework/HPD-AI-Framework/dotnet/HPD-Agent.Framework/…"
+        e13 button "Bookmark this tab"
+        e14 button "Sign in to Chrome?" [haspopup]
+        e15 button "Chrome" [haspopup]
+    e16 group
+      e17 webarea "HPD census page" [focused]
+        e18 banner
+          e19 navigation "Main"
+            e20 link "Overview"
+            e21 text " "
+            e22 link "Reports"
+            e23 text " "
+            e24 link "Settings"
+        e25 main
+          e26 heading "Quarterly report"
+          e27 region "Filter"
+            e28 text = "Name"
+              e29 text "Name "
+              e30 textbox "Name" = "Q3"
+            e31 text = "Region"
+              e32 text "Region "
+              e33 combobox "Region" [collapsed, haspopup] (closed: 3 items, selected "South")
+            e34 checkbox "Include drafts" [checked]
+            e35 button "Apply"
+            e36 button "Reset"
+          e37 region "Items"
+            e38 list
+              e39 listitem = "• Item 1"
+                e40 text "• "
+                e41 text "Item 1"
+              e42 listitem = "• Item 2"
+                e43 text "• "
+                e44 text "Item 2"
+              e45 listitem = "• Item 3"
+                e46 text "• "
+                e47 text "Item 3"
+              … 35 more listitem 4-38 [tree root=e38 from=3]
+              e48 listitem = "• Item 39"
+                e49 text "• "
+                e50 text "Item 39"
+              e51 listitem = "• Item 40"
+                e52 text "• "
+                e53 text "Item 40"
+          e54 table "Totals"
+            e55 row
+              e56 columnheader "Month"
+              e57 columnheader "Total"
+            e58 row
+              e59 cell "July"
+              e60 cell "120"
+            e61 row [offscreen]
+              e62 cell "August" [offscreen]
+                e63 text "August" [offscreen]
+              e64 cell "140" [offscreen]
+                e65 text "140" [offscreen]
+            e66 row [offscreen]
+              e67 cell "September" [offscreen]
+                e68 text "September" [offscreen]
+              e69 cell "160" [offscreen]
+                e70 text "160" [offscreen]
+          e71 paragraph [offscreen] = "Questions? ."
+            e72 text "Questions? " [offscreen]
+            e73 link "Read the help" [offscreen]
+              e74 text "Read the help" [offscreen]
+            e75 text "." [offscreen]
+    e76 group
+      e77 button "Tab search" [haspopup]
+      e78 tablist [multiselectable]
+        e79 tab "HPD census page - Memory usage - 23.8 MB" [selected]
+          e80 button "Close"
+      e81 button "New Tab"

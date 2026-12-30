@@ -43,7 +43,7 @@ public sealed class SqlitePersistenceTests
     {
         foreach (var candidate in new[] { path, path + "-wal", path + "-shm" })
         {
-            if (File.Exists(candidate)) File.Delete(candidate);
+            if (File.Exists(candidate)) TestFiles.Delete(candidate);
         }
     }
 }

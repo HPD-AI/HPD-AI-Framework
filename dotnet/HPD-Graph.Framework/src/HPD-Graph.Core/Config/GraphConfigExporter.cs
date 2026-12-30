@@ -83,6 +83,7 @@ public sealed class GraphConfigExporter
             MaxParallelMapTasks = node.MaxParallelMapTasks,
             MapInputChannel = node.MapInputChannel,
             MapOver = node.MapOver,
+            MapItems = node.MapItems,
             MapOutputChannel = node.MapOutputChannel,
             MapErrorMode = ExportMapErrorMode(node.MapErrorMode),
             MapItemType = node.MapItemType,

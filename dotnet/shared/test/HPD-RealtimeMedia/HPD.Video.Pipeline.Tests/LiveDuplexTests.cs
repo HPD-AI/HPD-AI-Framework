@@ -391,7 +391,7 @@ public sealed class LiveDuplexTests
             Assert.True(release.Wait(Limit));
         };
         await live.WriteUntilAsync(() => entered.IsSet, 0);
-        uint packets = live.Ends[0].Sender.Statistics.PacketCount;
+        uint packets = live.Ends[0].Sender.GetStatistics(0).PacketCount;
 
         Task sink = live[0].OutboundVideo!.DisposeAsync().AsTask();
         Task sinkAgain = live[0].OutboundVideo!.DisposeAsync().AsTask();
@@ -404,7 +404,7 @@ public sealed class LiveDuplexTests
         release.Set();
         await Task.WhenAll(sink, sinkAgain, first, second).WaitAsync(Limit);
         Assert.Equal(1, live.Encoders[0].Disposed);
-        Assert.Equal(packets, live.Ends[0].Sender.Statistics.PacketCount);
+        Assert.Equal(packets, live.Ends[0].Sender.GetStatistics(0).PacketCount);
     }
 
     [Fact]
