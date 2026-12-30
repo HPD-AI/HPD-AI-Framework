@@ -62,6 +62,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **A WebRTC answer whose bundled sections list different RTCP feedback is accepted.** A LiveKit server lists `transport-cc` only on the video it receives, so a connection that sent and received video with one payload type refused its answer.
 - **Keys in `appsettings.json` went missing in an application with many open agent runtimes**, on .NET 10 on Linux, and nothing was logged. Each runtime watched the files itself and used up the user's 128 inotify instances. Runtimes that are open together now share one configuration. A file that cannot be watched is read once, with a warning, and one that cannot be read is logged as an error by name, without its text; an unreadable file no longer hides the others.
 - **An agent runtime asks the application's own `IConfiguration` for secrets**, when its services have one, before `appsettings.json` and the user secrets it loads itself. Hosted runtimes therefore see sources such as `appsettings.Development.json`.
 - **The SQLite store of HPD-Base left a database connection open** when a call was cancelled, or failed, while the connection was being checked. The connections added up, and on Windows the database file stayed in use after the store was disposed.
