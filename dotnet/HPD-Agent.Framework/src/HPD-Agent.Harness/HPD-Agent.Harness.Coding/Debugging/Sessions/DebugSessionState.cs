@@ -118,9 +118,18 @@ internal sealed class DebugSessionState
         }
     }
 
+    /// <summary>The program runs now, unless it has already stopped or ended.</summary>
+    public void ObserveConfigured()
+    {
+        lock (_gate)
+        {
+            if (Status == DebugSessionStatus.Configuring)
+                Status = DebugSessionStatus.Running;
+        }
+    }
+
     public void ObserveThread(int threadId)
     {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
         lock (_gate) _threads.TryAdd(threadId, new(threadId));
     }
 
@@ -154,10 +163,10 @@ internal sealed class DebugSessionState
         lock (_gate)
         {
             _pendingResumeTransition = null;
-            _primaryStoppedThreadId = threadId is > 0 ? threadId : null;
+            _primaryStoppedThreadId = threadId;
             if (allThreadsStopped)
             {
-                if (threadId is > 0) _threads.TryAdd(threadId.Value, new(threadId.Value));
+                if (threadId is { } id) _threads.TryAdd(id, new(id));
                 foreach (var thread in _threads.Values)
                 {
                     var isPrimary = threadId is null || thread.ThreadId == threadId;
@@ -166,8 +175,8 @@ internal sealed class DebugSessionState
             }
             else
             {
-                if (threadId is not > 0) throw new InvalidOperationException("A partial stopped event requires a thread ID.");
-                var thread = GetOrAddThreadLocked(threadId.Value);
+                if (threadId is not { } id) throw new InvalidOperationException("A partial stopped event requires a thread ID.");
+                var thread = GetOrAddThreadLocked(id);
                 thread.Stop(reason, description);
             }
             RecomputeStatusLocked();
@@ -182,8 +191,6 @@ internal sealed class DebugSessionState
             if (_pendingResumeTransition is not null)
                 throw new InvalidOperationException(
                     "A debugger resume transition is already pending.");
-            if (threadId <= 0)
-                throw new ArgumentOutOfRangeException(nameof(threadId));
             if (!_threads.TryGetValue(threadId, out var selected) || !selected.IsStopped)
                 throw new DebugSemanticException(DebugSemanticFailureReason.InvalidSessionState,
                     $"Debug thread '{threadId}' is not stopped.");
@@ -255,7 +262,6 @@ internal sealed class DebugSessionState
             }
             else
             {
-                if (threadId <= 0) throw new InvalidOperationException("A partial continued event requires a thread ID.");
                 GetOrAddThreadLocked(threadId).Continue();
                 if (_primaryStoppedThreadId == threadId)
                     _primaryStoppedThreadId = null;
@@ -274,7 +280,6 @@ internal sealed class DebugSessionState
 
     public DebugOutcomeWaitRegistration RegisterStopWaiter(int threadId, long minimumResumptionGeneration)
     {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
         lock (_gate)
         {
             var id = checked(++_nextWaiterId);
@@ -448,6 +453,7 @@ internal sealed class DebugSessionTree : IAsyncDisposable
     public LaunchDebugOperation? SemanticRestartOperation { get; init; }
     public ITreeDebugEventPublisher? EventPublisher { get; init; }
     public DebugContinuationTokenRegistry Continuations { get; } = new();
+    public DebugTreeEnd End { get; } = new();
     public DebugBreakpointStore Breakpoints { get; } = new();
     public ConcurrentDictionary<string, DebugSession> Sessions { get; } = new(StringComparer.Ordinal);
     public ConcurrentQueue<IDebugOwnedResource> OwnedResources { get; } = new();
@@ -455,6 +461,10 @@ internal sealed class DebugSessionTree : IAsyncDisposable
     public string? ActiveSessionId { get; private set; }
     public long ObserverFailures => Interlocked.Read(ref _observerFailures);
     public void RecordObserverFailure() => Interlocked.Increment(ref _observerFailures);
+
+    /// <summary>Whether no program of the tree is debugged any more. A session that has others only starts them.</summary>
+    public bool HasEnded => Sessions.Values.All(static session =>
+        !session.ChildSessionIds.IsEmpty || session.State.Status is DebugSessionStatus.Terminated or DebugSessionStatus.Faulted);
 
     public bool TryScheduleTerminal(Func<Task> operation)
     {
@@ -583,6 +593,60 @@ internal sealed class DebugSessionTree : IAsyncDisposable
             return;
         foreach (var resource in OwnedResources.ToArray().AsEnumerable().Reverse())
             try { await resource.DisposeAsync().ConfigureAwait(false); } catch { }
+    }
+}
+
+/// <summary>Whether the agent read of a tree's end in the answer to one of its own calls.</summary>
+internal sealed class DebugTreeEnd
+{
+    private readonly object _gate = new();
+    private TaskCompletionSource? _noCalls;
+    private int _calls;
+    private bool _answered;
+
+    /// <summary>A call on the tree is being answered, until this is disposed.</summary>
+    public IDisposable EnterCall()
+    {
+        lock (_gate)
+        {
+            if (_calls++ == 0)
+                _noCalls = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        return new Call(this);
+    }
+
+    /// <summary>The answer to the call says that the tree has ended.</summary>
+    public void Answer()
+    {
+        lock (_gate) _answered = true;
+    }
+
+    /// <summary>Asked after the end; the calls that are being answered may still say so.</summary>
+    public async ValueTask<bool> IsAnsweredAsync(CancellationToken cancellationToken)
+    {
+        Task calls;
+        lock (_gate)
+        {
+            if (_answered || _calls == 0) return _answered;
+            calls = _noCalls!.Task;
+        }
+        await calls.WaitAsync(cancellationToken).ConfigureAwait(false);
+        lock (_gate) return _answered;
+    }
+
+    private void LeaveCall()
+    {
+        lock (_gate)
+        {
+            if (--_calls == 0)
+                _noCalls!.SetResult();
+        }
+    }
+
+    private sealed class Call(DebugTreeEnd end) : IDisposable
+    {
+        private DebugTreeEnd? _end = end;
+        public void Dispose() => Interlocked.Exchange(ref _end, null)?.LeaveCall();
     }
 }
 

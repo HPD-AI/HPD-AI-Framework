@@ -17,6 +17,7 @@ public static class DebuggingServiceCollectionExtensions
         services.TryAddSingleton<StandardDebugAdapterFactory>();
         services.TryAddSingleton<DebugPyAdapterFactory>();
         services.TryAddSingleton<GdbAdapterFactory>();
+        services.TryAddSingleton<DelveAdapterFactory>();
         services.TryAddSingleton<RubyDebugAdapterFactory>();
         services.TryAddSingleton<IDebugAdapterToolSearchPolicy, CatalogCommandDebugAdapterToolSearchPolicy>();
         services.TryAddSingleton<IDebugAdapterToolResolver, EnvironmentDebugAdapterToolResolver>();

@@ -1140,7 +1140,7 @@ public sealed class ExecuteCommandTests : IDisposable
         {
             Completion = completion.Task
         };
-        var registry = new TestOperationRegistry(startTasks: false);
+        var registry = new TestOperationRegistry();
         var toolharness = CodingHarnessTestFactory.Create(executeCommandOptions: new ExecuteCommandOptions
         {
             BackgroundStartSettleDelay = TimeSpan.FromMilliseconds(1)
@@ -1165,11 +1165,9 @@ public sealed class ExecuteCommandTests : IDisposable
 
         runner.LastHandle!.StopCalls.Should().Be(1);
         stop.ToString().Should().Contain("completion_kind=\"stopped\"");
+        await registry.WhenIdleAsync();
         registry.LastSnapshot.Should().NotBeNull();
-        registry.LastSnapshot!.Metadata.Should().ContainKey("operation.notification.suppressed")
-            .WhoseValue.Should().Be("true");
-        registry.LastSnapshot.Metadata.Should().ContainKey("operation.notification.suppressionReason")
-            .WhoseValue.Should().Be("handled-by-foreground-stop");
+        registry.LastSnapshot!.Completion!.AlreadyAnswered.Should().BeTrue("the agent stopped it itself");
 
         var secondStop = await toolharness.ExecuteCommandCore(
             action: ExecuteCommandAction.Stop,

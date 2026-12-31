@@ -73,6 +73,7 @@ public sealed class CodeLldbAdapterDeclaration;
 [DebugAdapterCommandHint("dlv")]
 [DebugAdapterArgumentHints("dap")]
 [DebugAdapterPort(DebugPortRelay.Shell, "--listen=127.0.0.1:0")]
+[DebugAdapterFactory(typeof(DelveAdapterFactory))]
 [DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers)]
 [DebugAdapterProbe("version")]
 public sealed class DelveAdapterDeclaration;

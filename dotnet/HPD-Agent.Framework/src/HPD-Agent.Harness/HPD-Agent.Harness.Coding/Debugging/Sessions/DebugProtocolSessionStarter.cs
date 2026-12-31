@@ -82,21 +82,22 @@ internal sealed class DebugProtocolSessionStarter(
             session.State.Transition(DebugSessionStatus.Initializing);
             var order = new StartOrder { BreakpointsFirst = adapterPlan.StartsAtOnce };
             var coordinator = new DebugConfigurationCoordinator(
-                ct => ConfigureAsync(session, breakpoints, breakpointPolicy, order, ct), lifetime);
+                ct => ConfigureAsync(session, breakpoints, adapterPlan.EntryFunction, breakpointPolicy, order, ct), lifetime);
             registerHandlers(session, tree, coordinator, request);
 
             session.Capabilities = await session.Protocol.InitializeAsync(
                 initializePolicy.Create(adapterPlan.AdapterId, request.InitializeFeatures),
                 cancellationToken).ConfigureAwait(false);
             session.State.Transition(DebugSessionStatus.Configuring);
-            phase = adapterPlan.Method == DebugAdapterStartMethod.Attach
+            var attaches = adapterPlan.AttachesToStart || adapterPlan.Method == DebugAdapterStartMethod.Attach;
+            phase = attaches
                 ? "attach"
                 : "launch";
             var startTask = coordinator.RunLaunchAsync(async ct =>
             {
                 if (order.BreakpointsFirst)
                     await order.Set.Task.WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
-                Task start = adapterPlan.Method == DebugAdapterStartMethod.Attach
+                Task start = attaches
                     ? session.Protocol.SendAsync(
                         DebugProtocolDescriptors.AttachRequest,
                         DebugProtocolArgumentComposer.Attach(adapterPlan.Arguments, restartData),
@@ -114,8 +115,7 @@ internal sealed class DebugProtocolSessionStarter(
             await coordinator.AwaitStartBoundaryAsync(cancellationToken).ConfigureAwait(false);
             await startTask.ConfigureAwait(false);
             phase = "configuration";
-            if (session.State.Status == DebugSessionStatus.Configuring)
-                session.State.Transition(DebugSessionStatus.Running);
+            session.State.ObserveConfigured();
 
             tree.AddSession(session);
             if (parentSessionId is not null &&
@@ -162,6 +162,7 @@ internal sealed class DebugProtocolSessionStarter(
     private static async Task ConfigureAsync(
         DebugSession session,
         DebugDesiredBreakpointSnapshot breakpoints,
+        string? entryFunction,
         DebugInitialBreakpointPolicy breakpointPolicy,
         StartOrder order,
         CancellationToken cancellationToken)
@@ -172,7 +173,7 @@ internal sealed class DebugProtocolSessionStarter(
         try
         {
             await DebugBreakpointProtocolApplier.ApplyAllAsync(
-                session, breakpoints, cancellationToken).ConfigureAwait(false);
+                session, breakpoints, cancellationToken, entryFunction).ConfigureAwait(false);
             EnsureBreakpointPolicy(
                 breakpointPolicy,
                 session.AdapterBreakpoints.Snapshot);

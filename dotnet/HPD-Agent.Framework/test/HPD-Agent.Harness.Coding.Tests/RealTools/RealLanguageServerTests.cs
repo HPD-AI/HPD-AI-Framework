@@ -26,7 +26,7 @@ public sealed class RealLanguageServerTests : IDisposable
     [RealToolData(List)]
     public async Task AnErrorTheAgentMakes_ReachesIt_AndIsGoneAfterTheFix(string server, string place)
     {
-        var test = Prepare(server);
+        var test = Prepare(server, place);
 
         await EditAsync(server, test, RealTools.Environment(place, _project.FullName));
     }
@@ -35,7 +35,7 @@ public sealed class RealLanguageServerTests : IDisposable
     [RealToolData(List)]
     public async Task AServerOfTheProject_IsUsedBeforeTheOneOnThePath(string server, string place)
     {
-        var test = Prepare(server);
+        var test = Prepare(server, place);
         var program = test.Program;
         if (Directory.Exists(Path.Combine(_project.FullName, "node_modules", ".bin")) &&
             Directory.EnumerateFiles(Path.Combine(_project.FullName, "node_modules", ".bin"), program + "*").Any())
@@ -98,13 +98,13 @@ public sealed class RealLanguageServerTests : IDisposable
         from diagnostic in diagnostics.Elements("diagnostic")
         select (diagnostics.Attribute("path")!.Value, int.Parse(diagnostic.Attribute("line")!.Value), diagnostic.Value);
 
-    private Case Prepare(string server)
+    private Case Prepare(string server, string place)
     {
         var test = Cases[server];
         foreach (var (name, text) in test.Files)
             Write(name, text);
         foreach (var line in test.Prepare ?? [])
-            RealTools.Run(line, _project.FullName);
+            RealTools.Run(line, _project.FullName, place);
         return test;
     }
 

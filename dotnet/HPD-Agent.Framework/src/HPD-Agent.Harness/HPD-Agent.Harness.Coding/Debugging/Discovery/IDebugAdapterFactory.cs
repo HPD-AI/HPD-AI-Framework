@@ -98,6 +98,12 @@ public sealed record DebugAdapterStartPlan
     /// <summary>Gets the DAP start request represented by this plan.</summary>
     public required DebugAdapterStartMethod Method { get; init; }
 
+    /// <summary>Whether the program is started with a DAP <c>attach</c> request, because the adapter has already loaded it.</summary>
+    public bool AttachesToStart { get; init; }
+
+    /// <summary>The function at which the program stops at its start, for an adapter that itself stops before there is anything to look at.</summary>
+    public string? EntryFunction { get; init; }
+
     public required string AdapterId { get; init; }
     public required string EnvironmentId { get; init; }
     public required long EnvironmentRevision { get; init; }

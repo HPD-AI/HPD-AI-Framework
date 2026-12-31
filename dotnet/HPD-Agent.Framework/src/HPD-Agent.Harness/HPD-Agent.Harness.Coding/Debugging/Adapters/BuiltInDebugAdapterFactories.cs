@@ -71,6 +71,23 @@ public sealed class GdbAdapterFactory(StandardDebugAdapterFactory standardFactor
     }
 }
 
+/// <summary>
+/// Asked to stop at the start, Delve stops before Go itself has started, where there is no goroutine to look at. The program stops at its
+/// main function instead.
+/// </summary>
+public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory)
+{
+    protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
+    {
+        if (!plan.Arguments.TryGetProperty("stopOnEntry", out var stops) || stops.ValueKind != JsonValueKind.True)
+            return plan;
+        var arguments = JsonObject.Create(plan.Arguments)!;
+        arguments["stopOnEntry"] = false;
+        return plan with { EntryFunction = "main.main", Arguments = JsonDocument.Parse(arguments.ToJsonString()).RootElement.Clone() };
+    }
+}
+
 /// <summary>It starts the program itself, and is asked to only by its own arguments.</summary>
 public sealed class RubyDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(standardFactory)
@@ -80,6 +97,11 @@ public sealed class RubyDebugAdapterFactory(StandardDebugAdapterFactory standard
         if (!plan.Arguments.TryGetProperty("program", out var program))
             return plan;
         IEnumerable<string> arguments = plan.Arguments.TryGetProperty("args", out var given) ? given.EnumerateArray().Select(static argument => argument.GetString()!) : [];
-        return plan with { Transport = plan.Transport with { Arguments = [.. plan.Transport.Arguments, "--", program.GetString()!, .. arguments] } };
+        return plan with
+        {
+            Transport = plan.Transport with { Arguments = [.. plan.Transport.Arguments, "--", program.GetString()!, .. arguments] },
+            // rdbg has loaded the program by then, and holds it at its first line only for a client that attaches: "launch" always lets it run.
+            AttachesToStart = plan.Arguments.TryGetProperty("stopOnEntry", out var stops) && stops.ValueKind == JsonValueKind.True
+        };
     }
 }

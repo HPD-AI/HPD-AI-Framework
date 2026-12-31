@@ -173,7 +173,8 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
     {
         await using var fixture = new Fixture();
         var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
-        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, result.DebugTreeId).ObserveAsync(CancellationToken.None).AsTask();
+        var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
+        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
 
         await fixture.Starter.Transport!.FeedDiagnosticAsync("Couldn't find a valid ICU package."u8.ToArray());
         await Task.Delay(100);
@@ -188,11 +189,34 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
     {
         await using var fixture = new Fixture();
         var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
         await fixture.Manager.RetainAndDisposeAsync(fixture.Scope, result.DebugTreeId, "Terminated", "ADAPTER_TERMINATED");
 
-        var completion = await new DebugSessionOperation(fixture.Manager, fixture.Scope, result.DebugTreeId).ObserveAsync(CancellationToken.None);
+        var completion = await new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None);
 
         completion.Summary.Should().Be("Debug session terminated.");
+        completion.AlreadyAnswered.Should().BeFalse("nothing told the agent");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_end_waits_for_the_call_that_is_being_answered_and_knows_whether_it_told_the_agent(bool told)
+    {
+        await using var fixture = new Fixture();
+        var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
+        var call = tree.End.EnterCall();
+        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
+
+        await fixture.Manager.RetainAndDisposeAsync(fixture.Scope, result.DebugTreeId, "Terminated", "ADAPTER_TERMINATED");
+        await Task.Delay(500);
+        observed.IsCompleted.Should().BeFalse("the call may still tell the agent");
+        if (told)
+            tree.End.Answer();
+        call.Dispose();
+
+        (await observed.WaitAsync(TimeSpan.FromSeconds(10))).AlreadyAnswered.Should().Be(told);
     }
 
     private sealed class Fixture : IAsyncDisposable

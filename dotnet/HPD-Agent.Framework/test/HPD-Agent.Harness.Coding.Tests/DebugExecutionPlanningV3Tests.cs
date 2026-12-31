@@ -156,6 +156,32 @@ public sealed class DebugExecutionPlanningV3Tests
         result.ProjectPath.Should().Be(fixture.Project);
     }
 
+    [Theory]
+    [InlineData("netcoredbg.here.1", "bin/Debug/net10.0/Fixture.dll", "Debug", "net10.0")]
+    [InlineData("Release", "bin/Debug/net10.0-windows10.0.19041/Fixture.dll", "Debug", "net10.0-windows10.0.19041")]
+    [InlineData("net48", "bin/Release/Fixture.dll", "Release", null)]
+    [InlineData("project", "network2/bin/Debug/netcoreapp3.1/Fixture.dll", "Debug", "netcoreapp3.1")]
+    public async Task Only_the_folders_of_an_output_say_how_it_was_built(
+        string folder, string output, string configuration, string? framework)
+    {
+        await using var fixture = new PlannerContextFixture(new ExecutableDebugTarget("bin/Fixture.dll"));
+        var project = Path.Combine(fixture.Root, folder, "Fixture.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project, "<Project />");
+        var evaluator = new FixedProjectEvaluator(fixture.Evaluation(DotNetDebugProjectKind.Application));
+
+        await new DotNetDebugExecutableArtifactClassifier(evaluator).ClassifyAsync(
+            fixture.Context with
+            {
+                CanonicalTargetPath = Path.Combine(fixture.Root, folder, output),
+                Evidence = fixture.Context.Evidence with { MatchedPaths = [project] }
+            },
+            CancellationToken.None);
+
+        evaluator.Request!.Configuration.Should().Be(configuration);
+        evaluator.Request.TargetFramework.Should().Be(framework);
+    }
+
     [Fact]
     public async Task Executable_artifact_classifier_does_not_use_nearby_test_evidence()
     {
@@ -1018,10 +1044,15 @@ public sealed class DebugExecutionPlanningV3Tests
     private sealed class FixedProjectEvaluator(DotNetDebugProjectEvaluation evaluation)
         : IDotNetDebugProjectEvaluator
     {
+        public DotNetDebugProjectEvaluationRequest? Request { get; private set; }
+
         public ValueTask<DotNetDebugProjectEvaluation> EvaluateAsync(
             DotNetDebugProjectEvaluationRequest request,
             CancellationToken cancellationToken)
-            => ValueTask.FromResult(evaluation);
+        {
+            Request = request;
+            return ValueTask.FromResult(evaluation);
+        }
     }
 
     private sealed class PlannerContextFixture : IAsyncDisposable

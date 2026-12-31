@@ -104,6 +104,7 @@ public sealed class DebugAdapterCatalogTests
             .AddSingleton(expected)
             .AddSingleton<DebugPyAdapterFactory>()
             .AddSingleton<GdbAdapterFactory>()
+            .AddSingleton<DelveAdapterFactory>()
             .AddSingleton<RubyDebugAdapterFactory>()
             .BuildServiceProvider();
         var catalog = new DebugAdapterCatalog(

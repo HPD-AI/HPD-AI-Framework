@@ -31,11 +31,32 @@ public sealed class RealDebuggerTests : IDisposable
         foreach (var (name, text) in test.Files)
             await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
         foreach (var line in test.Prepare ?? [])
-            RealTools.Run(line, _project.FullName);
-        var model = await DebugAsync(debugger, test, RealTools.Environment(place, _project.FullName));
+            RealTools.Run(line, _project.FullName, place);
+        var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName), StopAtTheLine(debugger, test));
 
         var all = string.Join("\n\n", model.Results);
         Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
+        Assert.True(model.Finished, all);
+        Assert.False(model.ToldAgain, all);
+        await RealTools.AssertNothingLeftAsync(_project.FullName);
+    }
+
+    /// <summary>Asked for by <c>stopOnEntry</c>. There it can be looked at, and it has not run yet.</summary>
+    [RealToolTheory(List)]
+    [RealToolData(List)]
+    public async Task AProgram_StopsAtItsStart_WhenAsked(string debugger, string place)
+    {
+        var test = Cases[debugger];
+        foreach (var (name, text) in test.Files)
+            await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
+        foreach (var line in test.Prepare ?? [])
+            RealTools.Run(line, _project.FullName, place);
+
+        var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName),
+            new { action = "launch", target = test.Target, adapterId = debugger, stopOnEntry = true });
+
+        var all = string.Join("\n\n", model.Results);
+        Assert.True(model.Stop is not null && !System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
         Assert.True(model.Finished, all);
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }
@@ -51,20 +72,22 @@ public sealed class RealDebuggerTests : IDisposable
         foreach (var (name, text) in test.Files)
             await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
 
-        var model = await DebugAsync(debugger, test, new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.All });
+        var model = await DebugAsync(debugger, new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.All }, StopAtTheLine(debugger, test));
 
         Assert.Null(model.Stop);
         Assert.Contains(model.Results, static result => result.Contains("other programs of this machine could use it", StringComparison.Ordinal));
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }
 
-    private static async Task<ScriptedDebugger> DebugAsync(string debugger, Case test, ProvisionedEnvironment environment)
+    private static object StopAtTheLine(string debugger, Case test) => new
     {
-        var model = new ScriptedDebugger(new
-        {
-            action = "launch", target = test.Target, adapterId = debugger,
-            initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
-        });
+        action = "launch", target = test.Target, adapterId = debugger,
+        initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
+    };
+
+    private static async Task<ScriptedDebugger> DebugAsync(string debugger, ProvisionedEnvironment environment, object launch)
+    {
+        var model = new ScriptedDebugger(launch);
 
         await using (var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
             .WithEventComposition(CodingEventTestCodec.Composition)

@@ -623,6 +623,32 @@ public sealed class AgentOperationTests
     }
 
     [Fact]
+    public async Task AnEndTheModelReadOfInTheAnswerToItsOwnCall_IsNotDeliveredToIt()
+    {
+        using var events = new HPD.Events.Core.EventCoordinator();
+        var input = System.Threading.Channels.Channel.CreateUnbounded<AgentInputEvent>();
+        await using var suppressed = events.CreateInbox<AgentNotificationSuppressedEvent>();
+        using var dispatcher = OperationDispatcher(
+            events,
+            notification => new PreparedAgentWorkAdmission(notification, () => input.Writer.TryWrite(notification), () => { }));
+        var operation = TerminalNotificationSnapshot("operation", "policy") with
+        {
+            Completion = new AgentOperationCompletion("done") { AlreadyAnswered = true }
+        };
+
+        await events.EmitAsync(new AgentOperationTransitionedEvent
+        {
+            OperationId = operation.OperationId,
+            PreviousVersion = 0,
+            Operation = operation
+        });
+
+        var dropped = await suppressed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(AgentNotificationSuppressionReasons.AlreadyAnswered, dropped.Reason);
+        Assert.False(input.Reader.TryRead(out _));
+    }
+
+    [Fact]
     public async Task NotificationAdmissionSeparatesSourceAndNotificationExecutionIdentities()
     {
         using var events = new HPD.Events.Core.EventCoordinator();

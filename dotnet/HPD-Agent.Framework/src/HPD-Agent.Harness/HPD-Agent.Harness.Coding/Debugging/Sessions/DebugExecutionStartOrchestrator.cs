@@ -210,7 +210,7 @@ internal sealed class DebugExecutionStartOrchestrator
 
             reservation.Commit(tree);
             managerCommitted = true;
-            operation = new DebugSessionOperation(manager, scope, reservation.TreeId);
+            operation = new DebugSessionOperation(manager, scope, tree);
             var receipt = await request.ExecutionContext.StartOperationAsync(
                 $"Debug session {adapterPlan.AdapterId}",
                 operation.Metadata,
@@ -399,7 +399,7 @@ internal sealed class DebugExecutionStartOrchestrator
                     DebugTreeId = tree.Ownership.DebugTreeId,
                     DebugSessionId = session.SessionId,
                     AdapterId = session.AdapterPlan.AdapterId,
-                    AdapterThreadId = 0,
+                    AdapterThreadId = null,
                     SuspensionEpoch = 0,
                     Reason = body.Reason,
                     Description = body.Description ?? body.Text,
@@ -411,7 +411,7 @@ internal sealed class DebugExecutionStartOrchestrator
             return PublishAsync(tree, new DebugSessionStoppedEvent
             {
                 DebugTreeId = tree.Ownership.DebugTreeId, DebugSessionId = session.SessionId,
-                AdapterId = session.AdapterPlan.AdapterId, AdapterThreadId = thread?.ThreadId ?? 0,
+                AdapterId = session.AdapterPlan.AdapterId, AdapterThreadId = thread?.ThreadId,
                 Reason = body.Reason, Description = body.Description ?? body.Text,
                 SuspensionEpoch = thread?.SuspensionEpoch ?? 0
             }, durable: true);
@@ -539,8 +539,8 @@ internal sealed class DebugExecutionStartOrchestrator
             var allowAnsi = session.Capabilities?.SupportsANSIStyling == true && request.InitializeFeatures.AnsiRendering;
             var sanitized = DebugOutputSanitizer.Sanitize(body.Output, allowAnsi);
             var record = session.Output.Append(tree.Ownership.DebugTreeId, session.SessionId, body, allowAnsi,
-                body.VariablesReference is > 0 ? session.Projections.CreateSessionToken("variables", body.VariablesReference.Value) : null,
-                body.LocationReference is > 0 ? session.Projections.CreateSessionToken("location", body.LocationReference.Value) : null);
+                body.VariablesReference is > 0 ? session.Projections.CreateSuspensionToken(null, null, "variables", body.VariablesReference.Value) : null,
+                body.LocationReference is > 0 ? session.Projections.CreateSuspensionToken(null, null, "location", body.LocationReference.Value) : null);
             if (record.Category != DebugOutputCategory.Telemetry)
                 session.OutputEvents?.TryEnqueue(record);
             if (System.Text.Encoding.UTF8.GetByteCount(sanitized) > DebugOutputBuffer.DefaultMaximumRecordBytes)

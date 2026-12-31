@@ -106,13 +106,16 @@ available merely because its generated wire type exists.
 | Adapter ID | Speaks over | Default | Run with the real program, Linux directly in the sandbox | In a container |
 |---|---|---|---|---|
 | `debugpy` | stdio | on | 1.8.23: launch, stop, variable, continue, end | the same |
-| `netcoredbg` | stdio | on | 3.1.3: the same, and a debugged xUnit test | refused: it cannot see its processes there |
-| `gdb` | stdio | on | 15.1: the same | refused, as netcoredbg |
-| `lldb-dap` | stdio | on | 18.1.3: the same | refused, as netcoredbg |
-| `codelldb` | stdio | off | 1.12.3: the same | refused, as netcoredbg |
-| `delve` | a port, through a relay | on | 1.28.0: the same | refused, as netcoredbg |
+| `netcoredbg` | stdio | on | 3.1.3: the same, and a debugged xUnit test | the same |
+| `gdb` | stdio | on | 15.1: the same | the same |
+| `lldb-dap` | stdio | on | 18.1.3: the same | the same |
+| `codelldb` | stdio | off | 1.12.3: the same | the same |
+| `delve` | a port, through a relay | on | 1.28.0: the same | the same |
 | `rdbg` | a port, through a relay | on | 1.9.2: the same | the same |
-| `javascript` | a port, through a relay | experimental | 1.140.0: refused, it needs Unix sockets between its own parts | refused, the same |
+| `javascript` | a port, through a relay | experimental | 1.140.0: the same, where a sandbox may use Unix sockets | the same |
+
+In a container the debuggers of compiled programs need Linux 6.12 or later, with Landlock, and are refused before. The program must be compiled
+where it is debugged: its debug information names the folder, and a breakpoint in another folder is never reached.
 
 A debugger that listens on a port does not ask who connects. It is refused where other programs could: directly on macOS and Windows, and on
 Linux with all of the internet, where a sandbox has no network of its own.

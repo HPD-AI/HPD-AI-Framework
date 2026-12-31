@@ -160,6 +160,9 @@ internal sealed class DebugSessionManager : IDebugSessionManager
             throw new KeyNotFoundException($"Debug tree '{treeId}' is not live.");
     }
 
+    internal DebugSessionTree? FindTree(DebugTreeLookupScope scope, string? treeId) =>
+        treeId is not null && _trees.TryGetValue(treeId, out var entry) && Matches(entry.Ownership, scope) ? entry.LiveTree : null;
+
     internal bool TryResolveTerminal(
         DebugTreeLookupScope scope,
         string treeId,

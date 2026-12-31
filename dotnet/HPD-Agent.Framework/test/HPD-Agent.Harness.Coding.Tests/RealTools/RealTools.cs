@@ -27,10 +27,14 @@ internal static class RealTools
         ? new DockerEnvironment(Image!, folder)
         : new LocalEnvironment(folder) { AllowEscape = false };
 
-    /// <summary>Runs a line of the lists: a program and its arguments, separated by spaces.</summary>
-    internal static void Run(string line, string directory)
+    /// <summary>
+    /// Runs a line of the lists: a program and its arguments, separated by spaces. It runs where the agent works, because what a compiler writes
+    /// names the folder it ran in.
+    /// </summary>
+    internal static void Run(string line, string directory, string place)
     {
-        var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", "/d /c " + line) : new ProcessStartInfo("sh", ["-c", line]);
+        var start = place == "container" ? new ProcessStartInfo("docker", ["run", "--rm", "-v", $"{directory}:/workspace", "-w", "/workspace", Image!, "sh", "-c", line])
+            : OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", "/d /c " + line) : new ProcessStartInfo("sh", ["-c", line]);
         start.WorkingDirectory = directory;
         start.RedirectStandardOutput = start.RedirectStandardError = true;
         using var process = Process.Start(start)!;

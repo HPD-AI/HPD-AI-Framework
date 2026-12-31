@@ -9,6 +9,22 @@ namespace HPD.Agent.ToolHarness.Coding.Tests;
 
 public sealed class DebugSessionStateTests
 {
+    [Theory]
+    [InlineData(false, DebugSessionStatus.Running)]
+    [InlineData(true, DebugSessionStatus.Stopped)]
+    public void A_program_that_stopped_before_its_start_was_answered_stays_stopped(bool stopped, DebugSessionStatus status)
+    {
+        var state = new DebugSessionState();
+        state.Transition(DebugSessionStatus.Initializing);
+        state.Transition(DebugSessionStatus.Configuring);
+        if (stopped)
+            state.ObserveStopped(1, allThreadsStopped: true, "entry", null);
+
+        state.ObserveConfigured();
+
+        state.Status.Should().Be(status);
+    }
+
     [Fact]
     public async Task Unsupported_breakpoint_capabilities_win_before_opaque_token_resolution()
     {
@@ -334,6 +350,30 @@ public sealed class DebugSessionStateTests
             x => x.DebugSessionId == "root" && x.ThreadCount == 1 &&
                  x.StoppedThreadCount == 1 && x.PrimaryStoppedThreadId == 7 &&
                  x.StopReason == "breakpoint");
+    }
+
+    /// <summary>The protocol lets an adapter number its threads as it likes, and the one for JavaScript starts at 0.</summary>
+    [Fact]
+    public void A_thread_with_the_number_0_is_a_thread()
+    {
+        var state = RunningState(0);
+        var projections = new DebugSessionProjections(TestRuntimeWorkspace.Create(Path.GetTempPath()));
+
+        state.ObserveStopped(0, allThreadsStopped: false, "breakpoint", null);
+        projections.ObserveStopped(0, allThreadsStopped: false);
+
+        state.PrimaryStoppedThreadId.Should().Be(0);
+        state.Threads.Should().ContainSingle(static thread => thread.ThreadId == 0 && thread.IsStopped);
+        var frame = projections.CreateSuspensionToken(0, 3, "frame", 3);
+        var ofTheSession = projections.CreateSuspensionToken(null, null, "variables", 5);
+        projections.ResolveSuspensionToken(frame, "frame", out var thread, out _).Should().Be(3);
+        thread.Should().Be(0);
+
+        state.BeginResume(0, allThreadsContinued: false);
+        projections.InvalidateForContinue(0, allThreadsContinued: false);
+        state.PrimaryStoppedThreadId.Should().BeNull();
+        projections.IsSuspensionTokenValid(frame).Should().BeFalse("its thread went on");
+        projections.IsSuspensionTokenValid(ofTheSession).Should().BeFalse();
     }
 
     [Fact]

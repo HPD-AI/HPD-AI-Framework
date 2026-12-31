@@ -407,6 +407,32 @@ public sealed class DebugRuntimeBindingTests
     }
 
     [Theory]
+    [InlineData("rdbg", true, true, null)]
+    [InlineData("rdbg", false, false, null)]
+    [InlineData("delve", true, false, "main.main")]
+    [InlineData("delve", false, false, null)]
+    [InlineData("codelldb", true, false, null)]
+    public async Task A_debugger_that_does_not_stop_well_at_the_start_is_asked_in_another_way(
+        string debugger, bool stops, bool attaches, string? entryFunction)
+    {
+        var (descriptor, factory) = Declared(debugger);
+        using var arguments = JsonDocument.Parse($$"""{ "program": "/workspace/app", "stopOnEntry": {{(stops ? "true" : "false")}} }""");
+
+        var plan = await factory.CreateLaunchPlanAsync(descriptor, new()
+        {
+            Resolution = Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted),
+            Target = "/workspace/app",
+            WorkingDirectory = "/workspace",
+            Configuration = arguments.RootElement
+        });
+
+        plan.Method.Should().Be(DebugAdapterStartMethod.Launch);
+        plan.AttachesToStart.Should().Be(attaches);
+        plan.EntryFunction.Should().Be(entryFunction);
+        plan.Arguments.GetProperty("stopOnEntry").GetBoolean().Should().Be(stops && entryFunction is null);
+    }
+
+    [Theory]
     [InlineData("gdb", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
     [InlineData("netcoredbg", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
     [InlineData("codelldb", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]

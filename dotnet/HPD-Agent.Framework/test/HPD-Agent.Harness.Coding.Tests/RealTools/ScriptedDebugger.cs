@@ -15,10 +15,13 @@ internal sealed class ScriptedDebugger(object launch) : IChatClient
     internal List<string> Results { get; } = [];
     internal string? Stop { get; private set; }
     internal bool Finished { get; private set; }
+    /// <summary>Whether it was told once more that the program ended, after it had read of it.</summary>
+    internal bool ToldAgain { get; private set; }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ToldAgain |= Finished && messages.Any(static message => message.Text.Contains("Debug session terminated.", StringComparison.Ordinal));
         var last = messages.Last().Contents.OfType<FunctionResultContent>().LastOrDefault();
         if (last is { CallId: var id } && id.StartsWith("debug", StringComparison.Ordinal))
             Results.Add(last.Result?.ToString() ?? "");
@@ -47,6 +50,8 @@ internal sealed class ScriptedDebugger(object launch) : IChatClient
         if (_continued)
         {
             Finished = Regex.IsMatch(result, "terminated|exited|terminal", RegexOptions.IgnoreCase);
+            // As long as a model takes for its answer: if the end were announced too, it would be by then.
+            if (Finished) await Task.Delay(1500, cancellationToken);
             if (Finished || Results.Count > 40) return null;
             await Task.Delay(250, cancellationToken);
             return new { action = "getStatus", debugTreeId = _tree };

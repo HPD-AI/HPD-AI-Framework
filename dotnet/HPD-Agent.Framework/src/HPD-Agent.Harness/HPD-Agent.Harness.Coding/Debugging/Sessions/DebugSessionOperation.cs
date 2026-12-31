@@ -6,12 +6,13 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging;
 internal sealed class DebugSessionOperation(
     DebugSessionManager manager,
     DebugTreeLookupScope scope,
-    string treeId)
+    DebugSessionTree tree)
 {
+    private readonly string _treeId = tree.Ownership.DebugTreeId;
     private int _publicationState;
 
     public IReadOnlyDictionary<string, string> Metadata =>
-        new Dictionary<string, string>(StringComparer.Ordinal) { ["debugTreeId"] = treeId };
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["debugTreeId"] = _treeId };
 
     public void CommitLive()
     {
@@ -30,21 +31,24 @@ internal sealed class DebugSessionOperation(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             if (Interlocked.Exchange(ref _publicationState, 2) != 2)
-                await manager.RemoveAndDisposeAsync(scope, treeId).ConfigureAwait(false);
+                await manager.RemoveAndDisposeAsync(scope, _treeId).ConfigureAwait(false);
             throw;
         }
 
         Interlocked.Exchange(ref _publicationState, 2);
-        if (!manager.TryResolveTerminal(scope, treeId, out var record))
-            return new AgentOperationCompletion("Debug session terminated.", []);
+        if (!manager.TryResolveTerminal(scope, _treeId, out var record))
+            return await CompletedAsync([], cancellationToken).ConfigureAwait(false);
         if (record.FinalStatus == "Faulted")
             throw new InvalidOperationException($"The debugger '{record.AdapterId}' ended unexpectedly. {record.AdapterErrors}".Trim());
         var artifacts = record.Artifacts
             .Select(static artifact => artifact.ContentId)
             .Where(static contentId => !string.IsNullOrWhiteSpace(contentId))
             .ToArray();
-        return new AgentOperationCompletion("Debug session terminated.", artifacts);
+        return await CompletedAsync(artifacts, cancellationToken).ConfigureAwait(false);
     }
+
+    private async ValueTask<AgentOperationCompletion> CompletedAsync(string[] artifacts, CancellationToken cancellationToken) =>
+        new("Debug session terminated.", artifacts) { AlreadyAnswered = await tree.End.IsAnsweredAsync(cancellationToken).ConfigureAwait(false) };
 
     /// <summary>Until the tree is gone and what is kept of it is there.</summary>
     private async Task WaitForEndAsync(CancellationToken cancellationToken)
@@ -54,7 +58,7 @@ internal sealed class DebugSessionOperation(
         {
             try
             {
-                if (DebugSnapshotProjector.Project(manager.ResolveTree(scope, treeId)).Status is "Terminated" or "Faulted")
+                if (DebugSnapshotProjector.Project(manager.ResolveTree(scope, _treeId)).Status is "Terminated" or "Faulted")
                     ended++;
             }
             catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException)

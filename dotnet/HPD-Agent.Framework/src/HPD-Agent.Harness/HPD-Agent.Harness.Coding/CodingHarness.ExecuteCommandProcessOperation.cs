@@ -45,11 +45,8 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
     public ExecuteCommandOutputStoreMetadata? OutputMetadata { get; private set; }
     public ConcurrentDictionary<string, string> Metadata { get; }
 
-    public void SuppressFinalStateNotification(string reason)
-    {
-        Metadata["operation.notification.suppressed"] = "true";
-        Metadata["operation.notification.suppressionReason"] = reason;
-    }
+    /// <summary>Whether the agent stops the command itself, and reads of its end in the answer to that.</summary>
+    public bool StopIsAnswered { get; set; }
 
     public async ValueTask<AgentOperationCompletion> ObserveCompletionAsync(CancellationToken operationToken)
     {
@@ -76,7 +73,7 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
             .Where(static artifact => !string.IsNullOrWhiteSpace(artifact))
             .Select(static artifact => artifact!)
             .ToArray();
-        return new($"Command finished with {CompletionKind} and exit code {ExitCode?.ToString() ?? "none"}.", artifacts);
+        return new($"Command finished with {CompletionKind} and exit code {ExitCode?.ToString() ?? "none"}.", artifacts) { AlreadyAnswered = StopIsAnswered };
     }
 
     public Task<ProcessInvocationResult> WaitForCompletionAsync(CancellationToken cancellationToken)
