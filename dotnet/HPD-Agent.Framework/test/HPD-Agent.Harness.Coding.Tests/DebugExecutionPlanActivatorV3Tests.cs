@@ -83,14 +83,30 @@ public sealed class DebugExecutionPlanActivatorV3Tests
         fixture.Factory.AttachedProcessId.Should().Be("4217");
         var started = fixture.Provider.Handle!.Spec;
         started.Isolation.Should().BeSameAs(plan.Host.Invocation.Isolation);
-        if (OperatingSystem.IsWindows())
-            started.Should().BeSameAs(plan.Host.Invocation);
-        else
-            // The debugger is started later in the same sandbox, by the shell that starts the runner.
-            started.Command.Arguments[1].Should().Contain("exec 'dotnet'");
+        // The debugger is started later in the same sandbox, by the shell that starts the runner. This place is not the host, so also on Windows.
+        started.Command.Arguments[1].Should().Contain("exec 'dotnet'");
         await activated.OwnedResources[0].DisposeAsync();
         fixture.Provider.Handle!.StopCount.Should().Be(1);
         fixture.Provider.Handle.DisposeCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task On_a_Windows_host_the_runner_is_started_as_it_is()
+    {
+        await using var fixture = new ActivationFixture(
+            "Host debugging is enabled. Please attach debugger to testhost process to continue.\n" +
+            "Process Id: 4217, Name: dotnet\n",
+            providerId: new ProviderId("hpd.execution.host-process"));
+        var plan = fixture.HostedPlan();
+
+        var activated = await fixture.Activator.ActivateAsync(
+            plan,
+            fixture.Context(DebugPermissionClass.Launch),
+            CancellationToken.None);
+
+        ReferenceEquals(fixture.Provider.Handle!.Spec, plan.Host.Invocation).Should().Be(OperatingSystem.IsWindows());
+        await activated.OwnedResources[0].DisposeAsync();
+        fixture.Provider.Handle.StopCount.Should().Be(1);
     }
 
     [Fact]
@@ -412,14 +428,14 @@ public sealed class DebugExecutionPlanActivatorV3Tests
 
     private sealed class ActivationFixture : IAsyncDisposable
     {
-        public ActivationFixture(string output = "", bool blockOutput = false)
+        public ActivationFixture(string output = "", bool blockOutput = false, ProviderId? providerId = null)
         {
             Workspace = Path.Combine(
                 Path.GetTempPath(),
                 "hpd-activation-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Workspace);
             Manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-            Provider = new FakeProcessProvider(output, blockOutput);
+            Provider = new FakeProcessProvider(output, blockOutput, providerId);
             Binding = new()
             {
                 EnvironmentId = "environment",
