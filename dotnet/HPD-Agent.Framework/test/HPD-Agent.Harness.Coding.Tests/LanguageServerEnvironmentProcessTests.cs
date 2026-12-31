@@ -240,6 +240,31 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
+    public async Task AServer_ThatNamesTheFilesItWatches_IsAnsweredNull_AndHearsOnlyOfThose()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, _) =>
+        {
+            if (method == "initialized")
+                server.Send("""{"jsonrpc":"2.0","id":7,"method":"client/registerCapability","params":{"registrations":[{"id":"w","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/b.fake"}]}}]}}""");
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+        var server = servers.Started.Single();
+        for (var i = 0; i < 100 && server.Answers.IsEmpty; i++)
+            await Task.Delay(20);
+
+        foreach (var path in new[] { File, Path.Combine(Root, "b.fake") })
+            await service.NotifyWatchedFileChangedAsync(new LanguageServerWatchedFileChangeRequest
+            {
+                Path = path, Uri = new Uri(path).AbsoluteUri, Kind = LanguageServerWatchedFileChangeKind.Changed
+            });
+
+        server.Answers.Should().ContainSingle().Which.AsObject().Should().ContainKey("result").WhoseValue.Should().BeNull();
+        server.Messages.Where(static message => message.Method == "workspace/didChangeWatchedFiles").Should().ContainSingle()
+            .Which.Message.ToJsonString().Should().Contain("b.fake");
+    }
+
+    [Fact]
     public async Task AServer_ThatLosesAQuestion_IsAskedAgain()
     {
         var asked = 0;
@@ -281,6 +306,51 @@ public sealed class LanguageServerEnvironmentProcessTests
         var diagnostics = await service.GetDiagnosticsAsync(Question(version: 0) with { Timeout = TimeSpan.FromSeconds(5) });
 
         diagnostics.SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatWorksLongerThanTheLimit_HasTimeAfterwards_ToSayWhatItFound()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"begin","title":"Reading"}}}""");
+                    Publish(server, version: 0, "");
+                    await Task.Delay(2500); // longer than the request's own limit
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"end"}}}""");
+                    await Task.Delay(500);
+                    Publish(server, version: 0, Error);
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatAnsweredWhileItReadTheProject_IsAskedAgainWhenItIsDone()
+    {
+        var read = false;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"begin","title":"Reading"}}}""");
+                    await Task.Delay(500);
+                    read = true;
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"end"}}}""");
+                });
+            if (method == "textDocument/diagnostic")
+                server.Answer(message, read ? $$"""{"kind":"full","items":[{{Error}}]}""" : """{"kind":"full","items":[]}""");
+        }, Pulls);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
     }
 
     [Fact]
@@ -327,6 +397,32 @@ public sealed class LanguageServerEnvironmentProcessTests
         await ChangeAsync(service, version: 1);
 
         (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Partial.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AServer_ThatRepeatsWhatItKnew_IsHeard_WhenTheErrorIsStillThere()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                Publish(server, version: 0, Error);
+            if (method != "textDocument/didChange")
+                return;
+            Publish(server, version: 1, Error);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(600);
+                Publish(server, version: 1, Error);
+            });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.RepeatsOldDiagnostics);
+        await OpenAsync(service);
+        await AskAsync(service, version: 0);
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Should()
+            .Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 1);
     }
 
     [Theory]
@@ -446,6 +542,21 @@ public sealed class LanguageServerEnvironmentProcessTests
         await ChangeAsync(service, version: 1);
 
         (await AskAsync(service, version: 1)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(LanguageServerTraits.None, true)]
+    [InlineData(LanguageServerTraits.LosesSavedText, false)]
+    public async Task AServer_ThatLosesTheSavedText_IsNotToldOfSaving(LanguageServerTraits traits, bool told)
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (_, _, _) => { }, Pulls);
+        await using var service = await ServiceAsync(servers, traits: traits);
+        await OpenAsync(service);
+
+        await ChangeAsync(service, version: 1);
+        await service.SaveDocumentAsync(new LanguageServerDocumentSaveRequest { Path = File, Uri = FileUri, Text = "text 1" });
+
+        servers.Started.Single().Messages.Any(static message => message.Method == "textDocument/didSave").Should().Be(told);
     }
 
     [Fact]

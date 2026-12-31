@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
@@ -351,7 +352,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     public async ValueTask DidSaveAsync(LanguageServerDocumentSaveRequest request, CancellationToken cancellationToken)
     {
-        if (!Capabilities.Save)
+        if (!Capabilities.Save || _launchDescriptor.Traits.HasFlag(LanguageServerTraits.LosesSavedText))
             return;
 
         var parameters = new DidSaveTextDocumentParams
@@ -383,6 +384,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         LanguageServerWatchedFileChangeRequest request,
         CancellationToken cancellationToken)
     {
+        // A server that said which files it wants to hear of may take any other for one of those, and read the project again.
+        var watches = _dynamicRegistrations.Values.Where(static registration => registration.Watchers is not null).ToArray();
+        if (watches.Length > 0 && !watches.Any(registration => Watches(registration.Watchers!, request)))
+            return;
+
         await SendNotificationAsync(
             LanguageProtocolDescriptors.DidChangeWatchedFilesNotification.Method,
             JsonSerializer.SerializeToNode(new DidChangeWatchedFilesParams
@@ -390,6 +396,45 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 Changes = [new FileEvent { Uri = request.Uri, Type = (uint)request.Kind }]
             }, LspJsonContext.Default.DidChangeWatchedFilesParams),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static bool Watches(JsonArray watchers, LanguageServerWatchedFileChangeRequest request)
+    {
+        var path = new Uri(request.Uri).LocalPath.Replace('\\', '/');
+        return watchers.Any(watcher =>
+            ((watcher?["kind"]?.GetValue<int>() ?? 7) & 1 << (int)request.Kind - 1) != 0 &&
+            (watcher?["globPattern"] switch
+            {
+                JsonValue glob => glob.GetValue<string>(),
+                JsonObject relative => relative["pattern"]?.GetValue<string>(),
+                _ => null,
+            }) is { } pattern &&
+            Matches(path, pattern.Replace('\\', '/')));
+    }
+
+    private static bool Matches(string path, string glob)
+    {
+        try { return Regex.IsMatch(path, GlobExpression(glob), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking); }
+        catch (ArgumentException) { return true; } // A pattern that is none: better told once too often than never.
+    }
+
+    /// <summary>A pattern of the protocol as an expression for the end of a path: <c>**</c>, <c>*</c>, <c>?</c>, <c>{a,b}</c> and <c>[a-z]</c>.</summary>
+    private static string GlobExpression(string glob)
+    {
+        var choices = 0;
+        return "(^|/)" + Regex.Replace(glob.TrimStart('/'), @"\*\*/|\*\*|\*|\?|\{|\}|,|\[!|\[|\]|[^*?{},\[\]]+", part => part.Value switch
+        {
+            "**/" => "(.*/)?",
+            "**" => ".*",
+            "*" => "[^/]*",
+            "?" => "[^/]",
+            "{" when ++choices > 0 => "(",
+            "}" when choices-- > 0 => ")",
+            "," when choices > 0 => "|",
+            "[!" => "[^",
+            "[" or "]" => part.Value,
+            var text => Regex.Escape(text),
+        }) + "$";
     }
 
     public async ValueTask<IReadOnlyList<LanguageServerDiagnosticSet>> PullDiagnosticsAsync(
@@ -402,14 +447,18 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var started = DateTimeOffset.UtcNow;
         var asksChanged = -1;
         var askAgainAt = DateTimeOffset.MaxValue;
+        var askedAt = started;
         DateTimeOffset? pushedAt = null;
         var pulled = false;
         while (true)
         {
             var now = DateTimeOffset.UtcNow;
-            if (Volatile.Read(ref _diagnosticAsks) is var changed && changed != asksChanged || now >= askAgainAt)
+            // What it answered while it still read the project is not its last word.
+            var worked = Volatile.Read(ref _workEndedAt) > askedAt.UtcTicks && !IsWorking(request, pulled);
+            if (Volatile.Read(ref _diagnosticAsks) is var changed && changed != asksChanged || now >= askAgainAt || worked)
             {
                 asksChanged = changed;
+                askedAt = now;
                 var pull = request.Mode == LanguageServerDiagnosticMode.Workspace
                     ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
                     : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
@@ -432,8 +481,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 return Answers(request);
             }
 
-            var limit = !working ? request.Timeout : _ready ? WorkLimit : FirstWorkLimit;
-            if (now - started >= limit)
+            // After its work it has the time again to say what it found, but not without end when it always begins anew.
+            var workLimit = _ready ? WorkLimit : FirstWorkLimit;
+            var since = working ? started.UtcTicks : Math.Max(started.UtcTicks, Volatile.Read(ref _workEndedAt));
+            if (now.UtcTicks - since >= (working ? workLimit : request.Timeout).Ticks || now - started >= workLimit + request.Timeout)
             {
                 _ready |= working;
                 if (working)
@@ -875,7 +926,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
         else
         {
-            response["result"] = result;
+            response["result"] = result as JsonArray; // Null for all that asks for nothing. Strict servers end over anything else.
         }
 
         try
@@ -926,7 +977,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 Id = id,
                 Method = method,
                 Identifier = options?["identifier"]?.GetValue<string>(),
-                WorkspaceDiagnostics = options?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false
+                WorkspaceDiagnostics = options?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false,
+                Watchers = method == LanguageProtocolDescriptors.DidChangeWatchedFilesNotification.Method ? options?["watchers"]?.DeepClone() as JsonArray : null
             };
 
             if (method == "textDocument/diagnostic")
@@ -1537,6 +1589,9 @@ internal sealed record LanguageServerDynamicRegistration
     public required string Method { get; init; }
     public string? Identifier { get; init; }
     public bool WorkspaceDiagnostics { get; init; }
+
+    /// <summary>The files the server wants to hear of when they change on the disk.</summary>
+    public JsonArray? Watchers { get; init; }
 }
 
 internal sealed record LanguageServerDiagnosticPullResult

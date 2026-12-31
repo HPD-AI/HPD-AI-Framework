@@ -64,6 +64,9 @@ internal sealed class FakeLanguageServer(Action<FakeLanguageServer.Running, stri
         /// <summary>The messages the server got.</summary>
         public ConcurrentQueue<(string Method, JsonNode Message)> Messages { get; } = [];
 
+        /// <summary>What the server was answered.</summary>
+        public ConcurrentQueue<JsonNode> Answers { get; } = [];
+
         public bool Stopped { get; private set; }
         public bool Disposed { get; private set; }
 
@@ -107,7 +110,10 @@ internal sealed class FakeLanguageServer(Action<FakeLanguageServer.Running, stri
                 var message = JsonNode.Parse(_input.GetRange(header + 4, length).ToArray())!;
                 _input.RemoveRange(0, header + 4 + length);
                 if (message["method"]?.GetValue<string>() is not { } method)
+                {
+                    Answers.Enqueue(message);
                     continue;
+                }
                 Messages.Enqueue((method, message));
                 answer(this, method, message);
             }

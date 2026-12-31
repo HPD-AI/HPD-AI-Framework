@@ -654,8 +654,16 @@
   "phpactor": {
     "program": "phpactor",
     "install": {
-      "all": [
-        "composer global require phpactor/phpactor"
+      "linux": [
+        "curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar",
+        "chmod +x ~/.local/bin/phpactor"
+      ],
+      "macos": [
+        "curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar",
+        "chmod +x ~/.local/bin/phpactor"
+      ],
+      "windows": [
+        "none"
       ]
     },
     "version": "phpactor --version",

@@ -18,7 +18,7 @@ public sealed class LanguageServerMiddlewareTests
     {
         var definitions = new GeneratedLanguageServerRegistryProvider().GetAll().ToArray();
 
-        definitions.Should().HaveCount(51);
+        definitions.Should().HaveCount(52);
         definitions.Select(static definition => definition.Id)
             .Should().OnlyHaveUniqueItems();
         definitions.Should().OnlyContain(static definition =>
@@ -236,6 +236,7 @@ public sealed class LanguageServerMiddlewareTests
                 .Which.Should().Match<LanguageServerWatchedFileChangeRequest>(request =>
                     request.Path == Path.GetFullPath(path, Directory.GetCurrentDirectory()) &&
                     request.Kind == LanguageServerWatchedFileChangeKind.Changed);
+            service.Order.Should().EndWith(["saved", "watched", "asked"], "a server may read the files again on it, and has to know the new text by then");
             coordinator.Captured.OfType<LanguageServerWatchedFileChangedEvent>()
                 .Should().ContainSingle(evt => evt.ChangeKind == LanguageServerWatchedFileChangeKind.Changed);
             coordinator.Captured.OfType<LanguageServerDiagnosticsReceivedEvent>()
@@ -758,6 +759,24 @@ public sealed class LanguageServerMiddlewareTests
         client.DynamicRegistrations["diagnostics-1"].Identifier.Should().Be("eslint");
         client.DynamicRegistrations["diagnostics-1"].WorkspaceDiagnostics.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("""[{"globPattern":"**/gleam.toml"}]""", "/w/src/a.gleam", false)]
+    [InlineData("""[{"globPattern":"**/gleam.toml"}]""", "/w/gleam.toml", true)]
+    [InlineData("""[{"globPattern":"**/gleam.toml","kind":4}]""", "/w/gleam.toml", false)]
+    [InlineData("""[{"globPattern":"**/*.{ex,exs}"}]""", "/w/lib/a.exs", true)]
+    [InlineData("""[{"globPattern":"**/*.{ex,exs}"}]""", "/w/lib/a.exsx", false)]
+    [InlineData("""[{"globPattern":"/w/src/**/*.{e,h}rl"}]""", "/w/src/deep/a.hrl", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w","pattern":"*.[ch]"}}]""", "/w/a.c", true)]
+    [InlineData("""[{"globPattern":"**/a,b"}]""", "/w/a", false)]
+    [InlineData("""[{"globPattern":"**/[a"}]""", "/w/b", true)]
+    public void ProtocolClient_TellsAServerOnlyOfTheFilesItWatches(string watchers, string path, bool told) =>
+        LanguageServerProtocolClient.Watches(JsonNode.Parse(watchers)!.AsArray(), new LanguageServerWatchedFileChangeRequest
+        {
+            Path = path,
+            Uri = "file://" + path,
+            Kind = LanguageServerWatchedFileChangeKind.Changed
+        }).Should().Be(told);
 
     [Fact]
     public void ProtocolClient_WorkspaceCapableDynamicRegistrationStillServesDocumentDiagnostics()
@@ -1894,6 +1913,7 @@ public sealed class LanguageServerMiddlewareTests
         public List<LanguageServerDocumentCloseRequest> CloseRequests { get; } = [];
         public List<LanguageServerWatchedFileChangeRequest> WatchedFileChangeRequests { get; } = [];
         public List<LanguageServerDiagnosticRequest> DiagnosticRequests { get; } = [];
+        public List<string> Order { get; } = [];
 
         public ValueTask<IReadOnlyList<LanguageServerStatus>> GetStatusAsync(CancellationToken cancellationToken = default)
             => ValueTask.FromResult(Statuses);
@@ -1956,6 +1976,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerDocumentSaveRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("saved");
             SaveRequests.Add(request);
             return ValueTask.CompletedTask;
         }
@@ -1972,6 +1993,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerWatchedFileChangeRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("watched");
             WatchedFileChangeRequests.Add(request);
             return ValueTask.CompletedTask;
         }
@@ -1980,6 +2002,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerDiagnosticRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("asked");
             DiagnosticRequests.Add(request);
             return ValueTask.FromResult(Diagnostics);
         }

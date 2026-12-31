@@ -182,6 +182,12 @@ public enum LanguageServerTraits
     /// Its parts talk to each other over Unix sockets, except on Windows. Without them it waits long, or finds nothing in a file with errors.
     /// </summary>
     NeedsUnixSockets = 2,
+
+    /// <summary>
+    /// When it hears that a file was saved it takes the text from the disk again, and does not see that this is new when it was compiling meanwhile.
+    /// It is not told, and keeps the same text it got with the change.
+    /// </summary>
+    LosesSavedText = 4,
 }
 
 public sealed record LanguageServerLaunchDescriptor

@@ -102,7 +102,8 @@ public sealed class IntelephenseLanguageServer;
 [LanguageServerLanguageIds(".php", "php")]
 [LanguageServerRootMarkers("composer.json", ".phpactor.json", ".phpactor.yml")]
 [LanguageServerExecutable("phpactor")]
-[LanguageServerArguments("language-server")]
+// By default it says first that there is nothing, and stops looking after 5 seconds, which are not enough without its cache.
+[LanguageServerArguments("language-server", """--config-extra={"language_server.diagnostic_sleep_time":0,"language_server.diagnostic_outsource":false}""")]
 [LanguageServerDisabledByDefault]
 public sealed class PhpactorLanguageServer;
 
@@ -122,12 +123,22 @@ public sealed class ElixirLanguageServer;
 [LanguageServerDisabledByDefault]
 public sealed class ExpertLanguageServer;
 
-/// <summary>Provides Erlang language intelligence.</summary>
+/// <summary>Provides Erlang language intelligence through the Erlang Language Platform.</summary>
+[HpdLanguageServer("elp")]
+[LanguageServerExtensions(".erl", ".hrl")]
+[LanguageServerLanguageIds(".erl", "erlang", ".hrl", "erlang")]
+[LanguageServerRootMarkers("rebar.config", "erlang.mk", "rebar.lock")]
+[LanguageServerExecutable("elp")]
+[LanguageServerArguments("server")]
+public sealed class ErlangLanguagePlatformServer;
+
+/// <summary>Provides alternative Erlang language intelligence through Erlang LS, which is no longer maintained and names ELP as its successor.</summary>
 [HpdLanguageServer("erlang-ls")]
 [LanguageServerExtensions(".erl", ".hrl")]
 [LanguageServerLanguageIds(".erl", "erlang", ".hrl", "erlang")]
 [LanguageServerRootMarkers("rebar.config", "erlang.mk", "rebar.lock")]
 [LanguageServerExecutable("erlang_ls")]
+[LanguageServerDisabledByDefault]
 public sealed class ErlangLanguageServer;
 
 /// <summary>Provides Gleam language intelligence.</summary>
@@ -137,4 +148,5 @@ public sealed class ErlangLanguageServer;
 [LanguageServerRootMarkers("gleam.toml")]
 [LanguageServerExecutable("gleam")]
 [LanguageServerArguments("lsp")]
+[LanguageServerTraits(LanguageServerTraits.LosesSavedText)]
 public sealed class GleamLanguageServer;

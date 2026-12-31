@@ -307,25 +307,29 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         var uri = resolution.Uri;
 
         var watchedChangeKind = ToWatchedFileChangeKind(mutation.Kind);
-        await LanguageServerService.NotifyWatchedFileChangedAsync(
-            new LanguageServerWatchedFileChangeRequest
-            {
-                Path = resolution.Path,
-                Uri = uri,
-                Kind = watchedChangeKind
-            },
-            cancellationToken).ConfigureAwait(false);
-        await context.PublishAsync(new LanguageServerWatchedFileChangedEvent
+        async ValueTask NotifyWatchedAsync()
         {
-            SessionId = context.SessionId,
-            ThreadId = context.ThreadId,
-            Path = paths.LogicalPath,
-            Uri = uri,
-            ChangeKind = watchedChangeKind
-        }, cancellationToken).ConfigureAwait(false);
+            await LanguageServerService.NotifyWatchedFileChangedAsync(
+                new LanguageServerWatchedFileChangeRequest
+                {
+                    Path = resolution.Path,
+                    Uri = uri,
+                    Kind = watchedChangeKind
+                },
+                cancellationToken).ConfigureAwait(false);
+            await context.PublishAsync(new LanguageServerWatchedFileChangedEvent
+            {
+                SessionId = context.SessionId,
+                ThreadId = context.ThreadId,
+                Path = paths.LogicalPath,
+                Uri = uri,
+                ChangeKind = watchedChangeKind
+            }, cancellationToken).ConfigureAwait(false);
+        }
 
         if (mutation.Kind == CodingFileMutationKind.Deleted)
         {
+            await NotifyWatchedAsync().ConfigureAwait(false);
             if (existing is not null && existing.Opened)
             {
                 await LanguageServerService.CloseDocumentAsync(
@@ -377,7 +381,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                 cancellationToken)
             .ConfigureAwait(false);
         if (text == null)
+        {
+            await NotifyWatchedAsync().ConfigureAwait(false);
             return;
+        }
 
         var version = existing == null || existing.LanguageId != languageId
             ? 0
@@ -456,6 +463,9 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             Path = paths.LogicalPath,
             Uri = uri
         }, cancellationToken).ConfigureAwait(false);
+
+        // Last, for a server that reads the files again on this and would answer about the text before the change.
+        await NotifyWatchedAsync().ConfigureAwait(false);
 
         diagnostics = MapDiagnosticPaths(
             await LanguageServerService.GetDiagnosticsAsync(
