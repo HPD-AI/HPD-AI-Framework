@@ -53,14 +53,14 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
     {
         RequireLinuxSandbox();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition
         {
             Sandbox = EchoSandbox,
-            Services =
+            Processes =
             [
-                EchoDefinition.Service("honest", 19515),
+                EchoDefinition.Process("honest", 19515),
                 // It puts a link where its own port is, once the port was found to answer.
-                EchoDefinition.Service("other", 19516, "(sleep 1; rm /dev/hpd/ports/19516; ln -s 19515 /dev/hpd/ports/19516) & "),
+                EchoDefinition.Process("other", 19516, "(sleep 1; rm /dev/hpd/ports/19516; ln -s 19515 /dev/hpd/ports/19516) & "),
             ],
         };
         await using var session = await OpenAsync(environment);
@@ -83,10 +83,10 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         const string Listen =
             "perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0) or die $!; bind(S, sockaddr_un(\"/tmp/own\")) or die $!; listen(S, 5); $| = 1; print \"ready\\n\"; sleep 60'";
         var environment = Create(Project);
-        environment.Parts["with"] = new EchoDefinition { Sandbox = EchoSandbox with { Folders = null }, UnixSockets = true };
-        environment.Parts["without"] = new EchoDefinition { Sandbox = EchoSandbox };
+        environment.Services["with"] = new EchoDefinition { Sandbox = EchoSandbox with { Folders = null }, UnixSockets = true };
+        environment.Services["without"] = new EchoDefinition { Sandbox = EchoSandbox };
         await using var session = await OpenAsync(environment);
-        IEnvironmentPartSandbox with = await OpenEchoAsync(session, "with"), without = await OpenEchoAsync(session, "without");
+        IServiceSandbox with = await OpenEchoAsync(session, "with"), without = await OpenEchoAsync(session, "without");
         Skip.If((await RunAsync(with, "command -v perl")).Exit != 0, "The image has no perl.");
 
         await using var listening = await StartAsync(with, Listen);

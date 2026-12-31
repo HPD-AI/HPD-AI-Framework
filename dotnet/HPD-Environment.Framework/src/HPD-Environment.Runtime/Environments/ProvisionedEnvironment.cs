@@ -18,7 +18,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         Folders = new EnvironmentParts<FolderDefinition>(CheckNewFolder);
         Sandboxes = new EnvironmentParts<SandboxDefinition>(CheckSandbox);
         Desktops = new EnvironmentParts<DesktopDefinition>((name, desktop) => CheckDesktop(name, desktop, Desktops!));
-        Parts = new EnvironmentParts<CustomPartDefinition>(CheckPart);
+        Services = new EnvironmentParts<ServiceDefinition>(CheckService);
         Programs = new EnvironmentParts<ProgramDefinition>(ProgramFiles.Check);
         _programs = new(() =>
         {
@@ -35,7 +35,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         {
             CheckParts();
             Folders.Close();
-            return Describe(Sandboxes.Close(), Desktops.Close(), Parts.Close());
+            return Describe(Sandboxes.Close(), Desktops.Close(), Services.Close());
         });
     }
 
@@ -49,16 +49,16 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     public EnvironmentParts<SandboxDefinition> Sandboxes { get; }
 
     /// <summary>
-    /// Desktops, each a unit of its own beside the sandboxes. An agent uses one only when its settings say so. More can be created while the
+    /// Desktops, each a unit of its own beside the sandboxes. An agent uses one only when it was given it. More can be created while the
     /// environment is open.
     /// </summary>
     public EnvironmentParts<DesktopDefinition> Desktops { get; }
 
     /// <summary>
-    /// Things of the application's own, such as a database. An agent's tools reach one only when the agent's settings name it. More can be created
+    /// What runs beside the sandboxes, such as a database or a browser. An agent's tools reach one only when the agent was given it. More can be created
     /// while the environment is open.
     /// </summary>
-    public EnvironmentParts<CustomPartDefinition> Parts { get; }
+    public EnvironmentParts<ServiceDefinition> Services { get; }
 
     /// <summary>Internet access of every sandbox that sets none of its own.</summary>
     public SandboxInternet Internet
@@ -95,7 +95,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     /// <summary>Why desktops cannot have programs; null when they can.</summary>
     protected virtual string? RejectDesktopPrograms => null;
 
-    /// <summary>Why services of a sandbox cannot offer ports; null when it has a network of its own, where nothing else reaches them.</summary>
+    /// <summary>Why processes of a sandbox cannot offer ports; null when it has a network of its own, where nothing else reaches them.</summary>
     protected virtual string? RejectPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
         ? "a sandbox with all of the internet has no network of its own, so other programs could use them. Name the domains instead." : null;
 
@@ -141,7 +141,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         CheckFoldersApart();
         CheckParts();
         return ValueTask.FromResult<IEnvironmentSession>(
-            new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close(), Parts.Close()));
+            new ProvisionedEnvironmentSession(this, Folders.Close(), Sandboxes.Close(), Desktops.Close(), Services.Close()));
     }
 
     internal bool AllowsEscape => EscapeOffered;
@@ -185,14 +185,14 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         }
     }
 
-    /// <summary>Starts a part of the application's own.</summary>
-    internal async Task<OpenCustomPart> OpenPartAsync(
-        ProvisionedPlace place, string name, CustomPartDefinition part, CancellationToken cancellationToken)
+    /// <summary>Starts a service.</summary>
+    internal async Task<OpenService> OpenServiceAsync(
+        ProvisionedPlace place, string name, ServiceDefinition service, CancellationToken cancellationToken)
     {
-        var start = new PartStart(name, async (needs, token) =>
+        var start = new ServiceStart(name, async (needs, token) =>
         {
-            var sandbox = part.Sandbox ?? throw new InvalidOperationException(
-                $"Part '{name}' opens a sandbox and does not say which one. Set {nameof(CustomPartDefinition.Sandbox)} in its definition.");
+            var sandbox = service.Sandbox ?? throw new InvalidOperationException(
+                $"Service '{name}' opens a sandbox and does not say which one. Set {nameof(ServiceDefinition.Sandbox)} in its definition.");
             var has = (sandbox.Folders ?? Folders.Select(static folder => folder.Key)).ToHashSet(StringComparer.Ordinal);
             var request = Request(
                 Folders.Where(folder => has.Contains(folder.Key)).Select(folder => new GrantedFolder(
@@ -204,7 +204,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             {
                 if (RejectUnixSockets(InternetOf(sandbox)) is { } reason)
                     throw new AgentEnvironmentException(
-                        EnvironmentErrorCodes.FeatureMissing, $"Part '{name}': its programs cannot have Unix sockets: {reason}");
+                        EnvironmentErrorCodes.FeatureMissing, $"Service '{name}': its programs cannot have Unix sockets: {reason}");
                 request = request with { Isolation = AllowUnixSockets(request.Isolation) };
             }
 
@@ -213,7 +213,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                 if (needs.OwnMachNames.FirstOrDefault(static own => !IsOwnMachName(own)) is { } wrong)
                     throw new SandboxRequestException(
                         SandboxErrorCodes.RequestInvalid,
-                        $"Part '{name}': '{wrong}' is not a name of its programs. It takes at least three parts, as in 'org.example.Browser.*', and none of the system's.");
+                        $"Service '{name}': '{wrong}' is not a name of its programs. It takes at least three parts, as in 'org.example.Browser.*', and none of the system's.");
                 request = request with
                 {
                     Isolation = request.Isolation with
@@ -223,16 +223,16 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                 };
             }
 
-            if (needs.Services.Any(static service => service.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
+            if (needs.Processes.Any(static process => process.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
                 throw new AgentEnvironmentException(
-                    EnvironmentErrorCodes.FeatureMissing, $"Part '{name}': its services cannot offer ports: {refusal}");
-            return await place.OpenAsync(request with { Services = needs.Services }, token).ConfigureAwait(false);
+                    EnvironmentErrorCodes.FeatureMissing, $"Service '{name}': its processes cannot offer ports: {refusal}");
+            return await place.OpenAsync(request with { Processes = needs.Processes }, token).ConfigureAwait(false);
         });
         try
         {
-            var value = await part.StartObjectAsync(start, cancellationToken).ConfigureAwait(false) ??
-                throw new InvalidOperationException($"Part '{name}' started as null.");
-            return new OpenCustomPart(name, value, start.Unit);
+            var value = await service.StartObjectAsync(start, cancellationToken).ConfigureAwait(false) ??
+                throw new InvalidOperationException($"Service '{name}' started as null.");
+            return new OpenService(name, value, start.Unit);
         }
         catch
         {
@@ -250,31 +250,31 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             parts.All(static part => part.Length > 0 && part.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'));
     }
 
-    private sealed class PartStart(
-        string name, Func<PartSandboxRequest, CancellationToken, Task<ProvisionedUnit>> open) : IEnvironmentPartStart
+    private sealed class ServiceStart(
+        string name, Func<ServiceSandboxRequest, CancellationToken, Task<ProvisionedUnit>> open) : IServiceStart
     {
         public string Name => name;
         public ProvisionedUnit? Unit { get; private set; }
 
-        public async ValueTask<IEnvironmentPartSandbox> OpenSandboxAsync(
-            PartSandboxRequest? request = null, CancellationToken cancellationToken = default)
+        public async ValueTask<IServiceSandbox> OpenSandboxAsync(
+            ServiceSandboxRequest? request = null, CancellationToken cancellationToken = default)
         {
             if (Unit is not null)
-                throw new InvalidOperationException($"Part '{name}' already opened its sandbox.");
+                throw new InvalidOperationException($"Service '{name}' already opened its sandbox.");
             Unit = await open(request ?? new(), cancellationToken).ConfigureAwait(false);
-            return new PartSandbox(
-                ProvisionedEnvironmentSession.Grant(name, Unit.Sandbox, commands: true, escape: false, desktop: null, parts: []), Unit.Sandbox);
+            return new ServiceSandbox(
+                ProvisionedEnvironmentSession.Grant(name, Unit.Sandbox, commands: true, escape: false, desktop: null, services: []), Unit.Sandbox);
         }
     }
 
-    private sealed class PartSandbox(IAgentEnvironmentAccess access, ProvisionedSandbox sandbox) : IEnvironmentPartSandbox
+    private sealed class ServiceSandbox(IAgentEnvironmentAccess access, ProvisionedSandbox sandbox) : IServiceSandbox
     {
         public string Sandbox => access.Sandbox;
         public EnvironmentFileAccess? Files => access.Files;
         public EnvironmentCommandAccess? Commands => access.Commands;
         public IAgentDesktop? Desktop => access.Desktop;
-        public IReadOnlyList<IAgentEnvironmentPart> Parts => access.Parts;
-        public Stream OpenPipe(string service) => sandbox.OpenPipe(service);
+        public IReadOnlyList<IAgentService> Services => access.Services;
+        public Stream OpenPipe(string process) => sandbox.OpenPipe(process);
         public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => sandbox.ConnectAsync(port, cancellationToken);
     }
 
@@ -304,23 +304,23 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             variables.TryAdd("HOME", "/tmp");
         return await place.OpenAsync(Request(granted, notGranted, internet, programs) with
         {
-            Services =
+            Processes =
             [
-                new SandboxServiceRequest
+                new SandboxProcessRequest
                 {
-                    Name = CompanionService,
+                    Name = CompanionProcess,
                     Command = PrepareCompanion(companion.Command),
                     Environment = variables,
                     TemporaryHome = true,
                     WorkingDirectory = directory,
                     Pipe = true,
-                    Restart = SandboxServiceRestart.Never,
+                    Restart = SandboxProcessRestart.Never,
                 },
             ],
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    internal const string CompanionService = "companion";
+    internal const string CompanionProcess = "companion";
 
     /// <summary>The command that starts a companion here, when the system needs another one for it.</summary>
     protected virtual IReadOnlyList<string> PrepareCompanion(IReadOnlyList<string> command) => command;
@@ -369,19 +369,19 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             CheckInternet($"Sandbox '{name}'", internet);
     }
 
-    private void CheckPart(string name, CustomPartDefinition part)
+    private void CheckService(string name, ServiceDefinition service)
     {
-        if (part.Feature is { } feature && (string.IsNullOrWhiteSpace(feature) || feature.Any(char.IsWhiteSpace) || ReservedFeatures.Contains(feature)))
-            throw new ArgumentException($"Part '{name}' calls itself '{feature}', which is empty, has spaces, or already has a meaning.", nameof(part));
-        if (part.Sandbox is null)
+        if (service.Feature is { } feature && (string.IsNullOrWhiteSpace(feature) || feature.Any(char.IsWhiteSpace) || ReservedFeatures.Contains(feature)))
+            throw new ArgumentException($"Service '{name}' calls itself '{feature}', which is empty, has spaces, or already has a meaning.", nameof(service));
+        if (service.Sandbox is null)
             return;
-        if (part.Sandbox.Internet is { } internet)
-            CheckInternet($"Part '{name}'", internet);
+        if (service.Sandbox.Internet is { } internet)
+            CheckInternet($"Service '{name}'", internet);
     }
 
     private static readonly string[] ReservedFeatures =
     [
-        EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands, EnvironmentFeatureIds.Desktop, EnvironmentFeatureIds.Parts,
+        EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands, EnvironmentFeatureIds.Desktop, EnvironmentFeatureIds.Services,
         EnvironmentFeatureIds.Internet, EnvironmentFeatureIds.Programs, EnvironmentFeatureIds.Companions,
         EnvironmentFeatureIds.Escape,
     ];
@@ -393,11 +393,11 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         CheckSandboxFolders($"Sandbox '{name}'", sandbox);
     }
 
-    /// <summary>Refuses a part that is to be added while the environment is open.</summary>
-    internal void CheckCreated(string name, CustomPartDefinition part)
+    /// <summary>Refuses a service that is to be added while the environment is open.</summary>
+    internal void CheckCreated(string name, ServiceDefinition service)
     {
-        CheckPart(name, part);
-        CheckSandboxFolders($"Part '{name}'", part.Sandbox);
+        CheckService(name, service);
+        CheckSandboxFolders($"Service '{name}'", service.Sandbox);
     }
 
     /// <summary>Refuses a desktop that is to be added while the environment is open.</summary>
@@ -431,8 +431,8 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
         CheckInternet($"Sandbox '{EnvironmentPartNames.Default}'", Internet);
         foreach (var (name, sandbox) in Sandboxes)
             CheckSandboxFolders($"Sandbox '{name}'", sandbox);
-        foreach (var (name, part) in Parts)
-            CheckSandboxFolders($"Part '{name}'", part.Sandbox);
+        foreach (var (name, service) in Services)
+            CheckSandboxFolders($"Service '{name}'", service.Sandbox);
         foreach (var (name, desktop) in Desktops)
             CheckDesktopFolders(name, desktop);
         _ = _programs.Value;
@@ -494,10 +494,10 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             inner.StartsWith(Path.EndsInDirectorySeparator(boundary) ? boundary : boundary + Path.DirectorySeparatorChar, comparison);
     }
 
-    /// <summary>What it offers with these sandboxes, besides the default one, desktops and other parts.</summary>
+    /// <summary>What it offers with these sandboxes, besides the default one, desktops and services.</summary>
     internal EnvironmentFeatures Describe(
         IReadOnlyDictionary<string, SandboxDefinition> sandboxes, IReadOnlyDictionary<string, DesktopDefinition> desktops,
-        IReadOnlyDictionary<string, CustomPartDefinition> parts)
+        IReadOnlyDictionary<string, ServiceDefinition> services)
     {
         var features = new List<EnvironmentFeature>
         {
@@ -543,11 +543,11 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             });
         }
 
-        if (parts.Count > 0)
+        if (services.Count > 0)
         {
-            features.Add(Offer(EnvironmentFeatureIds.Parts, parts));
-            features.AddRange(parts.Where(static part => part.Value.Feature is not null)
-                .GroupBy(static part => part.Value.Feature!, StringComparer.Ordinal).Select(same => Offer(same.Key, same)));
+            features.Add(Offer(EnvironmentFeatureIds.Services, services));
+            features.AddRange(services.Where(static service => service.Value.Feature is not null)
+                .GroupBy(static service => service.Value.Feature!, StringComparer.Ordinal).Select(same => Offer(same.Key, same)));
         }
 
         features.Add(new(EnvironmentFeatureIds.Companions));
@@ -555,12 +555,12 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
             features.Add(new(EnvironmentFeatureIds.Escape));
         return new EnvironmentFeatures(features);
 
-        EnvironmentFeature Offer(string id, IEnumerable<KeyValuePair<string, CustomPartDefinition>> of) => new(id)
+        EnvironmentFeature Offer(string id, IEnumerable<KeyValuePair<string, ServiceDefinition>> of) => new(id)
         {
             CanCreate = true,
-            Parts = of.Select(part => new EnvironmentFeaturePart(part.Key)
+            Parts = of.Select(service => new EnvironmentFeaturePart(service.Key)
             {
-                Facts = part.Value.Sandbox is { } sandbox ? SandboxFacts(sandbox) : new Dictionary<string, string>(),
+                Facts = service.Value.Sandbox is { } sandbox ? SandboxFacts(sandbox) : new Dictionary<string, string>(),
             }).ToArray(),
         };
 
@@ -617,7 +617,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
 /// <param name="Home">See <see cref="IOpenDesktop.Home"/>.</param>
 public sealed record DesktopPlan(SandboxSessionRequest Request, string? Home)
 {
-    /// <summary>Services without which there is no desktop. When one of them fails, the desktop has ended.</summary>
+    /// <summary>Processes without which there is no desktop. When one of them fails, the desktop has ended.</summary>
     public IReadOnlyList<string> Essential { get; init; } = [];
 
     /// <summary>Takes what only one desktop can have at a time, or throws; what it returns is disposed when the desktop has ended.</summary>

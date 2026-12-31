@@ -99,11 +99,11 @@ public sealed class DebugRuntimeBindingTests
         var process = new ProbeProcessProvider();
         var descriptor = Descriptor() with { Id = "debugpy", CommandHints = ["python"] };
 
-        var result = await new EnvironmentDebugAdapterToolResolver().ResolveAsync(
-            descriptor,
-            Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
+        var result = await new HPD.Agent.ToolHarness.Coding.Debugging.Adapters.DebugPyAdapterFactory(
+                new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))
+            .ProbeAsync(descriptor, Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
 
-        result.Available.Should().BeTrue();
+        result.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
         process.LastSpec!.Command.Arguments.Should().Equal(
             "-I",
             "-c",
@@ -298,7 +298,7 @@ public sealed class DebugRuntimeBindingTests
     [InlineData(DebugAdapterToolSearchScope.PackageManaged)]
     [InlineData(DebugAdapterToolSearchScope.ManagedAssembly)]
     [InlineData(DebugAdapterToolSearchScope.GlobalCommand)]
-    public void Configured_search_policy_materializes_every_approved_scope_immutably(DebugAdapterToolSearchScope scope)
+    public async Task Configured_search_policy_materializes_every_approved_scope_immutably(DebugAdapterToolSearchScope scope)
     {
         var launchArguments = new[] { "before" };
         var policy = new ConfiguredDebugAdapterToolSearchPolicy([new()
@@ -312,8 +312,8 @@ public sealed class DebugRuntimeBindingTests
         }]);
         launchArguments[0] = "after";
 
-        var candidate = policy.GetApprovedCandidates(Descriptor(),
-            Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted)).Single();
+        var candidate = (await policy.GetApprovedCandidatesAsync(Descriptor(),
+            Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted))).Single();
 
         candidate.SearchScope.Should().Be(scope);
         candidate.LaunchArguments.Should().Equal("before");
@@ -539,9 +539,10 @@ public sealed class DebugRuntimeBindingTests
 
     private sealed class FixedSearchPolicy(params DebugAdapterToolCandidate[] candidates) : IDebugAdapterToolSearchPolicy
     {
-        public IReadOnlyList<DebugAdapterToolCandidate> GetApprovedCandidates(
+        public ValueTask<IReadOnlyList<DebugAdapterToolCandidate>> GetApprovedCandidatesAsync(
             DebugAdapterDescriptor descriptor,
-            DebugAdapterResolutionContext context) => candidates;
+            DebugAdapterResolutionContext context,
+            CancellationToken cancellationToken = default) => new(candidates);
     }
 
     private sealed class FixedEndpointResolver(AuthorizedDebugEndpointDescriptor endpoint) : IDebugEndpointResolver

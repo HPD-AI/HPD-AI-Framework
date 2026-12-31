@@ -152,7 +152,7 @@ internal readonly record struct OfferedTools(bool Act, bool Observe, bool Captur
 
 /// <summary>
 /// The computer harness: the agent sees and drives the apps on its desktop, which the runtime's environment has
-/// (<see cref="AgentRuntimeBuilder.WithEnvironment"/>) and the agent's definition asks for. Agents given the same desktop share it.
+/// (<see cref="AgentRuntimeBuilder.WithEnvironment"/>). The agent's definition names the desktop only when there are several. Agents given the same one share it.
 /// </summary>
 /// <remarks>
 /// The harness brings its own plumbing: the helper starts on the desktop when a tool first needs it and ends with the desktop. Its functions are building blocks for plans as much as for the
@@ -319,7 +319,7 @@ public partial class ComputerToolHarness
     {
         if (!context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || access.Desktop is not { } granted)
             return (null, new ComputerError("no_desktop", "This agent has no desktop.",
-                "The host gives the runtime an environment with a desktop (WithEnvironment), and the agent's definition names it (environment.desktop)."));
+                "The host gives the runtime an environment with a desktop (WithEnvironment). This run or the agent's definition may have taken it away (environment.desktop)."));
         IOpenDesktop desktop;
         try { desktop = await granted.OpenAsync(ct).ConfigureAwait(false); }
         catch (AgentEnvironmentException e) { return (null, new ComputerError(e.Code, e.Message)); }

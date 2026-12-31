@@ -57,12 +57,6 @@ public sealed class DebugAdapterArgumentHintsAttribute(params string[] arguments
 }
 
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-public sealed class DebugAdapterInstallGuidanceAttribute(string guidanceId) : Attribute
-{
-    public string GuidanceId { get; } = guidanceId;
-}
-
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class DebugAdapterPriorityAttribute(int priority) : Attribute
 {
     public int Priority { get; } = priority;

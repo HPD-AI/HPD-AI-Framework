@@ -865,9 +865,9 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
                 isolated,
                 isolation),
             Sandbox(
-                StandardSandboxEnvironmentCapabilities.Services,
+                StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
                 isolated,
-                hasSandboxes ? "Services are processes of their sandbox, gated on readiness and restarted per policy." : isolation),
+                hasSandboxes ? "Long-running processes belong to their sandbox, gated on readiness and restarted per policy." : isolation),
             Sandbox(
                 StandardSandboxEnvironmentCapabilities.UnixSocketRestriction,
                 CapabilityState.Unsupported,

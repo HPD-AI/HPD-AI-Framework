@@ -67,7 +67,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
             ],
         };
         await using var session = await OpenAsync(environment);
-        var desktop = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!.OpenAsync();
+        var desktop = await (await session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Named("qa") })).Desktop!.OpenAsync();
 
         await using var second = await desktop.StartAppAsync("second");
         var output = new System.Text.StringBuilder();
@@ -106,7 +106,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
             ],
         };
         await using var session = await OpenAsync(environment);
-        var access = (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!;
+        var access = (await session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Named("qa") })).Desktop!;
         var desktop = await access.OpenAsync();
 
         await using (var crash = await desktop.StartAppAsync("crash"))
@@ -128,7 +128,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
         var lost = await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await access.OpenAsync());
         Assert.Equal(EnvironmentErrorCodes.Lost, lost.Code);
-        var next = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("qa") })).Desktop!.OpenAsync();
+        var next = await (await session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Named("qa") })).Desktop!.OpenAsync();
         Assert.NotSame(desktop, next);
         Assert.True(await next.IsRunningAsync());
     }
@@ -189,8 +189,8 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         }
 
         await using var session = await OpenAsync(environment);
-        var one = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("one") })).Desktop!.OpenAsync();
-        var two = await (await session.ForAgentAsync(new() { Desktop = AgentPartChoice.Named("two") })).Desktop!.OpenAsync();
+        var one = await (await session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Named("one") })).Desktop!.OpenAsync();
+        var two = await (await session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Named("two") })).Desktop!.OpenAsync();
         await OutputAsync(one, "mark");
         await OutputAsync(two, "mark");
 
@@ -214,24 +214,24 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
     }
 
     [SkippableFact]
-    public async Task AServiceThatIsNeverReady_FailsTheSandbox_AndLeavesNothingBehind()
+    public async Task AProcessThatIsNeverReady_FailsTheSandbox_AndLeavesNothingBehind()
     {
         RequireProvider();
         string file = Path.Combine(Project, "ended.txt");
         var place = Place();
         var error = await Assert.ThrowsAsync<SandboxRequestException>(async () => await place.OpenAsync(Asking() with
         {
-            Services =
+            Processes =
             [
-                new SandboxServiceRequest { Name = "first", Command = ["/bin/sh", "-c", "trap 'echo first >> /workspace/ended.txt; exit' TERM; while :; do sleep 0.1; done"] },
-                new SandboxServiceRequest
+                new SandboxProcessRequest { Name = "first", Command = ["/bin/sh", "-c", "trap 'echo first >> /workspace/ended.txt; exit' TERM; while :; do sleep 0.1; done"] },
+                new SandboxProcessRequest
                 {
                     Name = "second", Command = ["/bin/sleep", "600"], ReadinessCommand = ["/bin/false"], ReadinessTimeout = TimeSpan.FromSeconds(1),
                 },
             ],
         }));
 
-        Assert.Equal(SandboxErrorCodes.ServiceNotReady, error.Code);
+        Assert.Equal(SandboxErrorCodes.ProcessNotReady, error.Code);
         Assert.Equal("first\n", File.ReadAllText(file));
     }
 

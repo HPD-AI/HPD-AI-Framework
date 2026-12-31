@@ -41,33 +41,40 @@ public sealed record DebugAdapterToolCandidate
 
 public interface IDebugAdapterToolSearchPolicy
 {
-    IReadOnlyList<DebugAdapterToolCandidate> GetApprovedCandidates(
+    /// <summary>The programs to try, the preferred one first.</summary>
+    ValueTask<IReadOnlyList<DebugAdapterToolCandidate>> GetApprovedCandidatesAsync(
         DebugAdapterDescriptor descriptor,
-        DebugAdapterResolutionContext context);
+        DebugAdapterResolutionContext context,
+        CancellationToken cancellationToken = default);
 }
 
+/// <summary>Tries the project's own program first, since a project depends on its version, then the one on the environment's <c>PATH</c>.</summary>
 public sealed class CatalogCommandDebugAdapterToolSearchPolicy : IDebugAdapterToolSearchPolicy
 {
-    public IReadOnlyList<DebugAdapterToolCandidate> GetApprovedCandidates(
+    public async ValueTask<IReadOnlyList<DebugAdapterToolCandidate>> GetApprovedCandidatesAsync(
         DebugAdapterDescriptor descriptor,
-        DebugAdapterResolutionContext context) => descriptor.CommandHints
-        .Where(command => !string.IsNullOrWhiteSpace(command))
-        .Select(command => new DebugAdapterToolCandidate
-        {
-            Command = command,
-            ProbeArguments = context.ProbeArgumentsOverride ?? ProbeArguments(descriptor),
-            SearchScope = DebugAdapterToolSearchScope.GlobalCommand,
-            LocationIdentity = command,
-            PackageId = descriptor.Provenance.PackageId,
-            PackageVersion = descriptor.Provenance.PackageVersion,
-            LaunchArguments = descriptor.ArgumentHints.ToImmutableArray()
-        })
-        .ToImmutableArray();
-
-    private static IReadOnlyList<string> ProbeArguments(DebugAdapterDescriptor descriptor)
-        => string.Equals(descriptor.Id, "debugpy", StringComparison.Ordinal)
-            ? ["-I", "-c", "import debugpy; import debugpy.adapter; print(debugpy.__version__)"]
-            : ["--version"];
+        DebugAdapterResolutionContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var commands = descriptor.CommandHints.Where(command => !string.IsNullOrWhiteSpace(command)).ToArray();
+        IReadOnlyList<string> own = context is { ProcessExecution: { } processes, Workspace: { } workspace } && commands.Length > 0
+            ? await EnvironmentPrograms.FindAsync(processes, workspace, commands, context.ProjectDirectory ?? context.WorkspaceRoot, onPath: false, cancellationToken)
+                .ConfigureAwait(false)
+            : [];
+        return own.Select(command => (command, DebugAdapterToolSearchScope.WorkspaceLocal))
+            .Concat(commands.Select(command => (command, DebugAdapterToolSearchScope.GlobalCommand)))
+            .Select(tool => new DebugAdapterToolCandidate
+            {
+                Command = tool.command,
+                ProbeArguments = context.ProbeArgumentsOverride ?? ["--version"],
+                SearchScope = tool.Item2,
+                LocationIdentity = tool.command,
+                PackageId = descriptor.Provenance.PackageId,
+                PackageVersion = descriptor.Provenance.PackageVersion,
+                LaunchArguments = descriptor.ArgumentHints.ToImmutableArray()
+            })
+            .ToImmutableArray();
+    }
 }
 
 public sealed record ConfiguredDebugAdapterToolLocation
@@ -113,10 +120,11 @@ public sealed class ConfiguredDebugAdapterToolSearchPolicy : IDebugAdapterToolSe
                 StringComparer.Ordinal);
     }
 
-    public IReadOnlyList<DebugAdapterToolCandidate> GetApprovedCandidates(
+    public ValueTask<IReadOnlyList<DebugAdapterToolCandidate>> GetApprovedCandidatesAsync(
         DebugAdapterDescriptor descriptor,
-        DebugAdapterResolutionContext context)
-        => _candidates.TryGetValue(descriptor.Id, out var candidates) ? candidates : [];
+        DebugAdapterResolutionContext context,
+        CancellationToken cancellationToken = default)
+        => new(_candidates.TryGetValue(descriptor.Id, out var candidates) ? candidates : []);
 
     private static ConfiguredDebugAdapterToolLocation Validate(ConfiguredDebugAdapterToolLocation location)
     {
@@ -165,7 +173,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
         if (context.ProcessExecution is null)
             return new(false, SafeReasonCode: "PROCESS_EXECUTION_BINDING_UNAVAILABLE");
 
-        foreach (var candidate in _searchPolicy.GetApprovedCandidates(descriptor, context))
+        foreach (var candidate in await _searchPolicy.GetApprovedCandidatesAsync(descriptor, context, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(candidate.Command))

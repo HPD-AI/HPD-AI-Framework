@@ -22,7 +22,7 @@ public sealed class McpServerPlaceTests : IDisposable
         var place = new Place("home");
         var client = Client("where");
         await using var runtime = await Runtime(client, b => b.WithEnvironment(place),
-            agent => agent.UseEnvironment(e => e.In("locked").Files(readOnly: true).NoInternet())).BuildAsync();
+            agent => agent.UseEnvironment(e => e.Sandbox("locked").Files(readOnly: true).NoInternet())).BuildAsync();
 
         Assert.Equal("home/locked", await AnswerAsync(runtime, client));
 

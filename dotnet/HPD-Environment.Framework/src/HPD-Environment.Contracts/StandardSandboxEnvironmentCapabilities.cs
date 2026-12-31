@@ -112,7 +112,7 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId SessionAccount { get; } =
         new(Prefix + "interactive-session-account");
 
-    /// <summary>Starts, restarts, and reports service processes.</summary>
-    public static CapabilityId Services { get; } =
-        new(Prefix + "services");
+    /// <summary>Starts, restarts, and reports the long-running processes a sandbox is opened with.</summary>
+    public static CapabilityId LongRunningProcesses { get; } =
+        new(Prefix + "long-running-processes");
 }

@@ -23,7 +23,7 @@ public partial class CodingToolHarness
     /// <summary>
     /// Finds files or directories whose paths match a glob pattern as a bounded XML fragment.
     /// </summary>
-    [AIFunction]
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
     [RequiresPermission]
     [Description("Finds files or directories whose paths match a glob pattern. Use this when you know a filename or path shape such as **/*.cs, src/**/*.json, or **/*Tests.cs. Use ListDirectory to inspect a known folder, Grep to search file contents, and ReadFile to read a specific file. When exploring and several filename shapes are plausible, run multiple useful GlobSearch calls in parallel rather than serially guessing one pattern at a time.")]
     public async Task<string> GlobSearch(

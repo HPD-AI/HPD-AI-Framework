@@ -32,7 +32,7 @@ public sealed record SandboxSessionRequest
         CleanupPolicy.Default;
 
     /// <summary>Started in order when the sandbox opens, and stopped in reverse order when it closes.</summary>
-    public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
+    public IReadOnlyList<SandboxProcessRequest> Processes { get; init; } = [];
 
     /// <summary>Optional provider restriction after backend selection.</summary>
     public ProviderId? PreferredProvider { get; init; }

@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:c69bdda71a3c84a4679b38a5f999ddad4a11af4ccb3b9eda9ca4a32f581ac414",
+  "sourceOpenApiSha256": "sha256:fb0f314b982950c81f4a36add2f5836cf7cb0ca382b5323bc82fd9a612e955c1",
   "eventDigest": "fceb8842866e4b3b0361c699b9d230b01f7723e96cb1d9ac3db902e5e5f96184",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
@@ -7300,7 +7300,7 @@
             }
           },
           {
-            "name": "parts",
+            "name": "services",
             "required": false,
             "type": {
               "kind": "array",
@@ -92843,7 +92843,7 @@
             }
           },
           {
-            "name": "parts",
+            "name": "services",
             "required": false,
             "type": {
               "kind": "array",
@@ -170043,7 +170043,7 @@
             }
           },
           {
-            "name": "parts",
+            "name": "services",
             "required": false,
             "type": {
               "kind": "array",
@@ -173397,7 +173397,7 @@
             }
           },
           {
-            "name": "parts",
+            "name": "services",
             "required": false,
             "type": {
               "kind": "array",
@@ -181554,7 +181554,7 @@
             }
           },
           {
-            "name": "parts",
+            "name": "services",
             "required": false,
             "type": {
               "kind": "array",

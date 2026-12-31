@@ -77,7 +77,7 @@ internal static class LocalDesktops
             .. desktop.ReadablePaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select((path, index) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
         ],
-        Services = AppServices(desktop),
+        Processes = AppProcesses(desktop),
     }, Home: null);
 
     /// <remarks>
@@ -106,7 +106,7 @@ internal static class LocalDesktops
                     ],
                 },
             },
-            Services = AppServices(desktop),
+            Processes = AppProcesses(desktop),
         }, home)
         {
             Claim = () => ClaimAccount(account),
@@ -118,9 +118,9 @@ internal static class LocalDesktops
         new AgentEnvironmentException(
             EnvironmentErrorCodes.DesktopInUse, $"Another desktop already uses account '{account}'. Close it, or set up another account.", error), directory);
 
-    private static SandboxServiceRequest[] AppServices(DesktopDefinition desktop) => desktop.Apps
+    private static SandboxProcessRequest[] AppProcesses(DesktopDefinition desktop) => desktop.Apps
         .Where(app => app.StartWithDesktop)
-        .Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })
+        .Select(app => new SandboxProcessRequest { Name = app.Name, Command = app.Command, Restart = SandboxProcessRestart.Never })
         .ToArray();
 
     private static PathAccessRule Rule(PathAccessRuleKind kind, string path, string reason) =>

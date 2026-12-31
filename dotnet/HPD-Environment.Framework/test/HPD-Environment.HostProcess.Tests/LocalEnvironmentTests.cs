@@ -30,8 +30,8 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         try
         {
             var environment = Create(Project);
-            environment.Parts["safe"] = new EchoDefinition { Sandbox = EchoSandbox, UnixSockets = true };
-            environment.Parts["all"] = new EchoDefinition { Sandbox = new() { Folders = [], Internet = SandboxInternet.All }, UnixSockets = true };
+            environment.Services["safe"] = new EchoDefinition { Sandbox = EchoSandbox, UnixSockets = true };
+            environment.Services["all"] = new EchoDefinition { Sandbox = new() { Folders = [], Internet = SandboxInternet.All }, UnixSockets = true };
             await using var session = await OpenAsync(environment);
 
             Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
@@ -151,7 +151,7 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
     {
         RequireSandbox();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [name] };
+        environment.Services["echo"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [name] };
         await using var session = await OpenAsync(environment);
 
         Assert.Equal(SandboxErrorCodes.RequestInvalid,
@@ -183,10 +183,10 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
 
         string mine = $"org.example.Test{System.Environment.ProcessId}.Rendezvous";
         var environment = Create(Project);
-        environment.Parts["named"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [$"{mine}.*"] };
-        environment.Parts["plain"] = new EchoDefinition { Sandbox = EchoSandbox };
+        environment.Services["named"] = new EchoDefinition { Sandbox = EchoSandbox, OwnMachNames = [$"{mine}.*"] };
+        environment.Services["plain"] = new EchoDefinition { Sandbox = EchoSandbox };
         await using var session = await OpenAsync(environment);
-        IEnvironmentPartSandbox named = await OpenEchoAsync(session, "named"), plain = await OpenEchoAsync(session, "plain");
+        IServiceSandbox named = await OpenEchoAsync(session, "named"), plain = await OpenEchoAsync(session, "plain");
 
         Assert.Equal("works", (await RunProgramAsync(named, program, [$"{mine}.1"])).Output);
         Assert.Equal("refused", (await RunProgramAsync(named, program, ["org.example.Another.1"])).Output);

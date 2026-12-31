@@ -16,7 +16,7 @@ on:
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Sandbox*.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Environments/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/StandardSandboxEnvironmentCapabilities.cs"
-      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxServiceSupervisor.cs"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/SandboxProcessSupervisor.cs"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Sandboxing/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Environments/**"
       - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/**"

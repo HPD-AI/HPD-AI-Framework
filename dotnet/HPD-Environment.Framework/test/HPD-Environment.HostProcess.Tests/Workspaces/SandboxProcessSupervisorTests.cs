@@ -7,12 +7,12 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 
 /// <summary>
-/// The provider-neutral service supervisor (sandbox-unit proposal §4.5), driven against real host processes.
+/// The provider-neutral process supervisor (sandbox-unit proposal §4.5), driven against real host processes.
 /// Isolation is disabled here because the subject is supervision, not confinement.
 /// </summary>
-public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
+public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "hpd-services", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "hpd-processes", Guid.NewGuid().ToString("N"));
     private HostProcessProviderModule _module = null!;
     private InMemoryEnvironmentRuntime _runtime = null!;
     private TargetHandle<ExecutionUnit> _target;
@@ -50,40 +50,40 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
 
     private string Log => Path.Combine(_root, "log");
 
-    private SandboxServiceRequest Sh(string name, string script, Action<SandboxServiceRequest>? _ = null) => new()
+    private SandboxProcessRequest Sh(string name, string script, Action<SandboxProcessRequest>? _ = null) => new()
     {
         Name = name,
         Command = ["/bin/sh", "-c", script],
         Environment = new Dictionary<string, string> { ["LOG"] = Log, ["ROOT"] = _root },
     };
 
-    private Task<SandboxServiceSupervisor> StartAsync(params SandboxServiceRequest[] services) =>
-        SandboxServiceSupervisor.StartAsync(_module.ProcessProvider, _target, Isolation, services);
+    private Task<SandboxProcessSupervisor> StartAsync(params SandboxProcessRequest[] processes) =>
+        SandboxProcessSupervisor.StartAsync(_module.ProcessProvider, _target, Isolation, processes);
 
     [SkippableFact]
-    public async Task AServiceWhosePipeNobodyReads_Waits_AndCanStillBeStopped()
+    public async Task AProcessWhosePipeNobodyReads_Waits_AndCanStillBeStopped()
     {
         Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
 
         await using var supervisor = await StartAsync(
-            Sh("much", "head -c 100000000 /dev/zero; touch \"$LOG\"") with { Pipe = true, Restart = SandboxServiceRestart.Never });
+            Sh("much", "head -c 100000000 /dev/zero; touch \"$LOG\"") with { Pipe = true, Restart = SandboxProcessRestart.Never });
         await Task.Delay(1000);
         File.Exists(Log).Should().BeFalse("it has to wait for its reader");
         var time = System.Diagnostics.Stopwatch.StartNew();
         await supervisor.StopAsync();
 
         time.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8));
-        supervisor.Services.Should().ContainSingle().Which.State.Should().Be(SandboxServiceState.Stopped);
+        supervisor.Processes.Should().ContainSingle().Which.State.Should().Be(SandboxProcessState.Stopped);
     }
 
     [SkippableFact]
-    public async Task AServiceWhosePipeWasClosed_GoesOn_AndWhatItWroteLastIsStillRead()
+    public async Task AProcessWhosePipeWasClosed_GoesOn_AndWhatItWroteLastIsStillRead()
     {
         Skip.If(OperatingSystem.IsWindows(), "Uses a POSIX shell.");
 
         await using var supervisor = await StartAsync(
             Sh("closed", "cat > /dev/null; head -c 20000000 /dev/zero; touch \"$LOG\"; sleep 30") with { Pipe = true },
-            Sh("last", "read x; printf goodbye") with { Pipe = true, Restart = SandboxServiceRestart.Never });
+            Sh("last", "read x; printf goodbye") with { Pipe = true, Restart = SandboxProcessRestart.Never });
         await supervisor.OpenPipe("closed").DisposeAsync();
         for (var wait = System.Diagnostics.Stopwatch.StartNew(); !File.Exists(Log) && wait.Elapsed < TimeSpan.FromSeconds(20);)
             await Task.Delay(20);
@@ -91,7 +91,7 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
 
         await using var pipe = supervisor.OpenPipe("last");
         await pipe.WriteAsync("\n"u8.ToArray());
-        for (var wait = System.Diagnostics.Stopwatch.StartNew(); supervisor.Services[1].State != SandboxServiceState.Stopped && wait.Elapsed < TimeSpan.FromSeconds(20);)
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); supervisor.Processes[1].State != SandboxProcessState.Stopped && wait.Elapsed < TimeSpan.FromSeconds(20);)
             await Task.Delay(20);
         (await new StreamReader(pipe).ReadToEndAsync()).Should().Be("goodbye");
     }
@@ -131,9 +131,9 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
     }
 
     [SkippableFact]
-    public async Task Services_start_in_order_each_gated_on_readiness_and_stop_in_reverse()
+    public async Task Processes_start_in_order_each_gated_on_readiness_and_stop_in_reverse()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         const string loop = "trap 'echo \"$NAME stopped\" >> \"$LOG\"; exit 0' TERM; echo \"$NAME started\" >> \"$LOG\"; ";
         var display = Sh("display", loop + "sleep 1; touch \"$ROOT/display.ready\"; while :; do sleep 0.1; done") with
         {
@@ -145,77 +145,77 @@ public sealed class SandboxServiceSupervisorTests : IAsyncLifetime
         helper = helper with { Environment = new Dictionary<string, string>(helper.Environment) { ["NAME"] = "helper" } };
 
         await using var supervisor = await StartAsync(display, helper);
-        supervisor.Services.Select(s => s.State).Should().Equal(SandboxServiceState.Ready, SandboxServiceState.Ready);
+        supervisor.Processes.Select(s => s.State).Should().Equal(SandboxProcessState.Ready, SandboxProcessState.Ready);
         File.Exists(Path.Combine(_root, "display.ready")).Should().BeTrue("the helper starts only once the display is ready");
 
         await supervisor.StopAsync();
         File.ReadAllLines(Log).Should().Equal("display started", "helper started", "helper stopped", "display stopped");
-        supervisor.Services.Select(s => s.State).Should().AllBeEquivalentTo(SandboxServiceState.Stopped);
+        supervisor.Processes.Select(s => s.State).Should().AllBeEquivalentTo(SandboxProcessState.Stopped);
     }
 
     [SkippableFact]
-    public async Task A_crashing_service_restarts_up_to_its_limit_then_fails_session_start()
+    public async Task A_crashing_process_restarts_up_to_its_limit_then_fails_session_start()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
-        var changes = new ConcurrentQueue<SandboxServiceStatus>();
-        // Never ready: without a readiness check a service counts as ready once it has stayed up 500 ms, and on a
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
+        var changes = new ConcurrentQueue<SandboxProcessStatus>();
+        // Never ready: without a readiness check a process counts as ready once it has stayed up 500 ms, and on a
         // slow runner the sandboxed crash can take longer than that to start and exit (CI did once), which makes
         // the session start succeed before the restarts run out. The restart limit is what this test is about.
         var crash = Sh("crash", "echo run >> \"$LOG\"; exit 3") with { MaxRestarts = 2, ReadinessCommand = ["/bin/sh", "-c", "exit 1"] };
         var act = async () => await StartAsync(crash);
-        (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.ServiceNotReady);
+        (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Code.Should().Be(SandboxErrorCodes.ProcessNotReady);
         File.ReadAllLines(Log).Should().HaveCount(3, "one start plus two restarts");
     }
 
     [SkippableFact]
-    public async Task A_ready_service_that_crashes_is_restarted_and_reported()
+    public async Task A_ready_process_that_crashes_is_restarted_and_reported()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         // The first run stays up (ready) until the test listens, then dies; later runs stay up.
         var flaky = Sh("flaky", "if [ ! -f \"$ROOT/ran\" ]; then touch \"$ROOT/ran\"; until [ -f \"$ROOT/die\" ]; do sleep 0.1; done; exit 7; fi; while :; do sleep 0.1; done");
         await using var supervisor = await StartAsync(flaky);
-        var changes = new ConcurrentQueue<SandboxServiceStatus>();
-        supervisor.ServiceChanged += changes.Enqueue;
+        var changes = new ConcurrentQueue<SandboxProcessStatus>();
+        supervisor.ProcessChanged += changes.Enqueue;
         File.WriteAllText(Path.Combine(_root, "die"), "");
 
-        await Eventually(() => supervisor.Services[0] is { Restarts: 1, State: SandboxServiceState.Ready });
-        changes.Should().Contain(s => s.State == SandboxServiceState.Restarting && s.LastExitCode == 7);
-        supervisor.Services[0].LastExitCode.Should().Be(7);
+        await Eventually(() => supervisor.Processes[0] is { Restarts: 1, State: SandboxProcessState.Ready });
+        changes.Should().Contain(s => s.State == SandboxProcessState.Restarting && s.LastExitCode == 7);
+        supervisor.Processes[0].LastExitCode.Should().Be(7);
     }
 
     [SkippableFact]
     public async Task Clean_exit_under_on_failure_is_stopped_not_restarted()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         var once = Sh("once", "echo run >> \"$LOG\"; sleep 1; exit 0");
         await using var supervisor = await StartAsync(once);
-        await Eventually(() => supervisor.Services[0].State == SandboxServiceState.Stopped);
+        await Eventually(() => supervisor.Processes[0].State == SandboxProcessState.Stopped);
         await Task.Delay(800);
         File.ReadAllLines(Log).Should().ContainSingle();
-        supervisor.Services[0].Restarts.Should().Be(0);
+        supervisor.Processes[0].Restarts.Should().Be(0);
     }
 
     [SkippableFact]
     public async Task Always_restarts_even_after_a_clean_exit()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
-        var tick = Sh("tick", "echo run >> \"$LOG\"; sleep 0.7; exit 0") with { Restart = SandboxServiceRestart.Always, MaxRestarts = 10 };
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
+        var tick = Sh("tick", "echo run >> \"$LOG\"; sleep 0.7; exit 0") with { Restart = SandboxProcessRestart.Always, MaxRestarts = 10 };
         await using var supervisor = await StartAsync(tick);
         await Eventually(() => File.Exists(Log) && File.ReadAllLines(Log).Length >= 3);
-        supervisor.Services[0].Restarts.Should().BeGreaterThanOrEqualTo(2);
+        supervisor.Processes[0].Restarts.Should().BeGreaterThanOrEqualTo(2);
     }
 
     [SkippableFact]
-    public async Task Readiness_timeout_fails_with_the_not_ready_code_and_stops_the_service()
+    public async Task Readiness_timeout_fails_with_the_not_ready_code_and_stops_the_process()
     {
-        Skip.If(OperatingSystem.IsWindows(), "POSIX shell services.");
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         var stuck = Sh("stuck", "trap 'echo stopped >> \"$LOG\"; exit 0' TERM; while :; do sleep 0.1; done") with
         {
             ReadinessCommand = ["/bin/false"],
             ReadinessTimeout = TimeSpan.FromSeconds(1),
         };
         var act = async () => await StartAsync(stuck);
-        (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Message.Should().Contain("stuck").And.Contain(SandboxErrorCodes.ServiceNotReady);
+        (await act.Should().ThrowAsync<SandboxRequestException>()).Which.Message.Should().Contain("stuck").And.Contain(SandboxErrorCodes.ProcessNotReady);
         await Eventually(() => File.Exists(Log) && File.ReadAllText(Log).Contains("stopped"));
     }
 }

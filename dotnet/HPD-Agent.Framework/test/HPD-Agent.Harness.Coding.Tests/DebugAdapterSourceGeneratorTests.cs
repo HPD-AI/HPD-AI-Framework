@@ -42,7 +42,6 @@ public sealed class DebugAdapterSourceGeneratorTests
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\" \")]", "HPDDBG012")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"./adapter\")]", "HPDDBG012")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterArgumentHints(\" \")]", "HPDDBG013")]
-    [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterInstallGuidance(\"not safe\")]", "HPDDBG014")]
     [InlineData("[DebugAdapterTargetKinds((DebugTargetKind)64)]\n[DebugAdapterCommandHint(\"adapter\")]", "HPDDBG015")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPriority(10001)]", "HPDDBG016")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterFactory(typeof(StandardDebugAdapterFactory))]", "HPDDBG017")]
@@ -117,7 +116,6 @@ public sealed class DebugAdapterSourceGeneratorTests
             [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile)]
             [DebugAdapterCommandHint("fixture-debug")]
             [DebugAdapterArgumentHints("--dap")]
-            [DebugAdapterInstallGuidance("fixture.install")]
             [DebugAdapterPriority(42)]
             public sealed class FixtureAdapter;
             """;

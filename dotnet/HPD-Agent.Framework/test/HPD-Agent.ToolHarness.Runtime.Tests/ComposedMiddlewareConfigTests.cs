@@ -127,6 +127,31 @@ public sealed class ComposedMiddlewareConfigTests
         return FunctionExecutionContext.CreateChild(MiddlewareTestHelpers.CreateBeforeIterationContext(), request);
     }
 
+    [Fact]
+    public async Task MiddlewareThatTakesTheHarnessSettings_ReadsThemAndHasNoneOfItsOwn()
+    {
+        await using var agent = await Builder(HpdAgentConfigSerializer.Deserialize("""
+            {"toolHarnesses":[{"name":"HPD-Agent.ToolHarness.Runtime.Tests:HPD.Agent.Tests:OwnerReadingHarness","config":{"maxItems":15}}]}
+            """)).WithToolHarness<OwnerReadingHarness>().BuildAgentAsync();
+        var factory = Assert.Single(HPD.Agent.Generated.ToolHarnessRegistry.All,
+            static candidate => candidate.ToolHarnessType == typeof(OwnerReadingHarness));
+        var descriptor = Assert.Single(factory.EagerMiddleware!);
+        Assert.Null(descriptor.Config);
+
+        Assert.Equal(15, Read(null));
+        var run = new AgentRunConfig();
+        run.Harnesses.For<OwnerReadingHarness>().Override(new ComposedOwnerSettings { MaxItems = 3 });
+        Assert.Equal(3, Read(run));
+
+        int Read(AgentRunConfig? config)
+        {
+            var captured = agent.CaptureRunConfig(config);
+            var context = new ToolHarnessActivationContext(factory.ActivationIdentity, "activation", null, captured);
+            var middleware = Assert.IsType<OwnerReadingMiddleware>(descriptor.Factory(context).Middleware);
+            return middleware.Config.For(context).MaxItems;
+        }
+    }
+
     private static AgentConfig Builder(AgentConfig? config = null) =>
         (config ?? new AgentConfig()).WithChatClient(new MiddlewareTestHelpers.TestChatClient());
 
@@ -169,6 +194,18 @@ public sealed class ComposedSettingsHarness(IConfig<ComposedOwnerSettings> setti
     [AIFunction]
     public string ReadComposedSettings(FunctionExecutionContext context) =>
         $"{settings.For(context).MaxItems}:{settings.Middleware<ComposedLimitSettings>(context, ComposedLimitMiddleware.Identity).Limit}";
+}
+
+public sealed class OwnerReadingMiddleware(IConfig<ComposedOwnerSettings> config) : IToolHarnessMiddleware
+{
+    public IConfig<ComposedOwnerSettings> Config { get; } = config;
+}
+
+[ToolHarnessMiddleware(typeof(OwnerReadingMiddleware))]
+public sealed class OwnerReadingHarness(IConfig<ComposedOwnerSettings> settings)
+{
+    [AIFunction]
+    public string ReadOwnerSettings(FunctionExecutionContext context) => settings.For(context).MaxItems.ToString();
 }
 
 [AgentConfig]

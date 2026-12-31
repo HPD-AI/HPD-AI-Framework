@@ -156,10 +156,6 @@ public sealed partial record LanguageServerFeedbackOptions
     public partial int MaxErrorsPerFile { get; init; } = 5;
     public partial int MaxWarningsPerFile { get; init; } = 3;
     public partial int MaxFeedbackCharacters { get; init; } = 8000;
-    public partial bool IncludeHoverInfo { get; init; } = true;
-    public partial bool IncludeCodeActions { get; init; } = true;
-    public partial bool QuickFixesOnly { get; init; } = true;
-    public partial TimeSpan SemanticContextTimeout { get; init; } = TimeSpan.FromSeconds(3);
 }
 
 public sealed record LanguageServerDefinition
@@ -419,7 +415,12 @@ public sealed record LanguageServerUnavailableServer
     public required string ServerId { get; init; }
     public required string Root { get; init; }
     public int ConfigVersion { get; init; }
+    /// <summary>What is missing or went wrong, in words.</summary>
     public string? Reason { get; init; }
+    /// <summary>Whether the server was not found, rather than failing when it started. It is looked for again.</summary>
+    public bool NotFound { get; init; }
+    /// <summary>Whether the agent was told. It is told once in a session.</summary>
+    public bool Told { get; init; }
     public DateTimeOffset LastAttemptedAt { get; init; }
 }
 

@@ -370,8 +370,8 @@ internal sealed class DockerContainersCapabilityReporter(
                     StandardSandboxEnvironmentCapabilities.SessionCleanup,
                     "Processes, projections, and the sandbox are released in order."),
                 Sandbox(
-                    StandardSandboxEnvironmentCapabilities.Services,
-                    "Services run as sidecar exec processes, gated on readiness and restarted per policy."),
+                    StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
+                    "Long-running processes are sidecar exec processes, gated on readiness and restarted per policy."),
                 Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
                     "The operating system's sandbox inside the container enforces it."),

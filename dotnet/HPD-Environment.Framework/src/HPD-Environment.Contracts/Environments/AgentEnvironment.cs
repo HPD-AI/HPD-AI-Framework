@@ -45,8 +45,8 @@ public interface IAgentEnvironmentAccess
 
     IAgentDesktop? Desktop { get; }
 
-    /// <summary>The <see cref="CustomPartDefinition"/> parts it was given.</summary>
-    IReadOnlyList<IAgentEnvironmentPart> Parts { get; }
+    /// <summary>The services it was given.</summary>
+    IReadOnlyList<IAgentService> Services { get; }
 }
 
 /// <summary>The folders an agent may use.</summary>
@@ -145,8 +145,8 @@ public static class EnvironmentPartKinds
     public const string Desktop = "desktop";
     public const string Program = "program";
 
-    /// <summary>Every <see cref="CustomPartDefinition"/>, whatever it is.</summary>
-    public const string Custom = "part";
+    /// <summary>Every <see cref="ServiceDefinition"/>, whatever it is.</summary>
+    public const string Service = "service";
 }
 
 public readonly record struct EnvironmentPartRef(string Kind, string Name);

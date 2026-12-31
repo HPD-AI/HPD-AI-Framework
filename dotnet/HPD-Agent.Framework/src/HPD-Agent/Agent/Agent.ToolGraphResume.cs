@@ -79,7 +79,7 @@ internal sealed partial class Agent
             var place = runConfig.Place = RunPlace.Of(runConfig, Config?.Environment);
             // Not for the thread: that its sandbox is a new one is for the agent's next turn to say.
             if (EnvironmentFor(place, runConfig) is { } environment)
-                (environmentUse, _) = await environment.BindAsync(capabilities, thread: null, Config, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
+                (environmentUse, _) = await environment.BindAsync(capabilities, thread: null, Config, NeedsOfEnvironment, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
             capabilities.Set(new AgentCompanions(Runtime, Config!, runConfig));
             capabilities.Seal();
             var context = new AgentContext(

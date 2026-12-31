@@ -11,7 +11,6 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 [DebugAdapterCommandHint("python3")]
 [DebugAdapterCommandHint("python")]
 [DebugAdapterArgumentHints("-I", "-m", "debugpy.adapter")]
-[DebugAdapterInstallGuidance("debug.debugpy.install")]
 [DebugAdapterFactory(typeof(DebugPyAdapterFactory))]
 public sealed class DebugPyAdapterDeclaration;
 
@@ -23,7 +22,7 @@ public sealed class DebugPyAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("netcoredbg")]
 [DebugAdapterArgumentHints("--interpreter=vscode")]
-[DebugAdapterInstallGuidance("debug.netcoredbg.install")]
+[DebugAdapterFactory(typeof(NetCoreDbgAdapterFactory))]
 public sealed class NetCoreDbgAdapterDeclaration;
 
 [HpdDebugAdapter("gdb")]
@@ -34,7 +33,7 @@ public sealed class NetCoreDbgAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("gdb")]
 [DebugAdapterArgumentHints("-i", "dap")]
-[DebugAdapterInstallGuidance("debug.gdb.install")]
+[DebugAdapterFactory(typeof(GdbAdapterFactory))]
 public sealed class GdbAdapterDeclaration;
 
 [HpdDebugAdapter("lldb-dap")]
@@ -44,7 +43,6 @@ public sealed class GdbAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("lldb-dap")]
-[DebugAdapterInstallGuidance("debug.lldb-dap.install")]
 public sealed class LldbDapAdapterDeclaration;
 
 [HpdDebugAdapter("codelldb")]
@@ -55,7 +53,6 @@ public sealed class LldbDapAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("codelldb")]
 [DebugAdapterArgumentHints("--port", "0")]
-[DebugAdapterInstallGuidance("debug.codelldb.install")]
 [DebugAdapterDisabledByDefault]
 [DebugAdapterFactory(typeof(CodeLldbAdapterFactory))]
 public sealed class CodeLldbAdapterDeclaration;
@@ -68,7 +65,6 @@ public sealed class CodeLldbAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile | DebugAdapterProgramKind.ProjectDirectory | DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("dlv")]
 [DebugAdapterArgumentHints("dap")]
-[DebugAdapterInstallGuidance("debug.delve.install")]
 [DebugAdapterFactory(typeof(DelveAdapterFactory))]
 public sealed class DelveAdapterDeclaration;
 
@@ -79,7 +75,6 @@ public sealed class DelveAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.SourceFile | DebugTargetKind.ProjectDirectory | DebugTargetKind.Process | DebugTargetKind.RegisteredRemoteEndpoint)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile)]
 [DebugAdapterCommandHint("js-debug-adapter")]
-[DebugAdapterInstallGuidance("debug.javascript.install")]
 [DebugAdapterExperimental]
 [DebugAdapterFactory(typeof(JavaScriptDebugAdapterFactory))]
 public sealed class JavaScriptDebugAdapterDeclaration;
@@ -92,5 +87,4 @@ public sealed class JavaScriptDebugAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile)]
 [DebugAdapterCommandHint("rdbg")]
 [DebugAdapterArgumentHints("--open", "--command", "--")]
-[DebugAdapterInstallGuidance("debug.rdbg.install")]
 public sealed class RubyDebugAdapterDeclaration;

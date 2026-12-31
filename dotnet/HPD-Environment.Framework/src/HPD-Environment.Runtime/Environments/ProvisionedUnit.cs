@@ -14,7 +14,7 @@ internal sealed class ProvisionedUnit(ProvisionedSandbox sandbox, Func<ValueTask
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
         List<Exception> failures = [];
-        await Try(sandbox.StopServicesAsync).ConfigureAwait(false);
+        await Try(sandbox.StopProcessesAsync).ConfigureAwait(false);
         await Try(sandbox.DisposeAsync).ConfigureAwait(false);
         await Try(leave).ConfigureAwait(false);
         if (failures.Count > 0)

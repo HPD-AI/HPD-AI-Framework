@@ -178,19 +178,19 @@ public sealed record AttachDebugOperation(
     string? Language = null,
     DebugInitialConfigurationInput? InitialConfiguration = null) : DebugOperation;
 
-[AIFunctionAction("listSessions", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("listSessions", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record ListDebugSessionsOperation : DebugOperation;
-[AIFunctionAction("getStatus", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getStatus", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetDebugStatusOperation(string DebugTreeId, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getHealth", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getHealth", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetDebugHealthOperation(string DebugTreeId, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("snapshot", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("snapshot", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record SnapshotDebugOperation(string DebugTreeId, string? DebugSessionId = null, int MaximumOutputBytes = 4096) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 /// <summary>
 /// Inspects a stopped thread. When <paramref name="ThreadId"/> is omitted, HPD uses the
 /// adapter-designated focal thread from the most recent stopped event.
 /// </summary>
-[AIFunctionAction("inspectStop", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("inspectStop", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record InspectDebugStopOperation(
     string DebugTreeId, string? DebugSessionId = null, int? ThreadId = null,
     int MaximumFrames = 10, bool IncludeScopes = true, bool IncludeVariables = true,
@@ -257,9 +257,9 @@ public sealed record DiscoverDataBreakpointOperation(
     bool? AsAddress = null, string? Mode = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 [AIFunctionAction("setDataBreakpoints", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/breakpoint-mutation")]
 public sealed record SetDataBreakpointsOperation(string DebugTreeId, IReadOnlyList<DebugDataBreakpointInput> Breakpoints, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getBreakpoints", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getBreakpoints", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetDebugBreakpointsOperation(string DebugTreeId, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getBreakpointLocations", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getBreakpointLocations", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetBreakpointLocationsOperation(
     string DebugTreeId, string SourceToken, int StartLine, string? DebugSessionId = null,
     int? StartColumn = null, int? EndLine = null, int? EndColumn = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
@@ -292,7 +292,7 @@ public sealed record GotoDebugOperation(string DebugTreeId, int ThreadId, string
 [AIFunctionAction("terminateThreads", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/execution-control")]
 public sealed record TerminateThreadsDebugOperation(string DebugTreeId, IReadOnlyList<int> ThreadIds, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 
-[AIFunctionAction("getThreads", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getThreads", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetThreadsOperation(string DebugTreeId, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 /// <summary>Gets the stack for the supplied stopped thread, or the adapter-designated focal thread when omitted.</summary>
 /// <param name="DebugTreeId">The opaque debug-tree identifier.</param>
@@ -300,9 +300,9 @@ public sealed record GetThreadsOperation(string DebugTreeId, string? DebugSessio
 /// <param name="DebugSessionId">The optional protocol-session identifier within the tree.</param>
 /// <param name="Levels">The requested page size, from 1 through 100. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("getStackTrace", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getStackTrace", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetStackTraceOperation(string DebugTreeId, int? ThreadId = null, string? DebugSessionId = null, int Levels = 20, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getScopes", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getScopes", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetScopesOperation(string DebugTreeId, string FrameToken, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 public enum DebugVariableFilter { Indexed, Named }
 /// <summary>Returns one bounded page of children for an opaque variables reference.</summary>
@@ -312,32 +312,32 @@ public enum DebugVariableFilter { Indexed, Named }
 /// <param name="Filter">An optional named- or indexed-variable filter. Preserve it exactly when continuing the query.</param>
 /// <param name="Count">The requested page size, from 1 through 200. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("getVariables", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getVariables", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetVariablesOperation(string DebugTreeId, string VariablesToken, string? DebugSessionId = null, DebugVariableFilter? Filter = null, int Count = 100, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 public enum DebugEvaluationContext { Repl, Watch, Hover, Clipboard, Variables }
 [AIFunctionAction("evaluate", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/evaluation")]
 public sealed record EvaluateDebugOperation(string DebugTreeId, string Expression, string? DebugSessionId = null, string? FrameToken = null, DebugEvaluationContext Context = DebugEvaluationContext.Repl) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getExceptionInfo", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getExceptionInfo", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetExceptionInfoOperation(string DebugTreeId, int ThreadId, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 /// <summary>Returns one bounded page of modules known to the selected debug session.</summary>
 /// <param name="DebugTreeId">The opaque debug-tree identifier returned by launch or attach.</param>
 /// <param name="DebugSessionId">The optional protocol-session identifier within the tree.</param>
 /// <param name="Count">The requested page size, from 1 through 200. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("getModules", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getModules", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetModulesOperation(string DebugTreeId, string? DebugSessionId = null, int Count = 100, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 /// <summary>Returns one bounded page of sources loaded by the selected debug session.</summary>
 /// <param name="DebugTreeId">The opaque debug-tree identifier.</param>
 /// <param name="DebugSessionId">The optional protocol-session identifier within the tree.</param>
 /// <param name="Count">The requested page size, from 1 through 200. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("getLoadedSources", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getLoadedSources", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetLoadedSourcesOperation(string DebugTreeId, string? DebugSessionId = null, int Count = 100, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getSource", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getSource", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetSourceOperation(string DebugTreeId, string SourceToken, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getStepInTargets", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getStepInTargets", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetStepInTargetsOperation(string DebugTreeId, string FrameToken, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("getGotoTargets", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getGotoTargets", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetGotoTargetsOperation(string DebugTreeId, int ThreadId, string SourceToken, int Line, string? DebugSessionId = null, int? Column = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 /// <summary>Returns one bounded page of adapter completions for a stopped evaluation context.</summary>
 /// <param name="DebugTreeId">The opaque debug-tree identifier.</param>
@@ -348,16 +348,16 @@ public sealed record GetGotoTargetsOperation(string DebugTreeId, int ThreadId, s
 /// <param name="FrameToken">The optional opaque frame token. Preserve it exactly when continuing the query.</param>
 /// <param name="Count">The requested page size, from 1 through 200. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("getCompletions", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getCompletions", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetCompletionsOperation(string DebugTreeId, string Text, int Column, string? DebugSessionId = null, int? Line = null, string? FrameToken = null, int Count = 100, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("resolveLocation", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("resolveLocation", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record ResolveDebugLocationOperation(string DebugTreeId, string LocationToken, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 
 [AIFunctionAction("setVariable", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/state-mutation")]
 public sealed record SetDebugVariableOperation(string DebugTreeId, string VariablesToken, string Name, string Value, string? DebugSessionId = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 [AIFunctionAction("setExpression", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/state-mutation")]
 public sealed record SetDebugExpressionOperation(string DebugTreeId, string Expression, string Value, string? DebugSessionId = null, string? FrameToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
-[AIFunctionAction("readMemory", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("readMemory", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record ReadDebugMemoryOperation(string DebugTreeId, string MemoryToken, int Count, string? DebugSessionId = null, long Offset = 0) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 [AIFunctionAction("writeMemory", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/memory-write")]
 public sealed record WriteDebugMemoryOperation(string DebugTreeId, string MemoryToken, string Base64Data, string? DebugSessionId = null, long Offset = 0, bool AllowPartial = false) : DebugTreeOperation(DebugTreeId, DebugSessionId);
@@ -370,11 +370,11 @@ public sealed record WriteDebugMemoryOperation(string DebugTreeId, string Memory
 /// <param name="InstructionOffset">The initial instruction offset. Preserve it exactly when continuing the query.</param>
 /// <param name="ResolveSymbols">Whether the adapter should resolve symbols. Preserve it exactly when continuing the query.</param>
 /// <param name="ContinuationToken">An opaque token from the immediately preceding compatible page. When supplied, repeat every other query argument unchanged.</param>
-[AIFunctionAction("disassemble", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("disassemble", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record DisassembleDebugOperation(string DebugTreeId, string MemoryToken, int InstructionCount = 100, string? DebugSessionId = null, long ByteOffset = 0, long InstructionOffset = 0, bool ResolveSymbols = false, string? ContinuationToken = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 
 public enum DebugOutputFilter { Console, Stdout, Stderr, Important }
-[AIFunctionAction("getOutput", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
+[AIFunctionAction("getOutput", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection", ReadOnly = ActionReadOnly.ReadOnly, Replay = ActionReplayPolicy.Idempotent)]
 public sealed record GetDebugOutputOperation(string DebugTreeId, string? DebugSessionId = null, long? AfterSequence = null, int MaximumRecords = 100, int MaximumBytes = 16 * 1024, IReadOnlyList<DebugOutputFilter>? Categories = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);
 [AIFunctionAction("persistOutput", Permission = PermissionRequirement.Required, PermissionAuthority = "debug/inspection")]
 public sealed record PersistDebugOutputOperation(string DebugTreeId, string? DebugSessionId = null, long? FromSequence = null, long? ToSequence = null) : DebugTreeOperation(DebugTreeId, DebugSessionId);

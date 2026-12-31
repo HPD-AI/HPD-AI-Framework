@@ -47,6 +47,9 @@ member types are the ones every settings record supports: scalars, enums, `TimeS
 (`Replace`, `Narrow` or `Subset`). An unmarked member is construction-only; a run that sets it is refused. A reset
 (`/maxResults`, or `/middlewares/{identity}/limit` for a middleware a harness declares) returns a member to the agent definition's value.
 
+A middleware that a harness declares can take the harness's own record, `IConfig<TheHarnessConfig>`. It then reads the harness's settings, and has
+no entry of its own under `middlewares`.
+
 ## Take the settings: two tiers
 
 A record with **no** `[RunConfig]` member cannot change per run, so the component takes it directly:

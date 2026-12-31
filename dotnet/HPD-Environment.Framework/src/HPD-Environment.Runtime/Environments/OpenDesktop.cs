@@ -40,8 +40,8 @@ internal sealed class OpenDesktop(
             return "The desktop was closed.";
         if (await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false) is { } reason)
             return reason;
-        return unit.Sandbox.Services?.Services.FirstOrDefault(service =>
-            plan.Essential.Contains(service.Name) && service.State is SandboxServiceState.Failed or SandboxServiceState.Stopped) is { } ended
+        return unit.Sandbox.LongRunning?.Processes.FirstOrDefault(process =>
+            plan.Essential.Contains(process.Name) && process.State is SandboxProcessState.Failed or SandboxProcessState.Stopped) is { } ended
             ? $"Its part '{ended.Name}' {ended.Message ?? "ended"}."
             : null;
     }

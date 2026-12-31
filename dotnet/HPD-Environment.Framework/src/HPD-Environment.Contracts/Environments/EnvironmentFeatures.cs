@@ -48,10 +48,10 @@ public static class EnvironmentFeatureIds
     public const string Desktop = "desktop";
 
     /// <summary>
-    /// Things of the application's own that agents can use (<see cref="CustomPartDefinition"/>). Those that say what they are are also offered
+    /// Services agents can use (<see cref="ServiceDefinition"/>). Those that say what they are are also offered
     /// under that id, such as <c>database</c>.
     /// </summary>
-    public const string Parts = "parts";
+    public const string Services = "services";
 
     /// <summary>Internet access of commands. The fact <c>modes</c> lists <c>none</c>, <c>all</c> and <c>domains</c>.</summary>
     public const string Internet = "internet";
@@ -71,16 +71,16 @@ public static class EnvironmentFeatureFacts
     /// <summary>On <see cref="EnvironmentFeatureIds.Internet"/>: the modes a sandbox can have.</summary>
     public const string Modes = "modes";
 
-    /// <summary>On a sandbox, a desktop or a part with a sandbox: its internet mode.</summary>
+    /// <summary>On a sandbox, a desktop or a service with a sandbox: its internet mode.</summary>
     public const string Internet = "internet";
 
     /// <summary>On a folder or a sandbox: the most access an agent can have.</summary>
     public const string Access = "access";
 
-    /// <summary>On a sandbox, a desktop or a part with a sandbox: the names of the folders it has.</summary>
+    /// <summary>On a sandbox, a desktop or a service with a sandbox: the names of the folders it has.</summary>
     public const string Folders = "folders";
 
-    /// <summary>On a sandbox, a desktop or a part with a sandbox: the names of the programs it has.</summary>
+    /// <summary>On a sandbox, a desktop or a service with a sandbox: the names of the programs it has.</summary>
     public const string Programs = "programs";
 
     /// <summary>On a program: what runs it.</summary>

@@ -25,7 +25,6 @@ HPDDBG010 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG011 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG012 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG013 | HPD.DebugAdapter | Error | Debug adapter declaration validation
-HPDDBG014 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG015 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG016 | HPD.DebugAdapter | Error | Debug adapter declaration validation
 HPDDBG017 | HPD.DebugAdapter | Error | Debug adapter declaration validation

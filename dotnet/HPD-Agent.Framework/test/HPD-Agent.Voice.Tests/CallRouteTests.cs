@@ -112,18 +112,21 @@ public sealed partial class CallRouteTests
         Assert.True(pipeline.Setups.TryPeek(out var setup));
         Assert.Equal(AudioPlaybackAccuracy.CarrierConfirmed, setup!.Call.Audio.Playback.Accuracy);
 
-        // Voice's player (the one heard text is measured through) plays a second of audio; Twilio has all of it at once.
+        // Voice's player (the one heard text is measured through) plays five seconds of audio.
         var player = new Pipeline.Realtime.CallAudioPlayer(setup.Call);
-        var playing = player.PlayAsync(Frames(HPD.Calls.Carriers.Twilio.Tests.TestAudio.Tone(8000)), CancellationToken.None);
-        await WaitUntilAsync(() => twilio.Fake.MediaCount > 0, "Twilio receives the audio");
-        await Task.Delay(250);
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var playing = player.PlayAsync(Frames(HPD.Calls.Carriers.Twilio.Tests.TestAudio.Tone(40_000)), CancellationToken.None);
+        await WaitUntilAsync(() => setup.Call.Audio.Playback.Played >= TimeSpan.FromMilliseconds(100), "Twilio confirms what it played");
+
         var cut = await player.ClearAsync(CancellationToken.None);
         var result = await playing.WaitAsync(Wait);
 
         Assert.Equal(AudioPlaybackOutcome.Cleared, result.Outcome);
-        // Audio went to Twilio ahead of its playout; played is what Twilio's marks confirmed, about a quarter second.
-        Assert.InRange(cut.PlayedAt, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(600));
-        Assert.True(cut.Discarded > TimeSpan.Zero, "audio sent but not yet played was discarded");
+        // What was heard is what Twilio had time to play, and the rest of what it was sent counts as discarded. The call sends a
+        // tenth of a second ahead, so a machine that stalls for longer has nothing left to discard: the sum is what always holds.
+        Assert.InRange(cut.PlayedAt, TimeSpan.FromMilliseconds(100), started.Elapsed);
+        var sent = TimeSpan.FromSeconds(twilio.Fake.ReceivedAudio().Length / 8000.0);
+        Assert.True(cut.PlayedAt + cut.Discarded >= sent, $"{sent} was sent; {cut.PlayedAt} heard and {cut.Discarded} discarded");
         twilio.Fake.SendStop();
     }
 

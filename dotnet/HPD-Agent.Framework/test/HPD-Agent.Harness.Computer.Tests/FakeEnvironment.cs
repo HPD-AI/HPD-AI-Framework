@@ -106,6 +106,6 @@ internal sealed class FakeEnvironment(FakeDesktop desktop) : IAgentEnvironment, 
         public string Sandbox => "default";
         public EnvironmentFileAccess? Files => null;
         public EnvironmentCommandAccess? Commands => null;
-        public IReadOnlyList<IAgentEnvironmentPart> Parts => [];
+        public IReadOnlyList<IAgentService> Services => [];
     }
 }
