@@ -83,6 +83,27 @@ public sealed class LinuxProcessDomainTests : IDisposable
         (await command.Output.WaitAsync(Limit)).Should().Be("2 {'refused'} SET\n");
     }
 
+    /// <summary>Servers ask this to end with their client. Whether another process is there is not said, and no signal gets through.</summary>
+    [SkippableFact]
+    public async Task ACommandLearnsThatItsParentIsThere()
+    {
+        await using var sandboxes = Sandboxes();
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "parent.py"), """
+            import os, signal, sys
+            def ask(process, number=0):
+                try: os.kill(process, number)
+                except PermissionError: return "refused"
+                return "there"
+            print(ask(os.getppid()), ask(os.getppid(), signal.SIGCONT), ask(int(sys.argv[1])))
+            """);
+        using var other = await StartAsync(sandboxes, "one", "echo $$ > other; until [ -e done ]; do sleep 0.05; done");
+        using var command = await StartAsync(sandboxes, "two", $"exec python3 parent.py {await ReadAsync("other")}");
+
+        (await command.Output.WaitAsync(Limit)).Should().Be("there refused refused\n");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "done"), "");
+    }
+
     /// <summary>What a container has on an older kernel.</summary>
     [SkippableFact]
     public async Task WithoutDomains_ACommandHasIdsOfItsOwn_AndNothingIsLeftOfIt()

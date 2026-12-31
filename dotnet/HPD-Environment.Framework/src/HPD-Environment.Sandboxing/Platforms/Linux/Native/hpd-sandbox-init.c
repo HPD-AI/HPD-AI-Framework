@@ -194,16 +194,16 @@ static void need_call(uint32_t architecture, uint32_t call) {
 
 /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
 static const struct {
-    uint32_t architecture, socket, socketpair, connect, io_uring_setup;
+    uint32_t architecture, socket, socketpair, connect, io_uring_setup, kill;
     uint32_t process[FOR_A_PROCESS]; /* prlimit64, sched_setparam, sched_setscheduler, sched_setattr, sched_setaffinity */
     uint32_t some[FOR_SOME];         /* setpriority, ioprio_set */
 } kinds[] = {
 #if defined(__x86_64__)
-    { AUDIT_ARCH_X86_64, 41, 53, 42, 425, { 302, 142, 144, 314, 203 }, { 141, 251 } },
-    { AUDIT_ARCH_I386, 359, 360, 362, 425, { 340, 154, 156, 351, 241 }, { 97, 289 } },
+    { AUDIT_ARCH_X86_64, 41, 53, 42, 425, 62, { 302, 142, 144, 314, 203 }, { 141, 251 } },
+    { AUDIT_ARCH_I386, 359, 360, 362, 425, 37, { 340, 154, 156, 351, 241 }, { 97, 289 } },
 #elif defined(__aarch64__)
-    { AUDIT_ARCH_AARCH64, 198, 199, 203, 425, { 261, 118, 119, 274, 122 }, { 140, 30 } },
-    { AUDIT_ARCH_ARM, 281, 288, 283, 425, { 369, 154, 156, 380, 241 }, { 97, 314 } },
+    { AUDIT_ARCH_AARCH64, 198, 199, 203, 425, 129, { 261, 118, 119, 274, 122 }, { 140, 30 } },
+    { AUDIT_ARCH_ARM, 281, 288, 283, 425, 37, { 369, 154, 156, 380, 241 }, { 97, 314 } },
 #else
 #error "This architecture has no rules."
 #endif
@@ -213,9 +213,9 @@ static const struct {
 /*
  * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
  * this one. No sandbox may have one. Returns where the questions of the command's calls
- * arrive, or -1 when none are asked.
+ * arrive, or -1 when none are asked. FIRST is this sandbox's first process.
  */
-static int restrict_command(void) {
+static int restrict_command(pid_t first) {
     length = 0;
     for (size_t i = 0; i < KINDS; i++) {
         need_call(kinds[i].architecture, kinds[i].socket);
@@ -253,6 +253,19 @@ static int restrict_command(void) {
         need_call(kinds[i].architecture, kinds[i].io_uring_setup);
         refuse(ENOSYS);
 
+        /*
+         * A program asks this way whether the one that started it is still there, and a server ends when it is not. The domain refuses the
+         * question. The first process is there for as long as anyone who could ask.
+         */
+        if (own_domain) {
+            need_call(kinds[i].architecture, kinds[i].kill);
+            load_argument(0);
+            need(BPF_JEQ, (uint32_t)first);
+            load_argument(1);
+            need(BPF_JEQ, 0);
+            refuse(0);
+        }
+
         for (int call = 0; own_domain && call < FOR_A_PROCESS; call++) {
             need_call(kinds[i].architecture, kinds[i].process[call]);
             load_argument(0);
@@ -288,7 +301,7 @@ static int restrict_command(void) {
     int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, is_asked() ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0, &filter);
     if (questions < 0 && errno == EBUSY && !own_domain) {
         unix_sockets = NO_SOCKETS; /* Something around this sandbox answers questions already, and the kernel allows only one. */
-        return restrict_command();
+        return restrict_command(first);
     }
     if (questions < 0)
         fail("cannot restrict the command");
@@ -1000,7 +1013,7 @@ int main(int argc, char *argv[]) {
         sigprocmask(SIG_SETMASK, &before, NULL);
         if (own_domain)
             enter_domain();
-        int asks = is_asked(), questions = restrict_command();
+        int asks = is_asked(), questions = restrict_command(getppid());
         if (asks && questions >= 0)
             hand_over(way[1], questions);
         execvp(command_line[0], command_line);
