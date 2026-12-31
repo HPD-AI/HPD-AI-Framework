@@ -2,7 +2,6 @@
 // (its load, the stalls of HPD's process and of the browser's page, and the wait for a quiet machine).
 
 import { execFile, spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, networkInterfaces } from 'node:os';
@@ -18,13 +17,6 @@ export const outDir = resolve(option('out', 'INTEROP_OUT', join(here, 'out')));
 export const lan = Object.values(networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address;
 export const address = option('address', undefined, lan ?? '127.0.0.1');
 export const harnessDll = option('harness-dll', 'HARNESS_DLL', join(here, '..', 'bin', 'Release', 'net10.0', 'HPD.Media.WebRTC.BrowserHarness.dll'));
-
-export function loadPlaywright() {
-  for (const root of [process.env.PLAYWRIGHT_DIR, process.cwd(), here].filter(Boolean)) {
-    try { return createRequire(join(resolve(root), 'noop.js'))('playwright'); } catch { /* try the next root */ }
-  }
-  return createRequire(import.meta.url)('playwright');
-}
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export const round = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v)) ? Math.round(v * 10 ** d) / 10 ** d : v ?? null;
@@ -105,8 +97,17 @@ export const watchStalls = `(() => {
 export const paths = [];
 let current = null;
 export const currentPath = () => current;
-/** A number against its bar. */
+// Why a path, or a bar of it, cannot run here, or null: asked with the path's id and the bar's name (none for the whole path).
+let cannotRun = () => null;
+export const setCannotRun = why => cannotRun = why;
+/** A number against its bar. One that cannot run here is reported as not run, with what was measured, and never as passed. */
 export function bar(name, limit, measured, pass) {
+  const why = cannotRun(current.id, name);
+  if (why) {
+    current.notRun.push({ name, bar: limit, measured, reason: why });
+    console.log(`SKIP  ${current.id}  ${name}: not run, ${why}`);
+    return;
+  }
   current.bars.push({ name, bar: limit, measured, pass: !!pass });
   console.log(`${pass ? 'PASS' : 'MISS'}  ${current.id}  ${name}: ${JSON.stringify(measured)}  (bar: ${limit})`);
 }
@@ -126,8 +127,14 @@ const summarised = (stalls, from) => ({ count: stalls.length, longestMs: Math.ma
 
 /** Runs one path: its bars and numbers, the load, and the stalls of HPD's process and of the browser's page beside them. */
 export async function runPath(id, title, path) {
+  const why = cannotRun(id);
+  if (why) {
+    paths.push({ id, title, bars: [], notRun: [{ name: 'the whole path', reason: why }], numbers: {}, seconds: 0 });
+    console.log(`SKIP  ${id}  ${title}: not run, ${why}`);
+    return;
+  }
   const quiet = await waitForQuiet();
-  current = { id, title, bars: [], numbers: {}, browserStalls: [] };
+  current = { id, title, bars: [], notRun: [], numbers: {}, browserStalls: [] };
   paths.push(current);
   if (quiet) current.numbers['wait for a quiet machine'] = quiet;
   const before = cpuTimes(), programsBefore = await programs(), stolenBefore = stolen();
@@ -167,21 +174,24 @@ export async function runPath(id, title, path) {
 export function summarise(name, title, { browser, started, fatal, extra = {} }) {
   const bars = paths.flatMap(p => p.bars);
   const missed = bars.filter(b => !b.pass).length;
+  const notRun = paths.reduce((count, p) => count + p.notRun.length, 0);
   const summary = { when: new Date().toISOString(), browser, address, ...extra, seconds: round((Date.now() - started) / 1000, 0), fatal,
-    passed: bars.length - missed, missed, paths, harnessLogTail: fatal ? harness?.log.slice(-20) : undefined };
+    passed: bars.length - missed, missed, notRun, paths, harnessLogTail: fatal ? harness?.log.slice(-20) : undefined };
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${name}.json`), JSON.stringify(summary, null, 1));
   if (harness) writeFileSync(join(outDir, `${name}.harness.log`), harness.log.join('\n') + '\n');
   const cell = value => JSON.stringify(value).replace(/\|/g, '/');
-  const markdown = [`## ${title} (${browser ?? 'no browser'}): ${summary.passed} bars passed, ${missed} missed, ${summary.seconds} s`,
-    ...paths.flatMap(p => ['', `### Path ${p.id}: ${p.title} (load ${p.load?.loadAverage1m}, CPU ${p.load?.busyPercent} % of ${p.load?.cpus}, ${p.seconds} s)`, '',
+  const markdown = [`## ${title} (${browser ?? 'no browser'}): ${summary.passed} bars passed, ${missed} missed, ${notRun} not run, ${summary.seconds} s`,
+    ...(extra.size ? ['', `Pictures of ${extra.size}. What the page found the browser to have: \`${JSON.stringify(extra.features)}\``] : []),
+    ...paths.flatMap(p => ['', `### Path ${p.id}: ${p.title}${p.load ? ` (load ${p.load.loadAverage1m}, CPU ${p.load.busyPercent} % of ${p.load.cpus}, ${p.seconds} s)` : ''}`, '',
       '| what | bar | measured | result |', '|---|---|---|---|',
       ...p.bars.map(b => `| ${b.name} | ${b.bar} | \`${cell(b.measured)}\` | ${b.pass ? 'pass' : `**MISS**${b.stalls ? ` (${b.stalls})` : ''}`} |`),
+      ...p.notRun.map(b => `| ${b.name} | ${b.bar ?? ''} | ${b.measured === undefined ? '' : `\`${cell(b.measured)}\``} | not run: ${b.reason} |`),
       ...Object.entries(p.numbers).map(([key, value]) => `| ${key} | | \`${cell(value)}\` | |`)]),
     ...(fatal ? ['', `**Run error:** ${fatal}`] : [])].join('\n');
   writeFileSync(join(outDir, `${name}.md`), markdown + '\n');
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + '\n');
-  console.log(`\n${summary.passed} bars passed, ${missed} missed${fatal ? ', run error' : ''}; ${summary.seconds} s; summary in ${outDir}`);
+  console.log(`\n${summary.passed} bars passed, ${missed} missed, ${notRun} not run${fatal ? ', run error' : ''}; ${summary.seconds} s; summary in ${outDir}`);
   return missed > 0 || fatal || bars.length === 0 ? 1 : 0;
 }
 

@@ -12,16 +12,17 @@
 // bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
 // /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
 // page's "1234#" (RFC 4733 from Chrome, forwarded by the bridge as RFC 4733), then sends it back followed by '#'.
-// Automated run: ci/chrome-interop.mjs starts this harness, drives the page with Playwright and asserts the design 12.4 Chrome
+// Automated run: ci/chrome-interop.mjs starts this harness, drives the page over WebDriver and asserts the design 12.4 Chrome
 // checks. It uses --loss <rate> [--loss-seed <n>] (wraps the selected datagram path of an "HPD offers" call with a seeded random drop
 // of SRTP and SRTCP in both directions; POST /loss?rate=0.05&seed=7 changes it while that call runs) and the bandwidth/feedback
 // fields of /status.
-// Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
+// Video: ci/browser-video.mjs runs the acceptance paths on /video, in Chrome, Firefox and Safari. Its calls use /video/offer, or /video/sharp/offer where
 // HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
 // network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it, and POST /net/cut?media=&signaling= (true
 // or false, each) cuts or mends while they run. --shaper-test measures the relay and exits.
 // LiveKit: ci/livekit-chrome.mjs adds --livekit <url> --livekit-client <dist of the npm package> (LiveKitHarness.cs), which serves
-// /livekit and joins the server's rooms as an agent. Firefox and Safari: ci/browser-call.mjs drives /browser.
+// /livekit and joins the server's rooms as an agent. ci/browser-video.mjs also drives /browser, the page with the browser's
+// own camera and microphone.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -69,6 +70,11 @@ for (int i = 0; i < args.Length - 1; i++)
     switch (args[i])
     {
         case "--port": port = int.Parse(args[++i]); break;
+        // The size of the video harness's pictures, both ways, as "1280x720".
+        case "--size":
+            string[] size = args[++i].Split('x');
+            Source.Resize(int.Parse(size[0]), int.Parse(size[1]));
+            break;
         case "--libopus": libOpusPath = args[++i]; break;
         case "--address": address = IPAddress.Parse(args[++i]); break;
         case "--sip": sipPeer = args[++i]; break;
@@ -159,6 +165,7 @@ app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifest
 app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
 app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/size.js", () => Results.Text($"export const WIDTH = {Source.Width}, HEIGHT = {Source.Height};\n", "text/javascript; charset=utf-8"));
 app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
 app.MapGet("/browser", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("browser.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));

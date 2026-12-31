@@ -1,7 +1,8 @@
 // Reads what the server sends, track by track: every picture the browser decodes, compared with the one it says it is, and
-// the tone in windows. A worker of video.html.
+// the tone in windows. A worker of video.html. Where the browser gives a track's frames (MediaStreamTrackProcessor) they are
+// read here; where it does not, the page sends what its element shows and what Web Audio hears.
 
-import { WIDTH, HEIGHT, TOP, fit, render } from './source.js';
+import { WIDTH, HEIGHT, TOP, FLASH_X, FLASH_WIDTH, FLASH_HEIGHT, fit, render } from './source.js';
 
 const now = () => performance.timeOrigin + performance.now();
 
@@ -18,17 +19,11 @@ async function read(readable, take) {
   }
 }
 
-// [arrival, number, PSNR, width, source, flash]
-function watchVideo(kind, readable) {
+// [arrival, number, PSNR, width, source, flash] of one picture, from its luma.
+function videoJudge(kind) {
   const expected = new Uint8Array(WIDTH * HEIGHT);
-  let buffer = new Uint8Array(0);
-  return read(readable, async frame => {
-    const at = now();
-    const size = frame.allocationSize();
-    if (buffer.length < size) buffer = new Uint8Array(size);
-    const [plane] = await frame.copyTo(buffer);
-    const width = frame.visibleRect.width, height = frame.visibleRect.height;
-    const sample = (x, y) => buffer[plane.offset + y * plane.stride + x];
+  return (at, buffer, offset, stride, width, height) => {
+    const sample = (x, y) => buffer[offset + y * stride + x];
     let bits = 0;
     for (let block = 0; block < 20; block++) bits = (bits << 1) | (sample(((2 * block + 1) * width / 40) | 0, height >> 3) > 128 ? 1 : 0);
     const source = bits >> 16, number = bits & 0xffff;
@@ -38,7 +33,7 @@ function watchVideo(kind, readable) {
       // The levels as received, from the black and white of the number blocks (as Source.Psnr).
       let black = 0, white = 0, blacks = 0, whites = 0;
       for (let block = 0; block < 20; block++) {
-        const x = (2 * block + 1) * 32;
+        const x = (2 * block + 1) * WIDTH / 40;
         if (expected[(TOP / 2) * WIDTH + x] === 235) { white += sample(x, TOP / 2); whites++; }
         else { black += sample(x, TOP / 2); blacks++; }
       }
@@ -47,7 +42,7 @@ function watchVideo(kind, readable) {
       // Every third pixel of every third row, which does not line up with the 8- and 16-pixel blocks.
       let sum = 0, count = 0;
       for (let y = 0; y < HEIGHT; y += 3) {
-        const from = plane.offset + y * plane.stride;
+        const from = offset + y * stride;
         for (let x = 0; x < WIDTH; x += 3, count++) {
           const difference = buffer[from + x] - level[expected[y * WIDTH + x]];
           sum += difference * difference;
@@ -55,19 +50,45 @@ function watchVideo(kind, readable) {
       }
       psnr = sum === 0 ? 99 : Math.round(1000 * Math.log10(255 * 255 * count / sum)) / 100;
     }
-    const flash = sample((width * 1088 / WIDTH) | 0, (height * 450 / HEIGHT) | 0) > 128 ? 1 : 0;
+    const flash = sample((width * (FLASH_X + FLASH_WIDTH / 2) / WIDTH) | 0, (height * (FLASH_HEIGHT * 2.5) / HEIGHT) | 0) > 128 ? 1 : 0;
     postMessage({ kind, record: [at, number, psnr, width, source, flash] });
+  };
+}
+
+function watchVideo(kind, readable) {
+  const judge = videoJudge(kind);
+  let buffer = new Uint8Array(0);
+  return read(readable, async frame => {
+    const at = now();
+    const size = frame.allocationSize();
+    if (buffer.length < size) buffer = new Uint8Array(size);
+    const [plane] = await frame.copyTo(buffer);
+    judge(at, buffer, plane.offset, plane.stride, frame.visibleRect.width, frame.visibleRect.height);
   });
 }
 
+// A picture as an element showed it: its luma is computed from its colours; the levels are calibrated as any capture's are.
+function pictureJudge(kind) {
+  const judge = videoJudge(kind);
+  const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  let luma = new Uint8Array(0);
+  return (at, bitmap) => {
+    const { width, height } = bitmap;
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const { data } = context.getImageData(0, 0, width, height);
+    if (luma.length < width * height) luma = new Uint8Array(width * height);
+    for (let i = 0; i < width * height; i++) luma[i] = (77 * data[4 * i] + 150 * data[4 * i + 1] + 29 * data[4 * i + 2]) >> 8;
+    judge(at, luma, 0, width, width, height);
+  };
+}
+
 // 200 ms windows 100 ms apart: [arrival, SNR of 600 Hz, amplitude]; and when each sound that follows 300 ms of quiet begins.
-function watchAudio(readable, beepsOnly) {
+function soundJudge(beepsOnly) {
   let held = [], quiet = 0;
-  return read(readable, data => {
-    const at = now();
-    const samples = new Float32Array(data.numberOfFrames);
-    data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
-    const rate = data.sampleRate;
+  return (at, samples, rate) => {
     samples.forEach((s, i) => {
       held.push(s);
       if (Math.abs(s) <= 0.1) { quiet++; return; }
@@ -83,9 +104,32 @@ function watchAudio(readable, beepsOnly) {
       held = held.slice(rate / 10);
       postMessage({ kind: 'audio', record: [now(), Math.round(snr * 100) / 100, Math.round(amplitude * 32768)] });
     }
+  };
+}
+
+function watchAudio(readable, beepsOnly) {
+  const judge = soundJudge(beepsOnly);
+  return read(readable, data => {
+    const at = now();
+    const samples = new Float32Array(data.numberOfFrames);
+    data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' });
+    judge(at, samples, data.sampleRate);
   });
 }
 
-onmessage = ({ data: { kind, readable } }) => {
-  (kind === 'audio' || kind === 'ownAudio' ? watchAudio(readable, kind === 'ownAudio') : watchVideo(kind, readable)).catch(error => postMessage({ kind, error: String(error) }));
+const judges = new Map();
+
+onmessage = ({ data: { kind, readable, bitmap, samples, rate, at } }) => {
+  const isAudio = kind === 'audio' || kind === 'ownAudio';
+  const failed = error => postMessage({ kind, error: String(error) });
+  if (readable) {
+    (isAudio ? watchAudio(readable, kind === 'ownAudio') : watchVideo(kind, readable)).catch(failed);
+    return;
+  }
+  try {
+    if (!judges.has(kind)) judges.set(kind, isAudio ? soundJudge(kind === 'ownAudio') : pictureJudge(kind));
+    judges.get(kind)(at, isAudio ? samples : bitmap, rate);
+  } catch (error) {
+    failed(error);
+  }
 };

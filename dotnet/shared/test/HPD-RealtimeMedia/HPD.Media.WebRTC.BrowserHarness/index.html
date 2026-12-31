@@ -15,6 +15,12 @@
   pre { background: var(--card); padding: 12px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; }
   .muted { color: var(--muted); }
 </style>
+  <script>
+    // What goes wrong in the page, for the test that drives it: WebDriver has no console.
+    window.__errors = [];
+    addEventListener('error', e => __errors.push(String(e.message)));
+    addEventListener('unhandledrejection', e => __errors.push(String(e.reason)));
+  </script>
 </head>
 <body>
 <main>
