@@ -416,9 +416,11 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             Array.Clear(results);
             try
             {
+                Program? before = null;
                 foreach (var program in _programs)
                 {
-                    Execute(program, inputs, held, groups, made, index, results);
+                    Execute(program, before, inputs, held, groups, made, index, results);
+                    before = program;
                     foreach (int place in program.Done)
                         for (int d = 0; d < _devices.Length; d++)
                             if (results[d * _places + place] is not 0 and var buffer)
@@ -443,8 +445,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             }
         }
 
+        /// <param name="before">The stretch that ran before this one, or null.</param>
         private unsafe void Execute(
-            Program program, IReadOnlyList<float[]> inputs, Held held, Group[] groups, nint[][] made, int index, nint[] results)
+            Program program, Program? before, IReadOnlyList<float[]> inputs, Held held, Group[] groups, nint[][] made, int index, nint[] results)
         {
             // Lists from the pool, so that a run leaves as little behind as it can. What is past their length is not ours.
             // Both hold those of one device after those of the one before. Of the arguments, those that are also in
@@ -493,6 +496,13 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                                 break;
                         }
                     }
+
+                // The arguments of this one are on their way while the one before runs. That one finishes before this one
+                // is started, so that a device never has more than two of them on it: see PlacementReport.
+                foreach (int place in before?.Results ?? [])
+                    for (int d = 0; d < _devices.Length; d++)
+                        if (results[d * _places + place] is not 0 and var given)
+                            _library.Ready(given);
 
                 // From here on, what is written in place may be lost.
                 made[index] = results;

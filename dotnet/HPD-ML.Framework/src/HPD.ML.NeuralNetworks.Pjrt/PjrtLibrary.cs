@@ -461,6 +461,17 @@ internal sealed unsafe class PjrtLibrary
         return (nint)args.dst_buffer;
     }
 
+    /// <summary>Waits until a buffer holds its numbers: until the program that makes them, or the copy, is done.</summary>
+    public void Ready(nint buffer)
+    {
+        var args = new PJRT_Buffer_ReadyEvent_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_Buffer_ReadyEvent_Args, buffer = (PJRT_Buffer*)buffer
+        };
+        Check(_api->PJRT_Buffer_ReadyEvent(&args), "follow a program");
+        Await(args.@event, "run a program");
+    }
+
     /// <summary>A copy of a buffer on another device. It does not wait: what reads the copy does.</summary>
     public nint CopyToDevice(nint buffer, int device)
     {

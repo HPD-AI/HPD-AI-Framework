@@ -96,6 +96,32 @@ public sealed class Step(
         }
     }
 
+    /// <summary>
+    /// The report, after making the program ready on the engine as a first run would, without running it or changing
+    /// anything: what an engine refuses only then, it refuses here.
+    /// </summary>
+    internal PlacementReport Ready(Values[] inputs)
+    {
+        Enter();
+        try
+        {
+            lock (OneRecording)
+            {
+                using var recording = new Recording(training) { Precision = precision };
+                var built = Build(inputs, recording);
+                var report = built.Report;
+                if (report.Problem is null)
+                    Engine.Current.Compile(Plan.On(built.Graph, built.Mesh, built.Roles, built.Placed, built.Devices, built.Rows))
+                        .Prepare(built.Frozen).Dispose();
+                return report;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
     /// <summary>Forgets what its caches hold, such as to start a new text. All their numbers are 0 again.</summary>
     public void ClearCaches()
     {
@@ -343,6 +369,7 @@ public sealed class Step(
         PlacementReport Report() => PlacementReport.Of(
             graph, mesh, devices, roles, placed, along, homes, blocks, Names(used, placements, caches.Length),
             engine.MemoryLimit(devices[0]), engine.HostWindow,
+            placements?.Recomputed ?? [],
             [.. (placements?.Recomputed.Select(m => placements.Parts[m]) ?? []).Order(StringComparer.Ordinal)]);
 
         return new(graph, mesh, devices, roles, placed, along, frozen, used, caches, changed, earlier, shown, waiting, outputs, x, Report);

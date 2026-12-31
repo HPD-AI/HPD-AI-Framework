@@ -23,7 +23,7 @@ namespace HPD.ML.NeuralNetworks;
 /// Without one, a fit and a training step share the rows among all devices of the engine, which needs no choice and
 /// changes no number, and every weight is whole on each; a step that predicts runs on one device.
 /// </remarks>
-public abstract class Placement
+public abstract partial class Placement
 {
     private protected Placement(Mesh mesh) => Mesh = mesh;
 
@@ -42,6 +42,14 @@ public abstract class Placement
         ArgumentNullException.ThrowIfNull(place);
         return new Deferred<TNet>(mesh, place);
     }
+
+    /// <summary>
+    /// A placement on one device, for what needs no other, such as recomputing and the computer's memory:
+    /// <code>var placement = Placement.For&lt;Net&gt;((p, net) =&gt; p.Recompute(net.Blocks[0]));</code>
+    /// </summary>
+    /// <param name="place">Says where the parts of the network go.</param>
+    public static Placement For<TNet>(Action<Placing, TNet> place) where TNet : Module
+        => For(NeuralNetworks.Mesh.Over(NeuralNetworks.Devices.First(1)).Axis(out _), place);
 
     /// <summary>The rows of each batch shared among these devices, and every weight whole on each.</summary>
     public static PlacementMap Rows(Devices devices)
@@ -143,6 +151,11 @@ public sealed class PlacementMap : Placement, IEquatable<PlacementMap>
     /// <summary>The direction of the mesh that the rows of a batch are shared along, or null: each device computes all.</summary>
     public int? RowsAlong { get; }
 
+    /// <summary>
+    /// Why <see cref="Placement.Suggest"/> chose this placement, or null for one that was written by hand, read or changed.
+    /// </summary>
+    public PlacementSuggestion? Suggestion { get; internal set; }
+
     /// <summary>What it says, in the order in which it was said.</summary>
     public IReadOnlyList<PlacementRule> Rules { get; }
 
@@ -164,7 +177,7 @@ public sealed class PlacementMap : Placement, IEquatable<PlacementMap>
             throw new ArgumentException(
                 $"This placement was made for a {_network}{(name == _network ? " with other settings" : "")}, and is asked about a " +
                 $"{name}. Make it again for this network, with Placement.For.");
-        return new(Mesh, RowsAlong, _network, _settings, Rules, Placements.Of(this, network));
+        return new(Mesh, RowsAlong, _network, _settings, Rules, Placements.Of(this, network)) { Suggestion = Suggestion };
     }
 
     /// <summary>This placement without what it says about a part and about everything inside it.</summary>
