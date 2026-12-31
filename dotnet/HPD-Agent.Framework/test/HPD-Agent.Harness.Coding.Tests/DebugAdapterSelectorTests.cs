@@ -212,6 +212,31 @@ public sealed class DebugAdapterSelectorTests
         factory.ProbeCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Without_a_usable_debugger_it_says_what_is_missing_or_turned_off()
+    {
+        var available = new CountingFactory(DebugAdapterAvailabilityKind.Available);
+        var missing = await Selector((
+                Entry("delve", ["python"], [".py"], commands: ["dlv"]),
+                new CountingFactory(DebugAdapterAvailabilityKind.Unavailable, "ADAPTER_COMMAND_NOT_AVAILABLE")))
+            .SelectAsync(Context(language: "python"));
+        var off = await Selector(
+                (Entry("first", ["python"], [".py"]), available),
+                (Entry("second", ["python"], [".py"], enabled: false), available))
+            .SelectAsync(Context(language: "python") with { Policy = new() { DisabledAdapters = new HashSet<string> { "first" } } });
+        var named = await Selector((Entry("first", ["python"], [".py"]), available))
+            .SelectAsync(Context(explicitId: "first") with { Policy = new() { DisabledAdapters = new HashSet<string> { "first" } } });
+
+        Refusal(missing).Kind.Should().Be("adapter_unavailable");
+        Refusal(missing).Message.Should().Contain("delve: 'dlv' was not found or does not start").And.Contain("node_modules/.bin");
+        Refusal(off).Message.Should().Contain("Turned off in the settings: first.").And.Contain("Used only when named as the adapter: second.");
+        Refusal(named).Kind.Should().Be("adapter_turned_off");
+        available.ProbeCount.Should().Be(0);
+
+        static DebugStartPlanningException Refusal(DebugAdapterSelectionResult selection) =>
+            FluentActions.Invoking(() => { selection.Require(); }).Should().Throw<DebugStartPlanningException>().Which;
+    }
+
     private static DebugAdapterSelector Selector(params (DebugAdapterCatalogEntry Entry, CountingFactory Factory)[] values)
         => Selector(new FixedTrustPolicy(DebugAdapterTrustLevel.Trusted, "trust-1"), values);
 
@@ -234,7 +259,8 @@ public sealed class DebugAdapterSelectorTests
         int priority = 0,
         bool enabled = true,
         bool experimental = false,
-        DebugTargetKind targetKinds = DebugTargetKind.SourceFile) => new()
+        DebugTargetKind targetKinds = DebugTargetKind.SourceFile,
+        IReadOnlyList<string>? commands = null) => new()
     {
         Descriptor = new()
         {
@@ -243,6 +269,7 @@ public sealed class DebugAdapterSelectorTests
             FileExtensions = extensions,
             RootMarkers = ["project.marker"],
             TargetKinds = targetKinds,
+            CommandHints = commands ?? [],
             Priority = priority,
             EnabledByDefault = enabled,
             Experimental = experimental,
@@ -276,13 +303,13 @@ public sealed class DebugAdapterSelectorTests
         }
     };
 
-    private sealed class CountingFactory(DebugAdapterAvailabilityKind availability) : IDebugAdapterFactory
+    private sealed class CountingFactory(DebugAdapterAvailabilityKind availability, string? reason = null) : IDebugAdapterFactory
     {
         public int ProbeCount { get; private set; }
         public ValueTask<DebugAdapterAvailability> ProbeAsync(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken = default)
         {
             ProbeCount++;
-            return ValueTask.FromResult(new DebugAdapterAvailability(availability));
+            return ValueTask.FromResult(new DebugAdapterAvailability(availability, SafeReasonCode: reason));
         }
         public ValueTask<DebugAdapterStartPlan> CreateLaunchPlanAsync(DebugAdapterDescriptor descriptor, DebugLaunchContext context, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask<DebugAdapterStartPlan> CreateAttachPlanAsync(DebugAdapterDescriptor descriptor, DebugAttachContext context, CancellationToken cancellationToken = default) => throw new NotSupportedException();

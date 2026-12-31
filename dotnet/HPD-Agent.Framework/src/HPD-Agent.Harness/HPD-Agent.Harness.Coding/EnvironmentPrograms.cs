@@ -1,0 +1,161 @@
+namespace HPD.Agent.ToolHarness.Coding;
+
+using System.Text;
+using HPD.Agent.Middleware;
+using HPD.Environment.Contracts;
+using HPDOS.ToolHarnesses.Middleware;
+
+/// <summary>
+/// Finds a program where the agent works: the project's own first, since a project depends on its version, then what the environment has.
+/// </summary>
+internal static class EnvironmentPrograms
+{
+    /// <summary>Where a project keeps programs of its own, from the start directory up to the workspace's folder.</summary>
+    internal const string Places = "node_modules/.bin, .venv, venv, .env, vendor/bundle/bin, bin";
+
+    private static readonly string[] ProjectDirectories =
+        ["node_modules/.bin", ".venv/bin", "venv/bin", ".env/bin", "vendor/bundle/bin", "bin"];
+    private static readonly string[] WindowsProjectDirectories =
+        ["node_modules/.bin", ".venv/Scripts", "venv/Scripts", ".env/Scripts", "vendor/bundle/bin", "bin"];
+    private static readonly string[] VirtualEnvironments = [".venv", "venv", ".env"];
+    private static readonly string[] WindowsProgramExtensions = [".exe", ".cmd", ".bat", ".com"];
+    private const int MaximumOutputBytes = 16 * 1024;
+
+    // $1: where to start, $2: the last directory to look in, $3: "path" to look on the PATH as well, $4: the project's directories, one per line, then the names.
+    // The links in node_modules/.bin and in a virtual environment lead out of the project, so the environment itself follows them.
+    private const string Script = """
+        directory=$1; last=$2; path=$3; places=$4; shift 4
+        while :; do
+          for name do
+            for place in $places; do
+              [ -f "$directory/$place/$name" ] && [ -x "$directory/$place/$name" ] && printf '%s\n' "$directory/$place/$name"
+            done
+          done
+          case $directory in "$last"|/|'') break;; esac
+          directory=${directory%/*}
+        done
+        if [ "$path" = path ]; then for name do command -v -- "$name"; done; fi
+        exit 0
+        """;
+
+    /// <summary>Whether the programs run on Windows. Only the host's own processes do: every other place is Linux, also on a Windows host.</summary>
+    internal static bool OnWindows(RuntimeProcessExecutionBinding processes) =>
+        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == "hpd.execution.host-process";
+
+    /// <summary>The full paths of the programs with one of <paramref name="names"/>, the best first: nearest in the project, then on the <c>PATH</c>.</summary>
+    /// <param name="processes">Where the programs run.</param>
+    /// <param name="workspace">The agent's folders.</param>
+    /// <param name="names">Names without a directory, the preferred one first.</param>
+    /// <param name="directory">The directory to start in.</param>
+    /// <param name="onPath">Look on the <c>PATH</c> as well.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    internal static async ValueTask<IReadOnlyList<string>> FindAsync(
+        RuntimeProcessExecutionBinding processes,
+        RuntimeWorkspaceBinding workspace,
+        IReadOnlyList<string> names,
+        string directory,
+        bool onPath,
+        CancellationToken cancellationToken)
+    {
+        WorkspacePath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
+        if (!OnWindows(processes))
+        {
+            var last = workspace.Paths.ToExecutionPath(new WorkspacePath(start.RootId, string.Empty)).Value;
+            var from = workspace.Paths.ToExecutionPath(start).Value;
+            return Lines(await RunAsync(processes, "sh",
+                ["-lc", Script, "hpd-find", from.TrimEnd('/'), last.TrimEnd('/'), onPath ? "path" : "", string.Join('\n', ProjectDirectories), .. names],
+                from, cancellationToken).ConfigureAwait(false));
+        }
+
+        var found = new List<string>();
+        foreach (var place in Ancestors(start))
+            foreach (var name in names)
+                foreach (var project in WindowsProjectDirectories)
+                    foreach (var file in WindowsNames(name))
+                        if (await FileAsync(workspace, place, project + "/" + file, cancellationToken).ConfigureAwait(false) is { } path)
+                            found.Add(path);
+        if (onPath)
+            foreach (var name in names)
+                // It also lists the shell script of the same name that npm puts beside the program.
+                found.AddRange(Lines(await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "where.exe"), [name],
+                        workspace.Paths.ToExecutionPath(start).Value, cancellationToken).ConfigureAwait(false))
+                    .Where(static path => WindowsProgramExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)));
+        return found;
+    }
+
+    /// <summary>The project's Python virtual environment nearest to <paramref name="directory"/>, with its interpreter; null without one.</summary>
+    internal static async ValueTask<(string Directory, string Python)?> FindPythonEnvironmentAsync(
+        RuntimeProcessExecutionBinding processes,
+        RuntimeWorkspaceBinding workspace,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        WorkspacePath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
+        foreach (var place in Ancestors(start))
+            foreach (var name in VirtualEnvironments)
+                if (await FileAsync(workspace, place, name + "/pyvenv.cfg", cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    var root = workspace.Paths.ToExecutionPath(LanguageServerWorkspaceAccess.ResolveRelative(workspace, place, name)).Value;
+                    return (root, OnWindows(processes) ? root + @"\Scripts\python.exe" : root + "/bin/python");
+                }
+        return null;
+    }
+
+    private static IEnumerable<string> WindowsNames(string name) =>
+        WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
+            ? [name]
+            : WindowsProgramExtensions.Select(extension => name + extension);
+
+    private static IEnumerable<WorkspacePath> Ancestors(WorkspacePath start)
+    {
+        for (WorkspacePath? place = start; place is { } current; place = LanguageServerWorkspaceAccess.Parent(current))
+            yield return current;
+    }
+
+    private static async ValueTask<string?> FileAsync(
+        RuntimeWorkspaceBinding workspace, WorkspacePath directory, string path, CancellationToken cancellationToken)
+    {
+        WorkspacePath candidate = LanguageServerWorkspaceAccess.ResolveRelative(workspace, directory, path);
+        try
+        {
+            return await workspace.Files.GetInfoAsync(candidate, cancellationToken).ConfigureAwait(false) is { Kind: WorkspaceEntryKind.File }
+                ? workspace.Paths.ToExecutionPath(candidate).Value
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null; // the workspace does not follow links
+        }
+    }
+
+    private static IReadOnlyList<string> Lines(string output) => output
+        .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(static line => line.StartsWith('/') || Path.IsPathRooted(line))
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
+
+    private static async ValueTask<string> RunAsync(
+        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken)
+    {
+        ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
+            new ProcessInvocationSpec
+            {
+                Target = processes.ExecutionTarget,
+                Role = ProcessRole.Sidecar,
+                Command = new ProcessCommandSpec { FileName = program, Arguments = arguments, WorkingDirectory = directory },
+                Limits = new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024),
+                Io = new ProcessIoSpec
+                {
+                    StandardOutput = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaximumOutputBytes },
+                    StandardError = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaximumOutputBytes },
+                },
+                Policy = ProcessInvocationPolicy.Default with { Timeout = TimeSpan.FromSeconds(3), StopProcessTree = true },
+                Isolation = processes.Isolation,
+                ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics,
+            },
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        return result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Completed or ProcessCompletionKind.Exited
+            ? Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span)
+            : string.Empty;
+    }
+}

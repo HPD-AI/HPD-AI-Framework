@@ -19,7 +19,6 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
     private const string FactoryAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterFactoryAttribute";
     private const string CommandHintAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterCommandHintAttribute";
     private const string ArgumentHintsAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterArgumentHintsAttribute";
-    private const string InstallGuidanceAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterInstallGuidanceAttribute";
     private const string PriorityAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterPriorityAttribute";
     private const string ExperimentalAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterExperimentalAttribute";
     private const string DisabledAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterDisabledByDefaultAttribute";
@@ -154,12 +153,6 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
                 invalid = true;
             }
         }
-        var installGuidance = GetString(symbol, InstallGuidanceAttribute);
-        if (installGuidance is not null && (string.IsNullOrWhiteSpace(installGuidance) || installGuidance.Any(character => !(char.IsLetterOrDigit(character) || character is '.' or '-' or '_'))))
-        {
-            ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.InvalidInstallGuidance, symbol, InstallGuidanceAttribute, 0, 0, symbol.Name, installGuidance);
-            invalid = true;
-        }
         var priority = GetInt(symbol, PriorityAttribute);
         if (priority is < -10000 or > 10000)
         {
@@ -188,7 +181,7 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             return null;
         return new AdapterInfo(
             id!, languages, extensions, roots, targetKinds, programKinds, commands,
-            arguments, installGuidance,
+            arguments,
             priority, Has(symbol, ExperimentalAttribute), Has(symbol, DisabledAttribute),
             factory?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "global::HPD.Agent.ToolHarness.Coding.Debugging.StandardDebugAdapterFactory");
     }
@@ -218,7 +211,6 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             writer.AppendLine($"                ProgramKinds = (global::HPD.Agent.ToolHarness.Coding.Debugging.DebugAdapterProgramKind){adapter.ProgramKinds},");
             writer.AppendLine($"                CommandHints = [{List(adapter.CommandHints)}],");
             writer.AppendLine($"                ArgumentHints = [{List(adapter.ArgumentHints)}],");
-            if (adapter.InstallGuidance is not null) writer.AppendLine($"                InstallGuidanceId = \"{Escape(adapter.InstallGuidance)}\",");
             writer.AppendLine($"                Priority = {adapter.Priority},");
             writer.AppendLine($"                EnabledByDefault = {(!adapter.Disabled).ToString().ToLowerInvariant()},");
             writer.AppendLine($"                Experimental = {adapter.Experimental.ToString().ToLowerInvariant()},");
@@ -293,5 +285,5 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
     private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
     private static string Identifier(string value) => new(value.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
 
-    private sealed record AdapterInfo(string Id, IReadOnlyList<string> Languages, IReadOnlyList<string> Extensions, IReadOnlyList<string> RootMarkers, int TargetKinds, int ProgramKinds, IReadOnlyList<string> CommandHints, IReadOnlyList<string> ArgumentHints, string? InstallGuidance, int Priority, bool Experimental, bool Disabled, string FactoryType);
+    private sealed record AdapterInfo(string Id, IReadOnlyList<string> Languages, IReadOnlyList<string> Extensions, IReadOnlyList<string> RootMarkers, int TargetKinds, int ProgramKinds, IReadOnlyList<string> CommandHints, IReadOnlyList<string> ArgumentHints, int Priority, bool Experimental, bool Disabled, string FactoryType);
 }

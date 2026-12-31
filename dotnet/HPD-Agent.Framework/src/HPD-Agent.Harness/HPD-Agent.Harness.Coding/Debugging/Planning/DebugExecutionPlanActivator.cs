@@ -738,12 +738,14 @@ internal sealed class DebugExecutionPlanActivator(
             WorkspaceRoot = adapter.CanonicalWorkingDirectory,
             EnvironmentId = adapter.EnvironmentId,
             EnvironmentRevision = adapter.EnvironmentRevision,
-            TargetPlatform = RuntimeInformation.RuntimeIdentifier,
+            TargetPlatform = runtime.ProcessExecution is { } process && EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = adapter.PolicyRevision,
             EndpointCatalogRevision = adapter.EndpointCatalogRevision,
             AuthorizationScope = adapter.AuthorizationScope,
             FilteredEnvironment = adapter.FilteredEnvironment,
             ProcessExecution = adapter.ProcessExecution,
+            Workspace = runtime.Workspace,
+            ProjectDirectory = adapter.ProjectDirectory,
             ProcessSandbox = runtime.ProcessSandbox,
             TrustDecision = adapter.TrustDecision
         };

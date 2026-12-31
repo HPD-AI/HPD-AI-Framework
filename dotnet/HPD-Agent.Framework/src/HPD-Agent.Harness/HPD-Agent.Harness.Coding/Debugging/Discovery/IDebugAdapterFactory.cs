@@ -11,8 +11,7 @@ public enum DebugAdapterAvailabilityKind { Available, Unavailable }
 public sealed record DebugAdapterAvailability(
     DebugAdapterAvailabilityKind Kind,
     string? Version = null,
-    string? SafeReasonCode = null,
-    string? InstallGuidanceId = null);
+    string? SafeReasonCode = null);
 
 public sealed record DebugAdapterResolutionContext
 {
@@ -27,6 +26,10 @@ public sealed record DebugAdapterResolutionContext
         = ImmutableDictionary<string, string?>.Empty;
     public IReadOnlyList<string>? ProbeArgumentsOverride { get; init; }
     public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
+    /// <summary>The agent's folders, to look for the project's own adapter.</summary>
+    public RuntimeWorkspaceBinding? Workspace { get; init; }
+    /// <summary>The directory of what is debugged; the project's own adapter is looked for from there up. The workspace root when null.</summary>
+    public string? ProjectDirectory { get; init; }
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
     public required DebugAdapterTrustDecision TrustDecision { get; init; }
 }
@@ -131,6 +134,8 @@ public sealed record DebugAdapterStartPlan
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
     public TargetHandle<ExecutionUnit>? ExecutionTarget { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
+    /// <summary>The directory the project's own adapter was looked for from.</summary>
+    public string? ProjectDirectory { get; init; }
     public required string AuthorizationScope { get; init; }
     public required IReadOnlyDictionary<string, string?> FilteredEnvironment { get; init; }
     public required DebugAdapterTransportPlan Transport { get; init; }
@@ -149,6 +154,12 @@ public sealed record DebugAdapterStartPlan
     public string? ProcessProviderId { get; init; }
     public DebugAdapterToolProvenance? ToolProvenance { get; init; }
     public required JsonElement Arguments { get; init; }
+
+    /// <summary>
+    /// Whether the breakpoints must be set before the program is started, because the adapter runs it as soon as it is asked to instead of
+    /// waiting until it is configured.
+    /// </summary>
+    public bool StartsAtOnce { get; init; }
 }
 
 public interface IDebugAdapterFactory
@@ -191,8 +202,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
         return new DebugAdapterAvailability(
             resolution.Available ? DebugAdapterAvailabilityKind.Available : DebugAdapterAvailabilityKind.Unavailable,
             resolution.Version,
-            resolution.SafeReasonCode,
-            resolution.Available ? null : descriptor.InstallGuidanceId);
+            resolution.SafeReasonCode);
     }
 
     public ValueTask<DebugAdapterStartPlan> CreateLaunchPlanAsync(DebugAdapterDescriptor descriptor, DebugLaunchContext context, CancellationToken cancellationToken = default)
@@ -277,6 +287,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             ProcessExecution = processExecution,
             ProcessSandbox = context.ProcessSandbox,
             ExecutionTarget = processExecution.ExecutionTarget,
+            ProjectDirectory = context.ProjectDirectory,
             CanonicalWorkingDirectory = _workspaceCanonicalizer.Canonicalize(
                 workingDirectory,
                 context.TargetPlatform),

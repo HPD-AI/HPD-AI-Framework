@@ -166,6 +166,13 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 - Language server errors are only in the result of the edit that caused them, no longer also in the system prompt of the next request.
 - The environment text (shell, system, workspace) is in every request. It was only in the first one of each turn.
+- **Breaking:** the settings of the language servers are in `CodingHarnessConfig.LanguageServers` (`config.languageServers`), no longer in the middleware entry `coding.languageServer`. `IncludeHoverInfo`, `IncludeCodeActions`, `QuickFixesOnly` and `SemanticContextTimeout` did nothing and are gone.
+- `CodingHarnessConfig.Debuggers` (`config.debuggers`) turns debuggers on and off: `EnabledAdapters`, `DisabledAdapters`, `EnabledExperimentalAdapters`. An unknown language server or debugger is refused, with the names there are.
+- Language servers and debuggers of the project are found on Linux and macOS too, before those on the `PATH`. The links in `.venv/bin` and `node_modules/.bin` were not followed. Python language servers and debugpy work with the project's virtual environment.
+- The agent is told what is missing: once when no language server checked a file it edited, and for each debugger that fits a target and cannot be used. **Breaking:** `DebugAdapterInstallGuidanceAttribute` and `InstallGuidanceId` are gone.
+- gdb works. It was asked for things in an order it refuses. In a sandbox inside a container it cannot see its program, and is refused there instead of waiting for ever.
+- A refusal of a debugger carries its own words.
+- `ReadFile`, `Grep`, `GlobSearch`, `ListDirectory` and the `Debug` actions that only inspect are declared as reading only and safe to repeat.
 
 ### HPD-Agent.Evaluations
 

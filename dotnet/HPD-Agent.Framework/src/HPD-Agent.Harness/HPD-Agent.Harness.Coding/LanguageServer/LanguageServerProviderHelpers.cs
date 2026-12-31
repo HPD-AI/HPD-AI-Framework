@@ -1,8 +1,8 @@
 namespace HPDOS.ToolHarnesses.Middleware;
 
+using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPD.Agent.Middleware;
-using System.Text;
 
 public sealed class StaticCommandLanguageServerProvider(
     IReadOnlyList<string> markers,
@@ -125,153 +125,11 @@ public sealed class StaticCommandLanguageServerProvider(
         string.Concat(values.Select(static value => $"{value.Length}:{value}"));
 }
 
-public sealed class LanguageServerToolResolver : ILanguageServerToolResolver
-{
-    private static readonly string[] LocalBinDirectories =
-    [
-        Path.Combine("node_modules", ".bin"),
-        Path.Combine(".venv", "bin"),
-        Path.Combine(".venv", "Scripts"),
-        Path.Combine("venv", "bin"),
-        Path.Combine("venv", "Scripts"),
-        Path.Combine(".env", "bin"),
-        Path.Combine(".env", "Scripts"),
-        Path.Combine("vendor", "bundle", "bin"),
-        "bin"
-    ];
-
-    public ValueTask<string?> FindExecutableAsync(
-        string name,
-        string root,
-        CancellationToken cancellationToken = default)
-    {
-        if (Path.IsPathRooted(name) || name.Contains(Path.DirectorySeparatorChar) || name.Contains(Path.AltDirectorySeparatorChar))
-            return ValueTask.FromResult(File.Exists(name) ? name : null);
-
-        var localBin = FindLocalBinCore(name, root);
-        if (localBin is not null)
-            return ValueTask.FromResult<string?>(localBin);
-
-        foreach (var directory in SplitPath(System.Environment.GetEnvironmentVariable("PATH")))
-        {
-            var candidate = FindExecutableInDirectory(directory, name);
-            if (candidate is not null)
-                return ValueTask.FromResult<string?>(candidate);
-        }
-
-        return ValueTask.FromResult<string?>(null);
-    }
-
-    public ValueTask<string?> FindNodeModuleAsync(
-        string modulePath,
-        string root,
-        CancellationToken cancellationToken = default)
-    {
-        var directory = root;
-        while (!string.IsNullOrEmpty(directory))
-        {
-            var candidate = Path.Combine(directory, "node_modules", modulePath.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(candidate) || Directory.Exists(candidate))
-                return ValueTask.FromResult<string?>(candidate);
-
-            var parent = Path.GetDirectoryName(directory);
-            if (parent == directory)
-                break;
-
-            directory = parent;
-        }
-
-        return ValueTask.FromResult<string?>(null);
-    }
-
-    public ValueTask<string?> FindLocalBinAsync(
-        string name,
-        string root,
-        CancellationToken cancellationToken = default)
-        => ValueTask.FromResult<string?>(FindLocalBinCore(name, root));
-
-    private static string? FindLocalBinCore(string name, string root)
-    {
-        var directory = root;
-        while (!string.IsNullOrEmpty(directory))
-        {
-            foreach (var localBinDirectory in LocalBinDirectories)
-            {
-                var binDirectory = Path.Combine(directory, localBinDirectory);
-                var candidate = FindExecutableInDirectory(binDirectory, name);
-                if (candidate is not null)
-                    return candidate;
-            }
-
-            var parent = Path.GetDirectoryName(directory);
-            if (parent == directory)
-                break;
-
-            directory = parent;
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<string> SplitPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            yield break;
-
-        foreach (var part in path.Split(Path.PathSeparator))
-        {
-            if (!string.IsNullOrWhiteSpace(part))
-                yield return part;
-        }
-    }
-
-    private static string? FindExecutableInDirectory(string directory, string name)
-    {
-        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-            return null;
-
-        foreach (var candidateName in GetExecutableCandidateNames(name))
-        {
-            var candidate = Path.Combine(directory, candidateName);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<string> GetExecutableCandidateNames(string name)
-    {
-        yield return name;
-
-        if (!OperatingSystem.IsWindows())
-            yield break;
-
-        var extension = Path.GetExtension(name);
-        if (!string.IsNullOrEmpty(extension))
-            yield break;
-
-        var pathExt = System.Environment.GetEnvironmentVariable("PATHEXT");
-        foreach (var item in string.IsNullOrWhiteSpace(pathExt)
-            ? [".COM", ".EXE", ".BAT", ".CMD"]
-            : pathExt.Split(';'))
-        {
-            if (!string.IsNullOrWhiteSpace(item))
-                yield return name + item;
-        }
-    }
-}
-
-/// <summary>
-/// Resolves launch tools through the selected Environment process provider and
-/// local tool directories through the session workspace file store.
-/// </summary>
+/// <summary>Finds what a language server is started with where the agent works: the project's own first, then on the <c>PATH</c>.</summary>
 public sealed class EnvironmentLanguageServerToolResolver(
     RuntimeProcessExecutionBinding processExecution,
     RuntimeWorkspaceBinding workspace) : ILanguageServerToolResolver
 {
-    private const int MaximumProbeBytes = 4096;
-
     /// <inheritdoc />
     public async ValueTask<string?> FindExecutableAsync(
         string name,
@@ -295,84 +153,8 @@ public sealed class EnvironmentLanguageServerToolResolver(
                     : null;
         }
 
-        // Host Process uses the host OS. Other providers can run a guest OS.
-        bool windowsHostProcess = OperatingSystem.IsWindows() &&
-            processExecution.ProcessProvider.ProviderId.Value == "hpd.execution.host-process";
-        if (windowsHostProcess)
-        {
-            string? local = await FindLocalBinAsync(name, root, cancellationToken).ConfigureAwait(false);
-            if (local is not null)
-                return local;
-        }
-        ProcessInvocationResult result =
-            await processExecution.ProcessProvider.RunAsync(
-                new ProcessInvocationSpec
-                {
-                    Target = processExecution.ExecutionTarget,
-                    Role = ProcessRole.Sidecar,
-                    Command = new ProcessCommandSpec
-                    {
-                        FileName = windowsHostProcess
-                            ? Path.Combine(System.Environment.SystemDirectory, "where.exe")
-                            : "sh",
-                        Arguments = windowsHostProcess
-                            ? [name]
-                            :
-                        [
-                            "-lc",
-                            "command -v -- \"$1\"",
-                            "hpd-language-server-resolve",
-                            name,
-                        ],
-                        WorkingDirectory = root,
-                    },
-                    Limits = new ProcessLimitSpec(
-                        ProcessCount: 4,
-                        MemoryBytes: 64L * 1024 * 1024),
-                    Io = new ProcessIoSpec
-                    {
-                        StandardOutput = new ProcessOutputSpec
-                        {
-                            Capture = true,
-                            Stream = false,
-                            MaxCapturedBytes = MaximumProbeBytes,
-                        },
-                        StandardError = new ProcessOutputSpec
-                        {
-                            Capture = true,
-                            Stream = false,
-                            MaxCapturedBytes = MaximumProbeBytes,
-                        },
-                    },
-                    Policy = ProcessInvocationPolicy.Default with
-                    {
-                        Timeout = TimeSpan.FromSeconds(3),
-                        StopProcessTree = true,
-                    },
-                    Isolation = processExecution.Isolation,
-                    ObservationRetention =
-                        ObservationRetentionPolicy.ResultAndDiagnostics,
-                },
-                cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-        if (result.ExitCode != 0 ||
-            result.CompletionKind is not (
-                ProcessCompletionKind.Completed or
-                ProcessCompletionKind.Exited))
-        {
-            return null;
-        }
-        string resolved = Encoding.UTF8
-            .GetString(result.Output.Stdout.CapturedBytes.Span)
-            .Trim()
-            .Split(
-                ['\r', '\n'],
-                StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault() ?? string.Empty;
-        return resolved.Length == 0 ||
-            !Path.IsPathRooted(resolved)
-                ? null
-                : resolved;
+        return (await EnvironmentPrograms.FindAsync(processExecution, workspace, [name], root, onPath: true, cancellationToken)
+            .ConfigureAwait(false)).FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -419,49 +201,37 @@ public sealed class EnvironmentLanguageServerToolResolver(
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        WorkspacePath start =
-            await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(
-                workspace,
-                root,
-                cancellationToken).ConfigureAwait(false);
-        string[] localBins =
-        [
-            "node_modules/.bin",
-            ".venv/bin",
-            ".venv/Scripts",
-            "venv/bin",
-            "venv/Scripts",
-            ".env/bin",
-            ".env/Scripts",
-            "vendor/bundle/bin",
-            "bin",
-        ];
-        while (true)
-        {
-            foreach (string bin in localBins)
-            {
-                WorkspacePath candidate =
-                    LanguageServerWorkspaceAccess
-                        .ResolveRelative(
-                            workspace,
-                            start,
-                            bin + "/" + name);
-                if (await workspace.Files.GetInfoAsync(
-                        candidate,
-                        cancellationToken).ConfigureAwait(false) is
-                    { Kind: WorkspaceEntryKind.File })
-                {
-                    return workspace.Paths.ToExecutionPath(
-                        candidate).Value;
-                }
-            }
-            WorkspacePath? parent =
-                LanguageServerWorkspaceAccess.Parent(start);
-            if (parent is null)
-            {
-                return null;
-            }
-            start = parent.Value;
-        }
+        return (await EnvironmentPrograms.FindAsync(processExecution, workspace, [name], root, onPath: false, cancellationToken)
+            .ConfigureAwait(false)).FirstOrDefault();
+    }
+}
+
+/// <summary>Notes what a language server's start asked for and did not get, to say it in words.</summary>
+internal sealed class MissingToolNotes(ILanguageServerToolResolver tools) : ILanguageServerToolResolver
+{
+    private readonly List<string> _missing = [];
+
+    /// <summary>What was missing, as one sentence.</summary>
+    internal string Explain() => _missing.Count == 0
+        ? "It has nothing to start with in this project."
+        : string.Join(" ", _missing.Distinct(StringComparer.Ordinal));
+
+    public async ValueTask<string?> FindExecutableAsync(string name, string root, CancellationToken cancellationToken = default) =>
+        Note(await tools.FindExecutableAsync(name, root, cancellationToken).ConfigureAwait(false),
+            $"'{name}' is neither in the project ({EnvironmentPrograms.Places}) nor on the PATH.");
+
+    public async ValueTask<string?> FindNodeModuleAsync(string modulePath, string root, CancellationToken cancellationToken = default) =>
+        Note(await tools.FindNodeModuleAsync(modulePath, root, cancellationToken).ConfigureAwait(false),
+            $"The project does not have the package '{modulePath.Split('/')[0]}' in node_modules.");
+
+    public async ValueTask<string?> FindLocalBinAsync(string name, string root, CancellationToken cancellationToken = default) =>
+        Note(await tools.FindLocalBinAsync(name, root, cancellationToken).ConfigureAwait(false),
+            $"'{name}' is not in the project ({EnvironmentPrograms.Places}).");
+
+    private string? Note(string? found, string missing)
+    {
+        if (string.IsNullOrWhiteSpace(found))
+            _missing.Add(missing);
+        return found;
     }
 }

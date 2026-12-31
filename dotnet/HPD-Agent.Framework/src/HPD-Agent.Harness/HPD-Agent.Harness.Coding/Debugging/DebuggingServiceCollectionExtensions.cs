@@ -16,6 +16,7 @@ public static class DebuggingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<StandardDebugAdapterFactory>();
         services.TryAddSingleton<DebugPyAdapterFactory>();
+        services.TryAddSingleton<GdbAdapterFactory>();
         services.TryAddSingleton<CodeLldbAdapterFactory>();
         services.TryAddSingleton<DelveAdapterFactory>();
         services.TryAddSingleton<JavaScriptDebugAdapterFactory>();

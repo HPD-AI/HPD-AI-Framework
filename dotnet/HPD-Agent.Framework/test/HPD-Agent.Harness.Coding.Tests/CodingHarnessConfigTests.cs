@@ -55,6 +55,27 @@ public sealed class CodingHarnessConfigTests
     }
 
     [Fact]
+    public void Unknown_language_servers_and_debuggers_are_refused_with_the_names_there_are()
+    {
+        var server = FluentActions.Invoking(new CodingHarnessConfig
+            {
+                LanguageServers = new LanguageServerSettings { DisabledServers = ["pyrigth"] }
+            }.Validate)
+            .Should().Throw<AgentRunConfigurationException>().Subject.Single();
+        var debugger = FluentActions.Invoking(new CodingHarnessConfig
+            {
+                Debuggers = new DebuggerSettings { EnabledAdapters = ["codelldb", "dbg"] }
+            }.Validate)
+            .Should().Throw<AgentRunConfigurationException>().Subject.Single();
+
+        server.Code.Should().Be("CodingToolUnknown");
+        server.Path.Should().Be("config.languageServers.disabledServers");
+        server.Message.Should().Contain("'pyrigth'").And.Contain("pyright,");
+        debugger.Path.Should().Be("config.debuggers.enabledAdapters");
+        debugger.Message.Should().Contain("'dbg'").And.Contain("debugpy, delve");
+    }
+
+    [Fact]
     public void Large_policy_values_are_not_rejected_by_arbitrary_product_caps()
     {
         var map = Enumerable.Range(0, 300).ToImmutableDictionary(

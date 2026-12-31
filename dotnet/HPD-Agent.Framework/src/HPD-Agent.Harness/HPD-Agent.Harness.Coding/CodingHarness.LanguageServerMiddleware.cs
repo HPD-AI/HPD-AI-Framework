@@ -9,7 +9,6 @@ using Microsoft.Extensions.AI;
 namespace HPDOS.ToolHarnesses.Middleware;
 
 /// <summary>Coordinates Coding ToolHarness file operations with an Agent-owned workspace language-server service.</summary>
-[Middleware("coding.languageServer")]
 public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAsyncDisposable
 {
     private const int MaxOpenDocumentBytes = 1024 * 1024;
@@ -22,7 +21,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         "WriteFile"
     };
 
-    private readonly IConfig<LanguageServerSettings>? _config;
+    private readonly IConfig<CodingHarnessConfig>? _config;
     private LanguageServerOptions? _options;
     private readonly ILanguageServerWorkspaceRegistry? _workspaceRegistry;
     private readonly object _leaseGate = new();
@@ -32,10 +31,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
     /// <summary>Creates execution-owned middleware for the resolved runtime workspace.</summary>
     /// <param name="workspaceRegistry">The registry owned by the built Agent.</param>
-    /// <param name="config">The middleware configuration.</param>
+    /// <param name="config">The harness's configuration.</param>
     public CodingLanguageServerMiddleware(
         ILanguageServerWorkspaceRegistry workspaceRegistry,
-        IConfig<LanguageServerSettings> config)
+        IConfig<CodingHarnessConfig> config)
     {
         _config = config;
         _workspaceRegistry = workspaceRegistry;
@@ -57,7 +56,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
     private LanguageServerOptions Options => _options
         ?? throw new InvalidOperationException("Language-server options are resolved by the first hook of the execution.");
 
-    private void EnsureOptions(IConfigContext context) => _options ??= _config!.For(context).ToRuntime();
+    private void EnsureOptions(IConfigContext context) => _options ??= _config!.For(context).LanguageServers.ToRuntime();
 
     private sealed class BorrowedWorkspaceLease(ILanguageServerService service) : ILanguageServerWorkspaceLease
     {
@@ -488,7 +487,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             DiagnosticsTruncated = diagnostics.Sum(set => set.Diagnostics.Count) > MaxDiagnosticSummariesPerEvent
         }, cancellationToken).ConfigureAwait(false);
 
-        await RefreshUnavailableServersAsync(context, cancellationToken).ConfigureAwait(false);
+        var unavailable = await RefreshUnavailableServersAsync(context, cancellationToken).ConfigureAwait(false);
 
         context.UpdateMiddlewareState<LanguageServerState>(state =>
         {
@@ -533,9 +532,46 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
         if (!string.IsNullOrWhiteSpace(formatted))
             context.Result = AppendToResult(context.Result, formatted);
+        else if (Options.Feedback.Enabled && UncheckedBecause(context, resolution, unavailable) is { } reason)
+            context.Result = AppendToResult(context.Result, _formatter.FormatUnavailable(paths.LogicalPath, reason));
     }
 
-    private async Task RefreshUnavailableServersAsync(HookContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// Why no language server looked at the file, said once in a session for each server; otherwise an answer without errors reads as a file
+    /// without errors. Null when one did, or when the agent was told already.
+    /// </summary>
+    private static string? UncheckedBecause(
+        HookContext context,
+        LanguageServerDocumentResolution resolution,
+        IReadOnlyList<LanguageServerStatus> unavailable)
+    {
+        var missing = resolution.Servers
+            .Select(server => unavailable.FirstOrDefault(status => status.ServerId == server.ServerId && status.Root == server.Root))
+            .OfType<LanguageServerStatus>()
+            .ToArray();
+        if (missing.Length == 0 || missing.Length < resolution.Servers.Count)
+            return null;
+
+        var untold = false;
+        context.UpdateMiddlewareState<LanguageServerState>(state =>
+        {
+            var servers = new Dictionary<string, LanguageServerUnavailableServer>(state.UnavailableServers, StringComparer.Ordinal);
+            untold = false;
+            foreach (var pair in state.UnavailableServers)
+                if (!pair.Value.Told && missing.Any(status => status.ServerId == pair.Value.ServerId && status.Root == pair.Value.Root))
+                {
+                    untold = true;
+                    servers[pair.Key] = pair.Value with { Told = true };
+                }
+            return untold ? state with { UnavailableServers = servers } : state;
+        });
+        return untold
+            ? "No language server checked this file, so errors in it are not shown here. " +
+              string.Join(" ", missing.Select(static status => $"{status.ServerId}: {status.Message}"))
+            : null;
+    }
+
+    private async Task<IReadOnlyList<LanguageServerStatus>> RefreshUnavailableServersAsync(HookContext context, CancellationToken cancellationToken)
     {
         IReadOnlyList<LanguageServerStatus> statuses;
         try
@@ -548,7 +584,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         }
         catch
         {
-            return;
+            return [];
         }
 
         await context.PublishAsync(new LanguageServerStatusSnapshotEvent
@@ -568,7 +604,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             .Where(status => status.Status == LanguageServerStatusKind.Unavailable)
             .ToArray();
         if (unavailable.Length == 0)
-            return;
+            return [];
 
         context.UpdateMiddlewareState<LanguageServerState>(state =>
         {
@@ -586,11 +622,13 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                     Reason = status.Message,
                     LastAttemptedAt = DateTimeOffset.UtcNow
                 };
-                unavailableServers[CreateUnavailableStateKey(unavailableServer)] = unavailableServer;
+                var key = CreateUnavailableStateKey(unavailableServer);
+                unavailableServers[key] = unavailableServer with { Told = unavailableServers.TryGetValue(key, out var known) && known.Told };
             }
 
             return state with { UnavailableServers = unavailableServers };
         });
+        return unavailable;
     }
 
     private static LanguageServerPathMap MapPath(
