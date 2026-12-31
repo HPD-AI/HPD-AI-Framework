@@ -116,6 +116,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 ### Fixes
 
 - **A WebRTC answer whose bundled sections list different RTCP feedback is accepted.** A LiveKit server lists `transport-cc` only on the video it receives, so a connection that sent and received video with one payload type refused its answer.
+- **Commands took a second each on Windows while eight or more programs ran and said nothing**, with .NET 10, and with later versions for programs in a sandbox. Each of them kept threads the whole application shares.
 - **32-bit programs in a Linux sandbox could open Unix sockets**, and through one reach a program outside, such as a container engine. The rule covered only 64-bit programs. Programs that use `io_uring`, or 32-bit pointers on x64, are covered too.
 - **Searching file contents gave wrong paths** on this machine and in a container: a search that started in a subfolder left that folder out, and `.github/x` came back as `github/x`. In a container the fast search never ran.
 - **The session launcher on Windows stopped for good** when a client connected and left before it was served, and an agent's desktop session then had no launcher until its next logon. One that stops now also ends its open connections, so another can start at once.
