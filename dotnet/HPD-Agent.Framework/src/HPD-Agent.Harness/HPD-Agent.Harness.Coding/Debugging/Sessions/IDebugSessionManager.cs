@@ -35,6 +35,9 @@ internal sealed record DebugTerminalRecord
     public required DebugOutputSnapshot Output { get; init; }
     public required IReadOnlyList<DebugStoredArtifact> Artifacts { get; init; }
     public string? SafeReasonCode { get; init; }
+
+    /// <summary>The last that a debugger which ended unexpectedly wrote as errors.</summary>
+    public string? AdapterErrors { get; init; }
 }
 
 /// <summary>Bounded model-result metadata for a completed debug tree.</summary>
@@ -106,6 +109,8 @@ internal sealed class DebugTreeReservation : IAsyncDisposable
 internal sealed class DebugSessionManager : IDebugSessionManager
 {
     private readonly ConcurrentDictionary<string, TreeEntry> _trees = new(StringComparer.Ordinal);
+    // The trees that are being ended, with the end of it: whoever ends all waits for these too.
+    private readonly ConcurrentDictionary<DebugSessionTree, Task> _ending = new();
     private readonly IDebugTerminalRecordStore _terminals;
     private int _disposed;
 
@@ -215,9 +220,26 @@ internal sealed class DebugSessionManager : IDebugSessionManager
             throw new DebugSessionOwnershipException(
                 "SESSION_OWNERSHIP_MISMATCH",
                 "The terminal record belongs to another debug tree owner.");
-        if (!_trees.TryRemove(new KeyValuePair<string, TreeEntry>(treeId, current)))
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_ending.TryAdd(current.LiveTree, ended.Task))
             return;
-        var publisher = current.LiveTree.EventPublisher;
+        try
+        {
+            if (_trees.TryRemove(new KeyValuePair<string, TreeEntry>(treeId, current)))
+                await RetainAndDisposeAsync(current, finalStatus, safeReasonCode).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ending.TryRemove(current.LiveTree, out _);
+            ended.SetResult();
+        }
+    }
+
+    private async Task RetainAndDisposeAsync(TreeEntry current, string finalStatus, string safeReasonCode)
+    {
+        // Whatever goes wrong before, such as telling an agent that is gone, its processes end.
+        await using var tree = current.LiveTree!.ConfigureAwait(false);
+        var publisher = current.LiveTree!.EventPublisher;
         await current.LiveTree.StopAndDrainOwnedResourcesAsync()
             .ConfigureAwait(false);
         var root = current.LiveTree.Sessions.TryGetValue(
@@ -243,7 +265,6 @@ internal sealed class DebugSessionManager : IDebugSessionManager
         _terminals.Retain(
             terminal,
             CreateEvictionObserver(publisher));
-        await current.LiveTree.DisposeAsync().ConfigureAwait(false);
     }
 
     internal Task DisposeOwnedThreadAsync(string ownerSessionId, string ownerThreadId)
@@ -283,7 +304,11 @@ internal sealed class DebugSessionManager : IDebugSessionManager
         foreach (var entry in entries)
             if (entry.Value.LiveTree is not null)
                 try { await entry.Value.LiveTree.DisposeAsync().ConfigureAwait(false); } catch { }
+        await WaitForEndingAsync().ConfigureAwait(false);
     }
+
+    /// <summary>Until the trees that are being ended now have ended.</summary>
+    internal Task WaitForEndingAsync() => Task.WhenAll(_ending.Values);
 
     private static bool Matches(DebugTreeOwnership ownership, DebugTreeLookupScope scope)
         => string.Equals(ownership.AgentRuntimeRegistrationId, scope.AgentRuntimeRegistrationId, StringComparison.Ordinal)
@@ -442,6 +467,9 @@ internal static class DebugTerminalRecordFactory
                 session?.AdapterStartMethod ?? tree.Authorization.AdapterStartMethod,
             AdapterId = session?.AdapterPlan.AdapterId ?? tree.Authorization.AdapterId,
             FinalStatus = finalStatus,
+            AdapterErrors = finalStatus == "Faulted" && session?.Protocol.AdapterDiagnostics.StandardError.Trim() is { Length: > 0 } errors
+                ? errors[^Math.Min(errors.Length, 1000)..]
+                : null,
             ExitCode = session?.ExitCode,
             StartedAt = session?.CreatedAt ?? DateTimeOffset.UtcNow,
             CompletedAt = DateTimeOffset.UtcNow,

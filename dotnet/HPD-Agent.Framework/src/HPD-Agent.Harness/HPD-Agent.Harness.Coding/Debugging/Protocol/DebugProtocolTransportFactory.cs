@@ -9,15 +9,6 @@ public interface IDebugApprovedTransportConnector
     ValueTask<IDebugProtocolTransport> ConnectAsync(
         DebugAdapterTransportPlan authorizedPlan,
         CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Connects to an adapter server started through HPD Environment. The returned transport must
-    /// own and dispose <paramref name="startedProcess"/> together with the socket connection.
-    /// </summary>
-    ValueTask<IDebugProtocolTransport> ConnectEnvironmentServerAsync(
-        DebugAdapterTransportPlan authorizedPlan,
-        IDebugProtocolTransport startedProcess,
-        CancellationToken cancellationToken = default);
 }
 
 public sealed class DebugProtocolTransportFactory
@@ -43,30 +34,10 @@ public sealed class DebugProtocolTransportFactory
         {
             DebugAdapterTransportKind.EnvironmentStdio
                 => await StartEnvironmentProcessAsync(plan, cancellationToken).ConfigureAwait(false),
-            DebugAdapterTransportKind.EnvironmentTcpServer
-                => await StartEnvironmentServerAsync(plan, cancellationToken).ConfigureAwait(false),
             DebugAdapterTransportKind.ApprovedTcpConnect or DebugAdapterTransportKind.ApprovedUnixSocket or DebugAdapterTransportKind.HostCallback
                 => await ConnectApprovedAsync(plan, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException("The debug transport kind is unsupported.")
         };
-    }
-
-    private async ValueTask<IDebugProtocolTransport> StartEnvironmentServerAsync(
-        DebugAdapterStartPlan plan,
-        CancellationToken cancellationToken)
-    {
-        if (_connector is null)
-            throw new InvalidOperationException("No approved debug endpoint connector is registered.");
-        var process = await StartEnvironmentProcessAsync(plan, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await _connector.ConnectEnvironmentServerAsync(plan.Transport, process, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            await process.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
     }
 
     private async ValueTask<IDebugProtocolTransport> StartEnvironmentProcessAsync(

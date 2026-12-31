@@ -375,7 +375,7 @@ public sealed class DebugRuntimeBindingTests
         };
         var delve = new DelveAdapterFactory(standard);
         await delve.ProbeAsync(delveDescriptor, resolution);
-        process.LastSpec!.Command.Arguments.Should().Equal("version");
+        process.Ran[0].Command.Arguments.Should().Equal("version");
         var delvePlan = await delve.CreateLaunchPlanAsync(delveDescriptor, new()
         {
             Resolution = resolution,
@@ -396,12 +396,38 @@ public sealed class DebugRuntimeBindingTests
             Descriptor() with { Id = "javascript", CommandHints = ["js-debug-adapter"] },
             new() { Resolution = resolution, Target = "/workspace/app.js", WorkingDirectory = "/workspace", Configuration = configuration.RootElement });
 
-        delvePlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentTcpServer);
-        delvePlan.Transport.AllocatesDynamicLoopbackEndpoint.Should().BeTrue();
-        delvePlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AdapterReportsSelectedPort);
-        delvePlan.CommandArguments.Should().Equal("dap", "--listen=127.0.0.1:0");
+        using var rubyProgram = JsonDocument.Parse("""{ "program": "/workspace/app.rb", "args": ["one"] }""");
+        var rubyPlan = await new RubyDebugAdapterFactory(standard).CreateLaunchPlanAsync(
+            Descriptor() with { Id = "rdbg", CommandHints = ["rdbg"], ArgumentHints = ["--open"] },
+            new() { Resolution = resolution, Target = "/workspace/app.rb", WorkingDirectory = "/workspace", Configuration = rubyProgram.RootElement });
+
+        delvePlan.Transport.Command.Should().Be("sh", "its port can only be reached where it runs");
+        delvePlan.Transport.Arguments.Should().EndWith([delvePlan.ResolvedCommand!, "dap", "--listen=127.0.0.1:0"]);
         codeLldbPlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentStdio);
-        javaScriptPlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AppendSelectedPortAndLoopbackHost);
+        javaScriptPlan.Transport.Command.Should().Be("node");
+        javaScriptPlan.Transport.Arguments.Should().EndWith([javaScriptPlan.ResolvedCommand!, "0", "127.0.0.1"]);
+        rubyPlan.Transport.Command.Should().Be("ruby");
+        rubyPlan.Transport.Arguments.Should().EndWith([rubyPlan.ResolvedCommand!, "--open", "--port", "0", "--", "/workspace/app.rb", "one"]);
+    }
+
+    [Theory]
+    [InlineData("gdb", typeof(GdbAdapterFactory), "sh", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("netcoredbg", typeof(NetCoreDbgAdapterFactory), "sh", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("codelldb", typeof(CodeLldbAdapterFactory), "sh", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("lldb-dap", typeof(LldbDapAdapterFactory), "sh", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("dlv", typeof(DelveAdapterFactory), "sh", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("js-debug-adapter", typeof(JavaScriptDebugAdapterFactory), "node", "ADAPTER_CANNOT_USE_SOCKETS")]
+    public async Task A_debugger_is_refused_where_what_it_needs_is_missing(string command, Type factory, string check, string reason)
+    {
+        var adapter = (IDebugAdapterFactory)Activator.CreateInstance(factory, new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))!;
+        var descriptor = Descriptor() with { Id = command, CommandHints = [command] };
+
+        var works = await adapter.ProbeAsync(descriptor, Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted));
+        var refused = await adapter.ProbeAsync(descriptor, Resolution(Execution(new ProbeProcessProvider { Failing = check }), DebugAdapterTrustLevel.Trusted));
+
+        works.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
+        refused.Kind.Should().Be(DebugAdapterAvailabilityKind.Unavailable);
+        refused.SafeReasonCode.Should().Be(reason);
     }
 
     private static DebugAdapterDescriptor Descriptor() => new()
@@ -476,15 +502,20 @@ public sealed class DebugRuntimeBindingTests
         public int StartCount { get; private set; }
         public IProcessOutputSink? StartOutputSink { get; private set; }
         public ProcessInvocationSpec? LastSpec { get; private set; }
+        public List<ProcessInvocationSpec> Ran { get; } = [];
+
+        /// <summary>A program that does not succeed here.</summary>
+        public string? Failing { get; init; }
         public IReadOnlyList<ProcessViolation> Violations { get; init; } = [];
 
         public ValueTask<ProcessInvocationResult> RunAsync(ProcessInvocationSpec spec, IProcessOutputSink? output = null, CancellationToken cancellationToken = default)
         {
             RunCount++;
             LastSpec = spec;
+            Ran.Add(spec);
             return ValueTask.FromResult(new ProcessInvocationResult
             {
-                ExitCode = 0,
+                ExitCode = spec.Command.FileName == Failing ? 1 : 0,
                 CompletionKind = ProcessCompletionKind.Exited,
                 Violations = Violations,
                 Output = new ProcessCapturedOutput

@@ -31,7 +31,8 @@ internal sealed class DebugAdapterStartException(
         };
         var said = Said(InnerException!);
         if (said.Length == 0) said = Diagnostics.AdapterError ?? "";
-        if (said.Length == 0) said = Diagnostics.StandardError.Trim();
+        // What it wrote as errors explains why it did not answer.
+        if (said.Length == 0 || InnerException is TimeoutException) said = $"{said} {Diagnostics.StandardError}".Trim();
         if (said.Length > 1000) said = said[..1000];
         return $"The debugger '{AdapterId}' failed {during}. {said}".Trim();
     }

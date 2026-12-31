@@ -8,18 +8,17 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 public abstract class BuiltInBehavioralDebugAdapterFactory(
     StandardDebugAdapterFactory standardFactory,
     IReadOnlyList<string> probeArguments,
-    DebugAdapterTransportKind transportKind = DebugAdapterTransportKind.EnvironmentStdio,
-    DebugDynamicEndpointMode dynamicEndpointMode = DebugDynamicEndpointMode.None,
     bool readsProcesses = false)
     : IDebugAdapterFactory
 {
     /// <summary>The adapter reads its program through <c>/proc</c>, which has other process numbers here.</summary>
     internal const string CannotSeeProcesses = "ADAPTER_CANNOT_SEE_PROCESSES";
 
-    // The shell itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
+    // Whether /proc has the processes under the numbers they have here. A sandbox in a container has the container's, with other numbers: a debugger
+    // would start the program and not find its memory. The shell itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
     private const string SeesItself = "[ -e /proc/version ] || exit 0; read -r id rest </proc/self/stat && [ \"$id\" = \"$$\" ]";
 
-    public async ValueTask<DebugAdapterAvailability> ProbeAsync(
+    public virtual async ValueTask<DebugAdapterAvailability> ProbeAsync(
         DebugAdapterDescriptor descriptor,
         DebugAdapterResolutionContext context,
         CancellationToken cancellationToken = default)
@@ -30,21 +29,18 @@ public abstract class BuiltInBehavioralDebugAdapterFactory(
             cancellationToken).ConfigureAwait(false);
         return !readsProcesses || availability.Kind != DebugAdapterAvailabilityKind.Available ||
             context.ProcessExecution is not { } processes || EnvironmentPrograms.OnWindows(processes) ||
-            await SeesProcessesAsync(processes, context, cancellationToken).ConfigureAwait(false)
+            await SucceedsAsync(processes, context, "sh", SeesItself, cancellationToken).ConfigureAwait(false)
                 ? availability
                 : new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: CannotSeeProcesses);
     }
 
-    /// <summary>
-    /// Whether <c>/proc</c> has the processes under the numbers they have here. A sandbox in a container has the container's, with other
-    /// numbers: a debugger would start the program and not find its memory.
-    /// </summary>
-    private static async ValueTask<bool> SeesProcessesAsync(
-        RuntimeProcessExecutionBinding processes, DebugAdapterResolutionContext context, CancellationToken cancellationToken) =>
+    /// <summary>Whether a script succeeds where the adapter will run. <c>sh</c> and <c>node</c> both take one after <c>-c</c> or <c>-e</c>.</summary>
+    private protected static async ValueTask<bool> SucceedsAsync(
+        RuntimeProcessExecutionBinding processes, DebugAdapterResolutionContext context, string program, string script, CancellationToken cancellationToken) =>
         (await processes.ProcessProvider.RunAsync(new ProcessInvocationSpec
         {
             Target = processes.ExecutionTarget,
-            Command = new ProcessCommandSpec { FileName = "sh", Arguments = ["-c", SeesItself], WorkingDirectory = context.WorkspaceRoot },
+            Command = new ProcessCommandSpec { FileName = program, Arguments = [program == "node" ? "-e" : "-c", script], WorkingDirectory = context.WorkspaceRoot },
             Policy = ProcessInvocationPolicy.Default with { Timeout = TimeSpan.FromSeconds(3) },
             Isolation = context.ProcessSandbox,
         }, cancellationToken: cancellationToken).ConfigureAwait(false)).ExitCode == 0;
@@ -67,18 +63,7 @@ public abstract class BuiltInBehavioralDebugAdapterFactory(
             context with { Resolution = context.Resolution with { ProbeArgumentsOverride = probeArguments } },
             cancellationToken).ConfigureAwait(false));
 
-    protected virtual DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
-        => transportKind == DebugAdapterTransportKind.EnvironmentStdio
-            ? plan
-            : plan with
-            {
-                Transport = plan.Transport with
-                {
-                    Kind = transportKind,
-                    AllocatesDynamicLoopbackEndpoint = true,
-                    DynamicEndpointMode = dynamicEndpointMode
-                }
-            };
+    protected virtual DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan) => plan;
 }
 
 /// <summary>
@@ -135,30 +120,60 @@ public sealed class NetCoreDbgAdapterFactory(StandardDebugAdapterFactory standar
 public sealed class CodeLldbAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(
         standardFactory,
-        ["--version"]);
+        ["--help"],
+        readsProcesses: true);
 
+/// <summary>Not every version knows <c>--version</c>: some wait for a client then.</summary>
+public sealed class LldbDapAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--help"], readsProcesses: true);
+
+/// <summary>It has no other way than a port, and picks a free one.</summary>
 public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(
-        standardFactory,
-        ["version"],
-        DebugAdapterTransportKind.EnvironmentTcpServer,
-        DebugDynamicEndpointMode.AdapterReportsSelectedPort)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["version"], readsProcesses: true)
+{
+    protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan) =>
+        plan with { Transport = DebugPortRelay.Shell(plan.Transport with { Arguments = [.. plan.CommandArguments, "--listen=127.0.0.1:0"] }) };
+}
+
+/// <summary>Its parts find each other over a socket in the temporary directory, and without one it waits for ever.</summary>
+public sealed class JavaScriptDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--help"])
+{
+    /// <summary>Programs may not use Unix sockets among each other here.</summary>
+    internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
+
+    private const string UsesSocket = """
+        const path = require("path").join(require("os").tmpdir(), `hpd-${process.pid}.sock`);
+        require("net").createServer().on("error", () => process.exit(1)).listen(path, () => process.exit(0));
+        """;
+
+    public override async ValueTask<DebugAdapterAvailability> ProbeAsync(
+        DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken = default)
+    {
+        var availability = await base.ProbeAsync(descriptor, context, cancellationToken).ConfigureAwait(false);
+        return availability.Kind != DebugAdapterAvailabilityKind.Available || context.ProcessExecution is not { } processes ||
+            EnvironmentPrograms.OnWindows(processes) ||
+            await SucceedsAsync(processes, context, "node", UsesSocket, cancellationToken).ConfigureAwait(false)
+                ? availability
+                : new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: CannotUseSockets);
+    }
+
+    protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan) =>
+        plan with { Transport = DebugPortRelay.JavaScript(plan.Transport with { Arguments = [.. plan.CommandArguments, "0", "127.0.0.1"] }) };
+}
+
+/// <summary>It starts the program itself, and is asked to only by its own arguments.</summary>
+public sealed class RubyDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"])
 {
     protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
     {
-        var arguments = plan.CommandArguments.Concat(["--listen=127.0.0.1:0"]).ToArray();
-        var configured = base.Configure(plan);
-        return configured with
+        if (!plan.Arguments.TryGetProperty("program", out var program))
+            return plan;
+        IEnumerable<string> arguments = plan.Arguments.TryGetProperty("args", out var given) ? given.EnumerateArray().Select(static argument => argument.GetString()!) : [];
+        return plan with
         {
-            CommandArguments = arguments,
-            Transport = configured.Transport with { Arguments = arguments }
+            Transport = DebugPortRelay.Ruby(plan.Transport with { Arguments = [.. plan.CommandArguments, "--port", "0", "--", program.GetString()!, .. arguments] })
         };
     }
 }
-
-public sealed class JavaScriptDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(
-        standardFactory,
-        ["--help"],
-        DebugAdapterTransportKind.EnvironmentTcpServer,
-        DebugDynamicEndpointMode.AppendSelectedPortAndLoopbackHost);

@@ -25,17 +25,7 @@ internal sealed class DebugSessionOperation(
     {
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
-            {
-                DebugSessionTree tree;
-                try { tree = manager.ResolveTree(scope, treeId); }
-                catch (KeyNotFoundException) { break; }
-                var snapshot = DebugSnapshotProjector.Project(tree);
-                if (string.Equals(snapshot.Status, "Terminated", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(snapshot.Status, "Faulted", StringComparison.OrdinalIgnoreCase))
-                    break;
-                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
-            }
+            await WaitForEndAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -45,16 +35,34 @@ internal sealed class DebugSessionOperation(
         }
 
         Interlocked.Exchange(ref _publicationState, 2);
-        IReadOnlyList<string> artifacts = [];
-        try
-        {
-            artifacts = manager.ResolveTree(scope, treeId).StoredArtifacts
-                .Select(static artifact => artifact.ContentId)
-                .Where(static contentId => !string.IsNullOrWhiteSpace(contentId))
-                .Cast<string>()
-                .ToArray();
-        }
-        catch (KeyNotFoundException) { }
+        if (!manager.TryResolveTerminal(scope, treeId, out var record))
+            return new AgentOperationCompletion("Debug session terminated.", []);
+        if (record.FinalStatus == "Faulted")
+            throw new InvalidOperationException($"The debugger '{record.AdapterId}' ended unexpectedly. {record.AdapterErrors}".Trim());
+        var artifacts = record.Artifacts
+            .Select(static artifact => artifact.ContentId)
+            .Where(static contentId => !string.IsNullOrWhiteSpace(contentId))
+            .ToArray();
         return new AgentOperationCompletion("Debug session terminated.", artifacts);
+    }
+
+    /// <summary>Until the tree is gone and what is kept of it is there.</summary>
+    private async Task WaitForEndAsync(CancellationToken cancellationToken)
+    {
+        // Its last session has ended: what is left takes a moment.
+        for (var ended = 0; ended < 40;)
+        {
+            try
+            {
+                if (DebugSnapshotProjector.Project(manager.ResolveTree(scope, treeId)).Status is "Terminated" or "Faulted")
+                    ended++;
+            }
+            catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException)
+            {
+                await manager.WaitForEndingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+        }
     }
 }

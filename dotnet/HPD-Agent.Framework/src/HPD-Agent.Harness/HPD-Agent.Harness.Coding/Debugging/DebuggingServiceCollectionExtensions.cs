@@ -21,6 +21,8 @@ public static class DebuggingServiceCollectionExtensions
         services.TryAddSingleton<CodeLldbAdapterFactory>();
         services.TryAddSingleton<DelveAdapterFactory>();
         services.TryAddSingleton<JavaScriptDebugAdapterFactory>();
+        services.TryAddSingleton<RubyDebugAdapterFactory>();
+        services.TryAddSingleton<LldbDapAdapterFactory>();
         services.TryAddSingleton<IDebugAdapterToolSearchPolicy, CatalogCommandDebugAdapterToolSearchPolicy>();
         services.TryAddSingleton<IDebugAdapterToolResolver, EnvironmentDebugAdapterToolResolver>();
         services.TryAddTransient<IDebugTerminalRecordStore, DebugTerminalRecordStore>();

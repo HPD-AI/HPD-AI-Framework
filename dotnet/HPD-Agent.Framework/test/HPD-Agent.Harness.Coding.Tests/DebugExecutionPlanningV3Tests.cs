@@ -717,6 +717,56 @@ public sealed class DebugExecutionPlanningV3Tests
     }
 
     [Fact]
+    public async Task A_manager_that_ends_waits_for_a_tree_that_is_already_ending()
+    {
+        var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
+        await using var reservation = manager.ReserveTree(
+            "session", "thread", "environment", 1, "tree");
+        using var arguments = JsonDocument.Parse("{}");
+        var adapter = AdapterPlan(arguments.RootElement);
+        var runtime = new DebugRuntimeBinding
+        {
+            AgentRuntimeRegistrationId = manager.RuntimeId,
+            SessionId = "session",
+            ThreadId = "thread",
+            SessionManager = manager,
+            Workspace = TestRuntimeWorkspace.Create(
+                Path.GetTempPath()),
+            EventScope = new(null, "session", "thread"),
+            State = new()
+        };
+        var tree = new DebugSessionTree
+        {
+            Ownership = reservation.Ownership,
+            RootSessionId = "root",
+            RuntimeBinding = runtime,
+            Authorization = DebugTreeAuthorization.Create(
+                runtime,
+                reservation.Ownership,
+                adapter,
+                DebugSemanticStartKind.DirectLaunch,
+                "test",
+                new()),
+            Artifacts = new DebugArtifactWriter(
+                null,
+                ContentScope.Create("debug:test"),
+                new Dictionary<string, string>())
+        };
+        var ended = new TaskCompletionSource();
+        tree.OwnedResources.Enqueue(new SlowOwnedResource(ended.Task));
+        reservation.Commit(tree);
+
+        var ending = manager.RetainAndDisposeAsync(new(manager.RuntimeId, "session", "thread"), "tree", "Terminated", "TEST").AsTask();
+        var all = manager.DisposeAsync().AsTask();
+        await Task.WhenAny(all, Task.Delay(100));
+
+        all.IsCompleted.Should().BeFalse("a debugger would outlive its agent");
+        ended.SetResult();
+        await all.WaitAsync(TimeSpan.FromSeconds(5));
+        await ending;
+    }
+
+    [Fact]
     public async Task Terminal_factory_removes_all_live_output_tokens()
     {
         await using var manager = new DebugSessionManager(
@@ -1280,6 +1330,14 @@ public sealed class DebugExecutionPlanningV3Tests
             TerminalSpec size,
             CancellationToken cancellationToken = default)
             => ValueTask.CompletedTask;
+    }
+
+    private sealed class SlowOwnedResource(Task ended) : IDebugOwnedResource
+    {
+        public string Kind => "slow";
+        public string SafeIdentity => "slow";
+        public ValueTask StopAsync(string reason, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => new(ended);
     }
 
     private sealed class CallbackOwnedResource(Action dispose) : IDebugOwnedResource

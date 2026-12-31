@@ -168,6 +168,33 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
         fixture.Manager.ListTrees(fixture.Scope).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task A_debugger_that_ends_unexpectedly_fails_its_operation_with_what_it_wrote()
+    {
+        await using var fixture = new Fixture();
+        var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, result.DebugTreeId).ObserveAsync(CancellationToken.None).AsTask();
+
+        await fixture.Starter.Transport!.FeedDiagnosticAsync("Couldn't find a valid ICU package."u8.ToArray());
+        await Task.Delay(100);
+        fixture.Starter.Transport.Complete();
+
+        (await FluentActions.Awaiting(() => observed.WaitAsync(TimeSpan.FromSeconds(10))).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("The debugger 'fixture' ended unexpectedly. Couldn't find a valid ICU package.");
+    }
+
+    [Fact]
+    public async Task A_session_that_ended_before_it_was_looked_at_has_not_failed()
+    {
+        await using var fixture = new Fixture();
+        var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        await fixture.Manager.RetainAndDisposeAsync(fixture.Scope, result.DebugTreeId, "Terminated", "ADAPTER_TERMINATED");
+
+        var completion = await new DebugSessionOperation(fixture.Manager, fixture.Scope, result.DebugTreeId).ObserveAsync(CancellationToken.None);
+
+        completion.Summary.Should().Be("Debug session terminated.");
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public Fixture(DebugTerminalRecordStoreOptions? terminalOptions = null)

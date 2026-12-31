@@ -1,10 +1,169 @@
 {
+  "debugpy": {
+    "program": "python3",
+    "install": {
+      "all": [
+        "python3 -m pip install debugpy"
+      ]
+    },
+    "version": "python3 -m debugpy --version",
+    "files": {
+      "pyproject.toml": "",
+      "main.py": "value = 40\nvalue += 2\nprint(value)\n"
+    },
+    "target": {
+      "targetKind": "sourceFile",
+      "path": "main.py"
+    },
+    "file": "main.py",
+    "line": 3
+  },
+  "gdb": {
+    "program": "gdb",
+    "install": {
+      "linux": [
+        "apt-get install -y gdb"
+      ]
+    },
+    "version": "gdb --version",
+    "files": {
+      "Makefile": "main: main.c\n\tcc -g -O0 -o main main.c\n",
+      "main.c": "#include <stdio.h>\n\nint main(void) {\n    int value = 40;\n    value += 2;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n"
+    },
+    "prepare": [
+      "make"
+    ],
+    "target": {
+      "targetKind": "executable",
+      "path": "main"
+    },
+    "file": "main.c",
+    "line": 6
+  },
+  "lldb-dap": {
+    "program": "lldb-dap",
+    "install": {
+      "linux": [
+        "apt-get install -y lldb"
+      ],
+      "macos": [
+        "xcode-select --install"
+      ]
+    },
+    "version": "lldb-dap --version",
+    "files": {
+      "Makefile": "main: main.c\n\tcc -g -O0 -o main main.c\n",
+      "main.c": "#include <stdio.h>\n\nint main(void) {\n    int value = 40;\n    value += 2;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n"
+    },
+    "prepare": [
+      "make"
+    ],
+    "target": {
+      "targetKind": "executable",
+      "path": "main"
+    },
+    "file": "main.c",
+    "line": 6
+  },
+  "codelldb": {
+    "program": "codelldb",
+    "install": {
+      "all": [
+        "Download the package for the system from https://github.com/vadimcn/codelldb/releases, unpack it, and put extension/adapter on the PATH"
+      ]
+    },
+    "version": "codelldb --version",
+    "files": {
+      "Makefile": "main: main.c\n\tcc -g -O0 -o main main.c\n",
+      "main.c": "#include <stdio.h>\n\nint main(void) {\n    int value = 40;\n    value += 2;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n"
+    },
+    "prepare": [
+      "make"
+    ],
+    "target": {
+      "targetKind": "executable",
+      "path": "main"
+    },
+    "file": "main.c",
+    "line": 6
+  },
   "delve": {
     "program": "dlv",
-    "install": { "all": ["go install github.com/go-delve/delve/cmd/dlv@latest"] },
+    "install": {
+      "all": [
+        "go install github.com/go-delve/delve/cmd/dlv@latest"
+      ]
+    },
     "version": "dlv version",
-    "files": { "go.mod": "module example\n\ngo 1.22\n", "main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvalue := 40\n\tvalue += 2\n\tfmt.Println(value)\n}\n" },
-    "target": { "targetKind": "sourceFile", "path": "main.go" },
-    "file": "main.go", "line": 8
+    "files": {
+      "go.mod": "module example\n\ngo 1.22\n",
+      "main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvalue := 40\n\tvalue += 2\n\tfmt.Println(value)\n}\n"
+    },
+    "target": {
+      "targetKind": "sourceFile",
+      "path": "main.go"
+    },
+    "file": "main.go",
+    "line": 8
+  },
+  "javascript": {
+    "program": "js-debug-adapter",
+    "install": {
+      "all": [
+        "Download js-debug-dap from https://github.com/microsoft/vscode-js-debug/releases, unpack it, and put a script js-debug-adapter that runs node js-debug/src/dapDebugServer.js on the PATH"
+      ]
+    },
+    "version": "node --version",
+    "files": {
+      "package.json": "{}\n",
+      "main.js": "let value = 40;\nvalue += 2;\nconsole.log(value);\n"
+    },
+    "target": {
+      "targetKind": "sourceFile",
+      "path": "main.js"
+    },
+    "file": "main.js",
+    "line": 3
+  },
+  "rdbg": {
+    "program": "rdbg",
+    "install": {
+      "all": [
+        "gem install debug"
+      ]
+    },
+    "version": "rdbg --version",
+    "files": {
+      "Rakefile": "",
+      "main.rb": "value = 40\nvalue += 2\nputs value\n"
+    },
+    "target": {
+      "targetKind": "sourceFile",
+      "path": "main.rb"
+    },
+    "file": "main.rb",
+    "line": 3
+  },
+  "netcoredbg": {
+    "program": "netcoredbg",
+    "install": {
+      "all": [
+        "Download the package for the system from https://github.com/Samsung/netcoredbg/releases, unpack it, and put its folder on the PATH"
+      ]
+    },
+    "version": "netcoredbg --version",
+    "files": {
+      "App.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n\n</Project>\n",
+      "Program.cs": "int value = 40;\nvalue += 2;\nSystem.Console.WriteLine(value);\n"
+    },
+    "prepare": [
+      "dotnet build"
+    ],
+    "target": {
+      "targetKind": "executable",
+      "path": "bin/Debug/net10.0/App.dll"
+    },
+    "file": "Program.cs",
+    "line": 3
   }
 }

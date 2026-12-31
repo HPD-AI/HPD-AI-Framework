@@ -87,6 +87,8 @@ public sealed record DebugAdapterSelectionResult
                 $"{commands} was not found or was built without Python.",
             Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
                 $"{commands} cannot see the processes here, as in a sandbox inside a container.",
+            Adapters.JavaScriptDebugAdapterFactory.CannotUseSockets =>
+                $"{commands} needs Unix sockets, which programs may not use here.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY" => $"the environment's limits do not let {commands} start.",

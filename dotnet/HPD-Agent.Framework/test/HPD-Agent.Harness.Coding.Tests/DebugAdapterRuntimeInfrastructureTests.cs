@@ -149,6 +149,7 @@ public sealed class DebugAdapterRuntimeInfrastructureTests
         if (secondStopProperty is not null)
             value.GetProperty(secondStopProperty).GetBoolean().Should().BeTrue();
         if (adapterId == "delve") value.GetProperty("mode").GetString().Should().Be("debug");
+        if (adapterId == "lldb-dap") value.GetProperty("disableASLR").GetBoolean().Should().BeFalse("a container does not allow it");
         if (adapterId == "javascript") value.GetProperty("type").GetString().Should().Be("pwa-node");
     }
 

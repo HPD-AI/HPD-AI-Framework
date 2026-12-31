@@ -43,6 +43,7 @@ public sealed class GdbAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("lldb-dap")]
+[DebugAdapterFactory(typeof(LldbDapAdapterFactory))]
 public sealed class LldbDapAdapterDeclaration;
 
 [HpdDebugAdapter("codelldb")]
@@ -85,5 +86,6 @@ public sealed class JavaScriptDebugAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.SourceFile | DebugTargetKind.ProjectDirectory | DebugTargetKind.Process | DebugTargetKind.RegisteredRemoteEndpoint)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile)]
 [DebugAdapterCommandHint("rdbg")]
-[DebugAdapterArgumentHints("--open", "--command", "--")]
+[DebugAdapterArgumentHints("--open")]
+[DebugAdapterFactory(typeof(RubyDebugAdapterFactory))]
 public sealed class RubyDebugAdapterDeclaration;

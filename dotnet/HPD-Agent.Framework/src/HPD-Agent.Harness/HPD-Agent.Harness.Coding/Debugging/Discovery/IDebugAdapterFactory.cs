@@ -37,17 +37,9 @@ public sealed record DebugAdapterResolutionContext
 public enum DebugAdapterTransportKind
 {
     EnvironmentStdio,
-    EnvironmentTcpServer,
     ApprovedTcpConnect,
     ApprovedUnixSocket,
     HostCallback
-}
-
-public enum DebugDynamicEndpointMode
-{
-    None,
-    AdapterReportsSelectedPort,
-    AppendSelectedPortAndLoopbackHost
 }
 
 public sealed record DebugAdapterTransportPlan
@@ -58,9 +50,6 @@ public sealed record DebugAdapterTransportPlan
     public string? EndpointId { get; init; }
     public string? AuthorizedAddress { get; init; }
     public string? AuthorityReference { get; init; }
-    public bool AllocatesDynamicLoopbackEndpoint { get; init; }
-    public DebugDynamicEndpointMode DynamicEndpointMode { get; init; }
-    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 public sealed record DebugAdapterToolProvenance
@@ -142,7 +131,6 @@ public sealed record DebugAdapterStartPlan
     public string TransportKind => Transport.Kind switch
     {
         DebugAdapterTransportKind.EnvironmentStdio => "stdio",
-        DebugAdapterTransportKind.EnvironmentTcpServer => "environment-tcp-server",
         DebugAdapterTransportKind.ApprovedTcpConnect => "approved-tcp-connect",
         DebugAdapterTransportKind.ApprovedUnixSocket => "approved-unix-socket",
         DebugAdapterTransportKind.HostCallback => "host-callback",
