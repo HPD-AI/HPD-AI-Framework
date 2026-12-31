@@ -79,12 +79,22 @@ public sealed class LinuxProcessDomainTests : IDisposable
     public async Task WhateverEndsFirst_NothingIsLeft(string first)
     {
         await using var sandboxes = Sandboxes();
-        // In a session of its own and without a parent, as a daemon is.
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "wait.py"), """
+            import socket
+            server = socket.socket(socket.AF_UNIX); server.bind("/tmp/full"); server.listen(0)
+            first = socket.socket(socket.AF_UNIX); first.connect("/tmp/full")
+            open("waiting", "w").write("1\n")
+            socket.socket(socket.AF_UNIX).connect("/tmp/full")
+            """);
+        // One waits for a connection. The other is in a session of its own and without a parent, as a daemon is.
         using var command = await StartAsync(sandboxes, "one",
-            "(setsid sh -c 'trap \"\" TERM HUP; echo $$ > daemon; while :; do sleep 0.05; done' >/dev/null 2>&1 &); echo $PPID > first; until [ -e done ]; do sleep 0.05; done");
+            "python3 wait.py >/dev/null 2>&1 & (setsid sh -c 'trap \"\" TERM HUP; echo $$ > daemon; while :; do sleep 0.05; done' >/dev/null 2>&1 &); echo $PPID > first; until [ -e done ]; do sleep 0.05; done");
         int daemon = int.Parse(await ReadAsync("daemon"), CultureInfo.InvariantCulture);
         int init = int.Parse(await ReadAsync("first"), CultureInfo.InvariantCulture);
         IsRunning(daemon).Should().BeTrue();
+        await ReadAsync("waiting");
+        await Task.Delay(200);
 
         if (first == "the watcher")
             Process.GetProcessById(ChildrenOf(init).Min()).Kill(); // It is started before the command.

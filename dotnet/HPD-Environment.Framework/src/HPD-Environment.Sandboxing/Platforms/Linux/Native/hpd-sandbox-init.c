@@ -122,6 +122,9 @@ static void start_watcher(void) {
     _exit(0);
 }
 
+/* How long to wait before what gives no sign is tried again. */
+#define PAUSE_MILLISECONDS 20
+
 /* ---- What the command may not do ---- */
 
 /* The Unix sockets the command may connect to: none, those made in this sandbox, or all it finds. */
@@ -275,12 +278,9 @@ static int restrict_command(void) {
 
     emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog filter = { .len = length, .filter = program };
-    /* Go stops its threads with signals all the time. A connection that was made must not be asked for again after one. */
-    unsigned flags = (is_asked() ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0) |
-        (unix_sockets == OWN_SOCKETS ? 1 << 5 /* SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV */ : 0);
-    int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, flags, &filter);
-    if (questions < 0 && errno == EINVAL && unix_sockets == OWN_SOCKETS) {
-        unix_sockets = NO_SOCKETS; /* Before Linux 5.19. */
+    int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, is_asked() ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0, &filter);
+    if (questions < 0 && errno == EBUSY && !own_domain) {
+        unix_sockets = NO_SOCKETS; /* Something around this sandbox answers questions already, and the kernel allows only one. */
         return restrict_command();
     }
     if (questions < 0)
@@ -348,17 +348,21 @@ static int is_own(const struct seccomp_data *call) {
  * The one thing a network of the sandbox's own does not keep apart is a Unix socket with a path: whoever sees the path reaches it, also a
  * container engine's. The kernel lists the sockets that were made in this network, with the files they were bound to, so one of the
  * sandbox's own can be told from others. The connection is then made here. Were the command to go on with its call after the check, another
- * of its threads could have put another path, or another socket, in place.
+ * of its threads could have put another path, or another socket, in place. The price is that every connection is made here, also one by
+ * TCP: a program's own Landlock rules about connections do not count then, and a program nobody may look into can make none.
  */
 
-/* Whether a socket of this network is bound to the file. With file == NULL, whether the kernel can say. */
+/*
+ * Whether a socket of this network listens at the file. With file == NULL, whether the kernel can say. One that does not listen proves
+ * nothing: what a listener outside accepted from here is listed as well, with the listener's file.
+ */
 static int is_made_here(const struct stat *file) {
     int kernel = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_SOCK_DIAG);
     if (kernel < 0)
         return 0;
     struct { struct nlmsghdr head; struct unix_diag_req text; } request = {
         .head = { .nlmsg_len = sizeof request, .nlmsg_type = SOCK_DIAG_BY_FAMILY, .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP },
-        .text = { .sdiag_family = AF_UNIX, .udiag_states = ~0U, .udiag_show = UDIAG_SHOW_VFS },
+        .text = { .sdiag_family = AF_UNIX, .udiag_states = 1U << 10 /* listening */, .udiag_show = UDIAG_SHOW_VFS },
     };
     int found = 0, more = send(kernel, &request, sizeof request, 0) == sizeof request;
     while (more) {
@@ -378,7 +382,10 @@ static int is_made_here(const struct stat *file) {
                 if (item->rta_type != UNIX_DIAG_VFS)
                     continue;
                 struct unix_diag_vfs *bound = RTA_DATA(item);
-                /* It gives half of the file's number. One that needs more is not told from others, and not taken for the same. */
+                /*
+                 * It gives half of the file's number. A file whose number needs more is refused. On btrfs the two devices differ, so
+                 * every one is, which is as well: files of different subvolumes have the same number there.
+                 */
                 found |= file->st_ino == bound->udiag_vfs_ino &&
                     (major(file->st_dev) << 20 | minor(file->st_dev)) == bound->udiag_vfs_dev;
             }
@@ -386,24 +393,6 @@ static int is_made_here(const struct stat *file) {
     }
     close(kernel);
     return found;
-}
-
-static int open_process(pid_t process) {
-    return (int)syscall(434 /* pidfd_open */, process, 0);
-}
-
-static int take_descriptor(int process, int descriptor) {
-    return (int)syscall(438 /* pidfd_getfd */, process, descriptor, 0);
-}
-
-/* An older kernel, or a container that forbids one of the calls, cannot do it. */
-static int can_connect_for_others(void) {
-    int own = open_process(getpid()), taken = own < 0 ? -1 : take_descriptor(own, own);
-    struct iovec bytes = { &own, sizeof own };
-    int can = taken >= 0 && process_vm_readv(getpid(), &bytes, 1, &bytes, 1, 0) == sizeof own && is_made_here(NULL);
-    close(taken);
-    close(own);
-    return can;
 }
 
 /* The process a thread belongs to. */
@@ -416,6 +405,29 @@ static pid_t process_of(pid_t thread) {
     text[got > 0 ? got : 0] = '\0';
     const char *line = strstr(text, "\nTgid:");
     return line == NULL ? -1 : (pid_t)atoi(line + 6);
+}
+
+/* The thread itself from Linux 6.9 on, because it can outlive the first of its process. */
+static int open_thread(pid_t thread) {
+    int opened = (int)syscall(434 /* pidfd_open */, thread, O_EXCL /* PIDFD_THREAD */);
+    return opened >= 0 ? opened : (int)syscall(434, process_of(thread), 0);
+}
+
+static int take_descriptor(int process, int descriptor) {
+    return (int)syscall(438 /* pidfd_getfd */, process, descriptor, 0);
+}
+
+/* An older kernel, or a container that forbids one of the calls, cannot do it. Neither can one whose /proc has other numbers than here. */
+static int can_connect_for_others(void) {
+    char self[16] = { 0 };
+    if (readlink("/proc/self", self, sizeof self - 1) <= 0 || atoi(self) != getpid() || syscall(SYS_close_range, ~0U, ~0U, 0) != 0)
+        return 0;
+    int own = open_thread(getpid()), taken = own < 0 ? -1 : take_descriptor(own, own);
+    struct iovec bytes = { &own, sizeof own };
+    int can = taken >= 0 && process_vm_readv(getpid(), &bytes, 1, &bytes, 1, 0) == sizeof own && is_made_here(NULL);
+    close(taken);
+    close(own);
+    return can;
 }
 
 /* Opens the file at the path as the thread sees it, without following it further than to the socket. */
@@ -431,9 +443,44 @@ static int open_socket(pid_t thread, const char *path) {
     return file;
 }
 
+static int is_waiting(int questions, uint64_t question) {
+    return ioctl(questions, SECCOMP_IOCTL_NOTIF_ID_VALID, &question) == 0;
+}
+
+/*
+ * Connects as the socket would by itself, waiting or not. The wait is made of short ones, and ends when the thread's does: a signal takes
+ * it out of its call, and it may then ask again. Whoever is connected already had such a signal between the connection and the answer.
+ */
+static int connect_patiently(int questions, uint64_t question, int socket, const struct sockaddr *address, socklen_t size) {
+    int flags = fcntl(socket, F_GETFL), waits = (flags & O_NONBLOCK) == 0;
+    struct timeval limit = { 0 };
+    socklen_t length_of_limit = sizeof limit;
+    getsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &limit, &length_of_limit);
+    long left = limit.tv_sec * 1000 + limit.tv_usec / 1000;
+    int limited = left > 0;
+    for (;;) {
+        if (waits)
+            fcntl(socket, F_SETFL, flags | O_NONBLOCK);
+        int error = connect(socket, address, size) == 0 ? 0 : errno;
+        if (waits)
+            fcntl(socket, F_SETFL, flags);
+        if (error == 0 || error == EISCONN)
+            return 0;
+        int coming = error == EINPROGRESS || error == EALREADY;
+        if (!waits || (!coming && error != EAGAIN))
+            return error;
+        if (limited && (left -= PAUSE_MILLISECONDS) < 0)
+            return coming ? EINPROGRESS : EAGAIN;
+        struct pollfd ready = { .fd = coming ? socket : -1, .events = POLLOUT };
+        poll(&ready, 1, PAUSE_MILLISECONDS);
+        if (!is_waiting(questions, question))
+            return EINTR;
+    }
+}
+
 /* Makes the connection a thread of the command asked for. Returns the error, or 0. */
 static int connect_for(int questions, const struct seccomp_notif *question) {
-    int process = open_process(process_of((pid_t)question->pid));
+    int process = open_thread((pid_t)question->pid);
     int socket = process < 0 ? -1 : take_descriptor(process, (int)question->data.args[0]);
     if (socket < 0)
         return process < 0 ? EACCES : errno;
@@ -446,7 +493,7 @@ static int connect_for(int questions, const struct seccomp_notif *question) {
     if (size > 0 && process_vm_readv((pid_t)question->pid, &here, 1, &there, 1, 0) != size)
         return EFAULT;
     /* All of that was the thread's own only if it still waits: its number could be another's by now. */
-    if (ioctl(questions, SECCOMP_IOCTL_NOTIF_ID_VALID, &question->id) != 0)
+    if (!is_waiting(questions, question->id))
         return EACCES;
 
     int family;
@@ -469,7 +516,7 @@ static int connect_for(int questions, const struct seccomp_notif *question) {
         size = (int)offsetof(struct sockaddr_un, sun_path) +
             snprintf(address.text.sun_path, sizeof address.text.sun_path, "/proc/self/fd/%d", file) + 1;
     }
-    return connect(socket, &address.any, (socklen_t)size) == 0 ? 0 : errno;
+    return connect_patiently(questions, question->id, socket, &address.any, (socklen_t)size);
 }
 
 /* ---- Answers ---- */
@@ -494,6 +541,12 @@ static void answer(int questions) {
         pid_t helper = fork();
         if (helper > 0)
             return;
+        if (helper == 0) {
+            /* Not one of this process's own stays open, or the watcher would not see it end. */
+            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+            questions = dup2(questions, 3);
+            syscall(SYS_close_range, 4, ~0U, 0);
+        }
         reply.text.error = helper < 0 ? -EAGAIN : -connect_for(questions, &question.text);
         ioctl(questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
         if (helper == 0)
@@ -571,7 +624,6 @@ static void add_port(const char *port, const char *path) {
     add((struct forward){ .listener = listener, .port = (uint16_t)atoi(port) }, "--port");
 }
 
-#define PAUSE_MILLISECONDS 20
 #define PATIENCE_SECONDS 10
 
 static time_t now(void) {

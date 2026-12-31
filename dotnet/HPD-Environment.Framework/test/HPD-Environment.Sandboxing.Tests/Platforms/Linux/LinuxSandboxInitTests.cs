@@ -56,7 +56,7 @@ public sealed class LinuxSandboxInitTests : IDisposable
         Skip.IfNot(File.Exists("/usr/bin/python3") && (!domains || LinuxProcessDomain.IsAvailable), "Needs python3, and Landlock.");
         using var outside = Listen("outside");
         await File.WriteAllTextAsync(Path.Combine(_directory, "talk.py"), """
-            import os, signal, socket, sys, threading, time
+            import os, signal, socket, subprocess, sys, threading, time
             UNIX = socket.AF_UNIX
             outside = sys.argv[1]
             def connect(path, kind=socket.SOCK_STREAM):
@@ -74,6 +74,11 @@ public sealed class LinuxSandboxInitTests : IDisposable
                 try: connect(path)
                 except OSError as error: return error.strerror
                 return "CONNECTED"
+            def reason_of(action):
+                try: action()
+                except TimeoutError: return "gave up"
+                except OSError as error: return error.strerror
+                return "CONNECTED"
             os.chdir("/tmp")
             print(talk("/tmp/full"), talk("relative"), talk("\0name")[0], talk("/tmp/packets", socket.SOCK_SEQPACKET)[0])
             print(reason("/tmp/none"), "|", reason("/tmp/full"), "|", reason(outside))
@@ -81,10 +86,20 @@ public sealed class LinuxSandboxInitTests : IDisposable
             print(reason("/tmp/link"))
             # One that waits is not asked for twice when signals come.
             server = socket.socket(UNIX); server.bind("/tmp/busy"); server.listen(0); first = connect("/tmp/busy")
-            signal.signal(signal.SIGALRM, lambda *_: None); signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
+            signal.signal(signal.SIGALRM, lambda *_: None); signal.siginterrupt(signal.SIGALRM, False); signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
             threading.Timer(0.3, lambda: [server.accept() for _ in range(2)]).start()
             connect("/tmp/busy"); signal.setitimer(signal.ITIMER_REAL, 0)
             print("waited")
+            # One that gives up is let go, and nobody goes on waiting for it.
+            def give_up(*_): raise TimeoutError
+            fill = connect("/tmp/busy"); signal.signal(signal.SIGALRM, give_up); signal.setitimer(signal.ITIMER_REAL, 0.1)
+            print(reason_of(lambda: connect("/tmp/busy")))
+            time.sleep(0.2)
+            print(subprocess.run("cat /proc/[0-9]*/comm 2>/dev/null | grep -cx init", shell=True, capture_output=True, text=True).stdout.strip()
+                if sys.argv[2] == "False" else 1)
+            # TCP is as it was.
+            tcp = socket.create_server(("127.0.0.1", 0))
+            print(socket.create_connection(tcp.getsockname()).getpeername() == tcp.getsockname(), reason_of(lambda: socket.create_connection(("127.0.0.1", 9))))
             own = socket.socket(UNIX); own.bind("/tmp/own"); own.listen(50)
             threading.Thread(target=lambda: [own.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
             def switch():
@@ -102,18 +117,42 @@ public sealed class LinuxSandboxInitTests : IDisposable
             """.ReplaceLineEndings("\n"));
 
         var (code, output) = await RunAsync(Plan(ProcessIsolationPolicy.Default.UnixSockets, null), domains,
-            "/usr/bin/python3", Path.Combine(_directory, "talk.py"), Path.Combine(_directory, "outside"));
+            "/usr/bin/python3", Path.Combine(_directory, "talk.py"), Path.Combine(_directory, "outside"), $"{domains}");
 
         output.Should().Be("""
             ('hello', '/tmp/full') ('hello', 'relative') hello hello
             No such file or directory | Connection refused | Connection refused
             Connection refused
             waited
+            gave up
+            1
+            True Connection refused
             ['/tmp/own', 'Connection refused']
 
             """.ReplaceLineEndings("\n"));
         code.Should().Be(0);
         outside.Poll(0, SelectMode.SelectRead).Should().BeFalse("nobody connected");
+    }
+
+    /// <summary>
+    /// A container on a kernel without domains. The first process cannot find the programs in <c>/proc</c> there, so they get no Unix sockets.
+    /// Everything else goes on.
+    /// </summary>
+    [SkippableFact]
+    public async Task In_a_container_without_domains_only_Unix_sockets_are_missing()
+    {
+        RequireTools();
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        await using var manager = new SandboxIsolationManager(new LinuxSandboxHost { InContainer = true, ProcessDomains = false });
+        var command = await manager.WrapCommandAsync(CommandInvocation.From("/usr/bin/python3", ["-c", """
+            import socket
+            server = socket.create_server(("127.0.0.1", 0))
+            socket.create_connection(server.getsockname())
+            try: socket.socket(socket.AF_UNIX)
+            except OSError as error: print("connected,", error.strerror)
+            """.ReplaceLineEndings("\n")], "/"), Plan(ProcessIsolationPolicy.Default.UnixSockets, null));
+
+        (await StartAsync(command)).Should().Be((0, "connected, Permission denied\n"));
     }
 
     private Socket Listen(string name)
