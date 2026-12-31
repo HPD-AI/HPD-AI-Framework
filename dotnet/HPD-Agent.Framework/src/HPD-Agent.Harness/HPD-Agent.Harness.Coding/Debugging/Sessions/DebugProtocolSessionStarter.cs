@@ -85,9 +85,17 @@ internal sealed class DebugProtocolSessionStarter(
                 ct => ConfigureAsync(session, breakpoints, adapterPlan.EntryFunction, breakpointPolicy, order, ct), lifetime);
             registerHandlers(session, tree, coordinator, request);
 
-            session.Capabilities = await session.Protocol.InitializeAsync(
-                initializePolicy.Create(adapterPlan.AdapterId, request.InitializeFeatures),
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                session.Capabilities = await session.Protocol.InitializeAsync(
+                    initializePolicy.Create(adapterPlan.AdapterId, request.InitializeFeatures),
+                    cancellationToken).ConfigureAwait(false);
+                order.Initialized.TrySetResult();
+            }
+            finally
+            {
+                order.Initialized.TrySetCanceled(CancellationToken.None);
+            }
             session.State.Transition(DebugSessionStatus.Configuring);
             var attaches = adapterPlan.AttachesToStart || adapterPlan.Method == DebugAdapterStartMethod.Attach;
             phase = attaches
@@ -167,11 +175,13 @@ internal sealed class DebugProtocolSessionStarter(
         StartOrder order,
         CancellationToken cancellationToken)
     {
-        // An adapter may be ready for breakpoints before it was told what to start, and refuse them until then.
-        if (!order.BreakpointsFirst)
-            await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // An adapter says that it is ready for breakpoints right behind its answer to the first request, which may not have been taken in yet.
+            await order.Initialized.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // It may say so before it was told what to start, and refuse them until then.
+            if (!order.BreakpointsFirst)
+                await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             await DebugBreakpointProtocolApplier.ApplyAllAsync(
                 session, breakpoints, cancellationToken, entryFunction).ConfigureAwait(false);
             EnsureBreakpointPolicy(
@@ -209,6 +219,7 @@ internal sealed class DebugProtocolSessionStarter(
     private sealed class StartOrder
     {
         internal required bool BreakpointsFirst { get; init; }
+        internal TaskCompletionSource Initialized { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Set { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

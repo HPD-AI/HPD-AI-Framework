@@ -102,7 +102,8 @@ internal sealed partial class ToolRun : TaskRun
             : edits[^1].Contains("<diagnostic ", StringComparison.Ordinal) || !edits[^1].Contains("status=\"available\"", StringComparison.Ordinal)
                 ? OracleResult.Fail("the last edit was not answered with a file without errors")
             : file.ReplaceLineEndings("\n") != _case.GetProperty("files").GetProperty(File).GetString()!.ReplaceLineEndings("\n") ? OracleResult.Fail("the file is not as it was")
-            : !Regex.IsMatch(ctx.OutputText, says) ? OracleResult.Fail("the error was reported, and the agent did not say so")
+            // An answer in Markdown may write \` for `.
+            : !Regex.IsMatch(ctx.OutputText.Replace("\\`", "`", StringComparison.Ordinal), says) ? OracleResult.Fail("the error was reported, and the agent did not say so")
             : OracleResult.Pass();
     }
 

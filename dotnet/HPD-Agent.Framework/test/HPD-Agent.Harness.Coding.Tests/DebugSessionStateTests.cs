@@ -26,6 +26,44 @@ public sealed class DebugSessionStateTests
     }
 
     [Fact]
+    public async Task A_list_of_threads_that_was_asked_for_before_the_stop_does_not_undo_it()
+    {
+        await using var transport = new InMemoryDebugProtocolTransport();
+        await using var manager = new DebugSessionManager(
+            new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
+        await using var reservation = manager.ReserveTree(
+            "owner", "thread", "env", 1, "tree");
+        var tree = Tree(reservation.Ownership, "root", manager, Plan());
+        var session = Session("root", "root", transport);
+        session.State.Transition(DebugSessionStatus.Initializing);
+        session.State.Transition(DebugSessionStatus.Configuring);
+        session.State.ObserveConfigured();
+        session.State.ObserveThread(5);
+        tree.AddSession(session);
+        reservation.Commit(tree);
+        var semantics = new DebugSemanticService(manager);
+        var scope = Scope(manager, "owner", "thread");
+
+        var asked = semantics.ThreadsAsync(scope, "tree", null, CancellationToken.None).AsTask();
+        await AnswerAsync("""[{"id":-1,"name":"Dummy"}]""", () => session.State.ObserveStopped(1, allThreadsStopped: true, "entry", null));
+        var threads = await asked;
+        var askedAgain = semantics.ThreadsAsync(scope, "tree", null, CancellationToken.None).AsTask();
+        await AnswerAsync("""[{"id":1,"name":"main"}]""", static () => { });
+        var later = await askedAgain;
+
+        threads.Should().Contain(static thread => thread.ThreadId == 1 && thread.IsStopped && thread.IsPrimaryStoppedThread);
+        later.Should().ContainSingle().Which.Should().Match<DebugSemanticThread>(static thread => thread.ThreadId == 1 && thread.IsStopped);
+
+        async Task AnswerAsync(string list, Action before)
+        {
+            var request = await ReadWrittenMessageAsync(transport);
+            before();
+            await transport.FeedProtocolAsync(DebugProtocolFramer.Encode(Encoding.UTF8.GetBytes(
+                $$$"""{"seq":2,"type":"response","request_seq":{{{request.GetProperty("seq").GetInt32()}}},"success":true,"command":"threads","body":{"threads":{{{list}}} } }""")));
+        }
+    }
+
+    [Fact]
     public async Task Unsupported_breakpoint_capabilities_win_before_opaque_token_resolution()
     {
         await using var transport = new InMemoryDebugProtocolTransport();

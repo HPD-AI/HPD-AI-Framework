@@ -476,6 +476,60 @@ public sealed class LanguageServerMiddlewareTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterFunctionAsync_SaysOnceWhatWentWrongInTheServer_WhenItFoundNoError(bool error)
+    {
+        var tempRoot = CreateTempRoot();
+        var path = Path.Combine(tempRoot, "A.kt");
+        await File.WriteAllTextAsync(path, "class A\n");
+        var service = new FakeLanguageServerService
+        {
+            HasServer = true,
+            Diagnostics =
+            [
+                new LanguageServerDiagnosticSet
+                {
+                    Path = path,
+                    ServerId = "kotlin-lsp",
+                    Source = LanguageServerDiagnosticSource.Publish,
+                    Diagnostics = error ? [new LanguageServerDiagnostic { Severity = LanguageServerDiagnosticSeverity.Error, Message = "Wrong." }] : [],
+                    Trouble = "Could not load the project."
+                }
+            ]
+        };
+        var middleware = CodingLanguageServerMiddleware.CreateForTesting(new LanguageServerOptions(), service);
+        var agentContext = CreateAgentContext(new CapturingEventCoordinator());
+        var mutation = new CodingFileMutationSnapshot
+        {
+            ToolName = "EditFile",
+            Path = path,
+            Kind = CodingFileMutationKind.Changed,
+            Text = "class A\n",
+            LastWriteTimeUtc = DateTimeOffset.UtcNow
+        };
+
+        try
+        {
+            var first = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(first, CancellationToken.None);
+            var second = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(second, CancellationToken.None);
+
+            if (error)
+                first.Result.Should().BeOfType<string>().Which.Should().Contain("Wrong.").And.NotContain("Could not load the project.");
+            else
+                first.Result.Should().BeOfType<string>().Which.Should().Contain(
+                    "kotlin-lsp found no error in this file, but could not check it properly: Could not load the project.");
+            second.Result.Should().BeOfType<string>().Which.Should().Contain("status=\"available\"").And.NotContain("Could not load the project.");
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task EnvironmentMiddleware_RecordsMutationSnapshotInReadFileState()
     {

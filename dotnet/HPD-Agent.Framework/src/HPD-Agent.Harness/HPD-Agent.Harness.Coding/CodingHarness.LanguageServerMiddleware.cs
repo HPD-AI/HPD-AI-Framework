@@ -538,13 +538,37 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         var formatted = _formatter.FormatMutationDiagnostics(
             paths.LogicalPath,
             mutation.ToolName,
-            diagnostics,
+            WithNewTroubles(context, diagnostics),
             Options.Feedback);
 
         if (!string.IsNullOrWhiteSpace(formatted))
             context.Result = AppendToResult(context.Result, formatted);
         else if (Options.Feedback.Enabled && UncheckedBecause(context, resolution, unavailable) is { } reason)
             context.Result = AppendToResult(context.Result, _formatter.FormatUnavailable(paths.LogicalPath, reason));
+    }
+
+    /// <summary>Leaves a server's trouble only where it matters, which is without an error in the file, and only when the agent does not know it.</summary>
+    private static IReadOnlyList<LanguageServerDiagnosticSet> WithNewTroubles(HookContext context, IReadOnlyList<LanguageServerDiagnosticSet> diagnostics)
+    {
+        var silent = diagnostics
+            .Where(static set => set.Trouble is not null)
+            .GroupBy(static set => set.ServerId, StringComparer.Ordinal)
+            .Where(static sets => !sets.Any(static set => set.Diagnostics.Any(static diagnostic => diagnostic.Severity == LanguageServerDiagnosticSeverity.Error)))
+            .ToDictionary(static sets => sets.Key, static sets => sets.First().Trouble!, StringComparer.Ordinal);
+        var untold = new HashSet<string>(StringComparer.Ordinal);
+        if (silent.Count > 0)
+            context.UpdateMiddlewareState<LanguageServerState>(state =>
+            {
+                untold.Clear();
+                untold.UnionWith(silent.Where(pair => state.ToldTroubles.GetValueOrDefault(pair.Key) != pair.Value).Select(static pair => pair.Key));
+                if (untold.Count == 0)
+                    return state;
+                var told = new Dictionary<string, string>(state.ToldTroubles, StringComparer.Ordinal);
+                foreach (var server in untold)
+                    told[server] = silent[server];
+                return state with { ToldTroubles = told };
+            });
+        return diagnostics.Select(set => untold.Contains(set.ServerId) ? set : set with { Trouble = null }).ToArray();
     }
 
     /// <summary>

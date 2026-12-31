@@ -30,6 +30,13 @@ public sealed class LanguageServerDiagnosticFormatter
             writer.WriteEndElement();
         }
 
+        foreach (var set in diagnosticSets.Where(static set => set.Trouble is not null).DistinctBy(static set => set.ServerId))
+        {
+            writer.WriteStartElement("message");
+            writer.WriteString($"{set.ServerId} found no error in this file, but could not check it properly: {set.Trouble}");
+            writer.WriteEndElement();
+        }
+
         var emitted = WriteDiagnosticSets(writer, diagnosticSets, options, options.MaxFeedbackCharacters);
         if (emitted.Truncated)
         {

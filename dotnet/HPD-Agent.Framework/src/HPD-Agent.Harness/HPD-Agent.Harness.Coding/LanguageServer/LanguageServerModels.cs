@@ -194,6 +194,12 @@ public enum LanguageServerTraits
     /// that answer. It is asked nothing about a file until it applied the change.
     /// </summary>
     AppliesChangesLate = 8,
+
+    /// <summary>
+    /// When it could not load the project it reports no errors in any file, and tells of it in an error message to the user or the log. Other
+    /// servers log errors that mean nothing for the file, so those are not passed on.
+    /// </summary>
+    TellsWhenItCannotCheck = 16,
 }
 
 public sealed record LanguageServerLaunchDescriptor
@@ -380,6 +386,9 @@ public sealed record LanguageServerState
 
     public IReadOnlyDictionary<string, LanguageServerUnavailableServer> UnavailableServers { get; init; }
         = new Dictionary<string, LanguageServerUnavailableServer>(StringComparer.Ordinal);
+
+    /// <summary>What the agent was told last of each server's own trouble. It is told once in a session.</summary>
+    public IReadOnlyDictionary<string, string> ToldTroubles { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 public sealed record LanguageServerDocumentSnapshot
@@ -406,6 +415,8 @@ public sealed record LanguageServerDiagnosticSet
     public IReadOnlyList<LanguageServerDiagnostic> Diagnostics { get; init; } = [];
     public DateTimeOffset ReceivedAt { get; init; }
     public bool Partial { get; init; }
+    /// <summary>Why the server cannot check files, in its words.</summary>
+    public string? Trouble { get; init; }
 }
 
 public enum LanguageServerDiagnosticSource

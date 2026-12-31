@@ -89,6 +89,7 @@ internal sealed class DebugSessionState
     private readonly Dictionary<int, DebugThreadState> _threads = [];
     private readonly Dictionary<long, DebugOutcomeWaiter> _waiters = [];
     private long _nextWaiterId;
+    private long _stops;
     private int? _primaryStoppedThreadId;
     private DebugResumeTransition? _pendingResumeTransition;
 
@@ -133,7 +134,17 @@ internal sealed class DebugSessionState
         lock (_gate) _threads.TryAdd(threadId, new(threadId));
     }
 
-    public void ReconcileThreads(IReadOnlyList<HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated.Thread> threads)
+    /// <summary>How often the program has stopped.</summary>
+    public long Stops
+    {
+        get { lock (_gate) return _stops; }
+    }
+
+    /// <summary>
+    /// Takes over the adapter's list. If the program has stopped since the adapter was asked, which <paramref name="stopsBefore"/> tells, the
+    /// list may be older than the stop: a thread that is missing from it is kept, because it may be the one that stopped.
+    /// </summary>
+    public void ReconcileThreads(IReadOnlyList<HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated.Thread> threads, long stopsBefore)
     {
         ArgumentNullException.ThrowIfNull(threads);
         lock (_gate)
@@ -141,6 +152,8 @@ internal sealed class DebugSessionState
             var retained = threads.Take(4096).Select(x => x.Id).ToHashSet();
             foreach (var thread in threads.Take(4096))
                 GetOrAddThreadLocked(thread.Id).ObserveName(thread.Name);
+            if (_stops != stopsBefore)
+                return;
             foreach (var id in _threads.Keys.Where(id => !retained.Contains(id)).ToArray())
                 _threads.Remove(id);
             if (_primaryStoppedThreadId is { } primary && !retained.Contains(primary))
@@ -162,6 +175,7 @@ internal sealed class DebugSessionState
     {
         lock (_gate)
         {
+            _stops++;
             _pendingResumeTransition = null;
             _primaryStoppedThreadId = threadId;
             if (allThreadsStopped)

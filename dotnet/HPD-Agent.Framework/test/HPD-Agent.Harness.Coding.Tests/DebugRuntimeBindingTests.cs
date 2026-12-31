@@ -212,8 +212,10 @@ public sealed class DebugRuntimeBindingTests
         process.LastSpec.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
     }
 
-    [Fact]
-    public async Task Breakpoints_wait_until_the_debugger_was_told_what_to_start()
+    [Theory]
+    [InlineData(false, "initialize", "launch", "setBreakpoints", "configurationDone")]
+    [InlineData(true, "initialize", "setBreakpoints", "launch", "configurationDone")]
+    public async Task Breakpoints_wait_until_the_debugger_can_take_them(bool startsAtOnce, params string[] asked)
     {
         EagerDebugger? debugger = null;
         var process = new ProbeProcessProvider { Started = spec => debugger = new EagerDebugger(spec) };
@@ -225,6 +227,7 @@ public sealed class DebugRuntimeBindingTests
             WorkingDirectory = "/workspace",
             Configuration = document.RootElement
         });
+        plan = plan with { StartsAtOnce = startsAtOnce };
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         var runtime = DebugRuntimeBinding.Capture(CreateContext(manager, Execution(process)), requireProcessExecution: true);
         var ownership = new DebugTreeOwnership(manager.RuntimeId, "session-1", "thread-1", "tree", plan.EnvironmentId, plan.EnvironmentRevision);
@@ -253,7 +256,7 @@ public sealed class DebugRuntimeBindingTests
             static (_, _) => null!, static (_, _) => null!,
             new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
 
-        debugger!.Asked.Should().Equal("initialize", "launch", "setBreakpoints", "configurationDone");
+        debugger!.Asked.Should().Equal(asked);
     }
 
     [Fact]

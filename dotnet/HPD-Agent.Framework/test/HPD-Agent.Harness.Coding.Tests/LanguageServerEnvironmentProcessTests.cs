@@ -195,6 +195,26 @@ public sealed class LanguageServerEnvironmentProcessTests
             .Should().Contain("status=\"unfinished\"").And.Contain("errors in it may be missing here: fake.");
     }
 
+    [Theory]
+    [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/logMessage", 1, "Could not load the project.")]
+    [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/showMessage", 1, "Could not load the project.")]
+    [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/logMessage", 2, null)]
+    [InlineData(LanguageServerTraits.None, "window/logMessage", 1, null)]
+    public async Task AServer_ThatTellsWhenItCannotCheck_IsQuoted(LanguageServerTraits traits, string method, int type, string? trouble)
+    {
+        var servers = FakeLanguageServer.ThatStarts((server, asked, message) =>
+        {
+            if (asked != "textDocument/didOpen")
+                return;
+            server.Send($$$"""{"jsonrpc":"2.0","method":"{{{method}}}","params":{"type":{{{type}}},"message":"Could not load the project."}}""");
+            Publish(server, version: 0, "");
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: traits);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Trouble.Should().Be(trouble);
+    }
+
     [Fact]
     public async Task AServer_ThatSaysItStillWorks_IsWaitedFor()
     {

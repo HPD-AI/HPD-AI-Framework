@@ -36,6 +36,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private bool _ready;
     // When work was announced that has not ended yet, and the last pieces that have. What was found in one is published right after it.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _announced = new(StringComparer.Ordinal);
+    // Its beginning says what failed; what follows is often a stack trace.
+    private const int MaxTrouble = 500;
+    private volatile string? _trouble;
     private volatile IReadOnlyList<(DateTimeOffset Began, DateTimeOffset Ended)> _done = [];
     // What the server had published about a file before its last change.
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
@@ -75,6 +78,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     /// <summary>Why the server is gone although nobody stopped it; null while it runs.</summary>
     public string? Ended => _ended;
+
+    /// <summary>Why the server cannot check files, in its words; null when it told of nothing (<see cref="LanguageServerTraits.TellsWhenItCannotCheck"/>).</summary>
+    public string? Trouble => _trouble;
 
     public IReadOnlyList<LanguageServerDiagnosticSet> CurrentDiagnostics
         => GetMergedCurrentDiagnostics();
@@ -1137,6 +1143,14 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (method == "$/progress")
         {
             HandleProgress(parameters);
+            return;
+        }
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) &&
+            (method == LanguageProtocolDescriptors.LogMessageNotification.Method || method == LanguageProtocolDescriptors.ShowMessageNotification.Method) &&
+            parameters?["type"]?.GetValue<int>() == 1 /* an error */ &&
+            parameters["message"]?.GetValue<string>().Trim() is { Length: > 0 } trouble)
+        {
+            _trouble = trouble.Length <= MaxTrouble ? trouble : trouble[..MaxTrouble] + "...";
             return;
         }
         if (method != LanguageProtocolDescriptors.PublishDiagnosticsNotification.Method)

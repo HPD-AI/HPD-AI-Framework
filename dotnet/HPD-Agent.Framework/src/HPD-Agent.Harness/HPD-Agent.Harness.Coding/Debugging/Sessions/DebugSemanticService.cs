@@ -296,9 +296,10 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         DebugTreeLookupScope owner, string treeId, string? sessionId, CancellationToken cancellationToken)
     {
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.Inspect);
+        var stopsBefore = session.State.Stops;
         var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.ThreadsRequest,
             new DapNoArguments(), cancellationToken).ConfigureAwait(false);
-        session.State.ReconcileThreads(response.Threads);
+        session.State.ReconcileThreads(response.Threads, stopsBefore);
         var primaryStoppedThreadId = session.State.PrimaryStoppedThreadId;
         return session.State.Threads.Take(100).Select(thread => new DebugSemanticThread(
             thread.ThreadId, thread.Name, thread.IsStopped,

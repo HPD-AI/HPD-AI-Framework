@@ -276,7 +276,7 @@ public sealed class LanguageServerService : ILanguageServerService
         var silent = await WithServersAsync(request.Path, async session =>
         {
             var pulled = await session.Client.PullDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
-            diagnostics.AddRange(pulled.Where(set => set.Path == request.Path));
+            diagnostics.AddRange(pulled.Where(set => set.Path == request.Path).Select(set => set with { Trouble = session.Client.Trouble }));
         }, cancellationToken).ConfigureAwait(false);
         diagnostics.AddRange(silent.Select(session => new LanguageServerDiagnosticSet
         {
@@ -284,7 +284,8 @@ public sealed class LanguageServerService : ILanguageServerService
             ServerId = session.Definition.Id,
             Source = LanguageServerDiagnosticSource.DocumentPull,
             ReceivedAt = DateTimeOffset.UtcNow,
-            Partial = true
+            Partial = true,
+            Trouble = session.Client.Trouble
         }));
 
         return diagnostics;
