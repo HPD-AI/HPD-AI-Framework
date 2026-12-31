@@ -218,7 +218,7 @@ public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
         var start = StartAsync(waits with { ReadinessTimeout = TimeSpan.FromSeconds(30) });
         await Task.Delay(500);
         start.IsCompleted.Should().BeFalse();
-        File.CreateSymbolicLink(check, "/bin/true");
+        File.CreateSymbolicLink(check, "/usr/bin/true");
         await using var supervisor = await start;
         supervisor.Processes[0].State.Should().Be(SandboxProcessState.Ready);
         supervisor.Processes[0].Message.Should().BeNull();
@@ -230,7 +230,7 @@ public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         var stuck = Sh("stuck", "trap 'echo stopped >> \"$LOG\"; exit 0' TERM; while :; do sleep 0.1; done") with
         {
-            ReadinessCommand = ["/bin/false"],
+            ReadinessCommand = ["/usr/bin/false"],
             ReadinessTimeout = TimeSpan.FromSeconds(1),
         };
         var act = async () => await StartAsync(stuck);
