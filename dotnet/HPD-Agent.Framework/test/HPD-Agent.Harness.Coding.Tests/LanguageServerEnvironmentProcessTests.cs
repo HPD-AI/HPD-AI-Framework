@@ -354,6 +354,67 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
+    public async Task AServer_ForWhichEveryQuestionIsWork_IsNotAskedWithoutEnd()
+    {
+        var asked = 0;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method != "textDocument/diagnostic")
+                return;
+            var token = "ask" + ++asked;
+            server.Send($$$$"""{"jsonrpc":"2.0","id":{{{{asked + 1000}}}},"method":"window/workDoneProgress/create","params":{"token":"{{{{token}}}}"}}""");
+            server.Answer(message, """{"kind":"full","items":[]}""");
+            server.Send($$$$"""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"{{{{token}}}}","value":{"kind":"begin","title":""}}}""");
+            server.Send($$$$"""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"{{{{token}}}}","value":{"kind":"end"}}}""");
+        }, Pulls);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().OnlyContain(static set => !set.Partial && set.Diagnostics.Count == 0);
+
+        asked.Should().BeLessThanOrEqualTo(2);
+    }
+
+    [Theory]
+    [InlineData(false, 1000)] // it says no version, and sent the old error before it saw the change
+    [InlineData(true, 500)] // it sends the old error again for the new version, until it has read that
+    public async Task AnOldError_ThatComesAfterTheFix_IsNotReportedForTheNewText(bool versions, int until)
+    {
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(300);
+                    Say(server, 0, Error);
+                });
+            if (method == "textDocument/didChange")
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(100);
+                    Say(server, 1, Error);
+                    await Task.Delay(until);
+                    Say(server, 1, "");
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 0);
+
+        void Say(FakeLanguageServer.Running server, int version, string diagnostics)
+        {
+            if (versions)
+                Publish(server, version, diagnostics);
+            else
+                server.Send($$$"""{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"{{{FileUri}}}","diagnostics":[{{{diagnostics}}}]}}""");
+        }
+    }
+
+    [Fact]
     public async Task AServer_ThatRepeatsWhatItKnew_IsWaitedForWhatIsNew()
     {
         var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>

@@ -36,7 +36,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private bool _ready;
     // When the last work ended. What was found in it is published right after that.
     private long _workEndedAt; // ticks
-    // What a server that repeats itself had published about a file before its last change.
+    // When the last pieces of work were announced or begun, and when they ended.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _announced = new(StringComparer.Ordinal);
+    private volatile IReadOnlyList<(DateTimeOffset Began, DateTimeOffset Ended)> _done = [];
+    // What the server had published about a file before its last change.
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
     // The files whose opening the server has not answered yet, and since when.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _opened = new(StringComparer.Ordinal);
@@ -259,7 +262,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         while (!Capabilities.DocumentDiagnostics && _opened.TryGetValue(request.Uri, out var opened) && DateTimeOffset.UtcNow - opened < FirstAnswerLimit)
             await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         _opened.TryRemove(request.Uri, out _);
-        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) && _pushDiagnostics.TryGetValue(request.Uri, out var known))
+        if (_pushDiagnostics.TryGetValue(request.Uri, out var known))
             _beforeChange[request.Uri] = known;
 
         await SendNotificationAsync(
@@ -448,13 +451,19 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var asksChanged = -1;
         var askAgainAt = DateTimeOffset.MaxValue;
         var askedAt = started;
+        var answeredAt = started;
+        var askedForItsOwnWork = false;
         DateTimeOffset? pushedAt = null;
         var pulled = false;
         while (true)
         {
             var now = DateTimeOffset.UtcNow;
-            // What it answered while it still read the project is not its last word.
-            var worked = Volatile.Read(ref _workEndedAt) > askedAt.UtcTicks && !IsWorking(request, pulled);
+            // What it answered while it still read the project is not its last word. But for some every question is a piece of work: one that began
+            // between a question and its answer is a reason to ask again only once.
+            var done = _done.Where(work => work.Ended > askedAt).ToArray();
+            var other = done.Any(work => work.Began <= askedAt || work.Began > answeredAt);
+            var worked = done.Length > 0 && (other || !askedForItsOwnWork) && !IsWorking(request, pulled);
+            askedForItsOwnWork |= worked && !other;
             if (Volatile.Read(ref _diagnosticAsks) is var changed && changed != asksChanged || now >= askAgainAt || worked)
             {
                 asksChanged = changed;
@@ -463,7 +472,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                     ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
                     : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
                 pulled |= pull.MatchedRequestedDocument;
-                now = DateTimeOffset.UtcNow;
+                now = answeredAt = DateTimeOffset.UtcNow;
                 // A server that is still busy with the last change refuses, and is asked again.
                 askAgainAt = pull.Refused ? now + AskAgainAfter : DateTimeOffset.MaxValue;
             }
@@ -504,15 +513,24 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     /// <summary>How long the server has to be quiet before what it said counts as its last word on this version of the file.</summary>
     private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled) =>
-        HasErrors(request) ? request.Debounce
+        !pulled && LastSaysTheSameAsBefore(request) is { Diagnostics.Count: > 0 } last ? last.Version is null ? OldAnswerQuiet : NothingFoundQuiet
+        : HasErrors(request) ? request.Debounce
         : !_ready ? FirstQuiet
         : pulled || Finds(request) ? request.Debounce
         : NothingFoundQuiet;
 
     /// <summary>Whether all there is yet is what was known before the change, from a server that says that first and what is new later.</summary>
     private bool IsRepeated(LanguageServerDiagnosticRequest request, DateTimeOffset? pushedAt) =>
+        _launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) && LastSaysTheSameAsBefore(request) is { } last &&
+        last.ReceivedAt - pushedAt < request.Debounce;
+
+    /// <summary>
+    /// What the server published last, when that is what it had found before the change. It may have sent it before it saw the change, and some send it
+    /// again as an answer for the new version, with the truth right after it.
+    /// </summary>
+    private LanguageServerDiagnosticSet? LastSaysTheSameAsBefore(LanguageServerDiagnosticRequest request) =>
         _beforeChange.TryGetValue(request.Uri, out var before) && _pushDiagnostics.TryGetValue(request.Uri, out var last) &&
-        last.ReceivedAt - pushedAt < request.Debounce && Keys(last).SequenceEqual(Keys(before));
+        Keys(last).SequenceEqual(Keys(before)) ? last : null;
 
     private IEnumerable<string> Keys(LanguageServerDiagnosticSet set) => set.Diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, set.Path, diagnostic));
 
@@ -528,6 +546,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private static readonly TimeSpan FirstQuiet = TimeSpan.FromSeconds(2);
     // Some publish what they find in steps, the syntax before the types, so nothing found may not be the last word.
     private static readonly TimeSpan NothingFoundQuiet = TimeSpan.FromSeconds(1);
+    // Without a version, what is the same as before may have been sent before the server saw the change.
+    private static readonly TimeSpan OldAnswerQuiet = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan FirstAnswerLimit = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
 
@@ -907,6 +927,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var value when value == LanguageProtocolDescriptors.RegistrationRequest.Method => HandleRegisterCapability(parameters),
             var value when value == LanguageProtocolDescriptors.UnregistrationRequest.Method => HandleUnregisterCapability(parameters),
             var value when value == LanguageProtocolDescriptors.DiagnosticRefreshRequest.Method => HandleDiagnosticRefresh(),
+            "window/workDoneProgress/create" => HandleAnnouncedWork(parameters),
             _ => null
         };
 
@@ -1060,6 +1081,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return result;
     }
 
+    private JsonNode? HandleAnnouncedWork(JsonNode? parameters)
+    {
+        if (parameters?["token"]?.ToJsonString() is { } token)
+            _announced[token] = DateTimeOffset.UtcNow;
+        return null;
+    }
+
     private void HandleProgress(JsonNode? parameters)
     {
         if (parameters?["token"]?.ToJsonString() is not { } token || parameters["value"] is not JsonObject value)
@@ -1073,8 +1101,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 _work.TryAdd(token, DateTimeOffset.MinValue);
                 break;
             case "end":
-                Volatile.Write(ref _workEndedAt, DateTimeOffset.UtcNow.UtcTicks);
-                _work.TryRemove(token, out _);
+                var ended = DateTimeOffset.UtcNow;
+                var known = _work.TryRemove(token, out var began);
+                if (_announced.TryRemove(token, out var announced) || known)
+                    _done = [.. _done.TakeLast(15), (announced == default ? began : announced, ended)];
+                Volatile.Write(ref _workEndedAt, ended.UtcTicks);
                 break;
         }
     }
