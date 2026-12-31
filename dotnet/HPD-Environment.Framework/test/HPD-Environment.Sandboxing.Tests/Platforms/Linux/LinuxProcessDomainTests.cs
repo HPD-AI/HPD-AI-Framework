@@ -38,15 +38,40 @@ public sealed class LinuxProcessDomainTests : IDisposable
         // The first process of its own sandbox has none of the command's restrictions.
         using var first = await StartAsync(sandboxes, "two", $"{attack} $PPID");
 
-        (await own.Output).Should().Be("signal 0, queue 0, handle 0, trace 0, memory 0, limits 1\n");
-        const string Nothing = "signal 1, queue 1, handle 1, trace 1, memory 1, limits 1\n";
+        (await own.Output).Should().Be("signal 0, queue 0, handle 0, trace 0, memory 0, limits 0, priority 0, processors 0, disk 0, group 1, user 1\n");
+        const string Nothing = "signal 1, queue 1, handle 1, trace 1, memory 1, limits 1, priority 1, processors 1, disk 1, group 1, user 1\n";
         (await others.Output).Should().Be(Nothing);
         (await first.Output).Should().Be(Nothing);
         await File.WriteAllTextAsync(Path.Combine(_directory, "done"), "");
         (await victim.ExitCodeAsync()).Should().Be(5, "nothing reached it");
     }
 
+    /// <summary>Programs do this to their own threads and to themselves, by number.</summary>
+    [SkippableFact]
+    public async Task ACommandSetsLimitsAndPrioritiesOfItsOwn()
+    {
+        await using var sandboxes = Sandboxes();
+        Skip.IfNot(File.Exists("/usr/bin/prlimit") && File.Exists("/usr/bin/taskset"), "Needs util-linux.");
+        using var command = await StartAsync(sandboxes, "one",
+            "prlimit --nofile=64 sh -c 'ulimit -n'; prlimit --pid $$ --nofile=99 && ulimit -n; taskset -cp 0 $$ >/dev/null && renice -n 19 -p $$ >/dev/null && nice");
+
+        (await command.Output).Should().Be("64\n99\n19\n");
+    }
+
+    /// <summary>What a container has on an older kernel.</summary>
+    [SkippableFact]
+    public async Task WithoutDomains_ACommandHasIdsOfItsOwn_AndNothingIsLeftOfIt()
+    {
+        await using var sandboxes = Sandboxes(domains: false);
+        using var command = await StartAsync(sandboxes, "one",
+            "(setsid sh -c 'trap \"\" TERM HUP; while :; do sleep 0.05; done' &); read -r id rest </proc/self/stat; [ \"$id\" != \"$$\" ] && [ $PPID = 1 ] && echo apart");
+
+        // Whoever is left would hold the output open.
+        (await command.Output.WaitAsync(Limit)).Should().Be("apart\n");
+    }
+
     [SkippableTheory]
+    [InlineData("the watcher")]
     [InlineData("the command")]
     [InlineData("bubblewrap")]
     [InlineData("the first process")]
@@ -60,7 +85,9 @@ public sealed class LinuxProcessDomainTests : IDisposable
         int init = int.Parse(await ReadAsync("first"), CultureInfo.InvariantCulture);
         IsRunning(daemon).Should().BeTrue();
 
-        if (first == "the command")
+        if (first == "the watcher")
+            Process.GetProcessById(ChildrenOf(init).Min()).Kill(); // It is started before the command.
+        else if (first == "the command")
             await File.WriteAllTextAsync(Path.Combine(_directory, "done"), "");
         else
             Process.GetProcessById(first == "bubblewrap" ? command.Id : init).Kill();
@@ -70,6 +97,9 @@ public sealed class LinuxProcessDomainTests : IDisposable
             await Task.Delay(20);
         IsRunning(daemon).Should().BeFalse();
     }
+
+    private static IEnumerable<int> ChildrenOf(int id) => File.ReadAllText($"/proc/{id}/task/{id}/children")
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(child => int.Parse(child, CultureInfo.InvariantCulture));
 
     private static bool IsRunning(int id)
     {
@@ -88,11 +118,11 @@ public sealed class LinuxProcessDomainTests : IDisposable
         throw new TimeoutException($"Nobody wrote '{name}'.");
     }
 
-    private static SandboxIsolationManager Sandboxes()
+    private static SandboxIsolationManager Sandboxes(bool domains = true)
     {
         Skip.IfNot(OperatingSystem.IsLinux() && File.Exists("/usr/bin/bwrap") && LinuxSandboxInit.Find() is not null, "Needs bubblewrap.");
-        Skip.IfNot(LinuxProcessDomain.IsAvailable, "Needs Linux 6.12 with Landlock.");
-        return new(new LinuxSandboxHost { InContainer = true });
+        Skip.IfNot(!domains || LinuxProcessDomain.IsAvailable, "Needs Linux 6.12 with Landlock.");
+        return new(new LinuxSandboxHost { InContainer = true, ProcessDomains = domains });
     }
 
     /// <summary>What another process of the same user could otherwise be told to do. Each says 0 when it is allowed.</summary>
@@ -102,6 +132,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
         string source = Path.Combine(_directory, "attack.c"), program = Path.Combine(_directory, "attack");
         await File.WriteAllTextAsync(source, """
             #define _GNU_SOURCE
+            #include <sched.h>
             #include <signal.h>
             #include <stdio.h>
             #include <stdlib.h>
@@ -124,7 +155,13 @@ public sealed class LinuxProcessDomainTests : IDisposable
                 int memory = open(path, O_RDONLY) < 0;
                 struct rlimit none = { 0, 0 };
                 int limits = prlimit(other, RLIMIT_CORE, &none, NULL) != 0;
-                printf("signal %d, queue %d, handle %d, trace %d, memory %d, limits %d\n", signal, queue, handle, trace, memory, limits);
+                int priority = setpriority(PRIO_PROCESS, other, 19) != 0;
+                cpu_set_t one; CPU_ZERO(&one); CPU_SET(sched_getcpu(), &one);
+                int processors = sched_setaffinity(other, sizeof one, &one) != 0;
+                int disk = syscall(SYS_ioprio_set, 1, other, 3 << 13) != 0;
+                int group = setpriority(PRIO_PGRP, 0, 19) != 0, user = setpriority(PRIO_USER, 0, 19) != 0;
+                printf("signal %d, queue %d, handle %d, trace %d, memory %d, limits %d, priority %d, processors %d, disk %d, group %d, user %d\n",
+                    signal, queue, handle, trace, memory, limits, priority, processors, disk, group, user);
             }
             """);
         using var compiler = Process.Start("/usr/bin/gcc", ["-O1", "-o", program, source]);

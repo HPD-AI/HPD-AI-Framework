@@ -205,8 +205,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - `CodingHarnessConfig.Debuggers` (`config.debuggers`) turns debuggers on and off: `EnabledAdapters`, `DisabledAdapters`, `EnabledExperimentalAdapters`. An unknown language server or debugger is refused, with the names there are.
 - Language servers and debuggers of the project are found on Linux and macOS too, before those on the `PATH`. The links in `.venv/bin` and `node_modules/.bin` were not followed. Python language servers and debugpy work with the project's virtual environment.
 - The agent is told what is missing: once when no language server checked a file it edited, and for each debugger that fits a target and cannot be used. **Breaking:** `DebugAdapterInstallGuidanceAttribute` and `InstallGuidanceId` are gone.
-- gdb works. It was asked for things in an order it refuses. In a sandbox inside a container it cannot see its program, and is refused there instead of waiting for ever.
-- Debugging a .NET test works in the agent's sandbox on Linux. The debugger and the test were started in two sandboxes, where neither sees the other. They now share one. In a sandbox inside a container netcoredbg crashes, and is refused like gdb.
+- gdb works. It was asked for things in an order it refuses. In a sandbox inside a container it needs Linux 6.12 or later with Landlock. Before, it cannot see its program, and is refused instead of waiting for ever, like every debugger of native programs.
+- Debugging a .NET test works in the agent's sandbox on Linux. The debugger and the test were started in two sandboxes, where neither sees the other. They now share one.
 - A debugger has the limits of its agent. It asked for others: where an agent may not go past its limits, as in a container, it was refused when the agent had internet, and a .NET test always.
 - A refusal of a debugger carries its own words.
 - `ReadFile`, `Grep`, `GlobSearch`, `ListDirectory` and the `Debug` actions that only inspect are declared as reading only and safe to repeat.

@@ -10,13 +10,14 @@
  *
  *        hpd-sandbox-init --check, which only succeeds
  *
- * It is process 1 of the sandbox's process namespace (bwrap --as-pid-1), so everything else ends with it. It cannot be traced, because it
- * is the one process here without the restriction. A signal it gets goes to the command.
+ * As process 1 of the sandbox's process namespace (bwrap --as-pid-1) it takes everything else with it when it ends. It cannot be traced,
+ * because it is without the command's restrictions. A signal it gets goes to the command.
  *
  * A container may not mount a /proc for such a namespace, and with the container's a program finds no process under the number it knows.
  * There the sandbox keeps the container's numbers (--own-domain), and Landlock domains take the namespace's place: whoever is in one can
  * signal, trace and look into only what is in the same domain or in one made inside it. This process is in one, and the command in a second
- * inside that. So the command reaches neither this process nor another sandbox, and this process can end all of its own at once.
+ * inside that. So the command reaches neither this process nor another sandbox, and this process can end all of its own at once. For the
+ * calls a domain leaves open, this process is asked whether they are for a process of its own.
  */
 #define _GNU_SOURCE
 
@@ -30,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -76,17 +78,24 @@ static void enter_domain(void) {
     if (domain < 0 || syscall(446 /* landlock_restrict_self */, domain, 0) != 0)
         fail("cannot keep the processes apart");
     close(domain);
+    /* Tried, because what ends a sandbox would otherwise end everything around it as well. */
+    if (kill(getppid(), 0) == 0) {
+        errno = EPERM;
+        fail("the processes are not apart");
+    }
 }
+
+static pid_t watcher;
 
 /*
  * Ends the sandbox if this process is ended before it could, as when memory runs out. In a namespace the kernel does that. The command
- * cannot end the watcher either.
+ * cannot end the watcher either, and without it this process does not go on.
  */
 static void start_watcher(void) {
     int alive[2];
     if (pipe2(alive, O_CLOEXEC) != 0)
         fail("pipe");
-    pid_t watcher = fork();
+    watcher = fork();
     if (watcher < 0)
         fail("fork");
     if (watcher > 0) {
@@ -106,7 +115,7 @@ static void start_watcher(void) {
 
 /* ---- What the command may not do ---- */
 
-static struct sock_filter program[160];
+static struct sock_filter program[256];
 static unsigned short length;
 static unsigned short open_jumps[8];
 static int open_count;
@@ -115,7 +124,7 @@ static void emit(uint16_t code, uint32_t k) {
     program[length++] = (struct sock_filter){ .code = code, .k = k };
 }
 
-/* A rule is a list of needs and ends with refuse(). A need that is not met goes on to the next rule. */
+/* A rule is a list of needs and ends with refuse() or finish(). A need that is not met goes on to the next rule. */
 static void need(uint16_t comparison, uint32_t value) {
     open_jumps[open_count++] = length;
     emit(BPF_JMP | comparison | BPF_K, value);
@@ -130,12 +139,16 @@ static void load_argument(int index) {
     load(offsetof(struct seccomp_data, args) + (size_t)index * sizeof(uint64_t));
 }
 
-static void refuse(int error) {
-    emit(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (uint32_t)error);
+static void finish(uint32_t answer) {
+    emit(BPF_RET | BPF_K, answer);
     while (open_count > 0) {
         unsigned short jump = open_jumps[--open_count];
         program[jump].jf = (uint8_t)(length - jump - 1);
     }
+}
+
+static void refuse(int error) {
+    finish(SECCOMP_RET_ERRNO | (uint32_t)error);
 }
 
 static void need_call(uint32_t architecture, uint32_t call) {
@@ -146,24 +159,37 @@ static void need_call(uint32_t architecture, uint32_t call) {
 }
 
 /*
- * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
- * this one. No sandbox may have one. Unix sockets are for those that are allowed them.
+ * What a domain leaves open against other processes of the same user: limits that end them, and a lower priority or fewer processors.
+ * The first ones name a process, or 0 for the caller. The last two name what the number after it is.
  */
-static void restrict_command(int allow_unix_sockets) {
-    /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
-    static const struct { uint32_t architecture, socket, socketpair, io_uring_setup, prlimit; } kinds[] = {
+#define FOR_A_PROCESS 5
+#define FOR_SOME 2
+
+/* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
+static const struct {
+    uint32_t architecture, socket, socketpair, io_uring_setup;
+    uint32_t process[FOR_A_PROCESS]; /* prlimit64, sched_setparam, sched_setscheduler, sched_setattr, sched_setaffinity */
+    uint32_t some[FOR_SOME];         /* setpriority, ioprio_set */
+} kinds[] = {
 #if defined(__x86_64__)
-        { AUDIT_ARCH_X86_64, 41, 53, 425, 302 },
-        { AUDIT_ARCH_I386, 359, 360, 425, 340 },
+    { AUDIT_ARCH_X86_64, 41, 53, 425, { 302, 142, 144, 314, 203 }, { 141, 251 } },
+    { AUDIT_ARCH_I386, 359, 360, 425, { 340, 154, 156, 351, 241 }, { 97, 289 } },
 #elif defined(__aarch64__)
-        { AUDIT_ARCH_AARCH64, 198, 199, 425, 261 },
-        { AUDIT_ARCH_ARM, 281, 288, 425, 369 },
+    { AUDIT_ARCH_AARCH64, 198, 199, 425, { 261, 118, 119, 274, 122 }, { 140, 30 } },
+    { AUDIT_ARCH_ARM, 281, 288, 425, { 369, 154, 156, 380, 241 }, { 97, 314 } },
 #else
 #error "This architecture has no rules."
 #endif
-    };
+};
+#define KINDS (sizeof kinds / sizeof kinds[0])
 
-    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+/*
+ * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
+ * this one. No sandbox may have one. Unix sockets are for those that are allowed them. Returns where the questions of the command's calls
+ * arrive, or -1 when none are asked.
+ */
+static int restrict_command(int allow_unix_sockets) {
+    for (size_t i = 0; i < KINDS; i++) {
         need_call(kinds[i].architecture, kinds[i].socket);
         load_argument(0);
         need(BPF_JEQ, AF_VSOCK);
@@ -189,12 +215,15 @@ static void restrict_command(int allow_unix_sockets) {
         need_call(kinds[i].architecture, kinds[i].io_uring_setup);
         refuse(ENOSYS);
 
-        /* A domain leaves this one open: another process of the same user can be given limits that end it. 0 is the caller. */
-        if (own_domain) {
-            need_call(kinds[i].architecture, kinds[i].prlimit);
+        for (int call = 0; own_domain && call < FOR_A_PROCESS; call++) {
+            need_call(kinds[i].architecture, kinds[i].process[call]);
             load_argument(0);
             need(BPF_JGE, 1);
-            refuse(EPERM);
+            finish(SECCOMP_RET_USER_NOTIF);
+        }
+        for (int call = 0; own_domain && call < FOR_SOME; call++) {
+            need_call(kinds[i].architecture, kinds[i].some[call]);
+            finish(SECCOMP_RET_USER_NOTIF);
         }
     }
 
@@ -218,8 +247,78 @@ static void restrict_command(int allow_unix_sockets) {
 
     emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog filter = { .len = length, .filter = program };
-    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter, 0, 0) != 0)
+    int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, own_domain ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0, &filter);
+    if (questions < 0)
         fail("cannot restrict the command");
+    return own_domain ? questions : -1;
+}
+
+/* ---- The questions of the command's calls ---- */
+
+/* The one who asks is the process with the filter, and the one who answers is this one, so the way there goes over a socket. */
+static void hand_over(int socket, int questions) {
+    char byte = 0;
+    union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } control = { 0 };
+    struct iovec bytes = { &byte, 1 };
+    struct msghdr message = { .msg_iov = &bytes, .msg_iovlen = 1, .msg_control = &control, .msg_controllen = sizeof control };
+    struct cmsghdr *head = CMSG_FIRSTHDR(&message);
+    head->cmsg_level = SOL_SOCKET;
+    head->cmsg_type = SCM_RIGHTS;
+    head->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(head), &questions, sizeof questions);
+    if (sendmsg(socket, &message, MSG_NOSIGNAL) != 1)
+        fail("cannot restrict the command");
+    close(questions);
+    close(socket);
+}
+
+/* Returns -1 when the command ended before it could start. */
+static int take_over(int socket) {
+    char byte;
+    union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } control;
+    struct iovec bytes = { &byte, 1 };
+    struct msghdr message = { .msg_iov = &bytes, .msg_iovlen = 1, .msg_control = &control, .msg_controllen = sizeof control };
+    ssize_t got;
+    while ((got = recvmsg(socket, &message, MSG_CMSG_CLOEXEC)) < 0 && errno == EINTR)
+        ;
+    close(socket);
+    struct cmsghdr *head = got == 1 ? CMSG_FIRSTHDR(&message) : NULL;
+    int questions = -1;
+    if (head != NULL && head->cmsg_type == SCM_RIGHTS)
+        memcpy(&questions, CMSG_DATA(head), sizeof questions);
+    return questions;
+}
+
+/* Whether the call is for a process, or a thread, that the command could signal as well. */
+static int is_own(const struct seccomp_data *call) {
+    pid_t target = (pid_t)call->args[0];
+    for (size_t i = 0; i < KINDS; i++) {
+        for (int some = 0; some < FOR_SOME; some++) {
+            if (call->arch != kinds[i].architecture || (uint32_t)call->nr != kinds[i].some[some])
+                continue;
+            /* Not for a group or a user, which reach further. */
+            if (call->args[0] != (some == 0 ? 0 /* PRIO_PROCESS */ : 1 /* IOPRIO_WHO_PROCESS */))
+                return 0;
+            target = (pid_t)call->args[1];
+        }
+    }
+    if (target == 0)
+        return 1;
+    return target > 0 && target != getpid() && target != watcher && kill(target, 0) == 0;
+}
+
+static void answer(int questions) {
+    /* The kernel's own may have grown since this was built. */
+    union { struct seccomp_notif text; char room[1024]; } question = { 0 };
+    union { struct seccomp_notif_resp text; char room[1024]; } reply = { 0 };
+    if (ioctl(questions, SECCOMP_IOCTL_NOTIF_RECV, &question) != 0)
+        return; /* Whoever asked is gone. */
+    reply.text.id = question.text.id;
+    if (is_own(&question.text.data))
+        reply.text.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+    else
+        reply.text.error = -EPERM;
+    ioctl(questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
 }
 
 /* ---- Connections to the filter and to the command's ports ---- */
@@ -296,6 +395,9 @@ static int reach(const struct forward *forward) {
         reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 || errno == EINPROGRESS;
     } else {
         struct sockaddr_un address = unix_address(forward->path);
+        /* Nothing else happens here while this waits, not even the end of the sandbox. */
+        struct timeval limit = { .tv_sec = 1 };
+        setsockopt(server, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
         reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 && fcntl(server, F_SETFL, O_NONBLOCK) == 0;
     }
     if (reached)
@@ -389,17 +491,17 @@ static void add_programs(const char *folder) {
     free(all);
 }
 
-/* ---- Process 1 ---- */
+/* ---- The first process ---- */
 
 static int code_of(int status) {
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
-static _Noreturn void serve(pid_t command, int signals) {
+static _Noreturn void serve(pid_t command, int signals, int questions) {
     struct pollfd *polls = NULL;
     int room = 0;
     for (;;) {
-        int fixed = 1 + forward_count, count = fixed + 2 * link_count;
+        int fixed = 2 + forward_count, count = fixed + 2 * link_count;
         if (count > room) {
             struct pollfd *larger = realloc(polls, (size_t)(count * 2) * sizeof *polls);
             if (larger == NULL)
@@ -409,8 +511,9 @@ static _Noreturn void serve(pid_t command, int signals) {
         }
 
         polls[0] = (struct pollfd){ .fd = signals, .events = POLLIN };
+        polls[1] = (struct pollfd){ .fd = questions, .events = POLLIN };
         for (int i = 0; i < forward_count; i++)
-            polls[1 + i] = (struct pollfd){ .fd = forwards[i].listener, .events = POLLIN };
+            polls[2 + i] = (struct pollfd){ .fd = forwards[i].listener, .events = POLLIN };
         for (int i = 0; i < link_count; i++) {
             const struct link *link = links[i];
             for (int side = 0; side < 2; side++) {
@@ -437,9 +540,14 @@ static _Noreturn void serve(pid_t command, int signals) {
         }
 
         for (int i = 0; i < forward_count; i++) {
-            if (polls[1 + i].revents != 0)
+            if (polls[2 + i].revents != 0)
                 open_link(&forwards[i]);
         }
+
+        if ((polls[1].revents & POLLIN) != 0)
+            answer(questions);
+        else if (polls[1].revents != 0)
+            questions = -1; /* Nobody is left who could ask. */
 
         struct signalfd_siginfo signal;
         if ((polls[0].revents & POLLIN) == 0 || read(signals, &signal, sizeof signal) != sizeof signal)
@@ -455,6 +563,8 @@ static _Noreturn void serve(pid_t command, int signals) {
         for (pid_t ended; (ended = waitpid(-1, &status, WNOHANG)) > 0;) {
             if (ended == command)
                 leave(code_of(status));
+            if (own_domain && ended == watcher)
+                leave(128 + SIGKILL);
         }
     }
 }
@@ -514,6 +624,9 @@ int main(int argc, char *argv[]) {
         start_watcher();
     }
 
+    int way[2] = { -1, -1 };
+    if (own_domain && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, way) != 0)
+        fail("socketpair");
     pid_t command = fork();
     if (command < 0)
         fail("fork");
@@ -522,11 +635,18 @@ int main(int argc, char *argv[]) {
         sigprocmask(SIG_SETMASK, &before, NULL);
         if (own_domain)
             enter_domain();
-        restrict_command(allow_unix_sockets);
+        int questions = restrict_command(allow_unix_sockets);
+        if (own_domain)
+            hand_over(way[1], questions);
         execvp(command_line[0], command_line);
         fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
         _exit(errno == ENOENT ? 127 : FAILED);
     }
 
-    serve(command, signals);
+    int questions = -1;
+    if (own_domain) {
+        close(way[1]);
+        questions = take_over(way[0]);
+    }
+    serve(command, signals, questions);
 }
