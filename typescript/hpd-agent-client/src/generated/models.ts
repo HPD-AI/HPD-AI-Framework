@@ -5510,6 +5510,7 @@ export interface InlineHPDAgentAgentOperationRegisteredEventOperationCompletion 
   summary?: string | null;
   artifactReferences?: Array<string> | null;
   resultPayload?: InlineHPDAgentAgentOperationRegisteredEventOperationCompletionResultPayload | null;
+  alreadyAnswered?: boolean | null;
 }
 
 export interface InlineHPDAgentAgentOperationRegisteredEventOperationCompletionResultPayload {
@@ -5618,6 +5619,7 @@ export interface InlineHPDAgentAgentOperationTransitionedEventOperationCompletio
   summary?: string | null;
   artifactReferences?: Array<string> | null;
   resultPayload?: InlineHPDAgentAgentOperationTransitionedEventOperationCompletionResultPayload | null;
+  alreadyAnswered?: boolean | null;
 }
 
 export interface InlineHPDAgentAgentOperationTransitionedEventOperationCompletionResultPayload {
