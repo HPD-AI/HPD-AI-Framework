@@ -116,8 +116,10 @@ public sealed class ShapeTests
     [Fact]
     public async Task BeforeTheFirstAllocation_SendingIsNotPaused()
     {
+        // The transport allocates on its timer, so its clock stands still.
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
         {
+            TimeProvider = new HPD.Media.Tests.Shared.ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero)),
             Path = new QueuePath(),
             ReadPath = false,
             Keying = RtpKeying.None,

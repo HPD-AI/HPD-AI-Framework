@@ -166,9 +166,11 @@ async function bothSee() {
     for (const source of ['microphone', 'camera', 'screen']) await session.run('publish', 0, source);
     await session.control('camera', 1);
     await session.control('screen', 1);
-    const full = await session.until(() => [session.server.camera, session.server.screen, session.shown.video, session.shown.screen].every(p => width(p) === 1280), 60000);
+    // Long enough for a size that a busy machine turned off at the start: HPD tries it again after 40 s, and the server watches a size
+    // that came back for 10 s before it forwards it.
+    const full = await session.until(() => [session.server.camera, session.server.screen, session.shown.video, session.shown.screen].every(p => width(p) === 1280), 90000);
     note('every picture 1280 wide after, ms', full.ms);
-    if (full.ms === null) note('widths after 60 s', [session.server.camera, session.server.screen, session.shown.video, session.shown.screen].map(p => width(p) ?? null));
+    if (full.ms === null) note('widths after 90 s', [session.server.camera, session.server.screen, session.shown.video, session.shown.screen].map(p => width(p) ?? null));
     // The counters and pictures of 15 s, once every picture is there in full.
     await session.during(1000);
     const look = async () => ({ at: Date.now(), page: await session.stats(), hpd: (await session.collect()).server.status });
@@ -183,11 +185,13 @@ async function bothSee() {
     note('HPD\'s sizes', { camera: last.hpd.camera.sizes.map(s => ({ width: s.width, active: s.active, frames: s.frames, limit: s.qualityLimitation })),
       screen: last.hpd.screen.sizes.map(s => ({ width: s.width, active: s.active, frames: s.frames, limit: s.qualityLimitation })) });
     for (const [what, lkSource, hpd, pageKind] of [['camera', 'camera', 'camera', 'video'], ['screen', 'screen_share', 'screen', 'screen']]) {
-      const out = { encoded: last.hpd[hpd].sizes.at(-1).frames - first.hpd[hpd].sizes.at(-1).frames, decoded: shown(last, lkSource).framesDecoded - shown(first, lkSource).framesDecoded };
+      // The size the client was shown at the end: the largest, unless it was turned off (the bar on every picture's size says so).
+      const shownSize = Math.max(0, last.hpd[hpd].sizes.findIndex(s => s.width === width(session.shown[pageKind])));
+      const out = { width: last.hpd[hpd].sizes[shownSize].width, encoded: last.hpd[hpd].sizes[shownSize].frames - first.hpd[hpd].sizes[shownSize].frames, decoded: shown(last, lkSource).framesDecoded - shown(first, lkSource).framesDecoded };
       const back = { encoded: sent(last, what).framesEncoded - sent(first, what).framesEncoded, decoded: last.hpd[hpd].inbound.frames - first.hpd[hpd].inbound.frames };
       for (const [direction, frames] of [['HPD to the client', out], ['the client to HPD', back]]) {
         bar(`${what}: frames decoded of encoded, ${direction}`, '>= 95 %, and more than 10 a second', { ...frames, seconds: round(seconds), percent: round(100 * frames.decoded / frames.encoded, 2) },
-          frames.decoded >= 0.95 * frames.encoded && frames.decoded > 10 * seconds);
+          frames.encoded > 0 && frames.decoded >= 0.95 * frames.encoded && frames.decoded > 10 * seconds);
       }
       const freezes = { count: shown(last, lkSource).freezeCount - shown(first, lkSource).freezeCount, seconds: round(shown(last, lkSource).frozenSeconds - shown(first, lkSource).frozenSeconds, 2) };
       bar(`${what}: no freeze, HPD to the client`, 'freezeCount 0', freezes, freezes.count === 0);

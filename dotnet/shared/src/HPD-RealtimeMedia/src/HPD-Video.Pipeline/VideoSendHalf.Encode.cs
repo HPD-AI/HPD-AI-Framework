@@ -539,7 +539,9 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             }
         }
 
-        layer.Took = layer.ScaleTook + time.GetElapsedTime(encodeStarted);
+        TimeSpan took = layer.ScaleTook + time.GetElapsedTime(encodeStarted);
+        layer.Took = took;
+        processor?.NoteSize(layer.Index, took);
         layer.Picture = default;
         // SinkBackpressure is the answer of TryWrite here: the frame was not sent whole, as when the size is turned off while it is
         // sent. It has said so and broken the stream already, and the encoder has not failed.
@@ -600,7 +602,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             }
         }
 
-        int changed = processor.Check(now, on > 1 ? largest!.Index : -1, largest?.Took ?? default, out bool off);
+        int changed = processor.Check(now, on > 1 ? largest!.Index : -1, out bool off);
         if (changed < 0)
         {
             return;

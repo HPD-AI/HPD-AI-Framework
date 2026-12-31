@@ -563,7 +563,7 @@ jobs:
           npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"
           dotnet build "$HARNESS" -c Release
           google-chrome --version || true
-          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/livekit-chrome.mjs" --channel chrome --out "$GITHUB_WORKSPACE/test-logs/livekit-chrome"
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/livekit-chrome.mjs" --channel chrome --quiet-wait 60 --out "$GITHUB_WORKSPACE/test-logs/livekit-chrome"
 
       - name: Start the PBXs
         working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx

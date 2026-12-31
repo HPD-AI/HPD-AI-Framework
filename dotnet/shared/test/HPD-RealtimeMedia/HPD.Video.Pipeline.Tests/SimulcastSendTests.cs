@@ -328,7 +328,7 @@ public sealed class SimulcastSendTests
         for (int i = 0; i <= 300; i++)
         {
             rule.Note(TimeSpan.FromMilliseconds(percent), TimeSpan.FromMilliseconds(100));
-            int changed = rule.Check(time.GetTimestamp(), 1, TimeSpan.FromMilliseconds(30), out bool turnOff);
+            int changed = rule.Check(time.GetTimestamp(), 1, out bool turnOff);
             if (changed >= 0)
             {
                 answers.Add(i);
@@ -343,6 +343,57 @@ public sealed class SimulcastSendTests
         Assert.Equal(off ? [100] : [], answers);
     }
 
+    // Of a frame's 100 ms, what the small and the large size take while the machine is slow, and after that. The large one comes back when
+    // all of them would take under 60 % now, whatever they took then and however slow the last frame was.
+    [Theory]
+    [InlineData(22.5, 67.5, 22.5, 67.5, new double[0])]
+    [InlineData(22.5, 67.5, 15.75, 47.25, new double[0])]
+    [InlineData(22.5, 67.5, 13.5, 40.5, new[] { 50.0 })]
+    [InlineData(22.5, 67.5, 6.75, 20.25, new[] { 50.0 })]
+
+    // Other programs had the processor, and the large size suffered most (as measured): what it took then says nothing.
+    [InlineData(60, 720, 15, 25, new[] { 50.0 })]
+    [InlineData(60, 720, 36, 50, new double[0])]
+
+    // Free again, but too slow for even a second one like the small size.
+    [InlineData(80, 720, 36, 50, new double[0])]
+
+    // Tried, and it does not fit: off again after 10 s. What it took this time was measured at the speed the machine still has, so it stays off.
+    [InlineData(60, 720, 15, 90, new[] { 50.0, 60 })]
+    public void TheProcessorRule_BringsASizeBack_WhenTheMachineIsFasterAgain(double small, double large, double smallAfter, double largeAfter, double[] changesAfter)
+    {
+        var time = new HPD.Media.Tests.Shared.ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero));
+        var rule = new VideoCpuRule(time, 2);
+        TimeSpan frameTime = TimeSpan.FromMilliseconds(100);
+        var changes = new List<double>();
+        bool on = true;
+        for (int i = 0; i <= 2000; i++)
+        {
+            bool slow = changes.Count == 0;
+            TimeSpan first = TimeSpan.FromMilliseconds(slow ? small : smallAfter);
+
+            // The last frame before the size goes is a slow one.
+            TimeSpan second = on ? TimeSpan.FromMilliseconds((slow ? large : largeAfter) * (i == 100 ? 4 : 1)) : TimeSpan.Zero;
+            rule.NoteSize(0, first);
+            if (on)
+            {
+                rule.NoteSize(1, second);
+            }
+
+            rule.Note(first + second, frameTime);
+            if (rule.Check(time.GetTimestamp(), on ? 1 : -1, out bool turnOff) >= 0)
+            {
+                Assert.Equal(on, turnOff);
+                on = !turnOff;
+                changes.Add(i / 10.0);
+            }
+
+            time.Advance(frameTime);
+        }
+
+        Assert.Equal([10, .. changesAfter], changes);
+    }
+
     [Fact]
     public void TheProcessorRule_NeverTurnsOffTheLastSize()
     {
@@ -351,7 +402,7 @@ public sealed class SimulcastSendTests
         for (int i = 0; i < 600; i++)
         {
             rule.Note(TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(100));
-            Assert.Equal(-1, rule.Check(time.GetTimestamp(), -1, default, out _));
+            Assert.Equal(-1, rule.Check(time.GetTimestamp(), -1, out _));
             time.Advance(TimeSpan.FromMilliseconds(100));
         }
     }
