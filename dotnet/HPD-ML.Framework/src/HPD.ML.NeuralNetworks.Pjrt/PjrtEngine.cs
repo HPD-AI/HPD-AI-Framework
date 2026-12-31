@@ -77,6 +77,8 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     /// <summary>The bytes that XLA says a run of the program takes for its own, beside what it is given and gives.</summary>
     internal long TemporaryBytes(PjrtExecutable executable) => Library.TemporaryBytes(executable);
 
+    internal string Platform => Library.Platform;
+
     private PjrtExecutable Executable(string module, int[] devices, bool repeatable)
     {
         var made = Loaded(module, devices, repeatable);

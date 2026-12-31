@@ -74,7 +74,8 @@ public sealed class ClassLossOnDevicesTests(ITestOutputHelper output)
     /// <summary>
     /// The temporary memory of the compiled step, as XLA says it. With 1s and 0s for the classes, arrays of the size of the
     /// scores are held from the forward to the backward pass. XLA's plugin for the CPU takes half the scores less with class
-    /// numbers, with any of 4,096 to 50,257 classes. Only that plugin was measured.
+    /// numbers, with any of 4,096 to 50,257 classes. That is checked on the CPU only: XLA's compiler for NVIDIA GPUs folds
+    /// the 1s and 0s into the loss by itself, and on two T4s both steps took the same (8,538,656 and 8,537,888 bytes).
     /// </summary>
     [Fact]
     public void ItsStep_TakesLessMemoryThanOneWith1sAnd0s()
@@ -105,6 +106,7 @@ public sealed class ClassLossOnDevicesTests(ITestOutputHelper output)
         long ones = Most((predicted, right) => Losses.Probabilities(predicted, OneHot(right, classes)));
         output.WriteLine(
             $"Temporary bytes: {numbers:N0} from class numbers, {ones:N0} from 1s and 0s; the scores are {scores:N0}.");
-        Assert.True(ones - numbers >= scores * 0.45, $"{numbers} and {ones}, for scores of {scores} bytes");
+        if (_engine.Platform == "cpu")
+            Assert.True(ones - numbers >= scores * 0.45, $"{numbers} and {ones}, for scores of {scores} bytes");
     }
 }
