@@ -1,0 +1,19 @@
+name: Temporary browser probe
+on:
+  push:
+    branches: [hpd/realtime-media-vs8]
+    paths: ['.github/workflows/tmp-probe.yml', '.github/probe/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo safaridriver --enable
+      - run: node .github/probe/probe.mjs safari
+      - if: always()
+        run: node .github/probe/probe.mjs chrome
+      - if: always()
+        run: node .github/probe/probe.mjs chrome --disable-features=MacCatapSystemAudioLoopbackCapture,MacLoopbackAudioForScreenShare,AudioServiceOutOfProcess,ChromeWideEchoCancellation
