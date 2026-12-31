@@ -525,6 +525,57 @@ public static class SdpMediaNegotiator
         }
     }
 
+    /// <summary>
+    /// Gets the restriction identifiers an answer accepts to receive as simulcast (RFC 8853 section 5.3.3): those its <c>a=simulcast</c> line lists
+    /// after <c>recv</c> that also have an <c>a=rid</c> line with the direction <c>recv</c>, in the line's order, a leading pause mark (<c>~</c>)
+    /// ignored (RFC 7728 is not supported). Empty when the section has no such line, or more than one, which disables simulcast
+    /// (RFC 8853 section 5.3.2): the offerer then must not send it.
+    /// </summary>
+    /// <param name="answer">The media-level attributes of the answer's section.</param>
+    public static IReadOnlyList<string> SimulcastReceiveRids(ReadOnlySpan<SdpAttribute> answer)
+    {
+        string? line = null;
+        var received = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SdpAttribute attribute in answer)
+        {
+            if (attribute.Name.Equals("simulcast", StringComparison.Ordinal))
+            {
+                if (line is not null)
+                {
+                    return [];
+                }
+
+                line = attribute.Value ?? string.Empty;
+            }
+            else if (attribute.Name.Equals("rid", StringComparison.Ordinal) && attribute.Value is { } value &&
+                value.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var id, "recv", ..])
+            {
+                _ = received.Add(id);
+            }
+        }
+
+        var rids = new List<string>();
+        string[] parts = line?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        for (int i = 0; i + 1 < parts.Length; i += 2)
+        {
+            if (parts[i] != "recv")
+            {
+                continue;
+            }
+
+            foreach (string listed in parts[i + 1].Split([';', ',']))
+            {
+                string id = listed.StartsWith('~') ? listed[1..] : listed;
+                if (received.Contains(id) && !rids.Contains(id))
+                {
+                    rids.Add(id);
+                }
+            }
+        }
+
+        return rids;
+    }
+
     private static bool HasAttribute(ReadOnlySpan<SdpAttribute> attributes, string name)
     {
         foreach (SdpAttribute attribute in attributes)

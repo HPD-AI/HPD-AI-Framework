@@ -20,7 +20,7 @@ public sealed class StandingQueueTests
         public long Now { get; set; } = 20 * Second;
 
         /// <summary>One report of 200 ms (or of <paramref name="count"/> packets), its packets <paramref name="queue"/> later than the fastest.</summary>
-        public void Report(long queue = 0, long spacing = 10 * Millisecond, int count = 0, int size = 1000)
+        public void Report(long queue = 0, long spacing = 10 * Millisecond, int count = 0, int size = 1000, int lost = 0)
         {
             count = count == 0 ? (int)(200 * Millisecond / spacing) : count;
             var packets = new AckedPacket[count];
@@ -30,7 +30,7 @@ public sealed class StandingQueueTests
             }
 
             Now += count * spacing;
-            Queue.Update(packets, Now);
+            Queue.Update(packets, Now, lost);
         }
 
         /// <summary>Moves the arrival clock, forward or back.</summary>
@@ -163,6 +163,34 @@ public sealed class StandingQueueTests
         Assert.False(path.Queue.Draining);
         path.Slow(1, 150 * Millisecond);
         Assert.True(path.Queue.Draining);
+    }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void Drain_StartsAtTheFirstReportOfALongQueue_WhenItLostMoreThanItDelivered(int lost, bool drains)
+    {
+        var path = new Path();
+        path.Fast(5);
+        path.Slow(2);
+        path.Report(150 * Millisecond, 40 * Millisecond, lost: lost);
+        Assert.Equal(drains, path.Queue.Draining);
+    }
+
+    [Fact]
+    public void Drain_DoesNotStart_ForLossAlone()
+    {
+        // Lost packets with a short queue, or with the rate as before, are the path's own loss or a competing flow's.
+        var shortQueue = new Path();
+        shortQueue.Fast(5);
+        shortQueue.Slow(2);
+        shortQueue.Report(100 * Millisecond, 40 * Millisecond, lost: 20);
+        Assert.False(shortQueue.Queue.Draining);
+
+        var sameRate = new Path();
+        sameRate.Fast(5);
+        sameRate.Report(150 * Millisecond, lost: 40);
+        Assert.False(sameRate.Queue.Draining);
     }
 
     [Fact]

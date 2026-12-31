@@ -307,7 +307,7 @@ public sealed class LiveDuplexTests
         await live.WriteUntilAsync(() => live.Sinks[0].Count >= back + 10 && live.Sinks[1].Count >= there + 10, 0, 1);
 
         VideoPipelineStatistics statistics = live[0].Statistics;
-        Assert.True(statistics.Send!.FramesSent > 0 && statistics.Receive!.FramesDecoded > 0);
+        Assert.True(statistics.Send!.Encodings[0].FramesSent > 0 && statistics.Receive!.FramesDecoded > 0);
         NothingFailed(live);
     }
 
@@ -391,7 +391,7 @@ public sealed class LiveDuplexTests
             Assert.True(release.Wait(Limit));
         };
         await live.WriteUntilAsync(() => entered.IsSet, 0);
-        uint packets = live.Ends[0].Sender.Statistics.PacketCount;
+        uint packets = live.Ends[0].Sender.GetStatistics(0).PacketCount;
 
         Task sink = live[0].OutboundVideo!.DisposeAsync().AsTask();
         Task sinkAgain = live[0].OutboundVideo!.DisposeAsync().AsTask();
@@ -404,7 +404,7 @@ public sealed class LiveDuplexTests
         release.Set();
         await Task.WhenAll(sink, sinkAgain, first, second).WaitAsync(Limit);
         Assert.Equal(1, live.Encoders[0].Disposed);
-        Assert.Equal(packets, live.Ends[0].Sender.Statistics.PacketCount);
+        Assert.Equal(packets, live.Ends[0].Sender.GetStatistics(0).PacketCount);
     }
 
     [Fact]

@@ -73,8 +73,43 @@ rate, delay and loss with plain datagrams; the run starts with it.
 | 7 lip sync | from 15 s, after `PauseAsync`, after a source underrun and after `ClearAsync` | median offset at most 80 ms: out by Chrome's `estimatedPlayoutTimestamp`, in by the `CaptureTime` of the page's flash and beep, less what Chrome said they were apart (the picture's time by Chrome's own sender reports, and the relay sees the beep in the size of the Opus packets). The same for an avatar (`call.PlayAsync(audio, video)`), before and after a pause, by its flash and beep as they leave the page's tracks |
 | 8 no video | the client with a camera against `/offer` | video refused, audio both ways |
 | 9 video only | `microphone: false, receiveAudio: false`, and `microphone: false`, then the microphone on | connects and shows the picture; SNR at least 30 dB afterwards; no freeze |
+| 10 receive requests | a server that does not read the page's camera, then reads it, then wants 320 wide at 10 a second (the page keeping its size: left to itself Chrome scales down from the smaller size it has adapted to); the page pauses the server's camera and asks for 320 wide; an audio call that calls `setReceiveVideo` | nothing encoded 2 s after connecting; a picture within 1 s of the read; a request followed within 1 s; the audio call's answer has one audio section and no data channel; a picture within 2 s of `setReceiveVideo`, the same ICE credentials and no more than 40 ms of sound concealed or missing |
 
 The harness's frame counts and the statistics on both sides are what "frames" and "freezes" are taken from; painted frames
 are not counted. Path 1 reads the freeze counters while both sources run: HPD sends the last picture of a source that has
 stopped again once a second (V-S4), which a receiver counts as frozen. Freezes and rates depend on the machine keeping up with software VP8 at 720p in both processes: read a
 miss beside the load printed with its path.
+
+## Waiting for a quiet machine, and stalls (`common.mjs`)
+
+Every path prints the machine's load and how often HPD's process and the browser's page stood still (a thread that sleeps
+5 ms and woke 20 ms late or more). A bar missed beside a stall of 40 ms or more says so, and is still missed. `--quiet-wait S`
+(or `QUIET_WAIT`; 60 on a Mac, else off) makes each path wait up to that long until the processors are at most a quarter
+busy, and prints what it found.
+
+## LiveKit's client (`livekit-chrome.mjs`)
+
+HPD in a LiveKit room against `livekit-client` in Chrome (the harness's `/livekit` page): paths `1`, `3`, `6`, `both`,
+`adaptive` and `7`, for rows 1, 3, 6 and 7 of the V-S6 design, section 9. The script starts its own server, from
+`--livekit-server PATH` (or `LIVEKIT_SERVER`), else the `livekit/livekit-server:v1.14.1` image with host networking, and its
+own STUN responder.
+
+```bash
+(cd dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci && npm ci)   # livekit-client, at the locked version
+node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/livekit-chrome.mjs --channel chrome
+```
+
+`--paths 1,3` runs only those; `--out`, `--harness-dll`, `--address` as above.
+
+## Other browsers (`browser-call.mjs`)
+
+One call from the harness's `/browser` page in Firefox or Safari, driven through WebDriver with no package: microphone and
+camera to HPD, HPD's picture and a sine back, camera off and on, a receive request from each side, and `setReceiveVideo`
+during the call.
+
+```bash
+node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/browser-call.mjs --browser firefox   # or safari, chrome
+```
+
+Firefox uses `$GECKOWEBDRIVER/geckodriver` or the one on the PATH; Safari needs `sudo safaridriver --enable` once; `chrome`
+uses a `chromedriver` on the PATH, to try the script itself. `--binary PATH` names another browser program.

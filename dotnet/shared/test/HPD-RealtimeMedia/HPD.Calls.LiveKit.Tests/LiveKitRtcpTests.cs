@@ -37,7 +37,7 @@ public sealed class LiveKitRtcpTests
 
         // Both calls send on the one transport: two senders, one SSRC each.
         Assert.Equal(2, transport.Senders.Count);
-        Assert.Equal(2, transport.Senders.Select(s => s.Ssrc).Distinct().Count());
+        Assert.Equal(2, transport.Senders.Select(s => s.CurrentEncoding(0).Ssrc.GetValueOrDefault()).Distinct().Count());
         RtpReceiver bobAtSfu = sfu.TransceiverOf(bob.PublishedTrack!.Mid).Receiver;
         RtpReceiver carolAtSfu = sfu.TransceiverOf(carol.PublishedTrack!.Mid).Receiver;
         RtpTransport sfuTransport = sfu.Sfu.Transport;

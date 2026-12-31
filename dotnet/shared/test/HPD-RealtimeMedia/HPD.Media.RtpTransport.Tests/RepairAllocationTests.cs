@@ -121,7 +121,7 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
         {
             for (int i = from; i < from + count; i++)
             {
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
                 SpinUntil(path, (2L * i) + 1);
                 time.Advance(TimeSpan.FromMilliseconds(20));
                 transport.ProcessDatagram(nacks[i], nacks[i].Length);
@@ -139,7 +139,7 @@ public sealed class RepairAllocationTests(ITestOutputHelper output)
 
         output.WriteLine($"{allocated} bytes over {Measured} packets sent, NACKed, wrapped in RTX, numbered, and protected on the RTX SSRC.");
         Assert.Equal(total, transport.Statistics.RetransmittedPackets);
-        Assert.Equal(total, sender.Statistics.RtxPacketsSent);
+        Assert.Equal(total, sender.GetStatistics(0).RtxPacketsSent);
         Assert.True(recorded >= Measured / 10, $"{recorded} measurements reached the listener: the metric path was not exercised.");
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets, with a listener on every instrument.");
     }

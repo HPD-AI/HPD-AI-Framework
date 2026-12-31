@@ -30,22 +30,30 @@ public enum AllocationPriority : byte
     High = 3,
 }
 
-/// <summary>One encoding of a sender: its bitrate range and whether it is active.</summary>
+/// <summary>One encoding of a sender: its minimum, target and maximum, and whether it is active.</summary>
 public readonly struct EncodingRange
 {
     /// <summary>Creates a range.</summary>
     /// <param name="minBitrate">The lowest rate at which the encoding is useful, in bit/s.</param>
+    /// <param name="targetBitrate">The rate the encoding is given before a later one gets anything, in bit/s.</param>
     /// <param name="maxBitrate">The highest rate the encoding uses, in bit/s.</param>
     /// <param name="active">Whether the encoding is sent.</param>
-    public EncodingRange(long minBitrate, long maxBitrate, bool active = true)
+    public EncodingRange(long minBitrate, long targetBitrate, long maxBitrate, bool active = true)
     {
         MinBitrate = minBitrate;
+        TargetBitrate = targetBitrate;
         MaxBitrate = maxBitrate;
         Active = active;
     }
 
     /// <summary>Gets the lowest useful rate, in bit/s.</summary>
     public long MinBitrate { get; }
+
+    /// <summary>
+    /// Gets the rate a sender with several encodings gives this one before the next gets any, in bit/s. Only the largest encoding that is on
+    /// is given more, up to <see cref="MaxBitrate"/>. It plays no part for a sender's only encoding.
+    /// </summary>
+    public long TargetBitrate { get; }
 
     /// <summary>Gets the highest rate, in bit/s.</summary>
     public long MaxBitrate { get; }
@@ -99,8 +107,23 @@ public readonly struct AllocationConfig
     /// <summary>Gets a value indicating whether the sender may take surplus above its maximum, up to twice the maximum (video: true; audio: false).</summary>
     public bool Elastic { get; init; }
 
-    /// <summary>Gets the encodings in layer order. A sender's minimum is its first active encoding's minimum; its maximum is the sum of the active maximums.</summary>
+    /// <summary>
+    /// Gets the most the sender's encodings are given together, in bit/s, or null for no limit but their maxima. It bounds the surplus of an elastic
+    /// sender too.
+    /// </summary>
+    public long? MaxTotalBitrate { get; init; }
+
+    /// <summary>
+    /// Gets the encodings, the smallest first. A sender's minimum is its first active encoding's minimum; its maximum is the targets of the
+    /// active encodings before the last one and the maximum of the last.
+    /// </summary>
     public required ReadOnlyMemory<EncodingRange> Encodings { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the sender shows a screen: a larger encoding then needs 1.35 times its minimum to be turned on, and
+    /// else 1.2 times (libwebrtc's hysteresis of simulcast layers).
+    /// </summary>
+    public bool ScreenContent { get; init; }
 
     /// <summary>
     /// Gets the fraction of an allocation that goes to protection (FEC, RTX), between 0 (inclusive) and 1 (exclusive). It raises the
@@ -135,7 +158,16 @@ public readonly struct EncodingAllocation
 /// then serves the priorities from high to very low: within each, the senders that were running, then paused senders whose resume
 /// threshold <c>min + max(10% of min, 20 kbit/s)</c> is covered, in registration order; and it splits the remainder evenly. Otherwise every sender gets its minimum, then its priority bitrate, then the rest by
 /// priority weight. Above the sum of the maximums every sender gets its maximum, and elastic senders share the surplus up to twice their
-/// maximum. Within a sender, encodings fill one layer at a time; a layer needs its minimum, with hysteresis once it was off.
+/// maximum.
+/// </para>
+/// <para>
+/// Within a sender, the encodings get their target from the smallest up, and the first whose minimum does not fit ends it; what is left goes
+/// to the largest one that is on, up to its maximum, so a sender's only encoding gets all of it. An encoding after the first active one is
+/// turned on only when the rate has covered <see cref="BitrateAllocator.EnableFactor"/> times its minimum, or its target when that is less,
+/// for <see cref="BitrateAllocator.EnableAfter"/> without a break, and stays on while its minimum fits. An encoding that was on when
+/// <see cref="EncodingRange.Active"/> was taken from it is on again as soon as its minimum fits, when that is within
+/// <see cref="BitrateAllocator.EnableAfter"/> of its return: the rate was never found to lack, and the target, which was limited by what was
+/// asked for, needs a moment to follow. Later it is turned on like any other.
 /// </para>
 /// <para>The allocator holds one leaf lock and never calls out while holding it.</para>
 /// </remarks>
@@ -147,6 +179,13 @@ public sealed class BitrateAllocator
     /// <summary>The most encodings per sender.</summary>
     public const int MaxEncodingsPerSender = 16;
 
+    /// <summary>How long the rate has to cover a larger encoding before it is turned on.</summary>
+    public static readonly TimeSpan EnableAfter = TimeSpan.FromSeconds(2);
+
+    // simulcast_rate_allocator.cc:50-51: the hysteresis of a layer, camera and screen.
+    private const double VideoEnableFactor = 1.2;
+    private const double ScreenEnableFactor = 1.35;
+
     // bitrate_allocator.cc:45 (kTransmissionMaxBitrateMultiplier): elastic senders take surplus up to twice their maximum.
     private const long ElasticMultiplier = 2;
 
@@ -155,6 +194,7 @@ public sealed class BitrateAllocator
     private const long MinToggleBitrate = 20_000;
 
     private readonly object gate = new();
+    private readonly TimeProvider time;
     private readonly ILogger? logger;
     private readonly List<Sender> senders = [];
     private int nextId = 1;
@@ -165,9 +205,12 @@ public sealed class BitrateAllocator
     private int[] orderScratch = new int[8];
 
     /// <summary>Initializes an allocator.</summary>
+    /// <param name="time">The clock of the time a rate has to hold before a larger encoding is turned on.</param>
     /// <param name="logger">A logger for state-change events, or null.</param>
-    public BitrateAllocator(ILogger? logger = null)
+    public BitrateAllocator(TimeProvider time, ILogger? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(time);
+        this.time = time;
         this.logger = logger;
     }
 
@@ -176,7 +219,12 @@ public sealed class BitrateAllocator
         public int Id;
         public AllocationConfig Config;
         public EncodingRange[] Encodings = [];
-        public long[] LastEncodingAllocation = [];
+        // Whether the rate last found room for each encoding, and since when it has covered one that is not on.
+        public bool[] On = [];
+        public long?[] CoveredSince = [];
+        // Whether an encoding was on when it was taken away and has not fitted since, and since when it is back.
+        public bool[] Taken = [];
+        public long?[] BackSince = [];
         public long Min;
         public long Max;
         public double Weight;
@@ -197,6 +245,10 @@ public sealed class BitrateAllocator
             }
         }
     }
+
+    /// <summary>The factor on its minimum at which a larger encoding is turned on.</summary>
+    /// <param name="screenContent">Whether the sender shows a screen.</param>
+    public static double EnableFactor(bool screenContent) => screenContent ? ScreenEnableFactor : VideoEnableFactor;
 
     /// <summary>Gets the number of registered senders.</summary>
     public int SenderCount
@@ -277,11 +329,16 @@ public sealed class BitrateAllocator
     /// <summary>Divides <paramref name="target"/> among the registered senders and writes one entry per encoding, senders in registration order.</summary>
     /// <param name="target">The target rate in bit/s.</param>
     /// <param name="result">The caller's buffer, at least <see cref="EncodingCount"/> long; nothing is allocated.</param>
+    /// <returns>
+    /// The clock's timestamp at which the same target turns a further encoding on, or null when none waits for its time. Nothing changes by
+    /// itself: the caller allocates again then.
+    /// </returns>
     /// <exception cref="ArgumentException">The buffer is too small.</exception>
-    public void Allocate(long target, Span<EncodingAllocation> result)
+    public long? Allocate(long target, Span<EncodingAllocation> result)
     {
         int paused;
         int senderCount;
+        long? next = null;
         lock (gate)
         {
             int encodingCount = CountEncodings();
@@ -294,8 +351,10 @@ public sealed class BitrateAllocator
             senderCount = count;
             if (count == 0)
             {
-                return;
+                return null;
             }
+
+            long now = time.GetTimestamp();
 
             EnsureScratch(count);
             Span<long> allocation = allocationScratch.AsSpan(0, count);
@@ -307,7 +366,7 @@ public sealed class BitrateAllocator
             {
                 Sender sender = senders[i];
                 long total = allocation[i];
-                FillEncodings(sender, total, result, ref index, out bool anyEnabled);
+                FillEncodings(sender, total, now, time, result, ref index, out bool anyEnabled, ref next);
                 sender.LastAllocated = total;
                 if (total > 0)
                 {
@@ -336,6 +395,8 @@ public sealed class BitrateAllocator
         {
             CongestionLog.PausedChanged(logger, paused, senderCount, target);
         }
+
+        return next;
     }
 
     private static void Validate(in AllocationConfig config)
@@ -348,6 +409,11 @@ public sealed class BitrateAllocator
         if (!Enum.IsDefined(config.Priority))
         {
             throw new ArgumentException("The priority is not defined.", "config.Priority");
+        }
+
+        if (config.MaxTotalBitrate is <= 0)
+        {
+            throw new ArgumentException("MaxTotalBitrate must be above 0.", "config.MaxTotalBitrate");
         }
 
         if (config.PriorityBitrate < 0)
@@ -368,9 +434,9 @@ public sealed class BitrateAllocator
 
         foreach (EncodingRange range in encodings)
         {
-            if (range.MinBitrate < 0 || range.MaxBitrate < range.MinBitrate)
+            if (range.MinBitrate < 0 || range.TargetBitrate < range.MinBitrate || range.MaxBitrate < range.TargetBitrate)
             {
-                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= MaxBitrate.", "config.Encodings");
+                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= TargetBitrate <= MaxBitrate.", "config.Encodings");
             }
         }
     }
@@ -380,16 +446,31 @@ public sealed class BitrateAllocator
         ReadOnlySpan<EncodingRange> source = config.Encodings.Span;
         bool sameShape = sender.Encodings.Length == source.Length;
         sender.Config = config with { Encodings = default };
-        sender.Encodings = source.ToArray();
         if (!sameShape)
         {
-            sender.LastEncodingAllocation = new long[source.Length];
-            Array.Fill(sender.LastEncodingAllocation, -1);
+            sender.On = new bool[source.Length];
+            sender.CoveredSince = new long?[source.Length];
+            sender.Taken = new bool[source.Length];
+            sender.BackSince = new long?[source.Length];
             sender.LastAllocated = -1;
         }
+        else
+        {
+            for (int i = 0; i < source.Length; i++)
+            {
+                // Another minimum is another question: the time the rate covered the old one does not count.
+                if (source[i].MinBitrate != sender.Encodings[i].MinBitrate)
+                {
+                    sender.CoveredSince[i] = null;
+                }
+            }
+        }
+
+        sender.Encodings = source.ToArray();
 
         long min = 0;
         bool haveMin = false;
+        long below = 0;
         long max = 0;
         foreach (EncodingRange range in source)
         {
@@ -404,7 +485,15 @@ public sealed class BitrateAllocator
                 haveMin = true;
             }
 
-            max += range.MaxBitrate;
+            // Only the last one that is wanted is ever given more than its target.
+            max = below + range.MaxBitrate;
+            below += range.TargetBitrate;
+        }
+
+        if (config.MaxTotalBitrate is { } total && total < max)
+        {
+            max = total;
+            min = Math.Min(min, total);
         }
 
         sender.Min = min;
@@ -743,71 +832,153 @@ public sealed class BitrateAllocator
     private long Limit(int index, bool elastic)
     {
         Sender sender = senders[index];
-        return elastic && sender.Config.Elastic ? sender.Max * ElasticMultiplier : sender.Max;
+        long limit = elastic && sender.Config.Elastic ? sender.Max * ElasticMultiplier : sender.Max;
+        return sender.Config.MaxTotalBitrate is { } total ? Math.Min(limit, total) : limit;
     }
 
-    private void FillEncodings(Sender sender, long total, Span<EncodingAllocation> result, ref int index, out bool anyEnabled)
+    private static void FillEncodings(
+        Sender sender, long total, long now, TimeProvider time, Span<EncodingAllocation> result, ref int index, out bool anyEnabled, ref long? next)
     {
         var handle = new AllocationHandle(sender.Id);
-        long remaining = total;
-        anyEnabled = false;
+        double factor = EnableFactor(sender.Config.ScreenContent);
+        int start = index;
         int firstActive = -1;
         int lastActive = -1;
         int lastEnabled = -1;
-        int start = index;
+        bool chain = true;
+        long below = 0;
+        long remaining = total;
         for (int e = 0; e < sender.Encodings.Length; e++)
         {
             EncodingRange range = sender.Encodings[e];
             long allocated = 0;
-            if (range.Active)
+            if (!range.Active)
+            {
+                // What the rate said of it stands for when it is wanted again.
+                sender.CoveredSince[e] = null;
+                sender.BackSince[e] = null;
+                sender.Taken[e] |= sender.On[e];
+            }
+            else
             {
                 lastActive = e;
                 if (firstActive < 0)
                 {
+                    // The first active encoding takes what the sender was given: the sender's own minimum and hysteresis decide on it.
                     firstActive = e;
+                    sender.On[e] = total > 0;
+                    sender.CoveredSince[e] = null;
+                    sender.Taken[e] = false;
                 }
-
-                // The first active layer takes what the sender was given; a later layer needs its minimum, with hysteresis
-                // once it was off (design section 4.7, item 5).
-                long required = e == firstActive ? 0 : EncodingMinWithHysteresis(sender, e);
-                if (remaining > 0 && remaining >= required)
+                else
                 {
-                    allocated = Math.Min(remaining, range.MaxBitrate);
+                    UpdateOn(sender, e, total - below, factor, now, time, ref next);
                 }
-            }
 
-            if (allocated > 0)
-            {
-                lastEnabled = e;
-                anyEnabled = true;
+                // The first one that does not fit ends it.
+                chain &= sender.On[e];
+                if (chain)
+                {
+                    allocated = Math.Min(remaining, range.TargetBitrate);
+                    if (allocated > 0)
+                    {
+                        lastEnabled = e;
+                    }
+                }
+
+                below += range.TargetBitrate;
             }
 
             remaining -= allocated;
             result[index++] = new EncodingAllocation { Handle = handle, EncodingIndex = e, Bitrate = allocated, Paused = allocated == 0 };
-            sender.LastEncodingAllocation[e] = allocated;
         }
 
-        if (remaining > 0 && lastEnabled >= 0 && lastEnabled == lastActive)
+        anyEnabled = lastEnabled >= 0;
+        if (remaining > 0 && lastEnabled >= 0)
         {
-            // Surplus above the maximums (an elastic sender) goes to the highest layer, once every layer is on. A remainder
-            // that could not turn on a higher layer is not surplus and is left unused.
+            // What is left goes to the largest one that is on, up to its maximum; what a sender has above all maximums (an elastic sender) goes
+            // to it too once it is the largest wanted. A remainder that could not turn on a larger encoding is not surplus and is left unused.
             int slot = start + lastEnabled;
-            long boosted = result[slot].Bitrate + remaining;
+            long given = result[slot].Bitrate;
+            long boosted = lastEnabled == lastActive ? given + remaining : Math.Min(given + remaining, sender.Encodings[lastEnabled].MaxBitrate);
             result[slot] = new EncodingAllocation { Handle = handle, EncodingIndex = lastEnabled, Bitrate = boosted, Paused = false };
-            sender.LastEncodingAllocation[lastEnabled] = boosted;
         }
     }
 
-    private static long EncodingMinWithHysteresis(Sender sender, int encoding)
+    // Whether the rate has room for an encoding after the first: its minimum while it is on, and to be turned on the hysteresis, for a time.
+    private static void UpdateOn(Sender sender, int encoding, long available, double factor, long now, TimeProvider time, ref long? next)
     {
-        long min = sender.Encodings[encoding].MinBitrate;
-        long last = sender.LastEncodingAllocation[encoding];
-        if (last == 0)
+        EncodingRange range = sender.Encodings[encoding];
+        if (sender.Taken[encoding])
         {
-            min += Math.Max((long)(ToggleFactor * min), MinToggleBitrate);
+            long back = sender.BackSince[encoding] ??= now;
+            bool fits = available >= range.MinBitrate && available > 0;
+            sender.On[encoding] = fits;
+            if (fits || time.GetElapsedTime(back, now) >= EnableAfter)
+            {
+                sender.Taken[encoding] = false;
+                sender.BackSince[encoding] = null;
+            }
+
+            return;
         }
 
-        return min;
+        if (sender.On[encoding])
+        {
+            sender.On[encoding] = available >= range.MinBitrate && available > 0;
+            return;
+        }
+
+        long needed = Math.Min((long)(range.MinBitrate * factor), range.TargetBitrate);
+        if (available < needed || available <= 0)
+        {
+            sender.CoveredSince[encoding] = null;
+            return;
+        }
+
+        long since = sender.CoveredSince[encoding] ??= now;
+        if (time.GetElapsedTime(since, now) >= EnableAfter)
+        {
+            sender.On[encoding] = true;
+            sender.CoveredSince[encoding] = null;
+            return;
+        }
+
+        long due = since + (long)((Int128)EnableAfter.Ticks * time.TimestampFrequency / TimeSpan.TicksPerSecond);
+        next = next is { } earlier ? Math.Min(earlier, due) : due;
+    }
+
+    // The rate that makes a sender of several encodings able to turn its largest one on: the targets below it and what it needs to be turned
+    // on (video_send_stream_impl.cc:CalculateMaxPadBitrateBps).
+    private static long LayerPadding(Sender sender)
+    {
+        int last = -1;
+        long below = 0;
+        int count = 0;
+        for (int i = 0; i < sender.Encodings.Length; i++)
+        {
+            if (!sender.Encodings[i].Active)
+            {
+                continue;
+            }
+
+            if (last >= 0)
+            {
+                below += sender.Encodings[last].TargetBitrate;
+            }
+
+            last = i;
+            count++;
+        }
+
+        if (count < 2)
+        {
+            return 0;
+        }
+
+        EncodingRange top = sender.Encodings[last];
+        long padding = below + Math.Min((long)(top.MinBitrate * EnableFactor(sender.Config.ScreenContent)), top.TargetBitrate);
+        return sender.Config.MaxTotalBitrate is { } total ? Math.Min(padding, total) : padding;
     }
 
     private void UpdateLimits()
@@ -822,7 +993,7 @@ public sealed class BitrateAllocator
                 continue;
             }
 
-            long padding = sender.Config.Kind == AllocationKind.Video ? sender.Config.PriorityBitrate : 0;
+            long padding = sender.Config.Kind == AllocationKind.Video ? Math.Max(sender.Config.PriorityBitrate, LayerPadding(sender)) : 0;
             if (sender.Config.EnforceMinimum)
             {
                 minAllocatable += sender.Min;

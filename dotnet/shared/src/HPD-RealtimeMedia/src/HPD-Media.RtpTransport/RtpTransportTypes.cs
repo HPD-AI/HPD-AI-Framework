@@ -306,7 +306,7 @@ public readonly record struct RtpSenderStatistics
     /// <summary>Gets the receiver estimated maximum bitrate messages received that name the sender's SSRC.</summary>
     public long RembReceived { get; init; }
 
-    /// <summary>Gets the key frame requests (picture loss indications and full intra requests) received and coalesced into an earlier one served within 300 ms (design section 3.7).</summary>
+    /// <summary>Gets the key frame requests (picture loss indications and full intra requests) that made no key frame of their own: a repeated command, or a request that arrived while one was queued or on its way (design V-S6 section 8).</summary>
     public long KeyFrameRequestsCoalesced { get; init; }
 
     /// <summary>Gets the key frame requests the observer was told of (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
@@ -413,7 +413,20 @@ public readonly record struct RtpTransportStatistics
     /// <summary>Gets the datagrams that arrived before keys existed and were dropped because the early-media queue was full.</summary>
     public long EarlyMediaDropped { get; init; }
 
-    /// <summary>Gets the congestion feedback packets sent: transport-cc or RFC 8888 reports.</summary>
+    /// <summary>
+    /// Gets the receive-side estimate of what this side can receive, in bit/s (from the absolute send time of what arrives), or null while
+    /// there is none. It is estimated only where <c>goog-remb</c> and the absolute send time are negotiated for what is received, and only
+    /// from packets with no transport-wide sequence number.
+    /// </summary>
+    public long? ReceiveBandwidthEstimate { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the receive-side estimate says the path is limited now: an overload lasted, and no probe since has
+    /// shown much more room. It stays true while nothing arrives.
+    /// </summary>
+    public bool IsReceiveBandwidthLimited { get; init; }
+
+    /// <summary>Gets the congestion feedback packets sent: transport-cc and RFC 8888 reports, and REMB.</summary>
     public long FeedbackPacketsSent { get; init; }
 
     /// <summary>Gets the congestion feedback packets received and applied to the sender.</summary>
@@ -461,7 +474,7 @@ public readonly record struct RtpTransportStatistics
 /// <param name="Nack">Whether the codec negotiated <c>nack</c>.</param>
 /// <param name="IsRtx">Whether the type is an RTX format (RFC 4588): its packets carry other packets again.</param>
 /// <param name="AssociatedPayloadType">For an RTX format, the payload type its <c>apt</c> names.</param>
-internal readonly record struct RtpPayloadInfo(byte PayloadType, int ClockRate, bool CountsForJitter, bool Nack = false, bool IsRtx = false, byte AssociatedPayloadType = 0);
+internal readonly record struct RtpPayloadInfo(byte PayloadType, int ClockRate, bool CountsForJitter, bool Nack = false, bool IsRtx = false, byte AssociatedPayloadType = 0, bool Remb = false);
 
 /// <summary>The limits of one <see cref="RtpTransport"/>. Each is checked by a test.</summary>
 public static class RtpTransportLimits
@@ -475,8 +488,8 @@ public static class RtpTransportLimits
     /// <summary>The most SRTP contexts one transport keeps for inbound SSRCs, RTP and RTCP each; a context is kept only after a packet of its SSRC authenticates.</summary>
     public const int MaxInboundContexts = 256;
 
-    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each: a media SSRC and an RTX SSRC for each of <see cref="MaxSendersAndReceivers"/> senders.</summary>
-    public const int MaxOutboundContexts = 128;
+    /// <summary>The most SRTP contexts one transport keeps for its own SSRCs, RTP and RTCP each: a media SSRC and an RTX SSRC for each of the three encodings of <see cref="MaxSendersAndReceivers"/> senders.</summary>
+    public const int MaxOutboundContexts = MaxSendersAndReceivers * 3 * 2;
 
     /// <summary>The most senders, and the most receivers, one transport holds.</summary>
     public const int MaxSendersAndReceivers = 64;

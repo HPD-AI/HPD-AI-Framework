@@ -66,6 +66,24 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Bandwidth_WithFeedbackForTheVideoOnly_IsAsGoodAsWithFeedbackForBoth()
+    {
+        double Mean(bool audioFeedback)
+        {
+            using var sim = new CongestionSimulation(new SimulationOptions { CapacityBitsPerSecond = 500_000, QueueLimit = TimeSpan.FromMilliseconds(300), AudioFeedback = audioFeedback });
+            sim.RunUntil(TimeSpan.FromSeconds(40));
+            SimulationSample[] late = [.. sim.Samples.Where(static s => s.At > TimeSpan.FromSeconds(15))];
+            double target = late.Average(static s => (double)s.Target);
+            output.WriteLine($"audio feedback {audioFeedback}: target {target:F0}, queue {late.Average(static s => s.QueueDelay.TotalMilliseconds):F0} ms (at most {late.Max(static s => s.QueueDelay.TotalMilliseconds):F0})");
+            return target;
+        }
+
+        // The voice is a tenth of what the path carries, so an estimate that left it out would be a tenth lower or fill the queue.
+        double both = Mean(audioFeedback: true);
+        Assert.InRange(Mean(audioFeedback: false), both * 0.93, both * 1.07);
+    }
+
+    [Fact]
     public void Bandwidth_FollowsTheFeedbackMechanismTheTransportNegotiated()
     {
         using var rfc8888 = new CongestionSimulation(Audio(SimulatedFeedback.CongestionControlFeedback));
@@ -250,13 +268,13 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
         Assert.Equal(TimeSpan.FromSeconds(15), trip.TriggeringInterval);
 
         long sent = sim.Sender.Statistics.SentRtpPackets;
-        long suppressed = sim.AudioSender!.Statistics.PacketsSuppressed;
+        long suppressed = sim.AudioSender!.GetStatistics(0).PacketsSuppressed;
 
         // The simulation's source stops with the transport; a sender given a payload anyway drops it, counted, without taking a sequence number.
-        sim.AudioSender.Send(new RtpOutgoingPayload { Payload = new byte[80], Timestamp = 1 });
+        sim.AudioSender.Send(0, new RtpOutgoingPayload { Payload = new byte[80], Timestamp = 1 });
         sim.RunUntil(TimeSpan.FromSeconds(50));
         Assert.Equal(sent, sim.Sender.Statistics.SentRtpPackets);
-        Assert.Equal(suppressed + 1, sim.AudioSender.Statistics.PacketsSuppressed);
+        Assert.Equal(suppressed + 1, sim.AudioSender.GetStatistics(0).PacketsSuppressed);
         Assert.Equal(sent, sim.MediaPacketsSent);
     }
 
@@ -337,7 +355,7 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
         Assert.Equal(CircuitBreakerAction.Resume, sim.BreakerEvents[1].Verdict.Action);
         Assert.InRange(sim.BreakerEvents[0].Verdict.ReducedBitrate, 100_000, 140_000);
         Assert.False(sim.Stopped);
-        Assert.True(sim.VideoSender!.Statistics.PacketsSuppressed > 0, "the paused video sender was given packets and dropped them");
+        Assert.True(sim.VideoSender!.GetStatistics(0).PacketsSuppressed > 0, "the paused video sender was given packets and dropped them");
     }
 
     [Fact]
@@ -393,7 +411,7 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
         Assert.True(receiver.PaddingPacketsReceived > 0);
 
         // The padding is no media: the video receiver was delivered the video the sender sent, and no padding.
-        long videoSent = sim.VideoSender!.Statistics.PacketCount;
+        long videoSent = sim.VideoSender!.GetStatistics(0).PacketCount;
         Assert.True(sim.Receiver.Receivers[1].Statistics.PacketsReceived <= videoSent);
     }
 

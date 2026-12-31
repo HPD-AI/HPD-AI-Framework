@@ -100,7 +100,7 @@ public sealed class CallPictureTests
     public async Task CannotSendVideo_TheAudioPlays_AndTheFramesAreReadInStepAndDisposed(bool unsupported)
     {
         await using var stage = new Stage(video: !unsupported);
-        stage.Route?.SetState(default);
+        stage.Route?.SetDirections(false, false);
         var video = new Pictures(Every(20, 10));
         Task<AudioPlaybackResult> playing = stage.Call.PlayAsync(new GatedAudio(frames: 12), video);
 
@@ -179,7 +179,7 @@ public sealed class CallPictureTests
     {
         await using var stage = new Stage();
         stage.Call.SetDirections(canReceive: true, canSend: false);
-        stage.Route!.SetState(default);
+        stage.Route!.SetDirections(false, false);
         var video = new Pictures(Every(20, 3));
 
         CallException refused = Assert.Throws<CallException>(() => { _ = stage.Call.PlayAsync(new GatedAudio(frames: 3), video); });
@@ -398,7 +398,7 @@ public sealed class CallPictureTests
         Task<AudioPlaybackResult> playing = stage.Call.PlayAsync(new GatedAudio(frames: 9), video);
         await stage.FollowAsync(video, from: TimeSpan.Zero, packets: 3);
 
-        stage.Route!.SetState(default);
+        stage.Route!.SetDirections(false, false);
         for (int i = 0; i < 3; i++)
         {
             await stage.SendAsync();
@@ -406,7 +406,7 @@ public sealed class CallPictureTests
         }
 
         Assert.Equal(3, stage.Picture.Count);
-        stage.Route.SetState(new CallVideoState { CanSend = true });
+        stage.Route.SetDirections(false, true);
         for (int i = 0; i < 3; i++)
         {
             await stage.SendAsync();
@@ -464,7 +464,7 @@ public sealed class CallPictureTests
             if (video)
             {
                 Route = Call.SupportCamera();
-                Route.SetState(new CallVideoState { CanSend = true });
+                Route.SetDirections(false, true);
                 Route.AttachSender(Picture, static () => { });
             }
 

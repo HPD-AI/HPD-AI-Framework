@@ -138,6 +138,8 @@ public sealed class WebRtcCall : RtpCall
     private readonly List<Section> sections = [];
     private readonly RtpVideoChannel? camera;
     private readonly RtpVideoChannel? screen;
+    private readonly VideoControlChannel? control;
+    private Task controlTask = Task.CompletedTask;
     private readonly string mediaStream = "hpd-" + RandomToken();
     private readonly string screenStream = "hpd-" + RandomToken();
     private Section? audioRunning;
@@ -171,8 +173,16 @@ public sealed class WebRtcCall : RtpCall
         if (options.Video is { Codecs.Capabilities.Count: > 0 } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
+            control = new VideoControlChannel(ApplyPeerRequest, TimeProvider, logger, id);
             camera = CreateChannel(Video, video, RtpVideoRole.Camera, budget);
             screen = CreateChannel(Screen, video, RtpVideoRole.Screen, budget);
+
+            // Opened at once, so that nothing the peer sends on it can arrive before it: it is served once the peer connection has
+            // negotiated the data channel section, which an exchange with video brings.
+            using (logger.BeginScope(new CallLogScope(id)))
+            {
+                controlTask = control.RunAsync(connection, ending);
+            }
         }
     }
 
@@ -180,7 +190,12 @@ public sealed class WebRtcCall : RtpCall
     public override CallMediaKinds Media => media;
 
     private RtpVideoChannel CreateChannel(CallVideo video, RtpVideoOptions options, RtpVideoRole role, RtpVideoBudget budget) =>
-        new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory);
+        new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory,
+            askPeer: wanted => control!.Want(role, wanted));
+
+    // What the peer asks of the picture this side sends it.
+    private void ApplyPeerRequest(RtpVideoRole role, VideoReceiveRequest request) =>
+        (role == RtpVideoRole.Camera ? camera : screen)!.SetPeerRequest(request);
 
     private static string RandomToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
 
@@ -465,6 +480,8 @@ public sealed class WebRtcCall : RtpCall
         {
         }
 
+        await controlTask.ConfigureAwait(false);
+
         // Under the negotiation lock, so that no exchange under way starts a pipeline after these are disposed.
         await negotiation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
@@ -533,7 +550,11 @@ public sealed class WebRtcCall : RtpCall
                 IcePolicy = options.IcePolicy,
                 IceTcp = options.IceTcp,
                 GatheringTimeout = options.GatheringTimeout,
-                LoggerFactory = options.LoggerFactory
+                LoggerFactory = options.LoggerFactory,
+
+                // A call with video has a data channel for receive requests (design V-S6 section 7.1); an audio call has none.
+                EnableDataChannelSection = options.Video is { Codecs.Capabilities.Count: > 0 },
+                DataChannelSectionRequiresVideo = true
             });
         }
         catch (IOException ex)
@@ -706,8 +727,7 @@ public sealed class WebRtcCall : RtpCall
         if (section.Role == SectionRole.Audio)
         {
             // Audio first on a bad path (design V-S5 section 4.5); the video channels set the priority of their own senders.
-            RtpSendParameters parameters = transceiver.Sender.GetParameters();
-            transceiver.Sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Priority = RtpPriority.High }] });
+            transceiver.Sender.UpdateEncodings(static encoding => encoding with { Priority = RtpPriority.High });
         }
     }
 
@@ -758,8 +778,8 @@ public sealed class WebRtcCall : RtpCall
 
     private static Task UpdateAsync(RtpVideoChannel channel, Section? section) =>
         section is not null && VideoMap(section) is { } map
-            ? channel.UpdateAsync(map, section.Transceiver.Sender, section.Transceiver.Receiver)
-            : channel.UpdateAsync(null, null, null);
+            ? channel.UpdateAsync((map, section.Transceiver.Sender), (map, section.Transceiver.Receiver))
+            : channel.UpdateAsync(null, null);
 
     // The audio pipeline of the audio section: started when a negotiation first has audio, updated while the section stays,
     // and disposed with it.
@@ -849,22 +869,16 @@ public sealed class WebRtcCall : RtpCall
     private static RtpVideoMediaMap? VideoMap(Section section)
     {
         WebRtcTransceiverNegotiation negotiated = section.Transceiver.Negotiation!;
-        if (RtpVideoMediaMap.TryCreate(
-                RtpVideoMediaMapSide.FromSdp(negotiated.LocalSection),
-                RtpVideoMediaMapSide.FromSdp(negotiated.RemoteSection),
-                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpVideoNegotiationRole.Answerer : RtpVideoNegotiationRole.Offerer,
-                negotiated.Direction,
-                section.Transceiver.Mid,
-                negotiated.Generation,
-                section.VideoMap,
-                out RtpVideoMediaMap? created,
-                out _) == RtpVideoMediaMapStatus.Success)
-        {
-            section.VideoMap = created;
-            return created;
-        }
-
-        return null;
+        RtpVideoMediaMap? created = RtpVideoChannel.CreateMediaMap(
+            negotiated.LocalSection,
+            negotiated.RemoteSection,
+            negotiated.LocalRole == WebRtcNegotiationRole.Answerer,
+            negotiated.Direction,
+            section.Transceiver.Mid,
+            negotiated.Generation,
+            section.VideoMap);
+        section.VideoMap = created ?? section.VideoMap;
+        return created;
     }
 
     /// <summary>The PCM format of the first available codec, as it decodes: the endpoint format of an offer.</summary>

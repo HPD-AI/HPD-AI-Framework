@@ -274,11 +274,12 @@ public sealed class KeyingTests
     {
         (RtpKeying left, _) = Keys.Pair();
         await using TransportKit kit = TransportKit.Create(left);
-        Assert.Equal(128, RtpTransportLimits.MaxOutboundContexts);
+        Assert.Equal(384, RtpTransportLimits.MaxOutboundContexts);      // three encodings, each with an RTX stream, of 64 senders
 
-        for (int i = 0; i < 200; i++)
+        // More streams than the transport keeps contexts for, so ended ones must make room.
+        for (int i = 0; i < RtpTransportLimits.MaxOutboundContexts + 72; i++)
         {
-            kit.Sender.ReplaceSsrc();
+            kit.Sender.ReplaceSsrc(0);
             await kit.SendAsync((uint)i);
 
             // The next replacement discards what is still queued, so the packet leaves first.

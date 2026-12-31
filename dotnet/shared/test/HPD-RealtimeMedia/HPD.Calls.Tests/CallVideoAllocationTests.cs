@@ -19,7 +19,8 @@ public sealed class CallVideoAllocationTests
     {
         await using var call = new TestCall("alloc");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(new CallVideoState { CanReceive = true });
+        route.SetDirections(true, false);
+        await call.Video.ReadOnceAsync();
         using var pool = new RecyclingVideoFramePool();
         await using IAsyncEnumerator<OwnedVideoFrame> reader = call.Video.ReadAsync().GetAsyncEnumerator();
 
@@ -38,7 +39,8 @@ public sealed class CallVideoAllocationTests
     {
         await using var call = new TestCall("alloc");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(new CallVideoState { CanReceive = true });
+        route.SetDirections(true, false);
+        await call.Video.ReadOnceAsync();
         using var pool = new RecyclingVideoFramePool();
 
         Smallest(() =>
@@ -57,7 +59,7 @@ public sealed class CallVideoAllocationTests
     {
         await using var call = new TestCall("alloc");
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(new CallVideoState { CanSend = sending });
+        route.SetDirections(false, sending);
         route.AttachSender(new Discarding(), static () => { });
         using var pool = new RecyclingVideoFramePool();
         using OwnedVideoFrame borrowed = pool.Rent(Format);

@@ -27,13 +27,21 @@ internal interface ILiveKitMembership : IAsyncDisposable
     /// </summary>
     RtpBandwidthEstimate? Bandwidth { get; }
 
+    /// <summary>
+    /// Whether the path from the server to this side is limited (<see cref="LiveKitRoomConnection.IsReceiveBandwidthLimited"/>): one of the
+    /// conditions under which a picture counts as held back (<see cref="LiveKitReceiveHold"/>).
+    /// </summary>
+    bool IsReceiveBandwidthLimited { get; }
+
     Task<LiveKitRoomDisconnect> Completion { get; }
 
     IAsyncEnumerable<LiveKitRoomEvent> ReadEventsAsync(CancellationToken cancellationToken);
 
     Task WaitForMediaConnectedAsync(CancellationToken cancellationToken);
 
-    Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken);
+    Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken);
+
+    Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken);
 
     Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken);
 
@@ -73,6 +81,8 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public RtpBandwidthEstimate? Bandwidth => connection.Bandwidth;
 
+    public bool IsReceiveBandwidthLimited => connection.IsReceiveBandwidthLimited;
+
     public Task<LiveKitRoomDisconnect> Completion => connection.Completion;
 
     /// <summary>
@@ -106,8 +116,11 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
 
     public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => connection.WaitForMediaConnectedAsync(cancellationToken);
 
-    public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) =>
-        connection.PublishAudioTrackAsync(options, cancellationToken);
+    public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken) =>
+        connection.PublishTrackAsync(options, cancellationToken);
+
+    public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) =>
+        connection.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
     public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
 

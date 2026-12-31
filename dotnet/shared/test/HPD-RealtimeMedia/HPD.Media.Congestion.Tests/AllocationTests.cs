@@ -217,16 +217,16 @@ public sealed class AllocationTests(ITestOutputHelper output)
     [ReleaseOnlyFact]
     public async Task Allocator_ReAllocation_AllocatesNothingPerCall()
     {
-        var allocator = new BitrateAllocator();
-        allocator.Register(new AllocationConfig { Kind = AllocationKind.Audio, Priority = AllocationPriority.High, EnforceMinimum = true, PriorityBitrate = 32_000, Encodings = new[] { new EncodingRange(6_000, 32_000) } });
+        var allocator = new BitrateAllocator(TimeProvider.System);
+        allocator.Register(new AllocationConfig { Kind = AllocationKind.Audio, Priority = AllocationPriority.High, EnforceMinimum = true, PriorityBitrate = 32_000, Encodings = new[] { new EncodingRange(6_000, 32_000, 32_000) } });
         allocator.Register(new AllocationConfig
         {
             Kind = AllocationKind.Video,
             Elastic = true,
             PriorityBitrate = 300_000,
-            Encodings = new[] { new EncodingRange(100_000, 300_000), new EncodingRange(400_000, 800_000), new EncodingRange(1_000_000, 2_000_000) },
+            Encodings = new[] { new EncodingRange(100_000, 300_000, 300_000), new EncodingRange(400_000, 800_000, 800_000), new EncodingRange(1_000_000, 2_000_000, 2_000_000) },
         });
-        allocator.Register(new AllocationConfig { Kind = AllocationKind.Video, Priority = AllocationPriority.High, Elastic = true, Encodings = new[] { new EncodingRange(150_000, 4_000_000) } });
+        allocator.Register(new AllocationConfig { Kind = AllocationKind.Video, Priority = AllocationPriority.High, Elastic = true, Encodings = new[] { new EncodingRange(150_000, 4_000_000, 4_000_000) } });
         var result = new EncodingAllocation[allocator.EncodingCount];
         var random = new Random(3);
         long[] targets = new long[Warmup + Measured];

@@ -160,6 +160,12 @@ public enum RtpPriority
     High = 3
 }
 
+/// <summary>What one encoding of a sender with several asks of the bitrate allocator.</summary>
+/// <param name="MinBitrate">The least at which the encoding is worth sending, in bit/s. The smallest encoding that is on needs only the sender's <see cref="RtpAllocationParameters.MinBitrate"/>.</param>
+/// <param name="TargetBitrate">What the encoding is given before a larger one gets anything, in bit/s.</param>
+/// <param name="MaxBitrate">What it may be given while it is the largest that is on, in bit/s.</param>
+public readonly record struct RtpEncodingBitrates(long MinBitrate, long TargetBitrate, long MaxBitrate);
+
 /// <summary>
 /// What a sender asks of the bitrate allocator (design section 3.11). The sender's own defaults come from its kind: an audio sender enforces a
 /// minimum of 6 kbit/s and never exceeds its maximum; a video sender needs 100 kbit/s, does not enforce it, and takes surplus up to twice its maximum.
@@ -188,6 +194,16 @@ public sealed record RtpAllocationParameters
     /// </summary>
     public long? MaxBitrate { get; init; }
 
+    /// <summary>
+    /// Gets the bit rates of each encoding of a sender with several, in the order of its encodings, or null when <see cref="MinBitrate"/> and
+    /// <see cref="MaxBitrate"/> are all there is to say. An encoding's <see cref="RtpEncodingParameters.MaxBitrate"/> still bounds its
+    /// maximum and target.
+    /// </summary>
+    public IReadOnlyList<RtpEncodingBitrates>? Encodings { get; init; }
+
+    /// <summary>Gets a value indicating whether the sender shows a screen, which waits for more rate before it turns a larger encoding on.</summary>
+    public bool ScreenContent { get; init; }
+
     /// <summary>Gets a value indicating whether the sender takes surplus above its maximum, up to twice the maximum (video: true; audio: false).</summary>
     public bool Elastic { get; init; }
 
@@ -200,6 +216,14 @@ public sealed record RtpAllocationParameters
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegative(MinBitrate, "init.Allocation.MinBitrate");
+        foreach (RtpEncodingBitrates encoding in Encodings ?? [])
+        {
+            if (encoding.MinBitrate < 0 || encoding.TargetBitrate < encoding.MinBitrate || encoding.MaxBitrate < encoding.TargetBitrate || encoding.MaxBitrate <= 0)
+            {
+                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= TargetBitrate <= MaxBitrate and a maximum above zero.", "init.Allocation.Encodings");
+            }
+        }
+
         if (MaxBitrate is <= 0)
         {
             throw new ArgumentOutOfRangeException("init.Allocation.MaxBitrate", MaxBitrate, "MaxBitrate must be above zero.");

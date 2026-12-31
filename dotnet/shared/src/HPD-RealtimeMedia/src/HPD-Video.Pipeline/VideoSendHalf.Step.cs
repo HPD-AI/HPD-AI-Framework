@@ -12,12 +12,16 @@ internal sealed partial class VideoSendHalf
     private static readonly TimeSpan FirstRepeatAfter = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan NextRepeatAfter = TimeSpan.FromSeconds(1);
 
+    // Design V-S6 section 4.4: a server drops a size that goes quiet. Each of several sizes then has 16 pictures a second, which keeps it
+    // above the 15 the server was measured to need, and the smallest alone a little over 4.
+    private static readonly TimeSpan SizeAliveRepeat = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 16);
+    private static readonly TimeSpan LoneSizeAliveRepeat = TimeSpan.FromMilliseconds(240);
+
     // How often a wait that nothing signals is looked at again: the keys of the transport, a keyframe leaving the pacer.
     private static readonly TimeSpan PausedPoll = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan QueuedKeyFramePoll = TimeSpan.FromMilliseconds(10);
 
     private bool paused;
-    private uint ssrc;
     private long repeatAt;
     private long holdUntil;
     private long? attemptedAt;
@@ -62,7 +66,24 @@ internal sealed partial class VideoSendHalf
         ApplyMap();
         RtpSenderAllocation? allocation = sender.Allocation;
         bool pause = allocation is not { Paused: false } || !sender.CanSend;
-        uint current = sender.Ssrc;
+        if (Several)
+        {
+            int width = 0;
+            int height = 0;
+            lock (gate)
+            {
+                if (kept is { } waiting)
+                {
+                    (width, height) = (waiting.Frame.Format.Width, waiting.Frame.Format.Height);
+                }
+            }
+
+            if (width != 0)
+            {
+                SuspendTooSmall(width, height);
+            }
+        }
+
         bool changed;
         lock (gate)
         {
@@ -71,14 +92,9 @@ internal sealed partial class VideoSendHalf
             {
                 paused = pause;
             }
-
-            // A replaced SSRC discarded what was queued: nothing before is there to refer to.
-            if (current != ssrc)
-            {
-                broken |= ssrc != 0;
-                ssrc = current;
-            }
         }
+
+        int smallestOn = FollowLayers(allocation);
 
         if (changed)
         {
@@ -116,7 +132,8 @@ internal sealed partial class VideoSendHalf
             }
         }
 
-        TimeSpan queued = sender.QueuedDuration;
+        // The smallest size that is on goes on while the pacer holds more of a larger one.
+        TimeSpan queued = sender.QueuedDuration(smallestOn);
         OwnedVideoFrame frame = default;
         long rtp = 0;
         bool first = false;
@@ -130,7 +147,7 @@ internal sealed partial class VideoSendHalf
                 return null;
             }
 
-            bool needed = broken || requested || forced;
+            bool needed = KeyFrameNeededLocked();
             if (!needed && queued > options.MaxSendQueue)
             {
                 if (fresh)
@@ -138,7 +155,7 @@ internal sealed partial class VideoSendHalf
                     fresh = false;
                     statistics.FramesSkippedQueue++;
                     skipped = true;
-                    repeatAt = now + Ticks(FirstRepeatAfter);
+                    repeatAt = now + Ticks(RepeatAfter(true));
                 }
                 else
                 {
@@ -151,7 +168,7 @@ internal sealed partial class VideoSendHalf
                 fresh = false;
                 statistics.FramesSkippedFrameRate++;
                 skipped = true;
-                repeatAt = now + Ticks(FirstRepeatAfter);
+                repeatAt = now + Ticks(RepeatAfter(true));
             }
             else
             {
@@ -201,7 +218,7 @@ internal sealed partial class VideoSendHalf
         if (!fresh)
         {
             due = repeatAt;
-            if (broken || requested || forced)
+            if (KeyFrameNeededLocked())
             {
                 // The keyframe is made from the kept frame when no new one comes.
                 due = sourceAt + Ticks(KeyFrameFromKeptAfter);
@@ -224,12 +241,17 @@ internal sealed partial class VideoSendHalf
             // The peer may have part of it: a keyframe follows, made from this frame if no new one comes.
             if (outcome == Outcome.Failed)
             {
-                broken = true;
+                foreach (VideoSendLayer layer in layers)
+                {
+                    layer.Broken = true;
+                }
+
                 attemptedAt = now;
-                repeatAt = now + Ticks(NextRepeatAfter);
+                repeatAt = now + Ticks(RepeatAfter(false));
             }
 
-            keep = outcome != Outcome.Unusable && kept is null && !closed;
+            // A frame in the encoder while the half is stopped is still the newest picture, for who takes it.
+            keep = outcome != Outcome.Unusable && kept is null && (!closed || (handOver && !released));
             if (keep)
             {
                 kept = frame;
@@ -261,6 +283,77 @@ internal sealed partial class VideoSendHalf
         takenCapture = capture;
         return true;
     }
+
+    // Says which sizes are sent now, and returns the first of them, the smallest.
+    private int FollowLayers(RtpSenderAllocation? allocation)
+    {
+        int first = -1;
+        foreach (VideoSendLayer layer in layers)
+        {
+            // A lone encoding is on whenever the sender is not paused, which the step has seen to.
+            bool on = !Several ||
+                (allocation is { } given && layer.Index < given.EncodingCount && !given.GetEncoding(layer.Index).Paused && !sender.IsSuspended(layer.Index));
+            uint current = sender.CurrentEncoding(layer.Index).Ssrc!.Value;
+            lock (gate)
+            {
+                // A size that comes back starts with a key frame: a server switches to it at one only.
+                if (on && !layer.On && Several)
+                {
+                    layer.Broken = true;
+                }
+
+                layer.On = on;
+
+                // A replaced SSRC discarded what was queued: nothing before is there to refer to.
+                if (current != layer.Ssrc)
+                {
+                    layer.Broken |= layer.Ssrc != 0;
+                    layer.Ssrc = current;
+                }
+            }
+
+            first = on && first < 0 ? layer.Index : first;
+        }
+
+        return Math.Max(first, 0);
+    }
+
+    private bool KeyFrameNeededLocked()
+    {
+        foreach (VideoSendLayer layer in layers)
+        {
+            if (layer.On && !layer.Unusable && layer.NeedsKeyFrame)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether repeats are made to keep the sizes alive, and how far apart.
+    private bool KeepingSizesAlive(out TimeSpan repeat)
+    {
+        repeat = default;
+        if (!keepSizesAlive || !Several)
+        {
+            return false;
+        }
+
+        int on = 0;
+        lock (gate)
+        {
+            foreach (VideoSendLayer layer in layers)
+            {
+                on += layer.On ? 1 : 0;
+            }
+        }
+
+        repeat = on > 1 ? SizeAliveRepeat : LoneSizeAliveRepeat;
+        return on > 0;
+    }
+
+    private TimeSpan RepeatAfter(bool soon) => KeepingSizesAlive(out TimeSpan repeat) ? repeat : soon ? FirstRepeatAfter : NextRepeatAfter;
 
     private static TimeSpan Longer(TimeSpan left, TimeSpan right) => left > right ? left : right;
 

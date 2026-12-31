@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 
 namespace HPD.Media.LiveKit.Interop.Tests;
 
@@ -43,6 +44,21 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
             {
                 relay.Blocked = value;
             }
+        }
+    }
+
+    /// <summary>Gets the media flows the relay has seen, one per client socket.</summary>
+    public IReadOnlyList<IPEndPoint> MediaFlows => [.. relays.SelectMany(relay => relay.Flows)];
+
+    /// <summary>
+    /// Makes the relay a bottleneck of <paramref name="bitsPerSecond"/> with a 300 ms queue for the flows of <paramref name="clients"/>,
+    /// towards them or from them; zero lifts it.
+    /// </summary>
+    public void Limit(IReadOnlyCollection<IPEndPoint> clients, long bitsPerSecond, bool towardsClient)
+    {
+        foreach (UdpRelay relay in relays)
+        {
+            relay.Limit(clients, bitsPerSecond, towardsClient);
         }
     }
 
@@ -261,6 +277,68 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
         throw new InvalidOperationException($"No {count} consecutive free UDP ports.");
     }
 
+    // A link of a fixed rate with a queue of at most 300 ms: datagrams leave in order, each after the ones before it were
+    // serialized; one that would wait longer is lost.
+    private sealed class Bottleneck : IDisposable
+    {
+        private static readonly TimeSpan Queue = TimeSpan.FromMilliseconds(300);
+        private readonly HashSet<IPEndPoint> clients;
+        private readonly long bitsPerSecond;
+        private readonly Channel<(Socket Socket, byte[] Datagram, IPEndPoint To, long Due)> queued =
+            Channel.CreateUnbounded<(Socket, byte[], IPEndPoint, long)>();
+        private readonly Lock gate = new();
+        private long free;
+
+        public Bottleneck(IEnumerable<IPEndPoint> clients, long bitsPerSecond)
+        {
+            this.clients = [.. clients];
+            this.bitsPerSecond = bitsPerSecond;
+            _ = Task.Run(DrainAsync);
+        }
+
+        public bool Applies(IPEndPoint client) => clients.Contains(client);
+
+        public void Send(Socket socket, ReadOnlySpan<byte> datagram, IPEndPoint to)
+        {
+            long now = Stopwatch.GetTimestamp();
+            long due;
+            lock (gate)
+            {
+                long start = Math.Max(now, free);
+                if (Stopwatch.GetElapsedTime(now, start) > Queue)
+                {
+                    return;
+                }
+
+                // 28 bytes of IPv4 and UDP headers go over the link too.
+                free = due = start + (long)((datagram.Length + 28) * 8.0 / bitsPerSecond * Stopwatch.Frequency);
+                queued.Writer.TryWrite((socket, datagram.ToArray(), to, due));
+            }
+        }
+
+        public void Dispose() => queued.Writer.TryComplete();
+
+        private async Task DrainAsync()
+        {
+            await foreach ((Socket socket, byte[] datagram, IPEndPoint to, long due) in queued.Reader.ReadAllAsync())
+            {
+                TimeSpan wait = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), due);
+                if (wait > TimeSpan.FromMilliseconds(1))
+                {
+                    await Task.Delay(wait);
+                }
+
+                try
+                {
+                    await socket.SendToAsync(datagram, SocketFlags.None, to);
+                }
+                catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
+                {
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Relays the datagrams of one advertised RTC port: each client flow (by its source endpoint) gets its own upstream
     /// socket to the container's published port, so the server tells the clients apart; replies go back the same way.
@@ -280,6 +358,18 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
             _ = ReceiveFromClientsAsync();
         }
 
+        private Bottleneck? towardsClients;
+        private Bottleneck? fromClients;
+
+        public IEnumerable<IPEndPoint> Flows => flows.Keys;
+
+        public void Limit(IReadOnlyCollection<IPEndPoint> clients, long bitsPerSecond, bool towardsClient)
+        {
+            Bottleneck? next = bitsPerSecond > 0 ? new Bottleneck([.. clients], bitsPerSecond) : null;
+            Bottleneck? before = Interlocked.Exchange(ref towardsClient ? ref towardsClients : ref fromClients, next);
+            before?.Dispose();
+        }
+
         public bool Blocked
         {
             get => blocked;
@@ -289,6 +379,8 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
         public void Dispose()
         {
             stop.Cancel();
+            towardsClients?.Dispose();
+            fromClients?.Dispose();
             listener.Dispose();
             foreach (Socket flow in flows.Values)
             {
@@ -325,6 +417,12 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
                 Socket flow = flows.GetOrAdd(client, Open);
                 try
                 {
+                    if (Volatile.Read(ref fromClients) is { } limit && limit.Applies(client))
+                    {
+                        limit.Send(flow, buffer.AsSpan(0, received.ReceivedBytes), upstream);
+                        continue;
+                    }
+
                     await flow.SendToAsync(buffer.AsMemory(0, received.ReceivedBytes), SocketFlags.None, upstream);
                 }
                 catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
@@ -369,6 +467,12 @@ public sealed class LiveKitReconnectServerFixture : IAsyncLifetime
 
                 try
                 {
+                    if (Volatile.Read(ref towardsClients) is { } limit && limit.Applies(client))
+                    {
+                        limit.Send(listener, buffer.AsSpan(0, received.ReceivedBytes), client);
+                        continue;
+                    }
+
                     await listener.SendToAsync(buffer.AsMemory(0, received.ReceivedBytes), SocketFlags.None, client);
                 }
                 catch (Exception exception) when (exception is SocketException or ObjectDisposedException)

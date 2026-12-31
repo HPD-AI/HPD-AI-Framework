@@ -51,7 +51,7 @@ public sealed class RtpAudioOutboundEventTests
         Assert.Equal([false, true, false, false], written.Select(packet => packet.Header.Marker));
         Assert.All(written, packet => Assert.Equal(0x0A0B0C0Du, packet.Header.Ssrc));
 
-        RtpSenderStatistics statistics = kit.Sender.Statistics;
+        RtpSenderStatistics statistics = kit.Sender.GetStatistics(0);
         Assert.Equal(4u, statistics.PacketCount);
         Assert.Equal((uint)(160 + 4 + 4 + 160), statistics.OctetCount);
         Assert.Equal(5480u, pump.LastTimestamp);

@@ -166,7 +166,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
         transport.Apply(FeedbackKit.Parameters(sender, receiver, [RtpRtcpFeedback.TransportCc], FeedbackKit.Extensions()));
 
-        sender.Send(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 960 });
+        sender.Send(0, new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 960 });
         SpinUntilPath(path, 1);
 
         (PacketProtectionPurpose Purpose, uint Ssrc)[] made = factory.Outbound;
@@ -227,7 +227,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
                 if (i % 5 == 0)
                 {
                     // The peer's RTCP, every 100 ms: the breaker's timeout does not run out in the minute of fake time the test takes.
@@ -274,7 +274,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
             for (int i = 0; i < count; i++)
             {
                 long sent = time.GetTimestamp();
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
                 SpinUntilPath(path, number + 1);
                 observations[i % 5] = new FeedbackObservation { TransportSequence = number, Received = true, ArrivalTicks = sent + TimeSpan.FromMilliseconds(25).Ticks };
                 number++;
@@ -330,7 +330,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
                 }
 
                 long sent = time.GetTimestamp();
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
                 SpinUntilPath(path, number + 1);
                 observations[i % 5] = new FeedbackObservation { TransportSequence = number, Received = true, ArrivalTicks = sent + TimeSpan.FromMilliseconds(25).Ticks };
                 number++;
@@ -393,7 +393,7 @@ public sealed class CongestionAllocationTests(ITestOutputHelper output)
         transport.Pacer.SetTargetRate(40_000_000);
         for (int i = 0; i < 20; i++)
         {
-            video.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = 3000, Priority = RtpPacketPriority.Video });
+            video.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = 3000, Priority = RtpPacketPriority.Video });
         }
 
         while (path.Count < 20)

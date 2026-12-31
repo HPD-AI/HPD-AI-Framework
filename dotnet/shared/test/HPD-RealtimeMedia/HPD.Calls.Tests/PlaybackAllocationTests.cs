@@ -77,7 +77,7 @@ public sealed class PlaybackAllocationTests
         var picture = new CountingPicture();
         var taken = new StrongBox<int>();
         CallVideoRoute route = call.SupportCamera();
-        route.SetState(new CallVideoState { CanSend = true });
+        route.SetDirections(false, true);
         route.AttachSender(picture, static () => { });
         var target = new TrackingCountingSink(TestCall.Pcm8k);
         call.AttachOutboundTarget(target);
@@ -114,8 +114,8 @@ public sealed class PlaybackAllocationTests
             allocated = Math.Min(allocated, GC.GetTotalAllocatedBytes(precise: true) - before);
         }
 
-        // The measured path is the one that sends: a stalled machine may skip a late frame, not most of them.
-        Assert.True(picture.Count > Frames * 4, $"{picture.Count} frames left.");
+        // The measured path is the one that sends: a stalled machine may skip a late frame, not most of the 2,500.
+        Assert.True(picture.Count > Frames * 5 / 2, $"{picture.Count} frames left.");
 
         await call.HangUpAsync();
         Assert.Equal(AudioPlaybackOutcome.CallEnded, (await playing.WaitAsync(Wait.Timeout)).Outcome);

@@ -33,16 +33,24 @@ internal sealed class RtpCongestionSink : ICongestionFeedbackSink
 
     public void OnPacketSent(in SentPacket packet)
     {
-        controller.OnPacketSent(new SentPacketInfo
+        if (packet.TransportSequence < 0)
         {
-            TransportSequence = packet.TransportSequence,
-            Ssrc = packet.Ssrc,
-            RtpSequence = packet.RtpSequence,
-            SendTicks = packet.SendTicks,
-            SizeBytes = packet.SizeBytes,
-            Class = (CongestionPacketClass)(byte)packet.Class,
-            ProbeClusterId = packet.ProbeClusterId
-        });
+            controller.OnUnreportedPacketSent(packet.SendTicks, packet.SizeBytes);
+        }
+        else
+        {
+            controller.OnPacketSent(new SentPacketInfo
+            {
+                TransportSequence = packet.TransportSequence,
+                Ssrc = packet.Ssrc,
+                RtpSequence = packet.RtpSequence,
+                SendTicks = packet.SendTicks,
+                SizeBytes = packet.SizeBytes,
+                Class = (CongestionPacketClass)(byte)packet.Class,
+                ProbeClusterId = packet.ProbeClusterId
+            });
+        }
+
         breaker?.OnPacketSent(packet.SendTicks, packet.Ssrc, packet.SizeBytes, packet.StartsFrame);
     }
 

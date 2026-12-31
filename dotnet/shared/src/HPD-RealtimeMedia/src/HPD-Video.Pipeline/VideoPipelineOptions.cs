@@ -55,6 +55,13 @@ public sealed class VideoPipelineOptions
     public VideoSendOptions Send { get; init; } = new();
 
     /// <summary>
+    /// Gets a value indicating whether each size of a sender with several is kept from going quiet, for a server that drops a size that
+    /// does (LiveKit): each then has at least 15 pictures a second, the last picture sent again when the source is slower or still, and the
+    /// smallest alone at least 4. False by default: a still source is then repeated once a second.
+    /// </summary>
+    public bool KeepSizesAlive { get; init; }
+
+    /// <summary>
     /// Gets the receiver the pipeline reads video from, or null to receive none. It needs the codecs of <see cref="MediaMap"/> negotiated
     /// (<see cref="RtpTransport.Apply"/>). The pipeline is its only reader, sets its
     /// <see cref="RtpReceiver.RepairHorizon"/>, and does not remove it from its transport.
@@ -79,6 +86,15 @@ public sealed class VideoPipelineOptions
 
     /// <summary>Gets when received frames are delivered. The default is <see cref="VideoPlayout.Immediate"/>.</summary>
     public VideoPlayout Playout { get; init; } = VideoPlayout.Immediate;
+
+    /// <summary>
+    /// Gets a value indicating whether receiving starts paused, as <see cref="VideoPipeline.SetReceiving"/> pauses it. False by
+    /// default.
+    /// </summary>
+    public bool ReceivePaused { get; init; }
+
+    /// <summary>Gets the most frames a second that are delivered at first, or null for all of them.</summary>
+    public double? MaxDeliveredFrameRate { get; init; }
 
     /// <summary>
     /// Gets the timeline of what the call receives, or null for none. It is one object for every audio and video pipeline of one
@@ -155,6 +171,11 @@ public sealed class VideoPipelineOptions
 
         ArgumentNullException.ThrowIfNull(Playout, "options.Playout");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(InboundFrameCapacity, "options.InboundFrameCapacity");
+        if (MaxDeliveredFrameRate is { } rate && !(rate > 0 && double.IsFinite(rate)))
+        {
+            throw new ArgumentOutOfRangeException("options.MaxDeliveredFrameRate", rate, "The frame rate must be above zero.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MinDelay, TimeSpan.Zero, "options.Playout.MinDelay");
         ArgumentOutOfRangeException.ThrowIfLessThan(Playout.MaxDelay, Playout.MinDelay, "options.Playout.MaxDelay");
     }

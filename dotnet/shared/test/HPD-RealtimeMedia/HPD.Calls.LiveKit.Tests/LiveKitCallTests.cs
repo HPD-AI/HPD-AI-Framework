@@ -214,7 +214,8 @@ public sealed class LiveKitCallTests
         TimeSpan before = call.Audio.Playback.Played;
 
         Task<AudioPlaybackResult> playing = call.Audio.PlayAsync(AudioSources.Tone(900, format, TimeSpan.FromSeconds(1)));
-        await Task.Delay(300);
+        // Waits for what has played, not for a time: how much goes out in a given time depends on the machine.
+        await CallsHarness.EventuallyAsync(() => call.Audio.Playback.Played - before >= TimeSpan.FromMilliseconds(100), "Nothing played.");
         AudioPlaybackPause pause = await call.Audio.PauseAsync();
 
         // LiveKit tracks what was sent: the pause point is the sent position, and the unsent queue is held.

@@ -20,13 +20,13 @@ public sealed partial class RoomReconnectionTests
     public async Task PublisherAudio_AnswersNacksWithResends_AndHasNoCongestionFeedback()
     {
         ParticipantInfo[] present = [FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b"))];
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = p => p.Identity == "bob" }, FakeRoom.Join(0, 0, present));
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } } }, FakeRoom.Join(0, 0, present));
 
         // The SFU loses the 6th and 7th RTP packets it is sent.
         harness.Sfu.SelectedPathWrapperForTesting = path => new LosingPath(path, lose: [6, 7]);
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.Subscription);
         await harness.AnswerAsync(await harness.NextOfferAsync(), new Dictionary<string, string> { ["0"] = "TR_b" });
-        Task<LiveKitLocalTrack> publishing = harness.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "c1", Name = "hpd:bob" });
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "c1", Name = "hpd:bob" });
         await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack);
         SessionDescription offer = await harness.NextOfferAsync();
         await harness.AnswerAsync(offer, new Dictionary<string, string> { ["0"] = "TR_b" });
@@ -45,18 +45,18 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
         using var timeout = new CancellationTokenSource(RoomHarness.Timeout);
-        while (sender.Statistics.RetransmittedPackets < 2 && !timeout.IsCancellationRequested)
+        while (sender.GetStatistics(0).RetransmittedPackets < 2 && !timeout.IsCancellationRequested)
         {
             await Task.Delay(20);
         }
 
-        Assert.True(sender.Statistics.NacksReceived >= 1, "the SFU's NACK did not reach the room");
-        Assert.Equal(2, sender.Statistics.RetransmittedPackets);
+        Assert.True(sender.GetStatistics(0).NacksReceived >= 1, "the SFU's NACK did not reach the room");
+        Assert.Equal(2, sender.GetStatistics(0).RetransmittedPackets);
 
         // The audio-only publish leg has no congestion feedback: no estimate, no padding, no probes.
         HPD.Media.RtpTransport.RtpTransport transport = harness.Room.Peer.Transport;
@@ -77,7 +77,7 @@ public sealed partial class RoomReconnectionTests
     public async Task SubscriberAudio_SendsNacksTowardTheSfuOnLoss_AndHasNoCongestionFeedback()
     {
         JoinResponse join = FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_b")));
-        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { SubscribeAudio = p => p.Identity == "bob" }, join);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } } }, join);
 
         // The room loses the 6th and 7th RTP packets the SFU sends it.
         harness.Room.Peer.SelectedPathWrapperForTesting = path => new LosingPath(path, lose: [6, 7]);
@@ -91,7 +91,7 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
@@ -107,7 +107,7 @@ public sealed partial class RoomReconnectionTests
         // How often they were asked for is timing: a number is requested again every retry interval until its resend arrives, as
         // libwebrtc does (NackRequester: once per RTT), so a resend that is slow to arrive is requested, and sent, again. Every
         // resend answers a request, and both lost packets were resent.
-        long resent = sfuSender.Statistics.RetransmittedPackets;
+        long resent = sfuSender.GetStatistics(0).RetransmittedPackets;
         Assert.True(subscribed.Track.Receiver.Statistics.NacksSent >= 1, "the room sent no NACK");
         Assert.InRange(resent, 2, subscribed.Track.Receiver.Statistics.NackRequests);
         HPD.Media.RtpTransport.RtpTransport transport = harness.Room.Peer.Transport;
@@ -130,7 +130,7 @@ public sealed partial class RoomReconnectionTests
         await using RoomHarness harness = await RoomHarness.StartAsync(
             o => o with
             {
-                SubscribeAudio = p => p.Identity == "bob",
+                Subscriptions = new() { Audio = new() { Participants = p => p.Identity == "bob" } },
                 PeerConnection = o.PeerConnection with { Codecs = new RtpCodecCapabilities { Audio = opusWithoutNack } }
             },
             join);
@@ -149,13 +149,13 @@ public sealed partial class RoomReconnectionTests
         byte[] payload = new byte[80];
         for (int i = 0; i < 40; i++)
         {
-            sfuSender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+            sfuSender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
             await Task.Delay(20);
         }
 
         await Task.Delay(500);
         Assert.Equal(0, subscribed.Track.Receiver.Statistics.NacksSent);
-        Assert.Equal(0, sfuSender.Statistics.NacksReceived);
+        Assert.Equal(0, sfuSender.GetStatistics(0).NacksReceived);
     }
 
     /// <summary>Loses RTP packets of the path it wraps, by their position among the RTP packets received (counting from 1).</summary>

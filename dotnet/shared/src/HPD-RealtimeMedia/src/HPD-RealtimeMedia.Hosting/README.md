@@ -87,6 +87,14 @@ application, and every room is left when it stops (its calls end `HostStopped`).
 `Network:GatheringTimeout`, `Network:IceTcp` (`Enabled` by default). `AddLiveKit` can be called once per LiveKit deployment, each with its
 own `RouteName`.
 
+Rooms carry audio only. No configuration key turns video on; the `configure` argument does:
+
+```csharp
+builder.Services.AddCalls<Agent>()
+    .AddLiveKit(builder.Configuration.GetSection("LiveKit"),
+        livekit => livekit with { Calls = livekit.Calls with { Video = RealtimeMediaDefaults.Video } });
+```
+
 ## Use When
 
 Use this package for a SIP-only service, such as an agent that answers a trunk, or as the base of

@@ -121,6 +121,7 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
         Assert.Equal(configuration.Width, frame.Format.Width);
         Assert.Equal(configuration.Height, frame.Format.Height);
         owner.BeforeEncode?.Invoke();
+        owner.Costs?.Invoke(frame.Format.Width);
         if (owner.Status != VideoCodecStatus.Success)
         {
             return owner.Status;
@@ -167,7 +168,7 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
 
         owner.Frames.Add(id, new TestFrame { Id = id, References = references, IsKeyFrame = key, SetVersion = version, Data = data });
         owner.Inputs.Add(new EncodedInput(id, frame.Format.Width, frame.Format.Height, frame.RtpTimestamp!.Value, key, frame.Format.PixelFormat, frame.Y.Data.Span[0]));
-        sink.TryWrite(new EncodedVideoFrame
+        bool taken = sink.TryWrite(new EncodedVideoFrame
         {
             Format = configuration.Format,
             Data = data,
@@ -176,7 +177,9 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
             Height = frame.Format.Height,
             RtpTimestamp = frame.RtpTimestamp,
         });
-        return VideoCodecStatus.Success;
+
+        // As the real encoders answer a sink that refuses.
+        return taken ? VideoCodecStatus.Success : VideoCodecStatus.SinkBackpressure;
     }
 
     public ValueTask DisposeAsync()
@@ -206,6 +209,9 @@ internal sealed class SendTestCodecs : IVideoCodecFactory
     public Func<VideoEncoderConfiguration, bool>? Refuses { get; set; }
 
     public Action? BeforeEncode { get; set; }
+
+    /// <summary>Told the width of each frame as it is encoded: where a test lets the time it took pass.</summary>
+    public Action<int>? Costs { get; set; }
 
     public VideoCodecStatus Status { get; set; }
 

@@ -189,9 +189,9 @@ public sealed partial class WebRtcPeerConnectionTests
             Assert.Equal(numbers[i] + 1, numbers[i + 1]);
         }
 
-        Assert.NotEqual(0u, local.Sender.RtxSsrc);
-        Assert.Contains($"a=ssrc-group:FID {local.Sender.Ssrc} {local.Sender.RtxSsrc}", video, StringComparison.Ordinal);
-        Assert.Contains($"a=ssrc:{local.Sender.RtxSsrc} cname:", video, StringComparison.Ordinal);
+        Assert.NotEqual(0u, local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
+        Assert.Contains($"a=ssrc-group:FID {local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()} {local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()}", video, StringComparison.Ordinal);
+        Assert.Contains($"a=ssrc:{local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()} cname:", video, StringComparison.Ordinal);
         Assert.DoesNotContain("goog-remb", video, StringComparison.Ordinal);
         Assert.Contains("a=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay", video, StringComparison.Ordinal);
         Assert.Contains("a=extmap:13 urn:3gpp:video-orientation", video, StringComparison.Ordinal);
@@ -204,7 +204,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Equal(numbers, Numbers(Sections(answer.Sdp)[1]));
         Assert.Equal(numbers[0], local.Negotiation!.Codec!.PayloadType);
         Assert.Equal((byte)numbers[1], local.Negotiation.SendRtx!.Value.PayloadType);
-        Assert.Contains($"a=ssrc:{local.Sender.RtxSsrc} cname:", video, StringComparison.Ordinal);
+        Assert.Contains($"a=ssrc:{local.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault()} cname:", video, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -218,6 +218,113 @@ public sealed partial class WebRtcPeerConnectionTests
         AddVideo(offerer, direction);
         string offer = (await offerer.CreateOfferAsync()).Description.Sdp;
         Assert.Equal(codecs, Regex.Matches(offer, "H264/90000").Count);
+    }
+
+    private const string SendTimeLine = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
+
+    private static RtpCodecCapability Vp8WithRemb => Vp8 with { RtcpFeedback = [.. VideoFeedback, RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate] };
+
+    // The estimate behind REMB reads the send time of what arrives, so only a section that receives asks for it. goog-remb is on every video
+    // section, whatever its direction: sections of one bundle that share a payload type list the same feedback (RFC 9143 section 9.1.1).
+    [Theory]
+    [InlineData(SdpMediaDirection.SendRecv, true)]
+    [InlineData(SdpMediaDirection.RecvOnly, true)]
+    [InlineData(SdpMediaDirection.SendOnly, false)]
+    [InlineData(SdpMediaDirection.Inactive, false)]
+    public async Task Offer_ListsRembForVideo_AndAsksForTheSendTime_OnlyWhereItReceives(SdpMediaDirection direction, bool asks)
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        Add(offerer);
+        AddVideo(offerer, direction);
+        string[] sections = Sections((await offerer.CreateOfferAsync()).Description.Sdp);
+
+        Assert.Contains("goog-remb", sections[1], StringComparison.Ordinal);
+        Assert.Equal(asks, sections[1].Contains(SendTimeLine, StringComparison.Ordinal));
+        Assert.DoesNotContain("goog-remb", sections[0], StringComparison.Ordinal);
+        Assert.DoesNotContain(SendTimeLine, sections[0], StringComparison.Ordinal);
+    }
+
+    // As when a call receives a camera and publishes one: the peer takes the offer, and the answer, with both sections in one bundle.
+    [Fact]
+    public async Task AVideoThatIsReceived_AndOneThatIsSent_ShareTheirPayloadTypes()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer, SdpMediaDirection.RecvOnly);
+        AddVideo(offerer, SdpMediaDirection.SendOnly);
+
+        await offerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        string[] feedback = [.. Sections((await offerer.CreateOfferAsync()).Description.Sdp)
+            .Select(s => string.Join('\n', Regex.Matches(s, @"(?m)^a=rtcp-fb:[^\r]*").Select(m => m.Value)))];
+        Assert.Contains("a=rtcp-fb:96 goog-remb", feedback[0], StringComparison.Ordinal);
+        Assert.Equal(feedback[0], feedback[1]);
+        Assert.True(await offerer.RollbackLocalOfferAsync());
+
+        await NegotiateAsync(offerer, answerer);
+
+        Assert.All(offerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+        Assert.Equal(2, answerer.Transceivers.Count);
+        Assert.All(answerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+    }
+
+    /// <summary>A server that receives one video and sends another lists transport-cc only where it receives.</summary>
+    [Fact]
+    public async Task AnAnswerWithFeedbackOnOneSectionOnly_IsTaken()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer, SdpMediaDirection.SendOnly);
+        AddVideo(offerer, SdpMediaDirection.RecvOnly);
+        await Task.WhenAll(offerer.WaitForGatheringCompleteAsync(), answerer.WaitForGatheringCompleteAsync()).WaitAsync(Timeout);
+        WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
+        await answerer.SetRemoteOfferAsync(offer.Description.Sdp);
+        string answer = (await answerer.CreateAnswerAsync()).Sdp;
+        int second = answer.LastIndexOf("m=video", StringComparison.Ordinal);
+        string uneven = answer[..second] + answer[second..].Replace("a=rtcp-fb:96 transport-cc\r\n", "", StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(uneven, "a=rtcp-fb:96 transport-cc"));
+
+        Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(uneven, offer.OfferId));
+        Assert.All(offerer.Transceivers, static video => Assert.NotNull(video.Negotiation));
+    }
+
+    [Theory]
+    [InlineData("sendrecv")]
+    [InlineData("sendonly")]
+    [InlineData("recvonly")]
+    public async Task Answer_AgreesRembAndTheSendTime_WhateverTheDirection(string offered)
+    {
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        string offer = PeerOffer(
+            offered,
+            "a=rtpmap:96 VP8/90000",
+            "a=rtcp-fb:96 nack",
+            "a=rtcp-fb:96 goog-remb",
+            "a=extmap:2 " + SendTimeLine);
+
+        (_, string answer) = await AnswerAsync(answerer, offer);
+
+        Assert.Contains("a=rtcp-fb:96 goog-remb", answer, StringComparison.Ordinal);
+        Assert.Contains("a=extmap:2 " + SendTimeLine, answer, StringComparison.Ordinal);
+    }
+
+    // Both sides list goog-remb on a section that sends and receives: each agrees it for what it receives, and neither sends with it, so
+    // a peer's REMB does not bound what it sends.
+    [Fact]
+    public async Task AVideoSectionThatSendsAndReceives_AgreesRemb_AndItsSentCodecDoesNotTakeIt()
+    {
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8WithRemb));
+        AddVideo(offerer);
+
+        await NegotiateAsync(offerer, answerer);
+
+        foreach (WebRtcPeerConnection side in new[] { offerer, answerer })
+        {
+            WebRtcTransceiver video = Assert.Single(side.Transceivers);
+            Assert.Contains(RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate, video.Negotiation!.ReceiveCodecs[0].RtcpFeedback);
+            Assert.DoesNotContain(RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate, video.Negotiation.Codec!.RtcpFeedback);
+            Assert.Contains(RtpRtcpFeedback.TransportCc, video.Negotiation.Codec.RtcpFeedback);
+        }
     }
 
     private static string PeerOffer(string direction, params string[] video) => PeerSections(
@@ -374,7 +481,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Contains("a=group:BUNDLE 1\r\n", answer, StringComparison.Ordinal);
         Assert.True(video.IsStopped);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
-        audio.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        audio.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         using RtpIncomingPacket packet = await ReceiveRtpAsync(answerer.Transceivers.Single(t => t.Mid == "1").Receiver);
 
         // The next offer from either side still has both m-lines, in order.
@@ -477,13 +584,77 @@ public sealed partial class WebRtcPeerConnectionTests
         WebRtcTransceiver video = AddVideo(offerer);
         AddVideo(answerer);
         await NegotiateAsync(offerer, answerer);
-        Assert.Equal(0u, video.Sender.RtxSsrc);
+        Assert.Equal(0u, video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
 
         string offer = (await offerer.CreateOfferAsync()).Description.Sdp;
-        uint named = video.Sender.RtxSsrc;
-        Assert.Contains($"a=ssrc-group:FID {video.Sender.Ssrc} {named}\r\n", offer, StringComparison.Ordinal);
+        uint named = video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
+        Assert.Contains($"a=ssrc-group:FID {video.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()} {named}\r\n", offer, StringComparison.Ordinal);
         AddVideo(offerer).Stop();
-        Assert.Equal(named, video.Sender.RtxSsrc);
+        Assert.Equal(named, video.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
+    }
+
+    [Fact]
+    public async Task ASectionThatStopsSending_GoesOnNamingItsTrackAndSources_InAnswersAndOffers()
+    {
+        // RFC 9429 section 5.2.2, and what Chrome does. When a source leaves the description and comes back with the same SSRC, Chrome decodes it and
+        // shows nothing.
+        await using WebRtcPeerConnection offerer = WebRtcPeerConnection.Create(VideoOptions(Vp8));
+        await using WebRtcPeerConnection answerer = WebRtcPeerConnection.Create(VideoOptions(Vp8));
+        WebRtcTransceiver offered = AddVideo(offerer);
+        offered.SetStreams(["offerer"]);
+        await offerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        await answerer.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        WebRtcTransceiver? answering = null;
+
+        async Task<(string[] Offer, string[] Answer, string Direction)> ExchangeAsync(SdpMediaDirection theirs, SdpMediaDirection ours)
+        {
+            offered.Direction = theirs;
+            if (answering is not null)
+            {
+                answering.Direction = ours;
+            }
+
+            WebRtcLocalOffer offer = await offerer.CreateOfferAsync();
+            WebRtcRemoteOfferResult remote = await answerer.SetRemoteOfferAsync(offer.Description.Sdp);
+            Assert.Equal(WebRtcSessionStatus.Success, remote.Status);
+            if (answering is null)
+            {
+                answering = Assert.Single(remote.Added);
+                answering.Direction = ours;
+                answering.SetStreams(["answerer"]);
+            }
+
+            string answer = (await answerer.CreateAnswerAsync()).Sdp;
+            Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync(answer, offer.OfferId));
+            return (Named(offer.Description.Sdp), Named(answer), Regex.Match(Sections(answer)[0], "a=(sendrecv|sendonly|recvonly|inactive)").Groups[1].Value);
+        }
+
+        static string[] Named(string sdp) => [.. Sections(sdp)[0].Split("\r\n").Where(static line => line.StartsWith("a=ssrc", StringComparison.Ordinal) || line.StartsWith("a=msid", StringComparison.Ordinal))];
+
+        // A side that has not sent yet names nothing.
+        (string[] theirs, string[] ours, string direction) = await ExchangeAsync(SdpMediaDirection.SendOnly, SdpMediaDirection.RecvOnly);
+        Assert.Equal("recvonly", direction);
+        Assert.Contains(theirs, static line => line.StartsWith("a=ssrc-group:FID", StringComparison.Ordinal));
+        Assert.Empty(ours);
+
+        (_, ours, direction) = await ExchangeAsync(SdpMediaDirection.SendRecv, SdpMediaDirection.SendRecv);
+        Assert.Equal("sendrecv", direction);
+        Assert.Contains(ours, static line => line.StartsWith("a=ssrc-group:FID", StringComparison.Ordinal));
+        Assert.Contains(ours, static line => line.StartsWith("a=msid:answerer", StringComparison.Ordinal));
+
+        foreach ((SdpMediaDirection from, SdpMediaDirection to, string agreed) in new[]
+        {
+            (SdpMediaDirection.SendOnly, SdpMediaDirection.SendRecv, "recvonly"),
+            (SdpMediaDirection.RecvOnly, SdpMediaDirection.SendRecv, "sendonly"),
+            (SdpMediaDirection.Inactive, SdpMediaDirection.SendRecv, "inactive"),
+            (SdpMediaDirection.SendRecv, SdpMediaDirection.SendRecv, "sendrecv")
+        })
+        {
+            (string[] offer, string[] answer, direction) = await ExchangeAsync(from, to);
+            Assert.Equal(agreed, direction);
+            Assert.Equal(theirs, offer);
+            Assert.Equal(ours, answer);
+        }
     }
 
     [Fact]
@@ -647,10 +818,10 @@ public sealed partial class WebRtcPeerConnectionTests
                 while (await timer.WaitForNextTickAsync(stop.Token))
                 {
                     sequence++;
-                    video.Sender.Send(Marked((byte)'v', sequence));
-                    audio.Sender.Send(Marked((byte)'a', sequence));
-                    remoteVideo.Sender.Send(Marked((byte)'V', sequence));
-                    remoteAudio.Sender.Send(Marked((byte)'A', sequence));
+                    video.Sender.Send(0, Marked((byte)'v', sequence));
+                    audio.Sender.Send(0, Marked((byte)'a', sequence));
+                    remoteVideo.Sender.Send(0, Marked((byte)'V', sequence));
+                    remoteAudio.Sender.Send(0, Marked((byte)'A', sequence));
                 }
             }
             catch (OperationCanceledException)

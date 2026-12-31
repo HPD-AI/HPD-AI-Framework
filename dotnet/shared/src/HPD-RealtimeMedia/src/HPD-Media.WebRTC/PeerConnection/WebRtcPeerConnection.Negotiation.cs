@@ -129,7 +129,7 @@ public sealed partial class WebRtcPeerConnection
     /// </summary>
     /// <param name="init">What the transceiver carries and how.</param>
     /// <exception cref="ArgumentException">The direction is not defined, the SSRC is in use, or an encoding is invalid (<see cref="RtpTransport.AddSender"/>).</exception>
-    /// <exception cref="NotSupportedException">The connection has no codecs of the kind, the encodings are more than one (simulcast), or an encoding sets a scalability mode.</exception>
+    /// <exception cref="NotSupportedException">The connection has no codecs of the kind, the encodings are more than the kind takes, or an encoding sets a scalability mode.</exception>
     public WebRtcTransceiver AddTransceiver(WebRtcTransceiverInit init)
     {
         ArgumentNullException.ThrowIfNull(init);
@@ -154,7 +154,7 @@ public sealed partial class WebRtcPeerConnection
             transceiver = CreateTransceiverLocked(mid, init.Kind, init.Direction, init.LocalSsrc, init.SendEncodings, msids, remoteOffered: false);
         }
 
-        WebRtcPeerConnectionLog.TransceiverAdded(logger, transceiver.Mid, init.Direction, transceiver.Sender.Ssrc);
+        WebRtcPeerConnectionLog.TransceiverAdded(logger, transceiver.Mid, init.Direction, transceiver.Sender.CurrentEncoding(0).Ssrc!.Value);
         RequestNegotiation();
         return transceiver;
     }
@@ -238,7 +238,9 @@ public sealed partial class WebRtcPeerConnection
                     negotiationRequests = 0;
                     negotiationNeededRaised = false;
                     RecycleSectionsLocked();
-                    if (options.EnableDataChannelSection && dataMid is null)
+                    if (options.EnableDataChannelSection && dataMid is null &&
+                        (!options.DataChannelSectionRequiresVideo ||
+                         lines.Exists(line => line.Transceiver is { Kind: RtpMediaKind.Video, IsStopping: false, IsStopped: false })))
                     {
                         dataMid = AllocateMidLocked();
                         lines.Add(new Line(dataMid, null));
@@ -804,6 +806,14 @@ public sealed partial class WebRtcPeerConnection
 
     private static bool Sends(SdpMediaDirection direction) => direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
 
+    // Only a section that receives asks for the send time: the estimate behind REMB (draft-alvestrand-rmcat-remb-03) reads it from what
+    // arrives. goog-remb itself stays on every section: bundled sections that share a payload type list it with identical feedback
+    // (RFC 9143 section 9.1.1), and what is sent does not take it (WebRtcNegotiatedMedia).
+    private static SdpMediaSection AskSendTimeToReceive(SdpMediaSection offer) =>
+        offer.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly
+            ? offer
+            : offer with { ExtMaps = offer.ExtMaps.ToArray().Where(static map => !map.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)).ToArray() };
+
     private async Task EnterNegotiationAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
@@ -1050,15 +1060,15 @@ public sealed partial class WebRtcPeerConnection
     /// <summary>
     /// The sources this side sends: the media SSRC with its cname and msid, and, when <paramref name="withRtx"/> and the sender has an RTX stream
     /// (RFC 4588 section 4), the RTX SSRC with its own (RFC 5576 section 4.2). The RTX SSRC is the transport's: it is reserved for the offer or answer
-    /// that names it before the negotiated format is applied.
+    /// that names it before the negotiated format is applied. A section with simulcast names its streams by rid and lists no sources; where this is
+    /// called for a sender with several encodings without simulcast, the source is that of the largest size, the one that is sent.
     /// </summary>
     private SdpSsrcAttribute[] SsrcAttributes(WebRtcTransceiver transceiver, bool withRtx = false)
     {
-        uint ssrc = transceiver.Sender.Ssrc;
-        uint rtx = transceiver.Sender.RtxSsrc;
+        RtpEncodingParameters encoding = transceiver.Sender.CurrentEncoding(transceiver.Sender.LargestEncoding);
         var attributes = new List<SdpSsrcAttribute>(4);
-        AddSource(attributes, ssrc, transceiver);
-        if (withRtx && rtx != 0)
+        AddSource(attributes, encoding.Ssrc!.Value, transceiver);
+        if (withRtx && encoding.RtxSsrc is { } rtx)
         {
             AddSource(attributes, rtx, transceiver);
         }
@@ -1078,10 +1088,10 @@ public sealed partial class WebRtcPeerConnection
     /// <summary>The <c>a=ssrc-group:FID</c> of the sender and its RTX stream, or none while it has no RTX stream.</summary>
     private static SdpSsrcGroup[] SsrcGroups(WebRtcTransceiver transceiver)
     {
-        uint rtx = transceiver.Sender.RtxSsrc;
-        return rtx == 0
+        RtpEncodingParameters encoding = transceiver.Sender.CurrentEncoding(transceiver.Sender.LargestEncoding);
+        return encoding.RtxSsrc is not { } rtx
             ? []
-            : [new SdpSsrcGroup { Semantics = SdpSsrcGroup.FlowIdentification, Ssrcs = new[] { transceiver.Sender.Ssrc, rtx } }];
+            : [new SdpSsrcGroup { Semantics = SdpSsrcGroup.FlowIdentification, Ssrcs = new[] { encoding.Ssrc!.Value, rtx } }];
     }
 
     /// <summary>
@@ -1108,7 +1118,24 @@ public sealed partial class WebRtcPeerConnection
             formats.Any(format => format.RtpMap.EncodingName.Equals("rtx", StringComparison.OrdinalIgnoreCase));
         if (withRtx)
         {
-            _ = transport.ReserveRtxSsrc(transceiver.Sender);
+            transport.ReserveRtxSsrc(transceiver.Sender);
+        }
+
+        bool named = Sends(direction) || transceiver.HasBeenNegotiatedToSend;
+        bool namesRtx = withRtx || KeepsRtx(transceiver, Sends(direction));
+
+        // RFC 8853 section 5.1, and RFC 9429 section 5.2.2: the rids and their order stay as they are in every offer of the section.
+        SdpRid[] rids = [];
+        SdpSimulcast? simulcast = null;
+        if (transceiver.Sender.EncodingCount > 1)
+        {
+            rids = new SdpRid[transceiver.Sender.EncodingCount];
+            for (int i = 0; i < rids.Length; i++)
+            {
+                rids[i] = new SdpRid { Id = transceiver.Sender.CurrentEncoding(i).Rid!, Direction = SdpRidDirection.Send };
+            }
+
+            simulcast = new SdpSimulcast { Send = string.Join(';', rids.Select(rid => rid.Id)) };
         }
 
         var local = new SdpMediaOfferOptions
@@ -1118,12 +1145,14 @@ public sealed partial class WebRtcPeerConnection
             Mid = transceiver.Mid,
             Port = 9,
             Direction = direction,
-            ExtMaps = extensionRegistry.Offer(transceiver.Kind),
-            SsrcAttributes = Sends(direction) ? SsrcAttributes(transceiver, withRtx) : [],
-            SsrcGroups = withRtx ? SsrcGroups(transceiver) : []
+            ExtMaps = simulcast is null ? extensionRegistry.Offer(transceiver.Kind) : extensionRegistry.OfferSimulcast(transceiver.Kind),
+            SsrcAttributes = named && simulcast is null ? SsrcAttributes(transceiver, namesRtx) : [],
+            SsrcGroups = namesRtx && simulcast is null ? SsrcGroups(transceiver) : [],
+            Rids = rids,
+            Simulcast = simulcast
         };
-        SdpMediaSection section = SdpMediaNegotiator.CreateOffer(local, RtpProtocol);
-        return transceiver.Msids.Length != 0 && Sends(direction) ? section with { Msids = transceiver.Msids } : section;
+        SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
+        return transceiver.Msids.Length != 0 && named ? section with { Msids = transceiver.Msids } : section;
     }
 
     /// <summary>A rejected section (port 0, no <c>a=msid</c>): the peer's own for a section this side never offered, else the formats this side offers.</summary>
@@ -1304,17 +1333,23 @@ public sealed partial class WebRtcPeerConnection
         {
             // The answer names the stream RTX will be sent on: its SSRC is drawn now (unique among the transport's, in its collision rules), and the
             // transport keeps it when it applies this answer.
-            _ = transport.ReserveRtxSsrc(transceiver.Sender);
+            transport.ReserveRtxSsrc(transceiver.Sender);
         }
 
+        bool named = sending || transceiver.HasBeenNegotiatedToSend;
+        bool namesRtx = withRtx || KeepsRtx(transceiver, sending);
         answered = answered with
         {
-            SsrcAttributes = sending ? SsrcAttributes(transceiver, withRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
-            SsrcGroups = withRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,
-            Msids = sending && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
+            SsrcAttributes = named ? SsrcAttributes(transceiver, namesRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
+            SsrcGroups = namesRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,
+            Msids = named && transceiver.Msids.Length != 0 ? transceiver.Msids : ReadOnlyMemory<SdpMsid>.Empty
         };
         return true;
     }
+
+    /// <summary>Whether a section that does not send now still names the RTX stream it sent on before: a source that was named stays.</summary>
+    private static bool KeepsRtx(WebRtcTransceiver transceiver, bool sending) =>
+        !sending && transceiver.HasBeenNegotiatedToSend && transceiver.Sender.CurrentEncoding(transceiver.Sender.LargestEncoding).RtxSsrc is not null;
 
     /// <summary>
     /// Whether an answered section negotiates RTX for what this side sends (RFC 4588): its send codec has <c>nack</c> and an RTX format of the answer names it
@@ -1358,6 +1393,19 @@ public sealed partial class WebRtcPeerConnection
         return false;
     }
 
+    private static bool HasVideo(ReadOnlySpan<WebRtcMediaDescription> media)
+    {
+        foreach (WebRtcMediaDescription section in media)
+        {
+            if (section.SdpMedia.Kind == SdpMediaKind.Video && !section.IsRejected)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Maps the m-lines of a remote offer to transceivers (RFC 9429 section 5.10): an audio or video section the peer will receive
     /// (sendrecv or recvonly) takes the first transceiver of its kind the application added that no section named; any other new
@@ -1371,6 +1419,7 @@ public sealed partial class WebRtcPeerConnection
         var mapped = new List<Remote>();
         var order = new List<string>();
         ReadOnlySpan<WebRtcMediaDescription> media = offer.MediaDescriptions.Span;
+        bool takesData = options.EnableDataChannelSection && (!options.DataChannelSectionRequiresVideo || dataMid is not null || HasVideo(media));
         for (int i = 0; i < media.Length; i++)
         {
             WebRtcMediaDescription section = media[i];
@@ -1414,7 +1463,7 @@ public sealed partial class WebRtcPeerConnection
                         options.Codecs.For(kind).Count != 0 && CanAnswer(transceiver, section);
                 }
             }
-            else if (IsDataChannelSection(section) && options.EnableDataChannelSection && !section.IsRejected &&
+            else if (IsDataChannelSection(section) && takesData && !section.IsRejected &&
                      (dataMid is null || string.Equals(dataMid, section.Mid, StringComparison.Ordinal)))
             {
                 if (dataMid is null)
@@ -1597,7 +1646,13 @@ public sealed partial class WebRtcPeerConnection
                     WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                     WebRtcNegotiatedMedia.ReceiveCodecs(line.Section, options.FormatRules),
                     RemoteSources(answered.SdpMedia),
-                    WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, codec)));
+                    WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, codec))
+                {
+                    // Only an answer that lets this side send says which sizes it takes.
+                    SendRids = transceiver.Sender.EncodingCount > 1 && answered.SdpMedia.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.RecvOnly
+                        ? SdpMediaNegotiator.SimulcastReceiveRids(answered.SdpMedia.Attributes.Span)
+                        : null
+                });
             }
             else if (string.Equals(line.Mid, dataMid, StringComparison.Ordinal))
             {
@@ -1685,7 +1740,11 @@ public sealed partial class WebRtcPeerConnection
                 WebRtcNegotiatedMedia.SendAuxiliaryCodecs(answered.SdpMedia, options.FormatRules),
                 WebRtcNegotiatedMedia.ReceiveCodecs(answered.SdpMedia, options.FormatRules),
                 RemoteSources(offers[line.Index].SdpMedia),
-                WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, codec)));
+                WebRtcNegotiatedMedia.SendRtx(answered.SdpMedia, options.FormatRules, codec))
+            {
+                // An answer of this side never agrees to simulcast (design V-S6 section 3.6): a sender with several encodings sends its largest.
+                SendRids = []
+            });
         }
 
         if (dtlsRole is null)
@@ -1796,7 +1855,8 @@ public sealed partial class WebRtcPeerConnection
                 Codec = negotiated.Codec,
                 AuxiliaryCodecs = negotiated.SendAuxiliaryCodecs,
                 Rtx = negotiated.SendRtx,
-                Mid = transceiver.Mid
+                Mid = transceiver.Mid,
+                SendRids = negotiated.SendRids
             });
             receivers.Add(new RtpReceiverParameters
             {

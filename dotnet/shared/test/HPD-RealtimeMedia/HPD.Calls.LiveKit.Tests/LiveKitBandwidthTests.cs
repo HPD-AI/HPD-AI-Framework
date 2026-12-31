@@ -18,7 +18,7 @@ public sealed class LiveKitBandwidthTests
     private static RtpBandwidthEstimate Estimate(BandwidthState state, long target) => new() { State = state, TargetBitrate = target, StableTargetBitrate = target, PacingBitrate = target * 2 };
 
     /// <summary>A real membership whose bandwidth the test scripts, to hold the states a real room passes through only briefly.</summary>
-    private sealed class ScriptedBandwidthMembership(ILiveKitMembership inner) : ILiveKitMembership
+    internal sealed class ScriptedBandwidthMembership(ILiveKitMembership inner) : ILiveKitMembership
     {
         private RtpBandwidthEstimate? scripted;
         private bool useScript;
@@ -36,6 +36,11 @@ public sealed class LiveKitBandwidthTests
 
         public RtpBandwidthEstimate? Bandwidth => useScript ? scripted : inner.Bandwidth;
 
+        /// <summary>Gets or sets a value indicating whether the path to this side counts as limited, whatever the room client finds.</summary>
+        public bool ReceiveLimited { get; set; }
+
+        public bool IsReceiveBandwidthLimited => ReceiveLimited || inner.IsReceiveBandwidthLimited;
+
         public LiveKitRoomInfo Room => inner.Room;
 
         public LiveKitParticipantInfo LocalParticipant => inner.LocalParticipant;
@@ -52,7 +57,9 @@ public sealed class LiveKitBandwidthTests
 
         public Task WaitForMediaConnectedAsync(CancellationToken cancellationToken) => inner.WaitForMediaConnectedAsync(cancellationToken);
 
-        public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken) => inner.PublishAudioTrackAsync(options, cancellationToken);
+        public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken) => inner.PublishTrackAsync(options, cancellationToken);
+
+        public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) => inner.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
         public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => inner.UnpublishTrackAsync(track, cancellationToken);
 

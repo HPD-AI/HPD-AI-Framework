@@ -1,5 +1,5 @@
-// The pictures of the video harness, as Source.cs makes them: a change here is a change there. The page draws them, and
-// video-watch.js compares what it receives with them.
+// The pictures of the video harness, as Source.cs makes them: a change here is a change there. The pages draw them, and
+// video-watch.js compares what it receives with them. Below them, what the pages share to send and to listen.
 
 export const WIDTH = 1280, HEIGHT = 720, TOP = HEIGHT / 4;
 
@@ -36,4 +36,66 @@ export function render(luma, source, number) {
   }
   const flash = number % 30 < 3 ? 235 : 16;
   for (let y = 360; y < 540; y++) luma.fill(flash, y * WIDTH + 960, y * WIDTH + 1216);
+}
+
+// A source that is stopped and made again goes on counting, so that a number going back is a fault.
+const numbers = {};
+
+/** A canvas stream of video `source`, thirty pictures a second; `drawn` hears each number as it is drawn. */
+export function pattern(source, drawn = () => {}) {
+  const canvas = document.createElement('canvas');
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(WIDTH, HEIGHT);
+  const pixels = new Uint32Array(image.data.buffer);
+  const luma = new Uint8Array(WIDTH * HEIGHT);
+  const stream = canvas.captureStream(0);
+  const track = stream.getVideoTracks()[0];
+  let timer, running = true;
+  const start = performance.now();
+  let count = 0;
+  const draw = () => {
+    const number = numbers[source] = (numbers[source] ?? 0) + 1;
+    render(luma, source, number);
+    for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (luma[i] * 0x10101);
+    context.putImageData(image, 0, 0);
+    track.requestFrame();
+    drawn(number);
+    // Thirty a second by the clock; a picture that is late is not made up for.
+    count = Math.max(count + 1, Math.floor((performance.now() - start) * 30 / 1000) + 1);
+    if (running) timer = setTimeout(draw, Math.max(0, start + count * 1000 / 30 - performance.now()));
+  };
+  draw();
+  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
+}
+
+/** The SNR (dB) of the samples against their best sine at `frequency` plus DC, and its amplitude (as SipBridge.SineSnr). */
+export function fit(samples, rate, frequency) {
+  let ss = 0, cc = 0, sc = 0, s1 = 0, c1 = 0, ys = 0, yc = 0, y1 = 0;
+  const n = samples.length, w = 2 * Math.PI * frequency / rate;
+  for (let i = 0; i < n; i++) {
+    const s = Math.sin(w * i), c = Math.cos(w * i), y = samples[i];
+    ss += s * s; cc += c * c; sc += s * c; s1 += s; c1 += c; ys += y * s; yc += y * c; y1 += y;
+  }
+  const m = [[ss, sc, s1, ys], [sc, cc, c1, yc], [s1, c1, n, y1]];
+  for (let col = 0; col < 3; col++) {
+    for (let r = col + 1; r < 3; r++) {
+      const factor = m[r][col] / m[col][col];
+      for (let k = col; k < 4; k++) m[r][k] -= factor * m[col][k];
+    }
+  }
+  const x = [0, 0, 0];
+  for (let r = 2; r >= 0; r--) {
+    let sum = m[r][3];
+    for (let k = r + 1; k < 3; k++) sum -= m[r][k] * x[k];
+    x[r] = sum / m[r][r];
+  }
+  let signal = 0, noise = 0;
+  for (let i = 0; i < n; i++) {
+    const value = x[0] * Math.sin(w * i) + x[1] * Math.cos(w * i);
+    signal += value * value;
+    noise += (samples[i] - value - x[2]) ** 2;
+  }
+  return { snr: 10 * Math.log10(signal / Math.max(noise, 1e-18)), amplitude: Math.hypot(x[0], x[1]) };
 }

@@ -19,7 +19,8 @@ public static class VideoSdpCapabilities
         new() { Type = "nack" },
         new() { Type = "nack", Parameters = "pli" },
         new() { Type = "ccm", Parameters = "fir" },
-        new() { Type = "transport-cc" }
+        new() { Type = "transport-cc" },
+        new() { Type = "goog-remb" }
     ];
 
     /// <summary>
@@ -37,8 +38,8 @@ public static class VideoSdpCapabilities
     ]);
 
     /// <summary>
-    /// Gets the RTCP feedback of every video format: <c>nack</c>, <c>nack pli</c>, <c>ccm fir</c> and
-    /// <c>transport-cc</c>.
+    /// Gets the RTCP feedback of every video format: <c>nack</c>, <c>nack pli</c>, <c>ccm fir</c>,
+    /// <c>transport-cc</c> and <c>goog-remb</c> (draft-alvestrand-rmcat-remb-03), which says what the side that lists it can receive.
     /// </summary>
     public static ReadOnlyMemory<SdpRtcpFeedback> RtcpFeedback => Feedback;
 

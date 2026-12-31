@@ -115,9 +115,12 @@ public sealed class TypeScriptSdkGenerator
         "src/queue.ts",
         "src/candidates.ts",
         "src/dtmf.ts",
+        "src/control.ts",
+        "src/browser.ts",
         "src/index.ts",
         "test/call.test.mjs",
         "test/media.test.mjs",
+        "test/control.test.mjs",
         "test/fake-webrtc.mjs",
         "test/chromium.mjs",
         "test/chromium-peer.js",
@@ -329,8 +332,7 @@ public sealed class TypeScriptSdkGenerator
         | `playback` | `true` | a hidden audio element, or your own; `false`: the client plays nothing, in no element |
         | `on` | | handlers subscribed before `connect` does anything |
 
-        `receiveAudio` and `receiveVideo` are set at `connect`. `connect` rejects at once when nothing would
-        be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
+        `connect` rejects at once when nothing would be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
         `createPeerConnection`, `getUserMedia` and `getDisplayMedia` are there as well.
 
         ## Turning things on and off
@@ -345,6 +347,28 @@ public sealed class TypeScriptSdkGenerator
         - If turning something on fails, its track is stopped and the promise rejects.
         - `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null }`, kind
           `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+
+        `setReceiveVideo(true)` and `setReceiveAudio(false)` change during the call what `receiveVideo` and
+        `receiveAudio` set at `connect`. Sections are added or change direction and are offered; ICE is not
+        restarted and the voice goes on.
+
+        ## Asking for less
+
+        ```ts
+        call.setVideoRequest('camera', { maxWidth: 640, maxHeight: 360 });
+        call.setVideoRequest('screen', { paused: true });
+        call.setVideoRequest('screen', {});   // everything again
+        ```
+
+        A request is the whole wish for one of the server's pictures (`maxWidth`, `maxHeight`, `maxFrameRate`,
+        `paused`): the newest one wins, it is kept before there is a picture, and it is sent again when the
+        call starts over. Nothing is measured from the page's elements.
+
+        The server asks in the same way, and the client follows with `setParameters`: it sends a smaller
+        picture or fewer frames, or nothing while the server's application does not read the picture. This
+        goes over the data channel `hpd` (negotiated, id 100), which the client opens on calls with video.
+        A size is the most that is sent: a browser that has made its picture smaller by itself, for its link or
+        its processor, scales down from there and can send fewer pixels for a while.
 
         ## The server's media
 
@@ -385,12 +409,30 @@ public sealed class TypeScriptSdkGenerator
         `keepalive` so it outlives the page), so the server ends the call at once; the hang-up is best effort
         and never makes `close()` reject.
 
+        ## Where browsers differ
+
+        The client decides by what a browser reports, not by its name.
+
+        - To scale down to the size the server asks for, it needs the size of the captured picture. It reads it from the
+          `media-source` report of `getStats()`; a browser without that report is asked for the track's settings.
+        - Firefox: the build on the CI's Linux runner offers no H.264. Safari offers H.264 before VP8. A server
+          with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
+        - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
+          and Safari 27.2, measured between two connections in one page.
+        - The CI has one call with Firefox and one with Safari. Nothing else is verified in them.
+
+        ## What does not work
+
+        The server receives one size of each picture: the client sends no simulcast. Data channels of your own on
+        the same connection get no answer.
+
         ## A page with its own `RTCPeerConnection`
 
         The server tells sections apart by kind and order: the first video section is the camera, the second
         the screen. Such a page must add the camera section before the screen section, and turn a camera off
         by changing the transceiver's `direction`, not by calling `stop()`. Lip sync, and turning video off
-        and on, are verified in Chromium only.
+        and on, are verified in Chromium only. Without the data channel `hpd` such a page is asked nothing and
+        sends as it decides; the server still drops what it does not want.
 
         ## Breaking changes from 0.2.2
 
@@ -403,6 +445,9 @@ public sealed class TypeScriptSdkGenerator
         - A `microphone` stream sends its first audio track only, and a stream without one is refused.
         - `ontrack` is no longer used: sections are offered with `addTransceiver` and read by the reference
           kept, so a custom `createPeerConnection` must provide transceivers.
+        - On a call with video the client opens the data channel `hpd`, so a custom `createPeerConnection`
+          must provide `createDataChannel`, and `RTCRtpSender.getParameters` and `setParameters`.
+        - A camera or screen is sent only while the server's application reads it (contract 3.2.0).
 
         ## Contract
 

@@ -4,6 +4,7 @@ using HPD.Calls.Rtp;
 using HPD.Media.LiveKit;
 using HPD.Media.RtpTransport;
 using HPD.Media.Rtp.Audio.Sdp;
+using HPD.Media.Rtp.Video.Sdp;
 using HPD.Media.WebRTC;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -350,6 +351,12 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
             var admitted = new LiveKitAdmittedParticipants();
             bool data = join.Data ?? Options.Data;
             LiveKitCallOptions calls = Options.Calls;
+            RtpVideoOptions? video = LiveKitMedia.VideoOf(calls);
+            var microphones = new LiveKitTrackSubscription
+            {
+                Participants = participant => admitted.Contains(participant.Identity),
+                Selection = LiveKitTrackSelection.FirstPerSource
+            };
             var roomOptions = new LiveKitRoomOptions
             {
                 Url = Options.Url,
@@ -358,9 +365,13 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 {
                     Dtls = calls.Dtls,
                     Srtp = LiveKitMedia.SrtpProtectors.Instance,
-                    Codecs = new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) },
-                    Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval } },
-                    FormatRules = AudioSdpFormatRules.WithRtx,
+                    Codecs = video is null
+                        ? new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) }
+                        : new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus), Video = LiveKitMedia.VideoCapabilities(video) },
+
+                    // With video each stream reports within its first second, so that voice and picture can be matched.
+                    Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval, ReducedMinimum = video is not null } },
+                    FormatRules = AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default),
                     Certificate = calls.Certificate,
                     SrtpProfiles = calls.SrtpProfiles,
                     BindAddress = calls.BindAddress,
@@ -375,9 +386,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 },
                 IceTcp = calls.IceTcp,
                 Data = data,
-                SubscribeAudio = participant => admitted.Contains(participant.Identity),
-                SubscribedAudioSources = [LiveKitTrackSource.Microphone],
-                AudioTrackSelection = LiveKitAudioTrackSelection.FirstPerSource,
+                Subscriptions = new LiveKitSubscriptions { Audio = microphones, Video = video is null ? null : microphones },
                 JoinTimeout = Options.JoinTimeout,
                 PublishTimeout = Options.PublishTimeout,
                 ReconnectTimeout = Options.ReconnectTimeout,
@@ -450,7 +459,9 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 CanSubscribe = true,
                 CanPublishData = true,
                 CanUpdateOwnMetadata = true,
-                CanPublishSources = [LiveKitTrackSource.Microphone]
+                CanPublishSources = LiveKitMedia.VideoOf(Options.Calls) is null
+                    ? [LiveKitTrackSource.Microphone]
+                    : [LiveKitTrackSource.Microphone, LiveKitTrackSource.Camera, LiveKitTrackSource.ScreenShare]
             }
         }, Options.TimeProvider);
     }

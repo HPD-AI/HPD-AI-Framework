@@ -57,7 +57,7 @@ public sealed class SequencerTests
         await using FeedbackKit kit = FeedbackKit.Create();
         await kit.SendAsync(0);
         kit.Path.SendFailure = new InvalidOperationException("path down");
-        kit.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
+        kit.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
         await WaitUntilAsync(() => kit.Sink.NotSent.Count == 1);
         kit.Path.SendFailure = null;
 
@@ -132,6 +132,51 @@ public sealed class SequencerTests
         Assert.Empty(kit.SentTransportSequences());
         Assert.Equal<long>([0, 1, 2], kit.Sink.SentSnapshot().Select(static p => p.TransportSequence).ToArray());
         Assert.Equal(Wire.LocalSsrc, kit.Sink.SentSnapshot()[2].Ssrc);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASenderWhoseCodecHasNoFeedback_TakesNoNumber_AndLeavesNoGap(bool transportCc)
+    {
+        // LiveKit's server negotiates transport-cc for video only and reports video only: a number on an audio packet would be a loss in its reports.
+        RtpRtcpFeedback mechanism = transportCc ? RtpRtcpFeedback.TransportCc : RtpRtcpFeedback.CongestionControlFeedback;
+        await using FeedbackKit kit = FeedbackKit.Create([mechanism], FeedbackKit.Extensions(v1: transportCc));
+        const uint VideoSsrc = 0x0E0E0E0E;
+        RtpSender video = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = VideoSsrc });
+        var codec = new RtpCodecParameters { PayloadType = 96, MimeType = "video/VP8", ClockRate = 90000, RtcpFeedback = [mechanism] };
+        RtpTransportParameters Negotiated(params RtpRtcpFeedback[] audio)
+        {
+            RtpTransportParameters both = FeedbackKit.Parameters(kit.Sender, kit.Receiver, audio, FeedbackKit.Extensions(v1: transportCc));
+            return both with { Senders = [.. both.Senders, new RtpSenderParameters { Sender = video, Codec = codec, Mid = "1" }] };
+        }
+
+        async Task SendBothAsync(uint index)
+        {
+            await kit.SendAsync(index * 960);
+            int before = kit.Sink.SentSnapshot().Length;
+            video.Send(0, new RtpOutgoingPayload { Payload = new byte[100], Timestamp = index * 3000, Marker = true });
+            await WaitUntilAsync(() => kit.Sink.SentSnapshot().Length > before);
+        }
+
+        kit.Transport.Apply(Negotiated());
+        for (uint i = 0; i < 3; i++)
+        {
+            await SendBothAsync(i);
+        }
+
+        // Every packet is heard of, for the rate and the circuit breaker; only the video has numbers, one after the other.
+        SentPacket[] sent = kit.Sink.SentSnapshot();
+        Assert.Equal<long>([-1, 0, -1, 1, -1, 2], sent.Select(static p => p.TransportSequence).ToArray());
+        Assert.Equal([Wire.LocalSsrc, VideoSsrc, Wire.LocalSsrc, VideoSsrc, Wire.LocalSsrc, VideoSsrc], sent.Select(static p => p.Ssrc).ToArray());
+        Assert.Equal<ushort>(transportCc ? [0, 1, 2] : [], kit.SentTransportSequences());
+        Assert.Empty(kit.Sink.NotSent);
+
+        // A renegotiation that adds the feedback to the audio takes effect at the next packet.
+        kit.Transport.Apply(Negotiated(mechanism));
+        await SendBothAsync(3);
+
+        Assert.Equal<long>([3, 4], kit.Sink.SentSnapshot().Skip(6).Select(static p => p.TransportSequence).ToArray());
     }
 
     [Fact]
