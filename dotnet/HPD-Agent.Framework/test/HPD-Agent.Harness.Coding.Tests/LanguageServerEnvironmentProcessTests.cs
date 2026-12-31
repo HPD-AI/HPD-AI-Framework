@@ -298,13 +298,49 @@ public sealed class LanguageServerEnvironmentProcessTests
                     Publish(server, version: 1, "");
                 });
         }, Pushes);
-        await using var service = await ServiceAsync(servers, repeats: true);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.RepeatsOldDiagnostics);
         await OpenAsync(service);
         (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
 
         await ChangeAsync(service, version: 1);
 
         (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 0);
+    }
+
+    [Theory]
+    [InlineData("csharp")]
+    [InlineData("biome")]
+    public async Task AServer_ThatNeedsSockets_DeclaresIt(string server)
+    {
+        var definition = new GeneratedLanguageServerRegistryProvider().GetAll().Single(definition => definition.Id == server);
+
+        var launch = await definition.Provider.ResolveLaunchAsync(new LanguageServerLaunchContext
+        {
+            Root = Root, WorkspaceRoot = Root, Workspace = TestRuntimeWorkspace.Create(Root, resolveLinks: false),
+            Definition = definition, Options = new LanguageServerOptions(), ToolResolver = new EveryTool(),
+        });
+
+        launch!.Traits.Should().Be(LanguageServerTraits.NeedsUnixSockets);
+    }
+
+    [Fact]
+    public async Task AServer_ThatNeedsSockets_IsNotStarted_WhereTheyAreForbidden()
+    {
+        // It would find nothing in a file with errors.
+        var servers = new FakeLanguageServer(static (_, _, _) => { }) { Prints = "/forbidden\n" };
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.NeedsUnixSockets);
+
+        (await OpenAsync(service)).Opened.Should().BeFalse();
+
+        servers.Started.Should().BeEmpty();
+        (await service.GetStatusAsync()).Should().ContainSingle().Which.Message.Should().Contain("needs Unix sockets");
+    }
+
+    private sealed class EveryTool : ILanguageServerToolResolver
+    {
+        public ValueTask<string?> FindExecutableAsync(string name, string root, CancellationToken cancellationToken = default) => new(name);
+        public ValueTask<string?> FindNodeModuleAsync(string modulePath, string root, CancellationToken cancellationToken = default) => new(modulePath);
+        public ValueTask<string?> FindLocalBinAsync(string name, string root, CancellationToken cancellationToken = default) => new(name);
     }
 
     [Fact]
@@ -447,7 +483,7 @@ public sealed class LanguageServerEnvironmentProcessTests
         processExecution: binding);
 
     private static async Task<LanguageServerService> ServiceAsync(
-        FakeLanguageServer servers, TimeSpan? lookAgainAfter = null, bool repeats = false, params LanguageServerDefinition[] others)
+        FakeLanguageServer servers, TimeSpan? lookAgainAfter = null, LanguageServerTraits traits = default, params LanguageServerDefinition[] others)
     {
         var service = new LanguageServerService(new LanguageServerOptions
         {
@@ -457,7 +493,7 @@ public sealed class LanguageServerEnvironmentProcessTests
                 Id = "fake",
                 Extensions = [".fake"],
                 LanguageIds = new Dictionary<string, string> { [".fake"] = "fake" },
-                Provider = new FakeProvider(repeats),
+                Provider = new FakeProvider(traits),
             }, .. others],
         }) { LookAgainAfter = lookAgainAfter ?? TimeSpan.FromMinutes(1) };
         await service.ConfigureRuntimeAsync(Binding(servers), TestRuntimeWorkspace.Create(Root, resolveLinks: false));
@@ -475,7 +511,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             TargetHandleAuthority.Observe | TargetHandleAuthority.Control | TargetHandleAuthority.Invoke),
     };
 
-    private sealed class FakeProvider(bool repeats = false) : ILanguageServerProvider
+    private sealed class FakeProvider(LanguageServerTraits traits = default) : ILanguageServerProvider
     {
         public string ConfigurationIdentity => "fake:v1";
 
@@ -483,7 +519,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             ValueTask.FromResult<string?>(context.WorkspaceRoot);
 
         public ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<LanguageServerLaunchDescriptor?>(new LanguageServerLaunchDescriptor { FileName = "/fake", RepeatsOldDiagnostics = repeats });
+            ValueTask.FromResult<LanguageServerLaunchDescriptor?>(new LanguageServerLaunchDescriptor { FileName = "/fake", Traits = traits });
 
         public ValueTask<LanguageServerInitialization> CreateInitializationAsync(LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new LanguageServerInitialization());

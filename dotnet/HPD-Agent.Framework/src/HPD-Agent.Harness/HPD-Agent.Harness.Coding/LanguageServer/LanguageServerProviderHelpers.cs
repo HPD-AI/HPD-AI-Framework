@@ -11,7 +11,8 @@ public sealed class StaticCommandLanguageServerProvider(
     IReadOnlyList<string>? arguments = null,
     IReadOnlyList<string>? excludeMarkers = null,
     IReadOnlyDictionary<string, string>? environment = null,
-    string? settings = null) : ILanguageServerProvider
+    string? settings = null,
+    LanguageServerTraits traits = LanguageServerTraits.None) : ILanguageServerProvider
 {
     private readonly IReadOnlyList<string> _markers = markers;
     private readonly IReadOnlyList<string> _excludeMarkers = excludeMarkers ?? [];
@@ -25,7 +26,8 @@ public sealed class StaticCommandLanguageServerProvider(
         Encode((environment ?? new Dictionary<string, string>())
             .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
             .Select(static pair => $"{pair.Key.Length}:{pair.Key}{pair.Value.Length}:{pair.Value}")),
-        Encode([settings ?? string.Empty])
+        Encode([settings ?? string.Empty]),
+        traits.ToString()
     });
 
     public async ValueTask<string?> ResolveRootAsync(
@@ -115,7 +117,8 @@ public sealed class StaticCommandLanguageServerProvider(
             FileName = resolved,
             Arguments = arguments ?? [],
             Environment = environment ?? new Dictionary<string, string>(StringComparer.Ordinal),
-            WorkingDirectory = context.Root
+            WorkingDirectory = context.Root,
+            Traits = traits
         };
     }
 

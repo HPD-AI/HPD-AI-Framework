@@ -1052,7 +1052,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             return;
         }
 
-        if (_launchDescriptor.RepeatsOldDiagnostics)
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics))
             _repeated[uri] = _pushDiagnostics.TryGetValue(uri, out var before) &&
                 before.Diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, path, diagnostic))
                     .SequenceEqual(diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, path, diagnostic)));

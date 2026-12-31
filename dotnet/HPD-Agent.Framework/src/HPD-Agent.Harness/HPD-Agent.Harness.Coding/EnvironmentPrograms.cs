@@ -121,6 +121,26 @@ internal static class EnvironmentPrograms
             ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
+    // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself.
+    private const string SocketScript = """
+        if command -v perl >/dev/null; then
+          perl -MSocket -MErrno=EACCES,EPERM -e 'socket(my $s, AF_UNIX, SOCK_STREAM, 0) || ($! != EACCES && $! != EPERM) || print "/forbidden\n"' && exit 0
+        fi
+        if command -v python3 >/dev/null; then
+          python3 -c '
+        import socket
+        try: socket.socket(socket.AF_UNIX).close()
+        except PermissionError: print("/forbidden")' && exit 0
+        fi
+        exit 0
+        """;
+
+    /// <summary>Whether programs are kept from using Unix sockets, also among each other. False when the environment has nothing that can tell.</summary>
+    internal static async ValueTask<bool> AreUnixSocketsForbiddenAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        !OnWindows(processes) &&
+        Lines(await RunAsync(processes, "sh", ["-c", SocketScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/forbidden");
+
     private static IEnumerable<string> WindowsNames(string name) =>
         WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
             ? [name]

@@ -49,6 +49,13 @@ public sealed class LanguageServerSettingsAttribute(string json) : Attribute
     public string Json => json;
 }
 
+/// <summary>What the harness has to know about how the server works.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class LanguageServerTraitsAttribute(LanguageServerTraits traits) : Attribute
+{
+    public LanguageServerTraits Traits => traits;
+}
+
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class LanguageServerExperimentalAttribute : Attribute
 {

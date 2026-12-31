@@ -54,6 +54,7 @@ public sealed class EslintLanguageServer;
 [LanguageServerRootMarkers("biome.json", "biome.jsonc")]
 [LanguageServerExecutable("biome")]
 [LanguageServerArguments("lsp-proxy")]
+[LanguageServerTraits(LanguageServerTraits.NeedsUnixSockets)]
 public sealed class BiomeLanguageServer;
 
 /// <summary>Provides Tailwind CSS language intelligence.</summary>

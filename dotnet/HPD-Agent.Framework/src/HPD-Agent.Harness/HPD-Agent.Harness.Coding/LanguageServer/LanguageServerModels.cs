@@ -169,10 +169,24 @@ public sealed record LanguageServerDefinition
     public bool Experimental { get; init; }
 }
 
+/// <summary>What the harness has to know about how a language server works.</summary>
+[Flags]
+public enum LanguageServerTraits
+{
+    None = 0,
+
+    /// <summary>It publishes a file's old diagnostics again at once after a change, and the new ones when its compiler is done.</summary>
+    RepeatsOldDiagnostics = 1,
+
+    /// <summary>
+    /// Its parts talk to each other over Unix sockets, except on Windows. Without them it waits long, or finds nothing in a file with errors.
+    /// </summary>
+    NeedsUnixSockets = 2,
+}
+
 public sealed record LanguageServerLaunchDescriptor
 {
-    /// <summary>The server publishes a file's old diagnostics again at once after a change, and the new ones when its compiler is done.</summary>
-    public bool RepeatsOldDiagnostics { get; init; }
+    public LanguageServerTraits Traits { get; init; }
 
     public required string FileName { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = [];

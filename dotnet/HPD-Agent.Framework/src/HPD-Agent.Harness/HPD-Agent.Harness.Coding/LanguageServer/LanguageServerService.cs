@@ -413,6 +413,12 @@ public sealed class LanguageServerService : ILanguageServerService
                 RecordUnavailable(candidate.Definition.Id, candidate.Root, tools.Explain(), again: true);
                 return null;
             }
+            if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } processes &&
+                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, cancellationToken).ConfigureAwait(false))
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
+                return null;
+            }
 
             var initialization = await candidate.Definition.Provider.CreateInitializationAsync(
                 new LanguageServerInitializationContext

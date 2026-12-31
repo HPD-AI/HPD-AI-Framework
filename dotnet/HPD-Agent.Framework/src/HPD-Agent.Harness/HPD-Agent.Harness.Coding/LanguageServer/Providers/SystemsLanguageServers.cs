@@ -7,6 +7,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerRootMarkers("*.sln", "*.slnx", "*.csproj", "Directory.Build.props", "global.json")]
 [LanguageServerExecutable("csharp-ls")]
 [LanguageServerArguments("server", "--stdio")]
+[LanguageServerTraits(LanguageServerTraits.NeedsUnixSockets)]
 public sealed class CSharpLanguageServer;
 
 /// <summary>Provides Rust language intelligence through rust-analyzer.</summary>
@@ -47,26 +48,9 @@ public sealed class ZigLanguageServer;
 [LanguageServerExtensions(".odin")]
 [LanguageServerLanguageIds(".odin", "odin")]
 [LanguageServerRootMarkers("ols.json", ".git")]
-public sealed partial class OdinLanguageServer : ILanguageServerProvider
-{
-    private static readonly StaticCommandLanguageServerProvider Command = new(["ols.json", ".git"], "ols");
-
-    /// <inheritdoc />
-    public string ConfigurationIdentity => Command.ConfigurationIdentity;
-
-    /// <inheritdoc />
-    public ValueTask<string?> ResolveRootAsync(LanguageServerRootContext context, CancellationToken cancellationToken = default) =>
-        Command.ResolveRootAsync(context, cancellationToken);
-
-    /// <inheritdoc />
-    public async ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default) =>
-        await Command.ResolveLaunchAsync(context, cancellationToken).ConfigureAwait(false) is { } launch ? launch with { RepeatsOldDiagnostics = true } : null;
-
-    /// <inheritdoc />
-    public ValueTask<LanguageServerInitialization> CreateInitializationAsync(
-        LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
-        Command.CreateInitializationAsync(context, cancellationToken);
-}
+[LanguageServerExecutable("ols")]
+[LanguageServerTraits(LanguageServerTraits.RepeatsOldDiagnostics)]
+public sealed class OdinLanguageServer;
 
 /// <summary>Provides Nix language intelligence through nixd.</summary>
 [HpdLanguageServer("nixd")]

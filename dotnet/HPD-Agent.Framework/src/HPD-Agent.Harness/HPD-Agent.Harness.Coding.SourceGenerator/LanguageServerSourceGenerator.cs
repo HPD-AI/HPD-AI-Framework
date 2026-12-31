@@ -19,6 +19,7 @@ internal sealed record LanguageServerProviderInfo(
     string? Executable,
     IReadOnlyList<string> Arguments,
     string? Settings,
+    int Traits,
     bool Experimental,
     bool DisabledByDefault,
     bool ImplementsProvider);
@@ -34,6 +35,7 @@ public sealed class LanguageServerSourceGenerator : IIncrementalGenerator
     private const string ExecutableAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerExecutableAttribute";
     private const string ArgumentsAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerArgumentsAttribute";
     private const string SettingsAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerSettingsAttribute";
+    private const string TraitsAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerTraitsAttribute";
     private const string ExperimentalAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerExperimentalAttribute";
     private const string DisabledByDefaultAttribute = "HPDOS.ToolHarnesses.Middleware.LanguageServerDisabledByDefaultAttribute";
     private const string ProviderInterface = "HPDOS.ToolHarnesses.Middleware.ILanguageServerProvider";
@@ -197,6 +199,8 @@ public sealed class LanguageServerSourceGenerator : IIncrementalGenerator
             Executable: executable,
             Arguments: GetStringArrayConstructorArguments(symbol, ArgumentsAttribute),
             Settings: GetSingleStringConstructorArgument(symbol, SettingsAttribute),
+            Traits: symbol.GetAttributes().FirstOrDefault(static candidate => candidate.AttributeClass?.ToDisplayString() == TraitsAttribute)
+                ?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0,
             Experimental: HasAttribute(symbol, ExperimentalAttribute),
             DisabledByDefault: HasAttribute(symbol, DisabledByDefaultAttribute),
             ImplementsProvider: implementsProvider);
