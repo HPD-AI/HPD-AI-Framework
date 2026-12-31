@@ -7,14 +7,16 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerRootMarkers("package.json", ".git")]
 [LanguageServerExecutable("vscode-html-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerSettings("""{"css":{},"html":{},"javascript":{},"js/ts":{"implicitProjectConfig":{}}}""")]
 public sealed class HtmlLanguageServer;
 
 /// <summary>Provides CSS-family language intelligence.</summary>
 [HpdLanguageServer("css")]
-[LanguageServerExtensions(".css", ".scss", ".sass", ".less")]
+[LanguageServerExtensions(".css", ".scss", ".less")]
 [LanguageServerRootMarkers("package.json", ".git")]
 [LanguageServerExecutable("vscode-css-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerSettings("""{"css":{},"scss":{},"less":{}}""")]
 public sealed class CssLanguageServer;
 
 /// <summary>Provides JSON language intelligence.</summary>
@@ -38,14 +40,17 @@ public sealed class YamlLanguageServer;
 /// <summary>Provides JavaScript and TypeScript diagnostics through ESLint.</summary>
 [HpdLanguageServer("eslint")]
 [LanguageServerExtensions(".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte")]
-[LanguageServerRootMarkers(".eslintrc", ".eslintrc.js", ".eslintrc.json", ".eslintrc.yml", "eslint.config.js", "eslint.config.mjs")]
+[LanguageServerLanguageIds(".ts", "typescript", ".tsx", "typescriptreact", ".js", "javascript", ".jsx", "javascriptreact", ".mjs", "javascript", ".cjs", "javascript")]
+[LanguageServerRootMarkers(".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml", "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts")]
 [LanguageServerExecutable("vscode-eslint-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerSettings("""{"":{"validate":"on","run":"onType","nodePath":null,"workingDirectory":{"mode":"location"},"experimental":{"useFlatConfig":false},"problems":{},"rulesCustomizations":[]}}""")]
 public sealed class EslintLanguageServer;
 
 /// <summary>Provides Biome diagnostics through its LSP proxy.</summary>
 [HpdLanguageServer("biome")]
 [LanguageServerExtensions(".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".jsonc")]
+[LanguageServerLanguageIds(".ts", "typescript", ".tsx", "typescriptreact", ".js", "javascript", ".jsx", "javascriptreact", ".mjs", "javascript", ".cjs", "javascript")]
 [LanguageServerRootMarkers("biome.json", "biome.jsonc")]
 [LanguageServerExecutable("biome")]
 [LanguageServerArguments("lsp-proxy")]
@@ -54,6 +59,7 @@ public sealed class BiomeLanguageServer;
 /// <summary>Provides Tailwind CSS language intelligence.</summary>
 [HpdLanguageServer("tailwindcss")]
 [LanguageServerExtensions(".html", ".css", ".scss", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte")]
+[LanguageServerLanguageIds(".js", "javascript", ".jsx", "javascriptreact", ".ts", "typescript", ".tsx", "typescriptreact")]
 [LanguageServerRootMarkers("tailwind.config.js", "tailwind.config.ts", "tailwind.config.mjs", "tailwind.config.cjs")]
 [LanguageServerExecutable("tailwindcss-language-server")]
 [LanguageServerArguments("--stdio")]
@@ -72,9 +78,44 @@ public sealed class EmmetLanguageServer;
 [LanguageServerExtensions(".vue")]
 [LanguageServerLanguageIds(".vue", "vue")]
 [LanguageServerRootMarkers("vue.config.js", "nuxt.config.js", "nuxt.config.ts", "package.json")]
-[LanguageServerExecutable("vue-language-server")]
-[LanguageServerArguments("--stdio")]
-public sealed class VueLanguageServer;
+public sealed partial class VueLanguageServer : ILanguageServerProvider
+{
+    private static readonly StaticCommandLanguageServerProvider Program = new(["vue.config.js", "nuxt.config.js", "nuxt.config.ts", "package.json"], "typescript-language-server", ["--stdio"]);
+
+    public string ConfigurationIdentity => Program.ConfigurationIdentity;
+
+    public ValueTask<string?> ResolveRootAsync(LanguageServerRootContext context, CancellationToken cancellationToken = default) =>
+        Program.ResolveRootAsync(context, cancellationToken);
+
+    public async ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default)
+    {
+        // Since version 3 Vue's own server leaves the types to a TypeScript server with Vue's plugin.
+        if (await context.ToolResolver.FindNodeModuleAsync("typescript/lib/tsserver.js", context.Root, cancellationToken).ConfigureAwait(false) is not { } tsserver ||
+            await context.ToolResolver.FindNodeModuleAsync("@vue/typescript-plugin/package.json", context.Root, cancellationToken).ConfigureAwait(false) is not { } plugin)
+            return null;
+        if (await Program.ResolveLaunchAsync(context, cancellationToken).ConfigureAwait(false) is not { } launch)
+            return null;
+        return launch with
+        {
+            InitializationOptions = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["tsserver"] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["path"] = tsserver },
+                ["plugins"] = new object?[]
+                {
+                    new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["name"] = "@vue/typescript-plugin",
+                        ["location"] = plugin[..^"/node_modules/@vue/typescript-plugin/package.json".Length],
+                        ["languages"] = new object?[] { "vue" }
+                    }
+                }
+            }
+        };
+    }
+
+    public ValueTask<LanguageServerInitialization> CreateInitializationAsync(LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(new LanguageServerInitialization());
+}
 
 /// <summary>Provides Svelte language intelligence.</summary>
 [HpdLanguageServer("svelte")]
@@ -90,9 +131,34 @@ public sealed class SvelteLanguageServer;
 [LanguageServerExtensions(".astro")]
 [LanguageServerLanguageIds(".astro", "astro")]
 [LanguageServerRootMarkers("astro.config.mjs", "astro.config.js", "astro.config.ts")]
-[LanguageServerExecutable("astro-ls")]
-[LanguageServerArguments("--stdio")]
-public sealed class AstroLanguageServer;
+public sealed partial class AstroLanguageServer : ILanguageServerProvider
+{
+    private static readonly StaticCommandLanguageServerProvider Program = new(["astro.config.mjs", "astro.config.js", "astro.config.ts"], "astro-ls", ["--stdio"]);
+
+    public string ConfigurationIdentity => Program.ConfigurationIdentity;
+
+    public ValueTask<string?> ResolveRootAsync(LanguageServerRootContext context, CancellationToken cancellationToken = default) =>
+        Program.ResolveRootAsync(context, cancellationToken);
+
+    public async ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default)
+    {
+        // It has no TypeScript of its own to use, and does not start without being told where the project's is.
+        if (await context.ToolResolver.FindNodeModuleAsync("typescript/lib/typescript.js", context.Root, cancellationToken).ConfigureAwait(false) is not { } typescript)
+            return null;
+        if (await Program.ResolveLaunchAsync(context, cancellationToken).ConfigureAwait(false) is not { } launch)
+            return null;
+        return launch with
+        {
+            InitializationOptions = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["typescript"] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["tsdk"] = typescript[..^"/typescript.js".Length] }
+            }
+        };
+    }
+
+    public ValueTask<LanguageServerInitialization> CreateInitializationAsync(LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(new LanguageServerInitialization());
+}
 
 /// <summary>Provides GraphQL language intelligence.</summary>
 [HpdLanguageServer("graphql")]
@@ -110,4 +176,5 @@ public sealed class GraphQlLanguageServer;
 [LanguageServerRootMarkers("schema.prisma")]
 [LanguageServerExecutable("prisma-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerSettings("""{"prisma":{}}""")]
 public sealed class PrismaLanguageServer;

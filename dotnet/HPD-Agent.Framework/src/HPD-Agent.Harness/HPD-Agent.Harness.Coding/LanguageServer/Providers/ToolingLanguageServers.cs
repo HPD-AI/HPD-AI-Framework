@@ -20,7 +20,7 @@ public sealed class LuaLanguageServer;
 [HpdLanguageServer("terraform-ls")]
 [LanguageServerExtensions(".tf", ".tfvars")]
 [LanguageServerLanguageIds(".tf", "terraform", ".tfvars", "terraform-vars")]
-[LanguageServerRootMarkers(".terraform", "terraform.tfstate")]
+[LanguageServerRootMarkers(".terraform", ".terraform.lock.hcl", "terraform.tfstate", "*.tf")]
 [LanguageServerExecutable("terraform-ls")]
 [LanguageServerArguments("serve")]
 public sealed class TerraformLanguageServer;
@@ -28,9 +28,11 @@ public sealed class TerraformLanguageServer;
 /// <summary>Provides Helm chart language intelligence.</summary>
 [HpdLanguageServer("helm-ls")]
 [LanguageServerExtensions(".tpl", ".yaml", ".yml")]
-[LanguageServerRootMarkers("Chart.yaml", "Chart.yml")]
+[LanguageServerLanguageIds(".tpl", "helm", ".yaml", "helm", ".yml", "helm")]
+[LanguageServerRootMarkers("Chart.yaml")]
 [LanguageServerExecutable("helm_ls")]
 [LanguageServerArguments("serve")]
+[LanguageServerSettings("""{"helm-ls":{"yamlls":{"enabled":false}}}""")]
 public sealed class HelmLanguageServer;
 
 /// <summary>Provides Markdown language intelligence through Marksman.</summary>

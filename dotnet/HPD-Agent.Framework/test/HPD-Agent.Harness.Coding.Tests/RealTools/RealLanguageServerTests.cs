@@ -20,7 +20,7 @@ public sealed class RealLanguageServerTests : IDisposable
 
     [Fact]
     public void EveryDeclaredServer_IsInTheList() =>
-        Assert.Equal(Definitions.Select(static server => server.Id).Order(StringComparer.Ordinal), Cases.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Definitions.Select(static server => server.Id).Order(StringComparer.Ordinal), Cases.Select(static test => test.Value.Server ?? test.Key).Distinct().Order(StringComparer.Ordinal));
 
     [RealToolTheory(List)]
     [RealToolData(List)]
@@ -37,6 +37,9 @@ public sealed class RealLanguageServerTests : IDisposable
     {
         var test = Prepare(server);
         var program = test.Program;
+        if (Directory.Exists(Path.Combine(_project.FullName, "node_modules", ".bin")) &&
+            Directory.EnumerateFiles(Path.Combine(_project.FullName, "node_modules", ".bin"), program + "*").Any())
+            return; // the project already brings it, and the other test used that
         // The project's own notes that it was started, then does what the installed one does.
         if (OperatingSystem.IsWindows())
             Write($"bin/{program}.cmd", $"@echo off\r\necho used> \"%~dp0used\"\r\n{program} %*\r\n");
@@ -51,6 +54,7 @@ public sealed class RealLanguageServerTests : IDisposable
 
     private async Task EditAsync(string server, Case test, ProvisionedEnvironment environment)
     {
+        server = test.Server ?? server;
         var model = new ScriptedCoder(
             new("ReadFile", new { path = test.File }),
             new("EditFile", new { path = test.File, edits = new[] { new { oldString = test.Right, newString = test.Wrong } } }),
@@ -121,7 +125,8 @@ public sealed class RealLanguageServerTests : IDisposable
     /// <param name="Says">A pattern of the error's text.</param>
     /// <param name="Line">Where the error is, when it is not where the edit is.</param>
     /// <param name="Program">The program's name.</param>
+    /// <param name="Server">The declared server, when the name in the list is not its own.</param>
     /// <param name="Prepare">What has to run in the project first, such as a package manager.</param>
     internal sealed record Case(
-        IReadOnlyDictionary<string, string> Files, string File, string Right, string Wrong, string Says, string Program, int? Line, IReadOnlyList<string>? Prepare);
+        IReadOnlyDictionary<string, string> Files, string File, string Right, string Wrong, string Says, string Program, string? Server, int? Line, IReadOnlyList<string>? Prepare);
 }

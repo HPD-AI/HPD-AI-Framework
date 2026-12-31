@@ -112,6 +112,23 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
     }
 
     [Fact]
+    public async Task Evaluation_names_dotnet_when_the_environment_does_not_have_it()
+    {
+        using var fixture = new EvaluationFixture();
+        var provider = new FixedResultProcessProvider(new ProcessInvocationResult
+        {
+            ExitCode = 127,
+            CompletionKind = ProcessCompletionKind.Exited,
+            Output = new() { Stdout = new(), Stderr = new(), OutputDrainTimeout = TimeSpan.Zero },
+        });
+
+        var action = () => new DotNetDebugProjectEvaluator().EvaluateAsync(
+            fixture.Request(provider), CancellationToken.None).AsTask();
+
+        (await action.Should().ThrowAsync<DebugStartPlanningException>()).Which.Message.Should().Contain("'dotnet' was not found");
+    }
+
+    [Fact]
     public async Task Evaluation_rejects_a_project_outside_the_runtime_workspace()
     {
         using var fixture = new EvaluationFixture();

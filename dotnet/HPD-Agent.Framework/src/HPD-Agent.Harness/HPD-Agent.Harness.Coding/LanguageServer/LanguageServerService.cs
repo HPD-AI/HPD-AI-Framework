@@ -174,7 +174,7 @@ public sealed class LanguageServerService : ILanguageServerService
 
             var document = new OpenDocumentState(request.LanguageId, request.Version, request.Text);
             await session.Client.DidOpenAsync(
-                request with { PositionEncoding = positionEncoding },
+                request with { PositionEncoding = positionEncoding, LanguageId = GetLanguageId(session.Definition, Path.GetExtension(request.Path)) },
                 cancellationToken).ConfigureAwait(false);
             session.OpenDocuments[request.Uri] = document;
             opened = true;
@@ -209,7 +209,7 @@ public sealed class LanguageServerService : ILanguageServerService
                     {
                         Path = request.Path,
                         Uri = request.Uri,
-                        LanguageId = request.LanguageId,
+                        LanguageId = GetLanguageId(session.Definition, Path.GetExtension(request.Path)),
                         Text = request.Text,
                         Version = request.Version,
                         PositionEncoding = session.Client.Capabilities.PositionEncoding

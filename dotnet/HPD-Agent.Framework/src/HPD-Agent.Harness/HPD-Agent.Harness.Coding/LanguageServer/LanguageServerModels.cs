@@ -171,6 +171,9 @@ public sealed record LanguageServerDefinition
 
 public sealed record LanguageServerLaunchDescriptor
 {
+    /// <summary>The server publishes a file's old diagnostics again at once after a change, and the new ones when its compiler is done.</summary>
+    public bool RepeatsOldDiagnostics { get; init; }
+
     public required string FileName { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = [];
     public IReadOnlyDictionary<string, string> Environment { get; init; }
@@ -433,6 +436,9 @@ public sealed record LanguageServerClientCapabilities
     public bool IncludeTextOnSave { get; init; }
     public string PositionEncoding { get; init; } = "utf-16";
     public bool DocumentDiagnostics { get; init; }
+
+    /// <summary>The name under which the server gives its diagnostics, when it has one.</summary>
+    public string? DiagnosticIdentifier { get; init; }
     public bool WorkspaceDiagnostics { get; init; }
 }
 

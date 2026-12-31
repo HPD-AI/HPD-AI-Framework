@@ -42,6 +42,13 @@ public sealed class LanguageServerArgumentsAttribute(params string[] arguments) 
     public IReadOnlyList<string> Arguments => arguments;
 }
 
+/// <summary>What the server is told when it asks for its settings: a JSON object by section. A section the developer configured is used instead.</summary>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class LanguageServerSettingsAttribute(string json) : Attribute
+{
+    public string Json => json;
+}
+
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class LanguageServerExperimentalAttribute : Attribute
 {

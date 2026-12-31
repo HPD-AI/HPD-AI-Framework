@@ -1,9 +1,11 @@
 namespace HPD.Agent.ToolHarness.Coding.Tests;
 
 using System.Text.Json.Nodes;
+using HPD.Agent.Harness.Coding.Tests;
 using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware;
+using HPDOS.ToolHarnesses.Middleware.Generated;
 
 /// <summary>The harness and a language server that runs in an environment, and what the harness makes of one that fails.</summary>
 public sealed class LanguageServerEnvironmentProcessTests
@@ -61,6 +63,48 @@ public sealed class LanguageServerEnvironmentProcessTests
 
         servers.Started.Single().Spec.Command.Environment.Should()
             .Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build");
+    }
+
+    public static TheoryData<string> DeclaredServers => [.. new GeneratedLanguageServerRegistryProvider().GetAll().Select(static server => server.Id)];
+
+    [Theory]
+    [MemberData(nameof(DeclaredServers))]
+    public async Task ADeclaredServer_ThatIsNotInstalled_IsReportedWithWhatIsMissing(string server)
+    {
+        var example = RealTools.Load<RealLanguageServerTests.Case>("language-servers.json")[server];
+        var project = Directory.CreateTempSubdirectory("hpd-language-");
+        try
+        {
+            foreach (var (name, text) in example.Files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(project.FullName, name))!);
+                await System.IO.File.WriteAllTextAsync(Path.Combine(project.FullName, name), text);
+            }
+            Directory.CreateDirectory(Path.Combine(project.FullName, ".git"));
+            var servers = new FakeLanguageServer(static (_, _, _) => { });
+            await using var service = new LanguageServerService(new LanguageServerOptions
+            {
+                EnabledServers = new HashSet<string> { server },
+                WorkspaceFolders = [project.FullName],
+                Servers = [new GeneratedLanguageServerRegistryProvider().GetAll().Single(definition => definition.Id == server)],
+            });
+            await service.ConfigureRuntimeAsync(Binding(servers), TestRuntimeWorkspace.Create(project.FullName, resolveLinks: false));
+            var file = Path.Combine(project.FullName, example.File);
+
+            var opened = await service.OpenDocumentAsync(new LanguageServerDocumentOpenRequest
+            {
+                Path = file, Uri = new Uri(file).AbsoluteUri, LanguageId = "any", Text = example.Files[example.File], Version = 1,
+            });
+
+            opened.Opened.Should().BeFalse();
+            servers.Started.Should().BeEmpty();
+            (await service.GetStatusAsync()).Should().ContainSingle(status => status.ServerId == server).Which.Message.Should()
+                .MatchRegex($"'{System.Text.RegularExpressions.Regex.Escape(example.Program)}' is neither in the project|does not have the package");
+        }
+        finally
+        {
+            project.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -175,6 +219,208 @@ public sealed class LanguageServerEnvironmentProcessTests
         diagnostics.Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 1);
     }
 
+    [Theory]
+    [InlineData("{}", null)]
+    [InlineData("""{"identifier":"types"}""", "types")]
+    public async Task AServer_IsAskedUnderTheNameItGave_AndWithoutOneWhenItGaveNone(string provider, string? name)
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/diagnostic")
+                server.Answer(message, """{"kind":"full","items":[]}""");
+        }, $$"""{"textDocumentSync":{"openClose":true,"change":1},"diagnosticProvider":{{provider}}}""");
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        await AskAsync(service, version: 0);
+
+        var asked = servers.Started.Single().Messages.First(static message => message.Method == "textDocument/diagnostic").Message["params"]!.AsObject();
+        asked.ContainsKey("identifier").Should().Be(name is not null, "null is not allowed");
+        asked["identifier"]?.GetValue<string>().Should().Be(name);
+    }
+
+    [Fact]
+    public async Task AServer_ThatLosesAQuestion_IsAskedAgain()
+    {
+        var asked = 0;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method == "textDocument/diagnostic" && Interlocked.Increment(ref asked) > 1)
+                server.Answer(message, $$"""{"kind":"full","items":[{{Error}}]}""");
+        }, Pulls);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        var diagnostics = await service.GetDiagnosticsAsync(Question(version: 0) with { RequestTimeout = TimeSpan.FromMilliseconds(200) });
+
+        diagnostics.SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatBeginsItsNextWorkAfterAMoment_IsWaitedForTheFirstTime()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"begin","title":"Reading"}}}""");
+                    Publish(server, version: 0, "");
+                    await Task.Delay(300);
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"end"}}}""");
+                    await Task.Delay(1300);
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"check","value":{"kind":"begin","title":"Checking"}}}""");
+                    await Task.Delay(1000);
+                    Publish(server, version: 0, Error);
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"check","value":{"kind":"end"}}}""");
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        var diagnostics = await service.GetDiagnosticsAsync(Question(version: 0) with { Timeout = TimeSpan.FromSeconds(5) });
+
+        diagnostics.SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatRepeatsWhatItKnew_IsWaitedForWhatIsNew()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                Publish(server, version: 0, Error);
+            if (method == "textDocument/didChange")
+                _ = Task.Run(async () =>
+                {
+                    Publish(server, version: 1, Error);
+                    await Task.Delay(700); // its compiler
+                    Publish(server, version: 1, "");
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, repeats: true);
+        await OpenAsync(service);
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 0);
+    }
+
+    [Fact]
+    public async Task APackageWithAScope_IsNamedInFull()
+    {
+        var notes = new MissingToolNotes(new NoTools());
+
+        await notes.FindNodeModuleAsync("@vue/typescript-plugin/package.json", Root);
+        await notes.FindNodeModuleAsync("typescript/lib/tsserver.js", Root);
+
+        notes.Explain().Should().Contain("'@vue/typescript-plugin'").And.Contain("'typescript'");
+    }
+
+    private sealed class NoTools : ILanguageServerToolResolver
+    {
+        public ValueTask<string?> FindExecutableAsync(string name, string root, CancellationToken cancellationToken = default) => new((string?)null);
+        public ValueTask<string?> FindNodeModuleAsync(string modulePath, string root, CancellationToken cancellationToken = default) => new((string?)null);
+        public ValueTask<string?> FindLocalBinAsync(string name, string root, CancellationToken cancellationToken = default) => new((string?)null);
+    }
+
+    [Fact]
+    public async Task AServer_ThatPublishesInSteps_IsNotTakenAtItsFirstEmptyWord()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    Publish(server, version: 0, "");
+                    await Task.Delay(400); // the syntax first, then the types
+                    Publish(server, version: 0, Error);
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatPublishesRightAfterItsWork_IsHeard()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"load","value":{"kind":"begin","title":"Reading the project"}}}""");
+                    Publish(server, version: 0, "");
+                    await Task.Delay(1500);
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"load","value":{"kind":"end"}}}""");
+                    await Task.Delay(200);
+                    Publish(server, version: 0, Error);
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatLosesAChangeWhileItLoads_GetsItAfterItsFirstWord()
+    {
+        var loaded = false;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(300);
+                    loaded = true;
+                    Publish(server, version: 0, "");
+                });
+            if (method == "textDocument/didChange" && loaded)
+                Publish(server, version: 1, Error);
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TwoServersOfAFile_AreEachToldTheirOwnLanguage()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (_, _, _) => { }, Pushes);
+        await using var service = await ServiceAsync(servers, others: new LanguageServerDefinition
+        {
+            Id = "other", Extensions = [".fake"], LanguageIds = new Dictionary<string, string> { [".fake"] = "other" }, Provider = new FakeProvider(),
+        });
+
+        await OpenAsync(service);
+
+        servers.Started.Select(static server => server.Messages.Single(static message => message.Method == "textDocument/didOpen")
+            .Message["params"]!["textDocument"]!["languageId"]!.GetValue<string>()).Should().BeEquivalentTo("fake", "other");
+    }
+
+    [Fact]
+    public async Task AServer_IsToldItsDeclaredSettings_UnlessTheDeveloperHasOwn()
+    {
+        var provider = new StaticCommandLanguageServerProvider([".git"], "test-lsp", settings: """{"css":{"validate":true},"html":{}}""");
+        var workspace = TestRuntimeWorkspace.Create(Root, resolveLinks: false);
+        LanguageServerInitializationContext Context(params (string, object?)[] own) => new()
+        {
+            Root = Root, WorkspaceRoot = Root, Workspace = workspace, ToolResolver = null!,
+            Definition = new LanguageServerDefinition { Id = "fake", Extensions = [".fake"], Provider = provider },
+            Options = new LanguageServerOptions { WorkspaceConfiguration = own.ToDictionary(static pair => pair.Item1, static pair => pair.Item2) },
+        };
+
+        (await provider.CreateInitializationAsync(Context())).WorkspaceConfiguration.Keys.Should().BeEquivalentTo("css", "html");
+        (await provider.CreateInitializationAsync(Context(("css", null)))).WorkspaceConfiguration.Keys.Should().BeEquivalentTo("html");
+    }
+
     private static void Publish(FakeLanguageServer.Running server, int version, string diagnostics) => server.Send(
         $$$"""{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"{{{FileUri}}}","version":{{{version}}},"diagnostics":[{{{diagnostics}}}]}}""");
 
@@ -184,12 +430,14 @@ public sealed class LanguageServerEnvironmentProcessTests
     private static async Task ChangeAsync(LanguageServerService service, int version) => await service.ChangeDocumentAsync(
         new LanguageServerDocumentChangeRequest { Path = File, Uri = FileUri, LanguageId = "fake", Text = $"text {version}", Version = version });
 
-    private static ValueTask<IReadOnlyList<LanguageServerDiagnosticSet>> AskAsync(LanguageServerService service, int version) => service.GetDiagnosticsAsync(
-        new LanguageServerDiagnosticRequest
-        {
-            Path = File, Uri = FileUri, Mode = LanguageServerDiagnosticMode.Document, DocumentVersion = version,
-            StartedAt = DateTimeOffset.UtcNow, Timeout = TimeSpan.FromSeconds(2),
-        });
+    private static ValueTask<IReadOnlyList<LanguageServerDiagnosticSet>> AskAsync(LanguageServerService service, int version) =>
+        service.GetDiagnosticsAsync(Question(version));
+
+    private static LanguageServerDiagnosticRequest Question(int version) => new()
+    {
+        Path = File, Uri = FileUri, Mode = LanguageServerDiagnosticMode.Document, DocumentVersion = version,
+        StartedAt = DateTimeOffset.UtcNow, Timeout = TimeSpan.FromSeconds(2),
+    };
 
     private static LanguageServerProtocolClient Client(RuntimeProcessExecutionBinding binding) => new(
         "test-lsp",
@@ -198,7 +446,8 @@ public sealed class LanguageServerEnvironmentProcessTests
         new LanguageServerOptions(),
         processExecution: binding);
 
-    private static async Task<LanguageServerService> ServiceAsync(FakeLanguageServer servers, TimeSpan? lookAgainAfter = null)
+    private static async Task<LanguageServerService> ServiceAsync(
+        FakeLanguageServer servers, TimeSpan? lookAgainAfter = null, bool repeats = false, params LanguageServerDefinition[] others)
     {
         var service = new LanguageServerService(new LanguageServerOptions
         {
@@ -208,8 +457,8 @@ public sealed class LanguageServerEnvironmentProcessTests
                 Id = "fake",
                 Extensions = [".fake"],
                 LanguageIds = new Dictionary<string, string> { [".fake"] = "fake" },
-                Provider = new FakeProvider(),
-            }],
+                Provider = new FakeProvider(repeats),
+            }, .. others],
         }) { LookAgainAfter = lookAgainAfter ?? TimeSpan.FromMinutes(1) };
         await service.ConfigureRuntimeAsync(Binding(servers), TestRuntimeWorkspace.Create(Root, resolveLinks: false));
         return service;
@@ -226,7 +475,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             TargetHandleAuthority.Observe | TargetHandleAuthority.Control | TargetHandleAuthority.Invoke),
     };
 
-    private sealed class FakeProvider : ILanguageServerProvider
+    private sealed class FakeProvider(bool repeats = false) : ILanguageServerProvider
     {
         public string ConfigurationIdentity => "fake:v1";
 
@@ -234,7 +483,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             ValueTask.FromResult<string?>(context.WorkspaceRoot);
 
         public ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult<LanguageServerLaunchDescriptor?>(new LanguageServerLaunchDescriptor { FileName = "/fake" });
+            ValueTask.FromResult<LanguageServerLaunchDescriptor?>(new LanguageServerLaunchDescriptor { FileName = "/fake", RepeatsOldDiagnostics = repeats });
 
         public ValueTask<LanguageServerInitialization> CreateInitializationAsync(LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new LanguageServerInitialization());
