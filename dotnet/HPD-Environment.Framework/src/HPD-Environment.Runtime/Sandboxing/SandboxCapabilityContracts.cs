@@ -117,9 +117,9 @@ public static class SandboxCapabilityAdmission
         {
             required.Add(StandardSandboxEnvironmentCapabilities.FilesystemSystemRootView);
         }
-        if (request.Services.Count > 0)
+        if (request.Processes.Count > 0)
         {
-            required.Add(StandardSandboxEnvironmentCapabilities.Services);
+            required.Add(StandardSandboxEnvironmentCapabilities.LongRunningProcesses);
         }
         if (HasResourceRequirements(request.Resources))
         {

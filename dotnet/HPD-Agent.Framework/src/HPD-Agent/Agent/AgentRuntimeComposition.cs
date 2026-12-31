@@ -60,6 +60,10 @@ public sealed class AgentRuntimeComposition
     /// </summary>
     public IReadOnlyDictionary<string, HPD.Environment.Contracts.EnvironmentFeatures> Environments => _running?.Offered() ?? _environments;
 
+    /// <summary>What one of them was declared with; what it offers now when the composition does not have it.</summary>
+    internal HPD.Environment.Contracts.EnvironmentFeatures DeclaredBy(string environment) =>
+        _running?.TryGet(environment, out var running) == true ? running.Declared : _environments[environment];
+
     private readonly IReadOnlyDictionary<string, HPD.Environment.Contracts.EnvironmentFeatures> _environments;
     private RuntimeEnvironments? _running;
 

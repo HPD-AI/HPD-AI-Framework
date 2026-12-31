@@ -25,8 +25,7 @@ var results = new List<string>();
 var model = new ScriptedModel();
 var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = 10 }
     .WithChatClient(model)
-    .WithToolHarness<ComputerToolHarness>()
-    .UseEnvironment(e => e.Desktop("office"));
+    .WithToolHarness<ComputerToolHarness>();
 await using (var runtime = await new AgentRuntimeBuilder()
     .WithEnvironment(environment)
     .AddAgent("operator", agent)

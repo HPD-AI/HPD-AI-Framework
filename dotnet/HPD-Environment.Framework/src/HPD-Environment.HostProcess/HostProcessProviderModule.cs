@@ -167,7 +167,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 StandardSandboxEnvironmentCapabilities.ProcessCancellation,
                 StandardSandboxEnvironmentCapabilities.SessionCleanup,
                 StandardSandboxEnvironmentCapabilities.StandardInput,
-                StandardSandboxEnvironmentCapabilities.Services,
+                StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
             };
             var confined = new HashSet<CapabilityId>
             {
@@ -219,8 +219,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
-            // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.
-            StandardSandboxEnvironmentCapabilities.Services,
+            // Long-running processes are sidecars under the same launcher, driven by the provider-neutral supervisor.
+            StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
         };
         return report with
         {

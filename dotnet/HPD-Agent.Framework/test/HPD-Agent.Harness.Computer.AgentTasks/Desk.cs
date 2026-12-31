@@ -47,7 +47,7 @@ internal sealed class Desk : IAsyncDisposable
                 },
             };
             session = await environment.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "agent-tasks" }, ct).ConfigureAwait(false);
-            var access = await session.ForAgentAsync(new AgentEnvironmentSettings { Commands = false, Desktop = AgentPartChoice.Named(Name) }, ct).ConfigureAwait(false);
+            var access = await session.ForAgentAsync(new AgentEnvironmentSettings { Commands = false, Desktop = AgentDesktopChoice.Named(Name) }, ct).ConfigureAwait(false);
             var desktop = await access.Desktop!.OpenAsync(ct).ConfigureAwait(false);
             await ReadyAsync(desktop, run.Ready, ct).ConfigureAwait(false);
             await run.OpenAsync(ct).ConfigureAwait(false);

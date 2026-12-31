@@ -130,7 +130,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         await using var runtime = await BuildAsync(new LocalEnvironment(_project), model, Coder(), configure: builder => builder
             .AddEnvironment("docs", new LocalEnvironment(_docs))
             .AddEnvironment("unused", unused)
-            .AddAgent("writer", Scripted(Coder().UseEnvironment(e => e.On("docs")))));
+            .AddAgent("writer", Scripted(Coder().UseEnvironment("docs"))));
 
         await RunAsync(runtime, agent: "writer");
         Assert.Contains("ran", Assert.Single(model.Results), StringComparison.Ordinal);
@@ -151,7 +151,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     {
         await using var runtime = await BuildAsync(new LocalEnvironment(_project), new Script(), Coder(), configure: builder => builder
             .AddEnvironment("docs", new LocalEnvironment(_docs))
-            .AddAgent("writer", Scripted(Coder().UseEnvironment(e => e.On("docs")))));
+            .AddAgent("writer", Scripted(Coder().UseEnvironment("docs"))));
         var events = new System.Collections.Concurrent.ConcurrentQueue<EnvironmentPartReplacedEvent>();
         using var subscription = runtime.Subscribe<EnvironmentPartReplacedEvent>(events.Enqueue);
         var sessions = new Dictionary<string, string>();
@@ -172,7 +172,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     public async Task AnAgentThatNamesAnEnvironmentTheRuntimeDoesNotHave_IsRefusedWithTheOnesItHas()
     {
         var error = await Assert.ThrowsAsync<ValidationException>(() => BuildAsync(
-            new LocalEnvironment(_project), new Script(), Coder().UseEnvironment(e => e.On("gpu")),
+            new LocalEnvironment(_project), new Script(), Coder().UseEnvironment("gpu"),
             configure: builder => builder.AddEnvironment("docs", new LocalEnvironment(_docs))));
 
         Assert.Contains($"{EnvironmentErrorCodes.PartMissing}: 'environment.name': The runtime has no environment named 'gpu'. It has default, docs.",
@@ -182,7 +182,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     [Fact]
     public async Task ARuntimeNeedsNoDefaultEnvironment_WhenItsAgentsNameTheirs()
     {
-        await using (var runtime = await BuildAsync(null, new Script(), Coder().UseEnvironment(e => e.On("docs")),
+        await using (var runtime = await BuildAsync(null, new Script(), Coder().UseEnvironment("docs"),
             configure: builder => builder.AddEnvironment("docs", new LocalEnvironment(_docs))))
             Assert.Null(runtime.Environment);
 
@@ -323,7 +323,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         var agent = Coder();
         agent.UseEnvironment(e => _ = mistake switch
         {
-            "sandbox" => e.In("gpu"),
+            "sandbox" => e.Sandbox("gpu"),
             "folder" => e.Files("project"),
             "write" => e.Files("docs"),
             "desktop" => e.Desktop(),
@@ -417,7 +417,7 @@ public sealed class CodingEnvironmentTests : IDisposable
     public async Task ARunConfigChoosesThePlace_ForThatRunOnly_AndAddsNoRights()
     {
         var model = new Script(Command("echo x > one.txt"));
-        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment(e => e.On("default")));
+        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment("default"));
         var session = (await runtime.CreateSessionAsync()).SessionId;
         System.Collections.Concurrent.ConcurrentQueue<RunPlace?> places = [];
         using var started = runtime.Subscribe<MessageTurnStartedEvent>(turn => places.Enqueue(turn.Place));
@@ -460,7 +460,7 @@ public sealed class CodingEnvironmentTests : IDisposable
                 arguments = new { request = new { action = "worker", input = "Write child.txt.", context = "fresh" } }
             }))
         { Child = [Call("WriteFile", new { path = "child.txt", content = "x" })] };
-        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment(e => e.On("default")));
+        await using var runtime = await TwoPlacesAsync(model, Coder().UseEnvironment("default"));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token,
@@ -576,28 +576,33 @@ public sealed class CodingEnvironmentTests : IDisposable
         }
     }
 
-    private sealed record CounterDefinition : CustomPartDefinition<System.Runtime.CompilerServices.StrongBox<int>>
+    private sealed record Counter(string Name)
+    {
+        public int Value { get; set; }
+    }
+
+    private sealed record CounterDefinition : ServiceDefinition<Counter>
     {
         public override string? Feature => "counter";
 
-        public override ValueTask<System.Runtime.CompilerServices.StrongBox<int>> StartAsync(
-            IEnvironmentPartStart start, CancellationToken cancellationToken = default) => ValueTask.FromResult(new System.Runtime.CompilerServices.StrongBox<int>());
+        public override ValueTask<Counter> StartAsync(IServiceStart start, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(new Counter(start.Name));
     }
 
-    /// <summary>A tool reaches a part of the application's own only when its agent was given it. The agent needs no harness for it.</summary>
+    /// <summary>A tool reaches a service only when its agent was given it. The agent needs no harness for it.</summary>
     [Fact]
-    public async Task ATool_UsesAPartOfTheApplicationsOwn()
+    public async Task ATool_UsesAServiceItsAgentWasGiven()
     {
         var count = HPDAIFunctionFactory.Create(async (_, context, token) =>
         {
-            try { return $"count {++(await context.OpenPartAsync<System.Runtime.CompilerServices.StrongBox<int>>(cancellationToken: token)).Value}"; }
+            try { return $"count {++(await context.OpenServiceAsync<Counter>(cancellationToken: token)).Value}"; }
             catch (AgentEnvironmentException error) { return error.Code; }
         }, new HPDAIFunctionFactoryOptions { Name = "Count" });
         AgentConfig Agent() => new AgentConfig { Name = "coder" }.WithNativeFunction(count);
         var model = new Script(Call("Count", new { }), Call("Count", new { }));
-        IAgentEnvironment Environment() => new LocalEnvironment(_project) { Parts = { ["visits"] = new CounterDefinition() } };
+        IAgentEnvironment Environment() => new LocalEnvironment(_project) { Services = { ["visits"] = new CounterDefinition() } };
         var replaced = new System.Collections.Concurrent.ConcurrentQueue<EnvironmentPartReplacedEvent>();
-        await using var runtime = await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Use("visits")));
+        await using var runtime = await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Services("visits")));
         using var events = runtime.Subscribe<EnvironmentPartReplacedEvent>(replaced.Enqueue);
 
         var one = (await runtime.CreateSessionAsync()).SessionId;
@@ -606,22 +611,22 @@ public sealed class CodingEnvironmentTests : IDisposable
 
         // A run can take it away.
         model.Restart(Call("Count", new { }));
-        await RunInAsync(runtime, (await runtime.CreateSessionAsync()).SessionId, new() { Environment = new() { Parts = [] } });
+        await RunInAsync(runtime, (await runtime.CreateSessionAsync()).SessionId, new() { Environment = new() { Services = [] } });
         Assert.Equal([EnvironmentErrorCodes.PartMissing], model.Results);
 
         // It is new after it was started again, and the thread that had used it is told.
-        await runtime.Environment!.Parts.RestartAsync("visits");
+        await runtime.Environment!.Services.RestartAsync("visits");
         model.Restart(Call("Count", new { }));
         await RunInAsync(runtime, one);
         Assert.Equal(["count 1"], model.Results);
         await ArrivedAsync(replaced);
-        Assert.Equal((EnvironmentPartKinds.Custom, "visits"), (Assert.Single(replaced).PartKind, replaced.Single().PartName));
+        Assert.Equal((EnvironmentPartKinds.Service, "visits"), (Assert.Single(replaced).PartKind, replaced.Single().PartName));
 
         // One created now is used by an agent that names it, and an agent that names one that is not there is refused.
-        await runtime.Environment.Parts.CreateAsync("clicks", new CounterDefinition());
+        await runtime.Environment.Services.CreateAsync("clicks", new CounterDefinition());
         Assert.Equal(["visits", "clicks"], runtime.Environment.Features["counter"]!.Parts.Select(part => part.Name));
-        await runtime.Environment.Parts.DeleteAsync("clicks");
-        var missing = await Assert.ThrowsAnyAsync<Exception>(async () => await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Use("clicks"))));
+        await runtime.Environment.Services.DeleteAsync("clicks");
+        var missing = await Assert.ThrowsAnyAsync<Exception>(async () => await BuildAsync(Environment(), model, Agent().UseEnvironment(e => e.Services("clicks"))));
         Assert.Contains(EnvironmentErrorCodes.PartMissing, missing.Message, StringComparison.Ordinal);
     }
 
@@ -662,7 +667,7 @@ public sealed class CodingEnvironmentTests : IDisposable
         }
     }
 
-    private static AgentConfig OnDocs() => Coder().UseEnvironment(e => e.On("docs"));
+    private static AgentConfig OnDocs() => Coder().UseEnvironment("docs");
 
     private Task<AgentRuntime> TwoPlacesAsync(Script model, AgentConfig agent, ISessionStore? store = null, IAgentEnvironment? first = null) =>
         BuildAsync(first ?? new LocalEnvironment(_project), model, agent, configure: builder =>
@@ -699,8 +704,8 @@ public sealed class CodingEnvironmentTests : IDisposable
         {
             Sandboxes = { ["closed"] = new() { Internet = SandboxInternet.Blocked }, ["open"] = new() { Internet = SandboxInternet.Only("example.com") } }
         };
-        var closed = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.In("closed")));
-        var open = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.In("open")));
+        var closed = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.Sandbox("closed")));
+        var open = await ScopeAsync(Environment(), Coder().UseEnvironment(e => e.Sandbox("open")));
 
         Assert.Equal(closed.Scope.RootPath, open.Scope.RootPath);
         Assert.NotEqual(closed.Scope, open.Scope);
@@ -765,7 +770,7 @@ public sealed class CodingEnvironmentTests : IDisposable
             .WithPermissions(AuthorizationMode.Bypass)
             .WithEnvironment(new LocalEnvironment(_project))
             .AddEnvironment("docs", new LocalEnvironment(_docs))
-            .AddAgent("coder", Coder().UseEnvironment(e => e.On("default")).WithNativeFunction(wait).WithToolGraph().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
+            .AddAgent("coder", Coder().UseEnvironment("default").WithNativeFunction(wait).WithToolGraph().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
             .BuildAsync();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 

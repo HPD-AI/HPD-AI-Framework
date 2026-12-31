@@ -12,8 +12,8 @@ public static class SettingsLimits
     public static E? Enum<E>(E? lower, E? higher, string path) where E : struct, Enum =>
         lower is null ? higher : higher is null || Comparer<E>.Default.Compare(lower.Value, higher.Value) > 0 ? lower : higher;
 
-    /// <summary>The parts both layers name.</summary>
-    public static AgentPartNames? Parts(AgentPartNames? lower, AgentPartNames? higher, string path) =>
+    /// <summary>The services both layers name.</summary>
+    public static AgentServiceNames? Services(AgentServiceNames? lower, AgentServiceNames? higher, string path) =>
         lower is null ? higher : higher is null ? lower : lower.LimitTo(higher);
 
     /// <summary>For each folder, the lesser access.</summary>
@@ -21,7 +21,7 @@ public static class SettingsLimits
         lower is null ? higher : higher is null ? lower : lower.LimitTo(higher);
 
     /// <summary>A higher layer can take the desktop away; choosing one is the definition's to do.</summary>
-    public static AgentPartChoice? Part(AgentPartChoice? lower, AgentPartChoice? higher, string path)
+    public static AgentDesktopChoice? Desktop(AgentDesktopChoice? lower, AgentDesktopChoice? higher, string path)
     {
         if (higher is null || higher == lower) return lower;
         if (higher.Value.Name is not null)

@@ -19,7 +19,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     private readonly ResourceRef<ExecutionUnit> unit;
     private readonly IReadOnlyList<SandboxWorkspaceProjection> _projections;
     private readonly IReadOnlyList<WorkspaceFileStoreAttachment> _workspaceAttachments;
-    private readonly SandboxServiceSupervisor? _services;
+    private readonly SandboxProcessSupervisor? _processes;
     private int _disposed;
 
     internal ProvisionedSandbox(
@@ -27,13 +27,13 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
         ResourceRef<ExecutionUnit> unit,
         IReadOnlyList<SandboxWorkspaceProjection> projections,
         IReadOnlyList<WorkspaceFileStoreAttachment> attachments,
-        SandboxServiceSupervisor? services)
+        SandboxProcessSupervisor? processes)
     {
         this.runtime = runtime;
         this.unit = unit;
         _projections = projections.ToArray();
         _workspaceAttachments = attachments.ToArray();
-        _services = services;
+        _processes = processes;
     }
 
     public required ProviderId ProviderId { get; init; }
@@ -53,15 +53,16 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     public ProvisionedWorkspace? Workspace { get; init; }
     public required SandboxBackendCapabilities Capabilities { get; init; }
     public IEnvironmentRuntime Runtime => runtime;
-    public ISandboxServiceMonitor? Services => _services;
+    /// <summary>The processes it was opened with; null when there are none.</summary>
+    public ISandboxProcessMonitor? LongRunning => _processes;
 
-    /// <summary>Opens the pipe of a service with <see cref="SandboxServiceRequest.Pipe"/>.</summary>
-    public Stream OpenPipe(string service) => _services?.OpenPipe(service) ??
-        throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no services, so no '{service}'.");
+    /// <summary>Opens the pipe of a process with <see cref="SandboxProcessRequest.Pipe"/>.</summary>
+    public Stream OpenPipe(string process) => _processes?.OpenPipe(process) ??
+        throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no processes, so no '{process}'.");
 
-    /// <summary>Connects to a port that one of the sandbox's services named in <see cref="SandboxServiceRequest.Ports"/>.</summary>
-    public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => _services?.ConnectAsync(port, cancellationToken) ??
-        throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no services, so none offers port {port}.");
+    /// <summary>Connects to a port that one of the sandbox's processes named in <see cref="SandboxProcessRequest.Ports"/>.</summary>
+    public ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken = default) => _processes?.ConnectAsync(port, cancellationToken) ??
+        throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The sandbox has no processes, so none offers port {port}.");
 
     /// <summary>
     /// Why the unit has ended although nobody closed it; null while it works. A provider that cannot be asked right now
@@ -75,8 +76,8 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
             : null;
     }
 
-    /// <summary>Stops the sandbox's services in reverse order. Disposal also does it.</summary>
-    public ValueTask StopServicesAsync() => _services?.StopAsync() ?? default;
+    /// <summary>Stops the sandbox's processes in reverse order. Disposal also does it.</summary>
+    public ValueTask StopProcessesAsync() => _processes?.StopAsync() ?? default;
 
     public async ValueTask DisposeAsync()
     {
@@ -88,7 +89,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
         var failures = new List<Exception>();
         try
         {
-            await StopServicesAsync().ConfigureAwait(false);
+            await StopProcessesAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {

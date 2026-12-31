@@ -85,7 +85,7 @@ internal static partial class SessionDesktop
         protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
         {
             Isolation = request.Isolation with { Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted, RequireProxyMediation = false } },
-            Services = [.. desktop.Apps.Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })],
+            Processes = [.. desktop.Apps.Select(app => new SandboxProcessRequest { Name = app.Name, Command = app.Command, Restart = SandboxProcessRestart.Never })],
         }, Home: null);
 
         protected override ISandboxProvisioningProvider CreateProvider() => new HostProcessProviderModule();

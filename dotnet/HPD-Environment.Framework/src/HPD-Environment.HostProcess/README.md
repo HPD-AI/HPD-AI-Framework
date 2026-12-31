@@ -19,13 +19,13 @@ file tools and sandboxed processes can only read.
 
 What runs in it does not get the application's environment variables, because
 they often hold keys. It has basic ones such as `PATH` and `HOME`, and those
-its own command or service names. List others that a build needs by name:
+its own command or a service's program names. List others that a build needs by name:
 
 ```csharp
 new LocalEnvironment(workspacePath) { Variables = { "JAVA_HOME", "DOTNET_ROOT" } };
 ```
 
-This goes for commands, also ones allowed to run without the sandbox, for parts,
+This goes for commands, also ones allowed to run without the sandbox, for services,
 desktops and MCP servers. Behind a company's proxy, `HTTPS_PROXY` and
 `SSL_CERT_FILE` may have to be listed too.
 

@@ -125,13 +125,17 @@ internal static class AgentCompositionChecks
         }
 
         var place = settings.Name is null ? "the runtime's environment" : $"environment '{environment}'";
+        // What a harness needs and nobody mentioned is given; the rest is checked as if the definition said so.
+        var written = settings;
+        settings = EnvironmentSettings.WithNeeds(settings, HarnessesOf(config, composition).SelectMany(static harness => harness.RequiredEnvironmentFeatures),
+            composition.DeclaredBy(environment));
         if (settings.Sandbox is { } sandbox)
             CheckPart("environment.sandbox", "sandbox", sandbox, EnvironmentFeatureIds.Commands);
         if (settings.Desktop?.Name is { } desktop &&
             CheckPart("environment.desktop", "desktop", desktop, EnvironmentFeatureIds.Desktop) is { } screen)
             CheckLimitsReach(desktop, screen);
-        foreach (var part in settings.Parts ?? [])
-            CheckPart("environment.parts", "part", part, EnvironmentFeatureIds.Parts);
+        foreach (var service in settings.Services ?? [])
+            CheckPart("environment.services", "service", service, EnvironmentFeatureIds.Services);
         if (settings.Commands == true && !offered.Has(EnvironmentFeatureIds.Commands))
             Missing("environment.commands", "commands");
 
@@ -162,7 +166,7 @@ internal static class AgentCompositionChecks
                 if (!offered.Has(feature))
                     errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: harness '{harness.Name}' needs '{feature}', which {place} does not offer.");
                 else if (!settings.Grants(feature, offered))
-                    errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', which 'environment' does not give the agent.");
+                    errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', {NotGiven(feature)}");
             }
             foreach (var conflict in ConflictsOf(reference, harness))
                 errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: {conflict}");
@@ -179,6 +183,20 @@ internal static class AgentCompositionChecks
             {
                 return [];
             }
+        }
+
+        // Either the definition says otherwise, or nobody can know which one is meant.
+        string NotGiven(string feature)
+        {
+            var (path, mentioned) = feature == EnvironmentFeatureIds.Desktop ? ("environment.desktop", written.Desktop is not null)
+                : EnvironmentSettings.IsService(feature) ? ("environment.services", written.Services is not null)
+                : ("environment", true);
+            if (path == "environment")
+                return "which 'environment' does not give the agent.";
+            var names = string.Join(", ", offered[feature]!.Parts.Select(static part => part.Name));
+            return mentioned
+                ? $"which '{path}' does not give the agent. Leave '{path}' out, or name the one it uses: {names}."
+                : $"and {place} has {names}. Name the one it uses in '{path}'.";
         }
 
         // An agent can use everything on its desktop, so a limit of its own means nothing where the desktop has more.
@@ -212,6 +230,13 @@ internal static class AgentCompositionChecks
                 errors.Add($"{EnvironmentErrorCodes.PartMissing}: '{path}' names {kind} '{name}', which {place} does not have. It has {(found.Parts.Count == 0 ? "none" : string.Join(", ", found.Parts.Select(static candidate => candidate.Name)))}.");
             return part;
         }
+    }
+
+    private static IEnumerable<ToolHarnessFactory> HarnessesOf(AgentConfig config, AgentRuntimeComposition composition)
+    {
+        foreach (var reference in config.ToolHarnesses ?? [])
+            if (!string.IsNullOrWhiteSpace(reference.Name) && composition.Components.Harnesses.TryGetValue(reference.Name, out var harness))
+                yield return harness;
     }
 
     private static void CheckMiddleware(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)

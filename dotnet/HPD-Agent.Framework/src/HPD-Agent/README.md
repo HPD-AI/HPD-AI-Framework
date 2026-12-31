@@ -435,7 +435,8 @@ placed on the message where each branch differs.
 
 ## Environment
 
-One runtime has one environment: the folders, sandboxes and desktops its agents work in. Each agent says what it gets of them.
+An environment is the place where a runtime's agents work: it has folders, programs, services, desktops and sandboxes. An agent gets what its
+harnesses need from it. `UseEnvironment` gives it less, puts it in another place, or names what it uses when there are several.
 
 ```csharp
 using HPD.Environment.HostProcess;
@@ -446,6 +447,16 @@ await using var runtime = await new AgentRuntimeBuilder()
     .AddAgent("reviewer", reviewer.UseEnvironment(e => e.Files(readOnly: true).Commands(false)))
     .BuildAsync();
 ```
+
+```csharp
+new LocalEnvironment(workspacePath) { Desktops = { ["office"] = new() }, Services = { ["db"] = new ShopDatabase() } }
+
+new AgentConfig().WithToolHarness<ComputerToolHarness>()            // gets "office"
+agent.UseEnvironment(e => e.Desktop("qa").Services("db"))           // names what it uses
+agent.UseEnvironment("gpu", e => e.Sandbox("train"))                // works in the environment added as "gpu"
+```
+
+The same words are stored with the agent: `environment: { name: gpu, sandbox: train, services: [db] }`.
 
 `LocalEnvironment` uses this computer, `DockerEnvironment` containers and `AppleVirtualizationEnvironment` a virtual machine. A runtime with an
 agent whose harness needs files, commands or a desktop that the environment does not have is refused when it is built.
