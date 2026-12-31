@@ -386,6 +386,10 @@ public interface IAudioCodecFactory
     /// <summary>Attempts to create a decoder for an encoded format.</summary>
     bool TryCreateDecoder(in EncodedAudioFormat format, out IAudioDecoder decoder);
 
-    /// <summary>Attempts to create an encoder for input and output formats.</summary>
-    bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder);
+    /// <summary>Attempts to create an encoder from PCM to an encoded format.</summary>
+    /// <param name="inputFormat">The PCM format written.</param>
+    /// <param name="outputFormat">The negotiated encoded format.</param>
+    /// <param name="encoding">How this audio is encoded; a codec with a fixed rate ignores it.</param>
+    /// <param name="encoder">The encoder on success.</param>
+    bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder);
 }

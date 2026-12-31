@@ -585,7 +585,7 @@ public sealed partial class AudioPipeline : IAsyncDisposable
             SampleRate = binding.EncodedFormat.SampleRate,
             ChannelCount = binding.EncodedFormat.ChannelCount
         };
-        if (!options.Codecs.TryCreateEncoder(pcm, binding.EncodedFormat, out IAudioEncoder encoder) ||
+        if (!options.Codecs.TryCreateEncoder(pcm, binding.EncodedFormat, options.Encoding, out IAudioEncoder encoder) ||
             encoder is not IRealtimeAudioEncoder realtime)
         {
             return false;

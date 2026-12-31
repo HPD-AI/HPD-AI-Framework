@@ -842,6 +842,7 @@ public sealed class WebRtcCall : RtpCall
             Receivers = [audio.Transceiver.Receiver],
             MediaMap = map,
             Codecs = RtpAudioCodec.Combine(options.Codecs),
+            Encoding = options.Audio.Encoding,
             InboundAudioSink = Voice.InboundSink,
             JitterBuffer = options.JitterBuffer,
             Scheduling = options.Scheduling,

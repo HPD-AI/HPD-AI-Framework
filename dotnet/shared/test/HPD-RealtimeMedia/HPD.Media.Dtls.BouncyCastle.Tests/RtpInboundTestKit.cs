@@ -243,7 +243,7 @@ internal static class InboundKit
     public static List<byte[]> EncodeTone(IAudioCodecFactory codecs, in EncodedAudioFormat format, double frequency, int frames, double amplitude = 10000)
     {
         var pcmFormat = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = format.SampleRate, ChannelCount = format.ChannelCount };
-        Assert.True(codecs.TryCreateEncoder(pcmFormat, format, out IAudioEncoder encoder));
+        Assert.True(codecs.TryCreateEncoder(pcmFormat, format, new AudioEncodingOptions(), out IAudioEncoder encoder));
         var sink = new CollectingEncodedSink();
         try
         {

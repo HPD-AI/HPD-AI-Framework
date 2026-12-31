@@ -91,6 +91,9 @@ public sealed class CongestionController
 
     // The target when feedback stopped, before the halving of the silence; zero once a packet is reported received again.
     private long targetBeforeSilence;
+
+    // The target when the cap of the senders' maximum fell below it; zero when no cap holds it down.
+    private long targetBeforeCap;
     private long lastHalving = long.MinValue;
     private bool hasFeedback;
     private bool noFeedbackHold;
@@ -370,7 +373,11 @@ public sealed class CongestionController
         Emit(in log);
     }
 
-    /// <summary>Gives the controller the allocator's totals. A larger maximum can start a probe (design section 4.4).</summary>
+    /// <summary>
+    /// Gives the controller the allocator's totals. A larger maximum can start a probe (design section 4.4). While no feedback
+    /// arrives, as when only audio that nobody reports is sent, a larger maximum also gives back what the smaller one took:
+    /// nothing else would raise the target for a sender that joins.
+    /// </summary>
     /// <param name="newLimits">The totals.</param>
     public void OnAllocationLimits(in AllocationLimits newLimits)
     {
@@ -378,7 +385,10 @@ public sealed class CongestionController
         lock (gate)
         {
             limits = newLimits;
+            long target = loss.CurrentTarget;
+            long cap = loss.MaxConfigured;
             ApplyLimits();
+            FollowCap(target, cap);
             int count = probes.OnMaxTotalAllocatedBitrate(newLimits.MaxAllocatableBitrate, lastNow, ProbeScratch());
             CommitProbes(count);
             MaybeTriggerOnNetworkChanged(lastNow);
@@ -496,6 +506,7 @@ public sealed class CongestionController
         probes.SetBitrates(start, max);
         alr.SetEstimatedBitrate(start);
         ApplyLimits();
+        targetBeforeCap = start > loss.MaxConfigured ? start : 0;
         reportedState = BandwidthState.NoFeedback;
         reportedLimit = BandwidthLimit.Start;
         lastTarget = loss.TargetRate;
@@ -507,6 +518,36 @@ public sealed class CongestionController
         {
             int count = probes.OnMaxTotalAllocatedBitrate(limits.MaxAllocatableBitrate, now, ProbeScratch());
             CommitProbes(count);
+        }
+    }
+
+    // Only what the cap took comes back: a target below the cap is what the network left of it.
+    private void FollowCap(long target, long previousCap)
+    {
+        bool capped = target >= previousCap;
+        long cap = loss.MaxConfigured;
+        if (cap < target)
+        {
+            targetBeforeCap = capped ? Math.Max(targetBeforeCap, target) : target;
+        }
+        else if (!capped)
+        {
+            targetBeforeCap = 0;
+        }
+        else if (cap > previousCap && targetBeforeCap > 0 && (!hasFeedback || lastNow - lastFeedback >= NoFeedbackHoldMicroseconds))
+        {
+            long back = Math.Min(targetBeforeCap, cap);
+            loss.SetSendBitrate(back, lastNow);
+            if (hasFeedback)
+            {
+                delay.SetEstimate(back, lastNow);
+                loss.RestartLossModel();
+            }
+
+            if (back == targetBeforeCap)
+            {
+                targetBeforeCap = 0;
+            }
         }
     }
 

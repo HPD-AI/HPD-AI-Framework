@@ -117,11 +117,11 @@ public sealed record RtpAudioCodec
             return false;
         }
 
-        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, out IAudioEncoder encoder)
+        public bool TryCreateEncoder(in AudioFormat inputFormat, in EncodedAudioFormat outputFormat, AudioEncodingOptions encoding, out IAudioEncoder encoder)
         {
             foreach (RtpAudioCodec codec in codecs)
             {
-                if (codec.IsAvailable() && codec.Factory.TryCreateEncoder(inputFormat, outputFormat, out encoder))
+                if (codec.IsAvailable() && codec.Factory.TryCreateEncoder(inputFormat, outputFormat, encoding, out encoder))
                 {
                     return true;
                 }
@@ -304,7 +304,9 @@ public abstract class RtpCall : Call
 
     /// <summary>
     /// Gets the one timeline of what the call receives (<see cref="AudioPipelineOptions.CaptureTimeline"/>): every audio and
-    /// video pipeline of the call has it, so that the capture times of what they deliver are on one clock. The call kind calls
+    /// video pipeline of the call has it, so that the capture times of what they deliver are on one clock. A timeline takes
+    /// the sources of one canonical name, so a call kind that receives a stream under another (a LiveKit screen and its
+    /// sound) gives that stream its own. The call kind calls
     /// <see cref="RtpCaptureTimeline.Connected"/> when the call connects.
     /// </summary>
     protected RtpCaptureTimeline CaptureTimeline =>
@@ -386,6 +388,9 @@ public abstract class RtpCall : Call
             ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(scheduling.MaxQueuedDuration, TimeSpan.Zero, "options.Scheduling.MaxQueuedDuration");
         }
 
+        ArgumentNullException.ThrowIfNull(options.Audio, "options.Audio");
+        ArgumentNullException.ThrowIfNull(options.Audio.Encoding, "options.Audio.Encoding");
+        options.Audio.Encoding.Validate();
         ArgumentNullException.ThrowIfNull(options.Dtmf, "options.Dtmf");
         options.Dtmf.Validate();
     }

@@ -150,6 +150,57 @@ public sealed class CongestionControllerTests
         Assert.Equal(BandwidthLimit.Start, rig.Controller.State.Limit);
     }
 
+    // An audio-only connection: its packets are reported by nobody, and more senders join than it began with.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutFeedback_ALargerMaximumGivesBackWhatTheSmallerOneTook(bool hadVideo)
+    {
+        AllocationLimits Senders(long maximum) => new() { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = maximum };
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 300_000 });
+        if (hadVideo)
+        {
+            rig.Controller.OnAllocationLimits(Senders(4_000_000));
+            for (int i = 0; i < 20; i++)
+            {
+                rig.SteadyRound();
+                rig.Controller.Process(rig.Now);
+            }
+        }
+
+        rig.Controller.OnAllocationLimits(Senders(40_000));
+        Assert.Equal(80_000, rig.Controller.Process(rig.Now).TargetBitrate);
+        rig.Advance(TimeSpan.FromSeconds(3));
+        rig.Controller.Process(rig.Now);
+
+        rig.Controller.OnAllocationLimits(Senders(145_000));
+        long joined = rig.Controller.Process(rig.Now).TargetBitrate;
+        Assert.InRange(joined, 145_000, 290_000);
+
+        rig.Advance(TimeSpan.FromSeconds(3));
+        Assert.Equal(joined, rig.Controller.Process(rig.Now).TargetBitrate);
+    }
+
+    [Fact]
+    public void WithoutFeedback_ALargerMaximumLeavesATargetThatLossLowered()
+    {
+        AllocationLimits Senders(long maximum) => new() { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = maximum };
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 300_000 });
+        rig.Controller.OnAllocationLimits(Senders(40_000));
+        rig.Controller.Process(rig.Now);
+        for (int i = 0; i < 3; i++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(1));
+            rig.Controller.OnLossReport(new LossReport { ReceiveTicks = rig.Now, LostPackets = 25, ExpectedPackets = 50 });
+            rig.Controller.Process(rig.Now);
+        }
+
+        long lowered = rig.Controller.State.TargetBitrate;
+        Assert.True(lowered < 60_000, $"{lowered}");
+        rig.Controller.OnAllocationLimits(Senders(145_000));
+        Assert.InRange(rig.Controller.Process(rig.Now).TargetBitrate, 1, lowered);
+    }
+
     [Fact]
     public void PaddingRate_IsZeroWithoutAnAskAndTheAskCappedByTheTargetWithOne()
     {

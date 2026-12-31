@@ -30,7 +30,7 @@ public sealed class CallAudioRoute
     public IAudioFrameViewSink? InboundSink => Audio.InboundFrameSink;
 
     /// <summary>
-    /// Sets where received frames go. An audio other than <see cref="Call.Audio"/> starts with no sink and 50 frames;
+    /// Sets where received frames go. <see cref="Call.ScreenAudio"/> starts with no sink and 50 frames;
     /// <see cref="Call.Audio"/> starts with what <see cref="CallOptions.Audio"/> says.
     /// </summary>
     /// <param name="sink">

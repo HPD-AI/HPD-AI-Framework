@@ -11,12 +11,13 @@ namespace HPD.Calls.LiveKit;
 
 /// <summary>
 /// One voice and picture that this side sends to the whole room (<see cref="LiveKitRoom.OpenBroadcastAsync"/>): a <see cref="Call"/>
-/// that only sends. Its <see cref="Call.Audio"/>, <see cref="Call.Video"/> and <see cref="Call.Screen"/> are written and played
-/// into as any call's, and each is encoded once however many participants watch.
+/// that only sends. Its <see cref="Call.Audio"/>, <see cref="Call.Video"/>, <see cref="Call.Screen"/> and
+/// <see cref="Call.ScreenAudio"/> are written and played into as any call's, and each is encoded once however many participants watch.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Publishing.</b> The sound is published when the broadcast is opened, so that no first word is lost; the camera and the
+/// <b>Publishing.</b> The voice is published when the broadcast is opened, so that no first word is lost; the screen's sound
+/// with its first write; the camera and the
 /// screen with their first frame, in the sizes of that frame, and again when the source outgrows them, as a call's are
 /// (<see cref="LiveKitCall"/>). Every participant the room selects (<see cref="LiveKitOptions.Participants"/>) and every
 /// recorder may subscribe.
@@ -24,7 +25,7 @@ namespace HPD.Calls.LiveKit;
 /// <para>
 /// <b>Picking it in a page.</b> A participant also sees the private tracks of the other calls, which it may not subscribe to, so
 /// "the agent's microphone" names more than one track. The broadcast's tracks are all named <see cref="TrackName"/>, and its
-/// voice and camera are in the stream <see cref="StreamName"/>, its screen in <see cref="ScreenStreamName"/>: a page takes the
+/// voice and camera are in the stream <see cref="StreamName"/>, its screen and the screen's sound in <see cref="ScreenStreamName"/>: a page takes the
 /// publication with that track name and the source it wants.
 /// </para>
 /// <para>
@@ -57,6 +58,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
     private readonly LiveKitPublisher.LiveKitAudioPublication voice;
     private readonly LiveKitCallVideo? camera;
     private readonly LiveKitCallVideo? screen;
+    private readonly LiveKitPublisher.LiveKitScreenAudio? screenSound;
     private readonly Channel<Func<CancellationToken, Task>> inputs = Channel.CreateBounded<Func<CancellationToken, Task>>(
         new BoundedChannelOptions(InputCapacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     private Task setup = Task.CompletedTask;
@@ -79,7 +81,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         cid = LiveKitMedia.TrackCid(Id);
         Voice.Route.CreateEndpoints(LiveKitMedia.EndpointFormat, canReceive: false, canSend: true);
         publisher = new LiveKitPublisher(room, options, this, ending, logger);
-        voice = publisher.CreateAudio(Voice, cid, options.Dtmf, OnSendReady, FailPublishing);
+        voice = publisher.CreateAudio(Voice, cid, options.Audio.Encoding, options.Dtmf, OnSendReady, FailPublishing);
         if (LiveKitMedia.VideoOf(options) is { } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
@@ -89,6 +91,12 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
             screen = publisher.CreateVideo(
                 SupportVideo(Screen, video.InboundFrameCapacity), video, RtpVideoRole.Screen, budget,
                 (LiveKitMedia.TrackCid("screen:" + Id), LiveKitMedia.TrackCid("screen2:" + Id)), TrackName, ScreenStreamName, static _ => { });
+            if (video.ScreenAudio is { } sound)
+            {
+                RtpAudioChannel channel = CreateAudioChannel(ScreenAudio);
+                channel.Route.CreateEndpoints(LiveKitMedia.ScreenEndpointFormat, canReceive: false, canSend: false);
+                screenSound = publisher.CreateScreenAudio(channel, LiveKitMedia.TrackCid("screenaudio:" + Id), sound.Encoding, TrackName, ScreenStreamName);
+            }
         }
     }
 
@@ -169,10 +177,10 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
 
     internal void OnTrackWatchedChanged(LiveKitLocalTrack track) => publisher.OnWatchedChanged(track);
 
-    /// <summary>The server took back one of the broadcast's tracks: a picture stops being sent, the sound ends the broadcast.</summary>
+    /// <summary>The server took back one of the broadcast's tracks: a picture or the screen's sound stops being sent, the voice ends the broadcast.</summary>
     internal void OnTrackUnpublishedByServer(LiveKitLocalTrack track)
     {
-        if (!publisher.OnVideoUnpublished(track.Cid))
+        if (!publisher.OnUnpublished(track.Cid))
         {
             _ = HangUpAsync(CallEnd.RemoteHungUp);
         }
@@ -197,7 +205,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         inputs.Writer.TryComplete();
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await publisher.DisposeVideosAsync().ConfigureAwait(false);
+        await publisher.DisposeLaterPublicationsAsync().ConfigureAwait(false);
         if (Voice.DetachPipeline() is { } sending)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
@@ -284,6 +292,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
 
         CaptureTimeline.Connected();
         Voice.Route.OpenOutbound();
+        screenSound?.Start();
         SetConnected();
         camera?.Channel.Start();
         screen?.Channel.Start();

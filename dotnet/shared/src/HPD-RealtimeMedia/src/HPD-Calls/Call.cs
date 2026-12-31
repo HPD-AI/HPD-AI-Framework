@@ -241,6 +241,9 @@ public sealed record CallAudioOptions
     /// Call kinds that carry no decoded inbound audio ignore the setting.
     /// </remarks>
     public bool DetectInBandDtmf { get; init; }
+
+    /// <summary>Gets how the audio this side sends is encoded: speech at the codec's own rate by default.</summary>
+    public AudioEncodingOptions Encoding { get; init; } = new();
 }
 
 /// <summary>
@@ -254,7 +257,7 @@ public abstract record CallOptions
 }
 
 /// <summary>
-/// One call of any kind. <see cref="Audio"/> carries the audio, <see cref="Video"/> and <see cref="Screen"/> the video, and <see cref="Dtmf"/> the DTMF digits;
+/// One call of any kind. <see cref="Audio"/> carries the caller's voice, <see cref="ScreenAudio"/> the sound of a shared screen, <see cref="Video"/> and <see cref="Screen"/> the video, and <see cref="Dtmf"/> the DTMF digits;
 /// <see cref="State"/> follows the connection; <see cref="HangUpAsync"/> or disposal ends it.
 /// <see cref="From"/>, <see cref="To"/>, and <see cref="Route"/> say who the call is between and how it arrived.
 /// </summary>
@@ -303,6 +306,8 @@ public abstract partial class Call : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Audio);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Audio.InboundFrameCapacity);
+        ArgumentNullException.ThrowIfNull(options.Audio.Encoding);
+        options.Audio.Encoding.Validate();
         if (direction is not (CallDirection.Inbound or CallDirection.Outbound))
         {
             throw new ArgumentOutOfRangeException(nameof(direction), direction, "The direction must be Inbound or Outbound.");
@@ -315,6 +320,7 @@ public abstract partial class Call : IAsyncDisposable
         To = identity.To;
         Options = options;
         Audio = AddAudio(options.Audio.InboundAudioSink, options.Audio.InboundFrameCapacity);
+        ScreenAudio = AddAudio();
         Video = new CallVideo(this);
         Screen = new CallVideo(this);
         Dtmf = new CallDtmf(this);
@@ -344,8 +350,15 @@ public abstract partial class Call : IAsyncDisposable
     /// </summary>
     public virtual CallMediaKinds Media => CallMediaKinds.Audio;
 
-    /// <summary>Gets the audio of the call: its endpoints, playback, and counters. Never null.</summary>
+    /// <summary>Gets the audio of the call, the caller's voice: its endpoints, playback, and counters. Never null.</summary>
     public CallAudio Audio { get; }
+
+    /// <summary>
+    /// Gets the sound of what is shared, beside the picture in <see cref="Screen"/>, apart from the voice: nothing of it reaches
+    /// <see cref="Audio"/>, its sink, or <see cref="Dtmf"/>. Never null; <see cref="CallAudio.IsSupported"/> says whether the
+    /// route carries it.
+    /// </summary>
+    public CallAudio ScreenAudio { get; }
 
     /// <summary>Gets the camera (or avatar) video of the call. Never null; <see cref="CallVideo.IsSupported"/> says whether the route carries it.</summary>
     public CallVideo Video { get; }
@@ -402,7 +415,23 @@ public abstract partial class Call : IAsyncDisposable
     /// <exception cref="NotSupportedException">The audio's format cannot be converted to the call's.</exception>
     /// <exception cref="CallException">The call has ended, or sends neither audio nor video.</exception>
     public Task<AudioPlaybackResult> PlayAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
-        Audio.PlayWithVideoAsync(audio, video, cancellationToken);
+        Audio.PlayWithVideoAsync(audio, video, Video, cancellationToken);
+
+    /// <summary>
+    /// Plays a sound and its picture in step as a shared screen: <paramref name="audio"/> to <see cref="ScreenAudio"/> and the
+    /// frames of <paramref name="video"/> to <see cref="Screen"/>, as
+    /// <see cref="PlayAsync(IAudioSource, IVideoSource, CancellationToken)"/> does with <see cref="Audio"/> and
+    /// <see cref="Video"/>. A call that carries the screen and not its sound plays the picture by the machine's clock.
+    /// </summary>
+    /// <param name="audio">The sound.</param>
+    /// <param name="video">The picture; its frames are read, and disposed, by the playback.</param>
+    /// <param name="cancellationToken">Stops both, with <see cref="AudioPlaybackOutcome.Canceled"/>.</param>
+    /// <returns>How far the sound got.</returns>
+    /// <exception cref="ArgumentException">The first frame has no capture time.</exception>
+    /// <exception cref="NotSupportedException">The sound's format cannot be converted to the call's.</exception>
+    /// <exception cref="CallException">The call has ended, or sends neither the screen's sound nor its picture.</exception>
+    public Task<AudioPlaybackResult> PlayScreenAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken = default) =>
+        ScreenAudio.PlayWithVideoAsync(audio, video, Screen, cancellationToken);
 
     /// <summary>Gets the DTMF of the call: the digits the peer presses and the digits this side sends. Never null.</summary>
     public CallDtmf Dtmf { get; }

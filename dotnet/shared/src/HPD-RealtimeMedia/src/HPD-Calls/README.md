@@ -76,6 +76,21 @@ frames to send at any time before the call ends: while the call cannot send it k
 it, as a keyframe, once it can. `RequestKeyFrame` asks the sender for a keyframe, and `Statistics`
 (`VideoStatistics`) reports both directions.
 
+## The sound of a shared screen
+
+`ScreenAudio` is a second `CallAudio`, never null, apart from `Audio`: what a shared screen plays (stereo music, as a
+rule) never reaches `Audio`, its sink or its phone-key detector. `IsSupported` says whether the call's route and
+configuration carry it: a LiveKit call given `LiveKitCallOptions.Video` with `ScreenAudio` does (the default); SIP and
+WebRTC calls do not. An unsupported audio has an ended `Inbound`, an `Outbound` that refuses writes, and a
+`ReadStatesAsync` that ends. It has its own format, playback position and `ClearAsync`.
+
+`call.PlayScreenAsync(audio, video)` plays a sound to `ScreenAudio` and its picture to `Screen`, in step, as
+`PlayAsync(audio, video)` does for the voice.
+
+How the two audios are encoded is `CallAudioOptions.Encoding` and `ScreenAudioOptions.Encoding`
+(`AudioEncodingOptions`): `Content` (`Speech` or `Music`) and `Bitrate` (32 and 96 kbit/s when unset). Music uses the
+codec's mode for music and is never sent discontinuously.
+
 ## A voice with its picture
 
 `call.PlayAsync(audio, video)` plays a voice to `Audio` and its picture, such as an avatar's, to `Video`, in step.

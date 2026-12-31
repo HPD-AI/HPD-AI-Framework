@@ -119,6 +119,14 @@ internal static class LiveKitMedia
         ChannelCount = 1
     };
 
+    /// <summary>The PCM format of the screen's sound: 48 kHz stereo.</summary>
+    public static readonly HPD.Audio.Primitives.AudioFormat ScreenEndpointFormat = new()
+    {
+        SampleFormat = HPD.Audio.Primitives.AudioSampleFormat.Pcm16,
+        SampleRate = 48000,
+        ChannelCount = 2
+    };
+
     public static bool IsOpus(RtpAudioCodec codec) =>
         codec is not null && codec.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase) && codec.RtpMap.ClockRate == 48000;
 

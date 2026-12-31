@@ -36,7 +36,7 @@ namespace HPD.Calls;
 /// <c>if (!call.Video.Outbound.TryWrite(frame)) frame.Dispose();</c>
 /// </para>
 /// <para>
-/// While <see cref="Call.PlayAsync"/> plays a picture on <see cref="Call.Video"/>, a write to <see cref="Outbound"/> is taken
+/// While <see cref="Call.PlayAsync"/> or <see cref="Call.PlayScreenAsync"/> plays a picture on this video, a write to <see cref="Outbound"/> is taken
 /// and dropped, so an idle animation may keep writing; it shows again when the playback ends.
 /// </para>
 /// <para>

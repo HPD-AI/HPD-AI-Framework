@@ -107,12 +107,32 @@ An agent that looks at a screen asks for what it needs and reads it, as
   Viewers see one track end and another start, so what they had asked of the old one (size, frame rate, the element it was
   attached to) has to be applied to the new one.
 - Received voice and picture have `CaptureTime` on one line only in a room with `sync_streams`, for a publisher that gives
-  both the same stream name. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one
-  of a participant's tracks has a `CaptureTime`.
-- The call's permissions cover its microphone, camera and screen tracks, and the minted token may publish all three.
+  both the same stream name; the screen and its sound are on one line the same way, by their own stream name, apart from
+  voice and camera. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one track of
+  each pair has a `CaptureTime`.
+- The call's permissions cover its microphone, camera, screen and screen-sound tracks, and the minted token may publish
+  all four.
 - `ReceivePause = Bandwidth` says that the server holds a picture back because the link is too small. A LiveKit server
   joined over one peer connection does not say so. The call finds it out: the picture is wanted and not muted, the room's
   receive bandwidth is limited (`LiveKitRoomConnection.IsReceiveBandwidthLimited`), and no media has come for 1.5 s.
+
+### The sound of a shared screen
+
+With `Video` set, `call.ScreenAudio` carries the sound of a shared screen (`SCREEN_SHARE_AUDIO`), unless
+`Video.ScreenAudio` is null.
+
+```csharp
+await foreach (AudioFrame frame in call.ScreenAudio.ReadAsync(cancellationToken)) { }   // the participant's
+await call.PlayScreenAsync(filmSound, film);                                             // the call's, in step
+```
+
+- The participant's screen sound is received in stereo (48 kHz), apart from their voice.
+- The call's is published with the first write, stereo, without DTX, with the screen's stream name. Up to 1 s of what is
+  written before the server has the track is kept and sent then; more is refused.
+- `CanSend` is true once the room lets this side send. A publication that fails, a track the server unpublishes and a
+  token that does not allow the source end only the screen's sound: `CanSend` becomes false and the call goes on.
+- A browser keeps the sound and the picture in step only in a room created with `sync_streams`
+  (`LiveKitCreateRoom.SyncStreams`), and Firefox does not.
 
 ## Broadcast
 
@@ -131,7 +151,8 @@ joins it (not in Firefox). See [`livekit-avatar.cs`](../../examples/livekit-avat
 A room joined on demand is left when its last call ends, and its broadcast with it. For a broadcast that stays while
 nobody watches, join with `LiveKitJoinOptions.LeaveWhenEmpty = false`, or list the room in `LiveKitOptions.Rooms`.
 
-- Opening publishes the sound; the camera and screen are published with their first frames, in sizes as above.
+- Opening publishes the sound; the camera and screen are published with their first frames, in sizes as above, and
+  `ScreenAudio` with its first write.
 - Every selected participant and every recorder may subscribe to it. It is not a participant's call: no handler runs for
   it, it is in no limit, and `LiveKitRoom.Calls` does not list it. The calls' own tracks go on beside it.
 - One is open at a time in a room. Hanging it up unpublishes its tracks, and another may then be opened; it ends with the

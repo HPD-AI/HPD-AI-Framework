@@ -21,10 +21,14 @@ internal interface ILiveKitPublisherHost
     bool IsClosing { get; }
 
     RtpCaptureTimeline Timeline { get; }
+
+    /// <summary>Gets the timeline of the received screen and its sound; <see cref="Timeline"/> where nothing is received.</summary>
+    RtpCaptureTimeline ScreenTimeline => Timeline;
 }
 
 /// <summary>
-/// What publishes the tracks of a call or of a broadcast: the sound when it starts and each picture with its first frame, in the
+/// What publishes the tracks of a call or of a broadcast: the voice when it starts, the screen's sound with its first write,
+/// and each picture with its first frame, in the
 /// sizes of that frame; a picture that has outgrown what was published is published again; publishes are taken up again on the new
 /// m-lines after a full rejoin; and while the room's media is down the sound goes to a gap.
 /// </summary>
@@ -33,8 +37,12 @@ internal sealed class LiveKitPublisher(
     LiveKitRoom room, LiveKitCallOptions options, ILiveKitPublisherHost host, CancellationToken lifetime, ILogger logger)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    // How much of the screen's sound is held before the server has its track.
+    private static readonly TimeSpan HeldAudio = TimeSpan.FromSeconds(1);
+
     private readonly List<LiveKitAudioPublication> audios = [];
     private readonly List<LiveKitVideoPublication> videos = [];
+    private LiveKitScreenAudio? screenAudio;
     private volatile bool mediaUp = true;
 
     /// <summary>Says whether the room's media is up, as the room's loop learns it; <see cref="OnMediaChangedAsync"/> acts on it.</summary>
@@ -46,15 +54,45 @@ internal sealed class LiveKitPublisher(
     /// <summary>Makes one audio: published once <see cref="LiveKitAudioPublication.PublishAsync"/> is called.</summary>
     /// <param name="channel">The audio's channel.</param>
     /// <param name="cid">The client id of its track.</param>
+    /// <param name="encoding">How it is encoded.</param>
     /// <param name="dtmf">The phone keys its pipeline sends, for the voice; null for another audio.</param>
     /// <param name="sendReady">The audio can be sent from now on (gate held).</param>
     /// <param name="failed">The audio cannot be sent any more (gate held).</param>
     public LiveKitAudioPublication CreateAudio(
-        RtpAudioChannel channel, string cid, RtpDtmfOptions? dtmf, Action sendReady, Action<CallFailure, string> failed)
+        RtpAudioChannel channel, string cid, AudioEncodingOptions encoding, RtpDtmfOptions? dtmf, Action sendReady,
+        Action<CallFailure, string> failed)
     {
-        var created = new LiveKitAudioPublication(this, channel, cid, dtmf, sendReady, failed);
+        var created = new LiveKitAudioPublication(this, channel, cid, encoding, dtmf, sendReady, failed);
         audios.Add(created);
         Cids = [.. Cids, cid];
+        return created;
+    }
+
+    /// <summary>
+    /// Makes the screen's sound: nothing is published until the first write after <see cref="LiveKitScreenAudio.Start"/>.
+    /// What it cannot send ends nothing but itself.
+    /// </summary>
+    /// <param name="channel">The audio's channel.</param>
+    /// <param name="cid">The client id of its track.</param>
+    /// <param name="encoding">How it is encoded.</param>
+    /// <param name="name">The track's name.</param>
+    /// <param name="stream">The stream the track shares with the screen's picture.</param>
+    public LiveKitScreenAudio CreateScreenAudio(
+        RtpAudioChannel channel, string cid, AudioEncodingOptions encoding, string name, string stream)
+    {
+        var created = new LiveKitScreenAudio(this, channel, new LiveKitTrackOptions
+        {
+            Cid = cid,
+            Name = name,
+            Source = LiveKitTrackSource.ScreenShareAudio,
+            StreamId = stream,
+
+            // The defaults are those of a microphone.
+            Stereo = true,
+            Dtx = false
+        });
+        created.Publication = CreateAudio(channel, cid, encoding, dtmf: null, static () => { }, (_, _) => created.FailLocked(null));
+        screenAudio = created;
         return created;
     }
 
@@ -79,7 +117,7 @@ internal sealed class LiveKitPublisher(
             source,
             route,
             askPeer => new RtpVideoChannel(
-                route, video, role, budget, host.Timeline, room.TimeProvider, room.LoggerFactory, askPeer,
+                route, video, role, budget, role == RtpVideoRole.Screen ? host.ScreenTimeline : host.Timeline, room.TimeProvider, room.LoggerFactory, askPeer,
                 (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
                 minimumPictureSide: LiveKitMedia.MinimumPictureSide,
                 outgrown: (width, height) => publication!.Outgrown(width, height),
@@ -95,9 +133,14 @@ internal sealed class LiveKitPublisher(
         return created;
     }
 
-    /// <summary>Ends the pictures: no publication of them is under way or starts after this returns.</summary>
-    public async Task DisposeVideosAsync()
+    /// <summary>Ends what is published by a first write: no publication of a picture or of the screen's sound is under way or starts after this returns.</summary>
+    public async Task DisposeLaterPublicationsAsync()
     {
+        if (screenAudio is not null)
+        {
+            await screenAudio.DisposeAsync().ConfigureAwait(false);
+        }
+
         foreach (LiveKitVideoPublication video in videos)
         {
             await video.DisposeAsync().ConfigureAwait(false);
@@ -166,9 +209,17 @@ internal sealed class LiveKitPublisher(
         }
     }
 
-    /// <summary>The server took a track back: returns whether it was a picture, whose sending then ends.</summary>
-    public bool OnVideoUnpublished(string cid)
+    /// <summary>
+    /// The server took a track back: returns whether it was a picture or the screen's sound, whose sending then ends.
+    /// </summary>
+    public bool OnUnpublished(string cid)
     {
+        if (screenAudio?.Publication.Owns(cid) == true)
+        {
+            _ = screenAudio.FailAsync();
+            return true;
+        }
+
         foreach (LiveKitVideoPublication video in videos)
         {
             if (video.Owns(cid))
@@ -189,6 +240,7 @@ internal sealed class LiveKitPublisher(
         LiveKitPublisher publisher,
         RtpAudioChannel channel,
         string cid,
+        AudioEncodingOptions encoding,
         RtpDtmfOptions? dtmf,
         Action sendReady,
         Action<CallFailure, string> failed)
@@ -199,6 +251,7 @@ internal sealed class LiveKitPublisher(
         private LiveKitOutboundGap? gap;
         private WebRtcTransceiver? sendingOn;
         private bool awaitingRepublish;
+        private bool over;
         private long droppedOutboundTicks;
 
         /// <summary>Gets the published track, or null before the server published it.</summary>
@@ -208,6 +261,9 @@ internal sealed class LiveKitPublisher(
         public TimeSpan OutboundDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
 
         public bool Owns(string other) => string.Equals(other, cid, StringComparison.Ordinal);
+
+        /// <summary>Gate held: the audio is not sent any more, whatever a publication under way or a rejoin brings.</summary>
+        public void StopLocked() => over = true;
 
         /// <summary>Publishes the sound, waits for the room's media, and starts sending.</summary>
         public async Task PublishAsync(LiveKitTrackOptions track, CancellationToken cancellationToken)
@@ -260,6 +316,11 @@ internal sealed class LiveKitPublisher(
             await publisher.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                if (over)
+                {
+                    return;
+                }
+
                 current = track;
                 if (awaitingRepublish)
                 {
@@ -298,6 +359,7 @@ internal sealed class LiveKitPublisher(
                 Sender = transceiver.Sender,
                 MediaMap = LiveKitMedia.CreateAudioMap(transceiver),
                 Codecs = publisher.Room.Codecs,
+                Encoding = encoding,
                 Scheduling = publisher.Options.Scheduling,
                 SendPacketTime = LiveKitMedia.PacketTime,
                 Dtmf = dtmf ?? new(),
@@ -309,6 +371,11 @@ internal sealed class LiveKitPublisher(
         private async Task StartSendingOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
         {
             WebRtcTransceiver transceiver = track.Transceiver;
+            if (over)
+            {
+                return;
+            }
+
             AudioPipeline sending = StartSending(transceiver);
             if (cancellationToken.IsCancellationRequested)
             {
@@ -356,6 +423,149 @@ internal sealed class LiveKitPublisher(
             channel.Route.ResumeForCallKind();
             Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
             LiveKitAudioLog.CallOutboundResumed(publisher.Logger, publisher.Host.Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
+        }
+    }
+
+    /// <summary>
+    /// The sound of the shared screen: whether it is received and sent, and its publication, made by the first write. What is
+    /// written before the server has the track is held, up to 1 s. A publication the server refuses, and a track it takes
+    /// back, end the sending of this sound and nothing else.
+    /// </summary>
+    internal sealed class LiveKitScreenAudio(LiveKitPublisher publisher, RtpAudioChannel channel, LiveKitTrackOptions track)
+    {
+        private readonly Lock state = new();
+
+        // Touched under the state's lock.
+        private bool receiving;
+        private bool sending;
+        private bool failed;
+        private bool stopped;
+        private Task publishing = Task.CompletedTask;
+
+        /// <summary>Gets the audio's channel.</summary>
+        public RtpAudioChannel Channel => channel;
+
+        /// <summary>Gets or sets the publication behind it.</summary>
+        public LiveKitAudioPublication Publication { get; set; } = null!;
+
+        /// <summary>Gate held: the room lets this side send from now on.</summary>
+        public void Start()
+        {
+            lock (state)
+            {
+                // A recovery connects the call or the broadcast again: what was started goes on.
+                if (sending || failed || stopped)
+                {
+                    return;
+                }
+
+                // No more than the pipeline's queue takes at once when it gets what was held.
+                TimeSpan queue = publisher.Options.Scheduling?.MaxQueuedDuration ?? HeldAudio;
+                channel.HoldOutbound(queue < HeldAudio ? queue : HeldAudio, OnFirstWrite);
+                channel.Route.OpenOutbound();
+                sending = true;
+                channel.Route.SetDirections(receiving, sending);
+            }
+        }
+
+        /// <summary>Says whether a track of the participant is received.</summary>
+        public void SetReceiving(bool on)
+        {
+            lock (state)
+            {
+                receiving = on;
+                channel.Route.SetDirections(receiving, sending);
+            }
+        }
+
+        public async Task FailAsync()
+        {
+            try
+            {
+                await publisher.UnderGateAsync(() => FailLocked(null), publisher.Lifetime).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (publisher.Lifetime.IsCancellationRequested)
+            {
+            }
+        }
+
+        /// <summary>Gate held: ends the sending for good.</summary>
+        public void FailLocked(Exception? exception)
+        {
+            lock (state)
+            {
+                if (failed || stopped)
+                {
+                    return;
+                }
+
+                failed = true;
+                sending = false;
+                Publication.StopLocked();
+                AudioPipeline? running = channel.DetachPipeline();
+                channel.Route.SetDirections(receiving, sending);
+                LiveKitAudioLog.CallScreenAudioFailed(publisher.Logger, publisher.Host.Id, exception);
+                if (running is not null)
+                {
+                    _ = running.DisposeAsync().AsTask();
+                }
+            }
+        }
+
+        // After the host's lifetime was cancelled, which ends a publication under way.
+        public async Task DisposeAsync()
+        {
+            Task last;
+            lock (state)
+            {
+                stopped = true;
+                last = publishing;
+            }
+
+            await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (channel.DetachPipeline() is { } running)
+            {
+                await running.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        // On the writer's thread.
+        private void OnFirstWrite()
+        {
+            lock (state)
+            {
+                if (!failed && !stopped)
+                {
+                    publishing = Task.Run(PublishAsync);
+                }
+            }
+        }
+
+        private async Task PublishAsync()
+        {
+            ILiveKitPublisherHost host = publisher.Host;
+            using IDisposable? scope = publisher.Logger.BeginScope(host.LogScope);
+            CancellationToken lifetime = publisher.Lifetime;
+            try
+            {
+                await Publication.PublishAsync(track, lifetime).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+            }
+            catch (ObjectDisposedException) when (publisher.Room.Membership.Disconnect is not null)
+            {
+                // The membership ended under the call; the room ends every call as the ending table says.
+            }
+            catch (Exception exception)
+            {
+                // A sound that cannot be published ends neither the call nor its voice. A closing call releases whatever
+                // was published.
+                if (!host.IsClosing)
+                {
+                    await publisher.UnderGateAsync(() => FailLocked(exception), CancellationToken.None).ConfigureAwait(false);
+                }
+            }
         }
     }
 
