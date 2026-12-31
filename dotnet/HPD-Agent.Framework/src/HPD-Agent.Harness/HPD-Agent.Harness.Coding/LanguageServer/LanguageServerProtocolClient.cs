@@ -411,21 +411,32 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     internal static bool Watches(JsonArray watchers, LanguageServerWatchedFileChangeRequest request)
     {
-        var path = new Uri(request.Uri).LocalPath.Replace('\\', '/');
+        var path = LocalPath(new Uri(request.Uri));
         return watchers.Any(watcher =>
             ((watcher?["kind"]?.GetValue<int>() ?? 7) & 1 << (int)request.Kind - 1) != 0 &&
-            (watcher?["globPattern"] switch
+            watcher?["globPattern"] switch
             {
-                JsonValue glob => glob.GetValue<string>(),
-                JsonObject relative => relative["pattern"]?.GetValue<string>(),
-                _ => null,
-            }) is { } pattern &&
-            Matches(path, pattern.Replace('\\', '/')));
+                JsonValue glob => Matches(path, "(^|/)", glob.GetValue<string>()),
+                JsonObject relative when relative["pattern"]?.GetValue<string>() is { } pattern => MatchesIn(relative["baseUri"], path, pattern),
+                _ => false,
+            });
     }
 
-    private static bool Matches(string path, string glob)
+    /// <summary>Whether a file matches a pattern for one folder, which is a URI or a folder of the workspace.</summary>
+    private static bool MatchesIn(JsonNode? folder, string path, string pattern)
     {
-        try { return Regex.IsMatch(path, GlobExpression(glob), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking); }
+        if (!Uri.TryCreate((folder is JsonObject workspace ? workspace["uri"] : folder)?.GetValue<string>(), UriKind.Absolute, out var uri))
+            return true; // As for a pattern that is none.
+        var start = LocalPath(uri).TrimEnd('/') + "/";
+        return path.StartsWith(start, StringComparison.OrdinalIgnoreCase) && Matches(path[start.Length..], "^", pattern);
+    }
+
+    // Some servers write a drive as /c%3A/, others as /C:/.
+    private static string LocalPath(Uri uri) => "/" + Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
+
+    private static bool Matches(string path, string start, string glob)
+    {
+        try { return Regex.IsMatch(path, start + GlobExpression(glob.Replace('\\', '/')), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking); }
         catch (ArgumentException) { return true; } // A pattern that is none: better told once too often than never.
     }
 
@@ -433,7 +444,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private static string GlobExpression(string glob)
     {
         var choices = 0;
-        return "(^|/)" + Regex.Replace(glob.TrimStart('/'), @"\*\*/|\*\*|\*|\?|\{|\}|,|\[!|\[|\]|[^*?{},\[\]]+", part => part.Value switch
+        return Regex.Replace(glob.TrimStart('/'), @"\*\*/|\*\*|\*|\?|\{|\}|,|\[!|\[|\]|[^*?{},\[\]]+", part => part.Value switch
         {
             "**/" => "(.*/)?",
             "**" => ".*",

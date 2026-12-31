@@ -768,6 +768,12 @@ public sealed class LanguageServerMiddlewareTests
     [InlineData("""[{"globPattern":"**/*.{ex,exs}"}]""", "/w/lib/a.exsx", false)]
     [InlineData("""[{"globPattern":"/w/src/**/*.{e,h}rl"}]""", "/w/src/deep/a.hrl", true)]
     [InlineData("""[{"globPattern":{"baseUri":"file:///w","pattern":"*.[ch]"}}]""", "/w/a.c", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w","pattern":"*.[ch]"}}]""", "/w/deep/a.c", false)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w/one/","pattern":"**/*.json"}}]""", "/w/one/deep/a.json", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w/one","pattern":"**/*.json"}}]""", "/w/one-more/a.json", false)]
+    [InlineData("""[{"globPattern":{"baseUri":{"uri":"file:///w/one","name":"one"},"pattern":"*.json"}}]""", "/w/two/a.json", false)]
+    [InlineData("""[{"globPattern":{"baseUri":{"uri":"file:///w/one","name":"one"},"pattern":"*.json"}}]""", "/w/one/a.json", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///c%3A/w","pattern":"*.json"}}]""", "/C:/w/a.json", true)]
     [InlineData("""[{"globPattern":"**/a,b"}]""", "/w/a", false)]
     [InlineData("""[{"globPattern":"**/[a"}]""", "/w/b", true)]
     public void ProtocolClient_TellsAServerOnlyOfTheFilesItWatches(string watchers, string path, bool told) =>
