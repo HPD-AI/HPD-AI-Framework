@@ -14,6 +14,10 @@ public class MlxRecomputeTests
 
     private static (float[] Numbers, long Peak) Train(bool recompute)
     {
+        // What runs before must not hold memory while this is counted.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
         using var used = Engine.Use(new MlxEngine());
         Module[] layers = [.. Enumerable.Range(0, 6).SelectMany(_ => new Module[] { new Dense(Inside), new Dense(Width) })];
         Module[] blocks = [.. layers.Chunk(2).Select(pair => (Module)new TriedPair((Dense)pair[0], (Dense)pair[1]))];
