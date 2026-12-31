@@ -226,6 +226,7 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
         public ContainerFactAttribute(params string[] programs) : base(programs)
         {
             if (string.IsNullOrWhiteSpace(Image) || !File.Exists("/var/run/docker.sock")) Skip = "Needs a Docker engine and HPD_DEBUG_IMAGE.";
+            if (programs.Contains("gcc") && !OperatingSystem.IsLinux()) Skip = "The compiler of this machine makes no programs for a container.";
         }
     }
 

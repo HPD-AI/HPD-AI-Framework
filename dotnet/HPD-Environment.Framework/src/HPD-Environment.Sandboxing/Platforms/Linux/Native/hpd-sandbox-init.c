@@ -331,6 +331,18 @@ static int take_over(int socket) {
     return questions;
 }
 
+/* The process a thread belongs to. */
+static pid_t process_of(pid_t thread) {
+    char name[64], text[1024];
+    snprintf(name, sizeof name, "/proc/%d/status", thread);
+    int status = open(name, O_RDONLY | O_CLOEXEC);
+    ssize_t got = status < 0 ? -1 : read(status, text, sizeof text - 1);
+    close(status);
+    text[got > 0 ? got : 0] = '\0';
+    const char *line = strstr(text, "\nTgid:");
+    return line == NULL ? -1 : (pid_t)atoi(line + 6);
+}
+
 /* Whether the call is for a process, or a thread, that the command could signal as well. */
 static int is_own(const struct seccomp_data *call) {
     pid_t target = (pid_t)call->args[0];
@@ -346,7 +358,9 @@ static int is_own(const struct seccomp_data *call) {
     }
     if (target == 0)
         return 1;
-    return target > 0 && target != getpid() && target != watcher && kill(target, 0) == 0;
+    /* Also not for a thread of this process: they share its limits. */
+    pid_t process = target > 0 ? process_of(target) : -1;
+    return process > 0 && process != getpid() && process != watcher && kill(target, 0) == 0;
 }
 
 /* ---- Unix sockets of the sandbox's own ---- */
@@ -403,18 +417,6 @@ static int is_made_here(const struct stat *file) {
     }
     close(kernel);
     return found;
-}
-
-/* The process a thread belongs to. */
-static pid_t process_of(pid_t thread) {
-    char name[64], text[1024];
-    snprintf(name, sizeof name, "/proc/%d/status", thread);
-    int status = open(name, O_RDONLY | O_CLOEXEC);
-    ssize_t got = status < 0 ? -1 : read(status, text, sizeof text - 1);
-    close(status);
-    text[got > 0 ? got : 0] = '\0';
-    const char *line = strstr(text, "\nTgid:");
-    return line == NULL ? -1 : (pid_t)atoi(line + 6);
 }
 
 /* The thread itself from Linux 6.9 on, because it can outlive the first of its process. */
