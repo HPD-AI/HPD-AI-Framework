@@ -143,7 +143,6 @@ public sealed class WebRtcCall : RtpCall
     private readonly string mediaStream = "hpd-" + RandomToken();
     private readonly string screenStream = "hpd-" + RandomToken();
     private Section? audioRunning;
-    private IClearableAudioSink? attached;
     private bool running;
     private bool stopped;
     private volatile CallMediaKinds media = CallMediaKinds.Audio;
@@ -311,7 +310,7 @@ public sealed class WebRtcCall : RtpCall
 
             call.pendingOfferId = offer.OfferId;
             call.LocalDescription = offer.Description.Sdp;
-            call.CreateAudioEndpoints(OfferFormat(options), canReceive: options.OfferAudio, canSend: options.OfferAudio);
+            call.Voice.Route.CreateEndpoints(OfferFormat(options), canReceive: options.OfferAudio, canSend: options.OfferAudio);
             return call;
         }
         catch
@@ -493,7 +492,7 @@ public sealed class WebRtcCall : RtpCall
                 await screen!.DisposeAsync().ConfigureAwait(false);
             }
 
-            if (Pipeline is { } audio)
+            if (Voice.Pipeline is { } audio)
             {
                 await audio.DisposeAsync().ConfigureAwait(false);
             }
@@ -752,9 +751,9 @@ public sealed class WebRtcCall : RtpCall
         Section? shared = camera is null ? null : Live(SectionRole.Screen);
         media = (audio is null ? CallMediaKinds.None : CallMediaKinds.Audio) |
             (video is null && shared is null ? CallMediaKinds.None : CallMediaKinds.Video);
-        if (AudioEndpointFormat is null)
+        if (Voice.Route.Format is null)
         {
-            CreateAudioEndpoints(next is null ? OfferFormat(options) : EndpointFormat(next), next?.CanReceive ?? false, next?.CanSend ?? false);
+            Voice.Route.CreateEndpoints(next is null ? OfferFormat(options) : EndpointFormat(next), next?.CanReceive ?? false, next?.CanSend ?? false);
         }
 
         if (camera is not null)
@@ -773,7 +772,7 @@ public sealed class WebRtcCall : RtpCall
             audio.AudioMap = next;
         }
 
-        SetAudioDirections(next?.CanReceive ?? false, next?.CanSend ?? false);
+        Voice.Route.SetDirections(next?.CanReceive ?? false, next?.CanSend ?? false);
     }
 
     private static Task UpdateAsync(RtpVideoChannel channel, Section? section) =>
@@ -788,8 +787,7 @@ public sealed class WebRtcCall : RtpCall
         if (audioRunning is not null && !ReferenceEquals(audioRunning, audio))
         {
             audioRunning = null;
-            attached = null;
-            if (DetachPipeline() is { } old)
+            if (Voice.DetachPipeline() is { } old)
             {
                 await old.DisposeAsync().ConfigureAwait(false);
             }
@@ -806,12 +804,12 @@ public sealed class WebRtcCall : RtpCall
             return;
         }
 
-        if (!Pipeline!.UpdateMediaMap(next!))
+        if (!Voice.Pipeline!.UpdateMediaMap(next!))
         {
             throw new CallException(CallFailure.RenegotiationRejected, "The offer changes the sending codec, which needs a new call.");
         }
 
-        AttachAudio(Pipeline);
+        Voice.UpdatePipeline(Voice.Pipeline);
     }
 
     private void StartAudio(Section audio, RtpAudioMediaMap map)
@@ -822,7 +820,7 @@ public sealed class WebRtcCall : RtpCall
             Receivers = [audio.Transceiver.Receiver],
             MediaMap = map,
             Codecs = RtpAudioCodec.Combine(options.Codecs),
-            InboundAudioSink = PipelineInboundAudioSink,
+            InboundAudioSink = Voice.InboundSink,
             JitterBuffer = options.JitterBuffer,
             Scheduling = options.Scheduling,
             Dtmf = options.Dtmf,
@@ -831,17 +829,7 @@ public sealed class WebRtcCall : RtpCall
             LoggerFactory = loggerFactory
         });
         audioRunning = audio;
-        AttachAudio(started);
-    }
-
-    // Attaches the pipeline's sending end when it has one it did not have: it makes it with the first map that sends.
-    private void AttachAudio(AudioPipeline pipeline)
-    {
-        if (!ReferenceEquals(Pipeline, pipeline) || !ReferenceEquals(attached, pipeline.OutboundAudio))
-        {
-            attached = pipeline.OutboundAudio;
-            SetPipeline(pipeline);
-        }
+        Voice.UpdatePipeline(started);
     }
 
     /// <summary>Builds the audio map of a section's latest negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
@@ -985,7 +973,7 @@ public sealed class WebRtcCall : RtpCall
 
         DtlsRole role = connection.Handshake?.LocalRole ?? connection.LocalDtlsRole ?? DtlsRole.Client;
         WebRtcLog.MediaStarted(logger, Id, role);
-        OpenOutbound();
+        Voice.Route.OpenOutbound();
         SetConnected();
         await WatchAsync(cancellationToken).ConfigureAwait(false);
     }

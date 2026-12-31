@@ -54,6 +54,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken ending;
     private readonly LiveKitPublisher publisher;
+    private readonly LiveKitPublisher.LiveKitAudioPublication voice;
     private readonly LiveKitCallVideo? camera;
     private readonly LiveKitCallVideo? screen;
     private readonly Channel<Func<CancellationToken, Task>> inputs = Channel.CreateBounded<Func<CancellationToken, Task>>(
@@ -76,8 +77,9 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         ending = lifetime.Token;
         LogScope = new LiveKitCallScope(Id, identity.Route, CallDirection.Outbound);
         cid = LiveKitMedia.TrackCid(Id);
-        CreateAudioEndpoints(LiveKitMedia.EndpointFormat, canReceive: false, canSend: true);
-        publisher = new LiveKitPublisher(room, options, this, cid, ending, logger);
+        Voice.Route.CreateEndpoints(LiveKitMedia.EndpointFormat, canReceive: false, canSend: true);
+        publisher = new LiveKitPublisher(room, options, this, ending, logger);
+        voice = publisher.CreateAudio(Voice, cid, options.Dtmf, OnSendReady, FailPublishing);
         if (LiveKitMedia.VideoOf(options) is { } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
@@ -107,7 +109,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
             var bandwidth = room.Membership.Bandwidth;
             return new CallStatistics
             {
-                RoundTripTime = Pipeline?.RoundTripTime,
+                RoundTripTime = Voice.Pipeline?.RoundTripTime,
                 TargetBitrate = bandwidth?.TargetBitrate,
                 AvailableBitrate = bandwidth is { State: not HPD.Media.Congestion.BandwidthState.NoFeedback } measured ? measured.TargetBitrate : null
             };
@@ -196,7 +198,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         await setup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await publisher.DisposeVideosAsync().ConfigureAwait(false);
-        if (DetachPipeline() is { } sending)
+        if (Voice.DetachPipeline() is { } sending)
         {
             await sending.DisposeAsync().ConfigureAwait(false);
         }
@@ -233,7 +235,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         await Task.Yield();
         try
         {
-            await publisher.PublishAudioAsync(new LiveKitTrackOptions
+            await voice.PublishAsync(new LiveKitTrackOptions
             {
                 Cid = cid,
                 Name = TrackName,
@@ -259,7 +261,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
                 _ => CallFailure.InvalidState
             };
             LiveKitAudioLog.CallSetupFailed(logger, Id, failure, exception);
-            ((ILiveKitPublisherHost)this).FailPublishing(failure, "The broadcast's track could not start: " + exception.Message);
+            FailPublishing(failure, "The broadcast's track could not start: " + exception.Message);
         }
         catch (Exception)
         {
@@ -269,21 +271,11 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
 
     LiveKitCallScope ILiveKitPublisherHost.LogScope => LogScope;
 
-    AudioPipeline? ILiveKitPublisherHost.Pipeline => Pipeline;
-
     bool ILiveKitPublisherHost.IsClosing => IsClosing;
 
     RtpCaptureTimeline ILiveKitPublisherHost.Timeline => CaptureTimeline;
 
-    void ILiveKitPublisherHost.Attach(AudioPipeline sending) => SetPipeline(sending);
-
-    Task ILiveKitPublisherHost.PauseAudioAsync(CancellationToken cancellationToken) => PauseOutboundAudioForCallKindAsync(cancellationToken).AsTask();
-
-    void ILiveKitPublisherHost.AttachGap(LiveKitOutboundGap gap) => AttachOutbound(gap, gap);
-
-    void ILiveKitPublisherHost.ResumeAudio() => ResumeOutboundAudioForCallKind();
-
-    void ILiveKitPublisherHost.OnSendReady()
+    private void OnSendReady()
     {
         if (State is not CallState.Connecting)
         {
@@ -291,7 +283,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         }
 
         CaptureTimeline.Connected();
-        OpenOutbound();
+        Voice.Route.OpenOutbound();
         SetConnected();
         camera?.Channel.Start();
         screen?.Channel.Start();
@@ -301,7 +293,7 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         }
     }
 
-    void ILiveKitPublisherHost.FailPublishing(CallFailure failure, string message)
+    private void FailPublishing(CallFailure failure, string message)
     {
         Fail(failure, message);
         _ = HangUpAsync();

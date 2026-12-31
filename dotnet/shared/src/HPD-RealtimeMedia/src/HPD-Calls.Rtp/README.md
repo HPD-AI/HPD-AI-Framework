@@ -6,11 +6,14 @@ The RTP call base of HPD realtime media. `RtpCall` is the base of every call who
 `SetTransport` gives the call the transport its media runs on, with or without audio, and `CaptureTimeline` is the
 one timeline every pipeline of the call maps received `CaptureTime` onto.
 
-A call's audio endpoints outlive its pipelines: `SetPipeline` attaches a running pipeline to the
-endpoints, and a replacement pipeline re-attaches to the same ones. A pipeline that decodes or encodes at another rate or channel
-count than the endpoints (a codec switch from 16 kHz to 8 kHz, or stereo Opus on a mono call) is converted at the call's edge:
-resampled, and mixed between mono and stereo (stereo is averaged to mono, mono is copied to both channels), so the endpoint format
-never changes during a call. `DetachPipeline` leaves the endpoints with no pipeline.
+`RtpAudioChannel` runs one audio of the call: its sending and receiving pipelines, the conversion at the edge, and
+its counters. `RtpCall.CreateAudioChannel` makes one for each audio, and `Voice` is the channel of `Call.Audio`, whose
+pipeline also carries the phone keys. `GetPipeline` returns the sending pipeline of an audio. The audio's endpoints outlive
+its pipelines: `SetPipeline` attaches a running pipeline to them, and a replacement pipeline re-attaches to the same ones. A
+pipeline that decodes or encodes at another rate or channel count than the endpoints (a codec switch from 16 kHz to 8 kHz, or
+stereo Opus on a mono call) is converted at the call's edge: resampled, and mixed between mono and stereo (stereo is averaged
+to mono, mono is copied to both channels), so the endpoint format never changes during a call. `DetachPipeline` leaves the
+endpoints with no pipeline. Directions, opening, pause and end are on the channel's `Route` (`CallAudioRoute`).
 
 `RtpAudioCodec` is the codec set of a call: its payload mapping, SDP form, and factory, with `Pcmu`, `Pcma`, `L16` and `Opus` and
 `RtpAudioCodec.Combine` for the factory a pipeline takes. `RtpCallOptions` holds the call's media options: send scheduling
@@ -33,9 +36,9 @@ kind or the application supplies the factory.
 a key expiry is left to the call kind that negotiates keys, which overrides `OnTransportAlert`. The alert reaches the call
 when the call passes `TransportAlertHandler` as the `Alert` of a transport it creates, as a SIP call does; a `WebRtcCall`
 gets the same failure from its peer connection's `CircuitBreakerStopped` event, and a LiveKit room rejoins.
-`CallDtmf.SendAsync` goes to `AudioPipeline.SendDtmfAsync`, received RFC 4733 digits are published once each, and
-`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound audio. `Audio.Statistics` counts the pipeline's
-audio packets. What the transport refuses (failed authentication, unexpected sources, unknown SSRCs) is
+`CallDtmf.SendAsync` goes to the voice's `AudioPipeline.SendDtmfAsync`, received RFC 4733 digits are published once each, and
+`CallOptions.Audio.DetectInBandDtmf` adds an in-band detector on the inbound voice. `CallAudio.Statistics` counts the audio
+packets of that audio's pipelines. What the transport refuses (failed authentication, unexpected sources, unknown SSRCs) is
 `Call.Statistics.RefusedPackets`, beside the transport's target bitrate and, once congestion feedback has arrived, its
 available bitrate.
 

@@ -34,7 +34,7 @@ public sealed class RtpCallSessionTests
         Assert.NotNull(call.Audio.Inbound);
         Assert.NotNull(call.Audio.Outbound);
         Assert.Equal(Pcm8k, call.Audio.Outbound!.PreferredFormat);
-        Assert.Null(call.Pipeline);
+        Assert.Null(call.GetPipeline(call.Audio));
         Assert.Equal(default, call.Statistics);
         Assert.NotNull(call.SessionSink);
         Assert.Same(call.SessionSink, call.SessionSink);
@@ -58,7 +58,7 @@ public sealed class RtpCallSessionTests
             retired = first.Call;
             call.Attach(first.Call);
             call.Open();
-            Assert.Same(first.Call.Pipeline, call.Pipeline);
+            Assert.Same(first.Call.Pipeline, call.GetPipeline(call.Audio));
             await AssertOutboundToneAsync(outbound, first.Peer, peerRate: 8000);
             await AssertInboundToneAsync(first.Peer.OutboundAudio!, peerRate: 8000, inbound);
         }
@@ -66,7 +66,7 @@ public sealed class RtpCallSessionTests
         // Replacement: L16 at 16 kHz. Same endpoints, same 8 kHz format; the call resamples both ways.
         await using SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.L16(16000), call.SessionSink);
         call.Attach(second.Call);
-        Assert.Same(second.Call.Pipeline, call.Pipeline);
+        Assert.Same(second.Call.Pipeline, call.GetPipeline(call.Audio));
         Assert.Same(inbound, call.Audio.Inbound);
         Assert.Same(outbound, call.Audio.Outbound);
         Assert.Equal(Pcm8k, call.Audio.Outbound!.PreferredFormat);
@@ -84,6 +84,53 @@ public sealed class RtpCallSessionTests
         Assert.True(second.Call.LostRtpPackets >= audio.LostPackets);
         Assert.Equal(0, audio.LostPackets);
         Assert.Equal(CallMediaKinds.Audio, call.Media);
+    }
+
+    [Fact]
+    public async Task TwoChannels_RunSideBySide_AndOneEndsWithoutTheOther()
+    {
+        await using var call = new TestRtpCall(Pcm8k);
+        RtpAudioChannel other = call.AddChannel(Stereo48k);
+        RtpAudioChannel voice = call.VoiceChannel;
+        await using SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.L16(16000), other.InboundSink);
+        SessionPair first = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), voice.InboundSink);
+        await using (first)
+        {
+            call.Attach(first.Call);
+            call.Open();
+
+            // The voice flows while the other has no pipeline: nothing shows on the other.
+            await AssertOutboundToneAsync(voice.Route.Audio.Outbound, first.Peer, peerRate: 8000);
+            await AssertInboundToneAsync(first.Peer.OutboundAudio!, peerRate: 8000, voice.Route.Audio.Inbound);
+            Assert.Null(other.Pipeline);
+            Assert.Null(call.GetPipeline(other.Route.Audio));
+            Assert.Equal(default, other.Route.Audio.Statistics);
+            Assert.True(voice.Route.Audio.Statistics.ReceivedPackets > 0);
+            Assert.Equal(TimeSpan.Zero, other.Route.Audio.Playback.Written);
+
+            // The second runs beside it, at its own format, to its own peer.
+            other.SetPipeline(second.Call.Pipeline);
+            other.Route.OpenOutbound();
+            Assert.Same(second.Call.Pipeline, call.GetPipeline(other.Route.Audio));
+            Assert.Same(first.Call.Pipeline, call.GetPipeline(voice.Route.Audio));
+            await AssertOutboundToneAsync(other.Route.Audio.Outbound, Stereo48k, second.Peer, Format(16000, 1));
+            await AssertInboundToneAsync(second.Peer.OutboundAudio!, Format(16000, 1), other.Route.Audio.Inbound, Stereo48k);
+            Assert.True(other.Route.Audio.Statistics.ReceivedPackets > 0);
+            Assert.True(other.Route.Audio.Statistics.ReceivedPackets <= second.Call.ReceivedRtpPackets);
+
+            // Pause, clear and end of the second leave the voice as it was.
+            await other.Route.PauseForCallKindAsync();
+            await other.Route.Audio.ClearAsync();
+            Assert.False(voice.Route.Audio.Playback.IsPaused);
+            Assert.Same(second.Call.Pipeline, other.DetachPipeline());
+            await other.Route.EndAsync();
+            Assert.Same(first.Call.Pipeline, voice.Pipeline);
+            Assert.Equal(new CallAudioState { CanReceive = true, CanSend = true }, voice.Route.Audio.State);
+            Assert.Equal(default, other.Route.Audio.State);
+            Assert.False(other.InboundSink!.TryWrite(View(Stereo48k, Tone(Stereo48k, 1000, 960, 0))));
+            await AssertOutboundToneAsync(voice.Route.Audio.Outbound, first.Peer, peerRate: 8000);
+            Assert.True(voice.InboundSink!.TryWrite(View(Pcm8k, Tone(8000, 1000, 160, 0))));
+        }
     }
 
     [Fact]
@@ -116,7 +163,7 @@ public sealed class RtpCallSessionTests
         await AssertOutboundToneAsync(call.Audio.Outbound!, pair.Peer, peerRate: 8000);
 
         Assert.Same(pair.Call.Pipeline, call.Detach());
-        Assert.Null(call.Pipeline);
+        Assert.Null(call.GetPipeline(call.Audio));
         Assert.Null(call.Detach());
 
         // The transport is the call's with or without audio: its figures stay until it is taken away.
@@ -169,7 +216,7 @@ public sealed class RtpCallSessionTests
         await using (SessionPair second = await SessionPair.StartAsync(RtpAudioCodec.Pcmu(), call.SessionSink))
         {
             call.Attach(second.Call);
-            Assert.Same(second.Call.Pipeline, call.Pipeline);
+            Assert.Same(second.Call.Pipeline, call.GetPipeline(call.Audio));
             Assert.Same(inbound, call.Audio.Inbound);
             Assert.Same(outbound, call.Audio.Outbound);
             Assert.Equal(Stereo48k, call.Audio.Outbound!.PreferredFormat);
@@ -277,7 +324,7 @@ public sealed class RtpCallSessionTests
 
         ArgumentException refused = Assert.Throws<ArgumentException>(() => call.Attach(odd.Call));
         Assert.Contains("22050", refused.Message, StringComparison.Ordinal);
-        Assert.Null(call.Pipeline);
+        Assert.Null(call.GetPipeline(call.Audio));
     }
 
     [Fact]
@@ -526,24 +573,33 @@ public sealed class RtpCallSessionTests
             : base("rtp-call", CallDirection.Outbound, new CallIdentity("test"), options ?? new TestOptions())
         {
             // A call kind with signaling creates both endpoints up front, before any media is negotiated.
-            CreateAudioEndpoints(pcm, canReceive: true, canSend: true);
+            Voice.Route.CreateEndpoints(pcm, canReceive: true, canSend: true);
         }
 
         public List<RtpTransportAlert> Alerts { get; } = [];
 
-        public IAudioFrameViewSink? SessionSink => PipelineInboundAudioSink;
+        public RtpAudioChannel VoiceChannel => Voice;
+
+        public RtpAudioChannel AddChannel(AudioFormat pcm)
+        {
+            RtpAudioChannel channel = CreateAudioChannel(AddAudio());
+            channel.Route.CreateEndpoints(pcm, canReceive: true, canSend: true);
+            return channel;
+        }
+
+        public IAudioFrameViewSink? SessionSink => Voice.InboundSink;
 
         public void Attach(MediaSession session)
         {
             SetTransport(session.Transport);
-            SetPipeline(session.Pipeline);
+            Voice.SetPipeline(session.Pipeline);
         }
 
-        public AudioPipeline? Detach() => DetachPipeline();
+        public AudioPipeline? Detach() => Voice.DetachPipeline();
 
         public void ReleaseTransport() => SetTransport(null);
 
-        public void Open() => OpenOutbound();
+        public void Open() => Voice.Route.OpenOutbound();
 
         public void RaiseAlert(RtpTransportAlert alert) => TransportAlertHandler(alert);
 

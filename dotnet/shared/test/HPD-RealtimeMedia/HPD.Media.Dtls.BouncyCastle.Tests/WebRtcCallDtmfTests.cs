@@ -81,7 +81,7 @@ public sealed class WebRtcCallDtmfTests
         await using (offerer)
         await using (answerer)
         {
-            Assert.Null(offerer.Pipeline!.MediaMap.SendTelephoneEvent);
+            Assert.Null(offerer.GetPipeline(offerer.Audio)!.MediaMap.SendTelephoneEvent);
             Assert.True(offerer.Dtmf.CanSend);
             Task<List<DtmfEvent>> received = ReadDigitsAsync(answerer, 3);
             _ = DrainAsync(answerer);

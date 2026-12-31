@@ -11,10 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls.LiveKit;
 
-/// <summary>
-/// The call that a <see cref="LiveKitPublisher"/> publishes for: the outbound audio's home, and what happens when sending
-/// becomes possible or cannot go on. The members that the publisher calls under its gate say so.
-/// </summary>
+/// <summary>The call, or the broadcast, that a <see cref="LiveKitPublisher"/> publishes for.</summary>
 internal interface ILiveKitPublisherHost
 {
     string Id { get; }
@@ -23,26 +20,7 @@ internal interface ILiveKitPublisherHost
 
     bool IsClosing { get; }
 
-    AudioPipeline? Pipeline { get; }
-
     RtpCaptureTimeline Timeline { get; }
-
-    /// <summary>Attaches the pipeline the outbound audio goes to (gate held).</summary>
-    void Attach(AudioPipeline sending);
-
-    /// <summary>Pauses the outbound playbacks, taking back what was queued and not sent (gate held).</summary>
-    Task PauseAudioAsync(CancellationToken cancellationToken);
-
-    /// <summary>Attaches the sink that drops and counts what is written while the media is down (gate held).</summary>
-    void AttachGap(LiveKitOutboundGap gap);
-
-    /// <summary>Lets the paused playbacks go on (gate held).</summary>
-    void ResumeAudio();
-
-    /// <summary>The audio can be sent from now on (gate held).</summary>
-    void OnSendReady();
-
-    void FailPublishing(CallFailure failure, string message);
 }
 
 /// <summary>
@@ -52,30 +30,33 @@ internal interface ILiveKitPublisherHost
 /// </summary>
 /// <remarks>Every member but <see cref="SetMediaUp"/> is safe from any thread; the outbound state is kept under one gate.</remarks>
 internal sealed class LiveKitPublisher(
-    LiveKitRoom room, LiveKitCallOptions options, ILiveKitPublisherHost host, string audioCid, CancellationToken lifetime, ILogger logger)
+    LiveKitRoom room, LiveKitCallOptions options, ILiveKitPublisherHost host, CancellationToken lifetime, ILogger logger)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly List<LiveKitAudioPublication> audios = [];
     private readonly List<LiveKitVideoPublication> videos = [];
-    private volatile LiveKitLocalTrack? audioTrack;
     private volatile bool mediaUp = true;
-
-    // Touched under the gate.
-    private LiveKitOutboundGap? gap;
-    private WebRtcTransceiver? sendingOn;
-    private bool awaitingRepublish;
-    private long droppedOutboundTicks;
-
-    /// <summary>Gets the published audio track, or null before the server published it.</summary>
-    public LiveKitLocalTrack? AudioTrack => audioTrack;
-
-    /// <summary>Gets the outbound audio dropped because the room's media was down, across every gap so far.</summary>
-    public TimeSpan OutboundAudioDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
 
     /// <summary>Says whether the room's media is up, as the room's loop learns it; <see cref="OnMediaChangedAsync"/> acts on it.</summary>
     public void SetMediaUp(bool up) => mediaUp = up;
 
     /// <summary>Gets the client ids of every track that is or may be published: who may subscribe is said in these.</summary>
-    public IReadOnlyList<string> Cids { get; private set; } = [audioCid];
+    public IReadOnlyList<string> Cids { get; private set; } = [];
+
+    /// <summary>Makes one audio: published once <see cref="LiveKitAudioPublication.PublishAsync"/> is called.</summary>
+    /// <param name="channel">The audio's channel.</param>
+    /// <param name="cid">The client id of its track.</param>
+    /// <param name="dtmf">The phone keys its pipeline sends, for the voice; null for another audio.</param>
+    /// <param name="sendReady">The audio can be sent from now on (gate held).</param>
+    /// <param name="failed">The audio cannot be sent any more (gate held).</param>
+    public LiveKitAudioPublication CreateAudio(
+        RtpAudioChannel channel, string cid, RtpDtmfOptions? dtmf, Action sendReady, Action<CallFailure, string> failed)
+    {
+        var created = new LiveKitAudioPublication(this, channel, cid, dtmf, sendReady, failed);
+        audios.Add(created);
+        Cids = [.. Cids, cid];
+        return created;
+    }
 
     /// <summary>Makes one picture: its channel now, and its publication with its first frame.</summary>
     /// <param name="route">The video's route.</param>
@@ -132,31 +113,6 @@ internal sealed class LiveKitPublisher(
         }
     }
 
-    /// <summary>Publishes the sound, waits for the room's media, and starts sending.</summary>
-    public async Task PublishAudioAsync(LiveKitTrackOptions track, CancellationToken cancellationToken)
-    {
-        LiveKitLocalTrack published = await room.Membership.PublishTrackAsync(track, cancellationToken).ConfigureAwait(false);
-        audioTrack = published;
-        LiveKitAudioLog.CallTrackPublished(logger, host.Id, published.Cid, published.Sid, published.Mid);
-        await room.Membership.WaitForMediaConnectedAsync(cancellationToken).ConfigureAwait(false);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            // A rejoin may be publishing the track again on a new m-line: it then starts sending once that is negotiated.
-            if (published.Transceiver.Negotiation is null)
-            {
-                awaitingRepublish = true;
-                return;
-            }
-
-            await StartSendingOnAsync(published, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
-
     /// <summary>Runs an action under the outbound gate, in order with what starts and pauses the sending.</summary>
     public async Task UnderGateAsync(Action action, CancellationToken cancellationToken)
     {
@@ -177,20 +133,9 @@ internal sealed class LiveKitPublisher(
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (host.Pipeline is not { } running)
+            foreach (LiveKitAudioPublication audio in audios)
             {
-                return;
-            }
-
-            if (!up)
-            {
-                await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
-            }
-            else if (gap is not null && audioTrack is { } track && ReferenceEquals(sendingOn, track.Transceiver))
-            {
-                // The same m-line (a resume): the running pipeline sends again.
-                host.Attach(running);
-                EndGap();
+                await audio.OnMediaChangedAsync(up, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -199,7 +144,7 @@ internal sealed class LiveKitPublisher(
         }
     }
 
-    /// <summary>A rejoin published a track again on a new m-line: sending moves to it.</summary>
+    /// <summary>A rejoin published a track again on a new m-line: its owner, found by the client id, moves its sending to it.</summary>
     public async Task OnRepublishedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
     {
         foreach (LiveKitVideoPublication video in videos)
@@ -211,37 +156,13 @@ internal sealed class LiveKitPublisher(
             }
         }
 
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        foreach (LiveKitAudioPublication audio in audios)
         {
-            audioTrack = track;
-            if (awaitingRepublish)
+            if (audio.Owns(track.Cid))
             {
-                await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
+                await audio.OnRepublishedAsync(track, cancellationToken).ConfigureAwait(false);
                 return;
             }
-
-            if (host.Pipeline is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
-            {
-                // Not sending yet: the setup sends on the track's current m-line.
-                return;
-            }
-
-            AudioPipeline sending = StartSending(track.Transceiver);
-            host.Attach(sending);
-            sendingOn = track.Transceiver;
-            EndGap();
-            LiveKitAudioLog.CallTrackRepublished(logger, host.Id, track.Cid, track.Sid, track.Mid);
-            await old.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (CallException exception)
-        {
-            LiveKitAudioLog.CallSetupFailed(logger, host.Id, exception.Reason, exception);
-            host.FailPublishing(exception.Reason, "The call's track could not be sent again after the room rejoined: " + exception.Message);
-        }
-        finally
-        {
-            gate.Release();
         }
     }
 
@@ -260,71 +181,182 @@ internal sealed class LiveKitPublisher(
         return false;
     }
 
-    /// <summary>Starts the audio pipeline that sends the outbound audio on the sender of a send-only m-line of the room.</summary>
-    private AudioPipeline StartSending(WebRtcTransceiver transceiver) =>
-        AudioPipeline.Start(new AudioPipelineOptions
-        {
-            Sender = transceiver.Sender,
-            MediaMap = LiveKitMedia.CreateAudioMap(transceiver),
-            Codecs = room.Codecs,
-            Scheduling = options.Scheduling,
-            SendPacketTime = LiveKitMedia.PacketTime,
-            Dtmf = options.Dtmf,
-            CaptureTimeline = host.Timeline,
-            LoggerFactory = room.LoggerFactory
-        });
-
-    // Gate held: the first time from the setup, or after a rejoin published the track again before the setup could send.
-    private async Task StartSendingOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+    /// <summary>
+    /// The publication of one audio: its track, the m-line its channel sends on, and where its frames go while the room's media
+    /// is down.
+    /// </summary>
+    internal sealed class LiveKitAudioPublication(
+        LiveKitPublisher publisher,
+        RtpAudioChannel channel,
+        string cid,
+        RtpDtmfOptions? dtmf,
+        Action sendReady,
+        Action<CallFailure, string> failed)
     {
-        WebRtcTransceiver transceiver = track.Transceiver;
-        AudioPipeline sending = StartSending(transceiver);
-        if (cancellationToken.IsCancellationRequested)
+        private volatile LiveKitLocalTrack? current;
+
+        // Touched under the publisher's gate.
+        private LiveKitOutboundGap? gap;
+        private WebRtcTransceiver? sendingOn;
+        private bool awaitingRepublish;
+        private long droppedOutboundTicks;
+
+        /// <summary>Gets the published track, or null before the server published it.</summary>
+        public LiveKitLocalTrack? Track => current;
+
+        /// <summary>Gets the outbound audio dropped because the room's media was down, across every gap so far.</summary>
+        public TimeSpan OutboundDropped => TimeSpan.FromTicks(Interlocked.Read(ref droppedOutboundTicks) + (Volatile.Read(ref gap)?.Dropped.Ticks ?? 0));
+
+        public bool Owns(string other) => string.Equals(other, cid, StringComparison.Ordinal);
+
+        /// <summary>Publishes the sound, waits for the room's media, and starts sending.</summary>
+        public async Task PublishAsync(LiveKitTrackOptions track, CancellationToken cancellationToken)
         {
-            await sending.DisposeAsync().ConfigureAwait(false);
-            return;
+            LiveKitLocalTrack published = await publisher.Room.Membership.PublishTrackAsync(track, cancellationToken).ConfigureAwait(false);
+            current = published;
+            LiveKitAudioLog.CallTrackPublished(publisher.Logger, publisher.Host.Id, published.Cid, published.Sid, published.Mid);
+            await publisher.Room.Membership.WaitForMediaConnectedAsync(cancellationToken).ConfigureAwait(false);
+            await publisher.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // A rejoin may be publishing the track again on a new m-line: it then starts sending once that is negotiated.
+                if (published.Transceiver.Negotiation is null)
+                {
+                    awaitingRepublish = true;
+                    return;
+                }
+
+                await StartSendingOnAsync(published, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                publisher.gate.Release();
+            }
         }
 
-        awaitingRepublish = false;
-        host.Attach(sending);
-        sendingOn = transceiver;
-        if (!mediaUp)
+        // Gate held.
+        public async Task OnMediaChangedAsync(bool up, CancellationToken cancellationToken)
         {
-            await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
+            if (channel.Pipeline is not { } running)
+            {
+                return;
+            }
+
+            if (!up)
+            {
+                await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else if (gap is not null && current is { } track && ReferenceEquals(sendingOn, track.Transceiver))
+            {
+                // The same m-line (a resume): the running pipeline sends again.
+                channel.SetPipeline(running);
+                EndGap();
+            }
         }
 
-        host.OnSendReady();
-    }
-
-    // Gate held. The playbacks pause first, taking back what the session had queued and not sent, so none of it counts as
-    // played; then frames written straight to the outbound path go to the gap, which drops and counts them.
-    private async Task PauseOutboundAsync(CancellationToken cancellationToken)
-    {
-        if (gap is not null)
+        public async Task OnRepublishedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
         {
-            return;
+            ILiveKitPublisherHost host = publisher.Host;
+            await publisher.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                current = track;
+                if (awaitingRepublish)
+                {
+                    await StartSendingOnAsync(track, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                if (channel.Pipeline is not { } old || ReferenceEquals(sendingOn, track.Transceiver))
+                {
+                    // Not sending yet: the setup sends on the track's current m-line.
+                    return;
+                }
+
+                AudioPipeline sending = StartSending(track.Transceiver);
+                channel.SetPipeline(sending);
+                sendingOn = track.Transceiver;
+                EndGap();
+                LiveKitAudioLog.CallTrackRepublished(publisher.Logger, host.Id, track.Cid, track.Sid, track.Mid);
+                await old.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (CallException exception)
+            {
+                LiveKitAudioLog.CallSetupFailed(publisher.Logger, host.Id, exception.Reason, exception);
+                failed(exception.Reason, "The call's track could not be sent again after the room rejoined: " + exception.Message);
+            }
+            finally
+            {
+                publisher.gate.Release();
+            }
         }
 
-        await host.PauseAudioAsync(cancellationToken).ConfigureAwait(false);
-        var next = new LiveKitOutboundGap();
-        host.AttachGap(next);
-        Volatile.Write(ref gap, next);
-        LiveKitAudioLog.CallOutboundPaused(logger, host.Id);
-    }
+        // Starts the audio pipeline that sends the outbound audio on the sender of a send-only m-line of the room.
+        private AudioPipeline StartSending(WebRtcTransceiver transceiver) =>
+            AudioPipeline.Start(new AudioPipelineOptions
+            {
+                Sender = transceiver.Sender,
+                MediaMap = LiveKitMedia.CreateAudioMap(transceiver),
+                Codecs = publisher.Room.Codecs,
+                Scheduling = publisher.Options.Scheduling,
+                SendPacketTime = LiveKitMedia.PacketTime,
+                Dtmf = dtmf ?? new(),
+                CaptureTimeline = publisher.Host.Timeline,
+                LoggerFactory = publisher.Room.LoggerFactory
+            });
 
-    // Gate held, the session attached: what was written straight to the outbound path meanwhile is counted as dropped, and
-    // the paused playbacks go on.
-    private void EndGap()
-    {
-        if (Volatile.Read(ref gap) is not { } ended)
+        // Gate held: the first time from the setup, or after a rejoin published the track again before the setup could send.
+        private async Task StartSendingOnAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
         {
-            return;
+            WebRtcTransceiver transceiver = track.Transceiver;
+            AudioPipeline sending = StartSending(transceiver);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                await sending.DisposeAsync().ConfigureAwait(false);
+                return;
+            }
+
+            awaitingRepublish = false;
+            channel.SetPipeline(sending);
+            sendingOn = transceiver;
+            if (!publisher.mediaUp)
+            {
+                await PauseOutboundAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            sendReady();
         }
 
-        Volatile.Write(ref gap, null);
-        host.ResumeAudio();
-        Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
-        LiveKitAudioLog.CallOutboundResumed(logger, host.Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
+        // Gate held. The playbacks pause first, taking back what the session had queued and not sent, so none of it counts as
+        // played; then frames written straight to the outbound path go to the gap, which drops and counts them.
+        private async Task PauseOutboundAsync(CancellationToken cancellationToken)
+        {
+            if (gap is not null)
+            {
+                return;
+            }
+
+            await channel.Route.PauseForCallKindAsync(cancellationToken).ConfigureAwait(false);
+            var next = new LiveKitOutboundGap();
+            channel.Route.AttachOutbound(next, next);
+            Volatile.Write(ref gap, next);
+            LiveKitAudioLog.CallOutboundPaused(publisher.Logger, publisher.Host.Id);
+        }
+
+        // Gate held, the session attached: what was written straight to the outbound path meanwhile is counted as dropped, and
+        // the paused playbacks go on.
+        private void EndGap()
+        {
+            if (Volatile.Read(ref gap) is not { } ended)
+            {
+                return;
+            }
+
+            Volatile.Write(ref gap, null);
+            channel.Route.ResumeForCallKind();
+            Interlocked.Add(ref droppedOutboundTicks, ended.Dropped.Ticks);
+            LiveKitAudioLog.CallOutboundResumed(publisher.Logger, publisher.Host.Id, ended.Dropped.TotalMilliseconds, ended.DroppedFrames);
+        }
     }
 
     /// <summary>The publication of one picture: none until its first frame, and a new track each time it is outgrown.</summary>

@@ -15,15 +15,17 @@ internal static class Formats
 /// <summary>A call driven by the test: it connects, fails, hangs up, receives audio and DTMF, and records what it sends.</summary>
 internal sealed class FakeCall : Call
 {
+    private readonly CallAudioRoute voice;
     private readonly bool canSendDtmf;
 
     public FakeCall(string id, AudioFormat pcm, bool canSendDtmf = false, bool canReceive = true, bool canSend = true, IAudioFrameViewSink? inboundSink = null)
         : base(id, CallDirection.Inbound, new CallIdentity("test"), new FakeCallOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 1000, InboundAudioSink = inboundSink } })
     {
+        voice = SupportAudio(Audio);
         this.canSendDtmf = canSendDtmf;
         Pcm = pcm;
         Sent = new RecordingSink(pcm);
-        CreateAudioEndpoints(pcm, canReceive, canSend);
+        voice.CreateEndpoints(pcm, canReceive, canSend);
     }
 
     public AudioFormat Pcm { get; }
@@ -40,22 +42,20 @@ internal sealed class FakeCall : Call
 
     public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => default;
-
     public void Connect()
     {
-        AttachOutbound(Sent);
-        OpenOutbound();
+        voice.AttachOutbound(Sent);
+        voice.OpenOutbound();
         SetConnected();
     }
 
     /// <summary>The call's audio changes direction, as after a renegotiation.</summary>
-    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
+    public void SetDirections(bool canReceive, bool canSend) => voice.SetDirections(canReceive, canSend);
 
     public void FailToConnect() => Fail(CallFailure.IceFailed, "No candidate pair worked.");
 
     public void Receive(short[] interleaved, int samplesPerChannel) =>
-        InboundFrameSink!.TryWrite(new AudioFrameView(MemoryMarshal.AsBytes(interleaved.AsSpan()), Pcm, samplesPerChannel));
+        voice.InboundSink!.TryWrite(new AudioFrameView(MemoryMarshal.AsBytes(interleaved.AsSpan()), Pcm, samplesPerChannel));
 
     public void ReceiveDtmf(DtmfDigit digit, TimeSpan? duration = null) =>
         PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, duration));

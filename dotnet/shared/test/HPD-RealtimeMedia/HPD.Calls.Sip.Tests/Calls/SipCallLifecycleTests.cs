@@ -296,7 +296,7 @@ public sealed class SipCallLifecycleTests
             await outgoing.DisposeAsync();
             Assert.Equal(CallState.Closed, outgoing.State);
             Assert.Equal(SipInviteSessionState.Terminated, outgoing.SipSession.State);
-            Assert.Null(outgoing.Pipeline);
+            Assert.Null(outgoing.GetPipeline(outgoing.Audio));
             return;
         }
 
@@ -344,10 +344,10 @@ public sealed class SipCallLifecycleTests
         await other.WaitForEndAsync().WithTimeout();
         Assert.Equal(CallState.Closed, disposed.State);
         Assert.Equal(CallEnd.HungUp, disposed.End);
-        Assert.Null(disposed.Pipeline);
+        Assert.Null(disposed.GetPipeline(disposed.Audio));
         Assert.Equal(SipInviteSessionState.Terminated, disposed.SipSession.State);
         await CallKit.EventuallyAsync(() => other.State == CallState.Closed, "the other side closes");
-        Assert.Null(other.Pipeline);
+        Assert.Null(other.GetPipeline(other.Audio));
         Assert.True(other.End is CallEnd.RemoteHungUp or CallEnd.Failed, $"The other side ended {other.End} {other.Failure}.");
     }
 }
