@@ -101,6 +101,11 @@ public sealed partial class Gpt2(int words, int positions, int width, int layers
         var file = SafeTensorsFile.Open(Path.Combine(folder, "model.safetensors"));
         // Some files name everything under "transformer.", and some do not.
         string prefix = file.Names.Contains("transformer.wte.weight") ? "transformer." : "";
+        // An output of its own in the file is another network: this one uses the word table.
+        if (file.Names.Contains("lm_head.weight") && !file.Read("lm_head.weight").AsSpan().SequenceEqual(file.Read(prefix + "wte.weight")))
+            throw new InvalidDataException(
+                $"'{folder}' holds an lm_head.weight that is not its word table. GPT-2 gives its output through the table, " +
+                "and a network with an output of its own is not built here.");
         network.Load(
             file,
             name => Where(name, prefix),

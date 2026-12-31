@@ -561,7 +561,8 @@ internal sealed partial class StableHlo
         string values = string.Join(", ", t.Inputs.Select(x => scope[x]));
         string types = string.Join(", ", t.Inputs.Select(x => Type(x.Sizes)));
         return Let($"stablehlo.custom_call @{UserOperations.Handler}({values}) {{api_version = 4 : i32, " +
-            $"backend_config = {{operation = {UserOperations.Id(operation)} : i64}}}} : ({types}) -> {Type(t.Sizes)}");
+            // Below 0 says that other devices run it too, and may be waiting for this one.
+            $"backend_config = {{operation = {(_mesh.Devices > 1 ? -1 : 1) * UserOperations.Id(operation)} : i64}}}} : ({types}) -> {Type(t.Sizes)}");
     }
 
     /// <summary>

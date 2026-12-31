@@ -520,6 +520,13 @@ var learnInParts = new Step(x =>
 // ... learnInParts.Run(batch["Features"], batch.Target, i % 4 == 3 ? 1f : 0f);
 ```
 
+One update of `falling` is that of one batch with all the rows added up since the last: a weight that only some of the
+batches used counts with a gradient of 0 for the others and is changed with the rest, and a weight that none of them used
+stays. Steps that share an optimizer add up into the same update, and each takes all its gradients in one call of `Update`.
+
+**A run that fails** (it throws) changes no weight and nothing that the optimizer remembers, so it can be run again. If the
+step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from its start.
+
 Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
 a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint
 holds them. The loss of the events is the one that `Gradients.Of` was given.

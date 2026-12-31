@@ -35,9 +35,10 @@ public static class Writing
     private static IEnumerable<string> Parts(IEnumerable<int> words, Tokenizer.TokenWriter writer, IReadOnlyList<string> stop)
     {
         var held = new StringBuilder();
-        foreach (int word in words)
+        // After the last word comes what the writer still holds, which a stop string is looked for in as well.
+        foreach (string added in Written(words, writer))
         {
-            held.Append(writer.Add(word));
+            held.Append(added);
             string text = held.ToString();
             var found = stop.Select(s => text.IndexOf(s, StringComparison.Ordinal)).Where(at => at >= 0).ToArray();
             if (found.Length > 0)
@@ -53,9 +54,15 @@ public static class Writing
             held.Remove(0, text.Length - keep);
         }
 
-        held.Append(writer.Finish());
         if (held.Length > 0)
             yield return held.ToString();
+    }
+
+    private static IEnumerable<string> Written(IEnumerable<int> words, Tokenizer.TokenWriter writer)
+    {
+        foreach (int word in words)
+            yield return writer.Add(word);
+        yield return writer.Finish();
     }
 
     // How many characters at the end of the text are the start of this stop string.

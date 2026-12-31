@@ -22,7 +22,7 @@ public sealed class TrainingData
     private readonly Dictionary<Stored, string> _names = [];
 
     // What the optimizers remember about the weights, and what a checkpoint held that none has asked for yet.
-    private readonly Dictionary<string, (string Optimizer, Optimizer.Memory Memory)> _memory = [];
+    private readonly Dictionary<string, (Optimizer Optimizer, Optimizer.Memory Memory)> _memory = [];
     private readonly Dictionary<string, (string Optimizer, List<Saved> Saved)> _remembered = [];
     private CheckpointRun? _checkpoints;
     private Epoch? _current;
@@ -267,11 +267,19 @@ public sealed class TrainingData
                 stored.Run = null;
     }
 
+    // In a checkpoint, beside what an optimizer remembers of a weight: which weights it added up together with it.
+    private const string Together = "hpd:together";
+
     /// <summary>An optimizer starts to remember something about a weight of the network.</summary>
-    internal void Adopt(Weight weight, Optimizer.Memory memory, string optimizer)
+    /// <returns>
+    /// The weights whose gradients it was adding up together with those of this one, when the checkpoint was written.
+    /// </returns>
+    internal IEnumerable<Weight> Adopt(Weight weight, Optimizer.Memory memory, Optimizer by)
     {
         if (!_names.TryGetValue(weight, out var name))
-            return;
+            return [];
+        string optimizer = by.Description;
+        float? together = null;
         if (_memory.TryGetValue(name, out var other) && other.Memory != memory)
             throw new InvalidOperationException(
                 $"Two optimizers change '{name}'. With Checkpoints, each weight must have one optimizer, or it could not be told " +
@@ -284,9 +292,19 @@ public sealed class TrainingData
                     "Change that back to go on, or delete the folder of the checkpoints to train from the start.");
             _remembered.Remove(name);
             foreach (var one in saved.Saved)
-                memory.Restore(one.Name, one.Shape, one.Data);
+                if (one.Name == Together)
+                    together = one.Data[0];
+                else
+                    memory.Restore(one.Name, one.Shape, one.Data);
         }
-        _memory[name] = (optimizer, memory);
+        _memory[name] = (by, memory);
+        return together is null ? [] :
+        [
+            .. _numbers
+                .Where(n => _remembered.TryGetValue(n.Name, out var other) && other.Optimizer == optimizer
+                            && other.Saved.Any(s => s.Name == Together && s.Data[0] == together))
+                .Select(n => (Weight)n.Stored)
+        ];
     }
 
     /// <summary>Called before a step that changes something: throws if a checkpoint would not hold it.</summary>
@@ -329,9 +347,26 @@ public sealed class TrainingData
         foreach (var (stored, data) in _best)
             new Saved(_names[stored], stored.Leaf!.Sizes, data).Write(writer);
 
-        var memory = _memory
-            .Select(m => (Weight: m.Key, m.Value.Optimizer, Saved: m.Value.Memory.Save()))
-            .Concat(_remembered.Select(r => (Weight: r.Key, r.Value.Optimizer, r.Value.Saved)))
+        // One number for each optimizer, and others for those of the checkpoint that no optimizer has asked for yet.
+        var groups = new Dictionary<object, int>();
+        Saved InGroup(object of)
+        {
+            if (!groups.TryGetValue(of, out int group))
+                groups[of] = group = groups.Count;
+            return new(Together, [1], [group]);
+        }
+
+        var memory = _memory.OrderBy(m => m.Key, StringComparer.Ordinal)
+            .Select(m =>
+            {
+                var saved = m.Value.Memory.Save();
+                if (m.Value.Memory.AddsUpBatches)
+                    saved.Add(InGroup(m.Value.Optimizer));
+                return (Weight: m.Key, Optimizer: m.Value.Optimizer.Description, Saved: saved);
+            })
+            .Concat(_remembered.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => (
+                Weight: r.Key, r.Value.Optimizer,
+                Saved: r.Value.Saved.Select(s => s.Name == Together ? InGroup(("saved", s.Data[0])) : s).ToList())))
             .OrderBy(m => m.Weight, StringComparer.Ordinal).ToList();
         writer.Write(memory.Count);
         foreach (var (weight, optimizer, saved) in memory)

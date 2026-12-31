@@ -65,11 +65,15 @@ public abstract class Optimizer
     /// </param>
     /// <param name="apply">
     /// Leave it out to change the weights now. To make one update out of several batches, give a single number that is
-    /// not 0 at the last of them: until then the gradients are added up in the memory, and the weights stay.
+    /// not 0 at the last of them: until then the gradients are added up in the memory, and the weights stay. An optimizer
+    /// has one such update in the making, also when several steps share it, and takes it in one call of a step.
     /// </param>
     /// <param name="rows">
-    /// With <paramref name="apply"/>, how many rows the loss is the average of. So a smaller last batch counts for less,
-    /// and the update is that of one batch with all the rows.
+    /// With <paramref name="apply"/>, how many rows the loss is the average of. The update is that of one batch with all
+    /// the rows of all the batches, whose loss is the average over them: each gradient counts by the rows of its batch, and
+    /// what is added up is divided by all the rows. A weight that only some of the batches use counts with a gradient of 0
+    /// for the rows of the others, and is changed with the rest, also if the last batch does not use it. A weight that none
+    /// of them uses is not changed, and nothing that is remembered about it.
     /// </param>
     public void Update(Gradients gradients, float? clipTotal = null, Tensor? apply = null, int rows = 1)
     {
@@ -85,20 +89,19 @@ public abstract class Optimizer
 
         // Rows are only for a weight that nothing has changed yet in this step, so that one write of rows says it all.
         bool Unchanged(Stored stored) => !recording.Now.TryGetValue(stored, out var now) || now == stored.Leaf;
+        if (apply is not null && recording.Updates.Any(u => u.By == this && u.Apply is not null))
+            throw new InvalidOperationException(
+                "An optimizer that adds up batches takes all gradients of a step in one call of Update, with apply once: " +
+                "weights that another call changes would count the rows of the step twice. Add up the losses, or give each " +
+                "call an optimizer of its own.");
         var found = gradients.As(weight
             => OnlyUsedRows && gradients.HasRows(weight) && TakesRows(weight) && Unchanged(weight)
                && (!_memory.TryGetValue(weight, out var memory) || memory.Lasting.All(Unchanged)));
 
-        var changes = new List<(Weight Weight, Gradient Gradient, Memory Memory)>();
+        // Due: for a weight that this batch does not use, 1 when it is changed all the same, and else 0.
+        var changes = new List<(Weight Weight, Gradient Gradient, Memory Memory, Tensor? Due)>();
         foreach (var (weight, gradient) in found)
-        {
-            if (!_memory.TryGetValue(weight, out var memory))
-            {
-                _memory[weight] = memory = new(weight);
-                weight.Run?.Adopt(weight, memory, Description);
-            }
-            changes.Add((weight, gradient, memory));
-        }
+            changes.Add((weight, gradient, Remember(weight), null));
 
         // Also the check for numbers that are not finite: with one anywhere, this is not finite.
         // Of gradients that are only added up, several devices need not add up their parts for it.
@@ -110,23 +113,49 @@ public abstract class Optimizer
         {
             Tensor now = Tensor.Where(apply * apply, 1f, 0f);
             apply = now;
+            // Said first, so that also a weight that gets its numbers in this step is among those that add up.
+            foreach (var (_, gradient, memory, _) in changes)
+                memory.AddsUp(byRows: gradient.Lines is not null);
+            // The rows of the batches so far: the same for every weight that adds up, save one that is new.
+            Tensor before = 0f;
+            foreach (var memory in Adding)
+                before = Tensor.Where(memory.Rows > before, memory.Rows, before);
+            var count = before + (float)rows;
+            var absent = Adding.Where(m => !found.ContainsKey(m.Weight)).ToArray();
+
             for (int i = 0; i < changes.Count; i++)
             {
-                var (weight, gradient, memory) = changes[i];
-                memory.AddsUp(byRows: gradient.Lines is not null);
-                var count = memory.Rows + (float)rows;
+                var (weight, gradient, memory, due) = changes[i];
                 if (gradient.Lines is null)
                 {
                     var sum = memory.Sum + gradient.Numbers * rows;
-                    changes[i] = (weight, new(sum / count), memory);
+                    changes[i] = (weight, new(sum / count), memory, due);
                     memory.Sum = Tensor.Where(now, 0f, sum);
+                    memory.Used = Tensor.Where(now, 0f, 1f);
                 }
                 else
                 {
                     var all = memory.Wait(recording, gradient.Lines, gradient.Numbers * gradient.First! * rows, now);
-                    changes[i] = (weight, all with { Numbers = all.Numbers / count }, memory);
+                    changes[i] = (weight, all with { Numbers = all.Numbers / count }, memory, due);
                 }
                 memory.Rows = Tensor.Where(now, 0f, count);
+            }
+            // What earlier batches added up for weights that this one does not use.
+            foreach (var memory in absent)
+            {
+                memory.Rows = Tensor.Where(now, 0f, count);
+                if (memory.ByRows)
+                {
+                    if (memory.WaitForMore(recording, now) is { } waiting)
+                        changes.Add((memory.Weight, waiting with { Numbers = waiting.Numbers / count }, memory, now));
+                }
+                else
+                {
+                    var (sum, had) = (memory.Sum, memory.Used);
+                    changes.Add((memory.Weight, new(sum / count), memory, now * had));
+                    memory.Sum = Tensor.Where(now, 0f, sum);
+                    memory.Used = Tensor.Where(now, 0f, had);
+                }
             }
             used = Gradients.SquareSum(changes.Select(c => c.Gradient));
         }
@@ -140,8 +169,9 @@ public abstract class Optimizer
         }
 
         var written = new List<Stored>();
+        var late = new List<(List<Stored> Written, Tensor Due)>();
         Tensor? rate = null;
-        foreach (var (weight, gradient, memory) in changes)
+        foreach (var (weight, gradient, memory, due) in changes)
         {
             memory.CountUp();
             rate ??= RateAt(memory.Count);
@@ -161,11 +191,38 @@ public abstract class Optimizer
                 var next = Next(all, gradient.Numbers, memory);
                 recording.Write(weight, apply is null ? next : Tensor.Where(apply, next, all));
             }
-            written.Add(weight);
-            written.AddRange(memory.Lasting);
+            if (due is null)
+            {
+                written.Add(weight);
+                written.AddRange(memory.Lasting);
+            }
+            else
+                late.Add(([weight, .. memory.Lasting], due));
         }
-        recording.Updates.Add(new(written, given, used, apply, gradients.Loss, rate, taken));
+        recording.Updates.Add(new(this, written, late, given, used, apply, gradients.Loss, rate, taken));
     }
+
+    private Memory Remember(Weight weight)
+    {
+        if (!_memory.TryGetValue(weight, out var memory))
+        {
+            _memory[weight] = memory = new(weight);
+            // A checkpoint also says which weights were added up together, and those come back together.
+            foreach (var other in weight.Run?.Adopt(weight, memory, this) ?? [])
+                Remember(other);
+        }
+        return memory;
+    }
+
+    /// <summary>What is remembered about the weights whose gradients are added up, and that can still be changed.</summary>
+    private IEnumerable<Memory> Adding
+        => _memory.Values.Where(m => m.AddsUpBatches && m.Weight.Leaf is not null && m.Weight.Small is null);
+
+    /// <summary>
+    /// For how many weights gradients are added up. A step that does so is made again when this changes: it has to change
+    /// every one of them when it makes the update.
+    /// </summary>
+    internal int AddingWeights => Adding.Count();
 
     /// <summary>
     /// Writes some rows of a table. The step changes only those in the held value. The whole table with them in it is
@@ -200,9 +257,23 @@ public abstract class Optimizer
 
         // Names of its own, which the gradients of several batches are added up under.
         private const string Own = "hpd:";
-        private const string LinesWaiting = Own + "lines", NumbersWaiting = Own + "numbers";
+        private const string LinesWaiting = Own + "lines", NumbersWaiting = Own + "numbers", SumName = Own + "sum";
 
         internal Memory(Weight weight) => _weight = weight;
+
+        internal Weight Weight => _weight;
+
+        /// <summary>Whether gradients of this weight have been added up, as rows or as a whole.</summary>
+        internal bool AddsUpBatches => _byRows is not null;
+
+        internal bool ByRows => _byRows == true;
+
+        /// <summary>1 while a batch of the update that is not made yet has used the weight. Not kept for rows.</summary>
+        internal Tensor Used
+        {
+            get => Get(Own + "used").Of();
+            set => Get(Own + "used").Set(value);
+        }
 
         /// <summary>Whether weight decay works on this weight: a table of numbers that started random.</summary>
         internal bool Decays => Optimizer.Decays(_weight);
@@ -216,8 +287,8 @@ public abstract class Optimizer
 
         internal Tensor Sum
         {
-            get => Adding.Of(_weight.Leaf!.Sizes);
-            set => Adding.Set(value);
+            get => Added.Of(_weight.Leaf!.Sizes);
+            set => Added.Set(value);
         }
 
         internal Tensor Rows
@@ -289,6 +360,19 @@ public abstract class Optimizer
                 : Gradient.OfRows(Tensor.Concat(0, earlierLines!, lines), Tensor.Concat(0, earlierNumbers!, numbers));
         }
 
+        /// <summary>
+        /// The rows that wait, for a batch that does not use the weight, added up; null if none wait. The step is noted
+        /// all the same, so that it is made again once some do.
+        /// </summary>
+        internal Gradient? WaitForMore(Recording recording, Tensor apply)
+        {
+            int room = RoomFor(WaitingRows), width = _weight.Leaf!.Sizes[1];
+            var lines = room == 0 ? null : new Tensor(Op.Input, [room]);
+            var numbers = room == 0 ? null : new Tensor(Op.Input, [room, width]);
+            recording.Waiting.Add(new(this, room, lines, numbers, null, null, apply));
+            return room == 0 ? null : Gradient.OfRows(lines!, numbers!);
+        }
+
         internal int WaitingRows => _waitingLines.Count;
 
         internal static int RoomFor(int rows) => rows == 0 ? 0 : checked((int)BitOperations.RoundUpToPowerOf2((uint)rows));
@@ -303,17 +387,17 @@ public abstract class Optimizer
         }
 
         /// <summary>After a run: the rows of its batch wait too, or none do any more.</summary>
-        internal void Ran(bool applied, float[] lines, float[] numbers)
+        internal void Ran(bool applied, float[]? lines, float[]? numbers)
         {
             if (applied)
             {
                 _waitingLines.Clear();
                 _waitingNumbers.Clear();
             }
-            else
+            else if (lines is not null)
             {
                 _waitingLines.AddRange(lines);
-                _waitingNumbers.AddRange(numbers);
+                _waitingNumbers.AddRange(numbers!);
             }
         }
 
@@ -355,17 +439,22 @@ public abstract class Optimizer
                 var waiting = name == LinesWaiting ? _waitingLines : _waitingNumbers;
                 waiting.Clear();
                 waiting.AddRange(data);
+                _byRows = true;
             }
             else
+            {
+                if (name == SumName)
+                    _byRows = false;
                 (name.Length == 0 ? _count : Get(name)).Load(name, shape, data);
+            }
         }
 
         // The added up gradients, which the devices that share the rows may each keep a part of until they are used.
-        private State Adding
+        private State Added
         {
             get
             {
-                var state = Shaped(Own + "sum");
+                var state = Shaped(SumName);
                 state.Summed = true;
                 return state;
             }

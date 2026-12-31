@@ -367,11 +367,14 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         /// <summary>All has succeeded, so the held values change.</summary>
         private void Commit(ArraySegment<float>[] values, Held held, float[][] outputs)
         {
-            // All row numbers are checked before any row is written.
+            // All row numbers are checked, and every array that rows are written into is there, before any row is written.
             foreach (var (update, _, rows, _) in _updates)
                 if (rows >= 0)
+                {
                     foreach (float row in values[_targets[rows]])
                         PlainPlan.LineOf(row, Graph.Weights[update.Weight].Sizes[0]);
+                    ((CpuHeld)held[update.Weight]!).Writable();
+                }
 
             foreach (var (update, value, rows, inPlace) in _updates)
             {

@@ -41,7 +41,7 @@ internal sealed class Weights
     public const int Alignment = 64;
 
     private readonly ConcurrentDictionary<Tensor, StoredWeight> _stored = new();
-    private readonly ConcurrentDictionary<(Tensor Weight, IKernel Kernel, object? Layout), Lazy<ReadOnlyMemory<byte>>> _prepared = new();
+    private readonly ConcurrentDictionary<(Tensor Weight, IKernel Kernel, object? Layout), Once<ReadOnlyMemory<byte>>> _prepared = new();
 
     /// <summary>No weight is frozen. A new one each time, because it keeps what is prepared.</summary>
     public static Weights None => new();
@@ -54,12 +54,12 @@ internal sealed class Weights
 
     /// <summary>What a kernel made of a weight. It is made the first time only.</summary>
     public ReadOnlyMemory<byte> Prepared(Tensor weight, IKernel kernel, IKernelPlan plan)
-        => plan.TakesStored ? _stored[weight].Values : _prepared.GetOrAdd((weight, kernel, plan.Layout), _ => new(() =>
+        => plan.TakesStored ? _stored[weight].Values : _prepared.GetOrAdd((weight, kernel, plan.Layout), _ => new()).Get(() =>
         {
             var memory = Aligned(checked((int)plan.Sizes.Prepared));
             plan.Prepare(_stored[weight], memory.Span);
             return memory;
-        })).Value;
+        });
 
     public static Memory<byte> Aligned(int bytes)
     {

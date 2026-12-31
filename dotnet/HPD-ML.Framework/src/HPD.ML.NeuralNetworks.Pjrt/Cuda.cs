@@ -16,9 +16,11 @@ internal static unsafe class Cuda
     /// <summary>The name of the function in a user's source.</summary>
     public const string EntryPoint = "kernel";
 
-    private static readonly Lazy<nint> Compiler = new(() => Load(CompilerPath, ["libnvrtc.so.12", "libnvrtc.so.13", "libnvrtc.so"],
-        "NVIDIA's runtime compiler. 'pip install jax[cuda12]' brings it"));
-    private static readonly Lazy<nint> Driver = new(() => Load(null, ["libcuda.so.1", "nvcuda.dll"], "NVIDIA's driver"));
+    private static readonly Once<nint> Compiler = new();
+    private static nint LoadCompiler() => Load(CompilerPath, ["libnvrtc.so.12", "libnvrtc.so.13", "libnvrtc.so"],
+        "NVIDIA's runtime compiler. 'pip install jax[cuda12]' brings it");
+    private static readonly Once<nint> Driver = new();
+    private static nint LoadDriver() => Load(null, ["libcuda.so.1", "nvcuda.dll"], "NVIDIA's driver");
 
     /// <summary>Folders where the compiler is looked for, beside those the system looks in.</summary>
     public static readonly List<string> Folders = [];
@@ -42,19 +44,19 @@ internal static unsafe class Cuda
         throw new DllNotFoundException($"An operation with CUDA code needs {what}, which was not found ({string.Join(", ", names)}).");
     }
 
-    private static nint Export(Lazy<nint> library, string name) => NativeLibrary.GetExport(library.Value, name);
+    private static nint Export(nint library, string name) => NativeLibrary.GetExport(library, name);
 
     /// <summary>The PTX of a source for a GPU of this compute capability, such as 75 for 7.5, or 0 for any.</summary>
     public static byte[] Compile(string name, string source, int arch)
         => Compiled.GetOrAdd((source, arch), key =>
         {
-            var create = (delegate* unmanaged[Cdecl]<nint*, byte*, byte*, int, byte**, byte**, int>)Export(Compiler, "nvrtcCreateProgram");
-            var compile = (delegate* unmanaged[Cdecl]<nint, int, byte**, int>)Export(Compiler, "nvrtcCompileProgram");
-            var logSize = (delegate* unmanaged[Cdecl]<nint, nuint*, int>)Export(Compiler, "nvrtcGetProgramLogSize");
-            var log = (delegate* unmanaged[Cdecl]<nint, byte*, int>)Export(Compiler, "nvrtcGetProgramLog");
-            var ptxSize = (delegate* unmanaged[Cdecl]<nint, nuint*, int>)Export(Compiler, "nvrtcGetPTXSize");
-            var ptx = (delegate* unmanaged[Cdecl]<nint, byte*, int>)Export(Compiler, "nvrtcGetPTX");
-            var destroy = (delegate* unmanaged[Cdecl]<nint*, int>)Export(Compiler, "nvrtcDestroyProgram");
+            var create = (delegate* unmanaged[Cdecl]<nint*, byte*, byte*, int, byte**, byte**, int>)Export(Compiler.Get(LoadCompiler), "nvrtcCreateProgram");
+            var compile = (delegate* unmanaged[Cdecl]<nint, int, byte**, int>)Export(Compiler.Get(LoadCompiler), "nvrtcCompileProgram");
+            var logSize = (delegate* unmanaged[Cdecl]<nint, nuint*, int>)Export(Compiler.Get(LoadCompiler), "nvrtcGetProgramLogSize");
+            var log = (delegate* unmanaged[Cdecl]<nint, byte*, int>)Export(Compiler.Get(LoadCompiler), "nvrtcGetProgramLog");
+            var ptxSize = (delegate* unmanaged[Cdecl]<nint, nuint*, int>)Export(Compiler.Get(LoadCompiler), "nvrtcGetPTXSize");
+            var ptx = (delegate* unmanaged[Cdecl]<nint, byte*, int>)Export(Compiler.Get(LoadCompiler), "nvrtcGetPTX");
+            var destroy = (delegate* unmanaged[Cdecl]<nint*, int>)Export(Compiler.Get(LoadCompiler), "nvrtcDestroyProgram");
 
             nint program;
             fixed (byte* text = Utf8(key.Source), file = "kernel.cu"u8, standard = "-std=c++17"u8,
@@ -93,18 +95,18 @@ internal static unsafe class Cuda
     public static void Launch(string name, string source, nint stream, uint blocks, uint threadsPerBlock, void** arguments)
     {
         // The handler may be on a thread that has no context yet: the stream says which is meant.
-        var contextOf = (delegate* unmanaged[Cdecl]<nint, nint*, int>)Export(Driver, "cuStreamGetCtx");
-        var makeCurrent = (delegate* unmanaged[Cdecl]<nint, int>)Export(Driver, "cuCtxSetCurrent");
+        var contextOf = (delegate* unmanaged[Cdecl]<nint, nint*, int>)Export(Driver.Get(LoadDriver), "cuStreamGetCtx");
+        var makeCurrent = (delegate* unmanaged[Cdecl]<nint, int>)Export(Driver.Get(LoadDriver), "cuCtxSetCurrent");
         nint context;
         Ok(contextOf(stream, &context), "find the GPU's context");
         Ok(makeCurrent(context), "use the GPU's context");
 
         nint function = Loaded.GetOrAdd((context, source), _ =>
         {
-            var deviceOf = (delegate* unmanaged[Cdecl]<int*, int>)Export(Driver, "cuCtxGetDevice");
-            var attribute = (delegate* unmanaged[Cdecl]<int*, int, int, int>)Export(Driver, "cuDeviceGetAttribute");
-            var loadData = (delegate* unmanaged[Cdecl]<nint*, byte*, int>)Export(Driver, "cuModuleLoadData");
-            var getFunction = (delegate* unmanaged[Cdecl]<nint*, nint, byte*, int>)Export(Driver, "cuModuleGetFunction");
+            var deviceOf = (delegate* unmanaged[Cdecl]<int*, int>)Export(Driver.Get(LoadDriver), "cuCtxGetDevice");
+            var attribute = (delegate* unmanaged[Cdecl]<int*, int, int, int>)Export(Driver.Get(LoadDriver), "cuDeviceGetAttribute");
+            var loadData = (delegate* unmanaged[Cdecl]<nint*, byte*, int>)Export(Driver.Get(LoadDriver), "cuModuleLoadData");
+            var getFunction = (delegate* unmanaged[Cdecl]<nint*, nint, byte*, int>)Export(Driver.Get(LoadDriver), "cuModuleGetFunction");
             const int major = 75, minor = 76;
             int device, high, low;
             Ok(deviceOf(&device), "find the GPU");
@@ -123,7 +125,7 @@ internal static unsafe class Cuda
         });
 
         var launch = (delegate* unmanaged[Cdecl]<nint, uint, uint, uint, uint, uint, uint, uint, nint, void**, void**, int>)
-            Export(Driver, "cuLaunchKernel");
+            Export(Driver.Get(LoadDriver), "cuLaunchKernel");
         Ok(launch(function, blocks, 1, 1, threadsPerBlock, 1, 1, 0, stream, arguments, null), $"run the CUDA code of {name}");
     }
 

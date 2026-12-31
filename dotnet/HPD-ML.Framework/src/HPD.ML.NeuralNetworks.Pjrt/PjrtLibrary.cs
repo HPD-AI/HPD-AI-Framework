@@ -34,8 +34,23 @@ internal sealed unsafe class PjrtLibrary
     /// <summary>How many devices of this machine the plugin offers.</summary>
     public int Devices => _devices.Length;
 
-    /// <summary>Everything about the plugin and the device that a compiled program could depend on.</summary>
-    public string Identity { get; }
+    // What a compiled program could depend on beside its text and settings: of the plugin, and of each device.
+    private readonly string _plugin;
+    private readonly string[] _descriptions;
+    private readonly string? _flags; // XLA reads them once, when it starts
+
+    /// <summary>Everything about the plugin and the devices that a program compiled for them could depend on.</summary>
+    /// <param name="devices">The devices it runs on, in their order.</param>
+    public string Identity(ReadOnlySpan<int> devices)
+    {
+        var described = new string[devices.Length];
+        for (int i = 0; i < described.Length; i++)
+            described[i] = _descriptions[devices[i]];
+        return Identify(_plugin, _flags, described);
+    }
+
+    internal static string Identify(string plugin, string? flags, IReadOnlyList<string> devices)
+        => string.Join('\n', [plugin, $"XLA_FLAGS={flags}", .. devices]);
 
     /// <summary>What the plugin calls its platform, such as "cpu" or "cuda".</summary>
     public string Platform { get; }
@@ -169,6 +184,8 @@ internal sealed unsafe class PjrtLibrary
             _devices[i] = (nint)devices.addressable_devices[i];
 
         _ids = new int[_devices.Length];
+        _descriptions = new string[_devices.Length];
+        _flags = Environment.GetEnvironmentVariable("XLA_FLAGS");
         _memories = [new nint[_devices.Length], new nint[_devices.Length]];
         for (int i = 0; i < _devices.Length; i++)
         {
@@ -177,6 +194,12 @@ internal sealed unsafe class PjrtLibrary
                 struct_size = (nuint)PjrtStructSizes.PJRT_Device_GetDescription_Args, device = (PJRT_Device*)_devices[i]
             };
             Check(_api->PJRT_Device_GetDescription(&about), "describe a device");
+            var debug = new PJRT_DeviceDescription_DebugString_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_DeviceDescription_DebugString_Args, device_description = about.device_description
+            };
+            Check(_api->PJRT_DeviceDescription_DebugString(&debug), "describe a device");
+            _descriptions[i] = Text(debug.debug_string, debug.debug_string_size);
             var number = new PJRT_DeviceDescription_Id_Args
             {
                 struct_size = (nuint)PjrtStructSizes.PJRT_DeviceDescription_Id_Args, device_description = about.device_description
@@ -217,22 +240,11 @@ internal sealed unsafe class PjrtLibrary
         };
         Check(_api->PJRT_Client_PlatformVersion(&build), "give the platform's version");
 
-        var described = new PJRT_Device_GetDescription_Args
-        {
-            struct_size = (nuint)PjrtStructSizes.PJRT_Device_GetDescription_Args, device = (PJRT_Device*)_devices[0]
-        };
-        Check(_api->PJRT_Device_GetDescription(&described), "describe the device");
-        var debug = new PJRT_DeviceDescription_DebugString_Args
-        {
-            struct_size = (nuint)PjrtStructSizes.PJRT_DeviceDescription_DebugString_Args, device_description = described.device_description
-        };
-        Check(_api->PJRT_DeviceDescription_DebugString(&debug), "describe the device");
-
         // The plugin file too: two builds of a plugin may give the same versions.
         var info = new FileInfo(file);
-        Identity = string.Join('\n',
+        _plugin = string.Join('\n',
             $"{version.major_version}.{version.minor_version}", Platform, Text(build.platform_version, build.platform_version_size),
-            Text(debug.debug_string, debug.debug_string_size), _devices.Length, info.Length, info.LastWriteTimeUtc.Ticks, RuntimeInformation.ProcessArchitecture);
+            _devices.Length, info.Length, info.LastWriteTimeUtc.Ticks, RuntimeInformation.ProcessArchitecture);
     }
 
     /// <summary>What the plugins call the computer's memory that the device can reach fast.</summary>
@@ -356,6 +368,16 @@ internal sealed unsafe class PjrtLibrary
         private long _bytes;
 
         public long Most { get; private set; }
+
+        /// <summary>The bytes of the buffers that are there now, of those made since counting began.</summary>
+        public long Live
+        {
+            get
+            {
+                lock (_live)
+                    return _bytes;
+            }
+        }
 
         public void Restart()
         {
@@ -593,6 +615,8 @@ internal sealed unsafe class PjrtLibrary
         // Programs that move numbers between devices are started and finished one at a time: two that start at once may
         // reach the devices in different orders, and then each waits for the other for ever.
         using var turn = devices > 1 ? AmongDevices.EnterScope() : default;
+        if (devices > 1)
+            UserOperations.TakeRefusal();
         Check(_api->PJRT_LoadedExecutable_Execute(&args), "run a step");
         // Every one is waited for, so that none goes on after a buffer of this run is freed.
         Exception? failed = null;
@@ -606,6 +630,8 @@ internal sealed unsafe class PjrtLibrary
                 failed ??= error;
             }
         GC.KeepAlive(executable);
+        if (devices > 1 && UserOperations.TakeRefusal() is { } refused)
+            failed = new PjrtException($"PJRT could not run a step: {refused}");
         if (failed is not null)
             throw failed;
         if (Metered is not null)

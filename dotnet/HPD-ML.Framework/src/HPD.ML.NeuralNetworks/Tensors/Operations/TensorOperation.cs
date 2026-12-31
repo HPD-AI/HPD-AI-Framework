@@ -254,10 +254,9 @@ internal sealed class UserOperation(string name, OperationShape shape, Processor
 
             // Every input that has this axis is cut along it, and the others are whole.
             Use[] each = [.. shape.Inputs.Select(x => x.IndexOf(axis) is >= 0 and var d ? Use.Split(d) : Use.Whole)];
-            return inResult >= 0
-                ? new(Use.Split(inResult), each)
-                // What your code adds up cannot leave padding out, so every device must get as much.
-                : new(Use.Partial, each) { EvenOnly = true };
+            // Your code cannot be told which of what it is given is padding, so it gets none: every device must get as much,
+            // and else each computes the whole.
+            return new(inResult >= 0 ? Use.Split(inResult) : Use.Partial, each) { EvenOnly = true };
         }
         return Way.Whole(t);
     }

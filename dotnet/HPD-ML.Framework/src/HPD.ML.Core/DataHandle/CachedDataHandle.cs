@@ -6,38 +6,41 @@ using HPD.ML.Abstractions;
 
 /// <summary>
 /// Lazily materializes an inner IDataHandle on first access.
-/// Thread-safe via Lazy&lt;T&gt;.
+/// Thread-safe. A read that fails is not remembered: the next access reads again.
 /// </summary>
 public sealed class CachedDataHandle : IDataHandle, IRowsElsewhere
 {
     private readonly IDataHandle _inner;
-    private readonly Lazy<IDataHandle> _materialized;
+    private IDataHandle? _materialized;
+    private object? _materializing;
 
     public CachedDataHandle(IDataHandle inner)
     {
         _inner = inner;
-        _materialized = new Lazy<IDataHandle>(() => inner.Materialize());
     }
 
-    IDataHandle IRowsElsewhere.Rows => _materialized.Value;
+    private IDataHandle Materialized
+        => LazyInitializer.EnsureInitialized(ref _materialized, ref _materializing, _inner.Materialize);
+
+    IDataHandle IRowsElsewhere.Rows => Materialized;
 
     public ISchema Schema => _inner.Schema;
-    public long? RowCount => _materialized.IsValueCreated ? _materialized.Value.RowCount : _inner.RowCount;
+    public long? RowCount => Volatile.Read(ref _materialized) is { } read ? read.RowCount : _inner.RowCount;
     public OrderingPolicy Ordering => _inner.Ordering;
 
     public MaterializationCapabilities Capabilities
-        => _materialized.IsValueCreated ? _materialized.Value.Capabilities : _inner.Capabilities;
+        => Volatile.Read(ref _materialized) is { } read ? read.Capabilities : _inner.Capabilities;
 
     public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
-        => _materialized.Value.GetCursor(columnsNeeded);
+        => Materialized.GetCursor(columnsNeeded);
 
-    public IDataHandle Materialize() => _materialized.Value;
+    public IDataHandle Materialize() => Materialized;
 
     public IAsyncEnumerable<IRow> StreamRows(CancellationToken ct = default)
-        => _materialized.Value.StreamRows(ct);
+        => Materialized.StreamRows(ct);
 
     public bool TryGetColumnBatch<T>(
         string columnName, int startRow, int rowCount,
         out ReadOnlyTensorSpan<T> batch) where T : unmanaged, INumber<T>
-        => _materialized.Value.TryGetColumnBatch(columnName, startRow, rowCount, out batch);
+        => Materialized.TryGetColumnBatch(columnName, startRow, rowCount, out batch);
 }

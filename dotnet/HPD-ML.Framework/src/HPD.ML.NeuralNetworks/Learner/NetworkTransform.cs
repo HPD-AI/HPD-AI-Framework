@@ -7,7 +7,7 @@ using HPD.ML.Core;
 /// <summary>Predicts with a trained network, many rows at a time. Several threads may use it at once.</summary>
 internal sealed class NetworkTransform : ITransform, IRequiresColumns
 {
-    private readonly ConcurrentDictionary<string, Lazy<IPrepared>> _compiled = new();
+    private readonly ConcurrentDictionary<string, Once<IPrepared>> _compiled = new();
     private readonly Tensor[] _leaves;
     private readonly Stored[] _stored; // whose numbers each of those is
     private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
@@ -136,10 +136,10 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
 
     private float[] Run(Values[] inputs)
     {
-        // Lazy, so that threads that need the same shape at once compile it once.
+        // Once, so that threads that need the same shape at once compile it once.
         var program = _compiled.GetOrAdd(
             string.Join(";", inputs.Select(v => string.Join(",", v.Shape))),
-            _ => new(() => Compile([.. inputs.Select(v => v.Shape)]))).Value;
+            _ => new()).Get(() => Compile([.. inputs.Select(v => v.Shape)]));
         float[][] outputs = [.. program.Graph.Outputs.Select(o => new float[o.Length])];
         // All weights are frozen, so the place for held values stays empty.
         program.Run([.. inputs.Select(v => v.Data)], program.Hold(), outputs);

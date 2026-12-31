@@ -10,6 +10,9 @@ using System.Runtime.InteropServices;
 ///
 /// A program names an operation by a number of this process. A saved program is only taken for a step whose text is the
 /// same, numbers included, so it calls what this run means by them.
+///
+/// Where several devices run a program, a failure is not told to XLA: the others would wait among devices for the one
+/// that stopped, and XLA then ends the process. The program goes on instead, and what it gave is thrown away.
 /// </summary>
 internal static unsafe class UserOperations
 {
@@ -22,6 +25,12 @@ internal static unsafe class UserOperations
     // Offsets in the structs of xla/ffi/api/c_api.h, in a 64-bit process. The C# conformance tests run through all of them.
     private const int FrameExtension = 8, FrameApi = 16, FrameStage = 32, FrameArguments = 40, FrameResults = 80, FrameAttributes = 120;
     private const int ExecuteStage = 3, MetadataExtension = 1, InvalidArgument = 3, Internal = 13, Float32 = 11;
+
+    // Of the one program among devices that runs now: PjrtLibrary runs them one at a time.
+    private static string? _refused;
+
+    /// <summary>Why a call failed in the program among devices that ran last, or null; and forgets it.</summary>
+    public static string? TakeRefusal() => Interlocked.Exchange(ref _refused, null);
 
     /// <summary>The number by which a program names this operation.</summary>
     public static long Id(UserOperation operation)
@@ -76,7 +85,8 @@ internal static unsafe class UserOperations
     {
         // One setting, the number of the operation.
         byte* setting = **(byte***)(frame + FrameAttributes + 40);
-        long id = **(long**)(setting + 8);
+        long named = **(long**)(setting + 8), id = Math.Abs(named);
+        bool among = named < 0;
         if (!ById.TryGetValue(id, out var operation))
             throw new InvalidOperationException($"There is no operation with the number {id} in this process.");
 
@@ -104,18 +114,26 @@ internal static unsafe class UserOperations
         }
         nint made = *(nint*)(result + 24);
 
-        if (gpu)
-        {
-            Launch(frame, operation, data, made, sizes);
-            return;
-        }
         int count = 1;
         foreach (char axis in shape.Result)
             count = checked(count * sizes[shape.Names.IndexOf(axis)]);
-        operation.Cpu(new OperationCall(
-            new((float*)data[0], lengths[0]), new((float*)data[1], lengths[1]),
-            new((float*)data[2], lengths[2]), new((float*)data[3], lengths[3]),
-            new((float*)made, count), shape.Names, sizes));
+        try
+        {
+            if (gpu)
+                Launch(frame, operation, data, made, sizes);
+            else
+                operation.Cpu(new OperationCall(
+                    new((float*)data[0], lengths[0]), new((float*)data[1], lengths[1]),
+                    new((float*)data[2], lengths[2]), new((float*)data[3], lengths[3]),
+                    new((float*)made, count), shape.Names, sizes));
+        }
+        catch (Exception failed) when (among)
+        {
+            Interlocked.CompareExchange(
+                ref _refused, failed is ArgumentException ? failed.Message : $"{failed.GetType().Name}: {failed.Message}", null);
+            if (!gpu)
+                new Span<float>((float*)made, count).Clear();
+        }
     }
 
     private static void Launch(byte* frame, UserOperation operation, nint* inputs, nint output, ReadOnlySpan<int> sizes)

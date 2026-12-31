@@ -135,7 +135,8 @@ public abstract class Stored
         (Leaf, Small, Value) = (leaf, numbers, null);
     }
 
-    private void CheckShape(string name, int[] shape)
+    /// <summary>Throws if numbers of this shape, saved under this name, cannot be taken.</summary>
+    internal void CheckShape(string name, int[] shape)
     {
         if (Leaf is not null && !Leaf.Sizes.SequenceEqual(shape))
             throw new InvalidDataException(

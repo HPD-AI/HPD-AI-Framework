@@ -87,7 +87,8 @@ step with `new Step(..., placement: placement.Of(network))`.
   receives in a run. Its working memory is an estimate from the order of the operations. What cannot be done is refused then: a split that would give one GPU all of an 8 or 4 bit weight
   (cuts fall at multiples of 32 and of the head size), a split whose weight is put together again before use, and a step
   that certainly does not fit a device that says how much memory it has.
-- An operation of your own that adds up along an axis is split along it only if every GPU gets as much.
+- An operation of your own is split along an axis only if every GPU gets as much, so that it never sees made-up rows. Where
+  your code throws on one GPU, the step fails with its words and nothing changes.
 - A split that does not fit the network, such as two `Outputs` layers in a row, moves numbers between GPUs and saves less.
 - Nothing is chosen for you by memory, and a placement decides only how fast a run is, never what comes out.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.

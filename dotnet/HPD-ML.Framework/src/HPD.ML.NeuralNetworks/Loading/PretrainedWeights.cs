@@ -13,7 +13,8 @@ public static class PretrainedWeights
     {
         /// <summary>
         /// Takes every weight of the network from the file. A weight that is not found, or a tensor of the file that is not
-        /// used, is an error. Sizes that do not fit the network show when it first runs.
+        /// used, is an error, and so is a size that does not fit a weight that has its shape; then no weight is changed.
+        /// For a network that has not run, sizes that do not fit show when it first does.
         /// </summary>
         /// <param name="file">The file.</param>
         /// <param name="source">For the name of each weight here, such as <c>blocks[0].first.scale</c>, where it is.</param>
@@ -32,6 +33,7 @@ public static class PretrainedWeights
             // Nothing is changed before all of the file has been read and found to be right.
             var all = new List<Action>();
             float[] room = []; // for a matrix that is made small, used again for each
+            var shapes = new Dictionary<Stored, int[]>(); // one that two layers share must be given one shape
             foreach (var (name, stored) in network.Numbers())
             {
                 var from = source(name);
@@ -62,6 +64,12 @@ public static class PretrainedWeights
                         data.AsSpan(row * whole + from.Part * width, width).CopyTo(part.AsSpan(row * width));
                     (data, shape[^1]) = (part, width);
                 }
+
+                stored.CheckShape(from.Name, shape);
+                if (shapes.TryGetValue(stored, out var before) && !before.SequenceEqual(shape))
+                    throw new InvalidDataException(
+                        $"'{name}' is shared, and is {Tensor.Describe(before)} in one place of the file and {Tensor.Describe(shape)} in '{from.Name}'.");
+                shapes[stored] = shape;
 
                 if (small is { } type)
                 {

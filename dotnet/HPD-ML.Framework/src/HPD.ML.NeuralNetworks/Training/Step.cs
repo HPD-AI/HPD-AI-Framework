@@ -11,6 +11,7 @@ using System.Globalization;
 /// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
 /// and how often it has run in it.
 /// A <see cref="Cache"/> keeps what it holds from run to run, except inside a fit: there every run starts with empty ones.
+/// A run that fails changes no weight and no state, and if it was to write into a cache, empties all caches of the step.
 /// With several devices, each holds its part of it, such as the heads of an attention that is split.
 /// A run whose gradients are not finite is not applied: the weights, states and what optimizers remember stay what they
 /// were, though the rest of that run already saw the new ones. After 10 such updates in a row, <see cref="Run(Values[])"/> throws.
@@ -135,13 +136,18 @@ public sealed class Step(
         Enter();
         try
         {
-            foreach (var (_, value) in _caches.Values)
-                value.Clear();
+            Empty();
         }
         finally
         {
             Volatile.Write(ref _running, 0);
         }
+    }
+
+    private void Empty()
+    {
+        foreach (var (_, value) in _caches.Values)
+            value.Clear();
     }
 
     private void Enter()
@@ -217,10 +223,22 @@ public sealed class Step(
         // What is only looked at here stays from run to run, so that looking costs no new arrays.
         step.Watched.CopyTo(step.Outputs, step.Shapes.Length);
 
-        step.Program.Run(step.Inputs, step.Held, step.Outputs);
+        try
+        {
+            step.Program.Run(step.Inputs, step.Held, step.Outputs);
+        }
+        catch when (step.Program.Graph.Updates.Any(u => u.Weight >= step.Used.Length))
+        {
+            // What it wrote into a cache may be lost, and what counts what is in it may not: all start again together.
+            Empty();
+            throw;
+        }
         _runs++;
         foreach (var (waiting, at) in step.Waiting)
-            waiting.Memory.Ran(step.Outputs[at + 2][0] > 0, step.Outputs[at], step.Outputs[at + 1]);
+        {
+            bool used = waiting.NewLines is not null;
+            waiting.Memory.Ran(step.Outputs[at][0] > 0, used ? step.Outputs[at + 1] : null, used ? step.Outputs[at + 2] : null);
+        }
         LastNotFinite = false;
         if (step.Watched.Length > 0)
             Watch(step.Watched, run);
@@ -324,7 +342,16 @@ public sealed class Step(
                 var values = program.Hold();
                 for (int i = 0; i < caches.Length; i++)
                     values[i] = caches[i].Value.Value;
-                program.Run([Array.ConvertAll(rows, r => (float)r)], values, []);
+                try
+                {
+                    program.Run([Array.ConvertAll(rows, r => (float)r)], values, []);
+                }
+                catch
+                {
+                    // Some rows may have moved and others not.
+                    Empty();
+                    throw;
+                }
             }
         }
         finally
@@ -352,7 +379,9 @@ public sealed class Step(
         foreach (var one in recording.Waiting)
         {
             waiting.Add((one, outputs.Count));
-            outputs.AddRange([one.NewLines, one.NewNumbers, one.Apply]);
+            outputs.Add(one.Apply);
+            if (one.NewLines is not null)
+                outputs.AddRange([one.NewLines, one.NewNumbers!]);
         }
         Stored[] used = [.. recording.Now.Keys];
         var caches = recording.Caches.ToArray();
@@ -451,7 +480,8 @@ public sealed class Step(
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Take(shown).Select(o => o.Sizes)],
             [.. built.Inputs.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
-            [.. built.Waiting]);
+            [.. built.Waiting],
+            [.. recording.Updates.Where(u => u.Apply is not null).Select(u => (u.By, u.By.AddingWeights))]);
     }
 
     /// <summary>
@@ -484,6 +514,13 @@ public sealed class Step(
             }
             foreach (var stored in update.Written)
                 guards[stored] = guard;
+            foreach (var (written, due) in update.Late)
+            {
+                int late = outputs.Count;
+                outputs.Add(given + Tensor.Where(due, update.Used, float.NaN));
+                foreach (var stored in written)
+                    guards[stored] = late;
+            }
         }
         return guards;
     }
@@ -539,6 +576,7 @@ public sealed class Step(
     /// <param name="Shapes">The shapes of what it gives and prints, without what is watched.</param>
     /// <param name="TableSizes">The inputs that pick lines of a table, and how many lines that has.</param>
     /// <param name="Waiting">The optimizer rows that wait, and where the outputs of what to add to them start.</param>
+    /// <param name="Adding">The optimizers that add up batches in it, and for how many weights each did when it was made.</param>
     private sealed record Recorded(
         int[][] For,
         bool[] PerRow,
@@ -555,7 +593,8 @@ public sealed class Step(
         string[] Prints,
         int[][] Shapes,
         (int Input, int Lines)[] TableSizes,
-        (Waiting Rows, int At)[] Waiting)
+        (Waiting Rows, int At)[] Waiting,
+        (Optimizer By, int Weights)[] Adding)
     {
         public bool Outdated
         {
@@ -563,6 +602,10 @@ public sealed class Step(
             {
                 for (int i = 0; i < Used.Length; i++)
                     if (Used[i].Leaf != Program.Graph.Weights[i])
+                        return true;
+                // An optimizer adds up the gradients of a weight that this step does not know of, and could not change.
+                foreach (var (by, weights) in Adding)
+                    if (by.AddingWeights != weights)
                         return true;
                 return false;
             }

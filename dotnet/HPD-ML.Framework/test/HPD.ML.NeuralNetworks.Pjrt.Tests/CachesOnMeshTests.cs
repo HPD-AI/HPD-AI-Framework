@@ -170,6 +170,74 @@ public sealed class CachesOnMeshTests : IDisposable
         }
     }
 
+    /// <summary>Several words are read after others are already remembered, with the caches split.</summary>
+    [PjrtFact]
+    public void APromptReadInSeveralChunks_GivesTheScoresOfTheWholeText()
+    {
+        using var used = Engine.Use(_engine);
+        var network = NewGpt2();
+        int[] text = [3, 14, 15, 9, 26, 5, 35, 8, 9, 7, 9];
+        var whole = Predicting(network, Placement.OneDevice).Run(Ids(1, 11, text))[0].Data;
+        foreach (int devices in Counts)
+        {
+            var reads = Predicting(network, Split(network, devices));
+            var given = new List<float>();
+            foreach (var (at, length) in new[] { (0, 4), (4, 4), (8, 1), (9, 2) })
+                given.AddRange(reads.Run(Ids(1, length, text[at..(at + length)]))[0].Data);
+            Near.Check(whole, [.. given], 1e-4f, $"{devices} devices");
+        }
+    }
+
+    /// <summary>3 rows, which 2 devices cannot share evenly, some taken twice by the reordering.</summary>
+    [PjrtFact]
+    public void ThreeRows_AreReordered_OnDevicesThatCannotShareThemEvenly()
+    {
+        using var used = Engine.Use(_engine);
+        var network = NewGpt2();
+        int[][] texts = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+        int[] from = [1, 1, 2], next = [13, 14, 15];
+        var expected = Predicting(network, Placement.OneDevice)
+            .Run(Ids(3, 4, [.. from.SelectMany((row, i) => texts[row].Append(next[i]))]))[0];
+        int words = expected.Shape[2];
+        float[] last = [.. Enumerable.Range(0, 3).SelectMany(row => expected.Data.Skip((row * 4 + 3) * words).Take(words))];
+        foreach (int devices in Counts)
+        {
+            var mesh = Mesh.Over(Devices.First(devices)).Axis(out var data);
+            var step = Predicting(network, Placement.For<Gpt2>(mesh, (p, _) => p.Rows(data)).Of(network));
+            step.Run(Ids(3, 3, [.. texts.SelectMany(t => t)]));
+            step.ReorderCaches(from);
+            Near.Check(last, step.Run(Ids(3, 1, next))[0].Data, 1e-4f, $"{devices} devices");
+        }
+    }
+
+    /// <summary>3 heads, which 2 and 4 devices cannot share evenly: of 4, one has none.</summary>
+    [Theory]
+    [InlineData(WeightFormat.Float)]
+    [InlineData(WeightFormat.Int8)]
+    public void FewerHeadsThanDevices_WriteTheWordsOfOneDevice(WeightFormat format)
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        using var used = Engine.Use(_engine);
+        var network = new Gpt2(Words, Length, 96, Layers, 3);
+        Predicting(network, Placement.OneDevice).Run(Ids(1, 1, 0));
+        if (format != WeightFormat.Float)
+            network.Shrink(format);
+        var options = new GenerationOptions { MaxNewTokens = 8, PromptChunk = 4 };
+        int[] prompt = [3, 14, 15, 9, 26];
+        var expected = new Generator(network, options).Complete(prompt)[0].Tokens;
+        foreach (int devices in Counts)
+        {
+            var mesh = Mesh.Over(Devices.First(devices)).Axis(out var share);
+            var placement = Placement.For<Gpt2>(mesh, (p, net) =>
+            {
+                foreach (var block in net.Blocks)
+                    p.Split(block.Attention, Shard.Heads, share);
+            }).Of(network);
+            Assert.Equal(expected, new Generator(network, options, placement: placement).Complete(prompt)[0].Tokens);
+        }
+    }
+
     /// <summary>One placement trains a model and predicts with it, and a runtime serves it on the same devices.</summary>
     [PjrtFact]
     public async Task AModel_PredictsOnThePlacementItWasTrainedWith()

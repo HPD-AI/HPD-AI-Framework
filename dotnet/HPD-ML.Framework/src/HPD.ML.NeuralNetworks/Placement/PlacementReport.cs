@@ -157,6 +157,11 @@ public sealed record PlacementReport
         var stretches = window is { } floor ? Stretch.Cut(each, away, floor) : null;
         var (working, largest, written) = stretches is null ? Working(each) : Working(each, stretches, away);
         working += Overlap(each, parts);
+        // A table of which rows are written has a second array on a device, and the rows of the last write are kept to
+        // bring it up to date: see the engines that hold it.
+        working += graph.Updates.Where(u => u.Rows is not null && !away[u.Weight])
+            .Sum(u => Bytes(stored[u.Weight], graph.Weights[u.Weight].Sizes)
+                      + u.Rows!.Length * sizeof(float) + u.Value.Length * sizeof(float));
         // Where there are no stretches but there is a device's memory to take them to, they are there for the whole run.
         if (stretches is null && window is not null)
             (working, largest) = (working + host, largest + host);

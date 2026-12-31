@@ -138,18 +138,23 @@ internal sealed class Recording : IDisposable
 /// <param name="Room">For how many rows <paramref name="Lines"/> and <paramref name="Numbers"/> have room, 0 if there are none.</param>
 /// <param name="Lines">The input for the lines of the rows that wait, or null.</param>
 /// <param name="Numbers">The input for their numbers, or null.</param>
-/// <param name="NewLines">The lines of this batch.</param>
+/// <param name="NewLines">The lines of this batch, or null if it does not use the weight.</param>
 /// <param name="NewNumbers">Their numbers.</param>
 /// <param name="Apply">1 when the update is made, and then nothing waits any more.</param>
 internal sealed record Waiting(
-    Optimizer.Memory Memory, int Room, Tensor? Lines, Tensor? Numbers, Tensor NewLines, Tensor NewNumbers, Tensor Apply);
+    Optimizer.Memory Memory, int Room, Tensor? Lines, Tensor? Numbers, Tensor? NewLines, Tensor? NewNumbers, Tensor Apply);
 
 /// <summary>What one call of Update did.</summary>
+/// <param name="By">The optimizer.</param>
+/// <param name="Late">
+/// The same as <paramref name="Written"/> for each weight that this batch does not use, which is changed only if an
+/// earlier one did: <c>Due</c> is 1 then.
+/// </param>
 /// <param name="Written">The weights and what is remembered about them, which only change if the step is applied.</param>
 /// <param name="Given">The sum of the squares of its gradients.</param>
 /// <param name="Used">The same of those that change the weights: of the added up ones, if they were added up.</param>
 /// <param name="Apply">Null to change the weights now, and else 1 when it does and 0 when it only adds up.</param>
 /// <param name="Gradients">The gradients it takes of whole weights, added up over the batches if they are.</param>
 internal sealed record Updated(
-    List<Stored> Written, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate,
+    Optimizer By, List<Stored> Written, List<(List<Stored> Written, Tensor Due)> Late, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate,
     List<(Weight Weight, Tensor Gradient)> Gradients);
