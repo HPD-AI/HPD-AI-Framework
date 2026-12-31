@@ -197,7 +197,7 @@ app.MapGet("/hpd-offer", async () =>
 {
     probe.Mode = "HPD offers";
     offered = await WebRtcCall.OfferAsync(options);
-    return Results.Text(offered.LocalDescription, "application/sdp");
+    return Results.Text(offered.LocalDescription.Sdp, "application/sdp");
 });
 app.MapPost("/hpd-answer", async (HttpRequest request) =>
 {
@@ -205,7 +205,7 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
     // The path is selected during AcceptAnswerAsync, so the lossy wrapper goes in before it (a browser-offered call reaches its handler
     // already connected, too late for the wrapper).
     loss?.Install(call);
-    await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
+    await call.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = await new StreamReader(request.Body).ReadToEndAsync() });
     _ = Task.Run(async () => { await probe.RunAsync(call, CancellationToken.None); await call.DisposeAsync(); });
     return Results.Text("ok");
 });

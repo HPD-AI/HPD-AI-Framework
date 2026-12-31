@@ -3,7 +3,7 @@
 import { CandidateTrickler } from './candidates.js';
 import { checkDtmf, playDtmf } from './dtmf.js';
 import { ControlChannel, applyRequest, checkRequest } from './control.js';
-import type { WebRtcCandidate, WebRtcOfferResponse } from './generated/models.js';
+import type { WebRtcCandidate, WebRtcOfferResponse, WebRtcSectionKind } from './generated/models.js';
 import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
 import { RealtimeMediaError } from './http.js';
 import { Playback } from './playback.js';
@@ -42,11 +42,11 @@ const DefaultReconnect: Required<ReconnectPolicy> = { limitMs: 120_000, delayMs:
 
 const hidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
 
-/**
- * The order sections are first offered in. The server gives each section its role by kind and order: the first video
- * section is the camera, the second the screen.
- */
+/** The order sections are first offered in. It says nothing to the server, which goes by their names. */
 const Roles: readonly MediaKind[] = ['audio', 'video', 'screen'];
+
+/** What an offer names each section (`sections`, by its `mid`). */
+const SectionNames: Record<MediaKind, WebRtcSectionKind> = { audio: 'voice', video: 'camera', screen: 'screen' };
 
 /** The sections that send a picture, by the name requests use. */
 const RequestSources: Record<VideoRequestSource, MediaKind> = { camera: 'video', screen: 'screen' };
@@ -1061,10 +1061,6 @@ export class RealtimeCall {
       if (!source.track) {
         return;
       }
-      // The screen is the second video section, so there must be a first.
-      if (kind === 'screen' && !this.sections.video) {
-        this.addSection('video');
-      }
       section = this.addSection(kind);
     }
     if (section.refused) {
@@ -1237,7 +1233,16 @@ export class RealtimeCall {
       section.offered = null;
     }
 
-    const offer = { sdp, type: 'offer' as const, pc_id: this.id, ...how };
+    // A refused section is left out: a browser may give its place to a new one, and the offer then has no such `mid`.
+    const sections: Record<string, WebRtcSectionKind> = {};
+    for (const kind of Roles) {
+      const section = this.sections[kind];
+      const mid = section && !section.refused ? section.transceiver.mid : null;
+      if (mid != null) {
+        sections[mid] = SectionNames[kind];
+      }
+    }
+    const offer = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...how };
     try {
       // The offer that makes the call may take its time; one for a call there is may vanish on a dead network.
       const response = this.id === null

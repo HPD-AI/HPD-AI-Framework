@@ -245,10 +245,10 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 
         private async Task ConnectBrowserAsync()
         {
-            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
+            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
             Assert.Equal(HttpStatusCode.OK, offered.StatusCode);
             JsonObject answer = (await offered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
-            await client.AcceptAnswerAsync((string)answer["sdp"]!);
+            await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)answer["sdp"]! });
             await client.WaitForConnectedAsync().WaitAsync(Timeout);
             Browser = await Pairing.Browser.WaitAsync(Timeout);
             Assert.Equal((string)answer["pc_id"]!, Browser.Id);

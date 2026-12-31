@@ -70,6 +70,12 @@ internal sealed class BrowserPeer : IAsyncDisposable
 
     public string Answer { get; private set; } = string.Empty;
 
+    /// <summary>What the answer names its sections.</summary>
+    public IReadOnlyDictionary<string, WebRtcSectionKind> AnswerNames { get; private set; } = new Dictionary<string, WebRtcSectionKind>();
+
+    /// <summary>What the peer names its sections in every offer; a section that is not here goes unnamed.</summary>
+    public Dictionary<WebRtcTransceiver, WebRtcSectionKind> Names { get; } = [];
+
     /// <summary>What the call is given of each offer, such as without its candidates.</summary>
     public Func<string, string> Offering { get; set; } = static sdp => sdp;
 
@@ -82,22 +88,42 @@ internal sealed class BrowserPeer : IAsyncDisposable
     public WebRtcTransceiver AddVideo() =>
         Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video, Direction = SdpMediaDirection.SendRecv });
 
+    public WebRtcTransceiver AddScreen(params string[] streams) => Add(RtpMediaKind.Video, WebRtcSectionKind.Screen, streams);
+
+    public WebRtcTransceiver AddScreenAudio(params string[] streams) => Add(RtpMediaKind.Audio, WebRtcSectionKind.ScreenAudio, streams);
+
+    private WebRtcTransceiver Add(RtpMediaKind kind, WebRtcSectionKind name, string[] streams)
+    {
+        WebRtcTransceiver added = Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = kind, Direction = SdpMediaDirection.SendRecv, StreamIds = streams });
+        Names[added] = name;
+        return added;
+    }
+
     /// <summary>Offers to the call: the first time as a new call, afterwards as a renegotiation.</summary>
     public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null, bool iceRestart = false)
     {
         await Connection.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
         WebRtcLocalOffer offer = await Connection.CreateOfferAsync(iceRestart);
         string sdp = Offering(offer.Description.Sdp);
+        var description = new WebRtcCallDescription
+        {
+            Sdp = sdp,
+            Sections = Names.Where(named => sdp.Contains($"\r\na=mid:{named.Key.Mid}\r\n", StringComparison.Ordinal))
+                .ToDictionary(named => named.Key.Mid, named => named.Value)
+        };
+        WebRtcCallDescription answered;
         if (!called)
         {
-            Call = await WebRtcCall.AnswerAsync(sdp, options!);
-            Answer = Call.LocalDescription;
+            Call = await WebRtcCall.AnswerAsync(description, options!);
+            answered = Call.LocalDescription;
             called = true;
         }
         else
         {
-            Answer = await Call.RenegotiateAsync(sdp).WaitAsync(Timeout);
+            answered = await Call.RenegotiateAsync(description).WaitAsync(Timeout);
         }
+
+        (Answer, AnswerNames) = (answered.Sdp, answered.Sections);
 
         Assert.Equal(WebRtcSessionStatus.Success, await Connection.SetRemoteAnswerAsync(Answering(Answer), offer.OfferId));
         return Call;
@@ -146,7 +172,7 @@ internal sealed class BrowserPeer : IAsyncDisposable
         return received;
     }
 
-    public AudioPipeline StartAudio(WebRtcTransceiver transceiver, IAudioFrameViewSink sink)
+    public AudioPipeline StartAudio(WebRtcTransceiver transceiver, IAudioFrameViewSink sink, RtpAudioCodec? codec = null, AudioEncodingOptions? encoding = null)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation!;
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -163,8 +189,9 @@ internal sealed class BrowserPeer : IAsyncDisposable
             Sender = transceiver.Sender,
             Receivers = [transceiver.Receiver],
             MediaMap = map!,
-            Codecs = RtpAudioCodec.Combine([RtpAudioCodec.Pcmu()]),
-            InboundAudioSink = sink
+            Codecs = RtpAudioCodec.Combine([codec ?? RtpAudioCodec.Pcmu()]),
+            InboundAudioSink = sink,
+            Encoding = encoding ?? new AudioEncodingOptions()
         });
         running.Add(pipeline);
         return pipeline;

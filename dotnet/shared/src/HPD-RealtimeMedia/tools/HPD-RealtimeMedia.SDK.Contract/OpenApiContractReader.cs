@@ -199,6 +199,13 @@ public static class OpenApiContractReader
                 HashSet<string> required = schema.TryGetProperty("required", out JsonElement r)
                     ? [.. r.EnumerateArray().Select(value => value.GetString()!)]
                     : [];
+                // An object with a schema for further properties, and none of its own, is a map from a string to it.
+                if (schema.TryGetProperty("additionalProperties", out JsonElement further) && further.ValueKind == JsonValueKind.Object &&
+                    !schema.TryGetProperty("properties", out _))
+                {
+                    return new RealtimeMediaTypeIr("map", Nullable: nullable, ItemType: ReadType(further, at + ".additionalProperties"), Description: description);
+                }
+
                 var properties = new List<RealtimeMediaPropertyIr>();
                 if (schema.TryGetProperty("properties", out JsonElement props))
                 {

@@ -21,7 +21,7 @@ public sealed record RealtimeMediaTypeDefinitionIr(string ComponentId, RealtimeM
 
 /// <summary>
 /// A structural type. <see cref="Kind"/> is <c>object</c>, <c>enum</c>, <c>array</c>,
-/// <c>primitive</c>, or <c>reference</c>; members that do not apply are null.
+/// <c>primitive</c>, <c>reference</c>, or <c>map</c> (from a string to <see cref="ItemType"/>); members that do not apply are null.
 /// </summary>
 public sealed record RealtimeMediaTypeIr(
     string Kind,

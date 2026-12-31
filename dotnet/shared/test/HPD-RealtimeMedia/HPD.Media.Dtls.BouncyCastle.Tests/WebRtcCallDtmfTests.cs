@@ -29,20 +29,20 @@ public sealed class WebRtcCallDtmfTests
     {
         WebRtcCallOptions both = Options with { Codecs = [RtpAudioCodec.Opus(RtpAudioCodec.Pcmu().Factory), RtpAudioCodec.Pcmu()] };
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(both);
-        Assert.Contains("a=rtpmap:110 telephone-event/48000", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("a=fmtp:110 0-15", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("a=rtpmap:126 telephone-event/8000", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("a=fmtp:126 0-15", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("m=audio 9 UDP/TLS/RTP/SAVPF 111 0 110 126", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:110 telephone-event/48000", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("a=fmtp:110 0-15", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:126 telephone-event/8000", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("a=fmtp:126 0-15", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("m=audio 9 UDP/TLS/RTP/SAVPF 111 0 110 126", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
 
         // A PCMU-only answerer keeps telephone-event/8000 and drops /48000 (pjmedia sdp_neg.c:1715-1780).
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options with { Codecs = [RtpAudioCodec.Pcmu()] });
-        Assert.Contains("a=rtpmap:126 telephone-event/8000", answerer.LocalDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("telephone-event/48000", answerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:126 telephone-event/8000", answerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("telephone-event/48000", answerer.LocalDescription.Sdp, StringComparison.Ordinal);
 
         // Without telephone events nothing is added.
         await using WebRtcCall plain = await WebRtcCall.OfferAsync(Options with { Codecs = [RtpAudioCodec.Pcmu()], TelephoneEvents = false });
-        Assert.DoesNotContain("telephone-event", plain.LocalDescription, StringComparison.Ordinal);
+        Assert.DoesNotContain("telephone-event", plain.LocalDescription.Sdp, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public sealed class WebRtcCallDtmfTests
     {
         WebRtcCallOptions clash = Options with { Codecs = [RtpAudioCodec.L16(8000, payloadType: 126), RtpAudioCodec.Pcmu()] };
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(clash);
-        Assert.Contains("a=rtpmap:126 L16/8000", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains("a=rtpmap:96 telephone-event/8000", offerer.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:126 L16/8000", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains("a=rtpmap:96 telephone-event/8000", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,8 +130,8 @@ public sealed class WebRtcCallDtmfTests
 
             // The peer now only sends: the answering call stops sending. The transport applies the new state before the call's
             // pipeline hears of it, and the digit still ends with its end packets.
-            string sendOnly = offerer.LocalDescription.Replace("a=sendrecv", "a=sendonly", StringComparison.Ordinal);
-            await answerer.RenegotiateAsync(sendOnly).WaitAsync(Timeout);
+            string sendOnly = offerer.LocalDescription.Sdp.Replace("a=sendrecv", "a=sendonly", StringComparison.Ordinal);
+            await answerer.RenegotiateAsync(new WebRtcCallDescription { Sdp = sendOnly }).WaitAsync(Timeout);
 
             await Assert.ThrowsAnyAsync<Exception>(() => sending.WaitAsync(Timeout));
             List<DtmfEvent> digits = await received.WaitAsync(TimeSpan.FromSeconds(5));

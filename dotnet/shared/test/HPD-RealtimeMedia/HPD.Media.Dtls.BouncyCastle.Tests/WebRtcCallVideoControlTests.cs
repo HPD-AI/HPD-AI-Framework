@@ -79,7 +79,7 @@ public sealed class WebRtcCallVideoControlTests
         var logs = new CapturingLoggerFactory();
         await using var peer = new BrowserPeer(data: true);
         WebRtcTransceiver camera = peer.AddVideo();
-        peer.AddVideo();
+        peer.AddScreen();
         ControlPeer control = ControlPeer.Open(peer.Connection);
         WebRtcCall call = await peer.OfferAsync(Options(logs));
         await peer.ConnectedAsync();
@@ -143,7 +143,7 @@ public sealed class WebRtcCallVideoControlTests
     {
         await using var peer = new BrowserPeer(data: true);
         peer.AddVideo();
-        peer.AddVideo();
+        peer.AddScreen();
         ControlPeer control = ControlPeer.Open(peer.Connection);
         WebRtcCall call = await peer.OfferAsync(Options());
         await peer.ConnectedAsync();
@@ -170,7 +170,7 @@ public sealed class WebRtcCallVideoControlTests
         var logs = new CapturingLoggerFactory();
         await using var peer = new BrowserPeer(data: true);
         peer.AddVideo();
-        peer.AddVideo();
+        peer.AddScreen();
         ControlPeer control = ControlPeer.Open(peer.Connection);
         WebRtcCall call = await peer.OfferAsync(Options(logs));
         await peer.ConnectedAsync();
@@ -209,7 +209,7 @@ public sealed class WebRtcCallVideoControlTests
         WebRtcCall call = await peer.OfferAsync(Options());
         await peer.ConnectedAsync();
         BrowserPeer.Received seen = peer.ReceiveVideo(camera);
-        Assert.DoesNotContain("m=application", call.LocalDescription, StringComparison.Ordinal);
+        Assert.DoesNotContain("m=application", call.LocalDescription.Sdp, StringComparison.Ordinal);
 
         await using var sending = new Sending(call.Video);
         await UntilAsync(() => seen.Marks.Length >= 1 && call.Video.Statistics.Outbound.Encodings[0].Frames >= 25);
@@ -225,7 +225,7 @@ public sealed class WebRtcCallVideoControlTests
         await peer.ConnectedAsync();
 
         // A page's own data channel on an audio call is refused, as by a call without video.
-        Assert.Contains("\r\nm=application 0 ", call.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("\r\nm=application 0 ", call.LocalDescription.Sdp, StringComparison.Ordinal);
 
         ControlPeer control = ControlPeer.Open(peer.Connection);
         peer.AddVideo();
@@ -249,7 +249,7 @@ public sealed class WebRtcCallVideoControlTests
         var logs = new CapturingLoggerFactory();
         await using var peer = new BrowserPeer(data: true);
         peer.AddVideo();
-        peer.AddVideo();
+        peer.AddScreen();
         ControlPeer control = ControlPeer.Open(peer.Connection);
         WebRtcCall call = await peer.OfferAsync(Options(logs));
         await peer.ConnectedAsync();
