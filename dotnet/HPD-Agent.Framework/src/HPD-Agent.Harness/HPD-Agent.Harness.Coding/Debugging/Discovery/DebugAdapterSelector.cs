@@ -86,7 +86,7 @@ public sealed record DebugAdapterSelectionResult
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
                 $"{commands} was not found or was built without Python.",
             Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
-                $"{commands} cannot see the processes here, as in a sandbox inside a container.",
+                $"{commands} cannot see the processes here. A sandbox in a container needs Linux 6.12 or later, with Landlock, for it.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY" => $"the environment's limits do not let {commands} start.",

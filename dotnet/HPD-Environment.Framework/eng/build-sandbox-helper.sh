@@ -76,7 +76,7 @@ build() { # x64|arm64
         "$source"/{bubblewrap,bind-mount,chroot_realpath,network,safe_openat,utils}.c -lcap
     cp "$source/COPYING" "$work/out/bwrap.LICENSE"
 
-    "${compile[@]}" -Wall -Wextra -Werror -o "$work/out/hpd-sandbox-init" "$root/src/HPD-Environment.Sandboxing/Platforms/Linux/Native/hpd-sandbox-init.c"
+    "${compile[@]}" -Wall -Wextra -Werror -pthread -o "$work/out/hpd-sandbox-init" "$root/src/HPD-Environment.Sandboxing/Platforms/Linux/Native/hpd-sandbox-init.c"
     "${compile[@]}" -Wall -Wextra -Werror -o "$work/out/hpd-sandbox-run" "$root/src/HPD-Environment.Sandboxing.Helper/Native/hpd-sandbox-run.c"
 
     dotnet publish "$root/src/HPD-Environment.Sandboxing.Helper" -c Release -r "linux-musl-$1" --nologo -v:q -o "$work/helper" \

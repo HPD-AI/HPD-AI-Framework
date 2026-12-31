@@ -153,6 +153,8 @@ public sealed class LocalDesktopTests : IDisposable
         Assert.Same(one, idle.Running);
         Assert.Equal([project], one.Folders);
         Assert.Contains("window id", await ShellAsync(one, "xprop -root _NET_SUPPORTING_WM_CHECK"));
+        // Each app has shared memory of its own, whose numbers the display would take for another app's.
+        Assert.Equal("RENDER", await ShellAsync(one, "xprop -root > /dev/null && xdpyinfo | grep -o -w -e RENDER -e MIT-SHM"));
         await WaitForAsync(Path.Combine(project, "it's first"), one.Home!);
         Assert.False(File.Exists(Path.Combine(project, "second")));
         Assert.Equal("[\"a:b\"] :99", await ShellAsync(one, "echo $HPD_TOLD $DISPLAY", ("HPD_TOLD", "[\"a:b\"]")));

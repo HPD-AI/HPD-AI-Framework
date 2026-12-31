@@ -10,7 +10,7 @@ build() {
     directory="$output/runtimes/$1/native"
     mkdir -p "$directory"
     # Static, so that it runs in a sandbox and a container that have another C library, or none. Two builds may run at once.
-    "$2" -O2 -Wall -Wextra -Werror -static -s -o "$directory/.building-$$" "$source"
+    "$2" -O2 -Wall -Wextra -Werror -static -pthread -s -o "$directory/.building-$$" "$source"
     mv -f "$directory/.building-$$" "$directory/hpd-sandbox-init"
 }
 

@@ -94,7 +94,21 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal("in", (await RunAsync(with, Knock("/tmp/own"))).Output);
         Assert.Equal("project-content", (await RunAsync(with, $"cat '{PathOf(with, "default", "code.txt")}'")).Output);
         Assert.StartsWith("out: ", (await RunAsync(without, Knock("/tmp/own"))).Output);
-        Assert.Contains("ermission denied", (await RunAsync(without, Listen)).Output);
+        // Without it only what one process starts can.
+        await using var alone = await StartAsync(without, Listen);
+        await WaitForAsync(alone, "ready");
+        Assert.Equal("out: Connection refused", (await RunAsync(without, Knock("/tmp/own"))).Output);
+    }
+
+    /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>
+    [SkippableFact]
+    public async Task ACommand_RunsAProgramItPutInTmp()
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal((0, "works\n"), await RunAsync(access, "printf '#!/bin/sh\necho works\n' > /tmp/built && chmod +x /tmp/built && /tmp/built"));
     }
 
     [SkippableFact]
@@ -104,15 +118,15 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         await using var session = await OpenAsync(Create(Project));
         var first = await session.ForAgentAsync(new AgentEnvironmentSettings());
         var second = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
-        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; exec sleep 60");
+        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; until [ -e done ]; do sleep 0.05; done; exit 5");
         await WaitForAsync(held, "ready");
 
         var (_, output) = await RunAsync(second, "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ; ls $p/cwd/; done; kill -9 -1");
 
         Assert.DoesNotContain("secret", output);
         Assert.Equal(0, (await RunAsync(second, "true")).Exit);
-        await held.StopAsync(new ProcessStopRequest(StopKind.Kill));
-        Assert.NotEqual(0, (await held.WaitAsync()).ExitCode);
+        await File.WriteAllTextAsync(Path.Combine(Project, "done"), "");
+        Assert.Equal(5, (await held.WaitAsync()).ExitCode);
     }
 
     [SkippableFact]

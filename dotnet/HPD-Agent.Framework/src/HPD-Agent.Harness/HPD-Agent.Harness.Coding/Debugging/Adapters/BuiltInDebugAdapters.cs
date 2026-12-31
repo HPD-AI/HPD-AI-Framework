@@ -43,6 +43,7 @@ public sealed class GdbAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("lldb-dap")]
+[DebugAdapterFactory(typeof(LldbDapAdapterFactory))]
 public sealed class LldbDapAdapterDeclaration;
 
 [HpdDebugAdapter("codelldb")]

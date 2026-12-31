@@ -108,7 +108,7 @@ available merely because its generated wire type exists.
 | `debugpy` | stdio | supported | Full launch, stop, threads, stack, continue, and termination against debugpy 1.8.21 |
 | `netcoredbg` | stdio | supported | Direct launch plus public hosted xUnit, NUnit, MSTest, and source-generator flows against netcoredbg 3.2.0-1092 |
 | `lldb-dap` | stdio | supported | Full launch flow against Apple LLDB-DAP and a compiled Rust executable |
-| `gdb` | stdio | supported when installed | Launch, stop, variables, continue, and exit against gdb 15.1 in an environment; refused in a sandbox inside a container |
+| `gdb` | stdio | supported when installed | Launch, stop, variables, continue, and exit against gdb 15.1 in an environment, also in a sandbox inside a container (from Linux 6.12, with Landlock; refused before) |
 | `codelldb` | TCP server | disabled by default | Generated/configuration/unit coverage; real-adapter qualification not yet run on this host |
 | `delve` | stdio/TCP | supported when installed | Generated/configuration/unit coverage; real-adapter qualification requires Go and Delve |
 | `javascript` | TCP server | experimental | Official vscode-js-debug 1.117.0 starts, connects, and initializes; standalone launch is not qualified |

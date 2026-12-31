@@ -6,12 +6,20 @@ using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 
+/// <summary>Tests that change the machine for a moment in a way others would notice: a socket in /opt has every desktop refused.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ChangesTheMachine
+{
+    public const string Name = "Changes the machine";
+}
+
 /// <summary>
 /// A sandboxed process's temp directory: one directory per execution unit, shared by the unit's processes, not another
 /// unit's, and deleted with the unit. Linux binds it at /tmp and /var/tmp, and the host's own are never visible; macOS
 /// (Seatbelt cannot remap paths) points TMPDIR at it and leaves /tmp the host's. The scripts use $TMPDIR, which is /tmp
 /// under the Linux sandbox.
 /// </summary>
+[Collection(ChangesTheMachine.Name)]
 public sealed class HostProcessPrivateTempTests : IAsyncLifetime
 {
     private HostProcessProviderModule _module = null!;

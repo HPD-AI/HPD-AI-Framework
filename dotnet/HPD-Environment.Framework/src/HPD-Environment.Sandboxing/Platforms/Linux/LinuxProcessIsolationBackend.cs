@@ -19,11 +19,17 @@ internal sealed record LinuxSandboxHost
     /// processes, but nothing else of them.
     /// </summary>
     public bool InContainer { get; init; }
+
+    /// <summary>
+    /// Whether a sandbox in a container keeps the container's process ids, so that <c>/proc</c> is right for it, and has its processes kept
+    /// apart by the kernel in another way. Without this it has ids of its own that <c>/proc</c> does not know, and debuggers find no program.
+    /// </summary>
+    public bool ProcessDomains { get; init; } = LinuxProcessDomain.IsAvailable;
 }
 
 /// <summary>
 /// The sandbox on Linux. bubblewrap gives a command its own view of the files, processes and network, without the powers root has.
-/// <c>hpd-sandbox-init</c> then keeps it from Unix sockets, which no other wall covers, such as that of a container engine.
+/// <c>hpd-sandbox-init</c> then keeps it from the Unix sockets of others, which no other wall covers, such as that of a container engine.
 /// </summary>
 /// <remarks>
 /// A sandbox that may reach some internet names still has no network: the only way out is <see cref="FilterSockets"/>.
@@ -131,7 +137,13 @@ internal sealed class LinuxProcessIsolationBackend(
 
         // 5. Devices, processes and environment.
         builder.WithDevices();
-        builder.WithPidIsolation(freshProc: !_host.InContainer);
+        builder.WithHostNameIsolation();
+        builder.WithSharedMemoryIsolation();
+        bool ownDomain = _host is { InContainer: true, ProcessDomains: true };
+        if (ownDomain)
+            builder.WithSurroundingProcesses();
+        else
+            builder.WithPidIsolation(freshProc: !_host.InContainer);
         if (_host.InContainer)
             builder.WithUserNamespace();
         if (command.WorkingDirectory is { } directory)
@@ -142,6 +154,8 @@ internal sealed class LinuxProcessIsolationBackend(
 
         // 6. Network.
         var start = new List<string> { LinuxSandboxInit.InSandbox };
+        if (ownDomain)
+            start.Add("--own-domain");
         if (rules.Network.Mode is NetworkEgressMode.Filtered)
         {
             if (_filter is null)
@@ -186,6 +200,8 @@ internal sealed class LinuxProcessIsolationBackend(
         builder.WithReadOnlyBind(init, LinuxSandboxInit.InSandbox);
         if (rules.UnixSockets.AllowAll)
             start.Add("--allow-unix-sockets");
+        else if (rules.Network.Mode is NetworkEgressMode.Filtered or NetworkEgressMode.Blocked)
+            start.Add("--own-unix-sockets"); // Known by the network they were made in, so not where that is the machine's.
         return builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]);
     }
 
