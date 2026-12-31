@@ -22,7 +22,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     // split is there in parts, which are those of one mesh and layout.
     private readonly ConditionalWeakTable<StoredWeight, ConcurrentDictionary<(Mesh? Mesh, Layout? Layout, int Replica, int Device, Memory Memory), Once<Frozen>>>
         _frozen = [];
-    private readonly ConcurrentDictionary<(string Table, int Rows, string Devices), Once<PjrtExecutable>> _writers = new();
+    private readonly ConcurrentDictionary<(string Table, int Rows, string Devices, bool Repeatable), Once<PjrtExecutable>> _writers = new();
     private PjrtLibrary? _library;
 
     private PjrtLibrary Library => _library ??= PjrtLibrary.Load(plugin);
@@ -71,7 +71,20 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     /// <summary>How many programs were made ready, whether compiled or loaded: for the tests.</summary>
     internal int Programs;
 
-    private PjrtExecutable Executable(string module, int[] devices)
+    /// <summary>Told each program that is made ready: for the tests, which ask it what memory it takes.</summary>
+    internal Action<PjrtExecutable>? MadeReady { get; set; }
+
+    /// <summary>The bytes that XLA says a run of the program takes for its own, beside what it is given and gives.</summary>
+    internal long TemporaryBytes(PjrtExecutable executable) => Library.TemporaryBytes(executable);
+
+    private PjrtExecutable Executable(string module, int[] devices, bool repeatable)
+    {
+        var made = Loaded(module, devices, repeatable);
+        MadeReady?.Invoke(made);
+        return made;
+    }
+
+    private PjrtExecutable Loaded(string module, int[] devices, bool repeatable)
     {
         Before?.Invoke("compile");
         Interlocked.Increment(ref Programs);
@@ -80,16 +93,16 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         // A step with a move under a condition is not kept. The CPU plugin of the tests, when it loads one that holds an
         // operation among devices under a condition, writes past its memory: the process then dies, now or later.
         if (module.Contains("\"stablehlo.if\"", StringComparison.Ordinal))
-            return library.Compile(module, devices);
+            return library.Compile(module, devices, repeatable);
         return _cache.Get(
-            ProgramCache.Key($"{version}\n{library.Identity(devices)}", library.CompileOptions(devices), module),
-            bytes => library.Deserialize(bytes), () => library.Compile(module, devices), library.Serialize);
+            ProgramCache.Key($"{version}\n{library.Identity(devices)}", library.CompileOptions(devices, repeatable), module),
+            bytes => library.Deserialize(bytes), () => library.Compile(module, devices, repeatable), library.Serialize);
     }
 
-    private PjrtExecutable RowWriter(int[] table, int rows, int[] devices)
+    private PjrtExecutable RowWriter(int[] table, int rows, int[] devices, bool repeatable)
         => _writers.GetOrAdd(
-            (string.Join('x', table), rows, string.Join(',', devices)),
-            _ => new()).Get(() => Executable(StableHlo.WriteRows(table, rows, devices.Length).Text, devices));
+            (string.Join('x', table), rows, string.Join(',', devices), repeatable),
+            _ => new()).Get(() => Executable(StableHlo.WriteRows(table, rows, devices.Length).Text, devices, repeatable));
 
     /// <summary>A frozen weight: its numbers where it is kept, and for a ternary one, its scale on the device.</summary>
     private sealed record Frozen(PjrtBuffer Numbers, PjrtBuffer? Scale);
@@ -242,6 +255,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         private sealed record Program(
             PjrtExecutable Executable, (From From, int Index)[] Arguments, int[] Results, IReadOnlyList<string> Checks, int[] Done);
 
+        private readonly bool _repeatable;
         private readonly PjrtEngine _engine;
         private readonly PjrtLibrary _library;
         private readonly GroupProgram _program;
@@ -261,7 +275,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
         public Group(PjrtEngine engine, Plan plan, GroupProgram program, Weights frozen)
         {
-            (_engine, _library, _program, _graph) = (engine, engine.Library, program, program.Graph);
+            (_engine, _library, _program, _graph, _repeatable) = (engine, engine.Library, program, program.Graph, plan.Repeatable);
             (_mesh, _devices) = (program.Mesh, program.Devices);
             var graph = _graph;
             int count = _devices.Length;
@@ -309,7 +323,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     targets.Add(numbers);
                     // The number of lines of the whole table, of which this is the part along the other axis.
                     rows[numbers] = graph.Weights[update.Weight].Sizes[0];
-                    writer = engine.RowWriter(weight.Sizes, numbers.Length, _devices);
+                    writer = engine.RowWriter(weight.Sizes, numbers.Length, _devices, _repeatable);
                 }
                 updates.Add((update, value, at, writer));
             }
@@ -403,7 +417,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                                     && !stretches.Skip(s + 1).Any(later => later.Takes.Contains(t)))
                         .Select(t => place[t])
                 ];
-                programs.Add(new(engine.Executable(module.Text, _devices), [.. arguments], [.. into], module.Checks, done));
+                programs.Add(new(engine.Executable(module.Text, _devices, plan.Repeatable), [.. arguments], [.. into], module.Checks, done));
             }
             _programs = [.. programs];
             _updates =
@@ -695,7 +709,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     else
                     {
                         // The last write was of this step, and of as many rows, as a rule.
-                        var earlier = behind.Rows == writes ? writer : _engine.RowWriter(part, behind.Rows, _devices);
+                        var earlier = behind.Rows == writes ? writer : _engine.RowWriter(part, behind.Rows, _devices, _repeatable);
                         for (int d = 0; d < count; d++)
                         {
                             arguments[3 * d] = behind.Tables[d];

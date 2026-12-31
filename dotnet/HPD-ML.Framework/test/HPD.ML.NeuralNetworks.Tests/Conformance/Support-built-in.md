@@ -64,3 +64,5 @@ The first of them that accepts an operation is taken.
 | MatMulTransposed | yes | yes |
 | CumSum | yes | yes |
 | Widen | yes | yes |
+| ClassLoss | yes | yes |
+| ClassLossBack | yes | yes |

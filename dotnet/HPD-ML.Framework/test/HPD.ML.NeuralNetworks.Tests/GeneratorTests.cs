@@ -51,13 +51,14 @@ public class GeneratorTests
     }
 
     [Fact]
-    public void TheNetworkIsRecordedForTwoShapesOnly_AlsoOnLaterRuns()
+    public void TheNetworkIsRecordedOnceForEachLengthOfAPiece_AlsoOnLaterRuns()
     {
         var network = new Counting();
         var generator = new Generator(network, new() { MaxNewTokens = 5, PromptChunk = 4 });
         generator.Run([0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).Count();
         generator.Run([0, 0, 0, 0, 1]).Count();
-        Assert.Equal(2, network.Recorded);
+        // Pieces of 4, 2 and 1 words: the words left over of a prompt are no longer read one at a time.
+        Assert.Equal(3, network.Recorded);
     }
 
     [Fact]

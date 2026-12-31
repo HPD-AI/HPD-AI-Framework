@@ -120,6 +120,27 @@ var fits = Placement.Suggest(gpt2, new GenerationOptions { MaxNewTokens = 200 })
   here.
 - Several devices run one program at a time: generators that share GPUs take turns.
 
+## Repeatable, or faster
+
+A step is compiled with XLA's `xla_gpu_deterministic_ops`, so that on a GPU the same numbers give the same bits in every
+run. XLA then adds up in a fixed order, which is slower. To give that up, say so where you make the step:
+
+```csharp
+var options = new NetworkOptions { Repeatable = false };                      // a fit
+var step = new Step(x => [network.Forward(x[0])], repeatable: false);         // a step of your own
+var generator = new Generator(network, repeatable: false);                    // writing
+```
+
+- With `false`, the last bits of a result may differ from run to run. Over many updates the weights do: two fits with one
+  seed are then two models. This goes for everything that is otherwise the same only up to the order of additions: a block
+  computed again (`p.Recompute`) need not give the bits of the first time, and a run on several GPUs those of another.
+  A generator may, where two words are almost equally likely, pick the other one.
+- What a fitted model predicts (`Apply`) is compiled repeatably, whatever the fit was.
+- The two settings are different programs: each is compiled and kept in the cache of compiled steps on its own.
+- A checkpoint does not say which was used, so a fit may go on with the other.
+- The setting is one for GPUs. The built-in and MLX engines do not look at it, and on XLA's CPU plugin no difference was
+  looked for.
+
 ## What is different from the built-in engine
 
 - Results are close, not the same to the last bit. A model whose training depends on the last bits, such as one with a

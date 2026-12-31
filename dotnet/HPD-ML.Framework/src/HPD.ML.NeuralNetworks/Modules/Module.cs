@@ -46,9 +46,10 @@ public abstract class Module
     protected virtual Tensor Compute(Columns columns) => Compute(columns.Only);
 
     /// <summary>
-    /// Override to train on something else. The target always has the shape of the prediction. If this gives null, as
-    /// it does unless overridden, the loss is the one that suits the label: yes/no, classes or amounts. Amounts are in
-    /// the units of the label, such as euros, in both.
+    /// Override to train on something else. The target has the shape of the prediction, except for classes: there it is
+    /// the number of the right class of each row, [rows] for a prediction of [rows, classes], which is what
+    /// <see cref="Losses.Classes"/> takes. If this gives null, as it does unless overridden, the loss is the one that suits
+    /// the label: yes/no, classes or amounts. Amounts are in the units of the label, such as euros, in both.
     /// </summary>
     protected virtual Tensor? Loss(Tensor predicted, Tensor target) => null;
 

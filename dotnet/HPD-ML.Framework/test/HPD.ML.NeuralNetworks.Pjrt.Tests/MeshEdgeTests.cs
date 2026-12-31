@@ -332,7 +332,7 @@ public sealed class MeshEdgeTests : IDisposable
                 },
                 seed: 3, placement: placement);
             var ids = new Values([1, 2, 3, 4, 5, 6, 7, 8], 8);
-            var next = new Values([.. Enumerable.Range(0, 88).Select(i => i % 11 == i / 11 + 2 ? 1f : 0f)], 8, 11);
+            var next = new Values([2, 3, 4, 5, 6, 7, 8, 9], 8); // the number of the next word of each row
             if (devices > 1)
             {
                 var report = learn.Report(ids, next);

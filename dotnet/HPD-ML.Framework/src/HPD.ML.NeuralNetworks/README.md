@@ -101,7 +101,8 @@ var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: opti
 ```
 
 An *epoch* goes through all rows once. The *rate* (learning rate) is the size of the steps: too large and training breaks down, too
-small and it takes long. The same `Seed` and data give the same model.
+small and it takes long. The same `Seed` and data give the same model. On a GPU with the PJRT engine that costs some speed,
+and `Repeatable = false` gives it up: see that package.
 
 ### The recipe
 
@@ -446,6 +447,15 @@ public class Slowing(float rate) : Optimizer
 var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
 ```
 
+For classes, the target is not one number for each class but the number of the right class of each row: scores of
+`[rows, classes]` and a target of `[rows]`. `Losses.Classes` takes that, in your own `Loss` and in your own step. It also
+takes more places than rows, such as scores of `[rows, length, words]` with the next word numbers as `[rows, length]`,
+and averages over the places. A class number of `-1` marks a place without an answer, such as the padding after a short
+text: it adds nothing and is not counted; if no place has an answer, the loss is 0. No list of 1s and 0s is ever made,
+so a loss over 50,000 words takes no memory for them. Class numbers travel as floats, which are exact up to 16,777,216
+classes. Where the right answer is a share of each class instead (distillation, mixed classes), use
+`Losses.Probabilities(predicted, shares)`, whose target has the shape of the prediction.
+
 For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a
 `TrainStep`, both are scaled, so that 0 is the average, and `trainer.LossOf` turns them into euros for your `Loss`.
 
@@ -612,6 +622,10 @@ A `Generator` does this for you. It works on word numbers, not yet on text:
 var generator = new Generator(new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4), new() { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200, EndTokens = [0] });
 foreach (int id in generator.Run([5, 17, 3])) { }
 ```
+
+It reads the prompt in as few runs as its length allows: as many full chunks of `PromptChunk` words (32) as there are,
+and what is left in pieces whose lengths are powers of two. So an engine that compiles a program for each shape compiles
+at most six for prompts of any length.
 
 `step.ReorderCaches(2, 2, 0)` gives each row what another row remembered, for a search of your own that goes on from the
 best of several texts. To write on several GPUs, give the `Generator` a placement (see the Pjrt package).

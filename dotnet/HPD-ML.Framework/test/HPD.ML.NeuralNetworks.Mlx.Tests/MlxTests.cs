@@ -49,6 +49,18 @@ internal sealed class MlxFactAttribute : FactAttribute
 /// <summary>A ternary weight, repeated runs without building again, loops and checks.</summary>
 public class MlxEngineTests
 {
+    [MlxFact]
+    public void ANumberThatIsNoClass_FailsTheRun()
+    {
+        using var used = Engine.Use(new MlxEngine());
+        var step = new Step(x => [HPD.ML.NeuralNetworks.Losses.Classes(x[0], x[1])]);
+        var scores = new Values(new float[6], 2, 3);
+        foreach (float wrong in new[] { 3, -2, 0.5f, float.NaN })
+            Assert.Contains("is not a whole number from 0 to 2",
+                Assert.Throws<ArgumentOutOfRangeException>(() => step.Run(scores, new Values([0, wrong], 2))).Message);
+        Assert.Equal(MathF.Log(3), (float)step.Run(scores, new Values([2, -1], 2))[0], 1e-6f);
+    }
+
     /// <summary>The sums of bytes and -1, 0 or 1 are whole numbers, so these have the bits of the built-in engine.</summary>
     [MlxFact]
     public void AFrozenTernaryWeight_GivesTheBitsOfTheBuiltInEngine()

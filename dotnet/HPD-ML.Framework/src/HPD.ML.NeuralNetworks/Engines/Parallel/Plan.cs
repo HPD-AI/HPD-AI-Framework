@@ -18,6 +18,12 @@ internal sealed class Plan
 
     public GroupProgram[] Programs { get; }
 
+    /// <summary>
+    /// Whether a run must give the same bits as another run of the same numbers. An engine whose arithmetic is faster
+    /// without that may use it where this is false; the others give the same bits either way.
+    /// </summary>
+    public bool Repeatable { get; init; } = true;
+
     /// <summary>One program for the whole step, on the devices of the mesh.</summary>
     /// <param name="graph">The step.</param>
     /// <param name="mesh">The devices that run it. Null: one.</param>
@@ -25,14 +31,17 @@ internal sealed class Plan
     /// <param name="weights">How each weight is placed. Null: each device has all of every one.</param>
     /// <param name="devices">The engine's number of each. Null: the first so many.</param>
     /// <param name="rows">The direction of the mesh that the rows are shared along, or -1 for none.</param>
+    /// <param name="repeatable">See <see cref="Repeatable"/>.</param>
     public static Plan On(
-        Graph graph, Mesh? mesh = null, Role[]? roles = null, Placed[]? weights = null, int[]? devices = null, int rows = Mesh.Data)
+        Graph graph, Mesh? mesh = null, Role[]? roles = null, Placed[]? weights = null, int[]? devices = null, int rows = Mesh.Data,
+        bool repeatable = true)
     {
         mesh ??= new(1);
         return new(graph, new GroupProgram(
             graph, devices ?? [.. Enumerable.Range(0, mesh.Devices)], mesh, roles, weights,
             [.. graph.Inputs.Select((_, i) => new Source(Source.Step, i))],
-            [.. Enumerable.Range(0, graph.Weights.Length)], [.. Enumerable.Range(0, graph.Outputs.Length)], rows));
+            [.. Enumerable.Range(0, graph.Weights.Length)], [.. Enumerable.Range(0, graph.Outputs.Length)], rows))
+            { Repeatable = repeatable };
     }
 
     public static implicit operator Plan(Graph graph) => On(graph);

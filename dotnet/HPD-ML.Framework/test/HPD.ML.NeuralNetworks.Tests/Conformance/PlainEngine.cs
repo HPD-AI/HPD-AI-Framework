@@ -296,6 +296,29 @@ internal sealed class PlainEngine : IEngine
                 return o;
             }
 
+            case Op.ClassLoss or Op.ClassLossBack:
+            {
+                int width = from[^1];
+                var result = new float[o.Length];
+                for (int place = 0; place < x[1].Length; place++)
+                {
+                    float number = x[1][place];
+                    if (!(number >= -1 && number < width && number == MathF.Floor(number)))
+                        throw new ArgumentOutOfRangeException(nameof(number), number, "Not a class.");
+                    if (number == -1)
+                        continue;
+                    var line = x[0].AsSpan(place * width, width).ToArray();
+                    float largest = line.Max();
+                    double sum = line.Sum(s => (double)MathF.Exp(s - largest));
+                    if (t.Op == Op.ClassLoss)
+                        result[place] = (float)(Math.Log(sum) - ((double)line[(int)number] - largest));
+                    else
+                        for (int c = 0; c < width; c++)
+                            result[place * width + c] = (MathF.Exp(line[c] - largest) / (float)sum - (c == (int)number ? 1 : 0)) * x[2][place];
+                }
+                return result;
+            }
+
             case Op.FirstAt: return Each(i => Array.IndexOf(x[0], x[0][i]));
 
             case Op.Put:

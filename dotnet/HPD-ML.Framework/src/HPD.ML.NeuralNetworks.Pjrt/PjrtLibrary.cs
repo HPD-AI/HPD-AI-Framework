@@ -59,9 +59,9 @@ internal sealed unsafe class PjrtLibrary
     public const int MostDevices = 127;
 
     // The settings of a compiled program, as a CompileOptionsProto: so many replicas, one for each device, one partition,
-    // which devices the replicas are, and XLA's xla_gpu_deterministic_ops set to true. Without it a GPU may give other
-    // last bits from one run to the next.
-    public byte[] CompileOptions(ReadOnlySpan<int> devices)
+    // which devices the replicas are, and, for a step that must be repeatable, XLA's xla_gpu_deterministic_ops set to true.
+    // Without it a GPU may give other last bits from one run to the next.
+    public byte[] CompileOptions(ReadOnlySpan<int> devices, bool repeatable)
     {
         // Whole numbers as protobuf writes them: 7 bits in each byte, the lowest first.
         static void Number(List<byte> into, uint number)
@@ -94,7 +94,8 @@ internal sealed unsafe class PjrtLibrary
         build.AddRange([0x28, 0x01]);
         Field(build, 0x4A, assignment);
         List<byte> options = Field([], 0x1A, build);
-        options.AddRange([0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01]);
+        if (repeatable)
+            options.AddRange([0x3A, 0x1F, 0x0A, 0x19, .. "xla_gpu_deterministic_ops"u8, 0x12, 0x02, 0x10, 0x01]);
         return [.. options];
     }
 
@@ -521,9 +522,9 @@ internal sealed unsafe class PjrtLibrary
 
     // Programs.
 
-    public PjrtExecutable Compile(string module, ReadOnlySpan<int> devices)
+    public PjrtExecutable Compile(string module, ReadOnlySpan<int> devices, bool repeatable = true)
     {
-        byte[] settings = CompileOptions(devices);
+        byte[] settings = CompileOptions(devices, repeatable);
         byte[] code = Encoding.UTF8.GetBytes(module);
         var format = "mlir"u8;
         fixed (byte* text = code, kind = format, options = settings)
@@ -561,6 +562,33 @@ internal sealed unsafe class PjrtLibrary
             var bytes = new ReadOnlySpan<byte>(args.serialized_bytes, checked((int)args.serialized_bytes_size)).ToArray();
             args.serialized_executable_deleter(args.serialized_executable);
             return bytes;
+        }
+        finally
+        {
+            var destroy = new PJRT_Executable_Destroy_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_Executable_Destroy_Args, executable = get.executable
+            };
+            Check(_api->PJRT_Executable_Destroy(&destroy), "free a compiled step");
+            GC.KeepAlive(executable);
+        }
+    }
+
+    public long TemporaryBytes(PjrtExecutable executable)
+    {
+        var get = new PJRT_LoadedExecutable_GetExecutable_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_LoadedExecutable_GetExecutable_Args, loaded_executable = executable.Pointer
+        };
+        Check(_api->PJRT_LoadedExecutable_GetExecutable(&get), "take a compiled step");
+        try
+        {
+            var args = new PJRT_Executable_GetCompiledMemoryStats_Args
+            {
+                struct_size = (nuint)PjrtStructSizes.PJRT_Executable_GetCompiledMemoryStats_Args, executable = get.executable
+            };
+            Check(_api->PJRT_Executable_GetCompiledMemoryStats(&args), "ask what a compiled step takes");
+            return args.temp_size_in_bytes;
         }
         finally
         {

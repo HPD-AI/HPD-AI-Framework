@@ -542,6 +542,8 @@ internal sealed partial class StableHlo
                 return Order(In(0), sizes);
             case Op.Attend:
                 return Attend(t, scope);
+            case Op.ClassLoss or Op.ClassLossBack:
+                return ClassLines(t, scope);
             case Op.MatMulTransposed:
                 return AsParts(t, scope, given => Tensor.MatMul(given[0], Tensor.Transpose(given[1])), t.Args is [(int)Precision.Float16]);
             case Op.ByteMatMul:
@@ -551,6 +553,49 @@ internal sealed partial class StableHlo
             default:
                 throw new NotSupportedException($"The PJRT engine does not know {t.Op}.");
         }
+    }
+
+    /// <summary>
+    /// The class loss and its gradient, as <see cref="PlainKernel"/> computes them. The place of the right class is found
+    /// by comparing places with its number, inside the arithmetic on each number, where XLA holds no 1s and 0s for it.
+    /// </summary>
+    private string ClassLines(Tensor t, Scope scope)
+    {
+        int[] x = t.Inputs[0].Sizes;
+        int width = x[^1], count = t.Inputs[1].Length;
+        int[] lines = [count, width], one = [count], column = [count, 1];
+        string scores = Reshape(scope[t.Inputs[0]], x, lines), classes = Reshape(scope[t.Inputs[1]], t.Inputs[1].Sizes, one);
+        string whole = Compare("EQ", Unary("floor", classes, one), classes, one);
+        string from = Compare("GE", classes, Number(-1, one), one), below = Compare("LT", classes, Number(width, one), one);
+        Check(scope, Two("and", whole, Two("and", from, below, one, "i1"), one, "i1"), one, Tensor.NotAClass(width));
+        string number = Convert(classes, one, "f32", "i32");
+        string answered = Compare("GE", number, Int(0, one), one, "i32");
+
+        // A NaN in a line makes its sum NaN, whatever the largest was taken to be.
+        string largest = Reduce("maximum", scores, lines, [1], float.NegativeInfinity);
+        string shifted = Two("subtract", scores, Spread(largest, one, lines, [0]), lines);
+        string powers = Unary("exponential", shifted, lines);
+        string sum = Reduce("add", powers, lines, [1], 0);
+        if (t.Op == Op.ClassLoss)
+        {
+            string at = Let($"stablehlo.iota dim = 0 : {Type(column, "i32")}");
+            string pairs = Let(
+                $"stablehlo.concatenate {at}, {Reshape(number, one, column, "i32")}, dim = 1 : " +
+                $"({Type(column, "i32")}, {Type(column, "i32")}) -> {Type([count, 2], "i32")}");
+            string picked = Let(
+                $"\"stablehlo.gather\"({shifted}, {pairs}) {{dimension_numbers = #stablehlo.gather<offset_dims = [], " +
+                "collapsed_slice_dims = [0, 1], start_index_map = [0, 1], index_vector_dim = 1>, slice_sizes = array<i64: 1, 1>} : " +
+                $"({Type(lines)}, {Type([count, 2], "i32")}) -> {Type(one)}");
+            string lost = Two("subtract", Unary("log", sum, one), picked, one);
+            return Reshape(Select(answered, lost, Number(0, one), one), one, t.Sizes);
+        }
+        string share = Two("divide", powers, Spread(sum, one, lines, [0]), lines);
+        string places = Let($"stablehlo.iota dim = 1 : {Type(lines, "i32")}");
+        string right = Compare("EQ", places, Spread(number, one, lines, [0], "i32"), lines, "i32");
+        string off = Select(right, Two("subtract", share, Number(1, lines), lines), share, lines);
+        string weight = Spread(Reshape(scope[t.Inputs[2]], t.Inputs[2].Sizes, one), one, lines, [0]);
+        string weighted = Two("multiply", off, weight, lines);
+        return Reshape(Select(Spread(answered, one, lines, [0], "i1"), weighted, Number(0, lines), lines), lines, t.Sizes);
     }
 
     /// <summary>A call of the C# of a user's operation. See <see cref="UserOperations"/>.</summary>

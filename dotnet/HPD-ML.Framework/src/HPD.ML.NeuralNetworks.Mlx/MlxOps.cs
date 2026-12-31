@@ -222,6 +222,16 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
     public mlx_array_ Flag(mlx_array_ numbers, int limit, int code)
         => Where(Whole(numbers, limit), Made(mlx_array_new_int(0), 0), Made(mlx_array_new_int(code), 0));
 
+    /// <summary>The flag of class numbers: each is one of so many, or -1.</summary>
+    public mlx_array_ ClassFlag(mlx_array_ numbers, int classes, int code)
+    {
+        var good = Two(&mlx_logical_and,
+            Two(&mlx_equal, One(&mlx_floor, numbers), numbers),
+            Two(&mlx_logical_and, Two(&mlx_greater_equal, numbers, Number(-1)), Two(&mlx_less, numbers, Number(classes))));
+        var r = mlx_array_new();
+        return Where(Made(r, mlx_all(&r, good, false, _s)), Made(mlx_array_new_int(0), 0), Made(mlx_array_new_int(code), 0));
+    }
+
     public mlx_array_ Worse(mlx_array_ flag, mlx_array_ other) => Two(&mlx_maximum, flag, other);
 
     /// <summary>Numbers as indices that are inside, whatever they were.</summary>
@@ -303,6 +313,40 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             mlx_vector_array_free(waited);
             mlx_vector_array_free(made);
         }
+    }
+
+    /// <summary>
+    /// The class loss and its gradient, as <see cref="PlainKernel"/> computes them. The score of the right class is taken,
+    /// and written over, by its place in each line, so that no 1s and 0s are made.
+    /// </summary>
+    private mlx_array_ ClassLines(Tensor t, ReadOnlySpan<mlx_array_> inputs)
+    {
+        int width = t.Inputs[0].Sizes[^1], places = t.Inputs[1].Length;
+        int[] lines = [places, width], column = [places, 1];
+        var scores = Reshape(inputs[0], lines);
+        var classes = Reshape(inputs[1], column);
+        var answered = Two(&mlx_greater_equal, classes, Number(0));
+        // Inside the line whatever it was: the flag says if it was not a class.
+        var right = Inside(classes, width);
+
+        var largest = Reshape(Largest(scores, [1]), column);
+        var shifted = Two(&mlx_subtract, scores, largest);
+        var powers = One(&mlx_exp, shifted);
+        var sum = Reshape(Sum(powers, lines, [1]), column);
+        if (t.Op == Op.ClassLoss)
+        {
+            var picked = mlx_array_new();
+            picked = Made(picked, mlx_take_along_axis(&picked, shifted, right, 1, _s));
+            var lost = Two(&mlx_subtract, One(&mlx_log, sum), picked);
+            return Reshape(Where(answered, lost, Number(0)), t.Sizes);
+        }
+        var share = Two(&mlx_divide, powers, sum);
+        var own = mlx_array_new();
+        own = Made(own, mlx_take_along_axis(&own, share, right, 1, _s));
+        var off = mlx_array_new();
+        off = Made(off, mlx_put_along_axis(&off, share, right, Two(&mlx_subtract, own, Number(1)), 1, _s));
+        var weighted = Two(&mlx_multiply, off, Reshape(inputs[2], column));
+        return Reshape(Where(answered, weighted, Number(0)), t.Sizes);
     }
 
     /// <summary>One operation. Gives its result, in its shape.</summary>
@@ -456,6 +500,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             }
             case Op.MatMul:
                 return t.Args is [(int)Precision.Float16] ? InHalf(a, inputs[1]) : Two(&mlx_matmul, a, inputs[1]);
+            case Op.ClassLoss or Op.ClassLossBack:
+                return ClassLines(t, inputs);
             case Op.MatMulTransposed:
             {
                 // Turning over costs nothing here: it is another way to read the same numbers.

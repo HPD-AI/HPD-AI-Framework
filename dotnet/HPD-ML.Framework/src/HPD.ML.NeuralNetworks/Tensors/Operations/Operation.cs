@@ -51,7 +51,7 @@ internal abstract class Operation(Op op)
             new Cosine(), new Sine(), new Raising(), new Selection(), new Widening(),
             new Comparison(Op.IsPositive), new Comparison(Op.IsEqual), new Comparison(Op.Round),
             new Total(), new Largest(), new Repeating(), new Reshaping(), new Permutation(), new Slicing(), new Padding(),
-            new RunningSum(),
+            new RunningSum(), new ClassLosses(), new ClassLossGradients(),
             new MatrixProduct(), new TransposedProduct(), new ByteProduct(), new Attention(),
             new Convolution(), new ConvolutionInput(), new ConvolutionWeight(), new MaximumPool(), new MaximumPoolBack(),
             new Lookup(), new Scattering(), new Writing(), new Searching(Op.FirstAt), new Searching(Op.Order), new Looping(),

@@ -100,6 +100,32 @@ internal static class Cases
 
     private static Leaf Shared(params int[] sizes) => new(sizes);
 
+    /// <summary>For each place a whole number from 0 to this: one above the class, so that 0 stands for no answer.</summary>
+    private static Leaf Classes(int[] places, int classes) => new(places, Kind.Lines, PerRow: true, Slope: false, Lines: classes + 1);
+
+    private static Variant ClassLines(bool back, string name, int[] rows, int[] places, int classes)
+        => Alone(name, rows, r =>
+        {
+            int[] at = [r, .. places];
+            Func<Tensor[], Tensor> build = back
+                ? x => new(Op.ClassLossBack, [.. at, classes], [x[0], x[1] - 1f, x[2]])
+                : x => new(Op.ClassLoss, at, [x[0], x[1] - 1f]);
+            Leaf[] leaves = [Rows([.. at, classes]), Classes(at, classes)];
+            return Of(build, back ? [.. leaves, Rows(at) with { Slope = false }] : leaves);
+        });
+
+    private static IEnumerable<Variant> ClassCases(bool back)
+    {
+        string op = back ? "ClassLossBack" : "ClassLoss";
+        return
+        [
+            .. Widths.Select(w => ClassLines(back, $"{op} of {w} classes", Few, [], w)),
+            ClassLines(back, $"{op} of 60001 classes", [1], [], 60_001),
+            ClassLines(back, $"{op} of 259 classes", [257], [], 259),
+            ClassLines(back, $"{op} of rows and positions", Few, [5], 11)
+        ];
+    }
+
     /// <summary>One whole number from 0 to below this.</summary>
     private static Leaf Position(int places) => new([1], Kind.Lines, Slope: false, Lines: places);
 
@@ -219,6 +245,8 @@ internal static class Cases
             .. EachWidth("Order of equal numbers", (r, w) => Of(
                 x => new(Op.Order, x[0].Sizes, [RoundToWhole(x[0])]), Rows(r, w) with { Slope = false }))
         ],
+        [Op.ClassLoss] = [.. ClassCases(back: false)],
+        [Op.ClassLossBack] = [.. ClassCases(back: true)],
         [Op.MatMulTransposed] =
         [
             .. new (int Rows, int Lines, int Width)[] { (1, 1, 1), (1, 7, 5), (3, 4, 13), (1, 1001, 64), (9, 300, 33) }

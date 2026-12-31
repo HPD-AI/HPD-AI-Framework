@@ -28,9 +28,15 @@ using System.Globalization;
 /// given as <c>placement.Of(network)</c>. If not given: all devices share the rows to train, and one predicts, or writes
 /// with caches.
 /// </param>
+/// <param name="repeatable">
+/// Whether every run of the same numbers must give the same bits, which it does unless you say false. On a GPU, the PJRT
+/// engine is then slower: XLA adds up in a fixed order. With false, the last bits of a result may differ from one run to
+/// the next, and so, over many updates, the weights: of two fits with one seed, of steps that are computed again, and of
+/// runs on one device and on several. The other engines give the same bits either way.
+/// </param>
 public sealed class Step(
     Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
-    Placement? placement = null)
+    Placement? placement = null, bool repeatable = true)
 {
     private readonly PlacementMap? _placement = Bound(placement);
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
@@ -433,7 +439,8 @@ public sealed class Step(
                 : shown;
     }
 
-    private static Plan PlanOf(Laid laid) => Plan.On(laid.Graph, laid.Mesh, laid.Roles, laid.Placed, laid.Devices, laid.Rows);
+    private Plan PlanOf(Laid laid)
+        => Plan.On(laid.Graph, laid.Mesh, laid.Roles, laid.Placed, laid.Devices, laid.Rows, repeatable);
 
     private Recorded Record(Values[] inputs)
     {

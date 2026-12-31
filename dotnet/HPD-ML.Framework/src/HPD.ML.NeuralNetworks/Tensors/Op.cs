@@ -69,6 +69,19 @@ internal enum Op
     /// </summary>
     Widen,
 
+    /// <summary>
+    /// The class loss of every place of the class numbers, which are the second input: LogSumExp of the line of scores of
+    /// the first input at that place, less the score of the class. A class number of -1 marks a place without an answer,
+    /// which gives 0; one that is not whole, below -1 or not below the number of classes fails the run.
+    /// </summary>
+    ClassLoss,
+
+    /// <summary>
+    /// The gradient of <see cref="ClassLoss"/> for the scores: at each place, the third input times Softmax of the line,
+    /// less 1 at the class. A place without an answer gives a line of 0.
+    /// </summary>
+    ClassLossBack,
+
     /// <summary>One that a <see cref="TensorOperation"/> declares. What it means is in its <see cref="UserOperation"/>.</summary>
     User,
 

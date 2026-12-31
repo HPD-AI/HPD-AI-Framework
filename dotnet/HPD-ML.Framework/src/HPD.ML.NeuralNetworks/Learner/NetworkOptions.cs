@@ -52,6 +52,13 @@ public sealed record NetworkOptions
     public Precision Precision { get; init; } = Precision.Float32;
 
     /// <summary>
+    /// Whether two fits of the same rows with the same seed must give the same model to the last bit, as they do unless
+    /// you say false. False lets an engine train faster: on a GPU, the PJRT engine then lets XLA add up in any order, see
+    /// <see cref="Step"/>. What the fitted model predicts is computed repeatably either way.
+    /// </summary>
+    public bool Repeatable { get; init; } = true;
+
+    /// <summary>
     /// After how many updates the progress tells the loss, the size of the gradient, the rate and the rows a second.
     /// 0 tells nothing between epochs. It does not change the model.
     /// </summary>

@@ -128,7 +128,9 @@ public class LayerTests
 
         Near([(MathF.Log(1 + MathF.Exp(-2)) + MathF.Log(1 + MathF.Exp(-1))) / 2], Of(Losses.YesNo, new([2, -1], 2, 1), new([1, 0], 2, 1)));
         Near([(MathF.Log(2) + MathF.Log(4)) / 2],
-            Of(Losses.Classes, new([0, 0, -1e9f, MathF.Log(3), 0, -1e9f], 2, 3), new([1, 0, 0, 0, 1, 0], 2, 3)));
+            Of(Losses.Classes, new([0, 0, -1e9f, MathF.Log(3), 0, -1e9f], 2, 3), new([0, 1], 2)));
+        Near([(MathF.Log(2) + MathF.Log(4)) / 2],
+            Of(Losses.Probabilities, new([0, 0, -1e9f, MathF.Log(3), 0, -1e9f], 2, 3), new([1, 0, 0, 0, 1, 0], 2, 3)));
         Near([(4 + 1) / 2f], Of(Losses.Amount, new([3, 1], 2, 1), new([1, 2], 2, 1)));
         // Far from right, but neither infinite nor NaN.
         Near([500], Of(Losses.YesNo, new([-1000, 1000], 2, 1), new([1, 1], 2, 1)));

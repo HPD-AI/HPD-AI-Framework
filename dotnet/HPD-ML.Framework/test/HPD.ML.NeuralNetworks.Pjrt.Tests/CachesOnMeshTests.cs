@@ -143,6 +143,24 @@ public sealed class CachesOnMeshTests : IDisposable
         }
     }
 
+    /// <summary>Pieces of 8, 4, 2 and 1 words, and a full chunk before them, against one word at a time on one device.</summary>
+    [PjrtFact]
+    public void APromptReadInPieces_WritesTheWordsOfReadingItOneWordAtATime_OnSeveralDevicesToo()
+    {
+        using var used = Engine.Use(_engine);
+        var network = NewGpt2();
+        Predicting(network, Placement.OneDevice).Run(Ids(1, 1, 0));
+        foreach (int length in new[] { 7, 15, 16, 21 })
+        {
+            int[] prompt = [.. Enumerable.Range(0, length).Select(i => (i * 11 + 3) % Words)];
+            var options = new GenerationOptions { MaxNewTokens = 6 };
+            var expected = new Generator(network, options with { PromptChunk = 1 }).Run(prompt).ToArray();
+            foreach (int chunk in new[] { 8, 32 })
+            foreach (int devices in Counts.Prepend(1))
+                Assert.Equal(expected, new Generator(network, options with { PromptChunk = chunk }, placement: Split(network, devices)).Run(prompt));
+        }
+    }
+
     /// <summary>What a search over several texts does: each row goes on with the memory of another.</summary>
     [PjrtFact]
     public void CachesAreReordered_AndEachDeviceKeepsItsPart()
