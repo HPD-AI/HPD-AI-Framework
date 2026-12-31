@@ -326,7 +326,8 @@ public sealed class Step(
         // What an optimizer remembers of a weight goes where the weight goes.
         var placements = _placement?.Bound;
         Home?[] homes = [.. used.Select(s => placements?.Homes.GetValueOrDefault(s.Follows ?? s)), .. caches.Select(_ => (Home?)null)];
-        if (placements is { Homes.Count: > 0 } && used.Length > 0 && homes.All(h => h is null))
+        if (placements is not null && placements.Homes.Count + placements.Recomputed.Count > 0 && used.Length > 0
+            && homes.All(h => h is null) && !graph.Steps.Any(s => Within(s, placements.Recomputed)))
             throw new ArgumentException(
                 "Nothing that this placement places is used by the step. Make it for the network that the step runs: placement.Of(network).");
         Blocks[] blocks = [.. used.Select(s => (s.Follows ?? s).Blocks), .. caches.Select(_ => default(Blocks))];
@@ -336,9 +337,13 @@ public sealed class Step(
                 weights[i], mesh, used: s is Weight, blocks[i], s.Summed, along, recording.ByRows.ContainsKey(s))),
             .. caches.Select(_ => (Placed)Layout.Whole(mesh))
         ];
+        // What is recomputed, and what is put together for each use, is said in the graph itself, for every engine.
+        graph = Recomputing.Apply(
+            graph, placements?.Recomputed ?? [], [.. placed.Select(p => !p.Used.Equals(p.Stored))]);
         PlacementReport Report() => PlacementReport.Of(
             graph, mesh, devices, roles, placed, along, homes, blocks, Names(used, placements, caches.Length),
-            engine.MemoryLimit(devices[0]));
+            engine.MemoryLimit(devices[0]), engine.HostWindow,
+            [.. (placements?.Recomputed.Select(m => placements.Parts[m]) ?? []).Order(StringComparer.Ordinal)]);
 
         return new(graph, mesh, devices, roles, placed, along, frozen, used, caches, changed, earlier, shown, waiting, outputs, x, Report);
 
@@ -347,6 +352,14 @@ public sealed class Step(
             => guards.TryGetValue(stored, out int guard) ? guard
                 : recording.Updates.Count == 0 || stored.IsMemory ? -1
                 : shown;
+    }
+
+    private static bool Within(Tensor tensor, HashSet<Module> modules)
+    {
+        for (var scope = tensor.Scope; scope is not null; scope = scope.Parent)
+            if (modules.Contains(scope.Module))
+                return true;
+        return false;
     }
 
     private static string[] Names(Stored[] used, Placements? placements, int caches)

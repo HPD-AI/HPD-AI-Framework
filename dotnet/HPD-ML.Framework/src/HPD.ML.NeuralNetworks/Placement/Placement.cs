@@ -12,7 +12,10 @@ namespace HPD.ML.NeuralNetworks;
 ///     p.Rows(data);
 ///     p.Weights(net).Store(data, Memory.Host);
 ///     foreach (var block in net.Blocks)
+///     {
 ///         p.Split(block.Attention, Shard.Heads, model);
+///         p.Recompute(block);
+///     }
 /// });
 /// </code>
 /// </summary>
@@ -73,15 +76,17 @@ public abstract class Placement
 }
 
 /// <summary>
-/// One thing that a placement says. A split has a <see cref="Shard"/> or an <see cref="Axis"/>; anything else says how
-/// weights are stored.
+/// One thing that a placement says. A split has a <see cref="Shard"/> or an <see cref="Axis"/>; one with
+/// <see cref="Recompute"/> says what is computed again; anything else says how weights are stored.
 /// </summary>
 /// <param name="Part">The layer or weight, by the name it is saved under, and "" for the whole network.</param>
 /// <param name="Shard">The way the layer is split, or null.</param>
 /// <param name="Axis">The axis the weight is split along, or null.</param>
 /// <param name="Direction">The direction of the mesh, or null for weights that are stored whole.</param>
 /// <param name="Memory">Where they are stored, of a rule that stores.</param>
-public sealed record PlacementRule(string Part, Shard? Shard = null, int? Axis = null, int? Direction = null, Memory? Memory = null)
+/// <param name="Recompute">Whether the layer's values are computed again for the backward pass instead of kept.</param>
+public sealed record PlacementRule(
+    string Part, Shard? Shard = null, int? Axis = null, int? Direction = null, Memory? Memory = null, bool Recompute = false)
 {
     /// <summary>Whether it splits weights for computing, rather than saying how they are stored.</summary>
     public bool IsSplit => Shard is not null || Axis is not null;
@@ -89,7 +94,8 @@ public sealed record PlacementRule(string Part, Shard? Shard = null, int? Axis =
     private string Name => Part.Length == 0 ? "." : Part;
 
     public override string ToString()
-        => Shard is not null ? $"split {Name} by {Shard} along {Direction}"
+        => Recompute ? $"recompute {Name}"
+            : Shard is not null ? $"split {Name} by {Shard} along {Direction}"
             : Axis is not null ? $"split {Name} axis {Axis} along {Direction}"
             : $"store {Name} in {(Memory == NeuralNetworks.Memory.Host ? "host" : "device")}{(Direction is { } d ? $" along {d}" : "")}";
 
@@ -106,6 +112,7 @@ public sealed record PlacementRule(string Part, Shard? Shard = null, int? Axis =
 
         return line.Split(' ', StringSplitOptions.RemoveEmptyEntries) switch
         {
+            ["recompute", var part] => new(Part(part), Recompute: true),
             ["split", var part, "by", var way, "along", var d] => new(Part(part), new Shard(way), Direction: Number(d)),
             ["split", var part, "axis", var axis, "along", var d] => new(Part(part), Axis: Number(axis), Direction: Number(d)),
             ["store", var part, "in", var memory] => new(Part(part), Memory: In(memory)),
@@ -294,10 +301,21 @@ public sealed class Placing
         _rules.Add(new(Name(numbers), Axis: axis, Direction: Index(direction)));
     }
 
-    /// <summary>Not built yet: computing a part of the network again in the backward pass instead of keeping it.</summary>
-    /// <exception cref="NotSupportedException">Always.</exception>
+    /// <summary>
+    /// Does not keep what a layer computes on the way from the forward to the backward pass, but computes it again there.
+    /// It takes the memory of one call of the layer less for each call, and the time of computing it once more, and changes
+    /// no number: random ones, such as those of dropout, are the same again, and what the layer writes, such as the
+    /// averages of <see cref="BatchNorm"/>, is written once. What goes into the layer is still kept, and so is what comes
+    /// out of it where the backward pass of what follows reads it. So say it for each of a network's blocks, not for the
+    /// whole network, which would have nothing left to save.
+    /// </summary>
+    /// <param name="part">A layer of the network, or the network. Layers inside it may be said too.</param>
     public void Recompute(Module part)
-        => throw new NotSupportedException("Recompute is not built yet. Leave it out; to save memory, split or store weights.");
+    {
+        var rule = new PlacementRule(Name(part), Recompute: true);
+        if (!_rules.Contains(rule))
+            _rules.Add(rule);
+    }
 
     internal void Store(string part, Direction? direction, Memory memory)
         => _rules.Add(new(part, Direction: direction is null ? null : Index(direction), Memory: memory));
@@ -343,7 +361,8 @@ public sealed class PlacedWeights
 
     /// <summary>
     /// Each device along the direction keeps its part of every weight, and what the optimizer remembers of it, and they
-    /// are put together on each to compute with. It takes less memory and moves more numbers.
+    /// are put together on each to compute with: for each use, such as again for the backward pass, and let go after it.
+    /// It takes less memory and moves more numbers.
     /// </summary>
     public void Store(Direction direction, Memory memory = Memory.Device)
     {
@@ -352,8 +371,10 @@ public sealed class PlacedWeights
     }
 
     /// <summary>
-    /// Keeps them, and what the optimizer remembers of them, in this memory. In the computer's memory they are copied to
-    /// the device for each run that uses them: so far this frees no memory on the device while a step runs.
+    /// Keeps them, and what the optimizer remembers of them, in this memory. In the computer's memory they are taken to
+    /// the device only near where a run uses them, frozen ones too, by running it in several pieces one after another;
+    /// <see cref="PlacementReport.Stretches"/> says how many. It costs the copying. An engine with one memory, such as
+    /// the built-in one, has nothing to move.
     /// </summary>
     public void Store(Memory memory) => _placing.Store(_part, null, memory);
 }
@@ -364,6 +385,12 @@ internal sealed class Placements
     private Placements() { }
 
     public Dictionary<Stored, Home> Homes { get; } = [];
+
+    /// <summary>The layers whose values are computed again instead of kept.</summary>
+    public HashSet<Module> Recomputed { get; } = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The name of each of the network's layers, "" for the network itself.</summary>
+    public Dictionary<Module, string> Parts { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The name of each of the network's weights and states.</summary>
     public Dictionary<Stored, string> Names { get; } = [];
@@ -381,6 +408,8 @@ internal sealed class Placements
             layers.TryAdd(name, layer);
         var numbers = new Dictionary<string, Stored>();
         var placed = new Placements();
+        foreach (var (name, layer) in layers)
+            placed.Parts.TryAdd(layer, name);
         foreach (var (name, stored) in parts.Found)
         {
             numbers.TryAdd(name, stored);
@@ -421,7 +450,10 @@ internal sealed class Placements
         foreach (var rule in map.Rules)
         {
             string name = rule.Part.Length == 0 ? "the network" : $"'{rule.Part}'";
-            if (rule.IsSplit)
+            if (rule.Recompute)
+                placed.Recomputed.Add(layers.GetValueOrDefault(rule.Part)
+                                      ?? throw new ArgumentException($"The network has no layer {name}, which '{rule}' names."));
+            else if (rule.IsSplit)
             {
                 int d = Checked(rule.Direction ?? throw new ArgumentException($"'{rule}' names no direction."));
                 if (d == rows)

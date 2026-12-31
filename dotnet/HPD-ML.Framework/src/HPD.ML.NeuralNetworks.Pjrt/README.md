@@ -69,8 +69,14 @@ step with `new Step(..., placement: placement.Of(network))`.
 - **Split** means each GPU along the direction has a part and computes with it. By a way the layer names (`Shard.Heads`,
   `Outputs`, `Inputs`, `Channels`), or any weight by an axis: `p.Split(weight, 1, model)`.
 - **Store** means each GPU keeps a piece, of the weight and of what the optimizer remembers of it, and they are put
-  together to compute with. It takes less memory and moves more. `p.Weights(part).Store(Memory.Host)` keeps weights in the
-  computer's memory, whole; a run still copies them to the GPU, so its peak does not drop yet.
+  together for each use, the backward pass's again, and let go after it. It takes less memory and moves more.
+- `p.Weights(part).Store(Memory.Host)` keeps weights in the computer's memory. A run takes them to the GPU in turns: it is
+  cut into several programs, run one after another, each with the weights it needs (32 MB of them, or what one operation
+  needs). It costs a copy of each weight for each turn that reads it, and a program start for each turn.
+- `p.Recompute(block)` does not keep what a layer computes for the backward pass; it is computed again there, with the
+  same random numbers, and written averages are written once. Say it for each block, not for the whole network. It also
+  works without splits, and on the built-in and MLX engines:
+  `Placement.For<Gpt2>(Mesh.Over(Devices.First(1)).Axis(out _), (p, net) => { foreach (var b in net.Blocks) p.Recompute(b); })`.
 - A weight that several layers use has one placement, and two that disagree are an error. Numbers added to a weight, as
   those of a low rank adapter, are split with it: the layer says so in `Splits`.
 - A layer of your own names its ways of splitting by overriding `Splits`, with `Shard`s of the library or its own
@@ -78,7 +84,7 @@ step with `new Step(..., placement: placement.Of(network))`.
 - `placement.Of(network)` is data: print it, compare it, `Save` and `Load` it, change it with `Without` and `Change`. A
   saved model says nothing about placement.
 - `step.Report(inputs)`, or `OnPlacement` of a fit, says before anything runs what each GPU holds and how many bytes it
-  receives in a run. What cannot be done is refused then: a split that would give one GPU all of an 8 or 4 bit weight
+  receives in a run. Its working memory is an estimate from the order of the operations. What cannot be done is refused then: a split that would give one GPU all of an 8 or 4 bit weight
   (cuts fall at multiples of 32 and of the head size), a split whose weight is put together again before use, and a step
   that certainly does not fit a device that says how much memory it has.
 - An operation of your own that adds up along an axis is split along it only if every GPU gets as much.
@@ -86,7 +92,7 @@ step with `new Step(..., placement: placement.Of(network))`.
 - Nothing is chosen for you by memory, and a placement decides only how fast a run is, never what comes out.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.
 - Not built yet: predicting with a trained model or writing text on several GPUs (`Model.Apply` and `Generator` use one),
-  splitting positions, stages of layers, and recompute. A step of your own with `training: false` does predict on a
+  splitting positions and stages of layers. A step of your own with `training: false` does predict on a
   placement, if the network has no caches.
 
 ## What is different from the built-in engine

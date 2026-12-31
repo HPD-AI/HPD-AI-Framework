@@ -20,7 +20,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
     // Frozen weights on the device, so that the programs for several shapes of a network share them. A weight that is
     // split is there in parts, which are those of one mesh and layout.
-    private readonly ConditionalWeakTable<StoredWeight, ConcurrentDictionary<(Mesh? Mesh, Layout? Layout, int Replica, int Device), Lazy<Frozen>>>
+    private readonly ConditionalWeakTable<StoredWeight, ConcurrentDictionary<(Mesh? Mesh, Layout? Layout, int Replica, int Device, Memory Memory), Lazy<Frozen>>>
         _frozen = [];
     private readonly ConcurrentDictionary<(string Table, int Rows, string Devices), Lazy<PjrtExecutable>> _writers = new();
     private PjrtLibrary? _library;
@@ -33,6 +33,27 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     internal long? Limit { get; init; }
 
     public long? MemoryLimit(int device) => Limit ?? Library.MemoryLimit(device);
+
+    /// <summary>
+    /// The fewest bytes of weights kept in the computer's memory that may be on a device at once. More of them are taken
+    /// there in turns, each turn a program of its own, which costs a copy and a start each: so small ones go together.
+    /// </summary>
+    public long? HostWindow { get; init; } = 32 << 20;
+
+    /// <summary>
+    /// Counts the buffers on the devices from here on, until the result is disposed: for the tests. All engines of one
+    /// plugin share the count.
+    /// </summary>
+    internal (PjrtLibrary.Meter Meter, IDisposable Stop) Measure()
+    {
+        var meter = Library.Metered = new();
+        return (meter, new Stopping(Library));
+    }
+
+    private sealed class Stopping(PjrtLibrary library) : IDisposable
+    {
+        public void Dispose() => library.Metered = null;
+    }
 
     public ICompiled Compile(Plan plan) => new Compiled(this, plan);
 
@@ -63,13 +84,13 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             (string.Join('x', table), rows, string.Join(',', devices)),
             _ => new(() => Executable(StableHlo.WriteRows(table, rows, devices.Length).Text, devices))).Value;
 
-    /// <summary>A frozen weight on the device: its numbers, and for a ternary one, its scale.</summary>
+    /// <summary>A frozen weight: its numbers where it is kept, and for a ternary one, its scale on the device.</summary>
     private sealed record Frozen(PjrtBuffer Numbers, PjrtBuffer? Scale);
 
-    private Frozen Upload(Tensor weight, StoredWeight stored, Mesh mesh, Layout layout, int replica, int device)
+    private Frozen Upload(Tensor weight, StoredWeight stored, Mesh mesh, Layout layout, int replica, int device, Memory memory)
     {
         var onDevices = _frozen.GetValue(stored, _ => new());
-        var key = layout.IsWhole ? (null, null, 0, device) : ((Mesh?)mesh, (Layout?)layout, replica, device);
+        var key = layout.IsWhole ? (null, null, 0, device, memory) : ((Mesh?)mesh, (Layout?)layout, replica, device, memory);
         return onDevices.GetOrAdd(key, _ => new(Send)).Value;
 
         Frozen Send()
@@ -91,7 +112,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                 throw new NotSupportedException($"The PJRT engine does not take {stored.Format} weights yet.");
             if (!layout.IsWhole)
                 numbers = layout.Part(mesh, replica, weight.Sizes, numbers);
-            return new(Library.Buffer(numbers, [numbers.Length], device), scale);
+            return new(Library.Buffer(numbers, [numbers.Length], device, memory), scale);
         }
     }
 
@@ -156,6 +177,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
             var made = new nint[_groups.Length][]; // the results of each program, for each of its devices
             bool done = false;
+            for (int i = 0; i < _held.Length; i++)
+                if (_held[i])
+                    ((PjrtHeld)held[i]!).Enter();
             try
             {
                 for (int p = 0; p < _groups.Length; p++)
@@ -178,6 +202,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                             _library.Destroy(results[i]);
                     ArrayPool<nint>.Shared.Return(results);
                 }
+                for (int i = 0; i < _held.Length; i++)
+                    if (_held[i])
+                        ((PjrtHeld)held[i]!).Leave();
                 GC.KeepAlive(held);
                 GC.KeepAlive(this);
             }
@@ -185,17 +212,26 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     }
 
     /// <summary>
-    /// One program of a plan, ready for its group of devices. Its arguments are the graph inputs, then the weights in
-    /// their order, then the scales of ternary ones. Its results are the outputs, then for each update its numbers and,
-    /// for one by rows, the row numbers, and last the flag of the checks. All are flat.
+    /// One program of a plan, ready for its group of devices: one program of XLA, or one for each <see cref="Stretch"/>
+    /// of it, run one after another. The arguments of a whole one are the graph inputs, then the weights in their order,
+    /// then the scales of ternary ones. What a run makes has a place for each device: first the outputs, then for each
+    /// update its numbers and, for one by rows, the row numbers, and then what one stretch carries to another.
     /// </summary>
     private sealed class Group : IDisposable
     {
+        /// <summary>Where an argument of a program comes from: an input of the graph, a weight, its scale, or a place.</summary>
+        private enum From { Input, Weight, Scale, Made }
+
+        /// <param name="Arguments">What it is given.</param>
+        /// <param name="Results">The place of each result, without the flag of the checks, which is last if there are any.</param>
+        /// <param name="Done">The places that nothing reads after it.</param>
+        private sealed record Program(
+            PjrtExecutable Executable, (From From, int Index)[] Arguments, int[] Results, IReadOnlyList<string> Checks, int[] Done);
+
         private readonly PjrtLibrary _library;
         private readonly GroupProgram _program;
         private readonly Graph _graph;
-        private readonly PjrtExecutable _executable;
-        private readonly IReadOnlyList<string> _checks;
+        private readonly Program[] _programs;
         private readonly Frozen[]?[] _weights; // the frozen ones, on each device
         private readonly int[] _devices; // the engine's number of each, in the order of the mesh
         private readonly Mesh _mesh;
@@ -203,8 +239,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         private readonly (int Length, (int Whole, int Part, int Length)[] Runs)[][] _given;
         private readonly Layout[] _stored; // of each weight, what a device keeps
         private readonly Memory[] _memory; // and where
-        private readonly (Update Update, int Value, int Rows, bool InPlace, PjrtExecutable? Writer)[] _updates; // and their results
-        private readonly int _arguments, _results;
+        private readonly (Update Update, int Value, int Rows, bool InPlace, PjrtExecutable? Writer)[] _updates; // and their places
+        private readonly bool[] _aside; // of each place, whether what is put there goes to the computer's memory until read
+        private readonly int _places;
 
         public Group(PjrtEngine engine, Plan plan, GroupProgram program, Weights frozen)
         {
@@ -229,113 +266,166 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             _weights = new Frozen[]?[graph.Weights.Length];
             for (int i = 0; i < _weights.Length; i++)
                 if (frozen.TryGet(plan.Graph.Weights[program.Weights[i]], out var stored))
-                    _weights[i] = [.. Enumerable.Range(0, count).Select(d => engine.Upload(graph.Weights[i], stored, _mesh, _stored[i], d, _devices[d]))];
+                    _weights[i] =
+                    [
+                        .. Enumerable.Range(0, count).Select(
+                            d => engine.Upload(graph.Weights[i], stored, _mesh, _stored[i], d, _devices[d], _memory[i]))
+                    ];
                 else if (graph.Weights[i].Type != ElementType.Float32)
                     throw new NotSupportedException($"The PJRT engine takes {graph.Weights[i].Type} weights only frozen.");
 
-            var scales = new Dictionary<Tensor, Tensor>();
-            var parameters = new List<StableHlo.Parameter>();
-            parameters.AddRange(each.Inputs.Select(x => new StableHlo.Parameter(x)));
-            parameters.AddRange(each.Weights.Select(w => new StableHlo.Parameter(w)));
-            foreach (var weight in each.Weights.Where(w => w.Type == ElementType.Ternary))
-                parameters.Add(new(scales[weight] = new Tensor(Op.Input, [])));
-
-            var results = new List<(Tensor, bool)>(each.Outputs.Select(o => (o, true)));
-            var rows = new List<(Tensor, int)>();
-            var updates = new List<(Update, int, int, bool, PjrtExecutable?)>();
+            // What the program as a whole gives, each in its place.
+            var targets = new List<Tensor>(each.Outputs);
+            var updates = new List<(Update Update, int Value, int Rows, PjrtExecutable? Writer)>();
+            var rows = new Dictionary<Tensor, int>(); // and the lines of the table that they name
             foreach (var update in each.Updates)
             {
                 var weight = each.Weights[update.Weight];
                 if (_weights[update.Weight] is not null)
                     throw new ArgumentException("A frozen weight cannot be updated. Prepare without it, and give it as a held value.");
-                int value = results.Count, at = -1;
-                results.Add((update.Value, true));
-                // A write in place may take the memory of what was there. A write by rows may not: that happens after
-                // everything else has succeeded, in a program of its own.
-                bool inPlace = update.InPlace && update.Rows is null;
+                int value = targets.Count, at = -1;
+                targets.Add(update.Value);
                 PjrtExecutable? writer = null;
+                // A write by rows happens after everything else has succeeded, in a program of its own.
                 if (update.Rows is { } numbers)
                 {
-                    at = results.Count;
-                    results.Add((numbers, true));
+                    at = targets.Count;
+                    targets.Add(numbers);
                     // The number of lines of the whole table, of which this is the part along the other axis.
-                    rows.Add((numbers, graph.Weights[update.Weight].Sizes[0]));
+                    rows[numbers] = graph.Weights[update.Weight].Sizes[0];
                     writer = engine.RowWriter(weight.Sizes, numbers.Length, _devices);
                 }
-                else if (inPlace)
-                    parameters[graph.Inputs.Length + update.Weight] = new(weight, Alias: value);
-                updates.Add((update, value, at, inPlace, writer));
+                updates.Add((update, value, at, writer));
             }
-            _updates = [.. updates];
 
-            var module = StableHlo.Write(parameters, results, each.Steps, rows, scales, _mesh);
-            _checks = module.Checks;
-            _arguments = parameters.Count;
-            _results = results.Count + (_checks.Count > 0 ? 1 : 0);
-            foreach (var operation in module.Calls)
-                engine.Library.TakeUserOperation(operation);
-            _executable = engine.Executable(module.Text, _devices);
+            var stretches = engine.HostWindow is { } window
+                ? Stretch.Cut(each, [.. _memory.Select(m => m == Memory.Host)], window)
+                : null;
+            stretches ??=
+            [
+                new(each.Steps, [.. each.Inputs, .. each.Weights], [.. targets.Distinct()], new Dictionary<Tensor, Tensor[]>())
+            ];
+
+            var inputs = each.Inputs.Index().ToDictionary(p => p.Item, p => p.Index);
+            var weights = each.Weights.Index().ToDictionary(p => p.Item, p => p.Index);
+            var place = new Dictionary<Tensor, int>(); // where a value that was made is read
+            foreach (var (i, target) in targets.Index())
+                place.TryAdd(target, i);
+            int places = targets.Count;
+            foreach (var given in stretches.SelectMany(s => s.Gives))
+                if (place.TryAdd(given, places))
+                    places++;
+            _places = places;
+            _aside = new bool[places];
+            foreach (var value in stretches[0].Aside)
+                _aside[place[value]] = true;
+
+            var inPlace = new bool[updates.Count];
+            var programs = new List<Program>();
+            var calls = new HashSet<UserOperation>();
+            for (int s = 0; s < stretches.Length; s++)
+            {
+                var stretch = stretches[s];
+                var parameters = new List<StableHlo.Parameter>();
+                var arguments = new List<(From, int)>();
+                var scales = new Dictionary<Tensor, Tensor>();
+                foreach (var taken in stretch.Takes)
+                {
+                    parameters.Add(new(taken));
+                    arguments.Add(inputs.TryGetValue(taken, out int i) ? (From.Input, i)
+                        : weights.TryGetValue(taken, out int w) ? (From.Weight, w)
+                        : (From.Made, place[taken]));
+                }
+                foreach (var weight in stretch.Takes.Where(w => w.Type == ElementType.Ternary && weights.ContainsKey(w)))
+                {
+                    parameters.Add(new(scales[weight] = new Tensor(Op.Input, [])));
+                    arguments.Add((From.Scale, weights[weight]));
+                }
+
+                var results = new List<(Tensor, bool)>();
+                var into = new List<int>();
+                foreach (var given in stretch.Gives)
+                {
+                    bool target = false;
+                    for (int t = 0; t < targets.Count; t++)
+                        if (targets[t] == given)
+                        {
+                            results.Add((given, true));
+                            into.Add(t);
+                            target = true;
+                        }
+                    if (!target)
+                    {
+                        results.Add((given, true));
+                        into.Add(place[given]);
+                    }
+                }
+                // A write in place may take the memory of what was there, if nothing reads it after this program.
+                for (int u = 0; u < updates.Count; u++)
+                {
+                    var (update, value, _, _) = updates[u];
+                    var weight = each.Weights[update.Weight];
+                    int result = into.IndexOf(value), argument = parameters.FindIndex(p => p.Tensor == weight);
+                    if (!update.InPlace || update.Rows is not null || result < 0 || argument < 0
+                        || stretches.Skip(s + 1).Any(later => later.Takes.Contains(weight)))
+                        continue;
+                    parameters[argument] = new(weight, Alias: result);
+                    inPlace[u] = true;
+                }
+
+                var module = StableHlo.Write(
+                    parameters, results, stretch.Steps, [.. stretch.Gives.Where(rows.ContainsKey).Select(r => (r, rows[r]))],
+                    scales, _mesh, stretch.Waits);
+                calls.UnionWith(module.Calls);
+                foreach (var operation in module.Calls)
+                    engine.Library.TakeUserOperation(operation);
+                // What no later program takes, and is no target, is let go after this one.
+                int[] done =
+                [
+                    .. stretch.Takes.Concat(stretch.Gives).Distinct()
+                        .Where(t => place.TryGetValue(t, out int at) && at >= targets.Count
+                                    && !stretches.Skip(s + 1).Any(later => later.Takes.Contains(t)))
+                        .Select(t => place[t])
+                ];
+                programs.Add(new(engine.Executable(module.Text, _devices), [.. arguments], [.. into], module.Checks, done));
+            }
+            _programs = [.. programs];
+            _updates = [.. updates.Select((u, i) => (u.Update, u.Value, u.Rows, inPlace[i], u.Writer))];
             Kernels = [.. graph.Steps.Where(s => s.Inputs.Length > 0).Select(s => (s, "xla"))];
         }
 
         public IEnumerable<(Tensor Node, string Kernel)> Kernels { get; }
 
-        /// <summary>How many result buffers a run makes, for all devices.</summary>
-        public int Made => _devices.Length * _results;
+        /// <summary>For how many buffers a run has places, for all devices.</summary>
+        public int Made => _devices.Length * _places;
 
-        public void Dispose() => _executable.Dispose();
+        public void Dispose()
+        {
+            foreach (var program in _programs)
+                program.Executable.Dispose();
+        }
 
         /// <summary>
-        /// Runs the program, puts its results at <paramref name="made"/> of <paramref name="index"/>, and gives the
-        /// outputs of the step that it has.
+        /// Runs the programs, puts what they make at <paramref name="made"/> of <paramref name="index"/>, and gives the
+        /// outputs of the step that they have.
         /// </summary>
-        public unsafe void Execute(
+        public void Execute(
             IReadOnlyList<float[]> inputs, Held held, float[][] outputs, Group[] groups, nint[][] made, int index)
         {
-            // Lists from the pool, so that a run leaves as little behind as it can. What is past their length is not ours.
-            // Both hold those of one device after those of the one before. Of the arguments, those that are also in
-            // owned were made for this run.
-            int taken = _devices.Length * _arguments;
-            var arguments = ArrayPool<nint>.Shared.Rent(taken);
-            var owned = ArrayPool<nint>.Shared.Rent(taken);
             var results = ArrayPool<nint>.Shared.Rent(Made);
-            Array.Clear(owned);
             Array.Clear(results);
             try
             {
-                for (int d = 0; d < _devices.Length; d++)
+                foreach (var program in _programs)
                 {
-                    int next = d * _arguments;
-                    for (int i = 0; i < _graph.Inputs.Length; i++, next++)
-                    {
-                        var (from, at) = _program.From[i];
-                        if (from == Source.Step)
-                            arguments[next] = owned[next] = Send(inputs[at], _given[i][d], _devices[d]);
-                        else if (Array.IndexOf(groups[from]._devices, _devices[d]) is >= 0 and var there)
-                            arguments[next] = made[from][there * groups[from]._results + at];
-                        else
-                            // Every device of a program has the same outputs.
-                            arguments[next] = owned[next] = _library.CopyToDevice(made[from][at], _devices[d]);
-                    }
-                    for (int i = 0; i < _weights.Length; i++, next++)
-                        arguments[next] = _weights[i]?[d].Numbers.DangerousGetHandle() ?? At(held, i, d, out owned[next]);
-                    for (int i = 0; i < _weights.Length; i++)
-                        if (_graph.Weights[i].Type == ElementType.Ternary)
-                            arguments[next++] = _weights[i]![d]!.Scale!.DangerousGetHandle();
-                }
-
-                // From here on, what is written in place may be lost.
-                made[index] = results;
-                fixed (nint* a = arguments, r = results)
-                    _library.Execute(_executable, _devices.Length, a, _arguments, r, _results);
-
-                // Every device gives the same, so the first is read.
-                if (_checks.Count > 0)
-                {
-                    int code = 0;
-                    _library.Read(results[_results - 1], new Span<int>(ref code));
-                    if (code > 0)
-                        throw new ArgumentOutOfRangeException(null, _checks[code - 1]);
+                    Execute(program, inputs, held, groups, made, index, results);
+                    foreach (int place in program.Done)
+                        for (int d = 0; d < _devices.Length; d++)
+                            if (results[d * _places + place] is not 0 and var buffer)
+                            {
+                                _library.Destroy(buffer);
+                                results[d * _places + place] = 0;
+                            }
                 }
                 for (int i = 0; i < _program.Gives.Length; i++)
                     if (_program.Gives[i] >= 0)
@@ -343,13 +433,107 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             }
             finally
             {
+                if (made[index] is null)
+                {
+                    foreach (nint buffer in results.AsSpan(0, Made))
+                        if (buffer != 0)
+                            _library.Destroy(buffer);
+                    ArrayPool<nint>.Shared.Return(results);
+                }
+            }
+        }
+
+        private unsafe void Execute(
+            Program program, IReadOnlyList<float[]> inputs, Held held, Group[] groups, nint[][] made, int index, nint[] results)
+        {
+            // Lists from the pool, so that a run leaves as little behind as it can. What is past their length is not ours.
+            // Both hold those of one device after those of the one before. Of the arguments, those that are also in
+            // owned were made for this run.
+            int count = program.Arguments.Length, gives = program.Results.Length + (program.Checks.Count > 0 ? 1 : 0);
+            int taken = _devices.Length * count, gotten = _devices.Length * gives;
+            var arguments = ArrayPool<nint>.Shared.Rent(taken);
+            var owned = ArrayPool<nint>.Shared.Rent(taken);
+            var got = ArrayPool<nint>.Shared.Rent(gotten);
+            Array.Clear(owned);
+            Array.Clear(got);
+            try
+            {
+                for (int d = 0; d < _devices.Length; d++)
+                    for (int a = 0; a < count; a++)
+                    {
+                        int next = d * count + a;
+                        var (kind, i) = program.Arguments[a];
+                        switch (kind)
+                        {
+                            case From.Input:
+                                var (from, at) = _program.From[i];
+                                if (from == Source.Step)
+                                    arguments[next] = owned[next] = Send(inputs[at], _given[i][d], _devices[d]);
+                                else if (Array.IndexOf(groups[from]._devices, _devices[d]) is >= 0 and var there)
+                                    arguments[next] = made[from][there * groups[from]._places + at];
+                                else
+                                    // Every device of a program has the same outputs.
+                                    arguments[next] = owned[next] = _library.CopyToDevice(made[from][at], _devices[d]);
+                                break;
+                            case From.Weight when _weights[i] is { } frozen:
+                                nint kept = frozen[d].Numbers.DangerousGetHandle();
+                                arguments[next] = _memory[i] == Memory.Device
+                                    ? kept
+                                    : owned[next] = _library.Copy(kept, _devices[d], Memory.Device);
+                                break;
+                            case From.Weight:
+                                arguments[next] = At(held, i, d, out owned[next]);
+                                break;
+                            case From.Scale:
+                                arguments[next] = _weights[i]![d].Scale!.DangerousGetHandle();
+                                break;
+                            default:
+                                nint value = results[d * _places + i];
+                                arguments[next] = _aside[i] ? owned[next] = _library.Copy(value, _devices[d], Memory.Device) : value;
+                                break;
+                        }
+                    }
+
+                // From here on, what is written in place may be lost.
+                made[index] = results;
+                fixed (nint* a = arguments, r = got)
+                    _library.Execute(program.Executable, _devices.Length, a, count, r, gives);
+
+                // Every device gives the same, so the first is read.
+                if (program.Checks.Count > 0)
+                {
+                    int code = 0;
+                    _library.Read(got[gives - 1], new Span<int>(ref code));
+                    if (code > 0)
+                        throw new ArgumentOutOfRangeException(null, program.Checks[code - 1]);
+                }
+                for (int d = 0; d < _devices.Length; d++)
+                    for (int r = 0; r < program.Results.Length; r++)
+                    {
+                        int place = program.Results[r];
+                        ref nint buffer = ref got[d * gives + r];
+                        if (_aside[place])
+                        {
+                            results[d * _places + place] = _library.Copy(buffer, _devices[d], Memory.Host);
+                            _library.Destroy(buffer);
+                        }
+                        else
+                            results[d * _places + place] = buffer;
+                        buffer = 0;
+                    }
+            }
+            finally
+            {
                 for (int i = 0; i < taken; i++)
                     if (owned[i] != 0)
                         _library.Destroy(owned[i]);
+                // The flag, and what was not taken over after a failure.
+                for (int i = 0; i < gotten; i++)
+                    if (got[i] != 0)
+                        _library.Destroy(got[i]);
                 ArrayPool<nint>.Shared.Return(arguments);
                 ArrayPool<nint>.Shared.Return(owned);
-                if (made[index] is null)
-                    ArrayPool<nint>.Shared.Return(results);
+                ArrayPool<nint>.Shared.Return(got);
             }
         }
 
@@ -395,13 +579,13 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         }
 
         /// <summary>New numbers of a held weight, a buffer in the memory of each device, which it takes over.</summary>
-        private void Taken(Held held, int weight, ReadOnlySpan<nint> buffers)
+        private void Taken(Held held, int weight, ReadOnlySpan<nint> buffers, Memory there)
         {
             var value = (PjrtHeld)held[_program.Weights[weight]]!;
             if (_stored[weight].IsWhole)
-                value.Take(buffers, _devices, _memory[weight]);
+                value.Take(buffers, _devices, _memory[weight], there);
             else
-                value.TakeParts(buffers, _graph.Weights[weight].Sizes, _mesh, _stored[weight], _devices, _memory[weight]);
+                value.TakeParts(buffers, _graph.Weights[weight].Sizes, _mesh, _stored[weight], _devices, _memory[weight], there);
         }
 
         /// <summary>All has succeeded, so the held values change.</summary>
@@ -422,10 +606,10 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     // The results become what is held.
                     for (int d = 0; d < count; d++)
                     {
-                        written[d] = results[d * _results + value];
-                        results[d * _results + value] = 0;
+                        written[d] = results[d * _places + value];
+                        results[d * _places + value] = 0;
                     }
-                    Taken(held, update.Weight, taken);
+                    Taken(held, update.Weight, taken, _aside[value] ? Memory.Host : Memory.Device);
                     continue;
                 }
                 new Span<nint>(temporary, count).Clear();
@@ -435,8 +619,8 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     for (int d = 0; d < count; d++)
                     {
                         arguments[3 * d] = At(held, update.Weight, d, out temporary[d]);
-                        arguments[3 * d + 1] = results[d * _results + rows];
-                        arguments[3 * d + 2] = results[d * _results + value];
+                        arguments[3 * d + 1] = results[d * _places + rows];
+                        arguments[3 * d + 2] = results[d * _places + value];
                     }
                     _library.Execute(writer, count, arguments, 3, written, 1);
                 }
@@ -454,7 +638,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                         if (temporary[d] != 0)
                             _library.Destroy(temporary[d]);
                 }
-                Taken(held, update.Weight, taken);
+                Taken(held, update.Weight, taken, Memory.Device);
             }
         }
 
@@ -487,6 +671,7 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     }
 
     private readonly Lock _reading = new();
+    private int _runs; // how many are reading what is here
     private readonly nint[] _buffers = new nint[library.Devices]; // all of it: 0 where it is not, or not as it is now
     private readonly nint[] _parts = new nint[library.Devices];
     private Spread? _spread; // how the parts are cut; null if there are none
@@ -498,6 +683,19 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
 
     public ElementType Type => ElementType.Float32;
     public int Length => length;
+
+    /// <summary>From here on to <see cref="Leave"/>, a run may read what this holds.</summary>
+    public void Enter()
+    {
+        lock (_reading)
+            _runs++;
+    }
+
+    public void Leave()
+    {
+        lock (_reading)
+            _runs--;
+    }
 
     /// <summary>In which memory it is kept now.</summary>
     public Memory Memory => _memory;
@@ -534,6 +732,13 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         {
             Written();
             Stay(memory);
+            // A whole copy, such as of an earlier step on one device, does not stay beside the parts: a device may only
+            // have room for its own. Not while a run may be reading it.
+            if (_runs <= 1 && Array.Exists(_buffers, b => b != 0))
+            {
+                _ = Numbers();
+                Free(_buffers, length);
+            }
             if (_spread is not null && !_spread.Is(sizes, mesh, layout, devices))
             {
                 _ = Numbers(); // before the parts they may only be in are freed
@@ -577,12 +782,13 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     }
 
     /// <summary>New numbers, all of them, in the memory of these devices, one buffer each. It owns them from here on.</summary>
-    public void Take(ReadOnlySpan<nint> buffers, ReadOnlySpan<int> devices, Memory memory)
+    /// <param name="there">The memory that the buffers are in already.</param>
+    public void Take(ReadOnlySpan<nint> buffers, ReadOnlySpan<int> devices, Memory memory, Memory there = Memory.Device)
     {
         lock (_reading)
         {
             Forget();
-            _memory = Memory.Device;
+            _memory = there;
             for (int d = 0; d < buffers.Length; d++)
                 Keep(_buffers, devices[d], buffers[d], length);
             Stay(memory);
@@ -590,12 +796,14 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     }
 
     /// <summary>New numbers in parts, one in the memory of each device of the mesh. It owns them from here on.</summary>
-    public void TakeParts(ReadOnlySpan<nint> buffers, int[] sizes, Mesh mesh, Layout layout, int[] devices, Memory memory)
+    public void TakeParts(
+        ReadOnlySpan<nint> buffers, int[] sizes, Mesh mesh, Layout layout, int[] devices, Memory memory,
+        Memory there = Memory.Device)
     {
         lock (_reading)
         {
             Forget();
-            _memory = Memory.Device;
+            _memory = there;
             _spread = new(sizes, mesh, layout, devices);
             for (int d = 0; d < buffers.Length; d++)
                 Keep(_parts, devices[d], buffers[d], _spread.PartLength);

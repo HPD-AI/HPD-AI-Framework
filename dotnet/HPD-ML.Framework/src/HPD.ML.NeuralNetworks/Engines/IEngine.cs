@@ -9,6 +9,13 @@ internal interface IEngine
     /// <summary>How many bytes a device has for numbers, or null where the engine cannot say.</summary>
     long? MemoryLimit(int device) => null;
 
+    /// <summary>
+    /// For an engine that takes weights kept in the computer's memory to the device only near where they are used: the
+    /// fewest bytes of them that it has on a device at once, if a step needs no more for one operation (see
+    /// <see cref="Stretch"/>). Null for an engine that has them there for the whole run, or has one memory only.
+    /// </summary>
+    long? HostWindow => null;
+
     /// <param name="plan">
     /// What to compute, and on which devices. A <see cref="Graph"/> alone is a plan of one program on one device.
     /// </param>

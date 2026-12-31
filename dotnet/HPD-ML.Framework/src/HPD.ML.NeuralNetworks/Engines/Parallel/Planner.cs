@@ -175,12 +175,27 @@ internal sealed class Planner
     private (Tensor, Layout) Step(Tensor t)
     {
         int count = t.Inputs.Length;
+        // A weight that is waited for stays as it is kept, and is moved to how it is used only after that: so this use
+        // has a copy of its own, apart from that of other uses.
+        if (t.Op == Op.Reshape && count > 1 && _used.TryGetValue(t.Inputs[0], out var used))
+        {
+            var (kept0, layout) = _planned[t.Inputs[0]];
+            _used[t] = used;
+            return (t.Resized(kept0.Sizes, [kept0, .. t.Inputs.Skip(1).Select(x => _planned[x].Value)], t.Args), layout);
+        }
         var result = Layout.Whole(_mesh);
         var targets = new Layout[count];
         Array.Fill(targets, result);
         var kept = new bool[count];
         var cleared = new bool[count];
-        Layout[] now = [.. t.Inputs.Select(x => _used.GetValueOrDefault(x) ?? _planned[x].Layout)];
+        // Arithmetic on each number of a weight alone, such as an optimizer's, is done on the pieces that are kept: only
+        // what has to compute with the weight whole has it put together.
+        bool each = t.Op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale or Op.Select;
+        Layout[] now =
+        [
+            .. t.Inputs.Select(x => each && x.Sizes.SequenceEqual(t.Sizes) ? _planned[x].Layout
+                : _used.GetValueOrDefault(x) ?? _planned[x].Layout)
+        ];
         var held = new Entry[count];
         for (int d = 0; d < _mesh.Rank; d++)
         {

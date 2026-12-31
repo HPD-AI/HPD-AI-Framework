@@ -283,6 +283,28 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
         return Part(sums, [0, 0, Math.Max(-down.Low, 0), Math.Max(-across.Low, 0)], result);
     }
 
+    /// <summary>The same numbers, which are there only after the others have been computed.</summary>
+    private mlx_array_ After(mlx_array_ value, ReadOnlySpan<mlx_array_> earlier)
+    {
+        var given = mlx_vector_array_new_value(value);
+        var waited = mlx_vector_array_new();
+        var made = mlx_vector_array_new();
+        try
+        {
+            foreach (var other in earlier)
+                MlxLibrary.Check(mlx_vector_array_append_value(waited, other), "wait for a value");
+            MlxLibrary.Check(mlx_depends(&made, given, waited), "add a wait");
+            var r = mlx_array_new();
+            return Made(r, mlx_vector_array_get(&r, made, 0));
+        }
+        finally
+        {
+            mlx_vector_array_free(given);
+            mlx_vector_array_free(waited);
+            mlx_vector_array_free(made);
+        }
+    }
+
     /// <summary>One operation. Gives its result, in its shape.</summary>
     /// <param name="inputs">The values of its inputs, each in its shape.</param>
     /// <param name="scale">For a product with a ternary weight, its scale.</param>
@@ -418,6 +440,9 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             case Op.Broadcast:
                 return Spread(a, sizes);
             case Op.Reshape:
+                // One that waits for others (Tensor.After): without that, mx.compile would take what is computed again
+                // for what was computed before, and keep it.
+                return Reshape(inputs.Length > 1 ? After(a, inputs[1..]) : a, sizes);
             case Op.Widen: // the engine gave the floats already
                 return Reshape(a, sizes);
             case Op.Permute:

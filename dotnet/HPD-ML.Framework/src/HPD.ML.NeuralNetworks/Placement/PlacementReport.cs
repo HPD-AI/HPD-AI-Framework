@@ -28,20 +28,39 @@ public sealed record PlacementReport
     /// <summary>Weights, states, caches and what optimizers remember, in the device's memory.</summary>
     public required long WeightBytes { get; init; }
 
-    /// <summary>The same in the computer's memory. It is copied to the device for each run.</summary>
+    /// <summary>
+    /// The same that is kept in the computer's memory. Where the engine takes it to the device only near where it is used
+    /// (<see cref="Stretches"/>), what is there of it at the worst time is in <see cref="WorkingBytes"/>.
+    /// </summary>
     public required long HostBytes { get; init; }
+
+    /// <summary>
+    /// Whether the engine has one memory only, such as the processor's, where "the computer's memory" is the same one, so
+    /// that <see cref="HostBytes"/> is part of <see cref="PeakBytes"/>.
+    /// </summary>
+    public required bool OneMemory { get; init; }
+
+    /// <summary>
+    /// In how many pieces each device runs the step, one after another, so that weights kept in the computer's memory
+    /// are on it only while they are used. 1 if it runs as one.
+    /// </summary>
+    public required int Stretches { get; init; }
+
+    /// <summary>The layers whose values are computed again instead of kept, by the names of their weights.</summary>
+    public required IReadOnlyList<string> Recomputed { get; init; }
 
     /// <summary>The device's part of what a run is given.</summary>
     public required long InputBytes { get; init; }
 
     /// <summary>
-    /// What a run makes on the way, at the most at one time, if the operations ran one after another and each result were
-    /// its own. It is an estimate: an engine may fuse operations and need less, or need room of its own and need more.
+    /// What a run gives, such as new weights, which has its place from the start, and what it makes on the way, at the
+    /// most at one time, if the operations ran one after another and each result were its own, together with what is then on the device of the weights in the computer's memory. It is an estimate: an
+    /// engine may fuse operations and need less, or need room of its own and need more.
     /// </summary>
     public required long WorkingBytes { get; init; }
 
-    /// <summary>The sum of the above.</summary>
-    public long PeakBytes => WeightBytes + HostBytes + InputBytes + WorkingBytes;
+    /// <summary>What the device holds at the worst time: the weights it keeps, the inputs and the working memory.</summary>
+    public long PeakBytes => WeightBytes + (OneMemory ? HostBytes : 0) + InputBytes + WorkingBytes;
 
     /// <summary>
     /// How many bytes each device receives from others in one run, with an ideal ring for each sum and gathering. A move
@@ -74,13 +93,17 @@ public sealed record PlacementReport
         var text = new StringBuilder()
             .Append($"Mesh {Mesh}, devices {string.Join(", ", Devices)}. On each device, about {Size(PeakBytes)}")
             .AppendLine(DeviceLimit is { } limit ? $" of {Size(limit)}:" : ":")
-            .AppendLine($"  weights {Size(WeightBytes)}, from the computer's memory {Size(HostBytes)}, inputs {Size(InputBytes)}, " +
-                        $"working {Size(WorkingBytes)}")
+            .AppendLine($"  weights {Size(WeightBytes)}, inputs {Size(InputBytes)}, working {Size(WorkingBytes)}; " +
+                        $"{Size(HostBytes)} of weights in the computer's memory")
             .AppendLine($"  receives {Size(MovedBytes)} from others in each run");
         foreach (var numbers in Numbers)
             text.AppendLine(
                 $"  {numbers.Name} {Tensor.Describe(numbers.Shape)}: keeps {Tensor.Describe(numbers.Kept)}, computes with " +
                 $"{Tensor.Describe(numbers.Computes)}{(numbers.Memory == Memory.Host ? ", in the computer's memory" : "")}");
+        foreach (string part in Recomputed)
+            text.AppendLine($"  computes {(part.Length == 0 ? "the network" : part)} again for the backward pass");
+        if (Stretches > 1)
+            text.AppendLine($"  runs in {Stretches} pieces, so that weights in the computer's memory come to the device one after another");
         foreach (string note in Notes)
             text.AppendLine($"  Note: {note}");
         if (Problem is not null)
@@ -96,7 +119,7 @@ public sealed record PlacementReport
     /// <param name="homes">Where a placement puts each weight of the graph, or null.</param>
     internal static PlacementReport Of(
         Graph graph, Mesh mesh, int[] devices, Role[] roles, Placed[] placed, int rows, Home?[] homes, Blocks[] blocks,
-        string[] names, long? limit)
+        string[] names, long? limit, long? window, IReadOnlyList<string> recomputed)
     {
         var whole = Layout.Whole(mesh);
         var (each, spread, stored) = mesh.Devices > 1
@@ -120,20 +143,26 @@ public sealed record PlacementReport
             numbers.Add(new(names[i], sizes, stored[i].Sizes(sizes), placed[i].Used.Sizes(sizes), placed[i].Memory));
         }
         long inputs = graph.Inputs.Select((x, i) => Bytes(spread[i], x.Sizes)).Sum();
-        var (working, largest) = Working(each);
-        long moved = each.Steps.Where(s => s.Op == Op.Move).Sum(s => Received(s.Moving!, mesh));
+        bool[] away = [.. placed.Select(p => p.Memory == Memory.Host)];
+        var stretches = window is { } floor ? Stretch.Cut(each, away, floor) : null;
+        var (working, largest) = stretches is null ? Working(each) : Working(each, stretches, away);
+        // Where there are no stretches but there is a device's memory to take them to, they are there for the whole run.
+        if (stretches is null && window is not null)
+            (working, largest) = (working + host, largest + host);
+        long moved = (stretches?.SelectMany(s => s.Steps) ?? each.Steps)
+            .Where(s => s.Op == Op.Move).Sum(s => Received(s.Moving!, mesh));
 
         // What must be there at once, whatever an engine does with the rest.
-        long least = held + host + inputs + largest;
+        long least = held + (window is null ? host : 0) + inputs + largest;
         string? problem = limit is { } has && least > has
-            ? $"Each device needs at least {least} bytes, for its weights ({held + host}), its inputs ({inputs}) and the largest " +
-              $"single operation ({largest}), and has {has}. Split or store more weights, use more devices, or make the batch smaller."
+            ? $"Each device needs at least {least} bytes, for the weights it keeps ({held}), its inputs ({inputs}) and the " +
+              $"largest single operation with what it reads ({largest}), and has {has}. Split weights or keep them in the " +
+              "computer's memory, recompute parts of the network, use more devices, or make the batch smaller."
             : null;
-        if (host > 0)
-            notes.Add("Weights in the computer's memory are copied to the device for the whole run: they free none of its memory yet.");
         return new()
         {
-            Devices = devices, Mesh = mesh.ToString(), WeightBytes = held, HostBytes = host, InputBytes = inputs, WorkingBytes = working,
+            Devices = devices, Mesh = mesh.ToString(), WeightBytes = held, HostBytes = host, OneMemory = window is null,
+            InputBytes = inputs, WorkingBytes = working, Stretches = stretches?.Length ?? 1, Recomputed = recomputed,
             MovedBytes = moved, DeviceLimit = limit, Problem = problem, Numbers = numbers, Notes = notes
         };
     }
@@ -198,40 +227,106 @@ public sealed record PlacementReport
         return count * sizeof(float);
     }
 
-    // Everything counts as floats, which is what the engines for several devices make of small forms too.
-    private static (long Peak, long Largest) Working(Graph graph)
-    {
-        static long Size(Tensor t) => (long)t.Length * sizeof(float);
+    // Arithmetic that takes each number by itself.
+    private static bool Each(Op op)
+        => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid
+            or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Sin or Op.Power or Op.IsEqual or Op.Select or Op.Round;
 
-        var outside = graph.Inputs.Concat(graph.Weights).ToHashSet();
-        // A reshape is its input in another shape, and a number that is everywhere the same takes no room.
+    // Everything counts as floats, which is what the engines for several devices make of small forms too.
+    private static long Size(Tensor t) => (long)t.Length * sizeof(float);
+
+    // A program that runs as one: it has its inputs and weights from outside, and gives its targets at the end.
+    private static (long Peak, long Largest) Working(Graph graph)
+        => Working(
+            graph.Steps, [.. graph.Inputs, .. graph.Weights], graph.Outputs.Concat(graph.Updates.Select(u => u.Value)));
+
+    // One stretch after another. Each has what it takes, and beside it what an earlier one made for a later one.
+    private static (long Peak, long Largest) Working(Graph graph, Stretch[] stretches, bool[] away)
+    {
+        var host = graph.Weights.Where((_, i) => away[i]).ToHashSet();
+        var leaves = graph.Inputs.Concat(graph.Weights).ToHashSet();
+        var lastTaken = new Dictionary<Tensor, int>();
+        for (int c = 0; c < stretches.Length; c++)
+            foreach (var value in stretches[c].Takes.Where(v => !leaves.Contains(v)))
+                lastTaken[value] = c;
+        // What the step gives stays until it is read, unless it is put aside.
+        var targets = graph.Outputs.Concat(graph.Updates.Select(u => u.Value)).ToHashSet();
+
+        long peak = 0, largest = 0;
+        var resident = new HashSet<Tensor>();
+        for (int c = 0; c < stretches.Length; c++)
+        {
+            var stretch = stretches[c];
+            long taken = stretch.Takes.Where(v => host.Contains(v) || stretch.Aside.Contains(v)).Sum(Size);
+            long before = taken + resident.Sum(Size);
+            var given = stretch.Gives.ToHashSet();
+            var (within, one) = Working(stretch.Steps, [.. stretch.Takes], given);
+            peak = Math.Max(peak, before + within);
+            largest = Math.Max(largest, one + stretch.Takes.Where(host.Contains).Sum(Size));
+            resident.RemoveWhere(v => lastTaken.GetValueOrDefault(v, -1) <= c && !targets.Contains(v));
+            resident.UnionWith(given.Where(v => !stretch.Aside.Contains(v)));
+        }
+        return (peak, largest);
+    }
+
+    private static (long Peak, long Largest) Working(Tensor[] steps, HashSet<Tensor> outside, IEnumerable<Tensor> kept)
+    {
+        // A reshape is its input in another shape, and a number that is everywhere the same takes no room. Arithmetic on
+        // each number that only such arithmetic reads is done as one with it, by the engines for devices, and has no
+        // place of its own either.
         var root = new Dictionary<Tensor, Tensor>();
         Tensor Root(Tensor t) => root.GetValueOrDefault(t, t);
-        var last = new Dictionary<Tensor, int>();
-        for (int i = 0; i < graph.Steps.Length; i++)
+        var targets = kept.ToHashSet();
+        var users = new Dictionary<Tensor, List<Tensor>>();
+        foreach (var step in steps)
         {
-            var step = graph.Steps[i];
             if (step.Op == Op.Reshape)
                 root[step] = Root(step.Inputs[0]);
-            foreach (var input in step.Inputs)
-                last[Root(input)] = i;
+            foreach (var input in step.Inputs.Select(Root))
+            {
+                if (!users.TryGetValue(input, out var all))
+                    users[input] = all = [];
+                if (step.Op != Op.Reshape)
+                    all.Add(step);
+            }
         }
-        foreach (var kept in graph.Outputs.Concat(graph.Updates.Select(u => u.Value)))
-            last[Root(kept)] = graph.Steps.Length;
+        var fused = new HashSet<Tensor>(steps.Where(
+            t => Each(t.Op) && !targets.Any(x => Root(x) == t) && users.TryGetValue(t, out var all) && all.All(u => Each(u.Op))));
 
-        long live = 0, peak = 0, largest = 0;
-        for (int i = 0; i < graph.Steps.Length; i++)
+        // Where each value is read last: what goes into fused arithmetic is read where that ends up.
+        var at = steps.Index().ToDictionary(s => s.Item, s => s.Index);
+        var until = new Dictionary<Tensor, int>();
+        var last = new Dictionary<Tensor, int>();
+        for (int i = steps.Length - 1; i >= 0; i--)
         {
-            var step = graph.Steps[i];
-            if (step.Op is Op.Reshape or Op.Fill || outside.Contains(step))
-                continue;
-            live += Size(step);
-            peak = Math.Max(peak, live);
-            largest = Math.Max(largest, Size(step) + step.Inputs.Select(Root).Distinct()
-                .Where(x => !outside.Contains(x) && x.Op != Op.Fill).Sum(Size));
-            foreach (var done in step.Inputs.Select(Root).Distinct())
-                if (!outside.Contains(done) && done.Op != Op.Fill && last[done] == i)
-                    live -= Size(done);
+            var step = steps[i];
+            int ends = fused.Contains(step) ? users[step].Max(u => until.GetValueOrDefault(u, at[u])) : i;
+            until[step] = ends;
+            foreach (var input in step.Inputs.Select(Root))
+                last[input] = Math.Max(last.GetValueOrDefault(input), ends);
+        }
+        foreach (var target in targets)
+            last[Root(target)] = steps.Length;
+
+        // What a program gives has its place for as long as it runs.
+        var placed = kept.Select(Root).Where(t => !outside.Contains(t) && t.Op != Op.Fill).ToHashSet();
+        var ending = last.Where(p => p.Key.Op != Op.Fill && !outside.Contains(p.Key) && !fused.Contains(p.Key)
+                                     && !placed.Contains(p.Key) && p.Value < steps.Length)
+            .GroupBy(p => p.Value, p => p.Key).ToDictionary(g => g.Key, g => g.ToArray());
+        long live = placed.Sum(Size), peak = live, largest = 0;
+        for (int i = 0; i < steps.Length; i++)
+        {
+            var step = steps[i];
+            if (!(step.Op is Op.Reshape or Op.Fill || outside.Contains(step) || fused.Contains(step)))
+            {
+                if (!placed.Contains(step))
+                    live += Size(step);
+                peak = Math.Max(peak, live);
+                largest = Math.Max(largest, Size(step) + step.Inputs.Select(Root).Distinct()
+                    .Where(x => !outside.Contains(x) && x.Op != Op.Fill).Sum(Size));
+            }
+            foreach (var done in ending.GetValueOrDefault(i) ?? [])
+                live -= Size(done);
         }
         return (peak, largest);
     }

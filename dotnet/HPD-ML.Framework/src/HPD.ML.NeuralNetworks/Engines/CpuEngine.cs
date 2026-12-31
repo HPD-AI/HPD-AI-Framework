@@ -60,8 +60,11 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
     /// Every value has its place before anything runs: in one block of memory that is borrowed for each run, in the
     /// array of an output, or in a held value. So a run makes no new arrays.
     /// </summary>
-    private sealed class Program : IPrepared
+    internal sealed class Program : IPrepared
     {
+        /// <summary>How many numbers the block has that each run borrows: what the memory tests measure.</summary>
+        internal int BlockSize => _size;
+
         private readonly int[] _given;       // the step of each graph input, or -1 if nothing uses it
         private readonly (int Weight, int Step)[] _held; // the weights that are not frozen, and their steps, or -1
         private readonly int[][] _inputs;    // the steps that each step reads

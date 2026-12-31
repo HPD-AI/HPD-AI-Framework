@@ -58,7 +58,7 @@ public sealed class PlacementTests : IDisposable
     {
         if (PjrtTests.Missing() is not null)
             return;
-        var engine = new PjrtEngine();
+        var engine = new PjrtEngine { HostWindow = 0 };
         using var used = Engine.Use(engine);
 
         (float[] Losses, float[] After) Train(int devices)
@@ -238,7 +238,7 @@ public sealed class PlacementTests : IDisposable
     {
         if (PjrtTests.Missing() is not null)
             return;
-        var engine = new PjrtEngine(cache: new ProgramCache(_folder));
+        var engine = new PjrtEngine(cache: new ProgramCache(_folder)) { HostWindow = 0 };
         if (engine.Devices < 4)
             return;
         int[] first = [0, 1];
@@ -299,7 +299,7 @@ public sealed class PlacementTests : IDisposable
         Near.Check(one.Weights, several.Weights, 1e-4f, "weights");
 
         // And again with the programs as they were saved, each for its devices.
-        var loaded = new PjrtEngine(cache: new ProgramCache(_folder));
+        var loaded = new PjrtEngine(cache: new ProgramCache(_folder)) { HostWindow = 0 };
         var again = Run(loaded.Compile(plan).Prepare(Weights.None));
         Assert.Equal(several.Given, again.Given);
 
@@ -329,7 +329,7 @@ public sealed class PlacementTests : IDisposable
     {
         if (PjrtTests.Missing() is not null)
             return;
-        var engine = new PjrtEngine();
+        var engine = new PjrtEngine { HostWindow = 0 };
         using var used = Engine.Use(engine);
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 30).Select(_ => Made.Numbers(random, 6))];
@@ -419,7 +419,7 @@ public sealed class PlacementTests : IDisposable
     [PjrtFact]
     public void ASavedModel_HasTheWholeWeights()
     {
-        var engine = new PjrtEngine();
+        var engine = new PjrtEngine { HostWindow = 0 };
         using var used = Engine.Use(engine);
         var layer = new Dense(7);
         var mesh = Mesh.Over(Devices.First(Math.Min(4, engine.Devices))).Axis(out var all);

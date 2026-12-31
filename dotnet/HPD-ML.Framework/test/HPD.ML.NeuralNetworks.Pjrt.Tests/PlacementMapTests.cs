@@ -351,7 +351,6 @@ public sealed class PlacementMapTests : IDisposable
             p.Rows(data);
             p.Split(net.Positions, Shard.Positions, model);
         }));
-        Assert.Contains("not built", Refused<NotSupportedException>((p, net) => p.Recompute(net.Blocks[0])));
         Assert.Contains("not a part", Refused<ArgumentException>((p, _) => p.Split(new Dense(2), Shard.Outputs, model)));
 
         Mesh.Over(Devices.First(2)).Axis(out var elsewhere);

@@ -342,6 +342,53 @@ internal sealed unsafe class PjrtLibrary
 
     // Buffers.
 
+    /// <summary>What is counted of the buffers in the devices' memory, for tests; null to count nothing.</summary>
+    internal Meter? Metered;
+
+    /// <summary>
+    /// The bytes of the buffers in the devices' memory, and the most there have been at once: what a run is given, what
+    /// it gives and what is carried between its programs, not what a program makes and frees inside itself.
+    /// </summary>
+    internal sealed class Meter
+    {
+        private readonly Dictionary<nint, long> _live = [];
+        private long _bytes;
+
+        public long Most { get; private set; }
+
+        public void Restart()
+        {
+            lock (_live)
+                Most = _bytes;
+        }
+
+        internal void Add(nint buffer, long bytes)
+        {
+            lock (_live)
+            {
+                _live[buffer] = bytes;
+                Most = Math.Max(Most, _bytes += bytes);
+            }
+        }
+
+        internal void Remove(nint buffer)
+        {
+            lock (_live)
+                if (_live.Remove(buffer, out long bytes))
+                    _bytes -= bytes;
+        }
+    }
+
+    private void Count(PJRT_Buffer* buffer)
+    {
+        var args = new PJRT_Buffer_OnDeviceSizeInBytes_Args
+        {
+            struct_size = (nuint)PjrtStructSizes.PJRT_Buffer_OnDeviceSizeInBytes_Args, buffer = buffer
+        };
+        Check(_api->PJRT_Buffer_OnDeviceSizeInBytes(&args), "measure a buffer");
+        Metered!.Add((nint)buffer, (long)args.on_device_size_in_bytes);
+    }
+
     /// <summary>
     /// A copy of these numbers on a device, or in the computer's memory for it, which the caller frees with
     /// <see cref="Destroy(nint)"/>.
@@ -373,13 +420,15 @@ internal sealed unsafe class PjrtLibrary
                 Destroy((nint)args.buffer);
                 throw;
             }
+            if (Metered is not null && memory == Memory.Device)
+                Count(args.buffer);
             return (nint)args.buffer;
         }
     }
 
     /// <summary>A copy that lasts.</summary>
-    public PjrtBuffer Buffer(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0)
-        => new(this, Send(numbers, sizes, device), (long)numbers.Length * sizeof(float));
+    public PjrtBuffer Buffer(ReadOnlySpan<float> numbers, ReadOnlySpan<int> sizes, int device = 0, Memory memory = Memory.Device)
+        => new(this, Send(numbers, sizes, device, memory), (long)numbers.Length * sizeof(float));
 
     /// <summary>Copies what a buffer of 4-byte numbers holds into this memory, which has to be as large.</summary>
     public void Read<T>(nint buffer, Span<T> into) where T : unmanaged
@@ -407,6 +456,8 @@ internal sealed unsafe class PjrtLibrary
             dst_memory = At(device, to)
         };
         Check(_api->PJRT_Buffer_CopyToMemory(&args), "move numbers between memories");
+        if (Metered is not null && to == Memory.Device)
+            Count(args.dst_buffer);
         return (nint)args.dst_buffer;
     }
 
@@ -419,11 +470,14 @@ internal sealed unsafe class PjrtLibrary
             dst_device = (PJRT_Device*)_devices[device]
         };
         Check(_api->PJRT_Buffer_CopyToDevice(&args), "copy numbers to another device");
+        if (Metered is not null)
+            Count(args.dst_buffer);
         return (nint)args.dst_buffer;
     }
 
     public void Destroy(nint buffer)
     {
+        Metered?.Remove(buffer);
         var args = new PJRT_Buffer_Destroy_Args
         {
             struct_size = (nuint)PjrtStructSizes.PJRT_Buffer_Destroy_Args, buffer = (PJRT_Buffer*)buffer
@@ -539,6 +593,9 @@ internal sealed unsafe class PjrtLibrary
         GC.KeepAlive(executable);
         if (failed is not null)
             throw failed;
+        if (Metered is not null)
+            for (long i = 0; i < (long)devices * made; i++)
+                Count((PJRT_Buffer*)results[i]);
     }
 
     public void Destroy(PJRT_LoadedExecutable* executable)

@@ -51,6 +51,9 @@ internal sealed partial class StableHlo
 
     private readonly Mesh _mesh; // the devices that run the program together
 
+    // For a step that waits for others (Tensor.After), those it waits for here, where not all are in the program.
+    private IReadOnlyDictionary<Tensor, Tensor[]>? _waits;
+
     private StableHlo(Mesh mesh, IReadOnlyDictionary<Tensor, Tensor>? scales = null)
         => (_mesh, _scales) = (mesh, scales ?? new Dictionary<Tensor, Tensor>());
 
@@ -61,9 +64,10 @@ internal sealed partial class StableHlo
     /// <param name="mesh">The devices that run it at once: the steps may then be those between devices too. Null: one.</param>
     public static Module Write(
         IReadOnlyList<Parameter> parameters, IReadOnlyList<(Tensor Tensor, bool Flat)> results, Tensor[] steps,
-        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales, Mesh? mesh = null)
+        IReadOnlyList<(Tensor Rows, int Lines)> rows, IReadOnlyDictionary<Tensor, Tensor> scales, Mesh? mesh = null,
+        IReadOnlyDictionary<Tensor, Tensor[]>? waits = null)
     {
-        var writer = new StableHlo(mesh ?? new Mesh(1), scales);
+        var writer = new StableHlo(mesh ?? new Mesh(1), scales) { _waits = waits };
         var scope = new Scope(null);
         var head = new StringBuilder();
         foreach (var (parameter, i) in parameters.Select((p, i) => (p, i)))
@@ -154,12 +158,13 @@ internal sealed partial class StableHlo
     private static string List<T>(IEnumerable<T> numbers) => string.Join(", ", numbers);
 
     /// <summary>The first of the inputs, once all of them are there: see <c>Tensor.After</c>.</summary>
-    private string Waiting(Tensor t, Func<int, string> input, int[] from, int[] to)
+    private string Waiting(Tensor t, Scope scope, int[] from, int[] to)
     {
+        var inputs = _waits?.GetValueOrDefault(t) ?? t.Inputs;
         string name = $"%{_last++}";
-        string values = List(Enumerable.Range(0, t.Inputs.Length).Select(input));
-        string types = List(t.Inputs.Select(x => Type(x.Sizes)));
-        _code.Append($"{name}:{t.Inputs.Length} = \"stablehlo.optimization_barrier\"({values}) : ({types}) -> ({types})\n");
+        string values = List(inputs.Select(x => scope[x]));
+        string types = List(inputs.Select(x => Type(x.Sizes)));
+        _code.Append($"{name}:{inputs.Length} = \"stablehlo.optimization_barrier\"({values}) : ({types}) -> ({types})\n");
         return Reshape($"{name}#0", from, to);
     }
 
@@ -418,7 +423,7 @@ internal sealed partial class StableHlo
             case Op.Broadcast:
                 return Spread(In(0), Of(0), sizes, Enumerable.Range(0, sizes.Length));
             case Op.Reshape when t.Inputs.Length > 1:
-                return Waiting(t, In, Of(0), sizes);
+                return Waiting(t, scope, Of(0), sizes);
             case Op.Reshape:
                 return Reshape(In(0), Of(0), sizes);
             case Op.Permute:
