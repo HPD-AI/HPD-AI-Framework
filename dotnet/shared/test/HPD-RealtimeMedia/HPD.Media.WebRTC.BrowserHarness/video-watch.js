@@ -94,7 +94,19 @@ function pictureJudge(kind) {
   };
 }
 
-// 200 ms windows 100 ms apart: [arrival, SNR of 600 Hz, amplitude]; and when each sound that follows 300 ms of quiet begins.
+// A browser that keeps the sound in step with its sound card plays it a little faster or slower, unheard; against exactly
+// 600 Hz that would count as noise (0.3 Hz is 19 dB). So the tone is looked for within 0.5 % of 600 Hz, to 0.05 Hz.
+function tone(samples, rate) {
+  let low = 597, high = 603;
+  while (high - low > 0.05) {
+    const third = (high - low) / 3;
+    if (fit(samples, rate, low + third).snr < fit(samples, rate, high - third).snr) low += third;
+    else high -= third;
+  }
+  return { frequency: (low + high) / 2, ...fit(samples, rate, (low + high) / 2) };
+}
+
+// 200 ms windows 100 ms apart: [arrival, SNR of the 600 Hz tone, amplitude, frequency]; and when each sound that follows 300 ms of quiet begins.
 function soundJudge(beepsOnly) {
   let held = [], quiet = 0;
   return (at, samples, rate) => {
@@ -109,9 +121,9 @@ function soundJudge(beepsOnly) {
       return;
     }
     while (held.length >= rate / 5) {
-      const { snr, amplitude } = fit(held.slice(0, rate / 5), rate, 600);
+      const { snr, amplitude, frequency } = tone(held.slice(0, rate / 5), rate);
       held = held.slice(rate / 10);
-      postMessage({ kind: 'audio', record: [now(), Math.round(snr * 100) / 100, Math.round(amplitude * 32768)] });
+      postMessage({ kind: 'audio', record: [now(), Math.round(snr * 100) / 100, Math.round(amplitude * 32768), Math.round(frequency * 100) / 100] });
     }
   };
 }

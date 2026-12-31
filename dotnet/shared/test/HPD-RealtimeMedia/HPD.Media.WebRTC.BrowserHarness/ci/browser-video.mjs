@@ -135,14 +135,16 @@ const inbound = (report, kind, index) => rtp(report, 'inbound-rtp', kind, index)
 const outbound = (report, kind, index) => rtp(report, 'outbound-rtp', kind, index);
 
 /** The median SNR of the windows in which the tone is there at more than half its largest amplitude. */
-function snrOf(windows, amplitudeAt, snrAt, from = 0, to = Infinity) {
+function snrOf(windows, amplitudeAt, snrAt, from = 0, to = Infinity, frequencyAt = null) {
   const chosen = windows.filter(w => w[0] >= from && w[0] < to);
   const loudest = Math.max(0, ...chosen.map(w => w[amplitudeAt]));
   const present = chosen.filter(w => w[amplitudeAt] > loudest / 2 && w[amplitudeAt] > 100);
-  return { medianDb: round(median(present.map(w => w[snrAt])) ?? null), windows: chosen.length, withTone: present.length };
+  const hertz = present.map(w => w[frequencyAt]);
+  return { medianDb: round(median(present.map(w => w[snrAt])) ?? null), windows: chosen.length, withTone: present.length,
+    ...(frequencyAt !== null && hertz.length > 0 && { hertz: median(hertz) }) };
 }
 const serverSnr = (call, from, to) => snrOf(call.server.windows, 2, 1, from, to);
-const pageSnr = (call, from, to) => snrOf(call.shown.windows, 2, 1, from, to);
+const pageSnr = (call, from, to) => snrOf(call.shown.windows, 2, 1, from, to, 3);
 /** The answer's sections of a kind: rejected (port 0), or the direction the server states. */
 const sectionsOf = (lines, kind) => lines.join('\n').split(/\n(?=m=)/).filter(s => s.startsWith(`m=${kind}`))
   .map(s => s.split(' ')[1] === '0' ? 'rejected' : s.match(/^a=(sendrecv|sendonly|recvonly|inactive)$/m)?.[1] ?? 'sendrecv');
@@ -518,6 +520,7 @@ async function avatar() {
     }).filter(Boolean);
     for (const { name, from, to } of phases) {
       const values = offsets.filter(([at]) => at >= from && at < to).map(([, value]) => value);
+      note(`sound minus picture ${name}, each flash`, values.map(value => round(value, 0)));
       const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
         minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
       bar(`an avatar's sound minus picture ${name}`, 'median offset <= 80 ms', result, values.length >= 6 && result.medianAbsoluteMs <= 80);
@@ -919,23 +922,27 @@ async function hiddenPage() {
     const server = async () => (await fetch(`${base}/video/status?id=${call.pcId}&camera=1000000000&windows=1000000000`)).json();
     const hiddenAt = Date.now();
     const other = await browser.newPage();
-    let at6, at15;
+    let at6, at15, writtenAt6, returnedAt;
     try {
       await sleep(Math.max(0, 6000 - (Date.now() - hiddenAt)));
-      at6 = (await server()).camera.sent.frames;
+      ({ cameraWritten: writtenAt6, camera: { sent: { frames: at6 } } } = await server());
       await sleep(Math.max(0, 15000 - (Date.now() - hiddenAt)));
       at15 = (await server()).camera.sent.frames;
     } finally {
+      // From here on the page may be in front again, and draws the last picture it was sent.
+      returnedAt = Date.now();
       await other.close();
     }
-    const returnedAt = Date.now();
     await call.page.front();
     await call.during(4000);
     const visibility = await call.page.evaluate(() => window.__visibility);
     features.hides = visibility.some(([at, state]) => at >= hiddenAt && at < returnedAt && state === 'hidden');
     note('visibility', visibility.map(([at, state]) => [round((at - hiddenAt) / 1000, 1), state]));
     const after = await call.report();
-    const shownWhileHidden = call.shown.video.filter(p => p[0] > hiddenAt + 6000 && p[0] < returnedAt).length;
+    note('pictures beside a gap ([s after it was hidden, number])', call.shown.video.filter((p, i, all) =>
+      (all[i + 1] ?? p)[0] - p[0] > 500 || p[0] - (all[i - 1] ?? p)[0] > 500).map(p => [round((p[0] - hiddenAt) / 1000, 2), p[1]]));
+    // By number: a hidden page may hear of a picture seconds after it arrived.
+    const shownWhileHidden = call.shown.video.filter(p => p[1] > writtenAt6 && p[0] < returnedAt).length;
     bar('no picture is sent to the hidden page', 'none from 6 s after it was hidden', { sentByHpdFrom6sTo15s: at15 - at6, arrivedAtThePage: shownWhileHidden },
       at15 === at6 && shownWhileHidden === 0);
     const inward = { missingMs: round(call.server.status.audio.missingMs - missing), lostPackets: call.server.status.audioLost - lost };

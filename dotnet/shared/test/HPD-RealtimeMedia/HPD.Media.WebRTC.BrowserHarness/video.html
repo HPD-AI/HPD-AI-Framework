@@ -61,7 +61,7 @@
     }
 
     // What the server sends, read from the tracks by video-watch.js on its own thread, so that reading does not hold up what the
-    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude].
+    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude, frequency].
     const pictures = { video: [], screen: [] };
     const windows = [], beeps = [];
     // The page's own flashes, when drawn, and beeps, as they leave the sound graph: what the source itself is out of step.
