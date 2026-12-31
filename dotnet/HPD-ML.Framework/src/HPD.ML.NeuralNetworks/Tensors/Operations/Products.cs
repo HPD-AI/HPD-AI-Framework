@@ -145,10 +145,11 @@ internal sealed class Attention() : Operation(Op.Attend)
 
     public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
     {
-        // Each row attends to itself. With what was there before, as when a text is written, all is whole.
-        if (inputs.Length != 3 || inputs[0] is not { Holds: Holds.Split } rows || rows.Axis >= t.Sizes.Length - 2)
+        // Each row, and each head, attends to itself. How much was there before, as when a text is written, is one
+        // number that every device has.
+        if (inputs[0] is not { Holds: Holds.Split } rows || rows.Axis >= t.Sizes.Length - 2)
             return Way.Whole(t);
         var split = Use.Split(rows.Axis);
-        return new(split, split, split, split);
+        return inputs.Length == 3 ? new(split, split, split, split) : new(split, split, split, split, Use.Whole);
     }
 }

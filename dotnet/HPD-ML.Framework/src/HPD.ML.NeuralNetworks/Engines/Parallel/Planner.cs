@@ -79,7 +79,12 @@ internal sealed class Planner
     /// What each device runs, and how the inputs of the step and the kept weights are spread: a device gets its part of
     /// each, and gives whole outputs, the same on every device, and new weights in the layouts that the old ones were in.
     /// </returns>
-    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(Graph graph, Mesh mesh, Role[]? roles = null, Placed[]? weights = null, int rows = Mesh.Data)
+    /// <param name="computed">
+    /// Where given, is filled with how what is written into each weight comes out of the program, before it is moved to how
+    /// the weight is kept.
+    /// </param>
+    public static (Graph Graph, Layout[] Inputs, Layout[] Weights) Plan(
+        Graph graph, Mesh mesh, Role[]? roles = null, Placed[]? weights = null, int rows = Mesh.Data, Layout?[]? computed = null)
     {
         var planner = new Planner(mesh);
         var whole = Layout.Whole(mesh);
@@ -133,6 +138,8 @@ internal sealed class Planner
                 throw new NotSupportedException(
                     $"The table {graph.Weights[update.Weight]} is split or stored by its rows, and an optimizer with OnlyUsedRows " +
                     "writes single rows of it. Split or store it by its columns (axis 1), or leave OnlyUsedRows out.");
+            if (computed is not null)
+                computed[update.Weight] = planner._planned[update.Value].Layout;
             // The new numbers are in the parts that the old ones are in.
             updates[i] = update with
             {
@@ -140,6 +147,27 @@ internal sealed class Planner
             };
         }
         return (new Graph(inputs, outputs, stored, updates), spread, layouts);
+    }
+
+    /// <summary>
+    /// Places the weights from <paramref name="first"/> on, which are caches, as what is written into them: a cache of an
+    /// attention that is split keeps each device's heads, and one of a shared batch each device's rows. What is written in
+    /// parts of a sum is kept whole. A cache that nothing is written into stays whole.
+    /// </summary>
+    public static Placed[] Carried(Graph graph, Mesh mesh, Role[] roles, Placed[] weights, int rows, int first)
+    {
+        var computed = new Layout?[graph.Weights.Length];
+        Plan(graph, mesh, roles, weights, rows, computed);
+        Placed[] placed = [.. weights];
+        for (int i = first; i < placed.Length; i++)
+            if (computed[i] is { } layout)
+            {
+                for (int d = 0; d < mesh.Rank; d++)
+                    if (layout[d].Holds == Holds.Partial)
+                        layout = layout.With(d, Entry.Whole);
+                placed[i] = layout;
+            }
+        return placed;
     }
 
     /// <summary>A planned value in this layout, moved there if it is in another.</summary>

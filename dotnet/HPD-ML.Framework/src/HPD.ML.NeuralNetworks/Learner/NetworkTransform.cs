@@ -9,7 +9,9 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
 {
     private readonly ConcurrentDictionary<string, Lazy<IPrepared>> _compiled = new();
     private readonly Tensor[] _leaves;
+    private readonly Stored[] _stored; // whose numbers each of those is
     private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
+    private readonly PlacementMap? _placement; // where it runs, or null for one device
 
     /// <summary>
     /// Takes the numbers the network has now. Training it further does not change this transform. Its ternary weights
@@ -44,8 +46,19 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         Numbers = [.. numbers.Select(n => (n.Name, n.Stored.Leaf, taken[n.Stored]))];
         Parameters = parameters ?? new(
             Numbers.Where(n => n.Values is not null).ToDictionary(n => n.Name, n => n.Values!).AsReadOnly());
-        _leaves = [.. Numbers.Where(n => n.Values is not null).Select(n => n.Leaf!).Distinct()];
+        _stored = [.. numbers.Where(n => taken[n.Stored] is not null).Select(n => n.Stored).Distinct()];
+        _leaves = [.. _stored.Select(s => s.Leaf!)];
     }
+
+    // The same model, run elsewhere. It takes over the frozen numbers, so that an engine has them once.
+    private NetworkTransform(NetworkTransform of, PlacementMap placement)
+    {
+        (Network, Signature, Parameters, Numbers) = (of.Network, of.Signature, of.Parameters, of.Numbers);
+        (_stored, _leaves, _weights, _placement) = (of._stored, of._leaves, of._weights, placement);
+    }
+
+    /// <summary>This model predicting on the devices of a placement.</summary>
+    public NetworkTransform On(Placement placement) => new(this, placement.Of(Network));
 
     public Module Network { get; }
     public Signature Signature { get; }
@@ -140,9 +153,22 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
         recording.Complete();
         var answer = Signature.Answer == Answer.Class ? Tensor.Softmax(output) : Signature.Scaling?.ToLabel(output) ?? output;
         // Every row is predicted as if nothing had been read before: what caches held at first is a frozen 0.
-        Tensor[] caches = [.. recording.Caches.Values.Select(c => c.Leaf)];
-        foreach (var cache in caches)
+        var caches = recording.Caches.Values.ToArray();
+        foreach (var (cache, _) in caches)
             _weights.Add(cache, new float[cache.Length]);
-        return Engine.Current.Compile(new Graph(inputs, [answer], [.. _leaves, .. caches])).Prepare(_weights);
+        var engine = Engine.Current;
+        // What is written into the caches is not kept, but it says how they are spread.
+        var whole = new Graph(
+            inputs, [answer], [.. _leaves, .. caches.Select(c => c.Leaf)],
+            [
+                .. caches.Index().Where(c => c.Item.Now != c.Item.Leaf)
+                    .Select(c => new Update(_leaves.Length + c.Index, c.Item.Now, InPlace: true))
+            ]);
+        var laid = Laid.Out(
+            whole, _placement, engine, _stored, [.. inputs.Select(_ => Role.Rows)], Laid.NameCaches(recording), shareRows: false);
+        if (_placement is not null && laid.Report(engine).Problem is { } problem)
+            throw new InvalidOperationException(problem);
+        var graph = new Graph(laid.Graph.Inputs, laid.Graph.Outputs, laid.Graph.Weights);
+        return engine.Compile(Plan.On(graph, laid.Mesh, laid.Roles, laid.Placed, laid.Devices, laid.Rows)).Prepare(_weights);
     }
 }

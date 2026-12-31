@@ -37,6 +37,7 @@
     <ProjectReference Include="..\HPD.ML.NeuralNetworks.TestOperations\HPD.ML.NeuralNetworks.TestOperations.csproj" />
     <!-- Layers as a user writes them, with their rules for splitting. -->
     <ProjectReference Include="..\HPD.ML.NeuralNetworks.Outside\HPD.ML.NeuralNetworks.Outside.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Runtime\HPD.ML.Runtime.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.Pjrt\HPD.ML.NeuralNetworks.Pjrt.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>

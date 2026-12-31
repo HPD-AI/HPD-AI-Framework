@@ -13,7 +13,7 @@ namespace HPD.ML.NeuralNetworks;
 public sealed partial class Positions(int most) : Module
 {
     private readonly Weight table = new() { StaysFloat = true };
-    private readonly Cache read = new();
+    private readonly Cache read = new() { PerRow = false };
 
     /// <summary>The learned numbers: positions by width.</summary>
     public Weight Table => table;

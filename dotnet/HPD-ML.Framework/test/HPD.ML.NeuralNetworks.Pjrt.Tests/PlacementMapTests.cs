@@ -379,14 +379,6 @@ public sealed class PlacementMapTests : IDisposable
             () => new Step(x => [words.Forward(x[0])], training: false, placement: byWords).Run(ids));
         Assert.Contains("needs it whole", whole.Message);
 
-        // Text written bit by bit keeps caches, which are not built for several devices.
-        var network = NewGpt2();
-        var mesh = Mesh.Over(Devices.First(2)).Axis(out var heads);
-        var split = Placement.For<Gpt2>(mesh, (p, net) => p.Split(net.Blocks[0].Attention, Shard.Heads, heads)).Of(network);
-        var written = Assert.Throws<NotSupportedException>(
-            () => new Step(x => [network.Forward(x[0])], training: false, placement: split).Run(ids));
-        Assert.Contains("not built", written.Message);
-
         // Of 24 numbers in 8 bits, cut at multiples of 32 and of the 8 of a head, one device would have all.
         var attention = new MultiHeadAttention(3);
         var x = new Values(Made.Numbers(new Random(1), 2 * 4 * 24), 2, 4, 24);

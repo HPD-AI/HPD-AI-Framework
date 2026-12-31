@@ -91,9 +91,33 @@ step with `new Step(..., placement: placement.Of(network))`.
 - A split that does not fit the network, such as two `Outputs` layers in a row, moves numbers between GPUs and saves less.
 - Nothing is chosen for you by memory, and a placement decides only how fast a run is, never what comes out.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.
-- Not built yet: predicting with a trained model or writing text on several GPUs (`Model.Apply` and `Generator` use one),
-  splitting positions and stages of layers. A step of your own with `training: false` does predict on a
-  placement, if the network has no caches.
+- Not built yet: splitting positions and stages of layers, and a search that keeps several texts, such as beam search.
+
+### Predicting and writing text
+
+The placement that trained a network also predicts with it and writes with it:
+
+```csharp
+var writes = new Generator(gpt2, new() { MaxNewTokens = 200 }, placement: placement);
+Console.WriteLine(writes.Report(promptLength: 500));      // what each GPU holds, the caches included
+
+var placed = model.On(placement);                         // a model: what Apply computes runs on these GPUs
+var reads = new Step(x => [gpt2.Forward(x[0])], training: false, placement: placement.Of(gpt2));
+var fits = Placement.Suggest(gpt2, new GenerationOptions { MaxNewTokens = 200 });
+```
+
+- **Saying nothing uses one GPU** for predicting and writing, unlike training, which shares rows over all of them. One
+  text that is written has nothing to share by rows, and splitting it moves numbers in every layer, which only pays when
+  the network does not fit one GPU. `Placement.Suggest` says whether it does.
+- What a network remembers (`Cache`) is spread as what is written into it: split heads mean each GPU keeps the keys and
+  values of its heads, and shared rows its rows. `PlacementReport.CacheBytes` counts them.
+- The words are those of one GPU. Scores are close, not the same to the last bit, so two words that are almost equally
+  likely can, in principle, come out differently.
+- `p.Recompute` does nothing where nothing is learned, so one placement can say it for training. Weights in pieces and in
+  the computer's memory work, and cost their moves and copies for every word.
+- 8 and 4 bit weights write the same words split as not, but this engine holds them as floats, so they save no GPU memory
+  here.
+- Several devices run one program at a time: generators that share GPUs take turns.
 
 ## What is different from the built-in engine
 

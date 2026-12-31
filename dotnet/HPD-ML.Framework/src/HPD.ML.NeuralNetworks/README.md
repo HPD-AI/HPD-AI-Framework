@@ -606,6 +606,9 @@ var generator = new Generator(new Gpt2(words: 100, positions: 64, width: 32, lay
 foreach (int id in generator.Run([5, 17, 3])) { }
 ```
 
+`step.ReorderCaches(2, 2, 0)` gives each row what another row remembered, for a search of your own that goes on from the
+best of several texts. To write on several GPUs, give the `Generator` a placement (see the Pjrt package).
+
 Without a temperature it takes the likeliest word every time. `GenerationOptions` also has penalties for repeats, banned and
 forced words and several answers to one prompt, and `generator.Filters` takes an `ITokenFilter` of your own. It stops
 where what the network remembers is full.

@@ -3,14 +3,14 @@ namespace HPD.ML.NeuralNetworks;
 using System.Globalization;
 using System.Text;
 
-/// <summary>One placement that <see cref="Placement.Suggest"/> looked at.</summary>
+/// <summary>One placement that <c>Placement.Suggest</c> looked at.</summary>
 /// <param name="What">What it does.</param>
 /// <param name="PeakBytes">What each device would hold at the most, or null if it cannot be carried out.</param>
 /// <param name="Seconds">What a step would take, by the same rough measure as the chosen one's, or null.</param>
 /// <param name="Why">Why it cannot be used, or null if it fits and only takes longer.</param>
 public sealed record PlacementTry(string What, long? PeakBytes, double? Seconds, string? Why);
 
-/// <summary>Why <see cref="Placement.Suggest"/> chose the placement it gave: see <see cref="PlacementMap.Suggestion"/>.</summary>
+/// <summary>Why <c>Placement.Suggest</c> chose the placement it gave: see <see cref="PlacementMap.Suggestion"/>.</summary>
 public sealed record PlacementSuggestion
 {
     internal PlacementSuggestion() { }
@@ -109,17 +109,50 @@ public abstract partial class Placement
                 }
                 : x => [network.Forward(x[0])];
         }
-        return new Suggesting(network, examples, devices ?? NeuralNetworks.Devices.All, memory, training, step, precision).Choose();
+        return new Suggesting(network, [examples], devices ?? NeuralNetworks.Devices.All, memory, training, step, precision).Choose();
+    }
+
+    /// <summary>
+    /// A placement under which a <see cref="Generator"/> with these options can write with the network: the weights and
+    /// the memory of the text, the caches, fit the devices, and among what fits, the one that writes a word fastest.
+    /// <code>
+    /// var placement = Placement.Suggest(network, options, memory: 16L &lt;&lt; 30);
+    /// var generator = new Generator(network, options, placement: placement);
+    /// </code>
+    /// It looks at what the other Suggest looks at, but for computing again, which writing has nothing to do with.
+    /// </summary>
+    /// <param name="network">The network, as a <see cref="Generator"/> takes it.</param>
+    /// <param name="writing">
+    /// How it will write: what counts is <see cref="GenerationOptions.Answers"/>, the rows, and
+    /// <see cref="GenerationOptions.PromptChunk"/>, the longest it is given at once.
+    /// </param>
+    /// <param name="devices">Which of the engine's devices may be used; all if not given. Fewer may be chosen.</param>
+    /// <param name="memory">How many bytes each device may hold, as for the other Suggest.</param>
+    /// <param name="precision">The precision of the generator.</param>
+    public static PlacementMap Suggest(
+        Module network, GenerationOptions writing, Devices? devices = null, long? memory = null,
+        Precision precision = Precision.Float32)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(writing);
+        if (memory is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(memory), memory, "A device holds at least a byte.");
+        int rows = writing.Answers, chunk = writing.PromptChunk;
+        Values[] Words(int length) => [new(new float[rows * length], rows, length)];
+        // A word at a time is what takes the time; a chunk of a prompt is what takes the most memory at once.
+        Values[][] runs = chunk > 1 ? [Words(1), Words(chunk)] : [Words(1)];
+        return new Suggesting(
+            network, runs, devices ?? NeuralNetworks.Devices.All, memory, false, x => [network.Forward(x[0])], precision).Choose();
     }
 }
 
 /// <summary>
-/// The search behind <see cref="Placement.Suggest"/>. A candidate is an arrangement of devices, a <see cref="Way"/> of
+/// The search behind <c>Placement.Suggest</c>. A candidate is an arrangement of devices, a <see cref="Way"/> of
 /// spreading weights along the second direction, and how far each <see cref="Saving"/> is taken. A new kind of choice is a
 /// further way or saving.
 /// </summary>
 internal sealed class Suggesting(
-    Module network, Values[] examples, Devices devices, long? memory, bool training, Func<Tensor[], Tensor[]> step, Precision precision)
+    Module network, Values[][] runs, Devices devices, long? memory, bool training, Func<Tensor[], Tensor[]> step, Precision precision)
 {
     /// <summary>
     /// A way of spreading weights over several devices: splits of layers, or, with none, all weights kept in pieces.
@@ -162,10 +195,10 @@ internal sealed class Suggesting(
         var parts = new ModuleParts();
         network.Describe(parts);
         _weights = [.. parts.Found.Select(f => f.Stored).OfType<Weight>().Distinct()];
-        var savings = Savings(parts, _weights, engine.HostWindow is not null ? Sizes(parts) : []);
+        var savings = Savings(parts, _weights, engine.HostWindow is not null ? Sizes(parts) : [], training);
         var ways = Ways(parts);
         // No more devices share the rows than there are.
-        int rows = examples.Where(e => e.PerRow && e.Shape.Length > 0).Select(e => e.Shape[0]).DefaultIfEmpty(1).Min();
+        int rows = runs[0].Where(e => e.PerRow && e.Shape.Length > 0).Select(e => e.Shape[0]).DefaultIfEmpty(1).Min();
 
         if (baseline is null)
             Save(plain with { Savings = savings }, null);
@@ -204,9 +237,10 @@ internal sealed class Suggesting(
             // What fits by the report, the engine is asked to make ready, so that nothing is given that it would refuse.
             try
             {
-                var made = Built(best.Map).Ready(examples);
-                if (made.Problem is { } problem)
-                    throw new InvalidOperationException(problem);
+                var step = Built(best.Map);
+                foreach (var run in runs)
+                    if (step.Ready(run).Problem is { } problem)
+                        throw new InvalidOperationException(problem);
             }
             catch (Exception refused) when (Refusal(refused))
             {
@@ -236,7 +270,7 @@ internal sealed class Suggesting(
     // How many numbers each weight has, which a report says by the names that a placement knows them by.
     private Dictionary<Weight, long> Sizes(ModuleParts parts)
     {
-        var named = Built(Placement.For<Module>((p, net) => p.Weights(net).Store(Memory.Device)).Of(network)).Report(examples)
+        var named = Built(Placement.For<Module>((p, net) => p.Weights(net).Store(Memory.Device)).Of(network)).Report(runs[0])
             .Numbers.DistinctBy(n => n.Name).ToDictionary(n => n.Name, n => n.Shape.Aggregate(1L, (a, b) => a * b));
         var sizes = new Dictionary<Weight, long>();
         foreach (var (name, stored) in parts.Found)
@@ -253,7 +287,14 @@ internal sealed class Suggesting(
     private (PlacementMap, PlacementReport) Look(Candidate candidate)
     {
         var map = Map(candidate);
-        return (map, Built(map).Report(examples));
+        var step = Built(map);
+        // The time of the first run, and the memory of the one that takes the most.
+        var report = step.Report(runs[0]);
+        double seconds = report.Seconds;
+        foreach (var run in runs.Skip(1))
+            if (step.Report(run) is var other && (other.PeakBytes > report.PeakBytes || !other.Fits && report.Fits))
+                report = other with { Seconds = seconds };
+        return (map, report);
     }
 
     private bool TryLook(Candidate candidate, out PlacementMap? map, out PlacementReport? report, out string? refused)
@@ -388,10 +429,10 @@ internal sealed class Suggesting(
     }
 
     /// <summary>Those that cost less time first.</summary>
-    private static List<Saving> Savings(ModuleParts parts, List<Weight> weights, Dictionary<Weight, long> movable)
+    private static List<Saving> Savings(ModuleParts parts, List<Weight> weights, Dictionary<Weight, long> movable, bool training)
     {
         var savings = new List<Saving>();
-        var blocks = Blocks(parts);
+        var blocks = training ? Blocks(parts) : [];
         if (blocks.Count > 0)
             savings.Add(new(
                 blocks.Count, n => $"computing {n} of {blocks.Count} blocks again",

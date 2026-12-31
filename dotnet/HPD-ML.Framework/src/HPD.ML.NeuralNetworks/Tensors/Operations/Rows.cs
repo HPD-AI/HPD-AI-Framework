@@ -61,7 +61,18 @@ internal sealed class Writing() : Operation(Op.Put)
             Turned() * (1f - new Tensor(Op.AddAt, [rows, width], [Tensor.Fill(1, length, width), Places()])), a));
     }
 
-    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs) => Way.Whole(t);
+    public override Way Plan(Tensor t, ReadOnlySpan<Entry> inputs)
+    {
+        // Along any axis but the one that is written, each device writes its part of the values into its part.
+        int written = t.Args[0];
+        var split = inputs[1] is { Holds: Holds.Split } values && values.Axis != written ? values
+            : inputs[0] is { Holds: Holds.Split } target && target.Axis != written ? target
+            : default;
+        if (split.Holds != Holds.Split)
+            return Way.Whole(t);
+        var each = Use.Split(split.Axis);
+        return new(each, each, each, Use.Whole);
+    }
 }
 
 /// <summary>Places in a list: which place is found does not change a little when a number does.</summary>

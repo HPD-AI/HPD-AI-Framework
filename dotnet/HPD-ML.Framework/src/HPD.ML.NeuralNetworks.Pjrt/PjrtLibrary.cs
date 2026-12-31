@@ -21,6 +21,7 @@ internal sealed unsafe class PjrtLibrary
     public const int OldestMinor = 81;
 
     private static readonly Lock Loading = new();
+    private static readonly Lock AmongDevices = new();
     private static readonly Dictionary<string, PjrtLibrary> Loaded = [];
 
     private readonly PJRT_Api* _api;
@@ -589,6 +590,9 @@ internal sealed unsafe class PjrtLibrary
             options = &options, argument_lists = lists, num_devices = (nuint)devices, num_args = (nuint)count,
             output_lists = outputs, device_complete_events = done
         };
+        // Programs that move numbers between devices are started and finished one at a time: two that start at once may
+        // reach the devices in different orders, and then each waits for the other for ever.
+        using var turn = devices > 1 ? AmongDevices.EnterScope() : default;
         Check(_api->PJRT_LoadedExecutable_Execute(&args), "run a step");
         // Every one is waited for, so that none goes on after a buffer of this run is freed.
         Exception? failed = null;

@@ -21,7 +21,13 @@ namespace HPD.ML.NeuralNetworks;
 /// </summary>
 /// <remarks>
 /// Without one, a fit and a training step share the rows among all devices of the engine, which needs no choice and
-/// changes no number, and every weight is whole on each; a step that predicts runs on one device.
+/// changes no number, and every weight is whole on each; a step that predicts, a <see cref="Generator"/> and a model
+/// that predicts run on one device.
+/// <para>
+/// One placement serves all of them: give it to <see cref="NetworkOptions.Placement"/> to train, to a
+/// <see cref="Generator"/> to write, and to <c>model.On(placement)</c> to predict. Caches are spread as what is written
+/// into them.
+/// </para>
 /// </remarks>
 public abstract partial class Placement
 {
@@ -152,7 +158,7 @@ public sealed class PlacementMap : Placement, IEquatable<PlacementMap>
     public int? RowsAlong { get; }
 
     /// <summary>
-    /// Why <see cref="Placement.Suggest"/> chose this placement, or null for one that was written by hand, read or changed.
+    /// Why <c>Placement.Suggest</c> chose this placement, or null for one that was written by hand, read or changed.
     /// </summary>
     public PlacementSuggestion? Suggestion { get; internal set; }
 

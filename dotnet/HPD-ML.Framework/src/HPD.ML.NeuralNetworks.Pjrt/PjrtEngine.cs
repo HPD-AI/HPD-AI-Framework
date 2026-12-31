@@ -690,6 +690,8 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     private float[]? _spare; // an array that nobody keeps, to read into again
     private StoredWeight? _stored; // of _read
     private bool _written;
+    private bool _zero;      // it holds zeros, which no buffer or array need say until one is asked for
+    private readonly List<nint> _retired = []; // let go of while another run may still be starting with them
 
     public ElementType Type => ElementType.Float32;
     public int Length => length;
@@ -704,7 +706,24 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     public void Leave()
     {
         lock (_reading)
-            _runs--;
+            if (--_runs == 0)
+                Retired();
+    }
+
+    private void Retired()
+    {
+        foreach (nint buffer in _retired)
+            library.Destroy(buffer);
+        _retired.Clear();
+    }
+
+    // Several may run at once, and one of them may have been handed this buffer and not have started yet.
+    private void Retire(nint buffer)
+    {
+        if (_runs > 1)
+            _retired.Add(buffer);
+        else
+            library.Destroy(buffer);
     }
 
     /// <summary>In which memory it is kept now.</summary>
@@ -744,14 +763,15 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
             Stay(memory);
             // A whole copy, such as of an earlier step on one device, does not stay beside the parts: a device may only
             // have room for its own. Not while a run may be reading it.
-            if (_runs <= 1 && Array.Exists(_buffers, b => b != 0))
+            if (!_zero && _runs <= 1 && Array.Exists(_buffers, b => b != 0))
             {
                 _ = Numbers();
                 Free(_buffers, length);
             }
             if (_spread is not null && !_spread.Is(sizes, mesh, layout, devices))
             {
-                _ = Numbers(); // before the parts they may only be in are freed
+                if (!_zero)
+                    _ = Numbers(); // before the parts they may only be in are freed
                 Free(_parts, _spread.PartLength);
                 _spread = null;
             }
@@ -760,10 +780,17 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
             if (_parts[device] == 0)
             {
                 // Of parts of a sum, the first device holds the numbers, and the others 0.
-                var part = layout.First(mesh, replica, Holds.Partial)
-                    ? layout.Part(mesh, replica, sizes, Numbers())
-                    : new float[_spread.PartLength];
-                Keep(_parts, device, library.Send(part, [part.Length], device, _memory), part.Length);
+                int held = _spread.PartLength;
+                if (!_zero && layout.First(mesh, replica, Holds.Partial))
+                    Keep(_parts, device, library.Send(layout.Part(mesh, replica, sizes, Numbers()), [held], device, _memory), held);
+                else
+                {
+                    // Such as a cache that was cleared: its whole is never made.
+                    var zeros = ArrayPool<float>.Shared.Rent(held);
+                    zeros.AsSpan(0, held).Clear();
+                    Keep(_parts, device, library.Send(zeros.AsSpan(0, held), [held], device, _memory), held);
+                    ArrayPool<float>.Shared.Return(zeros);
+                }
             }
             return _parts[device];
         }
@@ -785,7 +812,7 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
                 if (buffers[d] != 0)
                 {
                     nint moved = library.Copy(buffers[d], d, memory);
-                    library.Destroy(buffers[d]);
+                    Retire(buffers[d]);
                     buffers[d] = moved;
                 }
         _memory = memory;
@@ -824,7 +851,7 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     private void Forget()
     {
         Release();
-        (_read, _stored, _written) = (null, null, true);
+        (_read, _stored, _written, _zero) = (null, null, true, false);
     }
 
     // A held value is as large for as long as it lives, so .NET is told of each buffer once.
@@ -840,7 +867,7 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         {
             if (where[d] == 0)
                 continue;
-            library.Destroy(where[d]);
+            Retire(where[d]);
             where[d] = 0;
             GC.RemoveMemoryPressure((long)numbers * sizeof(float));
         }
@@ -854,17 +881,11 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         _spread = null;
     }
 
-    ~PjrtHeld() => Release();
-
-    // All its numbers on the first device, in the memory it is kept in.
-    private void Put(ReadOnlySpan<float> values)
+    ~PjrtHeld()
     {
-        lock (_reading)
-        {
-            nint buffer = library.Send(values, [length], 0, _memory);
-            Forget();
-            Keep(_buffers, 0, buffer, length);
-        }
+        _runs = 0;
+        Release();
+        Retired();
     }
 
     public void Write(StoredWeight numbers)
@@ -902,6 +923,11 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
         {
             Written();
             var into = _spare ??= new float[length];
+            if (_zero)
+            {
+                into.AsSpan().Clear();
+                return _read = into;
+            }
             nint from = Array.Find(_buffers, b => b != 0);
             if (from != 0)
                 library.Read<float>(from, into);
@@ -922,15 +948,10 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
 
     public void Clear()
     {
-        var zeros = ArrayPool<float>.Shared.Rent(length);
-        try
+        lock (_reading)
         {
-            zeros.AsSpan(0, length).Clear();
-            Put(zeros.AsSpan(0, length));
-        }
-        finally
-        {
-            ArrayPool<float>.Shared.Return(zeros);
+            Forget();
+            _zero = true;
         }
     }
 }

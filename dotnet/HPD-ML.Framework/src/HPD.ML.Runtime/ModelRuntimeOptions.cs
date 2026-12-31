@@ -61,6 +61,14 @@ public sealed record ModelRuntimeOptions
     /// <summary>When a column counts as drifted.</summary>
     public DriftOptions Drift { get; init; } = new();
 
+    /// <summary>
+    /// What is done to every model once its file is read, whenever that is: also when it is loaded again after it was
+    /// unloaded, or made by learning. It gets the name and the model, and gives what serves, which must take and give the
+    /// same. It is how a model is put on devices:
+    /// <code>Prepare = (name, model) => name == "writer" ? model.On(placement) : model</code>
+    /// </summary>
+    public Func<string, HPD.ML.Abstractions.IModel, HPD.ML.Abstractions.IModel>? Prepare { get; init; }
+
     /// <summary>What reads the model files. Set one with your own codecs if your models have steps of your own.</summary>
     public ZipSerializer? Serializer { get; init; }
 

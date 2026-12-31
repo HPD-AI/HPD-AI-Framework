@@ -37,20 +37,35 @@ public sealed record GeneratedAnswer(IReadOnlyList<int> Tokens, StopReason Stopp
 /// <remarks>
 /// A generator may be used again, also while another of its runs is going on: each run has its own memory of the text.
 /// The runs are lazy: a word is computed when it is asked for.
+/// <para>
+/// With a <see cref="Placement"/>, several devices write together and give the words of one device: each has its part of
+/// the weights and of the memory of the text. It is the placement the network was trained with, or one that
+/// <c>Placement.Suggest</c> gives for writing.
+/// </para>
 /// </remarks>
 public sealed class Generator
 {
     private readonly Module _network;
     private readonly GenerationOptions _options;
     private readonly Precision _precision;
+    private readonly PlacementMap? _placement;
     private Step? _spare; // of an earlier run, so that the next need not record again
 
-    public Generator(Module network, GenerationOptions? options = null, Precision precision = Precision.Float32)
+    /// <param name="network">The network to write with.</param>
+    /// <param name="options">How words are picked.</param>
+    /// <param name="precision">In how many bits an engine may compute matrix products.</param>
+    /// <param name="placement">
+    /// Which devices write together. If not given, one does: writing word by word on several is not faster unless the
+    /// network is too large for one.
+    /// </param>
+    public Generator(
+        Module network, GenerationOptions? options = null, Precision precision = Precision.Float32, Placement? placement = null)
     {
         ArgumentNullException.ThrowIfNull(network);
         _network = network;
         _options = options ?? new();
         _precision = precision;
+        _placement = placement?.Of(network);
         Filters = _options.MakeFilters();
     }
 
@@ -59,6 +74,26 @@ public sealed class Generator
     /// away or move. A run uses the list as it is when it starts.
     /// </summary>
     public IList<ITokenFilter> Filters { get; }
+
+    /// <summary>
+    /// What writing after a prompt of this length takes on each device, caches included, without writing anything: that of
+    /// reading the prompt or of one word, whichever takes more.
+    /// </summary>
+    /// <param name="promptLength">How many words the prompt has.</param>
+    public PlacementReport Report(int promptLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(promptLength);
+        var step = NewStep();
+        int rows = _options.Answers;
+        Values Words(int length) => new(new float[rows * length], rows, length);
+        var one = step.Report(Words(1));
+        if (promptLength < _options.PromptChunk || _options.PromptChunk == 1)
+            return one;
+        var chunk = step.Report(Words(_options.PromptChunk));
+        return chunk.PeakBytes > one.PeakBytes ? chunk : one;
+    }
+
+    private Step NewStep() => new(x => [_network.Forward(x[0])], training: false, precision: _precision, placement: _placement);
 
     /// <summary>The new words of the one answer to the prompt, one at a time.</summary>
     /// <param name="prompt">At least one word.</param>
@@ -107,8 +142,7 @@ public sealed class Generator
     private IEnumerable<GeneratedToken> Write(int[] prompt, ITokenFilter[] filters, CancellationToken cancel)
     {
         long started = Stopwatch.GetTimestamp();
-        var step = Interlocked.Exchange(ref _spare, null)
-            ?? new Step(x => [_network.Forward(x[0])], training: false, precision: _precision);
+        var step = Interlocked.Exchange(ref _spare, null) ?? NewStep();
         try
         {
             step.ClearCaches();

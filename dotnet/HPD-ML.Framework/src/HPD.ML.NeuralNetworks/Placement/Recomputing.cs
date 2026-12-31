@@ -213,7 +213,10 @@ internal static class Recomputing
     private static Graph Regather(Graph graph, bool[] pieces)
     {
         // Not one number for each of an axis, such as a bias: keeping that costs next to nothing.
-        var apart = graph.Weights.Where((w, i) => pieces[i] && w.Sizes.Count(size => size > 1) > 1).ToHashSet();
+        var kept = graph.Weights.Where((w, i) => pieces[i] && w.Sizes.Count(size => size > 1) > 1).ToHashSet();
+        // Of a weight in 8 or 4 bits it is the floats that it stands for that wait, as only they can.
+        var apart = kept.Where(w => w.Type == ElementType.Float32)
+            .Concat(graph.Steps.Where(s => s.Op == Op.Widen && kept.Contains(s.Inputs[0]))).ToHashSet();
         if (apart.Count == 0)
             return graph;
         var of = new Dictionary<Tensor, Tensor>();
@@ -231,7 +234,7 @@ internal static class Recomputing
 
         foreach (var step in graph.Steps)
         {
-            if (of.ContainsKey(step))
+            if (of.TryGetValue(step, out var root) && root != step)
                 continue;
             // A step that is only waited for by others is not a use.
             Tensor[] computed =

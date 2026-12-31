@@ -27,7 +27,7 @@ public sealed partial class MultiHeadAttention(
         output = Made(ternary, 0, heads);
     private readonly Weight? queryBias = Added(bias, heads), keyBias = Added(bias, heads), valueBias = Added(bias, heads),
         outputBias = bias ? new(Start.Zeros) : null;
-    private readonly Cache seenKeys = new(), seenValues = new(), read = new();
+    private readonly Cache seenKeys = new(), seenValues = new(), read = new() { PerRow = false };
 
     // The axis that is made of the heads, one after another: a split of it falls between two of them.
     private static Weight Made(bool ternary, int axis, int heads)

@@ -41,6 +41,9 @@ public sealed record PlacementReport
     /// </summary>
     public required bool OneMemory { get; init; }
 
+    /// <summary>The part of <see cref="WeightBytes"/> and <see cref="HostBytes"/> that caches take.</summary>
+    public required long CacheBytes { get; init; }
+
     /// <summary>
     /// In how many pieces each device runs the step, one after another, so that weights kept in the computer's memory
     /// are on it only while they are used. 1 if it runs as one.
@@ -98,7 +101,7 @@ public sealed record PlacementReport
         var text = new StringBuilder()
             .Append($"Mesh {Mesh}, devices {string.Join(", ", Devices)}. On each device, about {Size(PeakBytes)}")
             .AppendLine(DeviceLimit is { } limit ? $" of {Size(limit)}:" : ":")
-            .AppendLine($"  weights {Size(WeightBytes)}, inputs {Size(InputBytes)}, working {Size(WorkingBytes)} (an estimate); " +
+            .AppendLine($"  weights {Size(WeightBytes)}{(CacheBytes > 0 ? $", caches of them {Size(CacheBytes)}" : "")}, inputs {Size(InputBytes)}, working {Size(WorkingBytes)} (an estimate); " +
                         $"{Size(HostBytes)} of weights in the computer's memory")
             .AppendLine($"  receives {Size(MovedBytes)} from others in each run");
         foreach (var numbers in Numbers)
@@ -124,7 +127,7 @@ public sealed record PlacementReport
     /// <param name="homes">Where a placement puts each weight of the graph, or null.</param>
     internal static PlacementReport Of(
         Graph graph, Mesh mesh, int[] devices, Role[] roles, Placed[] placed, int rows, Home?[] homes, Blocks[] blocks,
-        string[] names, long? limit, long? window, IReadOnlySet<Module> parts, IReadOnlyList<string> recomputed)
+        string[] names, int caches, long? limit, long? window, IReadOnlySet<Module> parts, IReadOnlyList<string> recomputed)
     {
         var whole = Layout.Whole(mesh);
         var (each, spread, stored) = mesh.Devices > 1
@@ -136,7 +139,7 @@ public sealed record PlacementReport
             Check(graph.Weights[i], each, i, mesh, placed[i], homes[i], blocks[i], names[i], notes);
 
         var numbers = new List<PlacedNumbers>();
-        long held = 0, host = 0;
+        long held = 0, host = 0, cached = 0;
         for (int i = 0; i < graph.Weights.Length; i++)
         {
             var sizes = graph.Weights[i].Sizes;
@@ -145,6 +148,8 @@ public sealed record PlacementReport
                 host += bytes;
             else
                 held += bytes;
+            if (i >= graph.Weights.Length - caches)
+                cached += bytes;
             numbers.Add(new(names[i], sizes, stored[i].Sizes(sizes), placed[i].Used.Sizes(sizes), placed[i].Memory));
         }
         long inputs = graph.Inputs.Select((x, i) => Bytes(spread[i], x.Sizes)).Sum();
@@ -157,7 +162,15 @@ public sealed record PlacementReport
             (working, largest) = (working + host, largest + host);
         long moved = (stretches?.SelectMany(s => s.Steps) ?? each.Steps)
             .Where(s => s.Op == Op.Move).Sum(s => Received(s.Moving!, mesh));
-        double seconds = Time(Products(each), written, moved, window is null ? 0 : Copied(each, stretches, away, host));
+        int moves = (stretches?.SelectMany(s => s.Steps) ?? each.Steps).Count(s => s.Op == Op.Move && Received(s.Moving!, mesh) > 0);
+        double seconds = Time(Products(each), written, moved, window is null ? 0 : Copied(each, stretches, away, host))
+                         + moves * SecondsPerMove;
+        // A step that learns nothing keeps nothing for later, so there is nothing to compute again.
+        if (recomputed.Count > 0 && !graph.Steps.Any(s => s.IsBackward))
+        {
+            recomputed = [];
+            notes.Add("recomputing does nothing where nothing is learned.");
+        }
 
         // What must be there at once, whatever an engine does with the rest.
         long least = held + (window is null ? host : 0) + inputs + largest;
@@ -169,7 +182,7 @@ public sealed record PlacementReport
         return new()
         {
             Devices = devices, Mesh = mesh.ToString(), WeightBytes = held, HostBytes = host, OneMemory = window is null,
-            InputBytes = inputs, WorkingBytes = working, Stretches = stretches?.Length ?? 1, Recomputed = recomputed,
+            CacheBytes = cached, InputBytes = inputs, WorkingBytes = working, Stretches = stretches?.Length ?? 1, Recomputed = recomputed,
             MovedBytes = moved, Seconds = seconds, DeviceLimit = limit, Problem = problem, Numbers = numbers, Notes = notes
         };
     }
@@ -257,7 +270,17 @@ public sealed record PlacementReport
     // A program that runs as one: it has its inputs and weights from outside, and gives its targets at the end.
     private static (long Peak, long Largest, long Written) Working(Graph graph)
         => Working(
-            graph.Steps, [.. graph.Inputs, .. graph.Weights], graph.Outputs.Concat(graph.Updates.Select(u => u.Value)));
+            graph.Steps, [.. graph.Inputs, .. graph.Weights], graph.Outputs.Concat(graph.Updates.Select(u => u.Value)),
+            Over(graph));
+
+    // What is written into a part of a cache goes over what is there: it has its place among the weights, and only what
+    // is written is written.
+    private static HashSet<Tensor> Over(Graph graph)
+        =>
+        [
+            .. graph.Updates.Where(u => u.InPlace && u.Value.Op == Op.Put && u.Value.Inputs[0] == graph.Weights[u.Weight])
+                .Select(u => u.Value)
+        ];
 
     // One stretch after another. Each has what it takes, and beside it what an earlier one made for a later one. While one
     // runs, the next one's weights are already on their way from the computer's memory, and the engine starts no third.
@@ -271,6 +294,7 @@ public sealed record PlacementReport
                 lastTaken[value] = c;
         // What the step gives stays until it is read, unless it is put aside.
         var targets = graph.Outputs.Concat(graph.Updates.Select(u => u.Value)).ToHashSet();
+        var over = Over(graph);
 
         long peak = 0, largest = 0, before = 0, written = 0;
         var resident = new HashSet<Tensor>();
@@ -279,7 +303,7 @@ public sealed record PlacementReport
             var stretch = stretches[c];
             long taken = stretch.Takes.Where(v => host.Contains(v) || stretch.Aside.Contains(v)).Sum(Size);
             var given = stretch.Gives.ToHashSet();
-            var (within, one, wrote) = Working(stretch.Steps, [.. stretch.Takes], given);
+            var (within, one, wrote) = Working(stretch.Steps, [.. stretch.Takes], given, over);
             written += wrote;
             // What the one before had may not be let go yet when this one gets what it takes and makes.
             peak = Math.Max(peak, before + taken + within);
@@ -287,7 +311,7 @@ public sealed record PlacementReport
             peak = Math.Max(peak, before);
             largest = Math.Max(largest, one + stretch.Takes.Where(host.Contains).Sum(Size));
             resident.RemoveWhere(v => lastTaken.GetValueOrDefault(v, -1) <= c && !targets.Contains(v));
-            resident.UnionWith(given.Where(v => !stretch.Aside.Contains(v)));
+            resident.UnionWith(given.Where(v => !stretch.Aside.Contains(v) && !over.Contains(v)));
         }
         return (peak, largest, written);
     }
@@ -354,8 +378,9 @@ public sealed record PlacementReport
     /// this errs on the high side.
     /// </summary>
     private static (long Peak, long Largest, long Written) Working(
-        Tensor[] steps, HashSet<Tensor> outside, IEnumerable<Tensor> targets)
+        Tensor[] steps, HashSet<Tensor> outside, IEnumerable<Tensor> targets, HashSet<Tensor>? over = null)
     {
+        over ??= [];
         (steps, var same) = Once(steps, outside);
         var given = targets.Select(same).ToHashSet();
         var absorbed = Absorbed(steps, outside, given, same);
@@ -408,7 +433,8 @@ public sealed record PlacementReport
 
         // What a program gives has its place for as long as it runs.
         var kept = given.Select(Root).Where(t => !outside.Contains(t) && t.Op != Op.Fill).ToHashSet();
-        long New(Tensor t) => kept.Contains(t) ? 0 : Size(t);
+        long New(Tensor t) => kept.Contains(t) || over.Contains(t) ? 0 : Size(t);
+        long Own(Tensor t) => over.Contains(t) ? 0 : Size(t);
 
         var left = new Dictionary<Tensor, List<Tensor>>(); // of each value, the steps that are still to read it
         var next = new Dictionary<Tensor, List<Tensor>>();
@@ -459,7 +485,7 @@ public sealed record PlacementReport
 
         var done = new HashSet<Tensor>();
         var check = new Stack<Tensor>(); // values whose last readers may be able to run
-        long live = kept.Sum(Size), peak = live, largest = 0;
+        long live = kept.Sum(Own), peak = live, largest = 0;
 
         void Run(Tensor node)
         {
@@ -467,13 +493,13 @@ public sealed record PlacementReport
             live += New(node);
             peak = Math.Max(peak, live + inside.GetValueOrDefault(node));
             live += keeps.GetValueOrDefault(node) - frees.GetValueOrDefault(node);
-            largest = Math.Max(largest, Size(node) + reads[node].Sum(Size) + inside.GetValueOrDefault(node));
+            largest = Math.Max(largest, Own(node) + reads[node].Sum(Own) + inside.GetValueOrDefault(node));
             foreach (var value in reads[node])
             {
                 var readers = left[value];
                 readers.Remove(node);
                 if (readers.Count == 0 && !kept.Contains(value))
-                    live -= Size(value);
+                    live -= Own(value);
                 else
                     check.Push(value);
             }
@@ -498,7 +524,7 @@ public sealed record PlacementReport
                 Tensor[] together = [.. last];
                 long made = together.Sum(New);
                 long freed = together.SelectMany(u => reads[u]).Distinct()
-                    .Where(x => !kept.Contains(x) && left[x].All(together.Contains)).Sum(Size);
+                    .Where(x => !kept.Contains(x) && left[x].All(together.Contains)).Sum(Own);
                 if (sooner && freed > 0 && freed >= made)
                     foreach (var node in together)
                         if (!done.Contains(node))
@@ -507,7 +533,7 @@ public sealed record PlacementReport
             while (at < nodes.Count && done.Contains(nodes[at]))
                 at++;
             if (at == nodes.Count)
-                return (peak, largest, nodes.Sum(Size));
+                return (peak, largest, nodes.Sum(n => over.Contains(n) ? Size(n.Inputs[1]) : Size(n)));
             Run(nodes[at]);
         }
     }
@@ -548,6 +574,10 @@ public sealed record PlacementReport
     // What matters for comparing placements is that moving numbers between devices, or to and from the computer's memory,
     // is some twenty times slower than a device's own memory.
     private const double ProductsPerSecond = 4e12, MemoryPerSecond = 2e11, BetweenDevicesPerSecond = 5e9, FromHostPerSecond = 8e9;
+
+    // What it costs to start moving numbers between devices, however few. It decides where a step is small, such as writing
+    // one word.
+    private const double SecondsPerMove = 2e-5;
 
     private static double Time(double products, long written, long moved, long copied)
         // What is written was mostly read from as much again, twice.

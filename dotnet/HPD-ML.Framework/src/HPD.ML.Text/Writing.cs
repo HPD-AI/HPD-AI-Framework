@@ -17,14 +17,15 @@ public static class Writing
         /// <param name="options">How words are picked. It may ask for one answer only.</param>
         /// <param name="stop">The text ends before the first of these, which is not given.</param>
         /// <param name="cancellationToken">Stops with an <see cref="OperationCanceledException"/>.</param>
+        /// <param name="placement">Which devices write together, as for a <see cref="Generator"/>; one if not given.</param>
         public IEnumerable<string> Write(
             string prompt, Tokenizer tokenizer, GenerationOptions? options = null, IReadOnlyList<string>? stop = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, Placement? placement = null)
         {
             ArgumentNullException.ThrowIfNull(tokenizer);
             if (stop?.Any(string.IsNullOrEmpty) == true)
                 throw new ArgumentException("A stop string may not be empty.", nameof(stop));
-            var generator = new Generator(network, options);
+            var generator = new Generator(network, options, placement: placement);
             var words = generator.Run(tokenizer.Encode(prompt), cancellationToken);
             return Parts(words, tokenizer.Writer(), stop ?? []);
         }
