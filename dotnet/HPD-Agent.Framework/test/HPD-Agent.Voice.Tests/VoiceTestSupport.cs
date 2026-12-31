@@ -13,6 +13,7 @@ namespace HPD.Agent.Voice.Tests;
 /// <summary>A connected call the test hangs up.</summary>
 internal sealed class FakeCall : Call
 {
+    private readonly CallAudioRoute voice;
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
 
     public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound, bool canReceive = true, bool canSend = true)
@@ -25,16 +26,15 @@ internal sealed class FakeCall : Call
                 direction == CallDirection.Inbound ? new CallParty { Number = "+10000000000" } : new CallParty { Number = from }),
             new FakeCallOptions())
     {
-        CreateAudioEndpoints(Pcm16k, canReceive, canSend);
+        voice = SupportAudio(Audio);
+        voice.CreateEndpoints(Pcm16k, canReceive, canSend);
         SetConnected();
     }
 
     /// <summary>The call's audio changes direction, as after a renegotiation.</summary>
-    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
+    public void SetDirections(bool canReceive, bool canSend) => voice.SetDirections(canReceive, canSend);
 
     public override CallStatistics Statistics => default;
-
-    protected override AudioStatistics ReadAudioStatistics() => default;
 
     /// <summary>The caller presses a key.</summary>
     public void Press(DtmfDigit digit) => PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, DateTimeOffset.UtcNow, null));

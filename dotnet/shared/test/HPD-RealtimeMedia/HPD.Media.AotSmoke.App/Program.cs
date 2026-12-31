@@ -2577,31 +2577,31 @@ internal sealed class SmokeTwilioApi : HttpMessageHandler
 /// <summary>A call leg the smoke drives: audio written into its inbound side, and what it sends recorded.</summary>
 internal sealed class SmokeBridgeLeg : Call
 {
+    private readonly CallAudioRoute voice;
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
         : base(id, CallDirection.Inbound, new CallIdentity("smoke"), new SmokeBridgeLegOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 200 } })
     {
+        voice = SupportAudio(Audio);
         this.format = format;
         Sent = new SmokeRecordingSink(format);
-        CreateAudioEndpoints(format, canReceive: true, canSend: true);
+        voice.CreateEndpoints(format, canReceive: true, canSend: true);
     }
 
     public SmokeRecordingSink Sent { get; }
 
     public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => default;
-
     public void Connect()
     {
-        AttachOutbound(Sent);
-        OpenOutbound();
+        voice.AttachOutbound(Sent);
+        voice.OpenOutbound();
         SetConnected();
     }
 
     public void Receive(short[] interleaved, int samplesPerChannel) =>
-        InboundFrameSink!.TryWrite(new AudioFrameView(System.Runtime.InteropServices.MemoryMarshal.AsBytes(interleaved.AsSpan()), format, samplesPerChannel));
+        voice.InboundSink!.TryWrite(new AudioFrameView(System.Runtime.InteropServices.MemoryMarshal.AsBytes(interleaved.AsSpan()), format, samplesPerChannel));
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 

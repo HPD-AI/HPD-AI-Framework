@@ -340,7 +340,7 @@ internal sealed class Probe(PacketLoss? loss)
         }
 
         result["canSendDtmf"] = call.Dtmf.CanSend;
-        result["sendTelephoneEvent"] = call.Pipeline?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
+        result["sendTelephoneEvent"] = call.GetPipeline(call.Audio)?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
         long droppedBefore = call.Audio.Statistics.DroppedPackets;
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -374,15 +374,15 @@ internal sealed class Probe(PacketLoss? loss)
                 status["receivedRtpPackets"] = audio.ReceivedPackets;
                 status["droppedRtpPackets"] = audio.DroppedPackets;
                 status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
-                status["browserReportLost"] = call.Pipeline?.RemoteReceptionReport?.CumulativePacketsLost;
-                status["browserReportJitter"] = call.Pipeline?.RemoteReceptionReport?.InterarrivalJitter;
+                status["browserReportLost"] = call.GetPipeline(call.Audio)?.RemoteReceptionReport?.CumulativePacketsLost;
+                status["browserReportJitter"] = call.GetPipeline(call.Audio)?.RemoteReceptionReport?.InterarrivalJitter;
                 if (call.PeerConnection.Handshake is { } dtls)
                 {
                     status["srtpProfile"] = dtls.NegotiatedSrtpProfile.ToString();
                     status["dtlsRole"] = dtls.LocalRole.ToString();
                 }
 
-                if (call.Pipeline is { } session && call.Transport is { } transport)
+                if (call.GetPipeline(call.Audio) is { } session && call.Transport is { } transport)
                 {
                     status["iceRemote"] = transport.Path.RemoteEndPoint.ToString();
                     status["mediaMapVersion"] = session.MediaMap.Version;
@@ -625,7 +625,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             status["sipEnd"] = sip?.End?.ToString();
             status["sipSetupMs"] = sipSetup is { } setup ? Math.Round(setup.TotalMilliseconds) : null;
             status["sipEndedBy"] = sip?.Termination?.EndedBy.ToString();
-            status["sipSendPayloadType"] = sip?.Pipeline?.MediaMap.PrimarySendPayloadType;
+            status["sipSendPayloadType"] = sip?.GetPipeline(sip.Audio)?.MediaMap.PrimarySendPayloadType;
             if (bridge is { } running)
             {
                 AudioBridgeStatistics statistics = running.Statistics;

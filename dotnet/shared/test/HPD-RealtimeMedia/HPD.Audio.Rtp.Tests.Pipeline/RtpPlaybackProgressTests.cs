@@ -401,15 +401,15 @@ public sealed class RtpPlaybackProgressTests
     {
         public PlaybackRtpCall()
             : base("rtp-playback", CallDirection.Outbound, new CallIdentity("test"), new PlaybackOptions()) =>
-            CreateAudioEndpoints(Pcm8k, canReceive: true, canSend: true);
+            Voice.Route.CreateEndpoints(Pcm8k, canReceive: true, canSend: true);
 
         public void Attach(MediaSession session)
         {
             SetTransport(session.Transport);
-            SetPipeline(session.Pipeline);
+            Voice.SetPipeline(session.Pipeline);
         }
 
-        public void Open() => OpenOutbound();
+        public void Open() => Voice.Route.OpenOutbound();
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
     }

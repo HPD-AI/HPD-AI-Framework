@@ -28,7 +28,8 @@ internal sealed class PicturePlayback
     // Audio frames written and not yet left: the outbound path queues 200 ms, ten frames.
     private const int Pending = 64;
 
-    private readonly Call call;
+    private readonly CallAudio voice;
+    private readonly CallVideo target;
     private readonly IVideoSource source;
     private readonly TimeProvider clock;
     private readonly CancellationTokenSource stop = new();
@@ -51,9 +52,10 @@ internal sealed class PicturePlayback
     private volatile bool ending;
     private volatile bool stopped;
 
-    private PicturePlayback(Call call, IVideoSource source)
+    private PicturePlayback(Call call, CallAudio voice, CallVideo target, IVideoSource source)
     {
-        this.call = call;
+        this.voice = voice;
+        this.target = target;
         this.source = source;
         clock = call.Clock;
     }
@@ -66,9 +68,9 @@ internal sealed class PicturePlayback
     /// is queued.
     /// </summary>
     /// <exception cref="ArgumentException">The frame that was there has no capture time.</exception>
-    public static PicturePlayback Open(Call call, IVideoSource source)
+    public static PicturePlayback Open(Call call, CallAudio voice, CallVideo target, IVideoSource source)
     {
-        var picture = new PicturePlayback(call, source);
+        var picture = new PicturePlayback(call, voice, target, source);
         ValueTask<OwnedVideoFrame?> read = source.ReadAsync(picture.stop.Token);
         if (read.IsCompletedSuccessfully)
         {
@@ -95,7 +97,7 @@ internal sealed class PicturePlayback
     {
         run = audio;
         runToken = audio.Token;
-        call.Video.BeginPlayback();
+        target.BeginPlayback();
         ValueTask<OwnedVideoFrame?> read = first;
         first = default;
         pump = Task.Run(() => PumpAsync(read));
@@ -104,8 +106,8 @@ internal sealed class PicturePlayback
     /// <summary>Records an audio frame just written: the run's audio now ends at <paramref name="runEnd"/>.</summary>
     public void Written(long runEnd)
     {
-        bool forwarding = call.Audio.IsForwarding;
-        long timelineEnd = forwarding ? call.Audio.Playback.Written.Ticks : 0;
+        bool forwarding = voice.IsForwarding;
+        long timelineEnd = forwarding ? voice.Playback.Written.Ticks : 0;
 
         // Before the new end is known, so that a clock that ran out of audio stops at the old one.
         _ = Position();
@@ -189,17 +191,17 @@ internal sealed class PicturePlayback
         {
             // Before the video is the application's again: a frame that an abandoned read yields later is not sent.
             stopped = true;
-            call.Video.EndPlayback();
+            target.EndPlayback();
         }
     }
 
     // How much of the run's audio has left.
     private long Position()
     {
-        bool forwarding = call.Audio.IsForwarding;
+        bool forwarding = voice.IsForwarding;
 
         // Read outside the gate: the outbound path's lock is taken for it, and a clear arrives under that lock.
-        long played = forwarding ? call.Audio.Playback.Played.Ticks : 0;
+        long played = forwarding ? voice.Playback.Played.Ticks : 0;
         lock (gate)
         {
             if (!forwarding)
@@ -345,7 +347,7 @@ internal sealed class PicturePlayback
     private static async Task DisposeWhenReadAsync(ValueTask<OwnedVideoFrame?> read) => (await read.ConfigureAwait(false))?.Dispose();
 
     // Stamped with the time it leaves, on the machine's clock, which the sender's timestamps follow.
-    private void Send(in OwnedVideoFrame frame) => call.Video.WritePlayback(
+    private void Send(in OwnedVideoFrame frame) => target.WritePlayback(
         new OwnedVideoFrame
         {
             Frame = frame.Frame with { CaptureTime = clock.GetElapsedTime(0, clock.GetTimestamp()) },

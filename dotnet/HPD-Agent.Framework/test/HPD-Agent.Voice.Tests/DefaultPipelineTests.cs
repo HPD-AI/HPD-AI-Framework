@@ -737,6 +737,7 @@ public sealed class DefaultPipelineTests
 /// <summary>A connected call the test speaks into; its outbound audio goes to a sink that takes it as played.</summary>
 internal sealed class LiveCall : Call
 {
+    private readonly CallAudioRoute voice;
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
     private const int FrameSamples = 320;
     private long _spoken;
@@ -748,17 +749,16 @@ internal sealed class LiveCall : Call
             new CallIdentity("test", new CallParty { Number = from }, new CallParty { Number = "+10000000000" }),
             new LiveCallOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 10_000 } })
     {
-        CreateAudioEndpoints(Pcm16k, canReceive: true, canSend: true);
-        AttachOutbound(Sink);
-        OpenOutbound();
+        voice = SupportAudio(Audio);
+        voice.CreateEndpoints(Pcm16k, canReceive: true, canSend: true);
+        voice.AttachOutbound(Sink);
+        voice.OpenOutbound();
         SetConnected();
     }
 
     public RecordingAudioSink Sink { get; } = new(Pcm16k);
 
     public override CallStatistics Statistics => default;
-
-    protected override AudioStatistics ReadAudioStatistics() => default;
 
     /// <summary>Speaks (a loud tone) or stays quiet for <paramref name="duration"/>, faster than real time.</summary>
     public async Task SpeakAsync(TimeSpan duration, bool voice)
@@ -768,7 +768,7 @@ internal sealed class LiveCall : Call
         {
             var pcm = voice ? TestAudio.Sine(16_000, 1, FrameSamples, 300, 0.3, offset: _spoken) : new byte[FrameSamples * 2];
             _spoken += FrameSamples;
-            Assert.True(InboundFrameSink!.TryWrite(new AudioFrameView(pcm, Pcm16k, FrameSamples)), "the call took the frame");
+            Assert.True(this.voice.InboundSink!.TryWrite(new AudioFrameView(pcm, Pcm16k, FrameSamples)), "the call took the frame");
             if (i % 5 == 4)
                 await Task.Delay(2);
         }
