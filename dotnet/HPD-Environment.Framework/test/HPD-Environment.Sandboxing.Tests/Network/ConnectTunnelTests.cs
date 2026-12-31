@@ -97,7 +97,7 @@ public sealed class ConnectTunnelTests
     {
         await using var proxy = await FakeConnectProxy.StartAsync(
             "HTTP/1.1 200 OK\r\n\r\n",
-            responseDelay: TimeSpan.FromMilliseconds(250));
+            responseDelay: Timeout.InfiniteTimeSpan); // a late timer must not find an answer
 
         var act = async () => await ConnectTunnel.OpenAsync(
             proxy.DialAsync,
@@ -140,6 +140,7 @@ public sealed class ConnectTunnelTests
         private readonly TcpListener _listener;
         private readonly string _response;
         private readonly TimeSpan _responseDelay;
+        private readonly CancellationTokenSource _disposed = new();
         private readonly Task _acceptTask;
 
         private FakeConnectProxy(TcpListener listener, string response, TimeSpan responseDelay)
@@ -188,8 +189,8 @@ public sealed class ConnectTunnelTests
                 Request = Encoding.ASCII.GetString(buffer, 0, read);
             }
 
-            if (_responseDelay > TimeSpan.Zero)
-                await Task.Delay(_responseDelay);
+            if (_responseDelay != TimeSpan.Zero)
+                await Task.Delay(_responseDelay, _disposed.Token);
 
             var responseBytes = Encoding.ASCII.GetBytes(_response);
             await stream.WriteAsync(responseBytes);
@@ -203,14 +204,16 @@ public sealed class ConnectTunnelTests
         public async ValueTask DisposeAsync()
         {
             _listener.Stop();
+            await _disposed.CancelAsync();
             try
             {
                 await _acceptTask;
             }
             catch
             {
-                // Listener may be stopped before a test dials it.
+                // Listener may be stopped before a test dials it, or before it answers.
             }
+            _disposed.Dispose();
         }
     }
 }

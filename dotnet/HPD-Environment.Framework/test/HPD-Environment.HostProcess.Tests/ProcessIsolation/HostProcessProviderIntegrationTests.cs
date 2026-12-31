@@ -229,7 +229,40 @@ public sealed class HostProcessProviderIntegrationTests
         System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.ToArray())
             .Trim()
             .Should()
-            .Be("local-provider-ok");
+            .Be("local-provider-ok", "{0}", result.Output);
+    }
+
+    /// <summary>On Windows each of them once kept two shared threads, and a short program beside eight took a second.</summary>
+    [Fact]
+    public async Task Quiet_programs_do_not_slow_down_the_others()
+    {
+        await using HostProcessTestEnvironment environment = await HostProcessTestEnvironment.CreateAsync();
+        ProcessInvocationSpec Invocation(ProcessCommandSpec command) => new()
+        {
+            Target = environment.ExecutionTarget,
+            Command = command,
+            Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled },
+        };
+        var quiet = new List<IProcessInvocationHandle>();
+        for (int i = 0; i < 16; i++)
+        {
+            quiet.Add(await environment.ProcessProvider.StartAsync(Invocation(OperatingSystem.IsWindows()
+                ? new ProcessCommandSpec { FileName = "cmd.exe", Arguments = ["/c", "ping -n 60 127.0.0.1 >nul"] }
+                : new ProcessCommandSpec { FileName = "/bin/sleep", Arguments = ["60"] })));
+        }
+
+        var times = new List<TimeSpan>();
+        for (int i = 0; i < 10; i++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            ProcessInvocationResult result = await environment.ProcessProvider.RunAsync(Invocation(ShellInvocation("here")));
+            times.Add(Stopwatch.GetElapsedTime(start));
+            System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.ToArray()).Trim().Should().Be("here", "{0}", result.Output);
+        }
+
+        foreach (var process in quiet)
+            await process.DisposeAsync();
+        times.Order().ElementAt(5).Should().BeLessThan(TimeSpan.FromMilliseconds(500));
     }
 
     [SkippableFact]

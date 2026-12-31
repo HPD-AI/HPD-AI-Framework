@@ -2,6 +2,7 @@ namespace HPD.Environment.HostProcess;
 
 using System.Buffers;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -797,10 +798,10 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         Task stdout = output is not null
-            ? PumpStreamAsync(output, ProcessOutputStream.Stdout, _spec.Io.StandardOutput, linkedCts.Token)
+            ? PumpOutputAsync(output, ProcessOutputStream.Stdout, _spec.Io.StandardOutput, linkedCts.Token)
             : Task.CompletedTask;
         Task stderr = error is not null
-            ? PumpStreamAsync(error, ProcessOutputStream.Stderr, _spec.Io.StandardError, linkedCts.Token)
+            ? PumpOutputAsync(error, ProcessOutputStream.Stderr, _spec.Io.StandardError, linkedCts.Token)
             : Task.CompletedTask;
 
         ProcessCompletionKind completionKind = ProcessCompletionKind.Completed;
@@ -839,10 +840,32 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         _completion.TrySetResult(CreateResult(process, completionKind, exitedAt, outputDrainTimedOut));
     }
 
+    /// <summary>
+    /// Reads what a stream gives. Some pipes on Windows can only be read by a thread that waits. Those get one of their own: taken from the
+    /// shared ones, a few quiet programs would keep them all, and everything else in the application would wait for more.
+    /// </summary>
+    private Task PumpOutputAsync(Stream stream, ProcessOutputStream streamKind, ProcessOutputSpec spec, CancellationToken cancellationToken)
+    {
+        bool waits = OperatingSystem.IsWindows() && stream is not (FileStream { IsAsync: true } or PipeStream { IsAsync: true });
+        if (!waits)
+            return PumpStreamAsync(stream, streamKind, spec, waits, cancellationToken);
+
+        // The read itself cannot be cancelled. It ends with the program.
+        return Task.Factory.StartNew(
+                () => PumpStreamAsync(stream, streamKind, spec, waits, cancellationToken).GetAwaiter().GetResult(),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            .WaitAsync(cancellationToken)
+            .ContinueWith(static task => task.IsCanceled ? Task.CompletedTask : task,
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
+            .Unwrap();
+    }
+
+    /// <summary>With <paramref name="waits"/> it stays on the thread that called it.</summary>
     private async Task PumpStreamAsync(
         Stream stream,
         ProcessOutputStream streamKind,
         ProcessOutputSpec spec,
+        bool waits,
         CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
@@ -851,7 +874,9 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         {
             while (true)
             {
-                int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                int read = waits
+                    ? stream.Read(buffer)
+                    : await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     break;
 
@@ -867,10 +892,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                         DateTimeOffset.UtcNow,
                         bytes,
                         ProcessOutputChunkFlags.None);
-                    if (_sink is not null)
-                        await _sink.OnOutputAsync(chunk, cancellationToken).ConfigureAwait(false);
+                    ValueTask given = _sink is not null
+                        ? _sink.OnOutputAsync(chunk, cancellationToken)
+                        : _output.Writer.WriteAsync(chunk, cancellationToken);
+                    if (waits)
+                        given.AsTask().GetAwaiter().GetResult();
                     else
-                        await _output.Writer.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+                        await given.ConfigureAwait(false);
                 }
             }
         }
