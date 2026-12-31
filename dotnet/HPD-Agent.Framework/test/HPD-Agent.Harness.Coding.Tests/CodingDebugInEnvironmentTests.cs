@@ -72,14 +72,17 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
     }
 
     [ContainerFact("gcc")]
-    public async Task Gdb_InAContainer_IsRefusedInWords()
+    public async Task Gdb_InAContainer_DebugsAProgram_OrIsRefusedInWordsOnAnOlderLinux()
     {
-        Write("main.c", "int main(void) { return 0; }\n");
+        Write("main.c", "#include <stdio.h>\nint main(void) {\n    int value = 40;\n    value += 2;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n");
         Run("gcc", "-g", "-O0", "-o", "main", "main.c");
+        object target = new { targetKind = "executable", path = "main" };
 
-        var model = await RunAsync("gdb", new { targetKind = "executable", path = "main" }, "main.c", 1, Container());
-
-        Assert.Contains("cannot see the processes here, as in a sandbox inside a container", Assert.Single(model.Results), StringComparison.Ordinal);
+        if (System.Environment.OSVersion.Version >= new Version(6, 12))
+            await DebugAsync("gdb", target, "main.c", 5, Container());
+        else
+            Assert.Contains("needs Linux 6.12 or later",
+                Assert.Single((await RunAsync("gdb", target, "main.c", 5, Container())).Results), StringComparison.Ordinal);
     }
 
     [ContainerFact]

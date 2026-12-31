@@ -211,7 +211,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         [
             "create", "--pull", "never",
             "--label", $"io.hpd.provider={DockerContainersProviderDescriptor.ProviderId.Value}",
-            "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev",
+            "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev",
             "--network", "none",
             "--security-opt", "no-new-privileges",
             "--security-opt", "seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "container-sandbox.json"),
@@ -224,7 +224,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             // A copy is held in memory, because the container's own files are read-only.
             arguments.AddRange(folder.Copied
-                ? ["--tmpfs", $"{folder.Path}:rw,nosuid,nodev"]
+                ? ["--tmpfs", $"{folder.Path}:rw,exec,nosuid,nodev"]
                 : ["--volume", Volume(folder.Source, folder.Path, folder.ReadOnly)]);
         }
 

@@ -314,19 +314,15 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
                     await Task.Delay(SettleInterval, token).ConfigureAwait(false);
                 if (request.ReadinessCommand is { } probe)
                 {
-                    while (true)
+                    while (!await AsksAsync(() => SucceedsAsync(probe, token), restarts, token).ConfigureAwait(false))
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
-                        var result = await owner._provider.RunAsync(
-                            owner.Spec(request, probe, background: false), null, token).ConfigureAwait(false);
-                        if (result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed)
-                            break;
                         await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
                     }
                 }
                 foreach (int port in request.Ports)
                 {
-                    while (!await AnswersAsync(port, token).ConfigureAwait(false))
+                    while (!await AsksAsync(() => AnswersAsync(port, token), restarts, token).ConfigureAwait(false))
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
                         await Task.Delay(PortProbeInterval, token).ConfigureAwait(false);
@@ -337,10 +333,31 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
                 _ready.TrySetResult();
             }
             catch (OperationCanceledException) { }
-            catch (Exception error)
+        }
+
+        /// <summary>
+        /// Asks once. That it could not be asked may pass, so it does not end the asking, and the status says why for when the time runs out.
+        /// </summary>
+        private async Task<bool> AsksAsync(Func<Task<bool>> ask, int restarts, CancellationToken token)
+        {
+            try
             {
-                owner._diagnostics?.Invoke($"process '{request.Name}' readiness probe failed: {error.Message}");
+                return await ask().ConfigureAwait(false);
             }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            {
+                string message = $"its readiness could not be checked: {error.Message}";
+                if (Status.Message != message)
+                    owner._diagnostics?.Invoke($"process '{request.Name}': {message}");
+                Set(Status.State, restarts, Status.LastExitCode, message);
+                return false;
+            }
+        }
+
+        private async Task<bool> SucceedsAsync(IReadOnlyList<string> probe, CancellationToken token)
+        {
+            var result = await owner._provider.RunAsync(owner.Spec(request, probe, background: false), null, token).ConfigureAwait(false);
+            return result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
         }
 
         private async Task<bool> AnswersAsync(int port, CancellationToken token)

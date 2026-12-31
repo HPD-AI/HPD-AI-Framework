@@ -121,7 +121,7 @@ internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
         static string Number(int count) => count.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Ends a command's bubblewrap, and with it everything in the command's process namespace.</summary>
+    /// <summary>Ends a command's bubblewrap, and with it everything the command started.</summary>
     private static async Task EndAsync(LinuxProcess process, TimeSpan? grace)
     {
         // bubblewrap ends at once when it is asked to. The first process inside passes the question on to the command.

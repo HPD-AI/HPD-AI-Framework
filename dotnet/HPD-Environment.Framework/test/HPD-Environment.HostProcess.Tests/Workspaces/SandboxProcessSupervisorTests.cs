@@ -187,8 +187,9 @@ public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
     public async Task Clean_exit_under_on_failure_is_stopped_not_restarted()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
-        var once = Sh("once", "echo run >> \"$LOG\"; sleep 1; exit 0");
+        var once = Sh("once", "echo run >> \"$LOG\"; until [ -e \"$ROOT/end\" ]; do sleep 0.05; done; exit 0");
         await using var supervisor = await StartAsync(once);
+        await File.WriteAllTextAsync(Path.Combine(_root, "end"), "");
         await Eventually(() => supervisor.Processes[0].State == SandboxProcessState.Stopped);
         await Task.Delay(800);
         File.ReadAllLines(Log).Should().ContainSingle();
@@ -206,12 +207,30 @@ public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task A_check_that_could_not_be_made_is_made_again_and_named_when_the_time_is_over()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
+        string check = Path.Combine(_root, "check");
+        var waits = Sh("waits", "while :; do sleep 0.1; done") with { ReadinessCommand = [check], ReadinessTimeout = TimeSpan.FromSeconds(1) };
+        var late = async () => await StartAsync(waits);
+        (await late.Should().ThrowAsync<SandboxRequestException>()).Which.Message.Should().Contain("could not be checked").And.Contain(check);
+
+        var start = StartAsync(waits with { ReadinessTimeout = TimeSpan.FromSeconds(30) });
+        await Task.Delay(500);
+        start.IsCompleted.Should().BeFalse();
+        File.CreateSymbolicLink(check, "/usr/bin/true");
+        await using var supervisor = await start;
+        supervisor.Processes[0].State.Should().Be(SandboxProcessState.Ready);
+        supervisor.Processes[0].Message.Should().BeNull();
+    }
+
+    [SkippableFact]
     public async Task Readiness_timeout_fails_with_the_not_ready_code_and_stops_the_process()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
         var stuck = Sh("stuck", "trap 'echo stopped >> \"$LOG\"; exit 0' TERM; while :; do sleep 0.1; done") with
         {
-            ReadinessCommand = ["/bin/false"],
+            ReadinessCommand = ["/usr/bin/false"],
             ReadinessTimeout = TimeSpan.FromSeconds(1),
         };
         var act = async () => await StartAsync(stuck);

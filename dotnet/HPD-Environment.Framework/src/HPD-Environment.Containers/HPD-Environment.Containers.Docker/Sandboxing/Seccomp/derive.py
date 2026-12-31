@@ -30,4 +30,5 @@ write(
     "container-sandbox.json",
     (NAMESPACES, "hpd container-sandbox: the namespaces of a sandbox inside the container, without CAP_SYS_ADMIN"),
     (MOUNTS, "hpd container-sandbox: its view of the files; the kernel allows these only in a namespace of one's own"),
+    (["pidfd_getfd"], "hpd container-sandbox: a sandbox's first process connects its command's sockets; the kernel asks what it asks for ptrace"),
 )

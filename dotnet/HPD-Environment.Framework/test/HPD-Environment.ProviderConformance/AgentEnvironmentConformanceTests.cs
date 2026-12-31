@@ -548,8 +548,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     /// <summary>What a tool gets from <see cref="ClockDefinition"/>.</summary>
-    private sealed class Clock(string saw) : IAsyncDisposable
+    private sealed class Clock(string saw, IAgentEnvironmentAccess? place = null) : IAsyncDisposable
     {
+        public IAgentEnvironmentAccess Place => place!;
         public string Saw => saw;
         public bool Disposed { get; private set; }
 
@@ -572,7 +573,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
             var access = await start.OpenSandboxAsync(new() { Processes = Processes }, cancellationToken);
             var (_, output) = await RunAsync(access,
                 $"cat '{PathOf(access, "docs", "guide.txt")}'; echo changed > '{PathOf(access, "docs", "guide.txt")}'; echo folders {access.Files!.Folders.Count}");
-            return new Clock(output);
+            return new Clock(output, access);
         }
     }
 
@@ -615,7 +616,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         environment.Services["broken"] = new ClockDefinition
         {
             Sandbox = new() { Folders = ["docs"] },
-            Processes = [new() { Name = "stops", Command = ["/bin/sh", "-c", "sleep 1; exit 1"], Restart = SandboxProcessRestart.Never }],
+            Processes = [new() { Name = "stops", Command = ["/bin/sh", "-c", "until [ -e \"$TMPDIR/end\" ]; do sleep 0.1; done; exit 1"], Restart = SandboxProcessRestart.Never }],
         };
         await using var session = await OpenAsync(environment);
 
@@ -632,7 +633,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.NotSame(clock, await Assert.Single((await session.ForAgentAsync(Uses("wall"))).Services).OpenAsync());
 
         var broken = Assert.Single((await session.ForAgentAsync(Uses("broken"))).Services);
-        await broken.OpenAsync();
+        await RunAsync(((Clock)await broken.OpenAsync()).Place, "touch \"$TMPDIR/end\"");
         for (var wait = System.Diagnostics.Stopwatch.StartNew(); await broken.IsRunningAsync() && wait.Elapsed < TimeSpan.FromSeconds(20);)
             await Task.Delay(50);
         Assert.False(await broken.IsRunningAsync());
