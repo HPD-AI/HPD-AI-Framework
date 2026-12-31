@@ -231,8 +231,22 @@ internal sealed class BubblewrapBuilder
     /// <param name="freshProc">Whether <c>/proc</c> shows only these processes. Otherwise it is the surrounding one, read-only.</param>
     public BubblewrapBuilder WithPidIsolation(bool freshProc = true)
     {
-        _args.AddRange(["--unshare-pid", "--unshare-uts", "--as-pid-1"]);
+        _args.AddRange(["--unshare-pid", "--as-pid-1"]);
         _args.AddRange(freshProc ? ["--proc", "/proc"] : ["--ro-bind", "/proc", "/proc"]);
+        return this;
+    }
+
+    /// <summary>The surrounding process ids and <c>/proc</c>, read-only. What the command starts has to keep its processes apart itself.</summary>
+    public BubblewrapBuilder WithSurroundingProcesses()
+    {
+        _args.AddRange(["--ro-bind", "/proc", "/proc"]);
+        return this;
+    }
+
+    /// <summary>A name of the machine that the command can change only for itself.</summary>
+    public BubblewrapBuilder WithHostNameIsolation()
+    {
+        _args.Add("--unshare-uts");
         return this;
     }
 

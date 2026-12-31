@@ -176,7 +176,6 @@ public class BubblewrapBuilderTests
         var cmd = builder.GetArguments();
 
         Assert.Contains("--unshare-pid", cmd);
-        Assert.Contains("--unshare-uts", cmd);
         Assert.Contains("--proc", cmd);
     }
 
@@ -190,6 +189,19 @@ public class BubblewrapBuilderTests
         Assert.Contains("--ro-bind /proc /proc", string.Join(' ', args));
     }
 
+    [Fact]
+    public void WithSurroundingProcesses_KeepsTheirIdsAndTheirProc()
+    {
+        var args = new BubblewrapBuilder().WithSurroundingProcesses().GetArguments();
+
+        Assert.DoesNotContain("--unshare-pid", args);
+        Assert.DoesNotContain("--as-pid-1", args);
+        Assert.Contains("--ro-bind /proc /proc", string.Join(' ', args));
+    }
+
+    [Fact]
+    public void WithHostNameIsolation_AddsUnshareUts() =>
+        Assert.Contains("--unshare-uts", new BubblewrapBuilder().WithHostNameIsolation().GetArguments());
 
     [Fact]
     public void WithDevices_AddsDevMount()

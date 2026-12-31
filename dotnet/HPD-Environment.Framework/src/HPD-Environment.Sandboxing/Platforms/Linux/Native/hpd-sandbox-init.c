@@ -5,13 +5,18 @@
  * that was bound into it go to a port of the command's on 127.0.0.1 (--port). The sandbox itself has no network. The programs in a folder
  * can come before all others (--programs).
  *
- * Usage: hpd-sandbox-init [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]...
+ * Usage: hpd-sandbox-init [--own-domain] [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]...
  *                         -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
  *
  * It is process 1 of the sandbox's process namespace (bwrap --as-pid-1), so everything else ends with it. It cannot be traced, because it
  * is the one process here without the restriction. A signal it gets goes to the command.
+ *
+ * A container may not mount a /proc for such a namespace, and with the container's a program finds no process under the number it knows.
+ * There the sandbox keeps the container's numbers (--own-domain), and Landlock domains take the namespace's place: whoever is in one can
+ * signal, trace and look into only what is in the same domain or in one made inside it. This process is in one, and the command in a second
+ * inside that. So the command reaches neither this process nor another sandbox, and this process can end all of its own at once.
  */
 #define _GNU_SOURCE
 
@@ -39,14 +44,69 @@
 
 #define FAILED 126
 
-static void fail(const char *what) {
+/* ---- The processes of a sandbox that shares its numbers ---- */
+
+static int own_domain;
+
+/* In this process, once it has started others. */
+static int leads;
+
+/* Nothing is left when this returns. No process can slip away by starting another: the kernel does not let one that is to end do that. */
+static void end_all(void) {
+    kill(-1, SIGKILL);
+    while (waitpid(-1, NULL, 0) > 0 || errno == EINTR)
+        ;
+}
+
+static _Noreturn void leave(int code) {
+    if (own_domain && leads)
+        end_all();
+    _exit(code);
+}
+
+static _Noreturn void fail(const char *what) {
     fprintf(stderr, "hpd-sandbox-init: %s: %s\n", what, strerror(errno));
-    _exit(FAILED);
+    leave(FAILED);
+}
+
+/* From Linux 6.12; an older one refuses it (LinuxProcessDomain). A domain without a rule about files leaves those as they are. */
+static void enter_domain(void) {
+    struct { uint64_t files, network, scoped; } rules = { .scoped = 1 << 1 /* signals */ };
+    int domain = (int)syscall(444 /* landlock_create_ruleset */, &rules, sizeof rules, 0);
+    if (domain < 0 || syscall(446 /* landlock_restrict_self */, domain, 0) != 0)
+        fail("cannot keep the processes apart");
+    close(domain);
+}
+
+/*
+ * Ends the sandbox if this process is ended before it could, as when memory runs out. In a namespace the kernel does that. The command
+ * cannot end the watcher either.
+ */
+static void start_watcher(void) {
+    int alive[2];
+    if (pipe2(alive, O_CLOEXEC) != 0)
+        fail("pipe");
+    pid_t watcher = fork();
+    if (watcher < 0)
+        fail("fork");
+    if (watcher > 0) {
+        close(alive[0]); /* The other end stays open for as long as this process lives. */
+        return;
+    }
+    /* Whoever reads what the command writes must not wait for this process. */
+    for (int standard = 0; standard < 3; standard++)
+        close(standard);
+    close(alive[1]);
+    char nothing;
+    while (read(alive[0], &nothing, 1) < 0 && errno == EINTR)
+        ;
+    kill(-1, SIGKILL);
+    _exit(0);
 }
 
 /* ---- What the command may not do ---- */
 
-static struct sock_filter program[128];
+static struct sock_filter program[160];
 static unsigned short length;
 static unsigned short open_jumps[8];
 static int open_count;
@@ -89,15 +149,15 @@ static void need_call(uint32_t architecture, uint32_t call) {
  * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
  * this one. No sandbox may have one. Unix sockets are for those that are allowed them.
  */
-static void refuse_sockets(int allow_unix_sockets) {
+static void restrict_command(int allow_unix_sockets) {
     /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
-    static const struct { uint32_t architecture, socket, socketpair, io_uring_setup; } kinds[] = {
+    static const struct { uint32_t architecture, socket, socketpair, io_uring_setup, prlimit; } kinds[] = {
 #if defined(__x86_64__)
-        { AUDIT_ARCH_X86_64, 41, 53, 425 },
-        { AUDIT_ARCH_I386, 359, 360, 425 },
+        { AUDIT_ARCH_X86_64, 41, 53, 425, 302 },
+        { AUDIT_ARCH_I386, 359, 360, 425, 340 },
 #elif defined(__aarch64__)
-        { AUDIT_ARCH_AARCH64, 198, 199, 425 },
-        { AUDIT_ARCH_ARM, 281, 288, 425 },
+        { AUDIT_ARCH_AARCH64, 198, 199, 425, 261 },
+        { AUDIT_ARCH_ARM, 281, 288, 425, 369 },
 #else
 #error "This architecture has no rules."
 #endif
@@ -128,6 +188,14 @@ static void refuse_sockets(int allow_unix_sockets) {
         /* Its requests open sockets without a call that could be refused. */
         need_call(kinds[i].architecture, kinds[i].io_uring_setup);
         refuse(ENOSYS);
+
+        /* A domain leaves this one open: another process of the same user can be given limits that end it. 0 is the caller. */
+        if (own_domain) {
+            need_call(kinds[i].architecture, kinds[i].prlimit);
+            load_argument(0);
+            need(BPF_JGE, 1);
+            refuse(EPERM);
+        }
     }
 
 #if defined(__x86_64__)
@@ -151,7 +219,7 @@ static void refuse_sockets(int allow_unix_sockets) {
     emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog filter = { .len = length, .filter = program };
     if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter, 0, 0) != 0)
-        fail("cannot refuse sockets");
+        fail("cannot restrict the command");
 }
 
 /* ---- Connections to the filter and to the command's ports ---- */
@@ -327,7 +395,7 @@ static int code_of(int status) {
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
-static void serve(pid_t command, int signals) {
+static _Noreturn void serve(pid_t command, int signals) {
     struct pollfd *polls = NULL;
     int room = 0;
     for (;;) {
@@ -376,6 +444,8 @@ static void serve(pid_t command, int signals) {
         struct signalfd_siginfo signal;
         if ((polls[0].revents & POLLIN) == 0 || read(signals, &signal, sizeof signal) != sizeof signal)
             continue;
+        if (own_domain && signal.ssi_signo == (uint32_t)SIGRTMIN)
+            leave(128 + SIGKILL);
         if (signal.ssi_signo != SIGCHLD) {
             kill(command, (int)signal.ssi_signo);
             continue;
@@ -384,7 +454,7 @@ static void serve(pid_t command, int signals) {
         int status;
         for (pid_t ended; (ended = waitpid(-1, &status, WNOHANG)) > 0;) {
             if (ended == command)
-                exit(code_of(status));
+                leave(code_of(status));
         }
     }
 }
@@ -398,7 +468,9 @@ int main(int argc, char *argv[]) {
 
     int allow_unix_sockets = 0, next = 1;
     for (; next < argc && strcmp(argv[next], "--") != 0; next++) {
-        if (strcmp(argv[next], "--allow-unix-sockets") == 0) {
+        if (strcmp(argv[next], "--own-domain") == 0) {
+            own_domain = 1;
+        } else if (strcmp(argv[next], "--allow-unix-sockets") == 0) {
             allow_unix_sockets = 1;
         } else if (strcmp(argv[next], "--programs") == 0 && next + 1 < argc) {
             add_programs(argv[++next]);
@@ -413,7 +485,7 @@ int main(int argc, char *argv[]) {
         }
     }
     if (next + 1 >= argc || strcmp(argv[next], "--") != 0) {
-        fprintf(stderr, "Usage: %s [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--own-domain] [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
         return FAILED;
     }
     char **command_line = &argv[next + 1];
@@ -426,17 +498,31 @@ int main(int argc, char *argv[]) {
     int numbers[] = { SIGCHLD, SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2 };
     for (size_t i = 0; i < sizeof numbers / sizeof numbers[0]; i++)
         sigaddset(&handled, numbers[i]);
+    if (own_domain)
+        sigaddset(&handled, SIGRTMIN);
     sigprocmask(SIG_BLOCK, &handled, &before);
     int signals = signalfd(-1, &handled, SFD_CLOEXEC | SFD_NONBLOCK);
     if (signals < 0)
         fail("signalfd");
 
+    if (own_domain) {
+        enter_domain();
+        /* What the command leaves behind comes to this process, and bubblewrap's end is told instead of being the end of this one. */
+        if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 || prctl(PR_SET_PDEATHSIG, SIGRTMIN, 0, 0, 0) != 0)
+            fail("cannot look after the processes");
+        leads = 1;
+        start_watcher();
+    }
+
     pid_t command = fork();
     if (command < 0)
         fail("fork");
     if (command == 0) {
+        leads = 0;
         sigprocmask(SIG_SETMASK, &before, NULL);
-        refuse_sockets(allow_unix_sockets);
+        if (own_domain)
+            enter_domain();
+        restrict_command(allow_unix_sockets);
         execvp(command_line[0], command_line);
         fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
         _exit(errno == ENOENT ? 127 : FAILED);

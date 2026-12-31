@@ -106,6 +106,7 @@ public sealed class DebugAdapterCatalogTests
             .AddSingleton<CodeLldbAdapterFactory>()
             .AddSingleton<GdbAdapterFactory>()
             .AddSingleton<NetCoreDbgAdapterFactory>()
+            .AddSingleton<LldbDapAdapterFactory>()
             .AddSingleton<DelveAdapterFactory>()
             .AddSingleton<JavaScriptDebugAdapterFactory>()
             .BuildServiceProvider();
@@ -114,7 +115,7 @@ public sealed class DebugAdapterCatalogTests
             services);
 
         catalog.Entries.Should().HaveCount(8);
-        catalog.GetFactory("lldb-dap").Should().BeSameAs(expected);
+        catalog.GetFactory("lldb-dap").Should().BeOfType<LldbDapAdapterFactory>();
         catalog.GetFactory("gdb").Should().BeOfType<GdbAdapterFactory>();
         catalog.GetFactory("debugpy").Should().BeOfType<DebugPyAdapterFactory>();
     }

@@ -104,15 +104,15 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         await using var session = await OpenAsync(Create(Project));
         var first = await session.ForAgentAsync(new AgentEnvironmentSettings());
         var second = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
-        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; exec sleep 60");
+        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; until [ -e done ]; do sleep 0.05; done; exit 5");
         await WaitForAsync(held, "ready");
 
         var (_, output) = await RunAsync(second, "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ; ls $p/cwd/; done; kill -9 -1");
 
         Assert.DoesNotContain("secret", output);
         Assert.Equal(0, (await RunAsync(second, "true")).Exit);
-        await held.StopAsync(new ProcessStopRequest(StopKind.Kill));
-        Assert.NotEqual(0, (await held.WaitAsync()).ExitCode);
+        await File.WriteAllTextAsync(Path.Combine(Project, "done"), "");
+        Assert.Equal(5, (await held.WaitAsync()).ExitCode);
     }
 
     [SkippableFact]

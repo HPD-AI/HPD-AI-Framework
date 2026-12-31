@@ -36,8 +36,8 @@ public abstract class BuiltInBehavioralDebugAdapterFactory(
     }
 
     /// <summary>
-    /// Whether <c>/proc</c> has the processes under the numbers they have here. A sandbox in a container has the container's, with other
-    /// numbers: a debugger would start the program and not find its memory.
+    /// Whether <c>/proc</c> has the processes under the numbers they have here. In a container on Linux before 6.12 a sandbox has the
+    /// container's, with other numbers: a debugger would start the program and not find its memory.
     /// </summary>
     private static async ValueTask<bool> SeesProcessesAsync(
         RuntimeProcessExecutionBinding processes, DebugAdapterResolutionContext context, CancellationToken cancellationToken) =>
@@ -132,19 +132,24 @@ public sealed class GdbAdapterFactory(StandardDebugAdapterFactory standardFactor
 public sealed class NetCoreDbgAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"], readsProcesses: true);
 
+public sealed class LldbDapAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"], readsProcesses: true);
+
 public sealed class CodeLldbAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(
         standardFactory,
         ["--version"],
         DebugAdapterTransportKind.EnvironmentTcpServer,
-        DebugDynamicEndpointMode.AdapterReportsSelectedPort);
+        DebugDynamicEndpointMode.AdapterReportsSelectedPort,
+        readsProcesses: true);
 
 public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(
         standardFactory,
         ["version"],
         DebugAdapterTransportKind.EnvironmentTcpServer,
-        DebugDynamicEndpointMode.AdapterReportsSelectedPort)
+        DebugDynamicEndpointMode.AdapterReportsSelectedPort,
+        readsProcesses: true)
 {
     protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
     {
