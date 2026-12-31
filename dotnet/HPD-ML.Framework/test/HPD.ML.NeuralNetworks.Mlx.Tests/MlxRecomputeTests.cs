@@ -7,6 +7,7 @@ using static HPD.ML.NeuralNetworks.Tensor;
 /// <see cref="Placing.Recompute"/> with mx.compile, which takes two computings of one value for one unless the second is
 /// told to wait.
 /// </summary>
+[Collection(nameof(AloneForMemory))]
 public class MlxRecomputeTests
 {
     private const int Width = 64, Inside = 2048, Rows = 2048;
@@ -55,6 +56,10 @@ public class MlxRecomputeTests
         Assert.True(kept.Peak - again.Peak > 8 << 20, $"kept {kept.Peak} bytes, recomputed {again.Peak}");
     }
 }
+
+/// <summary>The peak that MLX counts is of the whole process, so what runs beside would show in it.</summary>
+[CollectionDefinition(nameof(AloneForMemory), DisableParallelization = true)]
+public sealed class AloneForMemory;
 
 internal sealed class TriedPair(Dense wide, Dense back) : Module
 {
