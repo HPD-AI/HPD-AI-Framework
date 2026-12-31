@@ -1,0 +1,38 @@
+name: Output trial (temporary)
+
+# Finds out why a program's output was lost once on Windows. Removed afterwards.
+on:
+  push:
+    branches: [hpd/serene-shannon-ozb1cy]
+    paths: [".github/workflows/output-trial.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: dotnet/HPD-Environment.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Echo beside quiet programs (.NET 11)
+        run: dotnet run --project eng/output-trial -c Release -f net11.0
+      - name: Echo beside quiet programs (.NET 10)
+        if: ${{ !cancelled() }}
+        run: dotnet run --project eng/output-trial -c Release -f net10.0
+      - name: The real tests, several times
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet run --file src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs -- --output-root src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+          dotnet build test/HPD-Environment.HostProcess.Tests -c Release -f net11.0 -v q --nologo
+          for i in 1 2 3 4 5 6 7 8; do
+            [ $SECONDS -gt 720 ] && break
+            echo "== round $i"
+            dotnet test test/HPD-Environment.HostProcess.Tests -c Release -f net11.0 --no-build --nologo 2>&1 | grep -E '^ *Failed |Error Message|Expected|Passed!|Failed!' | cut -c1-300 || true
+          done
