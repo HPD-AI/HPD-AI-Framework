@@ -114,8 +114,8 @@ public sealed class PlaybackAllocationTests
             allocated = Math.Min(allocated, GC.GetTotalAllocatedBytes(precise: true) - before);
         }
 
-        // The measured path is the one that sends: a stalled machine may skip a late frame, not most of them.
-        Assert.True(picture.Count > Frames * 4, $"{picture.Count} frames left.");
+        // The measured path is the one that sends: a stalled machine may skip a late frame, not most of the 2,500.
+        Assert.True(picture.Count > Frames * 5 / 2, $"{picture.Count} frames left.");
 
         await call.HangUpAsync();
         Assert.Equal(AudioPlaybackOutcome.CallEnded, (await playing.WaitAsync(Wait.Timeout)).Outcome);

@@ -4,7 +4,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,8 +52,23 @@ function loadSince(before) {
   const after = cpuTimes();
   return { cpus: cpus().length, loadAverage1m: round(loadavg()[0], 2), busyPercent: round(100 * (1 - (after.idle - before.idle) / Math.max(1, after.all - before.all)), 0) };
 }
-const busiest = () => new Promise(done => execFile('ps', process.platform === 'darwin' ? ['-Aro', 'pcpu=,comm='] : ['-Ao', 'pcpu=,comm=', '--sort=-pcpu'],
-  (error, lines) => done(error ? String(error.message) : lines.split('\n').slice(0, 8).map(line => line.trim().replace(/ +.*\//, ' ')).join(', '))));
+// The processor time of every program so far, in seconds, by process ID: Mac prints m:ss.cc, Linux [d-]hh:mm:ss.
+const programs = () => new Promise(done => execFile('ps', ['-Ao', 'pid=,time=,args='], { maxBuffer: 1 << 24 }, (error, lines) => done(new Map(error ? [] : lines.split('\n').flatMap(line => {
+  const [, pid, days, time, args] = /^\s*(\d+)\s+(?:(\d+)-)?([\d:.]+)\s+(.*)$/.exec(line) ?? [];
+  if (!pid) return [];
+  // Its name, and which of a browser's or of dotnet's programs it is; never its arguments, which may hold a token.
+  const kind = / --type=([\w-]+)/.exec(args)?.[1] ?? /([\w.-]+)\.dll\b/.exec(args)?.[1] ?? '';
+  const name = args.replace(/ -.*$/, '').split('/').at(-1).split(' ')[0];
+  return [[pid, { name: kind ? `${name} ${kind}` : name, seconds: time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0) + 86400 * Number(days ?? 0) }]];
+})))));
+// What each program used between two looks, in percent of one processor, the busiest first; the same kinds together.
+const busiest = (before, after, seconds) => {
+  const used = new Map();
+  for (const [pid, { name, seconds: total }] of after) used.set(name, (used.get(name) ?? 0) + total - (before.get(pid)?.seconds ?? 0));
+  return [...used].filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([name, s]) => `${round(100 * s / seconds, 0)} ${name}`).join(', ');
+};
+// What the machine under a virtual one took from it (Linux only), in ticks of all processors.
+const stolen = () => { try { return Number(readFileSync('/proc/stat', 'utf8').split('\n')[0].split(/\s+/)[8]); } catch { return null; } };
 
 // A Mac runner is often busy with programs of its own when a path starts. Each path waits, up to this limit, for two seconds in
 // which the processors are no more than a quarter busy; what it found is printed either way, and no bar depends on it.
@@ -62,14 +77,16 @@ const quietLimit = Number(option('quiet-wait', 'QUIET_WAIT', process.platform ==
 export async function waitForQuiet(limitSeconds = quietLimit) {
   if (!(limitSeconds > 0)) return null;
   const started = Date.now();
-  let load;
+  let load, was, is;
   do {
     const before = cpuTimes();
+    was = await programs();
     await sleep(2000);
+    is = await programs();
     load = loadSince(before);
   } while (load.busyPercent > QUIET_BUSY_PERCENT && Date.now() - started < limitSeconds * 1000);
   const result = { waitedSeconds: round((Date.now() - started) / 1000, 0), quiet: load.busyPercent <= QUIET_BUSY_PERCENT, ...load };
-  if (!result.quiet) result.busiest = await busiest();
+  if (!result.quiet) result.busiest = busiest(was, is, 2);
   console.log(`      machine ${result.quiet ? 'quiet' : 'still busy'}: ${JSON.stringify(result)}`);
   return result;
 }
@@ -113,18 +130,21 @@ export async function runPath(id, title, path) {
   current = { id, title, bars: [], numbers: {}, browserStalls: [] };
   paths.push(current);
   if (quiet) current.numbers['wait for a quiet machine'] = quiet;
-  const before = cpuTimes();
+  const before = cpuTimes(), programsBefore = await programs(), stolenBefore = stolen();
   const started = Date.now();
   current.startedAt = started;
-  // Which programs the processor went to 5 s in, for reading a miss: it may be none of ours.
-  let running = null;
-  const look = setTimeout(async () => { running = await busiest(); }, 5000);
+  // Which programs the processor goes to, for reading a miss: it may be none of ours. Every 5 s, because a program that has ended
+  // is not listed any more: what it used until the last look counts.
+  const seen = new Map();
+  const look = async () => { for (const [pid, program] of await programs()) seen.set(pid, program); };
+  const looking = setInterval(look, 5000);
   try {
     await path();
   } catch (error) {
     bar('the path ran', 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
   }
-  clearTimeout(look);
+  clearInterval(looking);
+  await look();
   const stalls = harness ? await (await fetch(`${harness.base}/stalls?from=${started}`)).json().catch(() => null) : null;
   const hpd = summarised(stalls ?? [], started), browser = summarised(current.browserStalls, started);
   note('stalls of the HPD process', stalls === null ? null : hpd);
@@ -137,7 +157,9 @@ export async function runPath(id, title, path) {
     }
   }
   current.seconds = round((Date.now() - started) / 1000, 0);
-  current.load = { ...loadSince(before), busiest: running };
+  current.load = { ...loadSince(before), busiest: busiest(programsBefore, seen, (Date.now() - started) / 1000) };
+  // 100 ticks a second on each processor.
+  if (stolenBefore !== null) current.load.stolenPercent = round((stolen() - stolenBefore) / ((Date.now() - started) / 1000) / cpus().length, 1);
   console.log(`      ${id}  load ${JSON.stringify(current.load)}, ${current.seconds} s`);
 }
 
