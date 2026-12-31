@@ -1,5 +1,5 @@
 // Hand-written test support for chromium.mjs: a second RTCPeerConnection in the page that answers as HPD will
-// (V-S5 design §3.2-§3.6): each section gets its role once by kind and order, a refused one has port 0, the voice and
+// (V-S8 design §3.2): each section gets its role once from the offer's names, a refused one has port 0, the voice and
 // the camera share an msid stream and the screen has its own, and candidates arrive by PATCH.
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -115,11 +115,16 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
       const section = sections.find(s => s.mid === mid);
       if (!section || (section.port === 0 && !section.bundleOnly)) peer.roles.delete(mid);
     }
-    for (const section of sections) {
-      if (section.kind === 'application' || (section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
-      const names = section.kind === 'audio' ? ['audio', 'screenAudio'] : ['video', 'screen'];
-      const free = names.find(name => ![...peer.roles.values()].includes(name));
-      if (free) peer.roles.set(section.mid, free);
+    // The named ones first; an unnamed one is the voice or the camera while no section is.
+    const named = { voice: 'audio', camera: 'video', screen: 'screen', screenAudio: 'screenAudio' };
+    for (const naming of [true, false]) {
+      for (const section of sections) {
+        if (section.kind === 'application' || (section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
+        const name = body.sections?.[section.mid];
+        if (!!name !== naming) continue;
+        const role = named[name] ?? (section.kind === 'audio' ? 'audio' : 'video');
+        if (name || ![...peer.roles.values()].includes(role)) peer.roles.set(section.mid, role);
+      }
     }
 
     const refused = new Set();

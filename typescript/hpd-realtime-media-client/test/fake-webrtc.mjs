@@ -289,6 +289,8 @@ export class FakePeerConnection extends EventTarget {
 
   async setLocalDescription(description) {
     this.localDescription = { ...description };
+    // A browser gives each section its mid here, and it keeps it.
+    this.transceivers.forEach((transceiver, index) => { if (!transceiver.stopped) transceiver.mid ??= String(index); });
     if (this.iceGatheringState === 'complete') return;
     this.iceGatheringState = 'gathering';
     for (const candidate of this.gathering) {
@@ -304,7 +306,6 @@ export class FakePeerConnection extends EventTarget {
     for (const [transceiver, offered] of this.offered) {
       if (transceiver.stopped) continue;
       const answer = FakePeerConnection.answer(transceiver, this.transceivers.indexOf(transceiver), this);
-      transceiver.mid = String(this.transceivers.indexOf(transceiver));
       if (answer === 'refuse') {
         transceiver.stopped = true;
         transceiver.currentDirection = 'stopped';

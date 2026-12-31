@@ -141,6 +141,10 @@ internal static partial class WebRtcLog
         Message = "WebRTC call {CallId}: negotiated audio (receiving {CanReceive}, sending {CanSend}); connecting.")]
     public static partial void Negotiated(ILogger logger, string callId, bool canReceive, bool canSend);
 
+    [LoggerMessage(EventId = 5067, EventName = "WebRtcScreenSoundFailed", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: the screen's sound could not start; the call goes on without it.")]
+    public static partial void ScreenSoundFailed(ILogger logger, string callId, Exception exception);
+
     [LoggerMessage(EventId = 5065, EventName = "WebRtcVideoRequestValueIgnored", Level = LogLevel.Warning,
         Message = "WebRTC call {CallId}: a value of the peer's video request is out of bounds and ignored (sizes 16 to 8192, frame rates 0.1 to 120).")]
     public static partial void VideoRequestValueIgnored(ILogger logger, string callId);

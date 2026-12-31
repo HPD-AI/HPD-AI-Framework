@@ -52,8 +52,8 @@ public sealed class WebRtcCallLibraryGapTests
         await using WebRtcCall second = await WebRtcCall.OfferAsync(ranged);
         var refused = await Assert.ThrowsAsync<CallException>(() => WebRtcCall.OfferAsync(ranged));
 
-        Assert.Contains($" {range.First} typ host", first.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains($" {range.Last} typ host", second.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains($" {range.First} typ host", first.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains($" {range.Last} typ host", second.LocalDescription.Sdp, StringComparison.Ordinal);
         Assert.Equal(CallFailure.IceFailed, refused.Reason);
         Assert.Contains(range.ToString(), refused.Message, StringComparison.Ordinal);
     }
@@ -90,8 +90,8 @@ public sealed class WebRtcCallLibraryGapTests
             await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
             // The first restart's checks go unanswered (the offerer never learns the new credentials): the second replaces it.
-            _ = await answerer.RenegotiateAsync(WithIceCredentials(offerer.LocalDescription, "rst1")).WaitAsync(Timeout);
-            _ = await answerer.RenegotiateAsync(WithIceCredentials(offerer.LocalDescription, "rst2")).WaitAsync(TimeSpan.FromSeconds(1));
+            _ = await answerer.RenegotiateAsync(offerer.LocalDescription with { Sdp = WithIceCredentials(offerer.LocalDescription.Sdp, "rst1") }).WaitAsync(Timeout);
+            _ = await answerer.RenegotiateAsync(offerer.LocalDescription with { Sdp = WithIceCredentials(offerer.LocalDescription.Sdp, "rst2") }).WaitAsync(TimeSpan.FromSeconds(1));
             Assert.Equal(CallState.Connected, answerer.State);
 
             await answerer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
@@ -188,11 +188,11 @@ public sealed class WebRtcCallEndOfCandidatesTests
     public async Task EndOfCandidatesInTheOffer_FailsACallWhoseOnlyCandidateIsUnreachable()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        string offer = PointCandidateAt(offerer.LocalDescription, UnreachablePort());
+        string offer = PointCandidateAt(offerer.LocalDescription.Sdp, UnreachablePort());
         Assert.Contains("a=end-of-candidates", offer, StringComparison.Ordinal);
 
         var clock = Stopwatch.StartNew();
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offer, Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options);
         var failure = await Assert.ThrowsAsync<CallException>(() => answerer.WaitForConnectedAsync().WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.Equal(CallFailure.IceFailed, failure.Reason);
@@ -203,15 +203,15 @@ public sealed class WebRtcCallEndOfCandidatesTests
     public async Task TrickledEmptyCandidate_FailsACallWhoseOnlyCandidateIsUnreachable()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        string candidate = CandidateLine(offerer.LocalDescription).Replace(
-            " " + CandidatePort(offerer.LocalDescription) + " typ",
+        string candidate = CandidateLine(offerer.LocalDescription.Sdp).Replace(
+            " " + CandidatePort(offerer.LocalDescription.Sdp) + " typ",
             " " + UnreachablePort() + " typ",
             StringComparison.Ordinal);
-        string offer = string.Join("\r\n", offerer.LocalDescription.Split("\r\n")
+        string offer = string.Join("\r\n", offerer.LocalDescription.Sdp.Split("\r\n")
             .Where(line => !line.StartsWith("a=candidate:", StringComparison.Ordinal) && line != "a=end-of-candidates"));
 
         var clock = Stopwatch.StartNew();
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offer, Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options);
         await answerer.AddRemoteCandidateAsync(candidate["a=".Length..], "0");
         await answerer.AddRemoteCandidateAsync(string.Empty, "0");
         var failure = await Assert.ThrowsAsync<CallException>(() => answerer.WaitForConnectedAsync().WaitAsync(TimeSpan.FromSeconds(30)));

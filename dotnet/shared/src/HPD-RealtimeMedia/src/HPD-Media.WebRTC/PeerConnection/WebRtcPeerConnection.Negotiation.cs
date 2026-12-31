@@ -669,6 +669,110 @@ public sealed partial class WebRtcPeerConnection
         }
     }
 
+    internal void SetFormatParameters(WebRtcTransceiver transceiver, string mimeType, string? parameters)
+    {
+        string prefix = transceiver.Kind == RtpMediaKind.Audio ? "audio/" : "video/";
+        if (!mimeType.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || mimeType.Length == prefix.Length)
+        {
+            throw new ArgumentException($"A {transceiver.Kind} transceiver takes parameters of a {prefix}* codec.", nameof(mimeType));
+        }
+
+        foreach (string parameter in (parameters ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (parameter.IndexOf('=') <= 0 || parameter.AsSpan().ContainsAny('\r', '\n'))
+            {
+                throw new ArgumentException($"'{parameter}' is not a name=value format parameter.", nameof(parameters));
+            }
+        }
+
+        bool request;
+        lock (stateGate)
+        {
+            if (transceiver.IsStopping || transceiver.IsStopped)
+            {
+                throw new InvalidOperationException("The transceiver is stopped; its format parameters cannot change.");
+            }
+
+            KeyValuePair<string, string>[] next =
+            [
+                .. transceiver.FormatParameters.Where(entry => !entry.Key.Equals(mimeType, StringComparison.OrdinalIgnoreCase)),
+                .. string.IsNullOrWhiteSpace(parameters) ? [] : new[] { KeyValuePair.Create(mimeType, parameters) }
+            ];
+            if (next.AsSpan().SequenceEqual(transceiver.FormatParameters))
+            {
+                return;
+            }
+
+            transceiver.FormatParameters = next;
+            request = !(pendingRemoteOffer is not null && pendingRemoteOffer.Any(remote => ReferenceEquals(remote.Transceiver, transceiver)));
+        }
+
+        if (request)
+        {
+            RequestNegotiation();
+        }
+    }
+
+    /// <summary>
+    /// A section's <c>a=fmtp</c> lines with what its transceiver states beside the codecs' own
+    /// (<see cref="WebRtcTransceiver.SetFormatParameters"/>).
+    /// </summary>
+    private static SdpMediaSection WithFormatParameters(in SdpMediaSection section, WebRtcTransceiver transceiver)
+    {
+        KeyValuePair<string, string>[] wanted = transceiver.FormatParameters;
+        if (wanted.Length == 0)
+        {
+            return section;
+        }
+
+        var fmtps = new List<SdpFmtp>(section.Fmtps.ToArray());
+        foreach (SdpRtpMap map in section.RtpMaps.Span)
+        {
+            foreach ((string mimeType, string parameters) in wanted)
+            {
+                if (!mimeType.AsSpan(mimeType.IndexOf('/') + 1).Equals(map.EncodingName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                int index = fmtps.FindIndex(fmtp => fmtp.PayloadType == map.PayloadType);
+                var merged = new SdpFmtp { PayloadType = map.PayloadType, Parameters = Merge(index < 0 ? null : fmtps[index].Parameters, parameters) };
+                if (index < 0)
+                {
+                    fmtps.Add(merged);
+                }
+                else
+                {
+                    fmtps[index] = merged;
+                }
+            }
+        }
+
+        return section with { Fmtps = fmtps.ToArray() };
+
+        static string Merge(string? stated, string added)
+        {
+            static ReadOnlySpan<char> Name(string parameter) => parameter.AsSpan(0, Math.Max(parameter.IndexOf('='), 0)).Trim();
+
+            string[] replacing = added.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            IEnumerable<string> kept = (stated ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(parameter =>
+                {
+                    foreach (string other in replacing)
+                    {
+                        if (Name(parameter).Equals(Name(other), StringComparison.OrdinalIgnoreCase))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                });
+            return string.Join(';', kept.Concat(replacing));
+        }
+    }
+
     internal void SetStreams(WebRtcTransceiver transceiver, IReadOnlyList<string> streamIds)
     {
         bool request;
@@ -1174,7 +1278,7 @@ public sealed partial class WebRtcPeerConnection
             Rids = rids,
             Simulcast = simulcast
         };
-        SdpMediaSection section = AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol));
+        SdpMediaSection section = WithFormatParameters(AskSendTimeToReceive(SdpMediaNegotiator.CreateOffer(local, RtpProtocol)), transceiver);
         return transceiver.Msids.Length != 0 && named ? section with { Msids = transceiver.Msids } : section;
     }
 
@@ -1361,7 +1465,7 @@ public sealed partial class WebRtcPeerConnection
 
         bool named = sending || transceiver.HasBeenNegotiatedToSend;
         bool namesRtx = withRtx || KeepsRtx(transceiver, sending);
-        answered = answered with
+        answered = WithFormatParameters(answered, transceiver) with
         {
             SsrcAttributes = named ? SsrcAttributes(transceiver, namesRtx) : ReadOnlyMemory<SdpSsrcAttribute>.Empty,
             SsrcGroups = namesRtx ? SsrcGroups(transceiver) : ReadOnlyMemory<SdpSsrcGroup>.Empty,

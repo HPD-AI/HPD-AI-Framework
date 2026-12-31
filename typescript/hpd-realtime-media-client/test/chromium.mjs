@@ -164,10 +164,11 @@ const scenarios = {
     const camera = await peer.received('video');
     const screen = await peer.received('screen');
     const offer = peer.offers.at(-1);
-    if (before !== 'audio sendrecv, video inactive, video sendonly, application' || !(screen.width > camera.width)) throw new Error(JSON.stringify({ before, camera, screen }));
-    if (offer[1].msid !== offer[0].msid || offer[2].msid === offer[0].msid) throw new Error('streams');
+    if (before !== 'audio sendrecv, video sendonly, application' || !(screen.width > camera.width)) throw new Error(JSON.stringify({ before, camera, screen }));
+    // The camera's section is the later one, after the data channel's; the server goes by the name.
+    if (offer[3].msid !== offer[0].msid || offer[1].msid === offer[0].msid) throw new Error('streams');
     await call.close();
-    return `share offered [${before}]; camera ${camera.width}x${camera.height} on the first video section, screen ${screen.width}x${screen.height} on the second`;
+    return `share offered [${before}]; camera ${camera.width}x${camera.height}, screen ${screen.width}x${screen.height}, told apart by name`;
   },
 
   'video only, then the microphone': async () => {

@@ -193,9 +193,12 @@ the same connection get no answer.
 
 ## A page with its own `RTCPeerConnection`
 
-The server tells sections apart by kind and order: the first video section is the camera, the second
-the screen. Such a page must add the camera section before the screen section, and turn a camera off
-by changing the transceiver's `direction`, not by calling `stop()`. Lip sync, and turning video off
+Each offer says what its sections are, by their `mid`, beside `sdp`:
+`"sections": { "0": "voice", "1": "camera", "2": "screen", "3": "screenAudio" }`. A name counts when its
+`mid` first appears and holds while the section lives. An audio section that is not named is the voice if
+no living section is, a video section the camera; any other unnamed section is answered inactive. So a
+page with a microphone and a camera sends no names, and one that shares a screen or its sound must. The
+order of the sections says nothing. The answer names its sections in the same way. Lip sync, and turning video off
 and on, are verified in Chromium only. Without the data channel `hpd` such a page is asked nothing and
 sends as it decides; the server still drops what it does not want.
 
@@ -216,16 +219,18 @@ sends as it decides; the server still drops what it does not want.
 - On a call with video the client opens the data channel `hpd`, so a custom `createPeerConnection`
   must provide `createDataChannel`, and `RTCRtpSender.getParameters` and `setParameters`.
 - A camera or screen is sent only while the server's application reads it (contract 3.2.0).
+- Every offer names its sections (`sections`, contract 3.3.0), and the server no longer goes by their
+  order. A page that offers a screen section of its own must name it.
 
 ## Contract
 
 The signaling operations (`sendOffer`, `sendCandidates`, `hangUp`) and models are generated from the
-`3.2.0` contract; `RealtimeCall` is the hand-written runtime.
+`3.3.0` contract; `RealtimeCall` is the hand-written runtime.
 
-- Generator: `0.2.2`
+- Generator: `0.3.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:ff38d2a9013170623767e3d53273e6bc1a22f1b868b3b17abcac218232c52092`
-- IR SHA-256: `sha256:13bd154016f366a677017ef20706caa37e30efb31de1935f1a1d4084d21a9ba8`
+- OpenAPI SHA-256: `sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1`
+- IR SHA-256: `sha256:022a9d06138e841780ff49f7080c7d5b7db5f7c8e8228ec27aee428487359737`
 - Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`
 
 ## Tests

@@ -57,7 +57,7 @@ builder.Services.AddCalls(async (call, ct) =>
 {
     // The answer is the call's local description: it holds only the relay candidate.
     Console.WriteLine("Call connected through the relay; answer candidates:");
-    foreach (string line in ((WebRtcCall)call).LocalDescription.Split("\r\n"))
+    foreach (string line in ((WebRtcCall)call).LocalDescription.Sdp.Split("\r\n"))
     {
         if (line.StartsWith("a=candidate:", StringComparison.Ordinal))
         {

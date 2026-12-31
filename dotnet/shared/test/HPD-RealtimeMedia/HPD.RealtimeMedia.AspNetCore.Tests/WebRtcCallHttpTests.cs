@@ -29,13 +29,13 @@ public sealed class WebRtcCallHttpTests
         await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
-        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         JsonObject answer = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("answer", (string?)answer["type"]);
         Assert.StartsWith("pc_", (string?)answer["pc_id"], StringComparison.Ordinal);
 
-        await client.AcceptAnswerAsync((string)answer["sdp"]!);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)answer["sdp"]! });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal(1, host.Calls.ActiveCalls);
     }
@@ -46,7 +46,7 @@ public sealed class WebRtcCallHttpTests
         await using Host host = await Host.StartAsync((_, ct) => Task.Delay(Timeout, ct));
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
 
-        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription }, HttpTestJsonContext.Default.JsonObject);
+        using HttpResponseMessage response = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription.Sdp }, HttpTestJsonContext.Default.JsonObject);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         JsonObject answer = (await response.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         Assert.Equal("answer", (string?)answer["type"]);
@@ -80,10 +80,10 @@ public sealed class WebRtcCallHttpTests
             await Task.Delay(Timeout, ct);
         });
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        using HttpResponseMessage offered = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
+        using HttpResponseMessage offered = await host.Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
         JsonObject answer = (await offered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
         string pcId = (string)answer["pc_id"]!;
-        await client.AcceptAnswerAsync((string)answer["sdp"]!);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)answer["sdp"]! });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Call call = await handled.Task.WaitAsync(Timeout);
 

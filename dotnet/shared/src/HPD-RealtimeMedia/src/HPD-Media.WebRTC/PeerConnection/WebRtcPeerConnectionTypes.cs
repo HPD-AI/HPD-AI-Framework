@@ -660,6 +660,7 @@ public sealed class WebRtcTransceiver
     private readonly RtpReceiver? receiver;
     private SdpMediaDirection direction;
     private IReadOnlyList<RtpCodecCapability> preferences = [];
+    private KeyValuePair<string, string>[] formatParameters = [];
     private WebRtcTransceiverNegotiation? negotiation;
 
     internal WebRtcTransceiver(
@@ -787,6 +788,33 @@ public sealed class WebRtcTransceiver
         ArgumentNullException.ThrowIfNull(codecs);
         preferences = owner.ValidateCodecPreferences(this, codecs);
         owner.OnCodecPreferencesChanged(this);
+    }
+
+    /// <summary>
+    /// Gets the format parameters this transceiver's m-line states beyond those of the codecs, by MIME type
+    /// (<see cref="SetFormatParameters"/>).
+    /// </summary>
+    internal KeyValuePair<string, string>[] FormatParameters
+    {
+        get => formatParameters;
+        set => formatParameters = value;
+    }
+
+    /// <summary>
+    /// Sets format parameters (<c>a=fmtp</c>) that this transceiver's m-line states for one codec, and no other m-line does,
+    /// even where they share the payload type: such as <c>stereo=1</c> for Opus (RFC 7587 section 6.1) on one audio section
+    /// and not on another. A parameter the codec already states (<see cref="RtpCodecCapability.SdpFmtpLine"/>) is replaced;
+    /// the others are kept. They are written from the next description on, both offered and answered; on a transceiver a
+    /// pending remote offer added they go into the answer, else they ask for a new negotiation.
+    /// </summary>
+    /// <param name="mimeType">The codec, such as <c>audio/opus</c>.</param>
+    /// <param name="parameters">The parameters, as <c>name=value</c> pairs separated by <c>;</c>, or null to state none.</param>
+    /// <exception cref="ArgumentException">The MIME type is not of the transceiver's kind, or a parameter is not <c>name=value</c>.</exception>
+    /// <exception cref="InvalidOperationException">The transceiver is stopping or stopped.</exception>
+    public void SetFormatParameters(string mimeType, string? parameters)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(mimeType);
+        owner.SetFormatParameters(this, mimeType, parameters);
     }
 
     /// <summary>

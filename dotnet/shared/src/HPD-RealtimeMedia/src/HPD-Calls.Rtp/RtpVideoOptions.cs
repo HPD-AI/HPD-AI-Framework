@@ -16,7 +16,7 @@ public sealed record ScreenAudioOptions
     /// <summary>
     /// Gets a sink that receives the decoded sound directly, with no copy and no queue, on the call's media loop; frames are
     /// valid only during the call. When set, <see cref="CallAudio.Inbound"/> of <see cref="Call.ScreenAudio"/> is already
-    /// completed. Frames are 48 kHz stereo on a LiveKit call.
+    /// completed. Frames are 48 kHz stereo on a LiveKit call, and on a browser call that has Opus.
     /// </summary>
     public IAudioFrameViewSink? InboundAudioSink { get; init; }
 
@@ -71,7 +71,7 @@ public sealed record RtpVideoOptions
 
     /// <summary>
     /// Gets the options of the sound of a shared screen (<see cref="Call.ScreenAudio"/>), which goes with the video; null turns
-    /// it off. On by default. It is carried by LiveKit calls.
+    /// it off. On by default. It is carried by browser (WebRTC) and LiveKit calls.
     /// </summary>
     public ScreenAudioOptions? ScreenAudio { get; init; } = new();
 
