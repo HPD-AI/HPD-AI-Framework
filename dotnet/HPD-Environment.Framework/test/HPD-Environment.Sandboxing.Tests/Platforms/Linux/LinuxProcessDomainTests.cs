@@ -2,6 +2,7 @@ namespace HPD.Environment.Sandboxing.Tests.Platforms.Linux;
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using FluentAssertions;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
@@ -98,6 +99,29 @@ public sealed class LinuxProcessDomainTests : IDisposable
         IsRunning(daemon).Should().BeFalse();
     }
 
+    /// <summary>The first process waits for the filter at times, and children that end wake it without a pause. Neither may hold up the end.</summary>
+    [SkippableFact]
+    public async Task ASandboxEnds_AlsoWhileTheFilterDoesNotAnswer()
+    {
+        await using var sandboxes = Sandboxes();
+        Skip.IfNot(File.Exists("/bin/bash"), "Needs bash.");
+        string filter = Path.Combine(_directory, "filter");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(filter));
+        listener.Listen(1);
+        using var command = await StartAsync(sandboxes, "one",
+            "exec bash -c 'for i in {1..30}; do exec {c}<>/dev/tcp/127.0.0.1/3128; done; echo $PPID > first; while :; do (sleep 0.3 &); sleep 0.05; done'",
+            "--forward", "3128", filter);
+        int init = int.Parse(await ReadAsync("first"), CultureInfo.InvariantCulture);
+
+        Process.GetProcessById(command.Id).Kill();
+
+        long start = Stopwatch.GetTimestamp();
+        while (IsRunning(init) && Stopwatch.GetElapsedTime(start) < Limit)
+            await Task.Delay(20);
+        Stopwatch.GetElapsedTime(start).Should().BeLessThan(TimeSpan.FromSeconds(5), "the helper waits no longer");
+    }
+
     private static IEnumerable<int> ChildrenOf(int id) => File.ReadAllText($"/proc/{id}/task/{id}/children")
         .Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(child => int.Parse(child, CultureInfo.InvariantCulture));
 
@@ -170,7 +194,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
         return program;
     }
 
-    private async Task<Running> StartAsync(SandboxIsolationManager sandboxes, string sandbox, string script)
+    private async Task<Running> StartAsync(SandboxIsolationManager sandboxes, string sandbox, string script, params string[] options)
     {
         var plan = SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default with
         {
@@ -180,7 +204,10 @@ public sealed class LinuxProcessDomainTests : IDisposable
                 Rules = [new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(_directory) }],
             },
         });
-        return new(await sandboxes.WrapCommandAsync(CommandInvocation.From("/bin/sh", ["-c", script], _directory), plan, sandbox));
+        var command = await sandboxes.WrapCommandAsync(CommandInvocation.From("/bin/sh", ["-c", script], _directory), plan, sandbox);
+        var arguments = command.ArgumentList.ToList();
+        arguments.InsertRange(arguments.IndexOf(LinuxSandboxInit.InSandbox, arguments.IndexOf("--")) + 1, options);
+        return new(command with { ArgumentList = arguments });
     }
 
     /// <summary>A started command. bubblewrap ends with the thread that started it, so that thread waits for it.</summary>

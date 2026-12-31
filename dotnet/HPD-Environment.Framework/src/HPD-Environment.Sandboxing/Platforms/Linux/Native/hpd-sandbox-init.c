@@ -530,6 +530,11 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
         if (poll(polls, (nfds_t)count, -1) < 0 && errno != EINTR)
             fail("poll");
 
+        /* Asked first and by itself: read in turn, it comes after every child that has ended, and there can always be another. */
+        sigset_t pending;
+        if (own_domain && sigpending(&pending) == 0 && sigismember(&pending, SIGRTMIN) == 1)
+            leave(128 + SIGKILL);
+
         for (int i = link_count - 1; i >= 0; i--) {
             if ((polls[fixed + 2 * i].revents | polls[fixed + 2 * i + 1].revents) == 0 || move(links[i]))
                 continue;
@@ -553,7 +558,7 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
         if ((polls[0].revents & POLLIN) == 0 || read(signals, &signal, sizeof signal) != sizeof signal)
             continue;
         if (own_domain && signal.ssi_signo == (uint32_t)SIGRTMIN)
-            leave(128 + SIGKILL);
+            leave(128 + SIGKILL); /* It came just now. */
         if (signal.ssi_signo != SIGCHLD) {
             kill(command, (int)signal.ssi_signo);
             continue;
