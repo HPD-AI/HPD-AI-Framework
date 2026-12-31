@@ -12,8 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo safaridriver --enable
-      - run: node .github/probe/probe.mjs safari
+      - run: node .github/probe/probe.mjs safari | tee safari.txt
+        timeout-minutes: 3
       - if: always()
-        run: node .github/probe/probe.mjs chrome
+        run: node .github/probe/probe.mjs chrome | tee chrome.txt
+        timeout-minutes: 3
       - if: always()
-        run: node .github/probe/probe.mjs chrome --disable-features=MacCatapSystemAudioLoopbackCapture,MacLoopbackAudioForScreenShare,AudioServiceOutOfProcess,ChromeWideEchoCancellation
+        uses: actions/upload-artifact@v4
+        with: { name: probe, path: '*.txt' }
