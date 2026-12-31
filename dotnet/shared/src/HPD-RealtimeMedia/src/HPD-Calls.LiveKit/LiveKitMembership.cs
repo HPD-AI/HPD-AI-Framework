@@ -43,6 +43,8 @@ internal interface ILiveKitMembership : IAsyncDisposable
 
     Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken);
 
+    Task SetTrackMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken);
+
     Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken);
 
     Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken);
@@ -123,6 +125,9 @@ internal sealed class LiveKitConnectionMembership(LiveKitRoomConnection connecti
         connection.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
     public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => connection.UnpublishTrackAsync(track, cancellationToken);
+
+    public Task SetTrackMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken) =>
+        connection.SetTrackMutedAsync(track, muted, cancellationToken);
 
     public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) =>
         connection.SetSubscriptionPermissionsAsync(permissions, cancellationToken);

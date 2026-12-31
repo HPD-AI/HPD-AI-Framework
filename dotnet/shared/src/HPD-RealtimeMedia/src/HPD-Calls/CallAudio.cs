@@ -169,6 +169,12 @@ public sealed partial class CallAudio
 
     internal bool IsForwarding => Volatile.Read(ref outbound) is { IsForwarding: true };
 
+    /// <summary>
+    /// Gets a value indicating whether a playback sends on this audio now: it runs and is not paused. A bridge drops what it
+    /// would send meanwhile (design V-S8 section 4.5).
+    /// </summary>
+    internal bool IsPlaybackSending => playback.IsSending;
+
     internal AudioFormat? EndpointFormat => endpointsCreated ? endpointFormat : null;
 
     internal IAudioFrameViewSink? InboundFrameSink => Volatile.Read(ref inboundSink);
@@ -388,7 +394,7 @@ public sealed partial class CallAudio
     }
 
     /// <summary>The duration of each frame <see cref="PlayAsync(IAudioSource, CancellationToken)"/> writes.</summary>
-    private static readonly TimeSpan PlayFrameDuration = TimeSpan.FromMilliseconds(20);
+    internal static readonly TimeSpan PlayFrameDuration = TimeSpan.FromMilliseconds(20);
 
     /// <summary>The most audio <see cref="PlayAsync(IAudioSource, CancellationToken)"/> leaves queued in the outbound path.</summary>
     private static readonly TimeSpan MaxPlayQueue = TimeSpan.FromMilliseconds(200);

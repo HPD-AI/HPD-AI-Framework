@@ -179,6 +179,7 @@ internal sealed partial class VideoSendHalf
                 kept = null;
                 fresh = false;
                 taken = true;
+                encodingPicture = picture;
             }
 
             due = DueLocked(now);
@@ -251,7 +252,7 @@ internal sealed partial class VideoSendHalf
             }
 
             // A frame in the encoder while the half is stopped is still the newest picture, for who takes it.
-            keep = outcome != Outcome.Unusable && kept is null && (!closed || (handOver && !released));
+            keep = outcome != Outcome.Unusable && kept is null && encodingPicture == picture && (!closed || (handOver && !released));
             if (keep)
             {
                 kept = frame;

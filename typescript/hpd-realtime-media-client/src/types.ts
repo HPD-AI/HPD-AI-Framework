@@ -57,7 +57,10 @@ export type PlaybackState = 'blocked' | 'playing';
 /** The events of a call. */
 export interface RealtimeCallEvents {
   state: RealtimeCallState;
-  /** The server's media of one kind started (`stream`) or ended (`null`). */
+  /**
+   * The server's media of one kind started (`stream`) or ended (`null`). A picture the server ends is `null` until it
+   * starts another.
+   */
   track: MediaEvent;
   /**
    * What this page sends of one kind started, ended or was interrupted; for a self view, and for a camera unplugged or a

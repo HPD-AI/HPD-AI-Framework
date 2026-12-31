@@ -43,6 +43,12 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     // The one waiting frame, which is also the frame kept for a still source. It is fresh until it was taken for the first time.
     private OwnedVideoFrame? kept;
 
+    // Which picture runs: it changes when the source's picture is forgotten, so that a frame of an earlier one that is in the
+    // encoder is neither kept nor taken for the new one's keyframe. The next frame taken after it starts with a keyframe.
+    private int picture;
+    private int encodingPicture;
+    private bool startsPicture;
+
     // Set before a disposal that takes the waiting frame: closing then holds it for the taker instead of releasing it.
     private bool handOver;
     private VideoHeldPicture? held;
@@ -297,6 +303,27 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         return true;
     }
 
+    /// <summary>
+    /// Forgets the source's picture: the waiting frame, which a still source would have repeated, is disposed, and the next
+    /// frame written is encoded as a keyframe of every size.
+    /// </summary>
+    public void ForgetPicture()
+    {
+        OwnedVideoFrame? dropped;
+        lock (gate)
+        {
+            dropped = kept;
+            kept = null;
+            fresh = false;
+            admitted = false;
+            frameDue = null;
+            picture++;
+            startsPicture = true;
+        }
+
+        dropped?.Dispose();
+    }
+
     /// <summary>Says that <see cref="TakeHeld"/> will take the waiting frame once this is closed.</summary>
     public void HoldPicture()
     {
@@ -491,6 +518,17 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
                     : time.GetElapsedTime(writtenAt, now);
                 pace += step;
                 sourceInterval = Smooth(sourceInterval, step);
+            }
+
+            if (startsPicture)
+            {
+                // Here and not as the picture is forgotten: an encode that ran then would have taken the keyframe for itself.
+                startsPicture = false;
+                foreach (VideoSendLayer layer in layers)
+                {
+                    layer.Broken = true;
+                    layer.Forced = true;
+                }
             }
 
             dropped = kept;

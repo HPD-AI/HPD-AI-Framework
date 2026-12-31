@@ -507,6 +507,9 @@ public abstract partial class Call : IAsyncDisposable
         }
     }
 
+    // 1 while a bridge holds the call (CallBridgeLeg).
+    internal int Bridged;
+
     // Every audio of the call, Audio first: what ends with the call ends for each.
     internal IReadOnlyList<CallAudio> Audios => Volatile.Read(ref audios);
 

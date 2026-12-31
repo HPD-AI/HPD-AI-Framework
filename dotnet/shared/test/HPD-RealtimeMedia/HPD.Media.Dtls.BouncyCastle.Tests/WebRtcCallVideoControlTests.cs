@@ -19,7 +19,7 @@ namespace HPD.Media.Dtls.BouncyCastle.Tests;
 
 /// <summary>
 /// The control channel of a call with video, as a page sees it (V-S6 design section 7.1): the data channel <c>hpd</c> with
-/// stream id 100, and its one message in both directions.
+/// stream id 100, its message in both directions, and what the call says of the pictures it sends (V-S8 design section 4.2).
 /// </summary>
 public sealed class WebRtcCallVideoControlTests
 {
@@ -71,6 +71,66 @@ public sealed class WebRtcCallVideoControlTests
 
         await UntilAsync(() => control.Received.Last() == """{"type":"video-request","source":"screen","maxWidth":300,"paused":true}""");
         Assert.InRange(control.Received.Count, 5, 7);
+    }
+
+    [Fact]
+    public async Task AnEndedPicture_IsSaidNumbered_AndSoIsTheNextOne_AlsoToAChannelThatOpensLater()
+    {
+        await using var peer = new BrowserPeer(data: true);
+        peer.AddVideo();
+        ControlPeer control = ControlPeer.Open(peer.Connection);
+        WebRtcCall call = await peer.OfferAsync(Options());
+        VideoFrame picture = WebRtcCallVideoTests.Picture(1);
+
+        // Ended before the channel is open: said as it opens.
+        Assert.True(call.Video.Outbound.TryWrite(picture));
+        call.Video.EndPicture();
+        await peer.ConnectedAsync();
+        await control.OpenedAsync();
+        await UntilAsync(() => Pictures(control).Length >= 1);
+        Assert.Equal(["""{"type":"video-picture","source":"camera","number":1,"ended":true}"""], Pictures(control));
+
+        Assert.True(call.Video.Outbound.TryWrite(picture));
+        await UntilAsync(() => Pictures(control).Length >= 2);
+        Assert.Equal("""{"type":"video-picture","source":"camera","number":2,"ended":false}""", Pictures(control)[1]);
+
+        // Many changes at once: the last one arrives, numbered higher than all before it, and few messages with it.
+        for (int i = 0; i < 100; i++)
+        {
+            call.Video.EndPicture();
+            Assert.True(call.Video.Outbound.TryWrite(picture));
+        }
+
+        call.Video.EndPicture();
+        await UntilAsync(() => Pictures(control)[^1] == """{"type":"video-picture","source":"camera","number":203,"ended":true}""");
+        Assert.InRange(Pictures(control).Length, 3, 6);
+
+        static string[] Pictures(ControlPeer control) =>
+            [.. control.Received.Where(message => message.Contains("video-picture", StringComparison.Ordinal))];
+    }
+
+    [Fact]
+    public async Task WhatThePageAsks_IsThePeersRequestInTheState()
+    {
+        await using var peer = new BrowserPeer(data: true);
+        peer.AddVideo();
+        ControlPeer control = ControlPeer.Open(peer.Connection);
+        WebRtcCall call = await peer.OfferAsync(Options());
+        await peer.ConnectedAsync();
+        await control.OpenedAsync();
+        Assert.Same(VideoReceiveRequest.Full, call.Video.State.PeerRequest);
+
+        await control.SendAsync("""{"type":"video-request","source":"camera","maxWidth":320,"maxHeight":180,"maxFrameRate":15}""");
+        await UntilAsync(() => call.Video.State.PeerRequest != VideoReceiveRequest.Full);
+        Assert.Equal(new VideoReceiveRequest { MaxWidth = 320, MaxHeight = 180, MaxFrameRate = 15 }, call.Video.State.PeerRequest);
+
+        await control.SendAsync("""{"type":"video-request","source":"camera","paused":true}""");
+        await UntilAsync(() => call.Video.State.PeerRequest.IsPaused);
+        Assert.Equal(VideoPause.Requested, call.Video.State.SendPause);
+
+        await control.SendAsync("""{"type":"video-request","source":"camera"}""");
+        await UntilAsync(() => call.Video.State.PeerRequest == VideoReceiveRequest.Full);
+        Assert.Equal(VideoPause.None, call.Video.State.SendPause);
     }
 
     [Fact]

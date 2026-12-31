@@ -242,6 +242,22 @@ public sealed class VideoPipeline : IAsyncDisposable
     }
 
     /// <summary>
+    /// Drops what the sending side holds of the source's picture, which it would otherwise encode, or repeat while the source
+    /// stands still: nothing more of it is sent, and the frame written next is a keyframe. What is queued on the sender already
+    /// leaves. Does nothing on a pipeline that has stopped sending.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The pipeline does not send.</exception>
+    public void ForgetPicture()
+    {
+        if (Send is null)
+        {
+            throw new InvalidOperationException("The pipeline does not send.");
+        }
+
+        Send.ForgetPicture();
+    }
+
+    /// <summary>
     /// Sends a picture that another pipeline of the same source already sent or passed over, as
     /// <see cref="DisposeTakingPictureAsync"/> gave it: as a keyframe, with the timestamp of a repeat, and counted neither as a
     /// captured frame nor as a skipped one. A frame that was written before it and still waits wins, and this one is disposed.

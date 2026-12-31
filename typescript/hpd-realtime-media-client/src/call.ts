@@ -112,6 +112,8 @@ export class RealtimeCall {
   private hiddenLong = false;
   /** What the server asks of the page's pictures, by what it asked of this connection. */
   private readonly asked = new Map<MediaKind, VideoRequest>();
+  /** The last thing this connection heard of each of the server's pictures: whether it is over, and its number. */
+  private readonly pictures = new Map<MediaKind, { number: number; ended: boolean }>();
   private readonly applying = new Map<MediaKind, { queued: boolean; done: Promise<void>; failures: number }>();
   private requestTimer: ReturnType<typeof setInterval> | null = null;
   private readonly negotiations = new NegotiationQueue(iceRestart => this.runNegotiation(iceRestart));
@@ -992,9 +994,20 @@ export class RealtimeCall {
           this.request(RequestSources[source]);
         }
       },
+      picture => {
+        const kind = RequestSources[picture.source];
+        // Only what is newer counts, so that a late end cannot blank a picture that began since.
+        if (pc === this.pc && !this.closed && picture.number > (this.pictures.get(kind)?.number ?? 0)) {
+          this.pictures.set(kind, picture);
+          this.updateRemote();
+        }
+      },
       () => {
-        // Nothing could take back a pause any more, so what was asked ends with the channel.
+        // Nothing could take back a pause any more, so what was asked ends with the channel. Nothing could say that a
+        // picture began again either, so the last one is shown.
         if (pc === this.pc && !this.closed) {
+          this.pictures.clear();
+          this.updateRemote();
           for (const kind of this.asked.keys()) {
             this.asked.set(kind, {});
             this.request(kind);
@@ -1042,6 +1055,7 @@ export class RealtimeCall {
   }
 
   private forgetRequests(): void {
+    this.pictures.clear();
     this.asked.clear();
     this.applying.clear();
     if (this.requestTimer) {
@@ -1127,7 +1141,8 @@ export class RealtimeCall {
 
   /**
    * The server's media of a role starts when the answer lets it send and the first of it arrives, and ends when a
-   * later answer takes the direction away. A server that only stops writing changes nothing: the last picture stays.
+   * later answer takes the direction away. A picture also ends when the server says so, and starts again when it says
+   * that. A server that only stops writing changes nothing: the last picture stays.
    */
   private updateRemote(): void {
     const changed: MediaKind[] = [];
@@ -1136,7 +1151,7 @@ export class RealtimeCall {
       const direction = section && !section.refused && !this.closed ? section.transceiver.currentDirection : null;
       const track = direction === 'sendrecv' || direction === 'recvonly' ? section!.transceiver.receiver.track : null;
       const before = this.remote[kind];
-      const live = track && (before?.track === track || !track.muted) ? track : null;
+      const live = track && !this.pictures.get(kind)?.ended && (before?.track === track || !track.muted) ? track : null;
       if ((before?.track ?? null) !== live) {
         this.remote[kind] = live ? { track: live, stream: new MediaStream([live]) } : null;
         changed.push(kind);

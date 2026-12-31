@@ -450,6 +450,43 @@ public sealed class SendCaptureTests
     }
 
     [Fact]
+    public async Task AForgottenPicture_IsNotRepeated_AndTheNextOneStartsWithAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.3);
+        await rig.RunAsync(1500);                          // a still source repeats
+        int encoded = rig.Codecs.Inputs.Count;
+
+        rig.Half.ForgetPicture();
+        await rig.RunAsync(5000);
+
+        Assert.Equal(encoded, rig.Codecs.Inputs.Count);
+
+        await rig.WriteAsync();
+        await rig.RunAsync(100);
+
+        Assert.True(rig.Codecs.Inputs.Count > encoded);
+        Assert.True(rig.Codecs.Inputs[encoded].KeyFrame);
+    }
+
+    [Fact]
+    public async Task AForgottenPicture_ThatStillWaitedToBeEncoded_IsNeverSent()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.3);
+        int encoded = rig.Codecs.Inputs.Count;
+        using var pool = new RecyclingVideoFramePool();
+        OwnedVideoFrame waiting = pool.Rent(new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 640, Height = 360 });
+        Assert.True(rig.Half.TryWrite(waiting));
+
+        rig.Half.ForgetPicture();
+        await rig.RunAsync(2000);
+
+        Assert.Equal(encoded, rig.Codecs.Inputs.Count);
+        Assert.Throws<ObjectDisposedException>(() => _ = waiting.Lease.Memory);
+    }
+
+    [Fact]
     public async Task AnEncoderThatThrows_CostsAKeyFrame_NotThePipeline()
     {
         await using SendRig rig = await SendRig.CreateAsync();
