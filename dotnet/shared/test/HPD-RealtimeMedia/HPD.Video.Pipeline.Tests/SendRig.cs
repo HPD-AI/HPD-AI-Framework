@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Buffers.Binary;
+using HPD.Buffers;
 using HPD.Media.Rtp.Video;
 using HPD.Media.Rtp.Video.Sdp;
 using HPD.Media.RtpTransport;
@@ -8,6 +9,7 @@ using HPD.Media.Sdp;
 using HPD.Media.Tests.Shared;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Video.Pipeline.Tests;
@@ -32,13 +34,25 @@ internal sealed record RigOptions
 
     public bool Audio { get; init; }
 
+    /// <summary>The number of encodings of the video sender.</summary>
+    public int Encodings { get; init; } = 1;
+
     /// <summary>The codec of the audio sender; Opus by default.</summary>
     public RtpCodecParameters AudioCodec { get; init; } = new() { PayloadType = 111, MimeType = "audio/opus", ClockRate = 48000, Channels = 2 };
 
     public Action<int>? BeforePacket { get; init; }
 
+    /// <summary>Whether each of several sizes is kept from going quiet.</summary>
+    public bool KeepSizesAlive { get; init; }
+
+    /// <summary>Where the half's pictures come from, instead of the array pool.</summary>
+    public IByteBufferPool? PictureBuffers { get; init; }
+
     /// <summary>Another codec factory than the recording one.</summary>
     public IVideoCodecFactory? Factory { get; init; }
+
+    /// <summary>Where the half logs.</summary>
+    public ILogger? Logger { get; init; }
 }
 
 /// <summary>One packet on the wire.</summary>
@@ -87,6 +101,9 @@ internal sealed class SendRig : IAsyncDisposable
 
     public List<WireFrame> Frames { get; } = [];
 
+    /// <summary>Gets what <see cref="VideoSendHalf.IsSendPaused"/> was each time the half said that it may have changed.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<bool> PausesTold { get; } = new();
+
     public Action<WirePacket>? Received { get; set; }
 
     public TimeSpan Now => TimeSpan.FromTicks(Time.GetTimestamp());
@@ -133,7 +150,12 @@ internal sealed class SendRig : IAsyncDisposable
             Congestion = new RtpCongestionOptions { FixedRate = options.FixedRate, CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } },
             Pacer = new RtpPacerOptions { VideoQueueBytes = options.VideoQueueBytes },
         });
-        rig.Sender = rig.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Ssrc });
+        rig.Sender = rig.Transport.AddSender(new RtpSenderInit
+        {
+            Kind = RtpMediaKind.Video,
+            Ssrc = Ssrc,
+            Encodings = options.Encodings == 1 ? [new()] : [.. Enumerable.Range(0, options.Encodings).Select(static i => new RtpEncodingParameters { Rid = "r" + i })],
+        });
         if (options.Audio)
         {
             rig.Audio = rig.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = AudioSsrc });
@@ -144,7 +166,7 @@ internal sealed class SendRig : IAsyncDisposable
             new HookedPacketizer(
                 format.Encoding == VideoEncoding.Vp8 ? new Vp8RtpPacketizer(0) : new H264RtpPacketizer(format.H264!.Value.Mode),
                 before);
-        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers);
+        rig.Half = new VideoSendHalf(rig.Sender, Map(options), options.Factory ?? rig.Codecs, options.Send, rig.Time, options.Logger ?? NullLogger.Instance, VideoPipelineMetrics.Get(null), () => Volatile.Write(ref rig.woken, 1), true, packetizers, pausedChanged: () => rig.PausesTold.Enqueue(rig.Half.IsSendPaused), keepSizesAlive: options.KeepSizesAlive, pictureBuffers: options.PictureBuffers);
         await rig.RunAsync(50);
         return rig;
     }
@@ -230,7 +252,7 @@ internal sealed class SendRig : IAsyncDisposable
     private void SpinUntilIdle()
     {
         long started = Environment.TickCount64;
-        while (!Transport.EgressIdle)
+        while (!Transport.EgressIdle || !Transport.AllocationsDelivered || !Sender.KeyFrameRequestsDelivered)
         {
             if (Environment.TickCount64 - started > 20_000)
             {
@@ -244,7 +266,8 @@ internal sealed class SendRig : IAsyncDisposable
     public async Task IdleAsync()
     {
         long started = Environment.TickCount64;
-        for (int spins = 0; !Transport.EgressIdle; spins++)
+        // A held key frame request is served by a timer of the fake clock but reaches the half on a pool thread: the clock does not move on before.
+        for (int spins = 0; !Transport.EgressIdle || !Transport.AllocationsDelivered || !Sender.KeyFrameRequestsDelivered; spins++)
         {
             Assert.True(Environment.TickCount64 - started < 20_000, "The send loop did not go idle.");
             if (spins > 100)
@@ -308,13 +331,13 @@ internal sealed class SendRig : IAsyncDisposable
         }
     }
 
-    public async Task PliAsync() => await RequestAsync(Rtcp(0x81, Peer, Sender.Ssrc));
+    public async Task PliAsync() => await RequestAsync(Rtcp(0x81, Peer, Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()));
 
     /// <summary>A PLI that reaches the half, which is not stepped for it yet.</summary>
     public async Task PliWithoutStepAsync()
     {
         long had = Half.KeyFrameRequestsReceived;
-        Inject(Rtcp(0x81, Peer, Sender.Ssrc));
+        Inject(Rtcp(0x81, Peer, Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()));
         long started = Environment.TickCount64;
         while (Half.KeyFrameRequestsReceived == had)
         {
@@ -330,7 +353,7 @@ internal sealed class SendRig : IAsyncDisposable
         fir[1] = 206;
         BinaryPrimitives.WriteUInt16BigEndian(fir.AsSpan(2), 4);
         BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(4), Peer);
-        BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(12), Sender.Ssrc);
+        BinaryPrimitives.WriteUInt32BigEndian(fir.AsSpan(12), Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         fir[16] = ++firSequence;
         await RequestAsync(fir);
     }
@@ -342,7 +365,7 @@ internal sealed class SendRig : IAsyncDisposable
         nack[1] = 205;
         BinaryPrimitives.WriteUInt16BigEndian(nack.AsSpan(2), 3);
         BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(4), Peer);
-        BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(8), Sender.Ssrc);
+        BinaryPrimitives.WriteUInt32BigEndian(nack.AsSpan(8), Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         BinaryPrimitives.WriteUInt16BigEndian(nack.AsSpan(12), sequence);
         Inject(nack);
         await RunAsync(20);
@@ -374,10 +397,10 @@ internal sealed class SendRig : IAsyncDisposable
 
     private async Task RequestAsync(byte[] feedback)
     {
-        long served = Sender.Statistics.KeyFrameRequestsServed;
+        long served = Sender.GetStatistics(0).KeyFrameRequestsServed;
         long had = Half.KeyFrameRequestsReceived;
         Inject(feedback);
-        if (Sender.Statistics.KeyFrameRequestsServed > served)
+        if (Sender.GetStatistics(0).KeyFrameRequestsServed > served)
         {
             long started = Environment.TickCount64;
             while (Half.KeyFrameRequestsReceived == had)

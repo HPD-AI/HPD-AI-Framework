@@ -7,8 +7,8 @@ using HPD.Media.Rtp.Repair;
 namespace HPD.Media.RtpTransport;
 
 /// <summary>
-/// The repair half of the receive-feedback component (design sections 3.4 and 3.7): the NACK trackers of the remote media SSRCs, and the
-/// standing full intra requests. Everything here runs under <c>feedbackGate</c>, written from <c>receiveGate</c> and read by the repair timer
+/// The repair half of the receive-feedback component (design sections 3.4 and 3.7): the calls into the NACK generator, and the standing
+/// full intra requests. Everything here runs under <c>feedbackGate</c>, written from <c>receiveGate</c> and read by the repair timer
 /// with <c>feedbackGate</c> alone.
 /// </summary>
 internal sealed partial class RtpReceiveFeedback
@@ -45,7 +45,7 @@ internal sealed partial class RtpReceiveFeedback
         {
             lock (gate)
             {
-                return trackers.Count;
+                return nack.TrackerCount;
             }
         }
     }
@@ -55,7 +55,7 @@ internal sealed partial class RtpReceiveFeedback
     {
         lock (gate)
         {
-            return trackers.TryGetValue(ssrc, out RtpNackTracker? tracker) ? tracker.MissingCount : 0;
+            return nack.MissingCount(ssrc);
         }
     }
 
@@ -81,10 +81,7 @@ internal sealed partial class RtpReceiveFeedback
     {
         lock (gate)
         {
-            if (trackers.TryGetValue(ssrc, out RtpNackTracker? tracker) && ReferenceEquals(tracker.Receiver, receiver))
-            {
-                tracker.RemoveBefore(sequenceNumber);
-            }
+            nack.StopRepairBefore(receiver, ssrc, sequenceNumber);
         }
     }
 
@@ -107,33 +104,7 @@ internal sealed partial class RtpReceiveFeedback
                 return;
             }
 
-            if (!trackers.TryGetValue(ssrc, out RtpNackTracker? tracker))
-            {
-                if (trackers.Count >= MaximumTrackers)
-                {
-                    return;
-                }
-
-                tracker = new RtpNackTracker(ssrc, receiver) { RtxSsrc = transport.RtxSsrcOfLocked(ssrc) };      // called from the receive path, under the receive gate
-                trackers[ssrc] = tracker;
-            }
-
-            NackArrival arrival = tracker.OnPacket(sequenceNumber, now);
-            if (arrival.Overflow)
-            {
-                receiver.RaiseKeyFrameNeeded(RtpKeyFrameReason.RepairOverflow);
-            }
-
-            if (arrival.Kind == NackArrivalKind.Recovered && arrival.WasRequested)
-            {
-                answeredRounds++;
-            }
-
-            if (arrival.Kind == NackArrivalKind.Advanced)
-            {
-                ServiceNacksLocked(now);
-            }
-
+            nack.OnMediaPacket(ssrc, sequenceNumber, now, receiver);
             ArmRepairLocked(now);
         }
 
@@ -153,26 +124,9 @@ internal sealed partial class RtpReceiveFeedback
         bool duplicate = false;
         lock (gate)
         {
-            if (disposed || !trackers.TryGetValue(ssrc, out RtpNackTracker? tracker))
+            if (disposed || !nack.OnRecoveredPacket(ssrc, originalSequenceNumber, now, out duplicate))
             {
                 return false;
-            }
-
-            NackArrival arrival = tracker.OnPacket(originalSequenceNumber, now);
-            duplicate = arrival.Kind == NackArrivalKind.Duplicate;
-            if (arrival.Overflow)
-            {
-                tracker.Receiver.RaiseKeyFrameNeeded(RtpKeyFrameReason.RepairOverflow);
-            }
-
-            if (arrival.Kind == NackArrivalKind.Recovered && arrival.WasRequested)
-            {
-                answeredRounds++;
-            }
-
-            if (arrival.Kind == NackArrivalKind.Advanced)
-            {
-                ServiceNacksLocked(now);
             }
 
             ArmRepairLocked(now);
@@ -192,22 +146,10 @@ internal sealed partial class RtpReceiveFeedback
     /// <returns>The number of matches written.</returns>
     public int FindOutstanding(ushort originalSequenceNumber, RtpReceiver? section, Span<uint> matches)
     {
-        int found = 0;
         lock (gate)
         {
-            foreach (RtpNackTracker tracker in trackers.Values)
-            {
-                if (tracker.RtxSsrc == 0 &&
-                    (section is null || ReferenceEquals(tracker.Receiver, section)) &&
-                    tracker.HasOutstandingRequest(originalSequenceNumber) &&
-                    found < matches.Length)
-                {
-                    matches[found++] = tracker.Ssrc;
-                }
-            }
+            return nack.FindOutstanding(originalSequenceNumber, section, matches);
         }
-
-        return found;
     }
 
     /// <summary>Tells the component which RTX SSRC repairs a media SSRC: its requests no longer wait on an unresolved association.</summary>
@@ -215,10 +157,7 @@ internal sealed partial class RtpReceiveFeedback
     {
         lock (gate)
         {
-            if (trackers.TryGetValue(mediaSsrc, out RtpNackTracker? tracker))
-            {
-                tracker.RtxSsrc = rtxSsrc;
-            }
+            nack.SetRtxAssociation(mediaSsrc, rtxSsrc);
         }
     }
 
@@ -227,14 +166,8 @@ internal sealed partial class RtpReceiveFeedback
     {
         lock (gate)
         {
-            trackers.Remove(ssrc);
-            foreach (RtpNackTracker tracker in trackers.Values)
-            {
-                if (tracker.RtxSsrc == ssrc)
-                {
-                    tracker.RtxSsrc = 0;
-                }
-            }
+            nack.OnBye(ssrc);
+            remb.OnBye(ssrc);
         }
     }
 
@@ -243,149 +176,9 @@ internal sealed partial class RtpReceiveFeedback
     {
         lock (gate)
         {
-            List<uint>? gone = null;
-            foreach (RtpNackTracker tracker in trackers.Values)
-            {
-                if (ReferenceEquals(tracker.Receiver, receiver))
-                {
-                    (gone ??= []).Add(tracker.Ssrc);
-                }
-            }
-
-            if (gone is not null)
-            {
-                foreach (uint ssrc in gone)
-                {
-                    trackers.Remove(ssrc);
-                }
-            }
-
+            nack.RemoveReceiver(receiver);
             keyFrames.RemoveAll(state => ReferenceEquals(state.Receiver, receiver));
         }
-    }
-
-    private long RetryTicks()
-    {
-        TimeSpan interval = transport.RoundTrip;
-        if (interval < MinimumNackRetryInterval)
-        {
-            interval = MinimumNackRetryInterval;
-        }
-
-        return (long)(interval.TotalSeconds * frequency);
-    }
-
-    /// <summary>Requests what is due now, per tracker (design section 3.4): sorted lists of the numbers, as FCI entries in packets that fit an early compound.</summary>
-    private void ServiceNacksLocked(long now)
-    {
-        if (trackers.Count == 0)
-        {
-            return;
-        }
-
-        long retry = RetryTicks();
-        foreach (RtpNackTracker tracker in trackers.Values)
-        {
-            if (tracker.MissingCount == 0)
-            {
-                continue;
-            }
-
-            long horizon = (long)(tracker.Receiver.RepairHorizon.TotalSeconds * frequency);
-            int due = tracker.CollectDue(now, retry, horizon, requestScratch, slotScratch, out bool retried, out _);
-            if (due == 0)
-            {
-                continue;
-            }
-
-            due = DropAmbiguousLocked(tracker, due);
-            if (due == 0)
-            {
-                continue;
-            }
-
-            if (SendNacksLocked(tracker, due, now) && retried)
-            {
-                // A number requested before is requested again: its earlier round got no answer (RFC 5506 section 4.2.1's delivery check).
-                unansweredRounds++;
-            }
-        }
-    }
-
-    /// <summary>
-    /// RFC 4588 section 5.3: before an RTX stream is associated with its original, the receiver must not have two outstanding requests for one
-    /// sequence number in two original streams. A number that another stream of the section still has outstanding waits.
-    /// </summary>
-    private int DropAmbiguousLocked(RtpNackTracker tracker, int count)
-    {
-        if (tracker.RtxSsrc != 0 || !tracker.Receiver.RtxNegotiated || trackers.Count < 2)
-        {
-            return count;
-        }
-
-        int kept = 0;
-        for (int i = 0; i < count; i++)
-        {
-            bool clash = false;
-            foreach (RtpNackTracker other in trackers.Values)
-            {
-                if (!ReferenceEquals(other, tracker) && other.RtxSsrc == 0 && ReferenceEquals(other.Receiver, tracker.Receiver) &&
-                    other.HasOutstandingRequest(requestScratch[i].SequenceNumber))
-                {
-                    clash = true;
-                    break;
-                }
-            }
-
-            if (!clash)
-            {
-                requestScratch[kept] = requestScratch[i];
-                slotScratch[kept] = slotScratch[i];
-                kept++;
-            }
-        }
-
-        return kept;
-    }
-
-    /// <summary>Builds the generic NACKs of the due requests and queues them for the next early slot; marks what was queued.</summary>
-    /// <returns>True when at least one packet was queued.</returns>
-    private bool SendNacksLocked(RtpNackTracker tracker, int count, long now)
-    {
-        if (RtpRepairRequestWriter.TryWriteNackEntries(tracker.Ssrc, requestScratch.AsSpan(0, count), entryScratch, out int entries) != RtpRepairStatus.Success)
-        {
-            return false;
-        }
-
-        uint reporter = transport.ReporterSsrc;
-        bool any = false;
-        int next = 0;
-        for (int start = 0; start < entries; start += MaximumEntriesPerNack)
-        {
-            int take = Math.Min(MaximumEntriesPerNack, entries - start);
-            int first = next;
-            for (int e = start; e < start + take; e++)
-            {
-                while (next < count && entryScratch[e].Contains(requestScratch[next].SequenceNumber))
-                {
-                    next++;
-                }
-            }
-
-            var nack = new RtcpNackPacket { SenderSsrc = reporter, MediaSsrc = tracker.Ssrc, Entries = entryScratch.AsMemory(start, take) };
-            if (RtcpFeedbackPacketWriter.TryWriteGenericNack(nack, nackScratch, out int length) != RtcpPacketStatus.Success ||
-                !TryEnqueueLocked(EarlyFeedbackClass.Nack, nackScratch.AsSpan(0, length), mergeIdentical: true))
-            {
-                continue;
-            }
-
-            tracker.MarkRequested(slotScratch.AsSpan(first, next - first), now);
-            tracker.Receiver.CountNackSent(next - first);
-            transport.Metrics.NackSent.Add(1);
-            any = true;
-        }
-
-        return any;
     }
 
     /// <summary>Reports the rounds the service steps saw to the account's delivery check, outside the lock (it may log).</summary>
@@ -601,7 +394,7 @@ internal sealed partial class RtpReceiveFeedback
             }
 
             long now = time.GetTimestamp();
-            ServiceNacksLocked(now);
+            nack.Service(now);
             ServiceKeyFramesLocked(now);
             ArmRepairLocked(now);
         }
@@ -620,7 +413,7 @@ internal sealed partial class RtpReceiveFeedback
 
             repairDue = long.MaxValue;
             long now = time.GetTimestamp();
-            ServiceNacksLocked(now);
+            nack.Service(now);
             ServiceKeyFramesLocked(now);
             ArmRepairLocked(now);
         }
@@ -654,20 +447,7 @@ internal sealed partial class RtpReceiveFeedback
             return;
         }
 
-        long due = long.MaxValue;
-        if (trackers.Count > 0)
-        {
-            long retry = RetryTicks();
-            long unsentRetry = frequency / 100;
-            foreach (RtpNackTracker tracker in trackers.Values)
-            {
-                if (tracker.MissingCount > 0)
-                {
-                    due = Math.Min(due, tracker.NextDue(retry, now + unsentRetry));
-                }
-            }
-        }
-
+        long due = nack.NextRetry(now);
         foreach (KeyFrameRequestState state in keyFrames)
         {
             if (state.FullIntra)

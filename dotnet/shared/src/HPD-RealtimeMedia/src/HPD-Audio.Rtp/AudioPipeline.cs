@@ -233,10 +233,10 @@ public sealed partial class AudioPipeline : IAsyncDisposable
     /// Gets the peer's latest RTCP reception report about the sent stream (its view of loss, jitter, and the highest sequence
     /// received), or null before one arrives.
     /// </summary>
-    public RtcpReceptionReportBlock? RemoteReceptionReport => sender?.Statistics.RemoteReport;
+    public RtcpReceptionReportBlock? RemoteReceptionReport => sender?.GetStatistics(0).RemoteReport;
 
     /// <summary>Gets the round-trip time from the peer's latest report about the sent stream, or null before one.</summary>
-    public TimeSpan? RoundTripTime => sender?.Statistics.RoundTripTime;
+    public TimeSpan? RoundTripTime => sender?.GetStatistics(0).RoundTripTime;
 
     /// <summary>Starts the pipeline: its receive loops, and the outbound audio when the media map sends.</summary>
     /// <param name="options">The options; they are validated up front.</param>
@@ -631,27 +631,9 @@ public sealed partial class AudioPipeline : IAsyncDisposable
             Elastic = false
         });
 
-        RtpSendParameters parameters = sending.GetParameters();
-        if (parameters.Encodings.Count != 1)
-        {
-            return;
-        }
-
-        RtpEncodingParameters encoding = parameters.Encodings[0];
+        // An audio sender has one encoding. A lower maximum is the application's and stays.
         int ceiling = (int)Math.Min(maximum, int.MaxValue);
-        if (encoding.MaxBitrate is { } existing && existing < ceiling)
-        {
-            return;
-        }
-
-        try
-        {
-            sending.SetParameters(parameters with { Encodings = [encoding with { MaxBitrate = ceiling }] });
-        }
-        catch (InvalidOperationException)
-        {
-            // Another caller changed the parameters between the read and the write: the allocator keeps the maximum it has.
-        }
+        sending.UpdateEncodings(encoding => encoding.MaxBitrate < ceiling ? encoding : encoding with { MaxBitrate = ceiling });
     }
 
     /// <summary>The payload bitrate of a codec that cannot change its rate: G.711 and G.722 are 64 kbit/s, L16 is its sample rate times 16 bits.</summary>

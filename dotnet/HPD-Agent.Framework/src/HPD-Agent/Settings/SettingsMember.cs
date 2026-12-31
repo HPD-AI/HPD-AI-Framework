@@ -24,6 +24,16 @@ public abstract class SettingsMember<T> where T : class
     /// <summary>Gets whether a run may set the member (it carries <c>[RunConfig]</c>).</summary>
     public bool RunSettable { get; }
 
+    /// <summary>Gets whether a run may set the member only in code (<see cref="RunConfigAttribute.CodeOnly"/>).</summary>
+    public bool CodeOnly { get; private set; }
+
+    /// <summary>Marks the member as one a run may set only in code. For generated tables.</summary>
+    public SettingsMember<T> OnlyInCode()
+    {
+        CodeOnly = true;
+        return this;
+    }
+
     /// <summary>Gets the rule that combines a run's value with the value beneath it.</summary>
     public Combine Combine { get; }
 
@@ -65,6 +75,12 @@ public abstract class SettingsMember<T> where T : class
 
     /// <summary>Adds each process-local member <paramref name="value"/> sets, by wire path; a nested group contributes the ones inside it.</summary>
     internal virtual void CollectProcessLocal(T value, string prefix, ICollection<ProcessLocalValue> into) { }
+
+    /// <summary>Adds each member <paramref name="value"/> sets that a run may set only in code, by wire path.</summary>
+    internal virtual void CollectCodeOnly(T value, string prefix, ICollection<ProcessLocalValue> into)
+    {
+        if (CodeOnly && IsSet(value)) into.Add(new ProcessLocalValue(prefix + Name, PropertyName, null));
+    }
 
     internal abstract T Clear(T target);
     internal abstract T CopyFrom(T target, T source);
@@ -124,8 +140,10 @@ public abstract class SettingsMember<T> where T : class
     internal JsonObject SchemaWithFlags()
     {
         var schema = PlainSchema();
-        schema["x-runSettable"] = RunSettable;
-        if (RunSettable && !IsGroup) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
+        // The schema describes documents, and a document cannot set for a run what only code may.
+        var runSettable = RunSettable && !CodeOnly;
+        schema["x-runSettable"] = runSettable;
+        if (runSettable && !IsGroup) schema["x-combine"] = JsonNamingPolicy.CamelCase.ConvertName(Combine.ToString());
         return schema;
     }
 
@@ -168,6 +186,11 @@ public static class SettingsMember
                 if (Comparer<E>.Default.Compare(after, before) < 0)
                     throw Settings.Error("override_narrow_violation", path, $"{path} would drop \"{before}\" set by {lowerLayer}; {higherLayer} must keep it.");
             });
+
+    /// <summary>An entry combined by <see cref="Combine.Limit"/>; <paramref name="lesser"/> gets the lower value, the higher value and the path.</summary>
+    public static SettingsMember<T> Limit<T, V>(string name, string property, bool run, ulong bit,
+        Func<T, V> get, Func<T, V, T> set, Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<V> codec, Func<V, V, string, V> lesser) where T : class
+        => new TypedMember<T, V>(name, property, run, Combine.Limit, true, get, set, clear, isSet, codec, null, lesser: lesser);
 
     private static Action<T, T, string, string, string> ListRule<T, U>(Combine combine, Func<T, ImmutableArray<U>> get, Func<T, bool> isSet) where T : class
         => (lower, higher, path, lowerLayer, higherLayer) =>
@@ -299,6 +322,11 @@ public static class SettingsMember
             foreach (var member in G.Members) member.CollectProcessLocal(_get(value), prefix + Name + ".", into);
         }
 
+        internal override void CollectCodeOnly(T value, string prefix, ICollection<ProcessLocalValue> into)
+        {
+            foreach (var member in G.Members) member.CollectCodeOnly(_get(value), prefix + Name + ".", into);
+        }
+
         internal override void CollectLeaves(string prefix, ICollection<SettingsLeaf> into)
         {
             foreach (var member in G.Members) member.CollectLeaves(prefix + Name + ".", into);
@@ -345,13 +373,14 @@ public static class SettingsMember
     {
         private readonly Func<T, V> _get; private readonly Func<T, V, T> _set; private readonly Func<T, T> _clear; private readonly Func<T, bool> _isSet;
         private readonly SettingsCodec<V> _codec; private readonly Action<T, T, string, string, string>? _rule;
-        private readonly Func<V, V, bool> _equals; private readonly Func<V, int> _hash;
+        private readonly Func<V, V, bool> _equals; private readonly Func<V, int> _hash; private readonly Func<V, V, string, V>? _lesser;
 
         public TypedMember(string name, string property, bool run, Combine combine, bool nullable, Func<T, V> get, Func<T, V, T> set,
             Func<T, T> clear, Func<T, bool> isSet, SettingsCodec<V> codec, Action<T, T, string, string, string>? rule,
-            Func<V, V, bool>? equals = null, Func<V, int>? hash = null)
+            Func<V, V, bool>? equals = null, Func<V, int>? hash = null, Func<V, V, string, V>? lesser = null)
             : base(name, property, run, combine, nullable)
         {
+            _lesser = lesser;
             _get = get; _set = set; _clear = clear; _isSet = isSet; _codec = codec; _rule = rule;
             _equals = equals ?? EqualityComparer<V>.Default.Equals;
             _hash = hash ?? (x => x is null ? 0 : EqualityComparer<V>.Default.GetHashCode(x));
@@ -365,7 +394,7 @@ public static class SettingsMember
         internal override T Merge(T lower, T higher, string path, string lowerLayer, string higherLayer)
         {
             _rule?.Invoke(lower, higher, path, lowerLayer, higherLayer);
-            return _set(lower, _get(higher));
+            return _set(lower, _lesser is null ? _get(higher) : _lesser(_get(lower), _get(higher), path));
         }
         internal override T ReadInto(T target, JsonElement json, string path, bool run) => _set(target, _codec.Read(json, path));
         internal override void Write(T settings, Utf8JsonWriter writer)

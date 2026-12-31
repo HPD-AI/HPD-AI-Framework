@@ -43,7 +43,7 @@ internal static partial class WindowsSessionLauncher
         Log($"serving {WindowsSessionPipe.Name(account)} in session {Process.GetCurrentProcess().SessionId} for {string.Join(", ", allowed)}");
         try
         {
-            await WindowsSessionPipe.ServeAsync(account, allowed, (stream, admit) => SessionLauncherServer.RunAsync(stream, admit: admit), Log, CancellationToken.None).ConfigureAwait(false);
+            await WindowsSessionPipe.ServeAsync(account, allowed, (stream, admit, ct) => SessionLauncherServer.RunAsync(stream, ct: ct, admit: admit), Log, CancellationToken.None).ConfigureAwait(false);
             return 0;
         }
         catch (Exception e)

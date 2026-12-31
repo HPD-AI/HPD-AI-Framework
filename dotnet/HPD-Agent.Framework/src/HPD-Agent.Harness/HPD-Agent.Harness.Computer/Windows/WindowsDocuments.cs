@@ -7,21 +7,11 @@ using Windows.Win32.System.Threading;
 
 namespace HPD.Agent.ToolHarness.Computer.Windows;
 
-/// <summary>Where the user's apps save: the profile, then the local drives without the system's own directories.</summary>
+/// <summary>The files the apps save: in the desktop's folders, as an app on it can save nowhere else.</summary>
 [SupportedOSPlatform("windows10.0")]
 internal static partial class WindowsDocuments
 {
-    private static readonly string[] System = ["Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "Recovery", "PerfLogs", "$Recycle.Bin", "$WinREAgent", "System Volume Information", "Config.Msi"];
-
-    public static DocumentFiles Create() => new(Places, Arguments, ExtensionsHidden);
-
-    /// <summary>Network drives are not walked: one that does not answer holds a look for many seconds.</summary>
-    private static DocumentPlaces Places()
-    {
-        var drives = DriveInfo.GetDrives().Where(d => d.DriveType is DriveType.Fixed or DriveType.Removable && d.IsReady).Select(d => d.RootDirectory.FullName).ToList();
-        return new([global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.UserProfile), .. drives],
-            drives.SelectMany(d => System.Select(s => Path.Combine(d, s))).ToHashSet(StringComparer.OrdinalIgnoreCase));
-    }
+    public static DocumentFiles Create(DocumentScope scope) => new(scope, () => new(scope.Directories, new HashSet<string>()), Arguments, ExtensionsHidden);
 
     /// <summary>Explorer's "Hide extensions for known file types", which apps follow in their titles. Windows hides them unless told otherwise.</summary>
     private static bool ExtensionsHidden()

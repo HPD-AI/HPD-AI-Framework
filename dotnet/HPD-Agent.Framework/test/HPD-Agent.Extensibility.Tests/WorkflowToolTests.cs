@@ -322,6 +322,36 @@ public sealed class WorkflowToolTests
         Assert.Throws<ArgumentException>(() => WorkflowSelector.Declared<NamedHarness>("Report"));
     }
 
+    /// <summary>The steps are runs a function starts, or background work of the run: both keep what the caller's run was limited to.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task AWorkflowsSteps_KeepTheCallersLimits(bool background)
+    {
+        var probe = new SettingsProbe();
+        var lead = new LeadModel(background ? "Slow" : "triage");
+        var agent = new AgentConfig { Name = "lead", SystemInstructions = "Lead." }.WithChatClient(lead);
+        await using var runtime = await Builder(
+                background ? agent.WithToolHarness<BackgroundHarness>() : agent.WithToolHarness<NamedHarness>())
+            .AddAgent("worker", new AgentConfig { Name = "worker", SystemInstructions = "Work." }.WithChatClient(ContentClient.Text("worked")))
+            .WithMiddleware(probe)
+            .AddWorkflow("one", AgentWorkflow.Create("one").AddAgent("work", "worker").Start("work"))
+            .BuildAsync();
+        var caller = (await runtime.CreateSessionAsync()).Key;
+        var finished = new TaskCompletionSource<WorkflowCompletedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var subscription = runtime.Subscribe<WorkflowCompletedEvent>(
+            caller, AgentEventHierarchy.ThreadAndDescendants, evt => finished.TrySetResult(evt));
+
+        await runtime.RunAsync("Work.", caller.SessionId, runConfig: new AgentRunConfig
+        {
+            Security = new AgentSecuritySettings { Approval = AgentApprovalPolicy.AutoApprove, Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } }
+        }).WaitAsync(Wait);
+        Assert.True((await finished.Task.WaitAsync(Wait)).Success);
+
+        Assert.True(probe.Seen.Count >= 2);
+        Assert.All(probe.Seen, seen => Assert.Equal(AgentSandboxEscapePolicy.Deny, seen.RunConfig.Security?.Sandbox.Escape));
+        // The caller approves its own calls; its steps still ask.
+        Assert.Single(probe.Seen, seen => seen.RunConfig.Security?.Approval == AgentApprovalPolicy.AutoApprove);
+    }
+
     [Fact]
     public async Task ABackgroundWorkflow_ReturnsAtOnce_AndStillBorrowsAndPublishes()
     {

@@ -80,7 +80,7 @@ internal static class ExtensionSections
     /// </summary>
     internal static readonly IReadOnlySet<string> Reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "allowUserQuestions", "capabilitySources", "clients", "collapsing", "compaction", "context", "enableAsyncValidation", "enableParentCommunication",
+        "allowUserQuestions", "capabilitySources", "clients", "collapsing", "compaction", "context", "enableAsyncValidation", "enableParentCommunication", "environment",
         "errorHandling", "functions", "goals", "handoffCompaction", "harnesses", "imageHandling", "includeReasoningInModelHistory", "maxAgenticIterations",
         "maxSubAgentDepth", "mcp", "mcpOptions", "messages", "middlewares", "name", "observability", "operationRetention", "planMode", "privacy",
         "providerProfiles", "resets", "resilience", "runtimeMiddleware", "security", "shutdown", "skills", "streaming", "structuredOutput",

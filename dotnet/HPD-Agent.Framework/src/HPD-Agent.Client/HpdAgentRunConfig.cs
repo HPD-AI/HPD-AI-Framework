@@ -28,6 +28,9 @@ public sealed record HpdAgentRunConfig
     /// <summary>The <c>goals</c> section as JSON.</summary>
     public JsonElement? Goals { get; init; }
 
+    /// <summary>The <c>environment</c> section as JSON. It only takes away from what the agent's definition grants.</summary>
+    public JsonElement? Environment { get; init; }
+
     /// <summary>The <c>structuredOutput</c> member as JSON.</summary>
     public JsonElement? StructuredOutput { get; init; }
 
@@ -65,6 +68,7 @@ public sealed record HpdAgentRunConfig
             }
             WriteElement(writer, "compaction", Compaction);
             WriteElement(writer, "goals", Goals);
+            WriteElement(writer, "environment", Environment);
             WriteElement(writer, "structuredOutput", StructuredOutput);
             writer.WriteEndObject();
         }

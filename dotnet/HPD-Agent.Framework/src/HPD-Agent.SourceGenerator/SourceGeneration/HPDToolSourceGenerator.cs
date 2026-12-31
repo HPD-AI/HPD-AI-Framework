@@ -654,6 +654,33 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         }
     }
 
+    /// <summary>What [UsesEnvironment] on the harness and its base harnesses declares.</summary>
+    private static (List<string> Required, List<string> Optional) GetEnvironmentFeatures(INamedTypeSymbol? owner)
+    {
+        var required = new List<string>();
+        var optional = new List<string>();
+        for (var declaration = owner; declaration is not null; declaration = declaration.BaseType)
+        {
+            foreach (var attribute in declaration.GetAttributes().Where(attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.UsesEnvironmentAttribute"))
+            {
+                foreach (var argument in attribute.ConstructorArguments)
+                    if (argument.Kind == TypedConstantKind.Array && !argument.IsNull) Add(required, argument);
+                foreach (var argument in attribute.NamedArguments)
+                    if (argument.Key == "Optional" && !argument.Value.IsNull) Add(optional, argument.Value);
+            }
+        }
+
+        optional.RemoveAll(required.Contains);
+        return (required, optional);
+
+        static void Add(List<string> features, TypedConstant names)
+        {
+            foreach (var name in names.Values)
+                if (name.Value is string feature && !features.Contains(feature)) features.Add(feature);
+        }
+    }
+
     private static string GenerateToolHarnessRegistry(
         List<ToolHarnessInfo> ToolHarnesses,
         Compilation compilation)
@@ -935,15 +962,21 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 sb.AppendLine("                }");
             }
 
-            if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 })
+            var (requiredFeatures, optionalFeatures) = GetEnvironmentFeatures(ToolHarness.OwnerType);
+            if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 } || requiredFeatures.Count + optionalFeatures.Count > 0)
             {
                 sb.AppendLine($"            )");
                 sb.AppendLine("            {");
-                EmitMiddlewareDescriptors(
-                    sb,
-                    "EagerMiddleware",
-                    ToolHarness.EagerMiddlewareEntries,
-                    separator: " = ");
+                if (requiredFeatures.Count > 0)
+                    sb.AppendLine($"                RequiredEnvironmentFeatures = new string[] {{ {string.Join(", ", requiredFeatures.Select(f => $"@\"{EscapeForVerbatim(f)}\""))} }},");
+                if (optionalFeatures.Count > 0)
+                    sb.AppendLine($"                OptionalEnvironmentFeatures = new string[] {{ {string.Join(", ", optionalFeatures.Select(f => $"@\"{EscapeForVerbatim(f)}\""))} }},");
+                if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 })
+                    EmitMiddlewareDescriptors(
+                        sb,
+                        "EagerMiddleware",
+                        ToolHarness.EagerMiddlewareEntries,
+                        separator: " = ");
                 sb.AppendLine("            },");
             }
             else

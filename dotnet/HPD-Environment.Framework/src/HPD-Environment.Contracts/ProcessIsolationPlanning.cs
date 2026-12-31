@@ -28,6 +28,9 @@ public sealed record SandboxPlanEnvelope
     public required PlatformSpec ExecutionPlatform { get; init; }
     public required SandboxEnforcementLocation EnforcementLocation { get; init; }
     public required SandboxIsolationPlan Plan { get; init; }
+
+    /// <summary>The sandbox the process belongs to. What enforces its rules, such as an internet filter, is kept until that sandbox closes.</summary>
+    public string? Sandbox { get; init; }
     public IReadOnlyList<Diagnostic> Diagnostics { get; init; } = [];
     public IReadOnlyList<ProviderExtensionData> ProviderExtensions { get; init; } = [];
 }

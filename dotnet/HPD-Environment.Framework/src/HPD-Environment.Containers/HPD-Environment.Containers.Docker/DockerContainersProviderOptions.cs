@@ -11,15 +11,14 @@ public enum DockerContainersDurableVolumeBackendKind
 
 public sealed record DockerContainersProviderOptions
 {
-    /// <summary>Image used when a request names none. Host configuration, so it need not be digest-pinned.</summary>
+    /// <summary>The image of the container of the sandboxes.</summary>
     public string? SandboxImage { get; init; }
-    /// <summary>Accept request images given by tag rather than digest.</summary>
-    public bool AllowUnpinnedImages { get; init; }
     /// <summary>
-    /// Repositories a request image may come from (for example <c>ghcr.io/acme/desktop</c>); a trailing
-    /// <c>/</c> or <c>/*</c> admits a namespace. Empty admits any repository.
+    /// The AppArmor profile of a container with sandboxes, on a machine that has AppArmor. The engine's own profile refuses every sandbox.
+    /// The default one comes with this package (<c>hpd-sandbox/apparmor</c>), and the machine's owner loads it once. <c>unconfined</c> goes
+    /// without: then the sandboxes themselves, seccomp and the container still hold.
     /// </summary>
-    public IReadOnlyList<string> AllowedImageRepositories { get; init; } = Array.Empty<string>();
+    public string SandboxAppArmorProfile { get; init; } = SecurityProfiles.AppArmorName;
     public string? EngineSocketPath { get; init; }
     public string? WorkloadStateRoot { get; init; }
     public string? StorageRoot { get; init; }

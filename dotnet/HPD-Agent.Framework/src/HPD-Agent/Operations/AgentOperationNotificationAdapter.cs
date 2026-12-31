@@ -66,7 +66,7 @@ internal sealed class AgentOperationNotificationAdapter : IDisposable
                 Final = terminal,
                 WhenIdle = AgentNotificationWhenIdle.StartTurn
             }
-        }, address);
+        }, address, operation.Limits);
     }
 
     // What the model is given: the operation's full result; for a source that reports only text (a summary, a failure message)

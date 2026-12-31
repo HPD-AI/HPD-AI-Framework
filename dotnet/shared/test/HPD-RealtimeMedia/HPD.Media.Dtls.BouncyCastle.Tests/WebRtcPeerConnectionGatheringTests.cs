@@ -68,7 +68,7 @@ public sealed partial class WebRtcPeerConnectionTests
 
         // Media keeps flowing on the host pair, and the relay is part of the next restart's description.
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
-        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         (await ReceiveRtpAsync(far.Receiver)).Dispose();
         WebRtcLocalOffer restart = await offerer.CreateOfferAsync(iceRestart: true);
         Assert.Contains("typ relay", restart.Description.Sdp, StringComparison.Ordinal);
@@ -76,7 +76,7 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.True((await answerer.SetRemoteOfferAsync(restart.Description.Sdp)).IceRestart);
         Assert.Equal(WebRtcSessionStatus.Success, await offerer.SetRemoteAnswerAsync((await answerer.CreateAnswerAsync()).Sdp, restart.OfferId));
         await moved.WaitAsync(Timeout);
-        local.Sender.Send(Pcmu(2, RtpAudioLevel.None));
+        local.Sender.Send(0, Pcmu(2, RtpAudioLevel.None));
         (await ReceiveRtpAsync(far.Receiver)).Dispose();
     }
 
@@ -104,7 +104,7 @@ public sealed partial class WebRtcPeerConnectionTests
 
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         WebRtcTransceiver far = Assert.Single(answerer.Transceivers);
-        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         (await ReceiveRtpAsync(far.Receiver)).Dispose();
         Assert.NotEmpty(turn.PeerSources);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
@@ -221,7 +221,7 @@ public sealed partial class WebRtcPeerConnectionTests
         }
 
         await WaitUntilAsync(() => turn.AllocationCount == 1);
-        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         (await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Receiver)).Dispose();
 
         // Replacing the servers is logged without credentials.
@@ -271,7 +271,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         Assert.Equal("hpd-cname-4417", offerer.CanonicalName);
         Assert.Equal(offerer.CanonicalName, offerer.Transport.CanonicalName);
-        Assert.Equal(offerer.CanonicalName, SdpCname(offer.Description.Sdp, local.Sender.Ssrc));
+        Assert.Equal(offerer.CanonicalName, SdpCname(offer.Description.Sdp, local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault()));
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.WhenAll(call.WaitForConnectedAsync(), browser.WaitForConnectedAsync()).WaitAsync(Timeout);
 
         string described = call.PeerConnection.CanonicalName;
-        uint ssrc = Assert.Single(call.PeerConnection.Transceivers).Sender.Ssrc;
+        uint ssrc = Assert.Single(call.PeerConnection.Transceivers).Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault();
         Assert.Equal(described, SdpCname(call.LocalDescription, ssrc));
         Assert.Equal(described, call.PeerConnection.Transport.CanonicalName);
     }
@@ -322,7 +322,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
         Assert.Equal(IPAddress.Loopback, offerer.RemoteEndPoint!.Address);
         Assert.NotEqual(7881, offerer.RemoteEndPoint.Port);
-        local.Sender.Send(Pcmu(1, RtpAudioLevel.None));
+        local.Sender.Send(0, Pcmu(1, RtpAudioLevel.None));
         (await ReceiveRtpAsync(Assert.Single(answerer.Transceivers).Receiver)).Dispose();
 
         // Logged once for the description, at Debug.

@@ -68,7 +68,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
         await using InteropParticipant alice = await InteropParticipant.JoinAsync(server, room, "alice", output);
         await using InteropParticipant bob = await InteropParticipant.JoinAsync(server, room, "bob", output);
         await Task.WhenAll(alice.Room.WaitForMediaConnectedAsync(), bob.Room.WaitForMediaConnectedAsync()).WaitAsync(Timeout);
-        LiveKitLocalTrack track = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack track = await alice.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "alice-mic", Name = "alice" });
 
         IReadOnlyList<LiveKitParticipantInfo> listed = await client.ListParticipantsAsync(room);
         Assert.Equal(["alice", "bob"], listed.Select(p => p.Identity).Order());
@@ -108,7 +108,7 @@ public sealed class LiveKitServerApiInteropTests(LiveKitServerFixture server, IT
         await client.SendDataAsync(new LiveKitSendData { Room = room, Data = "hello"u8.ToArray(), Reliable = false });
 
         // bob publishes, so the server reports him at once (participants that publish nothing are batched for 3 s).
-        await bob.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "bob-mic", Name = "bob" });
+        await bob.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "bob-mic", Name = "bob" });
         Assert.Equal("bob", (await alice.NextEventAsync<LiveKitParticipantJoinedEvent>(e => e.Participant.Identity == "bob")).Participant.Identity);
 
         await client.RemoveParticipantAsync(room, "bob");

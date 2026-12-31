@@ -66,7 +66,7 @@ public sealed class DockerCompatibleEngineProbeTests
                 ["/one/docker.sock", "/two/docker.sock"],
                 static _ => false));
 
-        Assert.Contains("No supported", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("No container engine was found", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class DockerCompatibleEngineProbeTests
                 ["/one/docker.sock", "/two/docker.sock"],
                 static _ => true));
 
-        Assert.Contains("Multiple", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("/one/docker.sock, /two/docker.sock", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -92,6 +92,31 @@ public sealed class DockerCompatibleEngineProbeTests
             static _ => true);
 
         Assert.Equal("/engine/docker.sock", selected);
+    }
+
+    [SkippableFact]
+    public void One_socket_reached_through_a_linked_folder_is_one_engine()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Making a link needs extra rights there.");
+        string root = Directory.CreateTempSubdirectory("hpd-engine-").FullName;
+        try
+        {
+            string real = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
+            File.WriteAllText(Path.Combine(real, "docker.sock"), "");
+            string link = Directory.CreateSymbolicLink(Path.Combine(root, "linked"), real).FullName;
+
+            string selected = DockerCompatibleEngineProbe.SelectSocketPath(
+                configuredSocketPath: null,
+                enableWellKnownDiscovery: true,
+                [Path.Combine(link, "docker.sock"), Path.Combine(real, "docker.sock")],
+                File.Exists);
+
+            Assert.Equal(Path.Combine(link, "docker.sock"), selected);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

@@ -19,6 +19,8 @@
 // Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
 // HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
 // network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it. --shaper-test measures the relay and exits.
+// LiveKit: ci/livekit-chrome.mjs adds --livekit <url> --livekit-client <dist of the npm package> (LiveKitHarness.cs), which serves
+// /livekit and joins the server's rooms as an agent. Firefox and Safari: ci/browser-call.mjs drives /browser.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -32,6 +34,7 @@ using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
 using HPD.Audio.Bridging;
 using HPD.Audio.Rtp;
+using HPD.Calls.LiveKit;
 using HPD.Calls.Sip;
 using HPD.Calls.WebRTC;
 using HPD.Media.Sip;
@@ -58,6 +61,8 @@ string sipExtension = "bridge-test";
 string? recording = null;
 double lossRate = -1;
 int lossSeed = 1;
+Uri? liveKit = null;
+string? liveKitClient = null;
 for (int i = 0; i < args.Length - 1; i++)
 {
     switch (args[i])
@@ -70,6 +75,8 @@ for (int i = 0; i < args.Length - 1; i++)
         case "--recording": recording = args[++i]; break;
         case "--loss": lossRate = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
         case "--loss-seed": lossSeed = int.Parse(args[++i]); break;
+        case "--livekit": liveKit = new Uri(args[++i]); break;
+        case "--livekit-client": liveKitClient = args[++i]; break;
     }
 }
 
@@ -119,6 +126,7 @@ ICallsBuilder audioCalls = builder.Services
         WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
+        LiveKitCall participant => videoCalls.RunAsync(participant, ct),
         _ => Task.Delay(Timeout.Infinite, ct)
     })
     // The whole server side of a browser call, at /offer (in the OpenAPI document) and, AES-GCM only, at /gcm/offer.
@@ -133,6 +141,12 @@ if (sipBridge is not null)
     audioCalls.AddSip(_ => sipBridge.EndpointOptions);
 }
 
+LiveKitHarness? rooms = liveKit is null ? null : new LiveKitHarness(liveKit, address);
+if (rooms is not null)
+{
+    audioCalls.AddLiveKit(_ => rooms.Options);
+}
+
 WebApplication app = builder.Build();
 Stalls.Watch();
 sipBridge?.Attach(app.Services.GetRequiredService<SipEndpoint>());
@@ -145,6 +159,7 @@ app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
 app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
+app.MapGet("/browser", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("browser.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));
 var videoJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps) => await videoCalls.FindAsync(id) is { } probe
@@ -153,6 +168,11 @@ app.MapGet("/video/status", async (string id, int? camera, int? screen, int? win
 app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
     ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
     : Results.NotFound());
+app.MapPost("/video/reads", (int camera) =>
+{
+    videoCalls.ReadCameraAtStart = camera != 0;
+    return Results.Json(new { camera }, videoJson);
+});
 app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
 {
     shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
@@ -161,6 +181,7 @@ app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
 app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
 app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();
+rooms?.Map(app, liveKitClient, videoJson);
 
 // HPD as offerer, outside the client's scope: the page answers by hand.
 app.MapGet("/hpd-offer", async () =>

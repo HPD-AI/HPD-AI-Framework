@@ -136,9 +136,10 @@ public sealed class SessionLauncherTests : IAsyncLifetime
     public async Task Runs_in_the_working_directory()
     {
         if (OperatingSystem.IsWindows()) return;
-        await using var c = await Start(["/bin/sh", "-c", "pwd -P"], cwd: _dir);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "here.txt"), _dir);
+        await using var c = await Start(["/bin/sh", "-c", "cat here.txt"], cwd: _dir);
         var (o, _, _) = await Drain(c);
-        Assert.Equal(new DirectoryInfo(_dir).ResolveLinkTarget(true)?.FullName ?? Path.GetFullPath(_dir), o.Trim());
+        Assert.Equal(_dir, o);
     }
 
     [Fact]

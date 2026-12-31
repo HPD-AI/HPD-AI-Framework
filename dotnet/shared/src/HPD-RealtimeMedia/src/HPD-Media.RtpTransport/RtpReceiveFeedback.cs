@@ -95,6 +95,14 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     private const int LowerLayerOverhead = RtpRtcpScheduler.LowerLayerOverheadBytes;
 
     private readonly object gate = new();
+    private readonly RtpNackGenerator nack;
+    private readonly RtpTransportCcGenerator transportCc;
+    private readonly RtpCcfbGenerator ccfb;
+    private readonly RtpRembGenerator remb;
+
+    // The feedback generators the negotiation turned on (V-S2 design section 4.6), in the order they write into an early slot. The NACK loop
+    // is apart from them: it works for the receivers that negotiated it, and queues its requests ahead of what these write.
+    private readonly List<IRtpFeedbackGenerator> generators = new(2);
     private readonly RtpTransport transport;
     private readonly TimeProvider time;
     private readonly RtpRtcpAccount account;
@@ -106,16 +114,8 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     private readonly RtcpSdesChunk[] sdesChunk = new RtcpSdesChunk[1];
     private readonly RtcpSdesItem[] sdesItems;
     private readonly PendingEvent[] events = new PendingEvent[MaximumPendingEvents];
-    private readonly RtpArrivalRing[] ccfbRings = new RtpArrivalRing[MaximumTrackedSsrcs];
-    private readonly uint[] ccfbSsrcs = new uint[MaximumTrackedSsrcs];
     private readonly LocalRrtr[] localRrtrs = new LocalRrtr[MaximumLocalRrtrs];
     private readonly PeerRrtr[] peerRrtrs = new PeerRrtr[MaximumPendingRrtrs];
-    private readonly byte[] twccScratch = new byte[MaximumFeedbackPacketBytes];
-    private readonly Dictionary<uint, RtpNackTracker> trackers = [];
-    private readonly RtpRepairRequest[] requestScratch = new RtpRepairRequest[RtpNackTracker.MaximumListSize];
-    private readonly int[] slotScratch = new int[RtpNackTracker.MaximumListSize];
-    private readonly RtcpNackEntry[] entryScratch = new RtcpNackEntry[RtpNackTracker.MaximumListSize];
-    private readonly byte[] nackScratch = new byte[12 + (MaximumEntriesPerNack * 4)];
     private readonly byte[] keyFrameScratch = new byte[12 + (MaximumKeyFrameTargets * 8)];
     private readonly List<KeyFrameRequestState> keyFrames = [];
     private readonly Dictionary<uint, byte> firSequences = [];
@@ -124,24 +124,12 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     private int answeredRounds;
     private int unansweredRounds;
     private readonly RtcpDlrrSubBlock[] dlrrBuffer = new RtcpDlrrSubBlock[MaximumPendingRrtrs];
-    private RtpArrivalRing? twccRing;
-    private RtcpCongestionControlMetric[]? metricScratch;
     private ITimer? timer;
     private long timerDue = long.MaxValue;
     private bool disposed;
-    private bool generate;
-    private bool useCcfb;
-    private bool v2;
     private bool reducedNegotiated;
-    private bool periodicStopped;
-    private int ccfbCount;
     private int eventCount;
     private long eventOrder;
-    private int requestCount;
-    private bool requestPending;
-    private uint lastMediaSsrc;
-    private byte feedbackCount;
-    private long periodicNext;
     private long rxWindowStart;
     private long rxWindowBytes;
     private long rxBitsPerSecond;
@@ -149,8 +137,6 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     private int localRrtrCount;
     private int peerRrtrCount;
     private long congestionPackets;
-    private long duplicates;
-    private long tooOld;
     private long droppedNoBuffer;
     private long droppedEvents;
 
@@ -198,6 +184,10 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
 
         epoch = time.GetTimestamp();
         frequency = time.TimestampFrequency;
+        nack = new RtpNackGenerator(this);
+        transportCc = new RtpTransportCcGenerator(this);
+        ccfb = new RtpCcfbGenerator(this);
+        remb = new RtpRembGenerator(this);
         windowTicks = (long)(RecordWindow.TotalSeconds * frequency);
         timer = time.CreateTimer(static state => ((RtpReceiveFeedback)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         repairTimer = time.CreateTimer(static state => ((RtpReceiveFeedback)state!).OnRepairTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -222,7 +212,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         {
             lock (gate)
             {
-                return (duplicates, tooOld);
+                return (transportCc.Duplicates + ccfb.Duplicates, transportCc.TooOld + ccfb.TooOld);
             }
         }
     }
@@ -234,13 +224,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         {
             lock (gate)
             {
-                int count = twccRing?.UnreportedCount ?? 0;
-                for (int i = 0; i < ccfbCount; i++)
-                {
-                    count += ccfbRings[i].UnreportedCount;
-                }
-
-                return count;
+                return transportCc.PendingArrivals + ccfb.PendingArrivals;
             }
         }
     }
@@ -250,13 +234,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     {
         lock (gate)
         {
-            if (twccRing is not { IsEmpty: false } ring)
-            {
-                return -1;
-            }
-
-            long ext = ring.Highest + (short)(ushort)(transportSequence - (ushort)ring.Highest);
-            return ring.IsReceived(ext) ? ring.TicksOf(ext) : -1;
+            return transportCc.ArrivalOf(transportSequence);
         }
     }
 
@@ -279,7 +257,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         {
             lock (gate)
             {
-                return periodicStopped;
+                return transportCc.PeriodicStopped;
             }
         }
     }
@@ -311,29 +289,43 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     }
 
     /// <summary>
-    /// Applies the negotiated feedback (<see cref="RtpTransport.Apply"/>): which mechanism generates congestion feedback, and whether
-    /// early packets may go reduced-size. A change of mechanism starts the arrival record over.
+    /// Applies the negotiated feedback (<see cref="RtpTransport.Apply"/>): which generators run, and whether early packets may go
+    /// reduced-size. A change of congestion feedback mechanism starts the arrival record over, and REMB that is turned off forgets its
+    /// estimate.
     /// </summary>
     public void Configure(RtpFeedbackSet set, RtpHeaderExtensionKind? sequenceKind, bool reducedSizeNegotiated)
     {
         lock (gate)
         {
-            bool wasCcfb = useCcfb;
-            bool wasV2 = v2;
-            bool wasGenerate = generate;
-            generate = set.GenerateCongestionFeedback;
-            useCcfb = generate && set.Mechanism == RtpCongestionMechanism.CongestionControlFeedback;
-            v2 = generate && set.Mechanism == RtpCongestionMechanism.TransportCc && sequenceKind == RtpHeaderExtensionKind.TransportSequenceNumberV2;
+            bool generate = set.GenerateCongestionFeedback;
+            bool useCcfb = generate && set.Mechanism == RtpCongestionMechanism.CongestionControlFeedback;
+            bool v2 = generate && set.Mechanism == RtpCongestionMechanism.TransportCc && sequenceKind == RtpHeaderExtensionKind.TransportSequenceNumberV2;
+            bool wasCcfb = generators.Contains(ccfb);
+            bool wasGenerate = wasCcfb || generators.Contains(transportCc);
             reducedNegotiated = reducedSizeNegotiated;
             if (!generate || wasCcfb != useCcfb || wasGenerate != generate)
             {
                 ResetRecordLocked();
             }
 
-            if (wasV2 != v2)
+            if (!set.GenerateRemb)
             {
-                periodicStopped = false;
+                remb.Reset();
             }
+
+            transportCc.SetRequestForm(v2);
+            generators.Clear();
+            if (set.GenerateRemb)
+            {
+                generators.Add(remb);
+            }
+
+            if (generate)
+            {
+                generators.Add(useCcfb ? ccfb : transportCc);
+            }
+
+            ArmLocked(time.GetTimestamp());
         }
     }
 
@@ -343,7 +335,8 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         lock (gate)
         {
             ResetRecordLocked();
-            trackers.Clear();
+            remb.Reset();
+            nack.Reset();
             keyFrames.Clear();
             repairDue = long.MaxValue;
             repairTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -351,15 +344,17 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     }
 
     /// <summary>
-    /// Records an authenticated RTP packet (design section 3.9): its arrival by transport sequence number when it carries one, or by
-    /// SSRC and RTP sequence number for RFC 8888. A <c>-02</c> feedback request on the packet is served at once.
+    /// Records an authenticated RTP packet (design section 3.9) with every generator: its arrival for congestion feedback, and its send
+    /// time for the receive-side estimate. A <c>-02</c> feedback request on the packet is served at once.
     /// </summary>
     /// <param name="ssrc">The packet's SSRC.</param>
     /// <param name="sequenceNumber">The packet's RTP sequence number.</param>
     /// <param name="extensions">What the packet's extension block holds.</param>
     /// <param name="arrivalTicks">When the datagram arrived.</param>
     /// <param name="wireSize">The datagram's length, for the received rate.</param>
-    public void OnRtp(uint ssrc, ushort sequenceNumber, in RtpReceivedExtensions extensions, long arrivalTicks, int wireSize)
+    /// <param name="rembStream">Whether the packet's codec negotiated <c>goog-remb</c>: its SSRC is one a REMB names.</param>
+    /// <param name="isProbe">Whether the packet is one the sender added to test the path: on an RTX stream, and not asked for.</param>
+    public void OnRtp(uint ssrc, ushort sequenceNumber, in RtpReceivedExtensions extensions, long arrivalTicks, int wireSize, bool rembStream = false, bool isProbe = false)
     {
         lock (gate)
         {
@@ -370,60 +365,69 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
 
             // Counted whether or not congestion feedback is generated: the RTCP bandwidth of repair requests depends on it.
             CountReceivedLocked(arrivalTicks, wireSize);
-            if (!generate)
+            var arrival = new RtpFeedbackArrival(
+                ssrc,
+                sequenceNumber,
+                extensions.HasTransportSequence,
+                extensions.TransportSequence,
+                extensions.FeedbackRequestCount,
+                extensions.HasAbsoluteSendTime,
+                extensions.AbsoluteSendTime,
+                arrivalTicks,
+                wireSize,
+                rembStream,
+                isProbe);
+            bool urgent = false;
+            foreach (IRtpFeedbackGenerator generator in generators)
             {
-                return;
+                generator.OnRtp(arrival);
+                urgent |= generator.Urgent;
             }
 
-            lastMediaSsrc = ssrc;
-            ArrivalRecordResult result;
-            if (useCcfb)
-            {
-                RtpArrivalRing? ring = RingForLocked(ssrc);
-                if (ring is null)
-                {
-                    return;
-                }
-
-                result = ring.Record(sequenceNumber, arrivalTicks, windowTicks);
-            }
-            else if (extensions.HasTransportSequence)
-            {
-                twccRing ??= new RtpArrivalRing(RingCapacity);
-                result = twccRing.Record(extensions.TransportSequence, arrivalTicks, windowTicks);
-                if (extensions.FeedbackRequestCount > 0 && v2)
-                {
-                    // transport-wide-cc-02: the request is the sender asking for feedback now; periodic feedback ends for the session.
-                    periodicStopped = true;
-                    requestPending = true;
-                    requestCount = extensions.FeedbackRequestCount;
-                }
-            }
-            else
-            {
-                return;
-            }
-
-            if (result == ArrivalRecordResult.Duplicate)
-            {
-                duplicates++;
-            }
-            else if (result == ArrivalRecordResult.TooOld)
-            {
-                tooOld++;
-            }
-
-            if (periodicNext == 0)
-            {
-                periodicNext = arrivalTicks + IntervalTicksLocked();
-            }
-
-            if (requestPending)
+            if (urgent)
             {
                 ServiceLocked(time.GetTimestamp());
             }
 
             ArmLocked(time.GetTimestamp());
+        }
+    }
+
+    /// <summary>
+    /// Whether a NACK asked for <paramref name="originalSequenceNumber"/> on a stream that <paramref name="rtxSsrc"/> repairs: the RTX
+    /// packet that carries it answers the request, also a second or a late copy, and is no probe.
+    /// </summary>
+    /// <param name="rtxSsrc">The RTX stream.</param>
+    /// <param name="originalSequenceNumber">The OSN.</param>
+    public bool IsRequested(uint rtxSsrc, ushort originalSequenceNumber)
+    {
+        lock (gate)
+        {
+            return nack.IsRequested(rtxSsrc, originalSequenceNumber);
+        }
+    }
+
+    /// <summary>Gets the receive-side bandwidth estimate in bit/s, or null while there is none.</summary>
+    public long? ReceiveBandwidthEstimate
+    {
+        get
+        {
+            lock (gate)
+            {
+                return remb.Estimate;
+            }
+        }
+    }
+
+    /// <summary>Gets a value indicating whether the receive-side estimate says the path is limited now.</summary>
+    public bool IsReceiveBandwidthLimited
+    {
+        get
+        {
+            lock (gate)
+            {
+                return remb.IsLimited;
+            }
         }
     }
 
@@ -748,39 +752,13 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
 
     private void ResetRecordLocked()
     {
-        twccRing?.Clear();
-        for (int i = 0; i < ccfbCount; i++)
-        {
-            ccfbRings[i].Clear();
-        }
-
-        requestPending = false;
-        periodicNext = 0;
-        lastMediaSsrc = 0;
-    }
-
-    private RtpArrivalRing? RingForLocked(uint ssrc)
-    {
-        for (int i = 0; i < ccfbCount; i++)
-        {
-            if (ccfbSsrcs[i] == ssrc)
-            {
-                return ccfbRings[i];
-            }
-        }
-
-        if (ccfbCount == MaximumTrackedSsrcs)
-        {
-            return null;
-        }
-
-        ccfbSsrcs[ccfbCount] = ssrc;
-        return ccfbRings[ccfbCount++] ??= new RtpArrivalRing(RingCapacity);
+        transportCc.Reset();
+        ccfb.Reset();
     }
 
     /// <summary>
-    /// Arms the timer: at the next periodic build, or, when something is ready now, at the account's next expiry (RFC 4585 section 3.5.2
-    /// step 3a: what cannot go early waits for the regular slot).
+    /// Arms the timer: at the next time a generator has something to say, or, when something is ready now, at the account's next expiry
+    /// (RFC 4585 section 3.5.2 step 3a: what cannot go early waits for the regular slot).
     /// </summary>
     private void ArmLocked(long now)
     {
@@ -789,24 +767,19 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
             return;
         }
 
-        bool periodic = generate && !periodicStopped && periodicNext != 0 && HasArrivalsLocked();
-        bool urgent = eventCount > 0 || (generate && requestPending);
-        if (!urgent && !periodic)
+        long next = eventCount > 0 ? now : long.MaxValue;
+        foreach (IRtpFeedbackGenerator generator in generators)
+        {
+            next = Math.Min(next, generator.SlotDue(now));
+        }
+
+        if (next == long.MaxValue)
         {
             return;
         }
 
-        long due;
-        if (urgent || periodicNext <= now)
-        {
-            // Ready now: the account says when. When it allows early feedback already, the step had no buffer or room: try again soon.
-            due = account.CanSendEarly(now) ? now + (frequency / 100) : account.EarlyNextDue;
-        }
-        else
-        {
-            due = periodicNext;
-        }
-
+        // Ready now: the account says when. When it allows early feedback already, the step had no buffer or room: try again soon.
+        long due = next <= now ? (account.CanSendEarly(now) ? now + (frequency / 100) : account.EarlyNextDue) : next;
         due = Math.Max(due, now + 1);
         if (due >= timerDue)
         {
@@ -819,38 +792,23 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         timer.Change(TimeSpan.FromSeconds((due - now) / (double)frequency), Timeout.InfiniteTimeSpan);
     }
 
-    private bool HasArrivalsLocked()
-    {
-        if (useCcfb)
-        {
-            for (int i = 0; i < ccfbCount; i++)
-            {
-                if (ccfbRings[i].UnreportedCount > 0)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        return twccRing is { UnreportedCount: > 0 };
-    }
-
     /// <summary>
-    /// One service step: sends the early packet that is due, when the account allows it. Repair requests go first, then congestion
-    /// feedback, merged into the same packet (RFC 4585 section 3.5.2 step 2a); what does not fit stays for the next slot.
+    /// One service step: sends the early packet that is due, when the account allows it. Repair requests go first, then what the
+    /// generators write, merged into the same packet (RFC 4585 section 3.5.2 step 2a); what does not fit stays for the next slot.
     /// </summary>
     private void ServiceLocked(long now)
     {
-        bool periodicDue = generate && !periodicStopped && periodicNext != 0 && now >= periodicNext;
-        bool congestion = generate && (requestPending || periodicDue) && HasArrivalsLocked();
-        if (periodicDue && !congestion)
+        // Every generator is asked, also when the account allows nothing now: asking moves its own clock on.
+        int writing = 0;
+        foreach (IRtpFeedbackGenerator generator in generators)
         {
-            periodicNext = now + IntervalTicksLocked();
+            if (generator.Prepare(now))
+            {
+                writing++;
+            }
         }
 
-        if (eventCount == 0 && !congestion)
+        if (eventCount == 0 && writing == 0)
         {
             return;
         }
@@ -876,9 +834,10 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
             int prefix = written;
             written += WriteEventsLocked(span[written..]);
             bool more = false;
-            if (congestion)
+            foreach (IRtpFeedbackGenerator generator in generators)
             {
-                written += WriteCongestionLocked(span[written..], now, out more);
+                written += generator.Write(span[written..], now, out bool left);
+                more |= left;
             }
 
             if (written == prefix)
@@ -906,12 +865,13 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
             }
         }
 
-        if (congestion)
+        foreach (IRtpFeedbackGenerator generator in generators)
         {
-            requestPending = false;
-            periodicNext = now + IntervalTicksLocked();
+            generator.Completed(now);
         }
     }
+
+    private long Microseconds(long ticks) => Scale(Math.Max(0, ticks - epoch), 1_000_000);
 
     private int WriteCompoundPrefix(Span<byte> destination)
     {
@@ -963,189 +923,5 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
         return written;
     }
 
-    // Congestion feedback ------------------------------------------------------------------------------------------
-
-    private int WriteCongestionLocked(Span<byte> destination, long now, out bool more)
-    {
-        more = false;
-        int written = useCcfb ? WriteCcfbLocked(destination, now) : WriteTransportCcLocked(destination);
-        more = HasArrivalsLocked();
-        return written;
-    }
-
-    private long ToUnits(long ticks)
-    {
-        // 250 microsecond units since the component started: exact floor, without overflow at any tick rate.
-        long elapsed = Math.Max(0, ticks - epoch);
-        return Scale(elapsed, 4000);
-    }
-
     private long Scale(long ticks, long perSecond) => ((ticks / frequency) * perSecond) + (((ticks % frequency) * perSecond) / frequency);
-
-    private int WriteTransportCcLocked(Span<byte> destination)
-    {
-        RtpArrivalRing? ring = twccRing;
-        if (ring is null)
-        {
-            return 0;
-        }
-
-        int total = 0;
-        bool firstOfSlot = true;
-        while (destination.Length - total >= MinimumTwccPacket)
-        {
-            if (!ring.TryGetPending(out long from, out long to))
-            {
-                break;
-            }
-
-            if (firstOfSlot && requestPending && requestCount > 0)
-            {
-                // A -02 request: the last requestCount numbers, at most (the draft's seq count).
-                from = Math.Max(Math.Max(from, ring.Base), ring.Highest - requestCount + 1);
-            }
-
-            firstOfSlot = false;
-            long last = to;
-            while (last >= from && !(ring.IsReceived(last) && !ring.IsReported(last)))
-            {
-                last--;
-            }
-
-            if (last < from)
-            {
-                // Nothing the sender has not seen: the span's arrivals were reported already.
-                ring.MarkReported(from, to + 1);
-                break;
-            }
-
-            to = last;
-
-            long first = from;
-            while (!(ring.IsReceived(first) && !ring.IsReported(first)))
-            {
-                first++;
-            }
-
-            long firstUnits = ToUnits(ring.TicksOf(first));
-            long referenceUnits = (firstUnits >> 8) << 8;
-            Span<byte> packet = destination.Slice(total, Math.Min(destination.Length - total, MaximumFeedbackPacketBytes));
-            if (RtcpTwccFeedbackWriter.TryBegin(
-                    packet,
-                    twccScratch,
-                    transport.ReporterSsrc,
-                    lastMediaSsrc != 0 ? lastMediaSsrc : transport.ReporterSsrc,
-                    (ushort)from,
-                    (uint)((firstUnits >> 8) & 0x00FF_FFFF),
-                    feedbackCount,
-                    out RtcpTwccFeedbackWriter writer) != RtcpPacketStatus.Success)
-            {
-                break;
-            }
-
-            long previous = referenceUnits;
-            long ext = from;
-            for (; ext <= to; ext++)
-            {
-                RtcpTwccAddResult added;
-                if (ring.IsReceived(ext) && !ring.IsReported(ext))
-                {
-                    long units = ToUnits(ring.TicksOf(ext));
-                    long delta = units - previous;
-                    added = delta is >= int.MinValue and <= int.MaxValue ? writer.TryAddReceived((int)delta) : RtcpTwccAddResult.DeltaOutOfRange;
-                    if (added == RtcpTwccAddResult.Added)
-                    {
-                        previous = units;
-                    }
-                }
-                else
-                {
-                    // Not received yet, or reported as received before: draft-01 section 3.1 states the overlap as "not received".
-                    added = writer.TryAddNotReceived();
-                }
-
-                if (added != RtcpTwccAddResult.Added)
-                {
-                    break;
-                }
-            }
-
-            if (writer.StatusCount == 0 || writer.TryFinish(out int written) != RtcpPacketStatus.Success)
-            {
-                break;
-            }
-
-            ring.MarkReported(from, ext);
-            total += written;
-            feedbackCount++;
-            congestionPackets++;
-            transport.CountFeedbackSent(v2 ? RtpFeedbackMechanism.TransportCcV2 : RtpFeedbackMechanism.TransportCc);
-        }
-
-        return total;
-    }
-
-    private int WriteCcfbLocked(Span<byte> destination, long now)
-    {
-        metricScratch ??= new RtcpCongestionControlMetric[RtcpCongestionControlFeedbackReader.MaximumMetricsPerBlock];
-        if (RtcpCongestionControlFeedbackWriter.TryBegin(destination, transport.ReporterSsrc, out RtcpCongestionControlFeedbackWriter writer) != RtcpPacketStatus.Success)
-        {
-            return 0;
-        }
-
-        uint reportTimestamp = (uint)(RtpRtcpScheduler.ToNtp(transport.Rtcp.Now) >> 16);
-        for (int index = 0; index < ccfbCount; index++)
-        {
-            RtpArrivalRing ring = ccfbRings[index];
-            if (!ring.TryGetPending(out long from, out long to))
-            {
-                continue;
-            }
-
-            long count = to - from + 1;
-            int room = (destination.Length - writer.Length - 8 - 4) / 2;
-            if (room < 1)
-            {
-                break;
-            }
-
-            // The oldest numbers first, as many as the packet takes (RFC 8888 section 3.1: split a report that does not fit the path MTU);
-            // the rest stays pending for the next packet.
-            int take = (int)Math.Min(Math.Min(count, RtcpCongestionControlFeedbackReader.MaximumMetricsPerBlock), room);
-            for (int i = 0; i < take; i++)
-            {
-                long ext = from + i;
-                metricScratch[i] = ring.IsReceived(ext) ? Metric(ring.TicksOf(ext), now) : RtcpCongestionControlMetric.NotReceived;
-            }
-
-            if (writer.TryAddBlock(ccfbSsrcs[index], (ushort)from, metricScratch.AsSpan(0, take)) != RtcpPacketStatus.Success)
-            {
-                break;
-            }
-
-            ring.MarkReported(from, from + take);
-        }
-
-        if (writer.BlockCount == 0 || writer.TryFinish(reportTimestamp, out int written) != RtcpPacketStatus.Success)
-        {
-            return 0;
-        }
-
-        congestionPackets++;
-        transport.CountFeedbackSent(RtpFeedbackMechanism.CongestionControlFeedback);
-        return written;
-    }
-
-    /// <summary>The packet metric block of an arrival (RFC 8888 section 3.1): its offset before the report timestamp in 1/1024 s.</summary>
-    private RtcpCongestionControlMetric Metric(long arrivalTicks, long reportTicks)
-    {
-        long age = reportTicks - arrivalTicks;
-        if (age < 0)
-        {
-            return RtcpCongestionControlMetric.ReceivedPacket(RtcpCongestionControlMetric.UnavailableOffset);
-        }
-
-        long offset = Scale(age, 1024);
-        return RtcpCongestionControlMetric.ReceivedPacket(offset > 8189 ? RtcpCongestionControlMetric.OverRangeOffset : (int)offset);
-    }
 }

@@ -8,7 +8,6 @@ using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
@@ -1117,10 +1116,7 @@ public sealed class DebugPublicHostedRealAdapterTests
             var workspace = TestRuntimeWorkspace.Create(workspaceRoot);
             RuntimeWorkspaceBinding runtimeWorkspace =
                 workspace;
-            var runConfig = new AgentRunConfig
-            {
-                Workspace = new AgentWorkspaceReference("test-workspace")
-            };
+            var runConfig = new AgentRunConfig();
             var initial = AgentLoopState.InitialSafe(
                 [], "run", "DebugPublicReal");
             var state = initial;

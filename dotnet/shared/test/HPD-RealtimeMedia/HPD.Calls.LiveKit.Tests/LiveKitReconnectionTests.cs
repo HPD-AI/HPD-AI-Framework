@@ -2,6 +2,8 @@
 
 using System.Collections.Concurrent;
 using HPD.Calls;
+using HPD.Media.Dtls.BouncyCastle.Tests;
+using HPD.Calls.Rtp;
 using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Media.LiveKit;
@@ -131,10 +133,13 @@ public sealed class LiveKitReconnectionTests
         await stopReading.CancelAsync();
         await reading;
     }
-    [Fact]
-    public async Task Rejoin_PausesARunningPlayback_NothingCountsAsPlayedMeanwhile_AndItFinishesWholeOnTheNewTrack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rejoin_PausesARunningPlayback_NothingCountsAsPlayedMeanwhile_AndItFinishesWholeOnTheNewTrack(bool video)
     {
-        await using CallsHarness harness = CallsHarness.Create();
+        await using CallsHarness harness = CallsHarness.Create(
+            o => video ? o with { Calls = o.Calls with { Video = new RtpVideoOptions { Codecs = new FakeVideoCodecs() } } } : o);
         ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, FakeRoom.Participant("PA_b", "bob", tracks: FakeRoom.AudioTrack("TR_bob"))));
         LiveKitCall bob = await harness.CallAsync("bob");
         await bob.WaitForConnectedAsync().WaitAsync(CallsHarness.Timeout);

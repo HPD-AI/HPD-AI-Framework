@@ -83,7 +83,7 @@ internal sealed class AgentRuntimeCatalog : IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ThrowIfOwnedByOther(agentId, owner);
         AgentInstanceBuilder.ResolveMcpDeclarations(config, agentId, sourceDirectory);
-        Validation.AgentConfigValidator.ValidateAndThrow(config, ValidationLimits, Composition);
+        Validation.AgentConfigValidator.ValidateAndThrow(config, ValidationLimits, Composition, agentId);
         if (await _store.LoadAsync(agentId, cancellationToken).ConfigureAwait(false) is not null)
             throw new AgentDefinitionExistsException(agentId);
 

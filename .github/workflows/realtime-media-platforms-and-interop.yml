@@ -271,6 +271,89 @@ jobs:
             ${{ runner.temp }}/chrome-interop
             ${{ runner.temp }}/chrome-video
 
+  # One call each with the browsers Chrome does not stand for, through the runners' own browsers and WebDrivers (V-S6 design 7.3).
+  # Nothing is downloaded for them, and a browser that does not start fails the job.
+  browser-call:
+    name: ${{ matrix.browser }} call (${{ matrix.os }})
+    if: ${{ !inputs.pbx_probe }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: firefox, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so }
+          - { browser: safari, os: macos-latest, rid: osx-arm64, lib: libopus.dylib }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      HARNESS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build libopus
+        working-directory: ${{ env.OPUS_NATIVE }}
+        run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid ${{ matrix.rid }}
+
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then brew install nasm; else sudo apt-get update && sudo apt-get install -y nasm; fi
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid ${{ matrix.rid }}
+
+      - name: Turn off Spotlight indexing and timer coalescing, allow WebDriver (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo mdutil -a -i off
+          sudo sysctl -w kern.timer.coalescing_enabled=0
+          sudo safaridriver --enable
+
+      - name: Build the harness and the TypeScript client
+        run: |
+          echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/${{ matrix.rid }}/native/${{ matrix.lib }}" >> "$GITHUB_ENV"
+          dotnet build "$HARNESS" -c Release
+          (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
+
+      # The runner has no sound device, and Firefox runs an AudioContext by the clock of one.
+      - name: A silent sound device (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils < /dev/null
+          mkdir -p "$RUNNER_TEMP/browser-call" "$RUNNER_TEMP/pulse"
+          echo "PULSE_SERVER=unix:$RUNNER_TEMP/pulse/native" >> "$GITHUB_ENV"
+          export PULSE_SERVER="unix:$RUNNER_TEMP/pulse/native"
+          # Only the modules named here: the usual set looks for devices and a session bus, which the runner lacks.
+          nohup pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
+            --load="module-native-protocol-unix socket=$RUNNER_TEMP/pulse/native auth-anonymous=1" \
+            --load="module-null-sink sink_name=silent" < /dev/null > "$RUNNER_TEMP/browser-call/pulseaudio.log" 2>&1 &
+          for _ in $(seq 20); do timeout 3 pactl info && exit 0; sleep 0.5; done
+          cat "$RUNNER_TEMP/browser-call/pulseaudio.log"
+          exit 1
+
+      - name: One call with ${{ matrix.browser }}
+        timeout-minutes: 10
+        run: |
+          foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
+          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/browser-call.mjs" --browser ${{ matrix.browser }} --out "$RUNNER_TEMP/browser-call"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-call-${{ matrix.browser }}
+          path: ${{ runner.temp }}/browser-call
+
   video-natives:
     name: Video natives (${{ matrix.rid }})
     if: ${{ !inputs.pbx_probe }}
@@ -436,9 +519,17 @@ jobs:
         working-directory: ${{ env.OPUS_NATIVE }}
         run: dotnet run --file pack/prepare-libopus.cs -- --output-root obj/OpusPack --rid linux-x64
 
+      # The LiveKit video tests encode and decode VP8.
+      - name: Build libvpx
+        working-directory: dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native
+        run: |
+          sudo apt-get update && sudo apt-get install -y nasm
+          dotnet run --file pack/prepare-libvpx.cs -- --output-root obj/VpxPack --rid linux-x64
+
       - name: Build (Release)
         run: |
           echo "HPD_LIBOPUS_PATH=$GITHUB_WORKSPACE/$OPUS_NATIVE/obj/OpusPack/runtimes/linux-x64/native/libopus.so" >> "$GITHUB_ENV"
+          echo "HPD_LIBVPX_PATH=$GITHUB_WORKSPACE/dotnet/shared/src/HPD-RealtimeMedia/src/HPD-Video.Codecs.Vpx.Native/obj/VpxPack/runtimes/linux-x64/native/libvpx.so" >> "$GITHUB_ENV"
           dotnet build "$RM_SOLUTION" -c Release 2>&1 | tee build.log
           grep -E "Warning\(s\)|Error\(s\)" build.log | tail -2
 
@@ -452,6 +543,27 @@ jobs:
           grep -E "Passed!|Failed!" test-logs/livekit.log | tail -1 >> "$GITHUB_STEP_SUMMARY"
           ! grep -q "Skipped" test-logs/livekit.log || grep -E "^\s+Skipped" test-logs/livekit.log | head -20
           grep -q "Passed!" test-logs/livekit.log
+
+      # HPD against LiveKit's own client in Chrome, on the server the script starts (V-S6 design 9, rows 1, 3, 6 and 7). Before
+      # the PBXs start, so that they do not load the machine meanwhile.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: LiveKit's client in Chrome
+        id: livekit-page
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          HARNESS: dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness
+        run: |
+          (cd typescript/hpd-realtime-media-client && npm ci && npm run build)
+          (cd "$HARNESS/ci" && npm ci)
+          npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"
+          dotnet build "$HARNESS" -c Release
+          google-chrome --version || true
+          PLAYWRIGHT_DIR="$RUNNER_TEMP/pw" node "$HARNESS/ci/livekit-chrome.mjs" --channel chrome --quiet-wait 60 --out "$GITHUB_WORKSPACE/test-logs/livekit-chrome"
 
       - name: Start the PBXs
         working-directory: ${{ env.RM_TESTS }}/HPD.Calls.Sip.Tests/Interop/pbx
@@ -501,9 +613,9 @@ jobs:
             ${{ env.RM_TESTS }}/HPD.Media.LiveKit.Interop.Tests/bin/Release/net10.0/livekit-*.log
 
       - name: Fail on interop failures
-        if: steps.livekit.outcome == 'failure' || steps.pbx.outcome == 'failure'
+        if: steps.livekit.outcome == 'failure' || steps.livekit-page.outcome == 'failure' || steps.pbx.outcome == 'failure'
         run: |
-          echo "LiveKit: ${{ steps.livekit.outcome }}, PBX: ${{ steps.pbx.outcome }}"
+          echo "LiveKit: ${{ steps.livekit.outcome }}, its client: ${{ steps.livekit-page.outcome }}, PBX: ${{ steps.pbx.outcome }}"
           exit 1
 
   # For a call without media that is too rare for one run of the suite to explain.

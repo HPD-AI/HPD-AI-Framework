@@ -241,7 +241,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
     public ScriptedSfu(FakeSignalSession session)
     {
         Session = session;
-        Sfu = WebRtcPeerConnection.Create(RoomHarness.PeerOptions(data: true));
+        Sfu = WebRtcPeerConnection.Create(RoomHarness.PeerOptions(data: true, video: true));
         (Reliable, Lossy) = RoomHarness.OpenServerChannels(Sfu);
         _ = Reliable.Exception;
         _ = Lossy.Exception;
@@ -422,6 +422,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
             case SignalRequest.MessageOneofCase.Subscription:
                 UpdateSubscription subscription = request.Subscription!;
                 bool more = false;
+                var added = new List<string>();
                 lock (midToTrack)
                 {
                     foreach (string sid in subscription.TrackSids)
@@ -431,6 +432,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
                             if (!wanted.Contains(sid))
                             {
                                 wanted.Add(sid);
+                                added.Add(sid);
                                 more = true;
                             }
                         }
@@ -442,7 +444,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
                 }
 
                 // The client re-offers on any requirement; the answer maps (or unmaps) the tracks.
-                await Session.SendAsync(new SignalResponse { MediaSectionsRequirement = new MediaSectionsRequirement { NumAudios = more ? 1u : 0u } });
+                await Session.SendAsync(new SignalResponse { MediaSectionsRequirement = Requirement(more ? added : []) });
                 break;
             case SignalRequest.MessageOneofCase.UpdateMetadata:
                 await Session.SendAsync(new SignalResponse
@@ -483,7 +485,7 @@ internal sealed class ScriptedSfu : IAsyncDisposable
             TrackPublished = new TrackPublishedResponse
             {
                 Cid = add.Cid,
-                Track = new TrackInfo { Sid = sid, Type = TrackType.Audio, Source = add.Source, Name = add.Name, MimeType = "audio/opus" }
+                Track = new TrackInfo { Sid = sid, Type = add.Type, Source = add.Source, Name = add.Name, MimeType = add.Type == TrackType.Video ? "video/vp8" : "audio/opus" }
             }
         });
     }
@@ -505,7 +507,8 @@ internal sealed class ScriptedSfu : IAsyncDisposable
             };
         }
 
-        int deficit;
+        var deficit = new List<string>();
+        Dictionary<string, string> kinds = MediaKinds(offer.Sdp);
         var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
         lock (midToTrack)
         {
@@ -517,18 +520,29 @@ internal sealed class ScriptedSfu : IAsyncDisposable
                 }
             }
 
-            var free = new Queue<string>(offered
-                .Where(entry => entry.Value == SdpMediaDirection.RecvOnly && !rejected.Contains(entry.Key) && !midToTrack.ContainsKey(entry.Key))
-                .Select(entry => entry.Key));
             foreach (string sid in wanted)
             {
-                if (!midToTrack.ContainsValue(sid) && free.TryDequeue(out string? mid))
+                if (midToTrack.ContainsValue(sid))
+                {
+                    continue;
+                }
+
+                string kind = IsVideoSid(sid) ? "video" : "audio";
+                string? mid = offered
+                    .Where(entry => entry.Value == SdpMediaDirection.RecvOnly && kinds.GetValueOrDefault(entry.Key) == kind &&
+                        !rejected.Contains(entry.Key) && !midToTrack.ContainsKey(entry.Key))
+                    .Select(entry => entry.Key)
+                    .FirstOrDefault();
+                if (mid is null)
+                {
+                    deficit.Add(sid);
+                }
+                else
                 {
                     midToTrack[mid] = sid;
                 }
             }
 
-            deficit = wanted.Count(sid => !midToTrack.ContainsValue(sid));
             foreach ((string mid, string sid) in midToTrack)
             {
                 mapping[mid] = sid;
@@ -536,17 +550,45 @@ internal sealed class ScriptedSfu : IAsyncDisposable
         }
 
         WebRtcSessionDescription answer = await Sfu.CreateAnswerAsync();
-        var message = new SessionDescription { Type = "answer", Sdp = answer.Sdp, Id = offer.Id };
+        var message = new SessionDescription { Type = "answer", Sdp = RoomHarness.TakingSimulcast(offer.Sdp, answer.Sdp), Id = offer.Id };
         foreach ((string mid, string sid) in mapping)
         {
             message.MidToTrackId[mid] = sid;
         }
 
         await Session.SendAsync(new SignalResponse { Answer = message });
-        if (deficit > 0)
+        if (deficit.Count > 0)
         {
-            await Session.SendAsync(new SignalResponse { MediaSectionsRequirement = new MediaSectionsRequirement { NumAudios = (uint)deficit } });
+            await Session.SendAsync(new SignalResponse { MediaSectionsRequirement = Requirement(deficit) });
         }
+    }
+
+    // A test's video track sids begin with TR_v: the SFU asks for a section of the right kind.
+    private static bool IsVideoSid(string sid) => sid.StartsWith("TR_v", StringComparison.Ordinal);
+
+    private static MediaSectionsRequirement Requirement(List<string> sids) => new()
+    {
+        NumAudios = (uint)sids.Count(sid => !IsVideoSid(sid)),
+        NumVideos = (uint)sids.Count(IsVideoSid)
+    };
+
+    private static Dictionary<string, string> MediaKinds(string sdp)
+    {
+        var kinds = new Dictionary<string, string>(StringComparer.Ordinal);
+        string kind = "";
+        foreach (string line in sdp.Split('\n').Select(l => l.TrimEnd('\r')))
+        {
+            if (line.StartsWith("m=", StringComparison.Ordinal))
+            {
+                kind = line[2..line.IndexOf(' ')];
+            }
+            else if (line.StartsWith("a=mid:", StringComparison.Ordinal))
+            {
+                kinds[line[6..]] = kind;
+            }
+        }
+
+        return kinds;
     }
 
     private static HashSet<string> RejectedMids(string sdp)

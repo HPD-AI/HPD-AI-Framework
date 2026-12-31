@@ -6,14 +6,14 @@ namespace HPD.Media.LiveKit;
 
 /// <summary>
 /// One membership in a LiveKit room over the bundled WebRTC peer connection: the signal connection (<c>/rtc/v1</c>,
-/// protocol 18, SDK <c>DOTNET</c>), the room's participants and tracks, publishing audio tracks, subscribing to the audio
-/// of selected participants, and who may subscribe to this side's tracks.
+/// protocol 18, SDK <c>DOTNET</c>), the room's participants and tracks, publishing audio and video tracks, subscribing to the
+/// tracks of selected participants, and who may subscribe to this side's tracks.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Model.</b> One ordered event loop per connection processes the server's messages, the peer connection's events and
 /// the calls below in arrival order; nothing the application supplies runs on it except
-/// <see cref="LiveKitRoomOptions.SubscribeAudio"/>. What happens is read in order with <see cref="ReadEventsAsync"/>; the
+/// the predicates of <see cref="LiveKitRoomOptions.Subscriptions"/>. What happens is read in order with <see cref="ReadEventsAsync"/>; the
 /// properties are snapshots, current as of the last processed message.
 /// </para>
 /// <para>
@@ -22,15 +22,16 @@ namespace HPD.Media.LiveKit;
 /// joins are reported as <see cref="LiveKitParticipantJoinedEvent"/> with <c>AlreadyPresent</c>.
 /// </para>
 /// <para>
-/// <b>Audio in.</b> The connection subscribes to the audio tracks of participants <see cref="LiveKitRoomOptions.SubscribeAudio"/>
-/// selects (never to end-to-end encrypted tracks, which are reported as <see cref="LiveKitTrackRefusedEvent"/>). When the
+/// <b>Media in.</b> The connection subscribes to the audio and video tracks <see cref="LiveKitRoomOptions.Subscriptions"/>
+/// takes (never to end-to-end encrypted tracks, which are reported as <see cref="LiveKitTrackRefusedEvent"/>). When the
 /// server needs receive m-lines it asks for them and the connection adds and offers them; each answer says which track
 /// arrives on which m-line, reported as <see cref="LiveKitRemoteTrackSubscribedEvent"/> with the m-line's
 /// <see cref="WebRtcTransceiver.Receiver"/>.
+/// A video track sends nothing until <see cref="SetTrackSettingsAsync"/> says what is wanted of it.
 /// </para>
 /// <para>
-/// <b>Audio out.</b> <see cref="PublishAudioTrackAsync"/> adds a send-only m-line and returns once the server published the
-/// track; an audio pipeline sends on its <see cref="LiveKitLocalTrack.Sender"/>.
+/// <b>Media out.</b> <see cref="PublishTrackAsync"/> adds a send-only m-line and returns once the server published the
+/// track; a media pipeline sends on its <see cref="LiveKitLocalTrack.Sender"/>.
 /// </para>
 /// <para>
 /// <b>Reconnection.</b> A lost signal connection, media disconnected longer than <see cref="LiveKitRoomOptions.ResumeAfter"/>,
@@ -80,10 +81,10 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// <summary>Gets the other participants in the room.</summary>
     public IReadOnlyList<LiveKitParticipantInfo> Participants => engine.Participants;
 
-    /// <summary>Gets this side's audio tracks: published ones and ones waiting for the server.</summary>
+    /// <summary>Gets this side's tracks: published ones and ones waiting for the server.</summary>
     public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => engine.PublishedTracks;
 
-    /// <summary>Gets the remote audio tracks arriving now, with their streams.</summary>
+    /// <summary>Gets the remote tracks arriving now, with their streams.</summary>
     public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => engine.RemoteTracks;
 
     /// <summary>Gets the state of the current peer connection (a full rejoin replaces it).</summary>
@@ -99,6 +100,12 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     /// <see cref="HPD.Media.Congestion.BandwidthState.NoFeedback"/>: its target is the start rate and measures nothing.
     /// </remarks>
     public RtpBandwidthEstimate? Bandwidth => engine.Bandwidth;
+
+    /// <summary>
+    /// Gets a value indicating whether the path from the server to this side is limited: what the room receives overloaded it, and nothing since has
+    /// shown more room (<see cref="RtpTransportStatistics.IsReceiveBandwidthLimited"/>). False while the room has no usable peer.
+    /// </summary>
+    public bool IsReceiveBandwidthLimited => engine.IsReceiveBandwidthLimited;
 
     /// <summary>Gets the signal connection's latest round-trip time, or null before the first keepalive pong.</summary>
     public TimeSpan? SignalRoundTripTime => engine.Signal.RoundTripTime;
@@ -243,17 +250,17 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Publishes an audio track: sends <c>AddTrackRequest</c> (RED off, encryption none, <c>TF_NO_DTX</c> and
-    /// <c>TF_STEREO</c> as the options say), adds a send-only transceiver whose <c>a=msid</c> track id is the cid, and
-    /// re-offers. Returns once the server published the track and its m-line is negotiated (an answer covering it was
-    /// applied), so an audio pipeline can start on <see cref="LiveKitLocalTrack.Sender"/> at once.
+    /// Publishes a track: sends <c>AddTrackRequest</c> (encryption none; for audio RED off, <c>TF_NO_DTX</c> and
+    /// <c>TF_STEREO</c> as the options say; for a <see cref="LiveKitVideoTrackOptions"/> its size, one layer and one codec),
+    /// adds a send-only transceiver whose <c>a=msid</c> track id is the cid, and re-offers. Returns once the server published the track and its m-line is negotiated (an answer covering it was
+    /// applied), so a media pipeline can start on <see cref="LiveKitLocalTrack.Sender"/> at once.
     /// </summary>
     /// <exception cref="ArgumentException">An option is invalid, or the cid is in use.</exception>
     /// <exception cref="LiveKitRequestException">The server refused the track.</exception>
     /// <exception cref="TimeoutException">The track was not published and negotiated within <see cref="LiveKitRoomOptions.PublishTimeout"/>.</exception>
     /// <remarks>While the session is being recovered the request waits until it is recovered.</remarks>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>
-    public Task<LiveKitLocalTrack> PublishAudioTrackAsync(LiveKitAudioTrackOptions options, CancellationToken cancellationToken = default) =>
+    public Task<LiveKitLocalTrack> PublishTrackAsync(LiveKitTrackOptions options, CancellationToken cancellationToken = default) =>
         engine.PublishAsync(options, cancellationToken);
 
     /// <summary>Unpublishes a track: its transceiver stops and the next offer rejects its m-line. Unpublishing twice does nothing.</summary>
@@ -276,13 +283,28 @@ public sealed class LiveKitRoomConnection : IAsyncDisposable
     public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken = default) =>
         engine.SetPermissionsAsync(permissions, cancellationToken);
 
-    /// <summary>Replaces <see cref="LiveKitRoomOptions.SubscribeAudio"/> and applies it to every participant.</summary>
-    /// <exception cref="ObjectDisposedException">The membership ended.</exception>
-    public Task SetAudioSelectionAsync(Func<LiveKitParticipantInfo, bool>? subscribeAudio, CancellationToken cancellationToken = default) =>
-        engine.SetSelectorAsync(subscribeAudio).AsTask().WaitAsync(cancellationToken);
+    /// <summary>
+    /// Replaces which remote tracks are subscribed (<see cref="LiveKitRoomOptions.Subscriptions"/>) and applies it; null
+    /// subscribes to nothing.
+    /// </summary>
+    /// <exception cref="ArgumentException">The subscriptions are invalid, or take video without video codecs.</exception>
+    public Task SetSubscriptionsAsync(LiveKitSubscriptions? subscriptions, CancellationToken cancellationToken = default) =>
+        engine.SetSubscriptionsAsync(subscriptions).AsTask().WaitAsync(cancellationToken);
 
     /// <summary>
-    /// Applies the audio selection again to every participant, for a selector whose answers changed, and asks again for
+    /// Says what is wanted of a subscribed video track (<c>UpdateTrackSettings</c>). The settings are sent whole, at most one
+    /// message every 100 ms for a track (the newest wins), and again after the session is resumed or rejoined. A track that is
+    /// not known, such as one that just ended, is ignored.
+    /// </summary>
+    /// <param name="trackSid">The track.</param>
+    /// <param name="settings">The whole wish.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    /// <exception cref="ArgumentException">The track is an audio track, or a limit is out of range.</exception>
+    public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken = default) =>
+        engine.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
+
+    /// <summary>
+    /// Applies the subscriptions again to every participant, for a selector whose answers changed, and asks again for
     /// tracks whose subscription failed (<see cref="LiveKitSubscriptionFailedEvent"/>).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The membership ended.</exception>

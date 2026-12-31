@@ -146,7 +146,7 @@ public sealed record RtpCodecParameters : RtpCodec
 /// and the scalability extension (W3C WebRTC-SVC section 4) by name and meaning.
 /// </summary>
 /// <remarks>
-/// This release sends one encoding per sender: <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
+/// A video sender takes one to three encodings (simulcast), an audio sender one. <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
 /// are video members that an audio sender drops (W3C WebRTC <c>addTransceiver</c> step "If kind is audio, remove the
 /// scaleResolutionDownBy and maxFramerate members"), and <see cref="ScalabilityMode"/> is refused with
 /// <see cref="NotSupportedException"/>.
@@ -176,6 +176,13 @@ public sealed record RtpEncodingParameters
 
     /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
     public RtpCodec? Codec { get; init; }
+
+    /// <summary>
+    /// Gets the SSRC of the encoding's media stream. Read-only: the sender assigns it (<see cref="RtpSenderInit.Ssrc"/> names the first
+    /// encoding's) and <see cref="RtpSender.ReplaceSsrc"/> changes it. It cannot be given to <see cref="RtpTransport.AddSender"/> or changed by
+    /// <see cref="RtpSender.SetParameters"/>.
+    /// </summary>
+    public uint? Ssrc { get; init; }
 
     /// <summary>
     /// Gets the SSRC of the encoding's RTX stream (RFC 4588 section 4, SSRC multiplexing), or null when the encoding has none. Read-only: the
@@ -308,7 +315,7 @@ public sealed record RtpSendParameters
     /// <summary>Gets the transaction identifier. <see cref="RtpSender.SetParameters"/> accepts only the one the latest <see cref="RtpSender.GetParameters"/> returned.</summary>
     public required string TransactionId { get; init; }
 
-    /// <summary>Gets the encodings. This release holds exactly one.</summary>
+    /// <summary>Gets the encodings, in the order they were added.</summary>
     public required IReadOnlyList<RtpEncodingParameters> Encodings { get; init; }
 
     /// <summary>Gets the negotiated send codec, or null before one is negotiated. It cannot be changed here.</summary>
@@ -327,7 +334,7 @@ public sealed record RtpSenderInit
     /// <summary>Gets the media kind.</summary>
     public required RtpMediaKind Kind { get; init; }
 
-    /// <summary>Gets the SSRC, or null for a random one. It must be unique among the transport's senders.</summary>
+    /// <summary>Gets the SSRC of the first encoding, or null for a random one; further encodings have random ones. It must be unique among the transport's senders.</summary>
     public uint? Ssrc { get; init; }
 
     /// <summary>
@@ -380,6 +387,13 @@ public sealed record RtpSenderParameters
     /// travels in <see cref="AuxiliaryCodecs"/>: that list stays the payload types a caller may send on the media SSRC.
     /// </summary>
     public RtpRtxParameters? Rtx { get; init; }
+
+    /// <summary>
+    /// Gets what the negotiation took of a sender with several encodings (RFC 8853 section 5.3): the rids it sends, each written with its rid; or
+    /// an empty list when no simulcast was agreed, so that only the largest size is sent, without a rid; or null when nothing was negotiated about
+    /// it (a transport used without a description), so that every encoding is sent with its rid. A sender with one encoding ignores it.
+    /// </summary>
+    public IReadOnlyList<string>? SendRids { get; init; }
 }
 
 /// <summary>
@@ -490,8 +504,9 @@ public interface IRtpSenderObserver
 
     /// <summary>
     /// Called when the peer asked the sender for a key frame (RTCP PLI, RFC 4585 section 6.3.1, or FIR, RFC 5104 section 4.3.1) and the request is
-    /// to be served: the sender's owner makes its encoder produce one. Requests within 300 ms of the last one served are coalesced, except a FIR
-    /// with a new sequence number, which RFC 5104 section 4.3.1.2 makes a decoder refresh point the encoder MUST send. It is called on a pool
+    /// to be served: the sender's owner makes its encoder produce one. Each encoding is asked for by itself. A PLI that arrives while a key frame of
+    /// the encoding is queued, or within 500 ms or a round trip after it left, is dropped; a FIR with a new sequence number, which RFC 5104 section
+    /// 4.3.1.2 makes a decoder refresh point the encoder MUST send, is then served once at the end of that time. It is called on a pool
     /// thread, outside every lock of the transport; audio senders never raise it. The default does nothing.
     /// </summary>
     /// <param name="request">What was asked.</param>
@@ -523,8 +538,30 @@ public enum RtpKeyFrameRequestKind
 
 /// <summary>A key frame request a sender's observer hears (<see cref="IRtpSenderObserver.KeyFrameRequested"/>).</summary>
 /// <param name="Kind">The kind of request. A coalesced burst of requests reports the strongest: a full intra request over a picture loss indication.</param>
-/// <param name="Ssrc">The media SSRC of the sender the request named.</param>
-public readonly record struct RtpKeyFrameRequest(RtpKeyFrameRequestKind Kind, uint Ssrc);
+/// <param name="Ssrc">The media SSRC the request named.</param>
+/// <param name="Encoding">The index of the encoding with that SSRC: the one that needs the key frame.</param>
+public readonly record struct RtpKeyFrameRequest(RtpKeyFrameRequestKind Kind, uint Ssrc, int Encoding);
+
+/// <summary>Why an encoding is not sent although it is active (<see cref="RtpSender.SetSuspended"/>). Each reason has one owner.</summary>
+public enum RtpSuspendReason
+{
+    /// <summary>The peer asked for this size not to be sent.</summary>
+    PeerRequest = 0,
+
+    /// <summary>Nobody watches this size (a server said so).</summary>
+    NotWatched = 1,
+
+    /// <summary>The processor cannot encode this size in time.</summary>
+    Processor = 2,
+
+    /// <summary>The source is too small for this size.</summary>
+    SourceTooSmall = 3
+}
+
+/// <summary>What the peer asked of the video it is sent (<see cref="RtpSender.PeerRequest"/>).</summary>
+/// <param name="ScaleResolutionDownBy">A further factor to scale the picture down by, at least 1.0, or null for none.</param>
+/// <param name="MaxFramerate">The most frames a second the peer wants, or null for no limit.</param>
+public readonly record struct RtpPeerVideoRequest(double? ScaleResolutionDownBy = null, double? MaxFramerate = null);
 
 /// <summary>Why a receiver needs a key frame (<see cref="RtpReceiver.KeyFrameNeeded"/>, <see cref="RtpReceiver.RequestKeyFrame"/>). Every reason is a loss, which a picture loss indication answers (RFC 5104 section 4.3.1.2).</summary>
 public enum RtpKeyFrameReason

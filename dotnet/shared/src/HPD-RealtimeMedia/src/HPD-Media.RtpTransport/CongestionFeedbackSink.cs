@@ -34,7 +34,7 @@ internal enum ObservationMatching : byte
 /// </summary>
 internal readonly struct SentPacket
 {
-    /// <summary>Gets the extended transport-wide sequence number. Numbers are contiguous across the packets the transport numbers.</summary>
+    /// <summary>Gets the extended transport-wide sequence number, or -1 for a packet whose arrival the peer does not report. Numbers are contiguous across the packets the transport numbers.</summary>
     public required long TransportSequence { get; init; }
 
     /// <summary>Gets the SSRC the packet went out with.</summary>
@@ -131,7 +131,7 @@ internal readonly struct ReportBlockObservation
 /// </summary>
 internal interface ICongestionFeedbackSink
 {
-    /// <summary>A numbered packet left the transport. Called from the egress loop, in transport-sequence order, after the path accepted it.</summary>
+    /// <summary>A packet that is no same-SSRC resend left the transport. Called from the egress loop, in transport-sequence order, after the path accepted it.</summary>
     /// <param name="packet">The packet.</param>
     void OnPacketSent(in SentPacket packet);
 

@@ -127,7 +127,7 @@ public sealed class FeedbackAllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = timestamp += 960 });
                 if ((i & 15) == 15)
                 {
                     SpinUntilPath(path, target - count + i + 1 - 8);
@@ -230,6 +230,76 @@ public sealed class FeedbackAllocationTests(ITestOutputHelper output)
     }
 
     [ReleaseOnlyFact]
+    public async Task ReceivePath_WithTheReceiveSideEstimateAndRembBuilt_AllocatesNothingPerPacket()
+    {
+        (RtpKeying left, RtpKeying right) = Keys.Pair();
+        var path = new CountingPath();
+        var time = new ManualTimeProvider(DateTimeOffset.UnixEpoch);
+        using var meters = new MetricRecorder(countOnly: true);
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            MeterFactory = meters,
+            Path = path,
+            ReadPath = false,
+            Keying = right,
+            TimeProvider = time,
+            CanonicalName = "alloc",
+            Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMinutes(5) }
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Ssrc = Wire.PeerSsrc });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Audio });
+        transport.Apply(FeedbackKit.Parameters(
+            sender, receiver, [RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate], FeedbackKit.Extensions(v1: false, absoluteSendTime: true), peerSsrc: Wire.LocalSsrc));
+
+        IPacketProtector peer = left.Factory.Create(PacketProtectionPurpose.Rtp, PacketDirection.Outbound, Wire.LocalSsrc);
+        int total = Warmup + Measured;
+        byte[][] datagrams = new byte[total][];
+        for (int i = 0; i < total; i++)
+        {
+            // Sent 8 ms apart and received 10 ms apart for a while, so the estimate overloads and the value falls; then level.
+            long sentMicroseconds = (i < total / 2 ? i * 8_000L : (total / 2 * 8_000L) + ((i - (total / 2)) * 10_000L));
+            uint units = (uint)((sentMicroseconds << 18) / 1_000_000 & 0xFF_FFFF);
+            byte[] extension = Wire.OneByteExtension((FeedbackKit.AbsoluteSendTimeId, [(byte)(units >> 16), (byte)(units >> 8), (byte)units]));
+            byte[] plain = Wire.Rtp(Wire.LocalSsrc, (ushort)(100 + i), (uint)(i * 960), payloadLength: 160, extension: extension);
+            byte[] buffer = new byte[plain.Length + 32];
+            plain.CopyTo(buffer, 0);
+            Assert.Equal(PacketProtectionStatus.Success, peer.Protect(buffer, plain.Length, out int length));
+            datagrams[i] = buffer[..length];
+        }
+
+        using var timeout = new CancellationTokenSource(30000);
+        async Task ReceiveBurstAsync(int from, int count)
+        {
+            for (int i = from; i < from + count; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(10));
+                transport.ProcessDatagram(datagrams[i], datagrams[i].Length);
+                using RtpIncomingPacket packet = (await receiver.ReadAsync(timeout.Token))!.Value;
+                if (i % 5 == 4)
+                {
+                    SpinUntilFeedbackOut(transport, path);
+                }
+            }
+        }
+
+        await ReceiveBurstAsync(0, Warmup);
+        SpinUntilFeedbackOut(transport, path);
+        await Task.Delay(HostResultBatchSettle);
+        long reportsBefore = transport.Statistics.FeedbackPacketsSent;
+        GC.Collect();
+        long before = GC.GetTotalAllocatedBytes(precise: true);
+        await ReceiveBurstAsync(Warmup, Measured);
+        SpinUntilFeedbackOut(transport, path);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        long reports = transport.Statistics.FeedbackPacketsSent - reportsBefore;
+
+        output.WriteLine($"{allocated} bytes over {Measured} packets estimated, with {reports} REMB packets built, queued, protected and sent.");
+        Assert.NotNull(transport.Statistics.ReceiveBandwidthEstimate);
+        Assert.True(reports >= Measured / 20 * 0.8, $"{reports} REMB packets.");
+        Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
+    }
+
+    [ReleaseOnlyFact]
     public Task FeedbackParse_TransportCc_AllocatesNothingPerReport() => ParseAsync(ccfb: false);
 
     [ReleaseOnlyFact]
@@ -259,7 +329,7 @@ public sealed class FeedbackAllocationTests(ITestOutputHelper output)
         sender.SetNextSequenceNumberForTesting(1);
         for (int i = 0; i < 40; i++)
         {
-            sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = (uint)(i * 960) });
+            sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = (uint)(i * 960) });
         }
 
         SpinUntilPath(path, 40);

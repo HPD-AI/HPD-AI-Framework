@@ -274,21 +274,6 @@ public class WindowRouteCoverageTests
 /// <summary>open: only a declared app starts, and a new window proves it.</summary>
 public class DesktopAppsTests
 {
-    private sealed class FakeProcess : HPD.Environment.Contracts.IProcessInvocationHandle
-    {
-        public HPD.Environment.Contracts.TargetHandle<HPD.Environment.Contracts.ProcessInvocation> Handle => throw new NotSupportedException();
-        public HPD.Environment.Contracts.ResourceRef<HPD.Environment.Contracts.ProcessInvocation>? Resource => null;
-        public HPD.Environment.Contracts.ProcessInvocationSpec Spec => throw new NotSupportedException();
-        public ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default) => default;
-        public ValueTask CloseStdinAsync(CancellationToken cancellationToken = default) => default;
-        public ValueTask SignalAsync(HPD.Environment.Contracts.ProcessSignal signal, CancellationToken cancellationToken = default) => default;
-        public ValueTask StopAsync(HPD.Environment.Contracts.ProcessStopRequest request, CancellationToken cancellationToken = default) => default;
-        public ValueTask ResizeTerminalAsync(HPD.Environment.Contracts.TerminalSpec size, CancellationToken cancellationToken = default) => default;
-        public ValueTask<HPD.Environment.Contracts.ProcessInvocationResult> WaitAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public async IAsyncEnumerable<HPD.Environment.Contracts.ProcessOutputChunk> ReadOutputAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.CompletedTask; yield break; }
-        public ValueTask DisposeAsync() => default;
-    }
-
     /// <summary>A desktop whose window list grows when an app starts.</summary>
     private sealed class Windows : IAccessibilityBackend
     {
@@ -312,17 +297,17 @@ public class DesktopAppsTests
         public ValueTask DisposeAsync() => default;
     }
 
-    private static readonly DesktopApp[] Declared = [new("Editor", ["/usr/bin/gedit"])];
+    private static readonly string[] Declared = ["editor"];
     private static Deadline D => Deadline.After(TimeSpan.FromSeconds(10));
 
     [Fact]
     public async Task A_declared_app_opens_and_its_new_window_proves_it()
     {
         var desk = new Windows();
-        IReadOnlyList<string>? started = null;
-        var opened = await DesktopApps.OpenAsync((cmd, _) => { started = cmd; desk.Listed.Add(Windows.Window("w1", "Untitled")); return new(new FakeProcess()); },
-            desk, Declared, "editor", Effect.FocusSteal, D);
-        started.Should().Equal("/usr/bin/gedit");
+        string? started = null;
+        var opened = await DesktopApps.OpenAsync((app, _) => { started = app; desk.Listed.Add(Windows.Window("w1", "Untitled")); return new(new FakeProcess()); },
+            desk, Declared, " Editor ", Effect.FocusSteal, D);
+        started.Should().Be("editor");
         (opened.Outcome.Delivery, opened.Outcome.Effect).Should().Be((Delivery.DeliveredVerified, ActionEffect.Confirmed));
         opened.Window!.Id.Value.Should().Be("w1");
         opened.Process.Should().NotBeNull();
@@ -334,7 +319,7 @@ public class DesktopAppsTests
         var started = false;
         var opened = await DesktopApps.OpenAsync((_, _) => { started = true; return new(new FakeProcess()); }, new Windows(), Declared, "bash", Effect.FocusSteal, D);
         opened.Outcome.Refusal.Should().Be(RefusalCode.AppNotDeclared);
-        opened.Outcome.Hint.Should().Contain("Editor");
+        opened.Outcome.Hint.Should().Contain("editor");
         started.Should().BeFalse();
     }
 

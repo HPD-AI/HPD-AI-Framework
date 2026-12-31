@@ -66,7 +66,7 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> ReadWorkspaceFileAsync(
-        HPD.Agent.Sandbox.RuntimeWorkspaceBinding workspace,
+        HPD.Agent.Middleware.RuntimeWorkspaceBinding workspace,
         string path,
         FunctionExecutionContext context,
         int offset,

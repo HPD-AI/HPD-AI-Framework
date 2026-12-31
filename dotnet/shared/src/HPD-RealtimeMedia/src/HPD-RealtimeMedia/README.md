@@ -4,7 +4,7 @@ One install for HPD realtime media calls: every call kind and route with working
 It brings in the call model and host (`Call`, `CallHost`, `ICallHandler`,
 `ICallDialer`), WebRTC calls with BouncyCastle DTLS, LiveKit rooms as calls, SIP calls and trunks with the Twilio and
 Telnyx presets, carrier calls with Twilio, Opus (bundled libopus) and G.711, VP8 (bundled libvpx) for browser
-calls with video, and `AudioBridge` for
+and LiveKit calls with video, and `AudioBridge` for
 connecting two calls. `RealtimeMediaDefaults` holds the options each call kind starts from.
 
 ## Install
@@ -22,7 +22,7 @@ package.
 `RealtimeMediaDefaults.WebRtc` gives `WebRtcCallOptions` with BouncyCastle DTLS and the codecs
 Opus, then PCMU. `RealtimeMediaDefaults.Sip` gives `SipCallOptions` with PCMU, then PCMA, the
 codecs trunks and PBXs carry. `RealtimeMediaDefaults.LiveKit` gives `LiveKitCallOptions` (the
-calls of LiveKit rooms) with BouncyCastle DTLS and Opus alone, since LiveKit forwards audio without
+calls of LiveKit rooms) with BouncyCastle DTLS and, for audio, Opus alone, since LiveKit forwards audio without
 transcoding; `RealtimeMediaDefaults.OpusCodec(bitrate)` gives Opus at another bitrate. Each read
 returns a new instance; change it with `with`:
 
@@ -37,10 +37,11 @@ Opus loads the libopus that `HPD-Audio.Codecs.Opus.Native` bundles the first tim
 its description. Where it does not load, calls offer and accept PCMU alone, and
 `RealtimeMediaDefaults.OpusVersion` is null.
 
-Video is off by default. `RealtimeMediaDefaults.Video` turns it on for a browser call:
+Video is off by default. `RealtimeMediaDefaults.Video` turns it on for a browser call or a LiveKit room:
 
 ```csharp
-WebRtcCallOptions options = RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video };
+WebRtcCallOptions browser = RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video };
+LiveKitCallOptions rooms = RealtimeMediaDefaults.LiveKit with { Video = RealtimeMediaDefaults.Video };
 ```
 
 Reading it loads nothing: libvpx loads when the first such call is made, and where it does not load, calls reject

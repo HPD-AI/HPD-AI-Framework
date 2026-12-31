@@ -24,6 +24,8 @@ internal sealed class WebRtcExtensionRegistry
     private const int AbsoluteSendTimeDefaultId = 2;
     private const int TransportSequenceNumberDefaultId = 3;
     private const int MidDefaultId = 4;
+    private const int RidDefaultId = 10;
+    private const int RepairedRidDefaultId = 11;
 
     private readonly IReadOnlyList<RtpHeaderExtensionCapability> capabilities;
     private readonly bool offerSequenceNumber;
@@ -63,10 +65,40 @@ internal sealed class WebRtcExtensionRegistry
                 ids[capability.Uri] = free;
             }
         }
+
+        // The stream identifiers (RFC 8852) are offered only by a section that sends simulcast, but have their numbers from the start.
+        foreach (string uri in (string[])[RtpHeaderExtension.RidUri, RtpHeaderExtension.RepairedRidUri])
+        {
+            if (!ids.ContainsKey(uri))
+            {
+                ids[uri] = ids.ContainsValue(DefaultId(uri)!.Value) ? LowestFreeLocked() : DefaultId(uri)!.Value;
+            }
+        }
     }
 
     /// <summary>Gets the extensions to offer for a kind, in the capabilities' order, with the connection's identifiers.</summary>
     public SdpExtMap[] Offer(RtpMediaKind kind) => Extensions(kind, answering: false);
+
+    /// <summary>
+    /// Gets the extensions to offer for a section that sends simulcast: those of <see cref="Offer"/>, and the stream identifier and repaired stream
+    /// identifier of RFC 8852, which name its encodings in the packets.
+    /// </summary>
+    public SdpExtMap[] OfferSimulcast(RtpMediaKind kind)
+    {
+        var offered = new List<SdpExtMap>(Offer(kind));
+        lock (gate)
+        {
+            foreach (string uri in (string[])[RtpHeaderExtension.RidUri, RtpHeaderExtension.RepairedRidUri])
+            {
+                if (!offered.Exists(map => map.Uri.Equals(uri, StringComparison.Ordinal)))
+                {
+                    offered.Add(new SdpExtMap { Id = ids[uri], Uri = uri });
+                }
+            }
+        }
+
+        return [.. offered];
+    }
 
     /// <summary>
     /// Gets the extensions an answer may keep for a kind: the ones <see cref="Offer"/> lists and the ones the connection only answers
@@ -81,7 +113,8 @@ internal sealed class WebRtcExtensionRegistry
             var offered = new List<SdpExtMap>(capabilities.Count);
             foreach (RtpHeaderExtensionCapability capability in capabilities)
             {
-                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)))))
+                if (capability.OffersFor(kind) && (answering || (!capability.AnswerOnly && (offerSequenceNumber || !IsSequenceNumber(capability.Uri)) &&
+                        (kind == RtpMediaKind.Video || !capability.Uri.Equals(RtpHeaderExtension.AbsoluteSendTimeUri, StringComparison.Ordinal)))))
                 {
                     offered.Add(new SdpExtMap
                     {
@@ -189,6 +222,11 @@ internal sealed class WebRtcExtensionRegistry
 
     private bool Supports(string uri, RtpMediaKind kind)
     {
+        if (kind == RtpMediaKind.Video && RtpHeaderExtension.KindOf(uri) is RtpHeaderExtensionKind.Rid or RtpHeaderExtensionKind.RepairedRid)
+        {
+            return true;
+        }
+
         foreach (RtpHeaderExtensionCapability capability in capabilities)
         {
             if (capability.Uri.Equals(uri, StringComparison.Ordinal) && capability.OffersFor(kind))
@@ -208,6 +246,8 @@ internal sealed class WebRtcExtensionRegistry
         RtpHeaderExtensionKind.AbsoluteSendTime => AbsoluteSendTimeDefaultId,
         RtpHeaderExtensionKind.TransportSequenceNumber => TransportSequenceNumberDefaultId,
         RtpHeaderExtensionKind.Mid => MidDefaultId,
+        RtpHeaderExtensionKind.Rid => RidDefaultId,
+        RtpHeaderExtensionKind.RepairedRid => RepairedRidDefaultId,
         RtpHeaderExtensionKind.PlayoutDelay => PlayoutDelayDefaultId,
         RtpHeaderExtensionKind.VideoOrientation => VideoOrientationDefaultId,
         _ => null
@@ -232,7 +272,9 @@ internal static class WebRtcNegotiatedMedia
 {
     /// <summary>
     /// The codec this side sends: the first format of the answer that carries media and that this side can encode
-    /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it.
+    /// (<see cref="WebRtcCodecTable.IsDecodeOnly"/>), with the answer's feedback for it. A video codec is taken without <c>goog-remb</c>:
+    /// it is agreed for what this side receives, and what is sent is controlled by transport-wide feedback
+    /// (V-S6 group video design section 5), so a peer's REMB does not bound it.
     /// </summary>
     public static RtpCodecParameters? SendCodec(in SdpMediaSection answer, SdpFormatRules rules, WebRtcCodecTable table, IReadOnlyList<RtpCodecCapability> selection)
     {
@@ -241,7 +283,9 @@ internal static class WebRtcNegotiatedMedia
             if (TryDescribe(answer, payloadType, rules, out RtpCodecParameters? codec) && !IsAuxiliary(codec!.MimeType) &&
                 !table.IsDecodeOnly(Format(answer, payloadType, rules), selection))
             {
-                return codec;
+                return answer.Kind != SdpMediaKind.Video
+                    ? codec
+                    : codec with { RtcpFeedback = [.. codec.RtcpFeedback.Where(static feedback => feedback != RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate)] };
             }
         }
 
@@ -471,10 +515,11 @@ internal static class WebRtcDescriptionValidator
     }
 
     /// <summary>
-    /// The same media type, encoding name, clock rate, channels, and RTCP feedback for one payload type in two sections (RFC 9143
-    /// section 9.1.1, RFC 8859), and for video the same <c>apt</c> and <c>packetization-mode</c>. Other format parameters are not
-    /// compared: codecs differ in encoder-side parameters per section in practice (a server's answer carries <c>usedtx</c> on the
-    /// published section only), and none of them changes how packets are parsed or demultiplexed.
+    /// The same media type, encoding name, clock rate and channels for one payload type in two sections (RFC 9143 section 9.1.1),
+    /// and for video the same <c>apt</c> and <c>packetization-mode</c>. Other format parameters and the RTCP feedback are not
+    /// compared, although the RFC has them alike: a server's answer carries <c>usedtx</c>, and <c>transport-cc</c>, on the
+    /// published sections only. None of them changes how packets are parsed or demultiplexed, and feedback is agreed for each section.
+    /// The offers of this side list the same feedback in every section.
     /// </summary>
     private static bool SameConfiguration(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
     {
@@ -495,12 +540,7 @@ internal static class WebRtcDescriptionValidator
 
         // RTX is parsed through its apt, and H.264 packets through their packetization mode (RFC 6184 section 6): video sections that share
         // a number must say the same.
-        if (left.Kind == SdpMediaKind.Video && !SamePacketFormat(left, right, payloadType))
-        {
-            return false;
-        }
-
-        return SameFeedback(left, right, payloadType);
+        return left.Kind != SdpMediaKind.Video || SamePacketFormat(left, right, payloadType);
     }
 
     private static bool SamePacketFormat(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
@@ -535,25 +575,5 @@ internal static class WebRtcDescriptionValidator
 
         map = default;
         return false;
-    }
-
-    private static bool SameFeedback(in SdpMediaSection left, in SdpMediaSection right, byte payloadType)
-    {
-        static List<string> Collect(in SdpMediaSection section, byte payloadType)
-        {
-            var items = new List<string>();
-            foreach (SdpRtcpFeedback item in section.RtcpFeedback.Span)
-            {
-                if (item.PayloadType == payloadType)
-                {
-                    items.Add(item.Type + " " + item.Parameters);
-                }
-            }
-
-            items.Sort(StringComparer.Ordinal);
-            return items;
-        }
-
-        return Collect(left, payloadType).SequenceEqual(Collect(right, payloadType), StringComparer.Ordinal);
     }
 }

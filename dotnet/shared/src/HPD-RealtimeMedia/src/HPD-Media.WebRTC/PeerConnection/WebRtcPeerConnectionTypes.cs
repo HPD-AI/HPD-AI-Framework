@@ -125,6 +125,13 @@ public sealed record WebRtcPeerConnectionOptions
     public bool EnableDataChannelSection { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the data channel section of <see cref="EnableDataChannelSection"/> comes only with video:
+    /// a local offer adds it once it has a video section, and a remote offer's is accepted only when that offer has a video
+    /// section. A section once negotiated stays. False by default.
+    /// </summary>
+    public bool DataChannelSectionRequiresVideo { get; init; }
+
+    /// <summary>
     /// Gets the SCTP settings of the data channel association (retransmission timeouts, receive buffer, and the like). The
     /// connection sets the ports, <see cref="MaxMessageSize"/>, the peer's <c>a=max-message-size</c>, the clock, the logger
     /// and the meter factory from its own options. Used with <see cref="EnableDataChannelSection"/>.
@@ -307,8 +314,10 @@ public sealed record WebRtcTransceiverInit
     public string? TrackId { get; init; }
 
     /// <summary>
-    /// Gets the sender's encodings (W3C <c>sendEncodings</c>): one by default. More than one is simulcast, and is refused in
-    /// this release. The checks are those of <see cref="RtpTransport.AddSender"/>.
+    /// Gets the sender's encodings (W3C <c>sendEncodings</c>): one by default; a video sender takes up to three, each with a rid, which is
+    /// simulcast (RFC 8853). Give the smallest size first: it leaves the pacer first. The offer names them with <c>a=rid</c> and
+    /// <c>a=simulcast:send</c>; an answer that takes no simulcast gets the largest size alone, and this side's own answers agree to none.
+    /// The checks are those of <see cref="RtpTransport.AddSender"/>.
     /// </summary>
     public IReadOnlyList<RtpEncodingParameters>? SendEncodings { get; init; }
 
@@ -322,6 +331,9 @@ public sealed record WebRtcTransceiverInit
 /// </summary>
 public sealed class WebRtcTransceiverNegotiation
 {
+    // What the exchange took of a sender with several encodings (RtpSenderParameters.SendRids).
+    internal IReadOnlyList<string>? SendRids { get; init; }
+
     internal WebRtcTransceiverNegotiation(
         ulong generation,
         WebRtcNegotiationRole localRole,
@@ -611,6 +623,7 @@ public sealed class WebRtcTransceiver
     private readonly RtpReceiver? receiver;
     private SdpMediaDirection direction;
     private IReadOnlyList<RtpCodecCapability> preferences = [];
+    private WebRtcTransceiverNegotiation? negotiation;
 
     internal WebRtcTransceiver(
         WebRtcPeerConnection owner,
@@ -705,7 +718,22 @@ public sealed class WebRtcTransceiver
     public WebRtcRejectionReason RejectionReason { get; internal set; }
 
     /// <summary>Gets the latest negotiation, or null before an exchange covered the transceiver or after it was rejected.</summary>
-    public WebRtcTransceiverNegotiation? Negotiation { get; internal set; }
+    public WebRtcTransceiverNegotiation? Negotiation
+    {
+        get => negotiation;
+        internal set
+        {
+            negotiation = value;
+            HasBeenNegotiatedToSend |= value?.Direction is SdpMediaDirection.SendRecv or SdpMediaDirection.SendOnly;
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether an exchange let this side send on the m-line. From then on every description names its track and sources, also one in
+    /// which it does not send (RFC 9429 section 5.2.2, as libwebrtc): a browser whose source goes and comes back with the same SSRC may show
+    /// no more pictures.
+    /// </summary>
+    internal bool HasBeenNegotiatedToSend { get; private set; }
 
     /// <summary>Gets the codecs the transceiver offers and accepts, in preference order: the preferences set with <see cref="SetCodecPreferences"/>, else the connection's.</summary>
     internal IReadOnlyList<RtpCodecCapability> CodecPreferences => preferences;

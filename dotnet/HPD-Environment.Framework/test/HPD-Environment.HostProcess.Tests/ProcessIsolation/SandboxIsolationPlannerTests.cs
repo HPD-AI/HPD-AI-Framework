@@ -1,7 +1,7 @@
 namespace HPD.Environment.HostProcess.Tests.ProcessIsolation;
 
 using FluentAssertions;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using Xunit;

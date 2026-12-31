@@ -1,19 +1,24 @@
 # HPD Environment Search Ripgrep
 
-This package owns the optional verified ripgrep binaries used by HPD
-Environment workspace search.
+This package has verified ripgrep binaries, and offers them as a program of an
+environment. `LocalEnvironment`, `DockerEnvironment` and
+`AppleVirtualizationEnvironment` have it from the start, as `rg`: agents can use
+it in their commands, and the search of the workspace file store starts it by
+name in the sandbox of whoever searches.
 
-The Agent coding harness never resolves or launches `rg` directly. It asks the
-workspace file store to search. The selected Environment provider supplies the
-process and filesystem boundary, while this package provisions the target
-executable through that same process boundary.
+```csharp
+environment.Programs["rg"] = "/usr/local/bin/rg";  // another one
+environment.Programs.Remove("rg");                 // none
+```
+
+Without it the search reads the files itself. It finds the same, more slowly.
 
 ## Bundled Targets
 
-- macOS arm64
-- macOS x64
+- macOS arm64 and x64
 - Linux x64, statically linked musl build
 - Linux arm64 musl, including the pinned loader and runtime libraries
+- Windows x64 and arm64
 
 Bundles are generated during packaging from pinned upstream releases. The
 manifest records the upstream version and SHA-256 digest for every bundle.
@@ -24,12 +29,6 @@ dotnet run --file pack/prepare-ripgrep-binaries.cs -- \
   --output-root obj/RipgrepPack
 ```
 
-The runtime writes the selected bundle into a random, owner-only temporary
-directory inside the execution unit. It invokes the resulting absolute path
-through the same `IProcessProvider` used for workspace commands. It never
-trusts a workspace or host `PATH` entry when a bundle is available.
-
-Search continues to use the managed fallback when the target has no bundle,
-the execution target cannot run POSIX shell tools, or bundle provisioning
-fails. The fallback preserves Grep behavior but does not provide ripgrep
-acceleration.
+The bundle for the sandbox's system is checked against its digest and unpacked
+once per version into the application data folder of the user who runs the
+application (`HPD/programs`). Sandboxes can only read it.

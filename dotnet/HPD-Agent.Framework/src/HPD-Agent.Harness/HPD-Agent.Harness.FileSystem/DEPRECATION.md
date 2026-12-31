@@ -46,6 +46,7 @@ agentConfig
         options.Configure(new CodingHarnessConfig()));
 
 await using var runtime = await new AgentRuntimeBuilder()
+    .WithEnvironment(new LocalEnvironment(workspacePath))
     .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
@@ -58,10 +59,9 @@ workspace, command, language-server, and TUI configuration.
 Use an HPD sandbox backend for code that is not trusted with the host
 filesystem or network:
 
-- [HPD Agent sandbox](../../HPD-Agent/Sandbox/README.md)
-  for backend-neutral process isolation.
-- the Docker Containers Environment provider
-  for container-backed execution and workspace projection.
+- `WithEnvironment(new LocalEnvironment(...))` for the operating system's
+  process isolation.
+- `WithEnvironment(new DockerEnvironment(...))` for containers.
 
 The application must provision only the workspace roots and process
 capabilities required by the task.

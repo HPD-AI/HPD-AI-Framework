@@ -124,7 +124,7 @@ public sealed class AgentDefinitions
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
-        ThrowIfInvalid(config);
+        ThrowIfInvalid(id, config);
 
         var now = DateTime.UtcNow;
         var created = new StoredAgent
@@ -169,7 +169,7 @@ public sealed class AgentDefinitions
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(config);
         ThrowIfReserved(id);
-        ThrowIfInvalid(config);
+        ThrowIfInvalid(id, config);
         var existing = await _catalog.Store.LoadAsync(id, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Agent definition '{id}' was not found.");
 
@@ -247,12 +247,12 @@ public sealed class AgentDefinitions
             IsDefault = isDefault
         };
 
-    private void ThrowIfInvalid(AgentConfig config)
+    private void ThrowIfInvalid(string agentId, AgentConfig config)
     {
         var parts = AgentConfigCopies.ProcessLocalParts(config).ToList();
         if (parts.Count > 0)
             throw new AgentDefinitionProcessLocalException(parts);
-        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits, _catalog.Composition);
+        AgentConfigValidator.ValidateAndThrow(config, _catalog.ValidationLimits, _catalog.Composition, agentId);
     }
 
     private void ThrowIfReserved(string id)

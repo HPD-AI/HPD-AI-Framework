@@ -6,6 +6,7 @@ using HPD.Agent.Goals;
 using HPD.Agent.Permissions;
 using HPD.Agent.Serialization;
 using HPD.Agent.Workflows;
+using HPD.Environment.Contracts;
 using Xunit;
 
 namespace HPD.Agent.Tests.AgentConfigSettings;
@@ -26,6 +27,8 @@ public class RunLayeringAcrossLevelsTests
         public required Func<AgentRunConfig, int?> Effective { get; init; }
         public required Func<int, int> Code { get; init; }
         public required string Pointer { get; init; }
+        /// <summary>A section of limits (Combine.Limit) has no member a reset can lift.</summary>
+        public bool Resettable { get; init; } = true;
         public string Name => Section.Name;
         public override string ToString() => Name;
 
@@ -36,14 +39,15 @@ public class RunLayeringAcrossLevelsTests
         public SubAgentRunDefaults ResetDefaults() { var defaults = new SubAgentRunDefaults(); RunSections.ToDefaults(Reset(), defaults); return defaults; }
     }
 
-    private static Row Make<T>(RunSection<T> section, Func<int, T> value, Func<T, int?> read, string pointer, Func<int, int>? code = null)
+    private static Row Make<T>(RunSection<T> section, Func<int, T> value, Func<T, int?> read, string pointer, Func<int, int>? code = null, bool resettable = true)
         where T : class, ISettings<T>, new() => new()
     {
         Section = section,
         Apply = (run, layer) => section.Set(run, value(layer)),
         Effective = run => read(section.Resolve(value(0), run)),
         Code = code ?? (static layer => layer),
-        Pointer = pointer
+        Pointer = pointer,
+        Resettable = resettable
     };
 
     private static int Parity(int layer) => layer % 2;
@@ -70,6 +74,9 @@ public class RunLayeringAcrossLevelsTests
         Make(RunSections.Security, static layer => new AgentSecuritySettings { Approval = layer % 2 == 1 ? AgentApprovalPolicy.AutoApprove : AgentApprovalPolicy.ReviewProtectedActions }, static value => value.Approval == AgentApprovalPolicy.AutoApprove ? 1 : 0, "/security/approval", Parity),
         Make(RunSections.Goals, static layer => new GoalSettings { Policies = new GoalPolicySettings { Completion = $"p{layer}" } }, static value => int.Parse(value.Policies.Completion[1..]), "/goals/policies/completion"),
         Make(RunSections.ToolGraph, static layer => new ToolGraphSettings { MaxSteps = 10 + layer }, static value => value.MaxSteps - 10, "/toolGraph/maxSteps"),
+        // Each layer grants one folder fewer than the layer below: the lesser wins, so the highest layer still decides.
+        Make(RunSections.Environment, static layer => new EnvironmentSettings { Files = AgentFileAccess.For(Enumerable.Range(layer, 10 - layer).Select(static folder => KeyValuePair.Create($"f{folder}", FolderAccess.ReadOnly))) },
+            static value => 10 - value.Files!.Folders.Count, "/environment/files", resettable: false),
         // A section declared in a library outside core (HPD-Agent.ExternalSettings.Fixture) is in the registry beside the core ones and layers at every level the same way.
         Make(ExtensionSections.Register<HPD.Agent.ExternalSettings.Fixture.BrowserSettings>().Run!, static layer => new HPD.Agent.ExternalSettings.Fixture.BrowserSettings { PageTimeoutSeconds = layer },
             static value => value.PageTimeoutSeconds, "/browser/pageTimeoutSeconds"),
@@ -77,6 +84,9 @@ public class RunLayeringAcrossLevelsTests
 
     public static IEnumerable<object[]> Sections => Rows.Select(static row => new object[] { row.Name });
     public static IEnumerable<object[]> DefaultsSections => Rows.Where(static row => row.Section.InDefaults).Select(static row => new object[] { row.Name });
+
+    public static IEnumerable<object[]> ResettableSections => Rows.Where(static row => row.Resettable).Select(static row => new object[] { row.Name });
+    public static IEnumerable<object[]> ResettableDefaultsSections => Rows.Where(static row => row.Resettable && row.Section.InDefaults).Select(static row => new object[] { row.Name });
 
     private static Row RowOf(string name) => Rows.Single(row => row.Name == name);
     private static AgentRunConfigurationException Fails(Action action) => Assert.Throws<AgentRunConfigurationException>(action);
@@ -155,7 +165,7 @@ public class RunLayeringAcrossLevelsTests
     }
 
     [Theory, MemberData(nameof(Sections))]
-    public void ParentRun_OnlyItsSecurityReachesTheChild_BeneathTheChildsOwn(string name)
+    public void ParentRun_OnlyItsSecurityAndEnvironmentReachTheChild_BeneathTheChildsOwn(string name)
     {
         var row = RowOf(name);
         int? Child(AgentRunConfig? parent, AgentRunConfig child)
@@ -164,7 +174,7 @@ public class RunLayeringAcrossLevelsTests
             return row.Effective(child);
         }
 
-        var inherits = name == "security" ? 1 : 0;
+        var inherits = name is "security" or "environment" ? 1 : 0;
         Assert.Equal(row.Code(inherits), Child(row.Run(1), new AgentRunConfig()));
         Assert.Equal(row.Code(2), Child(row.Run(1), row.Run(2)));
         Assert.Equal(row.Code(0), Child(null, new AgentRunConfig()));
@@ -205,7 +215,7 @@ public class RunLayeringAcrossLevelsTests
 
     // --- resets ---------------------------------------------------------------------------------------------------------------------
 
-    [Theory, MemberData(nameof(DefaultsSections))]
+    [Theory, MemberData(nameof(ResettableDefaultsSections))]
     public void Reset_InDescendantDefaults_ReturnsTheMemberToTheDefinition(string name)
     {
         var row = RowOf(name);
@@ -225,7 +235,7 @@ public class RunLayeringAcrossLevelsTests
         Assert.Equal(row.Code(3), row.Effective(restored.CreateRun()));
     }
 
-    [Theory, MemberData(nameof(Sections))]
+    [Theory, MemberData(nameof(ResettableSections))]
     public void Reset_InSubAgentEntries_ReturnsTheMemberToTheDefinition(string name)
     {
         var row = RowOf(name);
@@ -239,7 +249,7 @@ public class RunLayeringAcrossLevelsTests
         Assert.Equal(row.Code(2), row.Effective(again));
     }
 
-    [Theory, MemberData(nameof(Sections))]
+    [Theory, MemberData(nameof(ResettableSections))]
     public void Reset_InAWorkflowStack_ReturnsTheMemberToTheDefinition_AndAHigherValueWinsAgain(string name)
     {
         var row = RowOf(name);
@@ -256,7 +266,7 @@ public class RunLayeringAcrossLevelsTests
         Assert.Equal(row.Code(3), row.Effective(AgentRunConfig.Layer(row.Run(1), AgentRunConfig.Layer(row.Reset(), row.Run(3)))));
     }
 
-    [Theory, MemberData(nameof(Sections))]
+    [Theory, MemberData(nameof(ResettableSections))]
     public void Reset_AcrossTheWholeChain_SurvivesTheWireAtEveryLevel(string name)
     {
         var row = RowOf(name);
@@ -285,6 +295,8 @@ public class RunLayeringAcrossLevelsTests
             "/goals/toolAccess", "/goals/policies/completion", static run => run.Goals!.ToolAccess == GoalToolAccess.ReadOnly),
         new("toolGraph.excludedTools", static () => new AgentRunConfig { ToolGraph = new ToolGraphSettings { ExcludedTools = ["x"] } },
             "/toolGraph/excludedTools", "/toolGraph/maxSteps", static run => run.ToolGraph!.ExcludedTools.SequenceEqual(["x"])),
+        new("environment.commands", static () => new AgentRunConfig { Environment = new EnvironmentSettings { Commands = false } },
+            "/environment/commands", "/toolGraph/maxSteps", static run => run.Environment!.Commands == false),
     ];
 
     public static IEnumerable<object[]> NarrowCases => Narrow.Select(static item => new object[] { item.Name });
@@ -328,7 +340,7 @@ public class RunLayeringAcrossLevelsTests
     public void Narrowing_TheParentMade_IsNotLostToTheChildsReset(string name)
     {
         var item = NarrowOf(name);
-        if (!name.StartsWith("security", StringComparison.Ordinal)) return;   // only the security boundary reaches a child
+        if (!name.StartsWith("security", StringComparison.Ordinal) && !name.StartsWith("environment", StringComparison.Ordinal)) return;   // nothing else reaches a child
         var child = new AgentRunConfig { Resets = [item.Pointer] };
         Assert.Equal("override_narrow_violation", Fails(() => SubAgentRuntime.InheritControllerBoundary(child, item.Narrowed())).Code);
 
@@ -346,6 +358,7 @@ public class RunLayeringAcrossLevelsTests
         switch (name)
         {
             case "goals.toolAccess": Assert.Equal(GoalToolAccess.ReadOnly, RunSections.Goals.Resolve(item.Narrowed().Goals, run).ToolAccess); break;
+            case "environment.commands": Assert.False(RunSections.Environment.Resolve(item.Narrowed().Environment, run).Commands); break;
             case "toolGraph.excludedTools": Assert.Equal(["x"], RunSections.ToolGraph.Resolve(item.Narrowed().ToolGraph, run).ExcludedTools.ToArray()); break;
             default: Assert.True(item.Holds(new AgentRunConfig { Security = RunSections.Security.Resolve(item.Narrowed().Security, run) })); break;
         }

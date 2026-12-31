@@ -1,5 +1,5 @@
 using HPD.Agent.ToolHarness.Coding;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Coding.Debugging;

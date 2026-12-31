@@ -1,5 +1,5 @@
 using System.Text.Json;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated;
 

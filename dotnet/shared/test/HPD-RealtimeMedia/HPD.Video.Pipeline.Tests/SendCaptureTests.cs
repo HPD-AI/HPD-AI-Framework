@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Buffers;
 using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 
@@ -19,8 +20,126 @@ public sealed class SendCaptureTests
         Assert.Equal(15, rig.Frames.Count);
         Assert.True(rig.IsKeyFrame(rig.Frames[0]));
         Assert.All(rig.Frames.Skip(1), frame => Assert.False(rig.IsKeyFrame(frame)));
-        Assert.Equal(15, rig.Half.Statistics.FramesSent);
-        Assert.Equal(1, rig.Half.Statistics.KeyFramesEncoded);
+        Assert.Equal(15, rig.Half.Statistics.Encodings[0].FramesSent);
+        Assert.Equal(1, rig.Half.Statistics.Encodings[0].KeyFramesEncoded);
+    }
+
+    [Fact]
+    public async Task APictureSentAgain_IsAKeyFrameAtTheLinesPresent_AndIsNotCounted_AndTheNextFrameMapsAnew()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        var leases = new CountedPictures();
+
+        TimeSpan given = rig.Now;
+        Assert.True(rig.Half.TrySendAgain(leases.Frame(9, TimeSpan.FromSeconds(10))));
+        await rig.RunAsync(5);
+
+        WireFrame again = Assert.Single(rig.Frames);
+        Assert.True(rig.IsKeyFrame(again));
+        Assert.Equal(9, rig.Codecs.Inputs[^1].FirstSample);
+        Assert.Equal((0, 1), ((int)rig.Half.Statistics.FramesCaptured, (int)rig.Half.Statistics.Encodings[0].FramesSent));
+        Assert.InRange((again.At - given).TotalMilliseconds, 0, 5);
+
+        // Its capture time is not a mapping of the source: a frame captured right after it, written 440 ms later, is stamped
+        // by the line and not held to the 30 ms between the two capture times.
+        await rig.RunAsync(440);
+        await rig.WriteAsync(level: 11, capture: TimeSpan.FromSeconds(10.41));
+        WireFrame next = rig.Frames[^1];
+        Assert.Equal((next.At - given).TotalMilliseconds * 90, next.Timestamp - again.Timestamp);
+    }
+
+    [Fact]
+    public async Task APictureSentAgain_GivesWayToAFrameThatWaits_AndOneThatReplacesItCountsNoSkip()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        var leases = new CountedPictures();
+        Assert.True(rig.Write(level: 20));
+        Assert.True(rig.Half.TrySendAgain(leases.Frame(9)));
+        Assert.Equal(1, leases.Returned);
+        await rig.RunAsync(5);
+        Assert.Equal(20, Assert.Single(rig.Codecs.Inputs).FirstSample);
+
+        await using SendRig other = await SendRig.CreateAsync();
+        Assert.True(other.Half.TrySendAgain(leases.Frame(9)));
+        Assert.True(other.Write(level: 30));
+        Assert.Equal(2, leases.Returned);
+        await other.RunAsync(5);
+        Assert.Equal(30, Assert.Single(other.Codecs.Inputs).FirstSample);
+        Assert.Equal(0, other.Half.Statistics.FramesSkippedReplaced);
+
+        // Stopped, it takes nothing: the picture stays the caller's.
+        other.Half.Stop();
+        using OwnedVideoFrame refused = leases.Frame(9);
+        Assert.False(other.Half.TrySendAgain(refused));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStoppedHalf_GivesThePictureItHolds_WhetherSentOrStillWaiting(bool sent)
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        Assert.True(rig.Write(level: 40));
+        if (sent)
+        {
+            await rig.RunAsync(5);
+        }
+
+        rig.Half.HoldPicture();
+        rig.Half.Stop();
+        rig.Half.Close();
+
+        VideoHeldPicture held = Assert.NotNull(rig.Half.TakeHeld());
+        using OwnedVideoFrame picture = held.Picture;
+        Assert.Equal((sent, 40), (held.Sent, picture.Frame.Y.Data.Span[0]));
+        Assert.Null(rig.Half.TakeHeld());
+    }
+
+    [Fact]
+    public async Task AHalfStoppedWhileItEncodes_StillGivesThatPicture()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        Assert.True(rig.Write(level: 50));
+        rig.Codecs.BeforeEncode = () =>
+        {
+            rig.Half.HoldPicture();
+            rig.Half.Stop();
+        };
+
+        // The step closes the half itself, as a stepped one stopped from its own step does.
+        await rig.RunAsync(5);
+
+        VideoHeldPicture held = Assert.NotNull(rig.Half.TakeHeld());
+        using OwnedVideoFrame picture = held.Picture;
+        Assert.Equal(50, picture.Frame.Y.Data.Span[0]);
+    }
+
+    private sealed class CountedPictures
+    {
+        private static readonly VideoFrameFormat Shape = new() { PixelFormat = VideoPixelFormat.I420, Width = 640, Height = 360 };
+
+        public int Returned { get; private set; }
+
+        public OwnedVideoFrame Frame(byte level, TimeSpan? capture = null)
+        {
+            var lease = new Lease(this, new byte[Shape.ByteLength]);
+            lease.Memory.Span.Fill(level);
+            return new OwnedVideoFrame { Frame = VideoFrame.CreateContiguous(Shape, lease.Memory) with { CaptureTime = capture }, Lease = lease };
+        }
+
+        private sealed class Lease(CountedPictures owner, byte[] buffer) : IByteBufferLease
+        {
+            private bool disposed;
+
+            public Memory<byte> Memory => buffer;
+
+            public void Dispose()
+            {
+                Assert.False(disposed);
+                disposed = true;
+                owner.Returned++;
+            }
+        }
     }
 
     [Fact]
@@ -194,6 +313,9 @@ public sealed class SendCaptureTests
         Assert.Equal(sent, rig.Codecs.Inputs.Count);
         Assert.Equal(1, rig.Half.Statistics.FramesSkippedPaused);
 
+        // An encoding that was turned off gets nothing, and that says nothing about the link (design V-S6 section 2.2).
+        Assert.False(rig.Half.IsSendPaused);
+
         rig.Active(true);
         await rig.RunAsync(200);
 
@@ -224,6 +346,38 @@ public sealed class SendCaptureTests
         Assert.All(rig.FramesSince(sent), frame => Assert.False(rig.IsKeyFrame(frame)));
     }
 
+    // The call copies the value when it is told, so a change nobody is told of stays wrong for good.
+    [Fact]
+    public async Task EveryChangeOfThePause_IsTold_AlsoWhenTheShareStaysTheSame()
+    {
+        // Too little for the least that video asks for: paused while the encoding is on, and nothing about the link while it is off.
+        await using SendRig rig = await SendRig.CreateAsync(new RigOptions { FixedRate = 29_000 });
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.Equal([true], rig.PausesTold);
+
+        rig.Active(false);
+        await rig.RunAsync(50);
+        Assert.False(rig.Half.IsSendPaused);
+        Assert.Equal([true, false], rig.PausesTold);
+
+        rig.Active(true);
+        await rig.RunAsync(50);
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.Equal([true, false, true], rig.PausesTold);
+
+        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, true);
+        await rig.RunAsync(50);
+        Assert.False(rig.Half.IsSendPaused);
+        Assert.Equal([true, false, true, false], rig.PausesTold);
+
+        rig.Sender.UpdateEncodings(static encoding => encoding with { Active = false });
+        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, false);
+        rig.Sender.UpdateEncodings(static encoding => encoding with { Active = true });
+        await rig.RunAsync(50);
+        Assert.True(rig.Half.IsSendPaused);
+        Assert.True(rig.PausesTold.Last());
+    }
+
     // Design section 6.2, second row: the pacer holds more than MaxSendQueue.
     [Fact]
     public async Task AboveMaxSendQueue_FramesAreSkippedBeforeTheEncoder_UnlessAKeyFrameIsNeeded()
@@ -236,7 +390,7 @@ public sealed class SendCaptureTests
         await rig.RunAsync(40);
         int encoded = rig.Codecs.Inputs.Count;
         rig.Codecs.Size = key => key ? 3000 : 600;
-        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromMilliseconds(250));
+        Assert.True(rig.Sender.QueuedDuration(0) > TimeSpan.FromMilliseconds(250));
 
         await rig.SourceAsync(0.3);
 
@@ -250,7 +404,7 @@ public sealed class SendCaptureTests
 
         Assert.Equal(encoded + 1, rig.Codecs.Inputs.Count);
         Assert.True(rig.Codecs.Inputs[^1].KeyFrame);
-        Assert.True(rig.Sender.QueuedDuration < TimeSpan.FromMilliseconds(100));
+        Assert.True(rig.Sender.QueuedDuration(0) < TimeSpan.FromMilliseconds(100));
     }
 
     [Fact]
@@ -263,7 +417,7 @@ public sealed class SendCaptureTests
         await rig.WriteAsync();
         await rig.RunAsync(300);                          // the repeat came due and waits for the queue
         int encoded = rig.Codecs.Inputs.Count;
-        Assert.True(rig.Sender.QueuedDuration > TimeSpan.FromSeconds(1));
+        Assert.True(rig.Sender.QueuedDuration(0) > TimeSpan.FromSeconds(1));
 
         await rig.PliAsync();
         await rig.RunAsync(150);

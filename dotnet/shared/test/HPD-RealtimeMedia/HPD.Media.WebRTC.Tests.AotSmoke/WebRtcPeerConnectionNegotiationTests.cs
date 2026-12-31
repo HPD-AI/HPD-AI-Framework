@@ -359,12 +359,12 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         await using Pair pair = Pair.Create();
         WebRtcTransceiver local = Add(pair.Offerer);
         await pair.ConnectAsync();
-        uint before = local.Sender.Ssrc;
-        local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
+        uint before = local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault();
+        local.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = 960 });
 
         // The same clock keeps the SSRC; a codec at another clock rate starts a new one (RFC 3550 section 8.2: timestamps restart).
         await Pair.ExchangeAsync(pair.Offerer, pair.Answerer);
-        Assert.Equal(before, local.Sender.Ssrc);
+        Assert.Equal(before, local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         local.SetCodecPreferences([Pcmu]);
 
         // Audio goes on during the exchange: a packet that is still queued when the answer is applied counts too.
@@ -373,7 +373,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         {
             for (uint timestamp = 1920; !stop.IsCancellationRequested; timestamp += 960)
             {
-                local.Sender.Send(new RtpOutgoingPayload { Payload = new byte[20], Timestamp = timestamp });
+                local.Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[20], Timestamp = timestamp });
                 Thread.SpinWait(200);
             }
         });
@@ -381,7 +381,7 @@ public sealed class WebRtcPeerConnectionNegotiationTests
         await stop.CancelAsync();
         await sending;
 
-        Assert.NotEqual(before, local.Sender.Ssrc);
+        Assert.NotEqual(before, local.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
         Assert.Equal(8000, local.Sender.NegotiatedCodec!.ClockRate);
     }
 

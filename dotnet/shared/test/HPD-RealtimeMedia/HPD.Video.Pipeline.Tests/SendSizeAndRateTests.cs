@@ -122,7 +122,7 @@ public sealed class SendSizeAndRateTests
         Assert.Equal(1280, rig.Codecs.Inputs[^1].Width);
         await rig.SourceAsync(0.5, 1280, 720);
         Assert.Equal((640, 360), (rig.Codecs.Inputs[^1].Width, rig.Codecs.Inputs[^1].Height));
-        Assert.Equal(VideoQualityLimitationReason.Bandwidth, rig.Half.Statistics.QualityLimitationReason);
+        Assert.Equal(VideoQualityLimitationReason.Bandwidth, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
         EncodedInput changed = rig.Codecs.Inputs.First(input => input.Width == 640);
         Assert.True(changed.KeyFrame);
         Assert.Equal(200_000, rig.Codecs.Rates[^1].Bitrate);
@@ -135,8 +135,8 @@ public sealed class SendSizeAndRateTests
         Assert.Equal(960, rig.Codecs.Inputs[^1].Width);
         await rig.SourceAsync(5, 1280, 720);
         Assert.Equal(1280, rig.Codecs.Inputs[^1].Width);
-        Assert.Equal(VideoQualityLimitationReason.None, rig.Half.Statistics.QualityLimitationReason);
-        Assert.True(rig.Half.Statistics.QualityLimitationBandwidthDuration > TimeSpan.FromSeconds(3));
+        Assert.Equal(VideoQualityLimitationReason.None, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
+        Assert.True(rig.Half.Statistics.Encodings[0].QualityLimitationBandwidthDuration > TimeSpan.FromSeconds(3));
     }
 
     [Theory]
@@ -153,7 +153,7 @@ public sealed class SendSizeAndRateTests
 
         Assert.Equal(1280, rig.Codecs.Inputs[^1].Width);
         Assert.InRange(rig.Codecs.Inputs.Count - before, 18, 22);
-        Assert.Equal(VideoQualityLimitationReason.Bandwidth, rig.Half.Statistics.QualityLimitationReason);
+        Assert.Equal(VideoQualityLimitationReason.Bandwidth, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
         Assert.InRange(rig.Codecs.Rates[^1].FrameRate, 9, 11);
 
         rig.MaxBitrate(30_000);
@@ -184,6 +184,34 @@ public sealed class SendSizeAndRateTests
         Assert.Equal((640, 360), (rig.Codecs.Inputs[0].Width, rig.Codecs.Inputs[0].Height));
     }
 
+    [Fact]
+    public async Task ThePeersScaleAndFrameRate_ApplyOnTopOfTheEncodings_WhichStayAsTheyAre()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        rig.Encoding(e => e with { ScaleResolutionDownBy = 2 });
+        rig.Sender.PeerRequest = new RtpPeerVideoRequest(2, 10);
+
+        await rig.SourceAsync(2, 1280, 720);
+
+        Assert.Equal((320, 180), (rig.Codecs.Inputs[0].Width, rig.Codecs.Inputs[0].Height));
+        Assert.InRange(rig.Codecs.Inputs.Count, 19, 21);
+        Assert.Equal(2, rig.Sender.CurrentEncoding(0).ScaleResolutionDownBy);
+    }
+
+    [Fact]
+    public async Task TheLimitOnTheSendersTotal_HoldsTheEncoder()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(1, 1280, 720);
+        int free = rig.Codecs.Inputs[^1].Width;
+
+        rig.Sender.MaxTotalBitrate = 100_000;
+        await rig.SourceAsync(3, 1280, 720);
+
+        Assert.True(rig.Codecs.Inputs[^1].Width < free, $"{rig.Codecs.Inputs[^1].Width} is not below {free}");
+        Assert.True(rig.Half.Statistics.Encodings[0].TargetBitrate <= 100_000, $"{rig.Half.Statistics.Encodings[0].TargetBitrate}");
+    }
+
     [Theory]
     [InlineData(VideoEncoding.Vp8, "max-fs=920", 640, 360)]         // 920 macroblocks of 256 pixels
     [InlineData(VideoEncoding.H264, "max-fs=920", 640, 360)]
@@ -197,7 +225,7 @@ public sealed class SendSizeAndRateTests
         Assert.True(configuration.PeerLimits.Validate(configuration, out string? reason), reason);
         Assert.InRange(input.Width, width - 10, width + 60);
         Assert.InRange(input.Height, height - 10, height + 40);
-        Assert.Equal(VideoQualityLimitationReason.Other, rig.Half.Statistics.QualityLimitationReason);
+        Assert.Equal(VideoQualityLimitationReason.Other, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
     }
 
     [Fact]
@@ -234,8 +262,8 @@ public sealed class SendSizeAndRateTests
             await rig.RunAsync(5);
         }
 
-        Assert.Equal(VideoQualityLimitationReason.Cpu, rig.Half.Statistics.QualityLimitationReason);
-        Assert.Equal(TimeSpan.FromMilliseconds(60 * rig.Codecs.Inputs.Count), rig.Half.Statistics.TotalEncodeTime);
+        Assert.Equal(VideoQualityLimitationReason.Cpu, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
+        Assert.Equal(TimeSpan.FromMilliseconds(60 * rig.Codecs.Inputs.Count), rig.Half.Statistics.Encodings[0].TotalEncodeTime);
         Assert.True(rig.Half.Statistics.FramesSkippedReplaced > 0);
         rig.Codecs.BeforeEncode = null;
     }
@@ -302,7 +330,7 @@ public sealed class SendSizeAndRateTests
             await rig.NackAsync(packet.Sequence);
         }
 
-        long resent = rig.Sender.RetransmittedBitrate;
+        long resent = rig.Sender.RetransmittedBitrate(0);
         Assert.True(resent > 5_000, $"resent {resent}");
         await rig.SourceAsync(0.1);
 
@@ -317,12 +345,12 @@ public sealed class SendSizeAndRateTests
         rig.MaxBitrate(960_000);                                     // 4,000 bytes a frame at 30
         rig.Codecs.Size = _ => 9_000;
         await rig.SourceAsync(0.2);
-        Assert.Equal(0, rig.Half.Statistics.HugeFramesSent);
+        Assert.Equal(0, rig.Half.Statistics.Encodings[0].HugeFramesSent);
 
         rig.Codecs.Size = _ => 10_000;
         await rig.SourceAsync(0.2);
-        Assert.Equal(6, rig.Half.Statistics.HugeFramesSent);
-        Assert.Equal(960_000, rig.Half.Statistics.TargetBitrate);
-        Assert.Equal((640, 360), (rig.Half.Statistics.FrameWidth, rig.Half.Statistics.FrameHeight));
+        Assert.Equal(6, rig.Half.Statistics.Encodings[0].HugeFramesSent);
+        Assert.Equal(960_000, rig.Half.Statistics.Encodings[0].TargetBitrate);
+        Assert.Equal((640, 360), (rig.Half.Statistics.Encodings[0].FrameWidth, rig.Half.Statistics.Encodings[0].FrameHeight));
     }
 }

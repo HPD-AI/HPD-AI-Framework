@@ -10,31 +10,30 @@ using HPD.Environment.Contracts;
 /// </summary>
 internal interface IWorkspaceRipgrepExecutor
 {
-    /// <summary>Runs ripgrep against one provider-visible workspace root.</summary>
+    /// <summary>Runs ripgrep against the workspace the executor was made for.</summary>
     ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
         WorkspaceRootId rootId,
-        string executionRoot,
         WorkspaceSearchRequest request,
         CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Executes workspace ripgrep searches through an Environment process provider.
-/// The selected provider owns isolation, shells, and path visibility.
+/// The selected provider owns isolation, shells, and path visibility. A provider whose unit already is the limit passes
+/// its own isolation; otherwise the search may read only the searched root.
 /// </summary>
+/// <param name="executionRoot">The workspace's root as the unit's processes see it.</param>
 internal sealed class ProcessWorkspaceRipgrepExecutor(
     IProcessProvider processProvider,
     TargetHandle<ExecutionUnit> unit,
-    IWorkspaceRipgrepToolProvisioner? toolProvisioner = null)
+    string executionRoot,
+    ProcessIsolationPolicy? isolation = null)
     : IWorkspaceRipgrepExecutor
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
-    private WorkspaceRipgrepTool? _tool;
-    private bool _toolResolutionAttempted;
 
     public async ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
         WorkspaceRootId rootId,
-        string executionRoot,
         WorkspaceSearchRequest request,
         CancellationToken cancellationToken)
     {
@@ -44,14 +43,12 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         {
             return null;
         }
+        // Patterns are relative to where the search starts, so it runs there. What it finds is named from the workspace's root.
+        string directory = request.Root.RelativePath.Trim('/');
+        string workingDirectory = directory.Length == 0 ? executionRoot : $"{executionRoot.TrimEnd('/')}/{directory}";
         IReadOnlyList<string> arguments =
             WorkspaceRipgrep.BuildArguments(request, ".");
-        WorkspaceRipgrepTool? tool =
-            await ResolveToolAsync(cancellationToken)
-                .ConfigureAwait(false);
-        string script = WorkspaceRipgrep.BuildCommand(
-            tool,
-            arguments);
+        string script = WorkspaceRipgrep.BuildCommand(arguments);
         try
         {
             ProcessInvocationResult result =
@@ -64,7 +61,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                         {
                             FileName = "/bin/sh",
                             Arguments = ["-c", script],
-                            WorkingDirectory = executionRoot,
+                            WorkingDirectory = workingDirectory,
                         },
                         Io = new ProcessIoSpec
                         {
@@ -91,7 +88,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                             StopOnRunCancellation = true,
                             Timeout = request.Timeout,
                         },
-                        Isolation = new ProcessIsolationPolicy
+                        Isolation = isolation ?? new ProcessIsolationPolicy
                         {
                             Mode = ProcessIsolationMode.Isolated,
                             Filesystem = new FilesystemAccessPolicy
@@ -110,25 +107,6 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                                         Reason =
                                             "Workspace-scoped ripgrep search",
                                     },
-                                    .. tool is null
-                                        ? Array.Empty<PathAccessRule>()
-                                        :
-                                        new[]
-                                        {
-                                            new PathAccessRule
-                                            {
-                                                Kind =
-                                                    PathAccessRuleKind
-                                                        .AllowRead,
-                                                Path = new HostPath(
-                                                    tool.RootPath),
-                                                PatternKind =
-                                                    PathPatternKind
-                                                        .LiteralOrSubpath,
-                                                Reason =
-                                                    "Bundled ripgrep executable",
-                                            },
-                                        },
                                 ],
                                 Symlinks =
                                     SymlinkEvaluationPolicy
@@ -171,7 +149,7 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                     cancelled: false,
                     Encoding.UTF8.GetString(
                         result.Output.Stderr.CapturedBytes.Span),
-                    path => MapRelativePath(rootId, path));
+                    path => MapPath(rootId, directory, path));
             WorkspaceSearchResultSet resultSet =
                 result.Output.Stdout.Truncated &&
                 parsed.ResultSet.Status is
@@ -199,45 +177,12 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         }
     }
 
-    private async ValueTask<WorkspaceRipgrepTool?>
-        ResolveToolAsync(
-            CancellationToken cancellationToken)
-    {
-        if (_toolResolutionAttempted)
-        {
-            return _tool;
-        }
-        if (toolProvisioner is null)
-        {
-            _toolResolutionAttempted = true;
-            return null;
-        }
-        try
-        {
-            _tool = await toolProvisioner
-                .EnsureAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (
-            exception is IOException or
-                InvalidOperationException or
-                System.ComponentModel.Win32Exception)
-        {
-            _tool = null;
-        }
-        finally
-        {
-            _toolResolutionAttempted = true;
-        }
-        return _tool;
-    }
-
-    private static WorkspacePath? MapRelativePath(
+    private static WorkspacePath? MapPath(
         WorkspaceRootId rootId,
+        string directory,
         string path)
     {
-        string normalized = path.Replace('\\', '/')
-            .TrimStart('.', '/');
+        string normalized = $"{directory}/{path}";
         try
         {
             return new WorkspacePath(

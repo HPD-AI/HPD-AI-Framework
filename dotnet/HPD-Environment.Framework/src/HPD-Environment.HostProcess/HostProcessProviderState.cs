@@ -1,6 +1,7 @@
 namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Runtime;
 
 /// <summary>
@@ -27,8 +28,50 @@ internal sealed class HostProcessProviderState
     /// <summary>The unit's private temporary directory, created on first use (the Linux and macOS sandboxes).</summary>
     public string? PrivateTemp(string unitId) =>
         OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
-            ? _privateTemp.GetOrAdd(unitId, _ => HostProcessPrivateTemp.Create())
+            ? _privateTemp.GetOrAdd(unitId, _ => SandboxPrivateTemp.Create())
             : null;
+
+    private readonly Dictionary<string, WindowsUnitWorkspaces> _workspaces = new(StringComparer.Ordinal);
+
+    /// <summary>Lets the unit's processes, and no other unit's, into these folders and gives them these programs until the unit is deleted (Windows).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void GrantWorkspaces(string unitId, IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<SandboxProgram> programs)
+    {
+        lock (_workspaces)
+        {
+            if (!_workspaces.ContainsKey(unitId))
+                _workspaces[unitId] = new WindowsUnitWorkspaces(roots, programs);
+        }
+    }
+
+    /// <summary>The folders the unit's processes were let into, and as whom (Windows).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public WindowsUnitWorkspaces Workspaces(string unitId)
+    {
+        lock (_workspaces)
+        {
+            if (!_workspaces.TryGetValue(unitId, out var workspaces))
+                _workspaces[unitId] = workspaces = new WindowsUnitWorkspaces([]);
+            return workspaces;
+        }
+    }
+
+    /// <summary>Takes back what units that were never deleted were given.</summary>
+    public void ReleaseAllWorkspaces()
+    {
+        string[] units;
+        lock (_workspaces) units = [.. _workspaces.Keys];
+        foreach (string unitId in units)
+            ReleaseWorkspaces(unitId);
+    }
+
+    public void ReleaseWorkspaces(string unitId)
+    {
+        WindowsUnitWorkspaces? workspaces;
+        lock (_workspaces) _workspaces.Remove(unitId, out workspaces);
+        if (OperatingSystem.IsWindows())
+            workspaces?.Dispose();
+    }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Name, IDisposable Handle)> _desktops =
         new(StringComparer.Ordinal);
@@ -39,7 +82,7 @@ internal sealed class HostProcessProviderState
         _desktops.GetOrAdd(unitId, _ =>
         {
             var name = "HPD-Unit-" + Guid.NewGuid().ToString("N");
-            return (name, HPD.Environment.HostProcess.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
+            return (name, HPD.Environment.Sandboxing.Platforms.Windows.WindowsLaunchSecurity.CreateSharedDesktop(name));
         }).Name;
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<HPD.Environment.HostProcess.Sessions.WindowsAgentSession>>> _sessions =
@@ -86,6 +129,6 @@ internal sealed class HostProcessProviderState
     public void ReleasePrivateTemp(string unitId)
     {
         if (_privateTemp.TryRemove(unitId, out var root))
-            HostProcessPrivateTemp.Delete(root);
+            SandboxPrivateTemp.Delete(root);
     }
 }

@@ -6,6 +6,16 @@ using Xunit.Abstractions;
 namespace HPD.Media.RtpTransport.Tests;
 
 /// <summary>Runs only in Release builds, where async state machines are structs as they are in production.</summary>
+public sealed class ReleaseOnlyTheoryAttribute : TheoryAttribute
+{
+    public ReleaseOnlyTheoryAttribute()
+    {
+#if DEBUG
+        Skip = "Allocation measurements need a Release build; run dotnet test -c Release.";
+#endif
+    }
+}
+
 public sealed class ReleaseOnlyFactAttribute : FactAttribute
 {
     public ReleaseOnlyFactAttribute()
@@ -98,7 +108,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                sender.Send(new RtpOutgoingPayload
+                sender.Send(0, new RtpOutgoingPayload
                 {
                     Payload = payload,
                     Timestamp = timestamp += 960,
@@ -163,7 +173,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
             long target = path.Count + count;
             for (int i = 0; i < count; i++)
             {
-                sender.Send(new RtpOutgoingPayload
+                sender.Send(0, new RtpOutgoingPayload
                 {
                     Payload = payload,
                     Timestamp = timestamp += 960,
@@ -190,10 +200,13 @@ public sealed class AllocationTests(ITestOutputHelper output)
         Assert.True(allocated <= 16 * 1024, $"{allocated} bytes were allocated over {Measured} packets.");
     }
 
-    [ReleaseOnlyFact]
-    public async Task SendPath_SteadyVideo_AllocatesNothingPerPacket()
+    // Three encodings write their rids and share one turn in the pacer; each has a resend store and a keyframe tally of its own.
+    [ReleaseOnlyTheory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task SendPath_SteadyVideo_AllocatesNothingPerPacket(int encodings)
     {
-        const int DeepQueue = 256;
+        const int DeepQueue = 512;
         (RtpKeying left, _) = Keys.Pair();
         var path = new CountingPath();
         await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
@@ -208,7 +221,12 @@ public sealed class AllocationTests(ITestOutputHelper output)
             // A small store: every slot has its buffer before the measurement starts.
             VideoRetransmission = new RtpRetransmissionOptions { MaxAge = TimeSpan.FromSeconds(3), MaxPackets = 64 }
         });
-        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Wire.LocalSsrc });
+        RtpSender sender = transport.AddSender(new RtpSenderInit
+        {
+            Kind = RtpMediaKind.Video,
+            Ssrc = Wire.LocalSsrc,
+            Encodings = encodings == 1 ? [new RtpEncodingParameters()] : [new() { Rid = "q" }, new() { Rid = "h" }, new() { Rid = "f" }]
+        });
         transport.Apply(new RtpTransportParameters
         {
             HeaderExtensions =
@@ -216,7 +234,8 @@ public sealed class AllocationTests(ITestOutputHelper output)
                 new RtpHeaderExtension { Id = 3, Uri = RtpHeaderExtension.TransportSequenceNumberUri },
                 new RtpHeaderExtension { Id = 4, Uri = RtpHeaderExtension.MidUri },
                 new RtpHeaderExtension { Id = 6, Uri = RtpHeaderExtension.VideoOrientationUri },
-                new RtpHeaderExtension { Id = 7, Uri = RtpHeaderExtension.PlayoutDelayUri }
+                new RtpHeaderExtension { Id = 7, Uri = RtpHeaderExtension.PlayoutDelayUri },
+                new RtpHeaderExtension { Id = 10, Uri = RtpHeaderExtension.RidUri }
             ],
             Senders =
             [
@@ -232,7 +251,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         byte[] payload = new byte[1100];
         uint timestamp = 0;
 
-        void Send(int i) => Assert.True(sender.Send(new RtpOutgoingPayload
+        void Send(int i) => Assert.True(sender.Send(i % encodings, new RtpOutgoingPayload
         {
             Payload = payload,
             Timestamp = timestamp += 3000,
@@ -496,7 +515,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         transport.Apply(TransportKit.Parameters(sender, receiver));
         byte[] packet = Wire.Rtp(Wire.PeerSsrc, 1, 960);
         transport.ProcessDatagram(packet, packet.Length);
-        sender.Send(new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 0 });
+        sender.Send(0, new RtpOutgoingPayload { Payload = new byte[160], Timestamp = 0 });
 
         const int Reports = 300;
         void Report(int index)
@@ -578,7 +597,7 @@ public sealed class AllocationTests(ITestOutputHelper output)
         {
             for (int i = from; i < from + count; i++)
             {
-                sender.Send(new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
+                sender.Send(0, new RtpOutgoingPayload { Payload = payload, Timestamp = (uint)(i * 960) });
                 SpinUntilSent(path, (2L * i) + 1);
                 time.Advance(TimeSpan.FromMilliseconds(20));
                 transport.ProcessDatagram(nacks[i], nacks[i].Length);

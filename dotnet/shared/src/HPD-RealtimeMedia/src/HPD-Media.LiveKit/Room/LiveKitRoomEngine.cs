@@ -13,7 +13,7 @@ namespace HPD.Media.LiveKit;
 /// The protocol state machine of one room membership (design T-S9 section 6.3). One ordered event loop processes, in
 /// arrival order, the signal responses, the peer connection's events, timers, and the commands of the public API; every
 /// field below the loop marker is touched only by it. No application code runs on the loop except the caller's
-/// subscription selector (a predicate). Events leave through a bounded channel; snapshots are published for readers on
+/// subscription selectors (predicates). Events leave through a bounded channel; snapshots are published for readers on
 /// other threads.
 /// </summary>
 /// <remarks>
@@ -66,7 +66,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     private Dictionary<string, string> midToTrack = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LocalTrackState> localTracks = new(StringComparer.Ordinal);
     private LiveKitSubscriptionPermissions? permissions;
-    private Func<LiveKitParticipantInfo, bool>? selector;
+    private LiveKitSubscriptions subscriptions;
     private SessionDescription? lastOffer;
     private SessionDescription? lastAnswer;
     private string? refreshedToken;
@@ -82,7 +82,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         this.peer = peer;
         this.logger = logger;
         metrics = LiveKitMetrics.Get(options.MeterFactory);
-        selector = options.SubscribeAudio;
+        subscriptions = options.Subscriptions;
         // Data events have room of their own (DataReceiveCapacity), held by credits the pumps take before reading.
         events = Channel.CreateBounded<LiveKitRoomEvent>(new BoundedChannelOptions(options.EventCapacity + (options.Data ? options.DataReceiveCapacity : 0))
         {
@@ -124,7 +124,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
     /// <summary>Gets this side's tracks: published ones and ones waiting for the server.</summary>
     public IReadOnlyList<LiveKitLocalTrack> PublishedTracks => publishedTracks;
 
-    /// <summary>Gets the remote audio tracks arriving now.</summary>
+    /// <summary>Gets the remote tracks arriving now.</summary>
     public IReadOnlyList<LiveKitRemoteTrack> RemoteTracks => publishedRemoteTracks;
 
     /// <summary>Gets the events dropped because the event queue was full.</summary>
@@ -143,6 +143,17 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         {
             WebRtcPeerConnection current = peer;
             return current.State is WebRtcPeerConnectionState.Connected or WebRtcPeerConnectionState.Disconnected ? current.Transport.Bandwidth : null;
+        }
+    }
+
+    /// <summary>Gets whether the current peer connection's transport finds the path to this side limited; false while it is not connected.</summary>
+    public bool IsReceiveBandwidthLimited
+    {
+        get
+        {
+            WebRtcPeerConnection current = peer;
+            return current.State is WebRtcPeerConnectionState.Connected or WebRtcPeerConnectionState.Disconnected &&
+                current.Transport.Statistics.IsReceiveBandwidthLimited;
         }
     }
 
@@ -276,12 +287,24 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         }
     }
 
+    // With video codecs the server is asked to hold pictures back on a link too small for them, which keeps the voices whole.
+    private static ConnectionSettings ConnectionSettingsFor(LiveKitRoomOptions options)
+    {
+        var settings = new ConnectionSettings { AutoSubscribe = false };
+        if (options.PeerConnection.Codecs.Video is { Count: > 0 })
+        {
+            settings.SubscriberAllowPause = true;
+        }
+
+        return settings;
+    }
+
     private static JoinRequest CreateJoinRequest(LiveKitRoomOptions options)
     {
         var request = new JoinRequest
         {
             ClientInfo = LiveKitJoinRequestEncoding.CreateClientInfo(),
-            ConnectionSettings = new ConnectionSettings { AutoSubscribe = false },
+            ConnectionSettings = ConnectionSettingsFor(options),
             Metadata = options.Metadata ?? ""
         };
         if (options.Attributes is { } attributes)
@@ -447,6 +470,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         PeerInput peerEvent when ReferenceEquals(peerEvent.Source, peer) => OnPeerEventAsync(peerEvent.Event),
         SignalEndedInput ended when ReferenceEquals(ended.Source, signal) => OnSignalEndedAsync(ended.Closure),
         PublishTimeoutInput timedOut => OnPublishTimeoutAsync(timedOut.Track),
+        SettingsDueInput due => OnSettingsDueAsync(due.Track),
         CommandInput { WhenConnected: true } command when state == LiveKitRoomConnectionState.Reconnecting => Defer(command),
         CommandInput command => command.RunAsync(),
         RecoveryInput recoveryInput => OnRecoveryInputAsync(recoveryInput),
@@ -616,6 +640,11 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         public WebRtcPeerConnectionEvent Event { get; } = peerEvent;
     }
 
+    private sealed class SettingsDueInput(RemoteTrackState track) : Input
+    {
+        public RemoteTrackState Track { get; } = track;
+    }
+
     private sealed class PublishTimeoutInput(LocalTrackState track) : Input
     {
         public LocalTrackState Track { get; } = track;
@@ -690,6 +719,16 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         /// <summary>The m-line the track arrives on, or null.</summary>
         public LiveKitRemoteTrack? Mapped { get; set; }
 
+        public bool IsVideo => Info.Type == LiveKitTrackType.Video;
+
+        /// <summary>What was said to be wanted of a video track, or null: not wanted.</summary>
+        public LiveKitTrackSettings? Settings { get; set; }
+
+        /// <summary>When the last settings message was sent, and the timer of the one that waits for the spacing.</summary>
+        public long? SettingsSentAt { get; set; }
+
+        public ITimer? SettingsTimer { get; set; }
+
         /// <summary>The SSRCs the answer named for the track when it was mapped.</summary>
         public uint[] Ssrcs { get; set; } = [];
     }
@@ -715,6 +754,12 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
 
         /// <summary>Gets or sets the track id it had before a full rejoin while it is published again; otherwise null.</summary>
         public string? RepublishingFrom { get; set; }
+
+        /// <summary>
+        /// Gets or sets the qualities the server last asked for, a bit for each <see cref="VideoQuality"/> up to high, or null while it
+        /// has said nothing about the track as it is published now.
+        /// </summary>
+        public int? Qualities { get; set; }
     }
 
     /// <summary>Participant ids that no longer belong to a live participant, so late updates of them are dropped. Bounded.</summary>

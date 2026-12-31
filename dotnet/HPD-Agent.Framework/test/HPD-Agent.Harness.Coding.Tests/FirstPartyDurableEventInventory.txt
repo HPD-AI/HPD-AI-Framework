@@ -1,5 +1,6 @@
 # Fully-qualified first-party event types intentionally admitted to durable journals.
 # Keep this list explicit and sorted. Any addition or removal requires a deliberate review.
+HPD.Agent.EnvironmentPartReplacedEvent
 HPD.Agent.FunctionInvocationAuditedEvent
 HPD.Agent.Goals.GoalAwaitingInputEvent
 HPD.Agent.Goals.GoalBlockedEvent

@@ -12,6 +12,11 @@ public enum Combine
     /// accepted as it is and bounds the layers above it. A list that was set empty allows nothing.
     /// </summary>
     Subset,
+    /// <summary>
+    /// The higher layer's value is the most the lower one may keep: the result is the lesser of the two, and asking for more changes nothing.
+    /// For nullable permissions (booleans, enums ordered loosest to strictest, and the agent's environment access). Null sets no limit.
+    /// </summary>
+    Limit,
 }
 
 /// <summary>
@@ -57,6 +62,12 @@ public sealed class RunConfigAttribute : Attribute
 
     /// <summary>Gets the combine rule.</summary>
     public Combine Combine { get; }
+
+    /// <summary>
+    /// Gets or sets whether only code may set the member for a run. A run configuration that arrives as a document (over the web API, for
+    /// example) and names it is refused, because whoever sends one must not decide it.
+    /// </summary>
+    public bool CodeOnly { get; set; }
 }
 
 /// <summary>

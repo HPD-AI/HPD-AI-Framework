@@ -194,9 +194,6 @@ public partial class AgentRunConfig
     [JsonConverter(typeof(RunSettingsJsonConverter<AgentContextSettings>))]
     public AgentContextSettings? Context { get; set; }
 
-    /// <summary>Opaque workspace selection resolved and authorized by the host.</summary>
-    public AgentWorkspaceReference? Workspace { get; set; }
-
     /// <summary>Gets or sets this run's streaming behavior; a member left unset inherits the agent's <see cref="AgentConfig.Streaming"/>.</summary>
     [JsonConverter(typeof(RunSettingsJsonConverter<StreamingSettings>))]
     public StreamingSettings? Streaming { get; set; }
@@ -298,6 +295,34 @@ public partial class AgentRunConfig
     /// </summary>
     [JsonConverter(typeof(RunSettingsJsonConverter<CollapsingSettings>))]
     public CollapsingSettings? Collapsing { get; set; }
+
+    #endregion
+
+    #region Environment
+
+    /// <summary>
+    /// Gets or sets where this run works and the most it may use there. A <see cref="EnvironmentSettings.Name"/> or
+    /// <see cref="EnvironmentSettings.Sandbox"/> wins over the agent's own <see cref="AgentConfig.Environment"/>, for this run and the work it
+    /// starts; the session does not remember it, and files do not move. A subagent that names its own place keeps it; one that names none
+    /// works where the run does, and <see cref="SubAgentRunConfig"/> can choose for either.
+    /// </summary>
+    /// <remarks>
+    /// Only code can choose the place: a run configuration sent over the web API that names one is refused. Everything else here can only take
+    /// away from what the agent's definition has, and is also gone for the subagents the run starts.
+    /// </remarks>
+    [JsonConverter(typeof(RunSettingsJsonConverter<EnvironmentSettings>))]
+    public EnvironmentSettings? Environment { get; set; }
+
+    /// <summary>Where the run works. The runtime sets it; before that it is where the run works that caused this one.</summary>
+    [JsonIgnore]
+    internal RunPlace? Place { get; set; }
+
+    /// <summary>
+    /// Whether the place in the agent's definition does not count: the run carries on for one that worked in <see cref="Place"/>, or its agent
+    /// is a copy of the one that did, with that one's definition.
+    /// </summary>
+    [JsonIgnore]
+    internal bool FollowsCaller { get; set; }
 
     #endregion
 
@@ -496,6 +521,3 @@ public sealed partial record ReasoningOptions
         };
     }
 }
-
-/// <summary>References a workspace registered by the host application.</summary>
-public sealed record AgentWorkspaceReference(string Id);

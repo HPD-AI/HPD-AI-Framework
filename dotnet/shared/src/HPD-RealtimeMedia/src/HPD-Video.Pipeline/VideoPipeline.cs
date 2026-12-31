@@ -7,6 +7,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HPD.Video.Pipeline;
 
+/// <summary>The newest picture a pipeline's sending side held when it was disposed.</summary>
+/// <param name="Picture">The frame and its lease.</param>
+/// <param name="Sent">
+/// Whether the pipeline had dealt with it, having sent it or counted it as skipped: send it on with
+/// <see cref="VideoPipeline.TrySendAgain"/>. False when it still waited for its first time: write it to
+/// <see cref="VideoPipeline.OutboundVideo"/> as any frame.
+/// </param>
+public readonly record struct VideoHeldPicture(OwnedVideoFrame Picture, bool Sent);
+
 /// <summary>
 /// The video of one media section, sent, received or both. Frames written to <see cref="OutboundVideo"/> are encoded to what
 /// the bitrate carries and sent. Received packets become whole frames, only frames whose references were decoded reach the
@@ -56,7 +65,7 @@ public sealed class VideoPipeline : IAsyncDisposable
         {
             Send = new VideoSendHalf(
                 options.Sender, map, options.Codecs, options.Send, options.TimeProvider, logger, metrics, WakeEncoder, options.Stepped,
-                pausedChanged: options.SendPausedChanged, failed: options.SendFailed);
+                pausedChanged: options.SendPausedChanged, failed: options.SendFailed, keepSizesAlive: options.KeepSizesAlive);
             outbound = new OutboundSink(this, Send);
         }
     }
@@ -80,8 +89,9 @@ public sealed class VideoPipeline : IAsyncDisposable
     public IVideoSink? OutboundVideo => outbound;
 
     /// <summary>
-    /// Gets a value indicating whether the bitrate allocator gave the video nothing, so that rendering it is wasted work.
-    /// False when the pipeline does not send or sending has ended, and before the transport's first allocation
+    /// Gets a value indicating whether the bitrate allocator gave the video nothing although it is wanted, so that rendering it
+    /// is wasted work. False for an encoding that was turned off (<see cref="RtpEncodingParameters.Active"/>), when the pipeline
+    /// does not send or sending has ended, and before the transport's first allocation
     /// (<see cref="RtpSender.Allocation"/> is null then), though frames written meanwhile wait for it. It says nothing about
     /// a sender that cannot send for another reason.
     /// </summary>
@@ -89,6 +99,12 @@ public sealed class VideoPipeline : IAsyncDisposable
 
     /// <summary>Gets the media map in force.</summary>
     public RtpVideoMediaMap MediaMap => Volatile.Read(ref map);
+
+    /// <summary>
+    /// Gets the RTP packets with media received so far, or 0 when the pipeline does not receive. Padding, such as a server's
+    /// bandwidth probes, is not counted. Reading it allocates nothing.
+    /// </summary>
+    public long ReceivedMediaPackets => Receive?.MediaPackets ?? 0;
 
     /// <summary>Gets what the pipeline has done.</summary>
     public VideoPipelineStatistics Statistics
@@ -166,6 +182,34 @@ public sealed class VideoPipeline : IAsyncDisposable
     }
 
     /// <summary>
+    /// Says what the application wants of the received picture now. Paused, nothing is decoded and the peer is asked for no
+    /// keyframe, and the pause counts as no freeze and no dropped frame; on resume a keyframe is asked for at once. Telling the
+    /// peer to send less is the caller's, through its signaling.
+    /// </summary>
+    /// <param name="paused">Whether no picture is wanted.</param>
+    /// <param name="maxFrameRate">The most frames a second to deliver, or null for all: the others are dropped after decoding.</param>
+    /// <param name="inboundSink">
+    /// The sink to deliver to from now on, or null to keep the one in use. Another one than before says that the receiver
+    /// paused in between: nothing received until now is delivered to it.
+    /// </param>
+    /// <exception cref="InvalidOperationException">The pipeline does not receive.</exception>
+    public void SetReceiving(bool paused, double? maxFrameRate = null, IOwnedVideoFrameSink? inboundSink = null)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (Receive is null)
+        {
+            throw new InvalidOperationException("The pipeline does not receive.");
+        }
+
+        if (maxFrameRate is { } rate && !(rate > 0 && double.IsFinite(rate)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFrameRate), rate, "The frame rate must be above zero.");
+        }
+
+        Receive.SetReceiving(paused, maxFrameRate, inboundSink);
+    }
+
+    /// <summary>
     /// Asks the peer for a keyframe, for an application that lost its place. The request is repeated until a keyframe is
     /// decoded.
     /// </summary>
@@ -195,6 +239,36 @@ public sealed class VideoPipeline : IAsyncDisposable
         }
 
         Send.ForceKeyFrame();
+    }
+
+    /// <summary>
+    /// Sends a picture that another pipeline of the same source already sent or passed over, as
+    /// <see cref="DisposeTakingPictureAsync"/> gave it: as a keyframe, with the timestamp of a repeat, and counted neither as a
+    /// captured frame nor as a skipped one. A frame that was written before it and still waits wins, and this one is disposed.
+    /// </summary>
+    /// <param name="picture">The picture; the pipeline's to dispose when taken.</param>
+    /// <returns>False when the pipeline has stopped sending; the picture then stays the caller's.</returns>
+    /// <exception cref="InvalidOperationException">The pipeline does not send.</exception>
+    public bool TrySendAgain(in OwnedVideoFrame picture)
+    {
+        if (Send is null)
+        {
+            throw new InvalidOperationException("The pipeline does not send.");
+        }
+
+        return Send.TrySendAgain(picture);
+    }
+
+    /// <summary>
+    /// Disposes the pipeline as <see cref="DisposeAsync"/> does, and gives the newest picture its sending side still held, for
+    /// a pipeline that takes its place: a still picture is then not lost with the sender. Not for the pipeline's own threads.
+    /// </summary>
+    /// <returns>The picture, the caller's to dispose, or null when none was held.</returns>
+    public async ValueTask<VideoHeldPicture?> DisposeTakingPictureAsync()
+    {
+        Send?.HoldPicture();
+        await DisposeAsync().ConfigureAwait(false);
+        return Send?.TakeHeld();
     }
 
     /// <summary>

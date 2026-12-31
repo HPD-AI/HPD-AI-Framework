@@ -157,7 +157,9 @@ jobs:
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
-        sudo apt-get install -y gcc gcc-aarch64-linux-gnu
+        sudo apt-get install -y gcc gcc-aarch64-linux-gnu bubblewrap
+        # Ubuntu confines unprivileged user namespaces with AppArmor; the sandbox tests need them.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
     - name: Prepare bundled ripgrep
       if: matrix.collect-coverage

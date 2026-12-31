@@ -339,7 +339,7 @@ internal sealed class RtpAudioOutboundPump
         {
             // The sender copies the payload before it returns. A suppressed packet (no direction, inactive, no keys yet) counts as written: the media
             // timeline moves on while nobody can be sent to.
-            _ = sender.Send(new RtpOutgoingPayload
+            _ = sender.Send(0, new RtpOutgoingPayload
             {
                 Payload = staging.AsMemory(0, payload.Length),
                 Timestamp = timestamp,

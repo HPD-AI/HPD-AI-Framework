@@ -1,10 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using HPD.Agent.Sandbox;
-using HPD.Agent.Sandbox.Desktop;
-using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
+using HPD.Environment.Runtime;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Computer.LiveSmoke;
@@ -25,37 +23,14 @@ internal static partial class SessionDesktop
         var sentinel = $"hpd console clipboard {Guid.NewGuid():N}";
         if (!SetClipboardText(sentinel)) { Console.WriteLine("LIVE SMOKE FAILED: could not set this session's clipboard (the control)"); return 1; }
 
-        var request = new SandboxSessionRequest
+        await using var live = await LiveDesktop.OpenAsync(new SessionEnvironment(account)
         {
-            // What the session gives today, said honestly: no confinement, so neither a blocked network nor a filtered
-            // environment is asked for (the provider would refuse them there).
-            Isolation = ProcessIsolationPolicy.Default with
-            {
-                Mode = ProcessIsolationMode.Disabled,
-                Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted, RequireProxyMediation = false },
-                Environment = EnvironmentAccessPolicy.Default with { StripUnlistedVariables = false },
-                Interactive = ProcessInteractivePolicy.Default with { SessionAccount = account },
-            },
-            Unit = new SandboxUnitRequest
-            {
-                Services = [new SandboxServiceRequest { Name = "fixture", Command = [fixture], Restart = SandboxServiceRestart.Never }],
-            },
-        };
-        await using var sandbox = new EnvironmentSandboxMiddleware(new HostProcessProviderModule(), request,
-            serviceDiagnostics: line => Console.Error.WriteLine($"  | {line}"));
-        await sandbox.InitializeAsync();
-        var session = sandbox.Session!;
-        foreach (var service in session.Services!.Services)
-            Console.Error.WriteLine($"  (service {service.Name}: {service.State})");
-        await using var desktop = await SandboxComputer.StartAsync(session.Execution,
-            new SandboxComputerOptions(helper, Diagnostics: line => Console.Error.Write(line), Isolation: SandboxDesktop.ClientIsolation(session)),
-            Deadline.After(TimeSpan.FromSeconds(30)));
+            Desktops = { [LiveDesktop.Name] = new() { Apps = [new(OpenCheck.App, [fixture]) { StartWithDesktop = true }] } },
+        }, helper, TimeSpan.FromSeconds(30));
+        var desktop = await live.HelperAsync();
         if (desktop.Accessibility is null) { Console.WriteLine("LIVE SMOKE FAILED: the helper offers no accessibility backend"); return 1; }
 
-        WindowInfo? window = null;
-        for (var until = DateTime.UtcNow.AddSeconds(60); window is null && DateTime.UtcNow < until; await Task.Delay(250))
-            window = (await desktop.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)))).Windows
-                .FirstOrDefault(w => w.Title.IsKnown && w.Title.Value == FixtureSpec.WindowTitle);
+        var window = await LiveDesktop.WindowAsync(desktop.Accessibility, TimeSpan.FromSeconds(60));
         if (window is null)
         {
             var seen = await desktop.Accessibility.ListWindowsAsync(Deadline.After(TimeSpan.FromSeconds(5)));
@@ -86,6 +61,35 @@ internal static partial class SessionDesktop
         Check(after == sentinel, "this session's clipboard is untouched by the agent's clipboard writes", after is null ? "unreadable" : after == sentinel ? "the sentinel" : $"\"{after}\"");
         if (fails > 0) { Console.WriteLine("LIVE SMOKE FAILED: the Windows agent session is not separate"); return 1; }
         return code;
+    }
+
+    /// <summary>
+    /// What the session gives today, said honestly: no confinement, so neither a blocked network nor a filtered environment is asked for (the
+    /// provider would refuse them there). <see cref="LocalEnvironment"/> offers no such desktop until its apps can be confined.
+    /// </summary>
+    private sealed class SessionEnvironment(string account) : ProvisionedEnvironment(null)
+    {
+        protected override IReadOnlyList<NetworkEgressMode> InternetModes => [NetworkEgressMode.Unrestricted];
+        protected override SandboxInternet DesktopInternet => SandboxInternet.All;
+        protected override bool DesktopClientsConfined => false;
+
+        protected override ProcessIsolationPolicy BaseIsolation => ProcessIsolationPolicy.Default with
+        {
+            Mode = ProcessIsolationMode.Disabled,
+            Environment = EnvironmentAccessPolicy.Default with { StripUnlistedVariables = false },
+            Interactive = ProcessInteractivePolicy.Default with { SessionAccount = account },
+        };
+
+        protected override string? RejectDesktop(string name, DesktopDefinition desktop) => null;
+
+        protected override DesktopPlan PlanDesktop(DesktopDefinition desktop, SandboxSessionRequest request) => new(request with
+        {
+            Isolation = request.Isolation with { Network = NetworkEgressPolicy.Blocked with { Mode = NetworkEgressMode.Unrestricted, RequireProxyMediation = false } },
+            Services = [.. desktop.Apps.Select(app => new SandboxServiceRequest { Name = app.Name, Command = app.Command, Restart = SandboxServiceRestart.Never })],
+        }, Home: null);
+
+        protected override ISandboxProvisioningProvider CreateProvider() => new HostProcessProviderModule();
+        protected override string ExecutionPath(string name, FolderDefinition folder) => folder.Path;
     }
 
     // This session's clipboard, for the control: plain Win32, no window (OpenClipboard(0) belongs to the task).

@@ -51,6 +51,34 @@ public sealed class AppendOnlyHistoryTests : AgentTestBase
             Assert.Contains(expected, last);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AResultOfSeveralParts_IsTheSameInTheNextTurnAndAfterAReload(bool image)
+    {
+        var store = new InMemorySessionStore(TestEventApplication.Codec);
+        var model = new Model([Call("c1", "{}")], [new TextContent("a")], [new TextContent("b")], [new TextContent("c")]);
+        List<AIContent> parts = [new TextContent("two files\n"), new TextContent("""{"count":2}""")];
+        if (image)
+            parts.Add(new DataContent(new byte[] { 1, 2, 3 }, "image/png"));
+        var tool = AIFunctionFactory.Create(() => parts, "Look", "Looks.");
+
+        ThreadKey key;
+        await using (var agent = CreateAgentWithMiddlewaresAndSessionStore(DefaultConfig(), store, model, [], 5, tool))
+        {
+            key = (await agent.CreateSessionAsync("parts")).Key;
+            await agent.RunAsync("one", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+            await agent.RunAsync("two", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+        }
+        await using (var reloaded = CreateAgentWithMiddlewaresAndSessionStore(DefaultConfig(), store, model, [], 5, tool))
+            await reloaded.RunAsync("three", key.SessionId, key.ThreadId, cancellationToken: TestCancellationToken);
+
+        Assert.Equal(4, model.Requests.Count);
+        for (var i = 1; i < model.Requests.Count; i++)
+            AssertStartsWith(model.Requests[i - 1], model.Requests[i], i);
+        Assert.Contains(model.Requests[^1].Messages, static message => message.Contains("two files", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ASavedNotificationComesBackAsANotification_NotAsTheUser()
     {
@@ -242,9 +270,14 @@ public sealed class AppendOnlyHistoryTests : AgentTestBase
             TextReasoningContent thinking => $"think({thinking.Text};{thinking.ProtectedData})",
             TextContent text => $"text({text.Text})",
             FunctionCallContent call => $"call({call.CallId},{call.Name},{JsonSerializer.Serialize(call.Arguments, AIJsonUtilities.DefaultOptions)})",
-            FunctionResultContent result => $"result({result.CallId},{ModelHistory.TextOf(result.Result)})",
+            FunctionResultContent result => $"result({result.CallId},{ShownResult(result.Result)})",
             _ => content.GetType().Name
         }));
+
+        // Parts are shown as parts: a provider may put them together in its own way.
+        private static string? ShownResult(object? result) => result is IEnumerable<AIContent> parts
+            ? string.Join(" + ", parts.Select(static part => part is TextContent text ? $"part({text.Text})" : part is DataContent data ? data.Uri : part.GetType().Name))
+            : ModelHistory.TextOf(result);
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
             GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);

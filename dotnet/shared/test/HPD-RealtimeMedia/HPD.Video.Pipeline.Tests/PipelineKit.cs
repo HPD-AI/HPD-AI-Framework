@@ -468,7 +468,7 @@ internal sealed class PipelineKit : IDisposable
     private void DrainRtcp()
     {
         // Yielding, not sleeping: there are thousands of these in a run.
-        for (long from = Environment.TickCount64; !Transport.EgressIdle || Transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
+        for (long from = Environment.TickCount64; !Transport.EgressIdle || !Transport.AllocationsDelivered || Transport.FeedbackBuffersOutstanding != 0; Thread.Yield())
         {
             Assert.True(Environment.TickCount64 - from < 10_000, "Feedback was not sent.");
         }

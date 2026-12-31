@@ -8,9 +8,11 @@ that has none does not exist: no thread, no loop, no stream.
 - Sending: frames written to `OutboundVideo` are scaled to what the bitrate carries, encoded on a
   thread of the pipeline's own and packetised into the `RtpSender`. A newer frame replaces one that
   waits. A keyframe the peer asks for is made without being asked. `IsSendPaused` says that the
-  bitrate allocator gave the video nothing.
+  bitrate allocator gave a wanted encoding nothing.
 - Receiving: it reads an `RtpReceiver`, decodes on a thread of its own, delivers to `InboundVideo` or
-  `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one.
+  `InboundSink`, and asks the peer for a keyframe by itself while the picture needs one. `SetReceiving` pauses it (nothing is
+  decoded or asked for, a resume asks for a keyframe at once, and the pause is no freeze or drop), and caps the
+  rate frames are delivered at (`VideoPipelineOptions.ReceivePaused` and `MaxDeliveredFrameRate` at the start).
 - Times: the timestamps sent keep the spacing of the source's `CaptureTime`, held near the line the sender reports give, so no
   capture time (missing, repeated or going back) drops a frame. A received frame's `CaptureTime` is time since the call connected,
   by the sender's clock, when the pipeline has the call's `VideoPipelineOptions.CaptureTimeline`, and null otherwise.
@@ -120,7 +122,7 @@ if (await receive.InboundVideo!.ReadAsync(done.Token) is { } received)
 
 await Task.Delay(1000, done.Token);
 Console.WriteLine($"feedback {sending.Statistics.FeedbackPacketsReceived > 0}, {sending.Bandwidth.FeedbackMechanism}");
-Console.WriteLine($"encoded {send.Statistics.Send!.FramesEncoded}, decoded {receive.Statistics.Receive!.FramesDecoded}");
+Console.WriteLine($"encoded {send.Statistics.Send!.Encodings[0].FramesEncoded}, decoded {receive.Statistics.Receive!.FramesDecoded}");
 done.Cancel();
 await camera;
 ```
@@ -129,8 +131,16 @@ await camera;
 (`HPD-Calls.WebRTC`) runs these pipelines on its peer connection's transport for you. One pipeline may both send and receive: set `Sender` and `Receiver`. `Playout` is
 `VideoPlayout.Immediate` by default, which holds nothing back; `VideoPlayout.Smoothed` releases frames at their pace.
 
-LiveKit and SIP calls carry no video. There is no simulcast, scalable video coding or
-receive-side bandwidth estimation.
+SIP calls carry no video.
+
+**Several sizes (simulcast).** A pipeline sends what its sender has encodings for, one to three, the smallest first. Each size
+has its own encoder and packetizer and is scaled from the next larger one; all carry one timestamp for one source frame, and a
+size that is off costs nothing. `VideoSendSizes.For(width, height, options)` gives the sizes, rids and bitrates of a source: three
+from a long side of 960 pixels, two from 480, a screen at most two, never more than `VideoSendOptions.MaxEncodings`. A size is
+off while the rate does not carry it (the largest goes first), while the source is too small for it, or while encoding takes too
+long (`RtpSender.SetSuspended`, `VideoSendStatistics.Encodings`). Only the last size left is scaled down for the bitrate.
+`VideoPipelineOptions.KeepSizesAlive` sends each size at least 15 times a second, for a server that drops a quiet one.
+Receiving several sizes is not supported, and there is no scalable video coding.
 
 Disposing `OutboundVideo` ends sending and leaves receiving on. Disposing the pipeline ends both;
 it disposes neither the sender, the receiver nor their transport. `Statistics` has a `Send` and a

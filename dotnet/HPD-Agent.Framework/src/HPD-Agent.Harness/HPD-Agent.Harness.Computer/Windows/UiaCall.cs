@@ -30,7 +30,7 @@ internal static class UiaCall
         {
             return Evidence<T>.Unknown("timeout");
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return Classify<T>(e.HResult);
         }

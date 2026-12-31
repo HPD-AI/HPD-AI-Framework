@@ -73,6 +73,7 @@ namespace HPD.Agent.Hosting.Serialization;
 [JsonSerializable(typeof(AgentRunConfig))]
 [JsonSerializable(typeof(CollapsingSettings))]
 [JsonSerializable(typeof(ToolGraphSettings))]
+[JsonSerializable(typeof(EnvironmentSettings))]
 [JsonSerializable(typeof(ContainerRecoveryHistoryMode))]
 [JsonSerializable(typeof(CompactionSettings))]
 [JsonSerializable(typeof(AutomaticCompactionPolicy))]

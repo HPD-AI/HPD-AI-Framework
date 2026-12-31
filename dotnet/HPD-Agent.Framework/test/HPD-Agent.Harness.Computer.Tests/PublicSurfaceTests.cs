@@ -9,7 +9,7 @@ public class PublicSurfaceTests
     private static readonly string[] Expected =
     [
         // The harness and its settings
-        "ComputerHarnessConfig", "ComputerToolHarness", "DesktopApp", "DesktopAwareness", "OpeningView",
+        "ComputerHarnessConfig", "ComputerHostOptions", "ComputerToolHarness", "DesktopAwareness", "OpeningView",
         // Observe
         "ObserveClipboard", "ObserveFind", "ObserveRead", "ObserveRequest", "ObserveResult", "ObserveTable", "ObserveText", "ObserveTree",
         "ObserveWait", "ObserveWindows",

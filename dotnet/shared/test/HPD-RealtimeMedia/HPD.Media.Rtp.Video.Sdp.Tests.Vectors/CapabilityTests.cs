@@ -45,7 +45,7 @@ public sealed class CapabilityTests
             ],
             formats.Select(f => $"{f.PayloadType} {f.RtpMap.EncodingName}/{f.RtpMap.ClockRate} {f.Fmtp}"));
         Assert.All(formats, f => Assert.Equal(
-            ["nack", "nack pli", "ccm fir", "transport-cc"],
+            ["nack", "nack pli", "ccm fir", "transport-cc", "goog-remb"],
             f.RtcpFeedback.ToArray().Select(i => i.Parameters is null ? i.Type : i.Type + " " + i.Parameters)));
     }
 
@@ -71,6 +71,6 @@ public sealed class CapabilityTests
         Assert.True(Answer(Offer(formats), Local(formats), out SdpMediaSection answer));
         Assert.Equal(formats.Select(f => f.PayloadType), answer.PayloadTypes.ToArray());
         Assert.All(formats, f => Assert.Equal(f.Fmtp, FmtpOf(answer, f.PayloadType)));
-        Assert.Equal(formats.Length * 4, answer.RtcpFeedback.Length);
+        Assert.Equal(formats.Length * 5, answer.RtcpFeedback.Length);
     }
 }

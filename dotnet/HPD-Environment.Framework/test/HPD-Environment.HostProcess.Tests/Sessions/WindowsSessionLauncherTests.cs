@@ -21,7 +21,7 @@ public sealed class WindowsSessionLauncherTests : IAsyncLifetime
     {
         if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
         var me = WindowsIdentity.GetCurrent().User!;
-        _serving = Task.Run(() => WindowsSessionPipe.ServeAsync(_account, [me], (stream, admit) => SessionLauncherServer.RunAsync(stream, admit: admit),
+        _serving = Task.Run(() => WindowsSessionPipe.ServeAsync(_account, [me], (stream, admit, ct) => SessionLauncherServer.RunAsync(stream, ct: ct, admit: admit),
             line => { lock (_log) _log.Add(line); }, _stop.Token));
         return Task.CompletedTask;
     }
@@ -108,6 +108,42 @@ public sealed class WindowsSessionLauncherTests : IAsyncLifetime
         await c.SignalAsync(9, CancellationToken.None);
         var (_, _, exit) = await Drain(c);
         Assert.Equal(9, exit?.Signal);
+    }
+
+    [Fact]
+    public async Task Clients_that_leave_at_once_do_not_end_the_launcher()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using (await Start(["cmd.exe", "/d", "/c", "exit 0"])) { } // the server is up
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                await using var client = new System.IO.Pipes.NamedPipeClientStream(".", WindowsSessionPipe.Name(_account),
+                    System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+                await client.ConnectAsync(30_000);
+            }
+        })));
+        Assert.False(_serving!.IsCompleted, _serving.Exception?.ToString());
+        await using var c = await Start(["cmd.exe", "/d", "/c", "echo still here"]);
+        Assert.Contains("still here", (await Drain(c)).Out);
+    }
+
+    [Fact]
+    public async Task A_launcher_that_stops_ends_its_connections_and_another_can_start_at_once()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using (await Start(["ping.exe", "-n", "60", "127.0.0.1"]))
+        {
+            await _stop.CancelAsync();
+            await _serving!.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        using var stop = new CancellationTokenSource();
+        var next = WindowsSessionPipe.ServeAsync(_account, [], (_, _, _) => Task.CompletedTask, _ => { }, stop.Token);
+        Assert.False(next.IsCompleted, next.Exception?.ToString());
+        await stop.CancelAsync();
+        await next;
     }
 
     [Fact]

@@ -1,13 +1,13 @@
 # HPD-RealtimeMedia
 
-HPD-RealtimeMedia is a realtime audio call stack for .NET with no native WebRTC or SIP dependency.
-It answers and places browser calls over WebRTC (ICE with STUN and TURN, DTLS-SRTP, RTP and RTCP,
-SDP offer/answer, ICE restart), phone calls through a carrier's media streams (Twilio), and SIP
-calls from trunks, PBXs, and softphones, and hands your code PCM frames in and out. One handler
-runs every call, whatever route it arrives on. Browser calls can also carry a camera and a shared
-screen as VP8 (`call.Video`, `call.Screen`), off by default; phone and LiveKit calls carry no video. The layers below the call (codecs, RTP, RTCP, SRTP,
-SDP, ICE, SIP signaling) are separate packages you can use on their own. Everything is Native
-AOT-compatible.
+HPD-RealtimeMedia is a realtime audio and video call stack for .NET with no native WebRTC or SIP
+dependency. It answers and places browser calls over WebRTC (ICE with STUN and TURN, DTLS-SRTP, RTP
+and RTCP, SDP offer/answer, ICE restart), joins LiveKit rooms, answers and places phone calls through
+a carrier's media streams (Twilio), and SIP calls from trunks, PBXs, and softphones, and hands your
+code PCM frames in and out. One handler runs every call, whatever route it arrives on. Browser and
+LiveKit calls can also carry a camera and a shared screen (`call.Video`, `call.Screen`), off by
+default; SIP calls carry no video. The layers below the call (codecs, RTP, RTCP, SRTP, SDP, ICE, SIP
+signaling) are separate packages you can use on their own. Everything is Native AOT-compatible.
 
 ## Getting started
 
@@ -102,6 +102,93 @@ connects, and `CallEnded` reports every call once it closes:
 builder.Services.AddCalls<Agent>(options => options with { MaxCalls = 50 });
 ```
 
+## Video
+
+A browser call or a LiveKit call carries video only when its route is given `RtpVideoOptions`.
+`RealtimeMediaDefaults.Video` is VP8 through the bundled libvpx:
+
+```csharp
+builder.Services.AddCalls<Agent>()
+    .AddWebRtc(webrtc => webrtc with { Calls = webrtc.Calls with { Video = RealtimeMediaDefaults.Video } })
+    .AddLiveKit(builder.Configuration.GetSection("LiveKit"),
+        livekit => livekit with { Calls = livekit.Calls with { Video = RealtimeMediaDefaults.Video } });
+```
+
+The handler reads and writes frames. Each frame it reads is its own to dispose:
+
+```csharp
+call.Screen.ReceiveRequest = new VideoReceiveRequest { MaxWidth = 1280, MaxHeight = 720, MaxFrameRate = 1 };
+await foreach (OwnedVideoFrame picture in call.Screen.ReadAsync(ct))
+{
+    using (picture)
+    {
+        Console.WriteLine($"{picture.Frame.Format.Width}x{picture.Frame.Format.Height}");
+    }
+}
+```
+
+**Asking for a size and rate.** `ReceiveRequest` is the whole wish for one video: the largest width and
+height, the highest frame rate, or `VideoReceiveRequest.Paused`. Set it at any time; the newest one
+wins. The sender gives the nearest size it has, which can be larger: a LiveKit participant that shares a
+screen in 960x540 and 1920x1080 sends the second to one who asks for 1280x720. `Statistics` says what comes. A page with HPD's
+client follows it, and a LiveKit server is told it. Where the sender does not leave frames out, those
+above the rate are dropped here, after decoding.
+
+**A picture that nobody reads is not asked for.** Until the first read, and after no read for
+`RtpVideoOptions.UnreadTimeout` (60 s), the sender is told to send nothing and nothing is decoded. A
+read that waits counts as reading. The next picture then takes a request, a keyframe and a round trip.
+For a picture that must be there at once, start reading early and set `UnreadTimeout = null`.
+
+**Why a picture stands still.** `State.ReceivePause` and `State.SendPause` say it (`VideoPause`). When
+several reasons hold, the first in this table shows:
+
+| `VideoPause` | Receiving | Sending |
+| --- | --- | --- |
+| `Off` | the peer sends nothing, or muted | the peer takes nothing, or the call is not connected |
+| `Requested` | this side paused it | the peer paused it |
+| `NotRead` | nobody reads it here | |
+| `NotWatched` | | nobody in the LiveKit room watches it |
+| `Bandwidth` | the LiveKit server holds it back | the link carries none of the wanted sizes |
+
+**Several sizes.** A LiveKit camera is published in up to three sizes and a screen in up to two, by
+the size of its first frame, so that each viewer gets the one that fits. `VideoSendOptions.MaxEncodings`
+limits them. They cost processor time and upload: measured once at 720p with VP8, three sizes took
+17 ms of processor time a frame and one size at 2.5 Mbit/s took 11 ms, and the three targets add up to
+about 3.2 Mbit/s where one size takes 2.5. The largest size is turned off first when the link or the
+processor cannot carry it. Browser calls send one size.
+
+When HPD stops a size, its viewers in a LiveKit room see a still picture until the server notices and
+moves them to a smaller one: about a second for a camera, 2 to 4 seconds for a screen. The same holds when
+the link to HPD gets slow: at 300 kbit/s the received picture stood still for 6 to 9 seconds, until the
+server had lowered its size, while the voice went on with a gap of up to 0.3 seconds.
+
+**One picture for a whole LiveKit room.** A call's tracks are private, so an avatar written to ten calls
+is encoded and sent ten times. A broadcast is encoded and sent once:
+
+```csharp
+await using LiveKitRoomBroadcast everyone = await room.OpenBroadcastAsync();
+await everyone.PlayAsync(voice, picture);      // an IAudioSource and an IVideoSource, in step
+```
+
+See [`livekit-avatar.cs`](examples/livekit-avatar.cs),
+[`livekit-watch-screen.cs`](examples/livekit-watch-screen.cs) and
+[`HPD-Calls.LiveKit`](src/HPD-Calls.LiveKit/README.md).
+
+**From a page.** With HPD's client, `call.setVideoRequest('camera', { maxWidth: 640 })` asks the server
+for less, and `call.setReceiveVideo(true)` starts receiving video during a call. See the
+[client's README](../../../../typescript/hpd-realtime-media-client/README.md), which also says where
+browsers differ.
+
+**What does not work**
+
+- Receiving simulcast. HPD sends several sizes and receives one.
+- A page's own data channels get no answer: a call has no data API.
+- H.264 with a browser that has none, as some Firefox builds. HPD brings VP8, which every browser has;
+  H.264 needs your own OpenH264 (`HPD-Video.Codecs.OpenH264`).
+- A LiveKit size does not come back at once. After a size sent nothing for 500 ms, the server waits
+  2 s before it forwards it again; a larger size that was turned off and on is used after 10 s.
+- SIP calls carry no video. There is no scalable video coding.
+
 ## Phone calls
 
 Each route is added to the builder from configuration and served by the same handler. A
@@ -163,7 +250,7 @@ channels and forwarding DTMF, and hangs up both when either leaves.
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.1.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.2.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
 - `POST /offer` with `{sdp, type, pc_id, restart_pc}` answers a new call, or renegotiates the
@@ -254,7 +341,7 @@ MapCalls (AddWebRtc with OpenApi)
   first target. Python, Go, and C# are planned targets over the same IR.
 - The contract has three operations on one path: `SendOffer` (POST), `SendCandidates`
   (PATCH), and `HangUp` (DELETE); the reader refuses a document that differs.
-- `contracts/conformance/signaling.json` holds 28 fixtures every client runs, and the server's
+- `contracts/conformance/signaling.json` holds 29 fixtures every client runs, and the server's
   tests check the same fixtures against its own types and endpoint.
 - Tests keep the chain honest: the served document must equal the committed contract, and the
   committed client must equal a fresh generation.
@@ -272,7 +359,8 @@ dotnet run --project dotnet/shared/src/HPD-RealtimeMedia/tools/HPD-RealtimeMedia
 ## Packages
 
 `HPD-RealtimeMedia` holds every call kind and route with working defaults: WebRTC with
-BouncyCastle DTLS, Opus (bundled libopus) and G.711, SIP, carriers with Twilio, and `AudioBridge`.
+BouncyCastle DTLS, Opus (bundled libopus), G.711 and VP8 (bundled libvpx), LiveKit rooms, SIP,
+carriers with Twilio, and `AudioBridge`.
 `HPD-RealtimeMedia.Hosting` adds it to the generic host; `HPD-RealtimeMedia.AspNetCore` adds
 browser and carrier routes in ASP.NET Core on top of that. Reference `HPD-Calls.WebRTC` alone to
 supply your own DTLS implementation through `WebRtcCallOptions.Dtls`.
@@ -284,6 +372,7 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.RealtimeMedia.AspNetCore  AddWebRtc, AddTwilio, AddCarriers, MapCalls, CallProblem, the OpenAPI contract
   HPD.Calls                     Call, CallHost, ICallHandler, ICallDialer, CallAudio, CallDtmf
   HPD.Calls.WebRTC              WebRtcCall (on a WebRtcPeerConnection), WebRtcCallEndpoint
+  HPD.Calls.LiveKit             LiveKitRooms, LiveKitRoom, LiveKitCall, LiveKitRoomBroadcast
   HPD.Calls.Sip                 SipEndpoint, SipCall, trunks and presets, the SIP SDP profile and media
   HPD.Calls.Carriers            CarrierCall, CarrierCallEndpoint, the Carrier base for providers
   HPD.Calls.Carriers.Twilio     TwilioCarrier and Twilio Media Streams
@@ -306,6 +395,16 @@ dotnet/shared/src/HPD-RealtimeMedia/src/
   HPD.Media.Dtls.BouncyCastle   DTLS-SRTP handshake
   HPD.Media.WebRTC              WebRtcPeerConnection (bundled transceivers, DTLS, SRTP per SSRC), SDP negotiation, ICE, STUN, TURN
   HPD.Media.Stun                the STUN message codec
+  HPD.Media.LiveKit             the LiveKit room client and server API
+  HPD.Media.Sctp                SCTP for data channels
+  HPD.Media.Rtp.Video           the VP8 and H.264 payload formats
+  HPD.Media.Rtp.Video.Sdp       their SDP
+  HPD.Video.Primitives          video frames, frame pipes and pools
+  HPD.Video.Codecs              video codec contracts
+  HPD.Video.Codecs.Vpx          VP8 through libvpx
+  HPD.Video.Codecs.Vpx.Native   libvpx, per RID
+  HPD.Video.Codecs.OpenH264     H.264 through an OpenH264 library you supply
+  HPD.Video.Pipeline            VideoPipeline: encoding, sizes, decoding, playout
   HPD.Media.Sdp
   HPD.Media.Sdes                a=crypto lines (SDES, RFC 4568): parse, format, and SRTP material
   HPD.Media.Srtp

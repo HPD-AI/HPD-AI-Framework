@@ -209,7 +209,7 @@ public sealed class DebugPresentationEventTests : IDisposable
         stopped.HitBreakpointClientIds.Should().Equal("client-breakpoint");
     }
 
-    private HPD.Agent.Sandbox.RuntimeWorkspaceBinding Workspace()
+    private HPD.Agent.Middleware.RuntimeWorkspaceBinding Workspace()
         => TestRuntimeWorkspace.Create(_root);
 
     public void Dispose()

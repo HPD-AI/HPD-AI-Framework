@@ -270,6 +270,18 @@ internal static partial class LiveKitAudioLog
     [LoggerMessage(EventId = 5565, EventName = "LiveKitDialIdentityMismatch", Level = LogLevel.Warning,
         Message = "Call {CallId}: LiveKit SIP created participant {Actual}, not {Expected}; the call follows {Expected} and removes {Actual} when it ends.")]
     public static partial void DialIdentityMismatch(ILogger logger, string callId, string expected, string actual);
+
+    [LoggerMessage(EventId = 5571, EventName = "LiveKitCallVideoFailed", Level = LogLevel.Warning,
+        Message = "LiveKit call {CallId}: its {Source} video failed; the call and its sound go on.")]
+    public static partial void CallVideoFailed(ILogger logger, string callId, LiveKitTrackSource source, Exception exception);
+
+    [LoggerMessage(EventId = 5572, EventName = "LiveKitCallVideoNotRepublished", Level = LogLevel.Warning,
+        Message = "LiveKit call {CallId}: its {Source} video could not be published again in its new size; it stays as it was published.")]
+    public static partial void CallVideoNotRepublished(ILogger logger, string callId, LiveKitTrackSource source, Exception exception);
+
+    [LoggerMessage(EventId = 5573, EventName = "LiveKitBroadcastOpened", Level = LogLevel.Information,
+        Message = "LiveKit: broadcast {CallId} opened to the room {Room}.")]
+    public static partial void BroadcastOpened(ILogger logger, string callId, string room);
 }
 
 /// <summary>The log scope of a call's lines: <c>CallId</c>, <c>Route</c> and <c>Direction</c>, as the host writes them.</summary>

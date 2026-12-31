@@ -19,7 +19,6 @@ public sealed class AppleVirtualizationCleanupFinalizationPolicyTests
         CleanupFixture fixture = CreateFixture(FinalizationPolicy.OnExecutionUnitStop, CleanupPolicy.Default);
         fixture.Helper.EnqueueResponse(UnitResponse(ExecutionUnitPhase.Ready));
         fixture.Helper.EnqueueResponse(ProjectionFinalizationResponse("projection-1", new Digest("sha256", "unit-stop")));
-        fixture.Helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionRelease));
         fixture.Helper.EnqueueResponse(UnitResponse(ExecutionUnitPhase.Stopped));
         ExecutionUnitStatus unit = await fixture.UnitProvider.EnsureAsync(Metadata("unit-1"), fixture.UnitSpec, null);
 
@@ -29,7 +28,6 @@ public sealed class AppleVirtualizationCleanupFinalizationPolicyTests
         fixture.Helper.Requests.Select(request => request.Operation).Should().Equal(
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProjectionFinalize,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
         fixture.Ledger.TryGetContentProjection(ProjectionRef()).Succeeded.Should().BeFalse();
     }
@@ -101,7 +99,6 @@ public sealed class AppleVirtualizationCleanupFinalizationPolicyTests
             manifestDigest: null,
             succeeded: false,
             state: AppleVirtualizationGuestAgentProjectionFinalizationState.UnsupportedKind));
-        fixture.Helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionRelease));
         fixture.Helper.EnqueueResponse(UnitResponse(ExecutionUnitPhase.Stopped));
         ExecutionUnitStatus unit = await fixture.UnitProvider.EnsureAsync(Metadata("unit-1"), fixture.UnitSpec, null);
 
@@ -112,7 +109,6 @@ public sealed class AppleVirtualizationCleanupFinalizationPolicyTests
         fixture.Helper.Requests.Select(request => request.Operation).Should().Equal(
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProjectionFinalize,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop);
     }
 
@@ -165,7 +161,7 @@ public sealed class AppleVirtualizationCleanupFinalizationPolicyTests
     {
         var ledger = new AppleVirtualizationProviderStateLedger();
         var helper = new FakeAppleVirtualizationHelperClient();
-        var projectionProvider = new AppleVirtualizationContentProjectionProvider(helper, ledger);
+        var projectionProvider = new AppleVirtualizationContentProjectionProvider(helper, ledger, []);
         SeedHost(ledger);
         ContentProjectionSpec projectionSpec = ProjectionSpec(finalizationPolicy);
         SeedProjectedProjection(ledger, projectionSpec);

@@ -51,7 +51,9 @@ const page = `<!doctype html><body><button id="play">play</button><script type="
     return el.currentTime - first > 0.3;
   };
   const kinds = el => (el.srcObject?.getTracks() ?? []).map(t => t.kind).sort().join('+');
-  window.t = { RealtimeCall, RealtimeMediaError, createPeer, sleep, element, until, connect, flowing, advancing, kinds, events };
+  // An offer in words; the data channel's section has no direction.
+  const shape = offer => offer.map(s => s.kind + (s.direction ? ' ' + s.direction : '')).join(', ');
+  window.t = { shape, RealtimeCall, RealtimeMediaError, createPeer, sleep, element, until, connect, flowing, advancing, kinds, events };
   window.ready = true;
 
   // Playwright's evaluate counts as a user's gesture, so what must run without one starts here.
@@ -72,6 +74,7 @@ const scenarios = {
     await t.until('the voice', () => call.remoteAudio);
     await t.flowing(peer, 'audio', 'packets');
     const sections = peer.offers[0].map(s => s.kind + ' ' + s.direction);
+    if (peer.channel) throw new Error('an audio call has a data channel');
     const audio = document.querySelector('audio');
     const playing = await t.advancing(audio);
     await call.sendDtmf('12#');
@@ -85,8 +88,8 @@ const scenarios = {
     const screenElement = t.element();
     const { peer, call } = await t.connect({}, { camera: true, receiveVideo: true, videoElement, screenElement });
     const offer = peer.offers[0];
-    const shape = offer.map(s => s.kind + ' ' + s.direction).join(', ');
-    if (shape !== 'audio sendrecv, video sendrecv, video recvonly') throw new Error(shape);
+    const shape = t.shape(offer);
+    if (shape !== 'audio sendrecv, video sendrecv, video recvonly, application') throw new Error(shape);
     if (!offer[0].msid || offer[0].msid !== offer[1].msid) throw new Error('voice and camera are not one stream: ' + offer[0].msid + ' ' + offer[1].msid);
     await t.flowing(peer, 'video');
     await t.until('pictures', () => videoElement.videoWidth === 320 && screenElement.videoWidth === 640);
@@ -155,13 +158,13 @@ const scenarios = {
     if (peer.offers[0].length !== 1) throw new Error('an audio call offered video');
     await call.shareScreen();
     await t.flowing(peer, 'screen');
-    const before = peer.offers.at(-1).map(s => s.kind + ' ' + s.direction).join(', ');
+    const before = t.shape(peer.offers.at(-1));
     await call.setCamera(true);
     await t.flowing(peer, 'video');
     const camera = await peer.received('video');
     const screen = await peer.received('screen');
     const offer = peer.offers.at(-1);
-    if (before !== 'audio sendrecv, video inactive, video sendonly' || !(screen.width > camera.width)) throw new Error(JSON.stringify({ before, camera, screen }));
+    if (before !== 'audio sendrecv, video inactive, video sendonly, application' || !(screen.width > camera.width)) throw new Error(JSON.stringify({ before, camera, screen }));
     if (offer[1].msid !== offer[0].msid || offer[2].msid === offer[0].msid) throw new Error('streams');
     await call.close();
     return `share offered [${before}]; camera ${camera.width}x${camera.height} on the first video section, screen ${screen.width}x${screen.height} on the second`;
@@ -173,13 +176,13 @@ const scenarios = {
     await t.flowing(peer, 'video');
     await t.until('the picture', () => videoElement.videoWidth === 320);
     if (!videoElement.muted || !(await t.advancing(videoElement))) throw new Error('not playing muted');
-    const before = peer.offers[0].map(s => s.kind + ' ' + s.direction).join(', ');
+    const before = t.shape(peer.offers[0]);
     await call.setMicrophone(true);
     await t.flowing(peer, 'audio', 'packets');
-    const after = peer.offers.at(-1).map(s => s.kind + ' ' + s.direction).join(', ');
-    if (after !== 'video sendrecv, video recvonly, audio sendonly') throw new Error(after);
+    const after = t.shape(peer.offers.at(-1));
+    if (after !== 'video sendrecv, video recvonly, application, audio sendonly') throw new Error(after);
     const offer = peer.offers.at(-1);
-    if (offer[2].msid !== offer[0].msid) throw new Error('the voice is not with the camera');
+    if (offer[3].msid !== offer[0].msid) throw new Error('the voice is not with the camera');
     await t.flowing(peer, 'video');
     await call.close();
     return `before [${before}], after [${after}], server received the voice`;
@@ -274,6 +277,48 @@ const scenarios = {
     if (after < before) throw new Error('counters went back');
     await call.close();
     return `${peer.connections} server connections; new offer [${offer}]; same local tracks; frames sent ${before} then ${after}`;
+  },
+
+  'the server asks for less, then nothing, then everything; the page asks of the server': async () => {
+    const { peer, call } = await t.connect({}, { camera: true, receiveVideo: true });
+    call.setVideoRequest('camera', { maxWidth: 160 });
+    await t.until('the channel', () => peer.channel?.readyState === 'open');
+    await t.until('the page\'s wish', () => peer.wishes.length);
+    // Chrome makes a picture smaller by itself while its bandwidth estimate is low, so what arrives is bounded from above
+    // and what the client set is read from the sender.
+    const encoding = () => call.peerConnection.getTransceivers()[1].sender.getParameters().encodings[0];
+    await t.flowing(peer, 'video');
+    peer.ask({ source: 'camera', maxWidth: 320, maxFrameRate: 10 });
+    await t.until('the smaller picture', async () => (await peer.received('video')).width <= 320 && encoding().maxFramerate === 10);
+    if (Math.abs(encoding().scaleResolutionDownBy - 2) > 1e-6) throw new Error('scale ' + encoding().scaleResolutionDownBy);
+    peer.ask({ source: 'camera', paused: true });
+    await t.sleep(500);
+    const paused = (await peer.received('video')).frames;
+    await t.sleep(1000);
+    if ((await peer.received('video')).frames !== paused || encoding().active) throw new Error('frames go on after a pause');
+    peer.ask({ source: 'camera' });
+    await t.flowing(peer, 'video');
+    if (!encoding().active || encoding().scaleResolutionDownBy !== 1 || encoding().maxFramerate !== undefined) throw new Error(JSON.stringify(encoding()));
+    const wish = JSON.stringify(peer.wishes);
+    await call.close();
+    return `at most 320 wide when asked, nothing while paused, unlimited again; the server got ${wish}`;
+  },
+
+  'video received only after connect, then not': async () => {
+    const videoElement = t.element();
+    const { peer, call } = await t.connect({}, { videoElement });
+    const ufrag = () => /a=ice-ufrag:(\S+)/.exec(call.peerConnection.localDescription.sdp)[1];
+    const before = ufrag();
+    await t.until('the voice', () => call.remoteAudio);
+    const voice = videoElement.srcObject.getAudioTracks()[0];
+    await call.setReceiveVideo(true);
+    await t.until('the picture', () => videoElement.videoWidth === 320);
+    await call.setReceiveVideo(false);
+    if (call.remoteVideo !== null) throw new Error('the picture is still there');
+    if (ufrag() !== before || videoElement.srcObject.getAudioTracks()[0] !== voice || !(await t.advancing(videoElement))) throw new Error('the voice was disturbed');
+    const offer = t.shape(peer.offers.at(-1));
+    await call.close();
+    return `picture came and went on the same ICE credentials and voice track; last offer [${offer}]`;
   },
 
   'a server that never writes video does not hold the voice back': async () => {

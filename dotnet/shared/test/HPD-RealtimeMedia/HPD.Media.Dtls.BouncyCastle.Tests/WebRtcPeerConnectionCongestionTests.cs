@@ -281,12 +281,12 @@ public sealed partial class WebRtcPeerConnectionTests
 
             // The answer that negotiates RTX already names the stream it will be sent on (RFC 5576 section 4.2): the FID group and both sources.
             WebRtcTransceiver transceiver = connection.Transceivers[0];
-            uint rtxSsrc = transceiver.Sender.RtxSsrc;
+            uint rtxSsrc = transceiver.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
             Assert.NotEqual(0u, rtxSsrc);
-            Assert.NotEqual(transceiver.Sender.Ssrc, rtxSsrc);
+            Assert.NotEqual(transceiver.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault(), rtxSsrc);
             Assert.Equal(rtxSsrc, transceiver.Sender.GetParameters().Encodings[0].RtxSsrc);
-            Assert.Contains("a=ssrc-group:FID " + transceiver.Sender.Ssrc + " " + rtxSsrc, lines);
-            Assert.Contains(lines, line => Regex.IsMatch(line, "^a=ssrc:" + transceiver.Sender.Ssrc + " cname:"));
+            Assert.Contains("a=ssrc-group:FID " + transceiver.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault() + " " + rtxSsrc, lines);
+            Assert.Contains(lines, line => Regex.IsMatch(line, "^a=ssrc:" + transceiver.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault() + " cname:"));
             Assert.Contains(lines, line => Regex.IsMatch(line, "^a=ssrc:" + rtxSsrc + " cname:"));
 
             // A re-answer is the same in those lines, byte for byte.
@@ -294,7 +294,7 @@ public sealed partial class WebRtcPeerConnectionTests
             Assert.Equal(WebRtcSessionStatus.Success, again.Status);
             string[] reanswer = Lines((await connection.CreateAnswerAsync()).Sdp);
             Assert.Equal(SourceLines(lines), SourceLines(reanswer));
-            Assert.Equal(rtxSsrc, transceiver.Sender.RtxSsrc);
+            Assert.Equal(rtxSsrc, transceiver.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
         }
 
         // Audio offers carry no RTX, and the group is never written without it.
@@ -318,8 +318,8 @@ public sealed partial class WebRtcPeerConnectionTests
         string[] lines = Lines((await connection.CreateAnswerAsync()).Sdp);
 
         Assert.Same(added, connection.Transceivers[0]);
-        uint media = added.Sender.Ssrc;
-        uint rtx = added.Sender.RtxSsrc;
+        uint media = added.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault();
+        uint rtx = added.Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault();
         Assert.NotEqual(0u, rtx);
         Assert.Contains("a=ssrc-group:FID " + media + " " + rtx, lines);
         foreach (uint ssrc in new[] { media, rtx })
@@ -342,7 +342,7 @@ public sealed partial class WebRtcPeerConnectionTests
         await using (connection)
         {
             string[] lines = Lines(answer);
-            Assert.Equal(0u, connection.Transceivers[0].Sender.RtxSsrc);
+            Assert.Equal(0u, connection.Transceivers[0].Sender.CurrentEncoding(0).RtxSsrc.GetValueOrDefault());
             Assert.DoesNotContain(lines, line => line.StartsWith("a=ssrc-group", StringComparison.Ordinal));
             Assert.Single(lines, line => line.StartsWith("a=ssrc:", StringComparison.Ordinal) && line.Contains("cname:", StringComparison.Ordinal));
         }

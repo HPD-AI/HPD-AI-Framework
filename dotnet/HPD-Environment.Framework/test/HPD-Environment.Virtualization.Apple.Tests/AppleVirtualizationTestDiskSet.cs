@@ -18,6 +18,33 @@ internal static class AppleVirtualizationTestDiskSet
         ];
     }
 
+    /// <summary>The settings of a guest that boots, with empty files for its disks. The helper of the test is all that sees them.</summary>
+    public static AppleVirtualizationProviderOptions BootingGuest(string directory)
+    {
+        string File(string name)
+        {
+            string path = System.IO.Path.Combine(directory, name);
+            System.IO.File.WriteAllText(path, string.Empty);
+            return path;
+        }
+
+        System.IO.Directory.CreateDirectory(directory);
+        string helper = File("helper");
+        System.IO.File.SetUnixFileMode(helper, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return new()
+        {
+            HelperPath = helper,
+            GuestImage = new()
+            {
+                SerialLogPath = System.IO.Path.Combine(directory, "serial.log"),
+                KernelPath = File("kernel"),
+                InitrdPath = File("initrd"),
+                DiskAttachments = Create(File("system.img"), File("runtime.img"), File("apps.img")),
+            },
+            FeatureGates = new() { EnableRealHelperActivation = true, EnableRealVmBoot = true },
+        };
+    }
+
     public static string? Path(
         AppleVirtualizationGuestImageOptions options,
         AppleVirtualizationDiskRole role) =>
