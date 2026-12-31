@@ -49,11 +49,45 @@ export function render(luma, source, number) {
 // A source that is stopped and made again goes on counting, so that a number going back is a fault.
 const numbers = {};
 
+/**
+ * Notes, for each connection this page makes from now on, why it is not there 6 s after it knows the other side: its states, its
+ * candidates and what became of their pairs. No credentials.
+ */
+export function explainConnections() {
+  const notes = window.__connections = [];
+  window.RTCPeerConnection = class extends RTCPeerConnection {
+    constructor(...args) {
+      super(...args);
+      const states = [];
+      const said = () => states.push(`${Math.round(performance.now())} ${this.iceGatheringState}/${this.iceConnectionState}/${this.connectionState}`);
+      for (const type of ['icegatheringstatechange', 'iceconnectionstatechange', 'connectionstatechange']) this.addEventListener(type, said);
+      this.addEventListener('signalingstatechange', () => {
+        if (this.signalingState === 'stable') setTimeout(() => explain().catch(error => notes.push(String(error))), 6000);
+      });
+      const explain = async () => {
+        if (['connected', 'closed'].includes(this.connectionState)) return;
+        const all = [...(await this.getStats()).values()];
+        const named = new Map(all.filter(r => /-candidate$/.test(r.type)).map(r => [r.id, `${r.candidateType} ${r.protocol} ${r.address}:${r.port}`]));
+        notes.push({
+          states, candidates: [...named.values()],
+          pairs: all.filter(r => r.type === 'candidate-pair').map(r => [named.get(r.localCandidateId), named.get(r.remoteCandidateId), r.state,
+            { sent: r.requestsSent, answered: r.responsesReceived, bytesSent: r.bytesSent, bytesReceived: r.bytesReceived }]),
+          dtls: all.filter(r => r.type === 'transport').map(r => r.dtlsState),
+          remote: (this.remoteDescription?.sdp ?? '').split('\r\n').filter(line => /^a=(candidate|setup|ice-options|ice-lite)/.test(line)),
+        });
+      };
+    }
+  };
+}
+
 /** A canvas stream of video `source`, thirty pictures a second; `drawn` hears each number as it is drawn. */
 export function pattern(source, drawn = () => {}) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
+  // On the page, small: Safari takes no picture of a canvas that is not drawn on one.
+  canvas.style.width = '32px';
+  document.body.append(canvas);
   const context = canvas.getContext('2d');
   const image = context.createImageData(WIDTH, HEIGHT);
   const pixels = new Uint32Array(image.data.buffer);
@@ -81,7 +115,7 @@ export function pattern(source, drawn = () => {}) {
     if (running) timer = setTimeout(draw, Math.max(0, start + count * 1000 / 30 - performance.now()));
   };
   draw();
-  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
+  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); canvas.remove(); } };
 }
 
 /** The SNR (dB) of the samples against their best sine at `frequency` plus DC, and its amplitude (as SipBridge.SineSnr). */

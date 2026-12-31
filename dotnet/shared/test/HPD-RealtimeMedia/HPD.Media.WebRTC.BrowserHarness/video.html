@@ -24,7 +24,9 @@
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
 
-    import { pattern } from '/video/source.js';
+    import { explainConnections, pattern } from '/video/source.js';
+
+    explainConnections();
 
     const PAGE_CAMERA = 1, PAGE_SCREEN = 2;
 
@@ -105,10 +107,17 @@
       element.playsInline = true;
       element.srcObject = new MediaStream([track]);
       void element.play();
-      const each = async () => {
-        const at = now();
-        const bitmap = await createImageBitmap(element).catch(() => null);
-        if (bitmap) watcher.postMessage({ kind, bitmap, at }, [bitmap]);
+      // Drawn and read here: an ImageBitmap does not reach a worker in Safari.
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const each = () => {
+        const at = now(), width = element.videoWidth, height = element.videoHeight;
+        if (width && height) {
+          if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+          context.drawImage(element, 0, 0);
+          const { data } = context.getImageData(0, 0, width, height);
+          watcher.postMessage({ kind, picture: { data, width, height }, at }, [data.buffer]);
+        }
         element.requestVideoFrameCallback(each);
       };
       element.requestVideoFrameCallback(each);

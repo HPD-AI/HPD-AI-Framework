@@ -63,6 +63,8 @@ async function closePage(page) {
   await page.screenshot(join(outDir, `${name}-path-${currentPath().id}-${++shots}.png`)).catch(() => {});
   const errors = await page.evaluate(() => window.__errors).catch(() => []);
   if (errors?.length) note('page errors', errors.slice(0, 5));
+  const unconnected = await page.evaluate(() => window.__connections).catch(() => []);
+  if (unconnected?.length) note('connections that were not there after 6 s', unconnected.slice(0, 3));
   pageStalls(await page.evaluate(() => window.__stalls).catch(() => []));
 }
 
@@ -725,7 +727,10 @@ async function ownDevices() {
   const hpdWidth = () => hpd.pictures.at(-1)?.[3], pageWidth = () => own.pictures.at(-1)?.[2];
   try {
     await page.click('#start');
-    const started = await run('started');
+    // Not waited for in the page: devices that never open would hold the driver up, and say nothing.
+    let started;
+    const opened = await timeUntil(async () => (started = await page.evaluate(() => Promise.race([window.page.started(), new Promise(done => setTimeout(done, 200))]))), 30000, 100);
+    if (opened.ms === null) throw new Error(`the call did not start in 30 s: ${JSON.stringify(await run('starting'))}`);
     if (!started || started.failed) throw new Error(`the call did not start: ${started?.failed ?? 'the click did nothing'}`);
     id = started.pcId;
     const connected = await timeUntil(async () => (await run('status', 1e9, 1e9)).state === 'connected', 30000, 100);

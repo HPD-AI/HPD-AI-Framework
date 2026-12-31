@@ -70,15 +70,8 @@ function watchVideo(kind, readable) {
 // A picture as an element showed it: its luma is computed from its colours; the levels are calibrated as any capture's are.
 function pictureJudge(kind) {
   const judge = videoJudge(kind);
-  const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
-  const context = canvas.getContext('2d', { willReadFrequently: true });
   let luma = new Uint8Array(0);
-  return (at, bitmap) => {
-    const { width, height } = bitmap;
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-    context.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const { data } = context.getImageData(0, 0, width, height);
+  return (at, { data, width, height }) => {
     if (luma.length < width * height) luma = new Uint8Array(width * height);
     for (let i = 0; i < width * height; i++) luma[i] = (77 * data[4 * i] + 150 * data[4 * i + 1] + 29 * data[4 * i + 2]) >> 8;
     judge(at, luma, 0, width, width, height);
@@ -119,7 +112,7 @@ function watchAudio(readable, beepsOnly) {
 
 const judges = new Map();
 
-onmessage = ({ data: { kind, readable, bitmap, samples, rate, at } }) => {
+onmessage = ({ data: { kind, readable, picture, samples, rate, at } }) => {
   const isAudio = kind === 'audio' || kind === 'ownAudio';
   const failed = error => postMessage({ kind, error: String(error) });
   if (readable) {
@@ -128,7 +121,7 @@ onmessage = ({ data: { kind, readable, bitmap, samples, rate, at } }) => {
   }
   try {
     if (!judges.has(kind)) judges.set(kind, isAudio ? soundJudge(kind === 'ownAudio') : pictureJudge(kind));
-    judges.get(kind)(at, isAudio ? samples : bitmap, rate);
+    judges.get(kind)(at, isAudio ? samples : picture, rate);
   } catch (error) {
     failed(error);
   }
