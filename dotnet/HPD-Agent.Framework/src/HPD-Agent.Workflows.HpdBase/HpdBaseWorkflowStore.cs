@@ -42,7 +42,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     public async Task SaveAsync(StoredGraph graph, CancellationToken ct = default)
     {
         var definition = ToDefinition(graph);
-        (await Collection.UpsertAsync(Key(graph.GraphId), definition, definition, cancellationToken: ct)
+        (await Collection.UpsertAsync(Key(graph.GraphId), definition, cancellationToken: ct)
             .ConfigureAwait(false)).RequireValue();
     }
 
@@ -50,7 +50,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     {
         var definition = ToDefinition(graph);
         var saved = await Collection.UpsertAsync(
-            Key(graph.GraphId), definition, definition, RecordUpsertExistenceCondition.CreateOnly,
+            Key(graph.GraphId), definition, RecordUpsertExistenceCondition.CreateOnly,
             cancellationToken: ct).ConfigureAwait(false);
         if (saved is BaseFailure<BaseUpsertResult<HpdBaseWorkflowDefinition>> failure &&
             failure.Status == OperationStatus.Conflict)
@@ -74,7 +74,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 
         // The record's revision makes the check and the write one step.
         var saved = await Collection.UpsertAsync(
-            Key(graph.GraphId), definition, definition, RecordUpsertExistenceCondition.UpdateOnly, revision, ct)
+            Key(graph.GraphId), definition, RecordUpsertExistenceCondition.UpdateOnly, revision, ct)
             .ConfigureAwait(false);
         if (saved is BaseFailure<BaseUpsertResult<HpdBaseWorkflowDefinition>> failure &&
             failure.Status is OperationStatus.Conflict or OperationStatus.NotFound)

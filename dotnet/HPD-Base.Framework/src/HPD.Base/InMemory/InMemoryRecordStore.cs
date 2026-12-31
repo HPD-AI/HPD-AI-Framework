@@ -4843,8 +4843,8 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
                 BaseRecordMutationKind.Replace => item.Replace?.Payload,
                 BaseRecordMutationKind.Patch => MergeCapturePatch(current?.Payload, item.Patch?.Patch),
                 BaseRecordMutationKind.Upsert when current is null => item.Upsert?.CreatePayload,
-                BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdatePayload,
-                BaseRecordMutationKind.Upsert => MergeCapturePatch(current?.Payload, item.Upsert?.UpdatePayload),
+                BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdateBranchPayload,
+                BaseRecordMutationKind.Upsert => MergeCapturePatch(current?.Payload, item.Upsert?.UpdateBranchPayload),
                 _ => null,
             };
             if (payload is null) return current;

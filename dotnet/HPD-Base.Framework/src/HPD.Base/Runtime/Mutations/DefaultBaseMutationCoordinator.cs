@@ -1048,7 +1048,7 @@ internal sealed class DefaultBaseMutationCoordinator(
                     Collection = collection,
                     Principal = principal,
                     Operation = context,
-                    Patch = upsertRequest.UpdatePayload,
+                    Patch = upsertRequest.UpdateBranchPayload,
                     RemovedFieldIds = []
                 }, cancellationToken).ConfigureAwait(false)
                 : await schemaValidator.ValidateReplaceAsync(new BasePayloadValidationRequest
@@ -1056,7 +1056,7 @@ internal sealed class DefaultBaseMutationCoordinator(
                     Collection = collection,
                     Principal = principal,
                     Operation = context,
-                    Payload = upsertRequest.UpdatePayload
+                    Payload = upsertRequest.UpdateBranchPayload
                 }, cancellationToken).ConfigureAwait(false);
             if (!updateValidation.IsSuccess() || updateValidation.Value is null)
                 return Failure<BaseMutationCommand, BaseValidatedPayload>(updateValidation);
@@ -1086,7 +1086,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             Patch = preparedUpsert?.UpdateMode == RecordUpsertUpdateMode.Patch
                 ? new RecordPatchRequest
                 {
-                    Patch = preparedUpsert.UpdatePayload,
+                    Patch = preparedUpsert.UpdateBranchPayload,
                     RemovedFieldIds = [],
                     ExpectedRevision = preparedUpsert.ExpectedRevision
                 }
@@ -1094,7 +1094,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             Replace = preparedUpsert?.UpdateMode == RecordUpsertUpdateMode.Replace
                 ? new RecordReplaceRequest
                 {
-                    Payload = preparedUpsert.UpdatePayload,
+                    Payload = preparedUpsert.UpdateBranchPayload,
                     ExpectedRevision = preparedUpsert.ExpectedRevision
                 }
                 : item.Replace,
@@ -1140,8 +1140,8 @@ internal sealed class DefaultBaseMutationCoordinator(
             Upsert = item.Upsert is null ? null : item.Upsert with
             {
                 CreatePayload = AddInitialSequence(item.Upsert.CreatePayload),
-                UpdatePayload = item.Upsert.UpdateMode == RecordUpsertUpdateMode.Replace
-                    ? AddInitialSequence(item.Upsert.UpdatePayload) : item.Upsert.UpdatePayload,
+                UpdatePayload = item.Upsert is { UpdateMode: RecordUpsertUpdateMode.Replace, UpdatePayload: { } replacement }
+                    ? AddInitialSequence(replacement) : item.Upsert.UpdatePayload,
             },
         });
     }
@@ -1199,7 +1199,8 @@ internal sealed class DefaultBaseMutationCoordinator(
             BaseRecordMutationKind.Patch => item.Patch is not null && item.RecordId is not null,
             BaseRecordMutationKind.Replace => item.Replace is not null && item.RecordId is not null,
             BaseRecordMutationKind.Delete => item.Delete is not null && item.RecordId is not null,
-            BaseRecordMutationKind.Upsert => item.Upsert is not null && item.RecordId is null,
+            BaseRecordMutationKind.Upsert => item.Upsert is not null && item.RecordId is null
+                && (item.Upsert.UpdatePayload is not null || item.Upsert.UpdateMode == RecordUpsertUpdateMode.Replace),
             _ => false
         };
     }

@@ -326,7 +326,7 @@ internal sealed class HPDBaseDataProtectionXmlRepository :
         CancellationToken cancellationToken)
     {
         BaseBatchBuilder batch = OpenSession().Atomic(identity);
-        batch.Upsert(AuthDataProtectionKeyRecordV1.Collection, RecordId.Create(id), record, record,
+        batch.Upsert(AuthDataProtectionKeyRecordV1.Collection, RecordId.Create(id), record,
             RecordUpsertExistenceCondition.CreateOnly);
         return await batch.CommitAsync(cancellationToken).ConfigureAwait(false);
     }

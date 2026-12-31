@@ -66,7 +66,6 @@ public sealed class HpdBaseScoreStore : IScoreStore
             .UpsertAsync(
                 RecordId.Create(RecordKey("score", record.Id)),
                 stored,
-                stored,
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -91,7 +90,6 @@ public sealed class HpdBaseScoreStore : IScoreStore
         await _session.Collection(HpdBaseEvaluationRun.Collection)
             .UpsertAsync(
                 RecordId.Create(RecordKey("run", record.Id)),
-                stored,
                 stored,
                 cancellationToken: ct)
             .ConfigureAwait(false);

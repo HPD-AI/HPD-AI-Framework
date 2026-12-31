@@ -257,6 +257,23 @@ public sealed class ResultStoreTests : IAsyncLifetime
         Assert.Equal(BaseGraphSnapshotStore.Kept, (await store.ListSnapshotsAsync("g").ToListAsync()).Count);
     }
 
+    [Fact]
+    public async Task ALargeSnapshot_AndALargeResult_AreKept()
+    {
+        _hosts.Add(await BaseGraphTestHost.CreateAsync(sqlite: _file));
+        var large = new string('x', 15 * 1_048_576);
+        var snapshots = await SnapshotsAsync("base");
+        for (var run = 1; run <= 3; run++)
+            await snapshots.SaveSnapshotAsync("g", new GraphSnapshot { NodeFingerprints = new() { ["n"] = large }, GraphHash = "h", InputHash = "i", Timestamp = Noon.AddDays(run) });
+        Assert.Equal(large.Length, (await snapshots.GetLatestSnapshotAsync("g"))!.NodeFingerprints["n"].Length);
+        Assert.Equal(3, (await snapshots.ListSnapshotsAsync("g").ToListAsync()).Count);
+
+        var cache = await CacheAsync("base");
+        for (var write = 0; write < 2; write++)
+            await cache.SetAsync("f", new CachedNodeResult { Outputs = new() { ["model"] = large }, CachedAt = Noon });
+        Assert.Equal(large, (await cache.GetAsync("f"))!.Outputs["model"]);
+    }
+
     // ===== All together, on disk =====
 
     [Fact]

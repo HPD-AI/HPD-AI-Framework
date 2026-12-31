@@ -385,8 +385,8 @@ internal class FakeRecordStore : IAtomicRecordStore
                     BaseRecordMutationKind.Patch when current is not null => BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Patch!.Patch),
                     BaseRecordMutationKind.Replace => item.Replace!.Payload,
                     BaseRecordMutationKind.Upsert when current is null => item.Upsert!.CreatePayload,
-                    BaseRecordMutationKind.Upsert when item.Upsert!.UpdateMode == RecordUpsertUpdateMode.Patch => BasePolicyRuntimeSimulation.MergePatchPayload(current!.Payload, item.Upsert.UpdatePayload),
-                    BaseRecordMutationKind.Upsert => item.Upsert!.UpdatePayload,
+                    BaseRecordMutationKind.Upsert when item.Upsert!.UpdateMode == RecordUpsertUpdateMode.Patch => BasePolicyRuntimeSimulation.MergePatchPayload(current!.Payload, item.Upsert.UpdateBranchPayload),
+                    BaseRecordMutationKind.Upsert => item.Upsert!.UpdateBranchPayload,
                     _ => null,
                 };
                 overlay[item.RecordId.Value] = item.RequestedKind == BaseRecordMutationKind.Delete ? null : new RecordEnvelope

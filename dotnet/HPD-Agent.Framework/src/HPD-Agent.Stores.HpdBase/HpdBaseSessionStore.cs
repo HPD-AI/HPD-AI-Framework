@@ -236,7 +236,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             .UpsertAsync(
                 SessionRecordId(session.Id),
                 stored,
-                stored,
                 cancellationToken: cancellationToken)).ConfigureAwait(false)).RequireValue();
     }
 

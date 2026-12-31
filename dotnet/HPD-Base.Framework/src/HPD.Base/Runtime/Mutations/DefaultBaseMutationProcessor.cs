@@ -1407,9 +1407,9 @@ internal sealed class DefaultBaseMutationProcessor(
             BaseRecordMutationKind.Patch when current is not null && item.Patch is not null =>
                 BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Patch.Patch),
             BaseRecordMutationKind.Upsert when current is null => item.Upsert?.CreatePayload,
-            BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdatePayload,
+            BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdateBranchPayload,
             BaseRecordMutationKind.Upsert when current is not null && item.Upsert is not null =>
-                BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Upsert.UpdatePayload),
+                BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Upsert.UpdateBranchPayload),
             _ => null,
         };
         if (payload is null) return current;
@@ -2371,7 +2371,7 @@ internal sealed class DefaultBaseMutationProcessor(
             RecordUpsertRequest? upsert = command.Upsert is null ? null : command.Upsert with
             {
                 CreatePayload = RecordCloneHelpers.ClonePayload(command.Upsert.CreatePayload),
-                UpdatePayload = RecordCloneHelpers.ClonePayload(command.Upsert.UpdatePayload),
+                UpdatePayload = command.Upsert.UpdatePayload is { } update ? RecordCloneHelpers.ClonePayload(update) : null,
             };
             items.Add(new BaseAtomicMutationIntentItem
             {

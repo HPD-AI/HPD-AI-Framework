@@ -23,7 +23,8 @@ export type MutationId = string & { readonly [mutationBrand]: true };
 interface BaseMutationOptions { readonly mutationId?: MutationId; readonly recordId?: string; readonly expectedRevision?: string; readonly optimistic?: boolean; readonly retry?: "never" | "safe"; readonly signal?: AbortSignal; }
 export type BaseCreateOptions = Omit<BaseMutationOptions, "expectedRevision">;
 export type BaseExistingMutationOptions = Omit<BaseMutationOptions, "recordId">;
-export interface BaseUpsertRequest<TCreate, TUpdate> { readonly create: TCreate; readonly update: TUpdate; readonly updateMode: "patch" | "replace"; readonly condition?: "any" | "createOnly" | "updateOnly"; }
+/** Leave `update` out to write `create` whether the record exists or not; `updateMode` is then "replace". The request carries the value once. */
+export interface BaseUpsertRequest<TCreate, TUpdate> { readonly create: TCreate; readonly update?: TUpdate; readonly updateMode: "patch" | "replace"; readonly condition?: "any" | "createOnly" | "updateOnly"; }
 export interface BaseUpsertResult<T> { readonly outcome: "created" | "updated"; readonly record: T; }
 
 interface BaseCollectionClientSurface<T extends BaseCollectionDefinition> {
@@ -284,7 +285,7 @@ class BaseClientRuntime implements BaseQueryExecutor<unknown> {
     return validateMutationDto(definition, graph, kind, value);
   }
   private toWirePayload(collectionId: string, value: unknown): unknown { const definition = Object.values(this.#schema.collections).find(item => item.id === collectionId); if (definition === undefined || !isObject(value)) return value; return Object.fromEntries(Object.entries(value).map(([name, item]) => [definition.fields[name]?.wireName ?? name, item])); }
-  private toWireUpsert(collectionId: string, value: BaseUpsertRequest<unknown, unknown>): BaseUpsertRequest<unknown, unknown> { return { ...value, create: this.toWirePayload(collectionId, value.create), update: this.toWirePayload(collectionId, value.update) }; }
+  private toWireUpsert(collectionId: string, value: BaseUpsertRequest<unknown, unknown>): BaseUpsertRequest<unknown, unknown> { return { ...value, create: this.toWirePayload(collectionId, value.create), ...(value.update === undefined ? {} : { update: this.toWirePayload(collectionId, value.update) }) }; }
   private safeOptimistic(collectionId: string, value: unknown): unknown { const definition = Object.values(this.#schema.collections).find(item => item.id === collectionId); if (definition === undefined || !isObject(value)) return value; const allowed = new Set(Object.entries(definition.fields).filter(([, field]) => field.disclosureShape === "none").map(([name]) => name)); if ("create" in value && "update" in value) return { ...value, create: isObject(value.create) ? Object.fromEntries(Object.entries(value.create).filter(([key]) => allowed.has(key))) : value.create, update: isObject(value.update) ? Object.fromEntries(Object.entries(value.update).filter(([key]) => allowed.has(key))) : value.update }; return Object.fromEntries(Object.entries(value).filter(([key]) => allowed.has(key))); }
   private fromWireRecord(collectionId: string, value: unknown): unknown {
     if (!isRecord(value) || value.collectionId !== collectionId || value.id.length === 0) throw new TypeError("base.client.responseInvalid");
@@ -404,7 +405,7 @@ function upsertRequest(id: string, request: BaseUpsertRequest<unknown, unknown>,
   return {
     id,
     createPayload: { kind: "json", json: request.create },
-    updatePayload: { kind: "json", json: request.update },
+    ...(request.update === undefined ? {} : { updatePayload: { kind: "json", json: request.update } }),
     updateMode: request.updateMode,
     condition: request.condition ?? "any",
     ...(expectedRevision === undefined ? {} : { expectedRevision })
@@ -433,17 +434,19 @@ function toBatchItem(schema: BaseGeneratedSchema, operation: BaseBatchOperation<
   if (operation.kind === "create") { const value = validateMutationDto(definition, schema.typeGraph, "create", operation.value); return { itemId: operation.itemId, collectionId, kind: operation.kind, create: { payload: { kind: "json", json: map(value) }, ...(operation.recordId === undefined ? {} : { requestedId: operation.recordId }) } }; }
   if (operation.kind === "patch") { const value = validateMutationDto(definition, schema.typeGraph, "patch", operation.value); return { itemId: operation.itemId, collectionId, kind: operation.kind, recordId: operation.id, patch: { patch: { kind: "json", json: map(value) }, ...(operation.expectedRevision === undefined ? {} : { expectedRevision: operation.expectedRevision }) } }; }
   if (operation.kind === "replace") { const value = validateMutationDto(definition, schema.typeGraph, "replace", operation.value); return { itemId: operation.itemId, collectionId, kind: operation.kind, recordId: operation.id, replace: { payload: { kind: "json", json: map(value) }, ...(operation.expectedRevision === undefined ? {} : { expectedRevision: operation.expectedRevision }) } }; }
-  if (operation.kind === "upsert") { const value = validateMutationDto(definition, schema.typeGraph, "upsert", operation.value) as BaseUpsertRequest<unknown, unknown>; return { itemId: operation.itemId, collectionId, kind: operation.kind, recordId: operation.id, upsert: upsertRequest(operation.id, { ...value, create: map(value.create), update: map(value.update) }, operation.expectedRevision) }; }
+  if (operation.kind === "upsert") { const value = validateMutationDto(definition, schema.typeGraph, "upsert", operation.value) as BaseUpsertRequest<unknown, unknown>; return { itemId: operation.itemId, collectionId, kind: operation.kind, recordId: operation.id, upsert: upsertRequest(operation.id, { ...value, create: map(value.create), ...(value.update === undefined ? {} : { update: map(value.update) }) }, operation.expectedRevision) }; }
   return { itemId: operation.itemId, collectionId, kind: operation.kind, recordId: operation.id, delete: { ...(operation.expectedRevision === undefined ? {} : { expectedRevision: operation.expectedRevision }), returnPrevious: false } };
 }
 
 function validateMutationDto(definition: BaseCollectionDefinition, graph: import("./codec.js").BaseTypeGraph, kind: "create" | "patch" | "replace" | "upsert", value: unknown): unknown {
   try {
     if (kind === "upsert") {
-      if (!isObject(value) || !hasOnly(value, ["create", "update", "updateMode", "condition"]) || (value.updateMode !== "patch" && value.updateMode !== "replace") || (value.condition !== undefined && !["any", "createOnly", "updateOnly"].includes(value.condition as string))) throw new TypeError();
+      if (!isObject(value) || !hasOnly(value, ["create", "update", "updateMode", "condition"]) || (value.updateMode !== "replace" && (value.updateMode !== "patch" || value.update === undefined)) || (value.condition !== undefined && !["any", "createOnly", "updateOnly"].includes(value.condition as string))) throw new TypeError();
       const updateTypeId = value.updateMode === "patch" ? definition.patchTypeId : definition.replaceTypeId;
       if (definition.createTypeId === undefined || updateTypeId === undefined) throw new TypeError("base.client.configurationInvalid");
-      return Object.freeze({ ...value, create: decodeBaseValue(value.create, definition.createTypeId, graph), update: decodeBaseValue(value.update, updateTypeId, graph) });
+      const { update: _, ...rest } = value;
+      const create = decodeBaseValue(value.create, definition.createTypeId, graph), update = decodeBaseValue(value.update === undefined ? value.create : value.update, updateTypeId, graph);
+      return Object.freeze({ ...rest, create, ...(value.update === undefined ? {} : { update }) });
     }
     const typeId = kind === "create" ? definition.createTypeId : kind === "patch" ? definition.patchTypeId : definition.replaceTypeId;
     if (typeId === undefined) throw new TypeError("base.client.configurationInvalid");

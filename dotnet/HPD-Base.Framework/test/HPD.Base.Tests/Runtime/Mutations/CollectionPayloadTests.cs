@@ -179,6 +179,89 @@ public sealed class CollectionPayloadTests
         Assert.Null(await DeleteAsync("two"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnsureKeepsARecordAsLargeAsItsCollectionDeclares(bool sqlite)
+    {
+        await using Host host = await Host.StartAsync(sqlite);
+        PayloadLargeRecord value = Large("one", 'a', 16 * Mebibyte - 8_192);
+        BaseCollectionSession<PayloadLargeRecord> records = host.Session.Collection(PayloadLargeRecord.Collection);
+
+        Assert.Equal(BaseEnsureOutcome.Created, (await records.EnsureAsync(RecordId.Create("a"), value)).RequireValue().Outcome);
+        BaseEnsureResult<PayloadLargeRecord> again = (await records.EnsureAsync(RecordId.Create("a"), value with { Title = "two" })).RequireValue();
+
+        Assert.Equal((BaseEnsureOutcome.AlreadyExisted, "one"), (again.Outcome, again.Record.Value.Title));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpsertOfOneValueTakesARecordAsLargeAsItsCollectionDeclares(bool sqlite)
+    {
+        await using Host host = await Host.StartAsync(sqlite);
+        int size = 16 * Mebibyte - 8_192;
+        BaseCollectionSession<PayloadLargeRecord> records = host.Session.Collection(PayloadLargeRecord.Collection);
+        RecordId alone = RecordId.Create("alone"), batched = RecordId.Create("batched");
+        async Task InABatchAsync(PayloadLargeRecord value)
+        {
+            BaseBatchBuilder batch = host.Session.Atomic();
+            batch.Upsert(PayloadLargeRecord.Collection, batched, value);
+            (await batch.CommitAsync()).RequireValue().RequireCommitted();
+        }
+
+        Assert.Equal(RecordUpsertOutcome.Created, (await records.UpsertAsync(alone, Large("one", 'a', size))).RequireValue().Outcome);
+        Assert.Equal(RecordUpsertOutcome.Updated, (await records.UpsertAsync(alone, Large("two", 'b', size))).RequireValue().Outcome);
+        await InABatchAsync(Large("one", 'a', size));
+        await InABatchAsync(Large("two", 'b', size));
+
+        foreach (RecordId id in new[] { alone, batched })
+            Assert.True((await records.GetAsync(id)).RequireValue().Value == Large("two", 'b', size));
+        // Two different values are both carried.
+        Assert.Equal(BaseMutationErrorCodes.BatchPayloadLimitExceeded,
+            Failure(await records.UpsertAsync(alone, Large("three", 'a', size), Large("four", 'b', size)))?.Code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUpsertOfOneValueReplacesWhatIsThere(bool sqlite)
+    {
+        await using Host host = await Host.StartAsync(sqlite);
+        BaseCollectionSession<PayloadPlainRecord> records = host.Session.Collection(PayloadPlainRecord.Collection);
+        BaseCollectionSession<PayloadLink> links = host.Session.Collection(PayloadLink.Collection);
+        RecordId id = RecordId.Create("r");
+        BaseRecordBatchItem Upsert(string itemId, RecordUpsertUpdateMode mode) => new()
+        {
+            ItemId = itemId, CollectionId = PayloadPlainRecord.Collection.Id, Kind = BaseRecordMutationKind.Upsert,
+            Upsert = new RecordUpsertRequest
+            {
+                Id = id, CreatePayload = Payload(("text", "last")), UpdateMode = mode, Condition = RecordUpsertExistenceCondition.Any,
+            },
+        };
+
+        Assert.Equal(OperationStatus.NotFound, Status(await records.UpsertAsync(
+            id, new PayloadPlainRecord { Text = "x" }, RecordUpsertExistenceCondition.UpdateOnly)));
+        RevisionToken? first = (await records.UpsertAsync(id, new PayloadPlainRecord { Text = "x", More = "more" })).RequireValue().Record.Revision;
+        Assert.Equal(OperationStatus.Conflict, Status(await records.UpsertAsync(
+            id, new PayloadPlainRecord { Text = "y" }, RecordUpsertExistenceCondition.CreateOnly)));
+        PayloadPlainRecord replaced = (await records.UpsertAsync(id, new PayloadPlainRecord { Text = "y" }, expectedRevision: first)).RequireValue().Record.Value;
+        Assert.Equal(("y", null), (replaced.Text, replaced.More));
+        Assert.Equal(OperationStatus.Conflict, Status(await records.UpsertAsync(id, new PayloadPlainRecord { Text = "z" }, expectedRevision: first)));
+
+        // There is no patch to apply when no update is given.
+        Assert.Equal(BaseMutationErrorCodes.BatchItemInvalid, Code(await host.BatchAsync(Upsert("patch", RecordUpsertUpdateMode.Patch))));
+        Committed(await host.BatchAsync(Upsert("replace", RecordUpsertUpdateMode.Replace)));
+        Assert.Equal("last", (await records.GetAsync(id)).RequireValue().Value.Text);
+
+        // The one value's relation is checked, and keeps its target, on both branches.
+        foreach (int _ in new[] { 1, 2 })
+            (await links.UpsertAsync(RecordId.Create("l"), new PayloadLink { Note = "n", Target = BaseRecordId<PayloadPlainRecord>.Create("r") })).RequireValue();
+        Assert.Equal("base.relation.targetUnavailable", Failure(await links.UpsertAsync(
+            RecordId.Create("l"), new PayloadLink { Note = "n", Target = BaseRecordId<PayloadPlainRecord>.Create("missing") }))?.Code);
+        Assert.Equal("base.relation.deleteRestricted", Code(await host.BatchAsync(Delete(PayloadPlainRecord.Collection.Id, "r"))));
+    }
+
     private static BaseError? Failure<T>(BaseResult<T> result) => (result as BaseFailure<T>)?.Error;
 
     [Theory]

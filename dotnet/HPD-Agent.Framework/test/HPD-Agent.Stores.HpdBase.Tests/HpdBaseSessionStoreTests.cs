@@ -988,6 +988,24 @@ public sealed class HpdBaseSessionStoreTests
     }
 
     [Fact]
+    public async Task SaveSession_KeepsALargeSession()
+    {
+        await WithFaultsAsync(async (store, _) =>
+        {
+            foreach (char filling in "ab")
+            {
+                var session = new Session("large");
+                session.MiddlewareState["state"] = new string(filling, 15 * 1_048_576);
+
+                await store.SaveSessionAsync(session);
+
+                string state = (await store.LoadSessionAsync("large"))!.MiddlewareState["state"];
+                state.Equals(session.MiddlewareState["state"], StringComparison.Ordinal).Should().BeTrue();
+            }
+        });
+    }
+
+    [Fact]
     public async Task Append_StoresAMessageOfSeveralMegabytes()
     {
         await WithFaultsAsync(async (store, _) =>

@@ -99,7 +99,6 @@ public sealed class HpdBaseDatasetStore : IDatasetStore
         batch.Upsert(
             HpdBaseDatasetHead.Collection,
             HeadRecordId(version.DatasetId),
-            head,
             head);
         try
         {

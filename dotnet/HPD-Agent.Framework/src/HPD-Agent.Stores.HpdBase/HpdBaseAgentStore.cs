@@ -65,7 +65,6 @@ public sealed class HpdBaseAgentStore : IAgentStore
             .UpsertAsync(
                 RecordId.Create(RecordKey(agent.Id)),
                 definition,
-                definition,
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -82,7 +81,6 @@ public sealed class HpdBaseAgentStore : IAgentStore
         BaseResult<BaseUpsertResult<HpdBaseAgentDefinition>> saved =
             await _session.Collection(HpdBaseAgentDefinition.Collection).UpsertAsync(
                 RecordId.Create(RecordKey(agent.Id)),
-                definition,
                 definition,
                 RecordUpsertExistenceCondition.CreateOnly,
                 cancellationToken: ct).ConfigureAwait(false);
@@ -131,7 +129,6 @@ public sealed class HpdBaseAgentStore : IAgentStore
         BaseResult<BaseUpsertResult<HpdBaseAgentDefinition>> saved =
             await collection.UpsertAsync(
                 id,
-                definition,
                 definition,
                 RecordUpsertExistenceCondition.UpdateOnly,
                 expectedRevision,

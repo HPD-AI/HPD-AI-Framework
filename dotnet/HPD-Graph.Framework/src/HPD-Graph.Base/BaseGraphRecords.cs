@@ -46,7 +46,7 @@ internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, stri
 
     /// <summary>Writes the record, whatever was there.</summary>
     internal async Task PutAsync(RecordId id, T value, CancellationToken ct) =>
-        (await session.UpsertAsync(id, value, value, cancellationToken: ct).ConfigureAwait(false)).RequireValue();
+        (await session.UpsertAsync(id, value, cancellationToken: ct).ConfigureAwait(false)).RequireValue();
 
     /// <summary>
     /// Deletes the record; false when it was gone, or changed since <paramref name="revision"/> was read.
@@ -72,10 +72,10 @@ internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, stri
             if (change(existing is null ? default : existing.Value) is not { } next)
                 return false;
             var saved = existing is null
-                ? await session.UpsertAsync(id, next, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
+                ? await session.UpsertAsync(id, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
                     .ConfigureAwait(false)
                 : await session.UpsertAsync(
-                    id, next, next, RecordUpsertExistenceCondition.UpdateOnly,
+                    id, next, RecordUpsertExistenceCondition.UpdateOnly,
                     existing.Revision ?? throw new InvalidOperationException($"{what} has no Base revision."), ct)
                     .ConfigureAwait(false);
             if (saved is BaseFailure<BaseUpsertResult<T>> failure &&
