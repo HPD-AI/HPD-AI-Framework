@@ -218,6 +218,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **Breaking:** the language server `emmet-language-server` is gone. It only completes what is typed and never reports an error, and every edit of a page waited 5 s for it.
 - A debugger that numbers its threads from 0 works: `js-debug-adapter` stopped at the breakpoint and the agent was told that nothing had stopped.
 - An agent that lets its program end in the debugger, or stops its own background command, is not told of that end once more. It read of it in the answer to its call, and the second message took the place of its real answer. `AgentOperationCompletion.AlreadyAnswered` says so, for any operation. The coding harness's note `operation.notification.suppressed`, which nothing read, is gone.
+- A breakpoint that is set while the program is stopped may be named by a path in the project, as at the start. The debugger was given `main.rb` as it was, and found no such file.
 - `stopOnEntry` stops a Ruby program, which ran to its end before, and a Go program in its `main`, where before there was nothing to look at.
 - A program that stops at once is started. The start failed at times, when the stop came before the answer to it.
 - A .NET program can be debugged by its path when a folder above its project is named like a framework, such as `network2`. Only the folders of the output say how it was built.

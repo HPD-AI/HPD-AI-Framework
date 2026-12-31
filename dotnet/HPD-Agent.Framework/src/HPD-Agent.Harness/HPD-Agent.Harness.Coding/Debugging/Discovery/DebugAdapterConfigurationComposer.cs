@@ -61,7 +61,12 @@ public sealed class BuiltInDebugAdapterConfigurationComposer : IDebugAdapterConf
                 // One program is one session here.
                 writer.WriteBoolean("autoAttachChildProcesses", false);
             }
-            if (descriptor.Id == "rdbg") writer.WriteString("type", "rdbg");
+            if (descriptor.Id == "rdbg")
+            {
+                writer.WriteString("type", "rdbg");
+                // It and its client name the files alike. Otherwise it knows none, and refuses every breakpoint in one.
+                writer.WriteBoolean("localfs", true);
+            }
             if (descriptor.Id == "debugpy")
             {
                 writer.WriteBoolean("justMyCode", false);
@@ -131,7 +136,12 @@ public sealed class BuiltInDebugAdapterConfigurationComposer : IDebugAdapterConf
             writer.WriteStartObject();
             writer.WriteString("request", "attach");
             if (descriptor.Id == "javascript") writer.WriteString("type", "pwa-node");
-            if (descriptor.Id == "rdbg") writer.WriteString("type", "rdbg");
+            if (descriptor.Id == "rdbg")
+            {
+                writer.WriteString("type", "rdbg");
+                // It and its client name the files alike. Otherwise it knows none, and refuses every breakpoint in one.
+                writer.WriteBoolean("localfs", true);
+            }
             if (descriptor.Id == "debugpy") writer.WriteBoolean("justMyCode", false);
             if (descriptor.Id == "delve") writer.WriteString("mode", "local");
             writer.WriteString("cwd", configuration.WorkingDirectory);

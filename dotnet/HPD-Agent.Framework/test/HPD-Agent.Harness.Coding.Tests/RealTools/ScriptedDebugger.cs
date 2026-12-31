@@ -5,14 +5,18 @@ using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Harness.Coding.Tests;
 
-/// <summary>A model that starts a debugger, waits until it stops, looks, continues, and waits until the program has ended.</summary>
-internal sealed class ScriptedDebugger(object launch) : IChatClient
+/// <summary>
+/// A model that starts a debugger, waits until it stops, looks, continues, and waits until the program has ended. With a breakpoint it sets
+/// it at the first stop, continues to it, and looks there too.
+/// </summary>
+internal sealed class ScriptedDebugger(object launch, object? breakpoint = null) : IChatClient
 {
     private int _calls;
     private string? _tree;
-    private bool _continued;
+    private bool _continued, _setting;
 
     internal List<string> Results { get; } = [];
+    internal string? Start { get; private set; }
     internal string? Stop { get; private set; }
     internal bool Finished { get; private set; }
     /// <summary>Whether it was told once more that the program ended, after it had read of it.</summary>
@@ -56,6 +60,22 @@ internal sealed class ScriptedDebugger(object launch) : IChatClient
             await Task.Delay(250, cancellationToken);
             return new { action = "getStatus", debugTreeId = _tree };
         }
+
+        if (_setting)
+        {
+            _setting = false;
+            return new { action = "continue", debugTreeId = _tree };
+        }
+
+        if (breakpoint is not null && Start is null && result.Contains("success=\"true\"", StringComparison.Ordinal))
+        {
+            Start = result;
+            _setting = true;
+            return new { action = "setSourceBreakpoints", debugTreeId = _tree, breakpoints = new[] { breakpoint } };
+        }
+
+        if (Start is not null && result.Contains("action=\"continue\"", StringComparison.Ordinal))
+            return new { action = "inspectStop", debugTreeId = _tree };
 
         if (result.Contains("success=\"true\"", StringComparison.Ordinal))
         {

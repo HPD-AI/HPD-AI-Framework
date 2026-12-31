@@ -646,8 +646,9 @@ public sealed class DebugOperationDispatcher
 
     private async Task<string> SetSourceBreakpointsAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, SetSourceBreakpointsOperation request, FunctionExecutionContext context, CancellationToken cancellationToken)
     {
+        var workspace = services.Manager.ResolveTree(owner, request.DebugTreeId).RuntimeBinding.Workspace;
         var mutation = await services.Breakpoints.SetSourceAsync(owner, request.DebugTreeId, request.DebugSessionId,
-            request.Breakpoints.Select(item => new DebugSourceBreakpoint(item.Path, item.Line, item.Column, Normalize(item.Condition), Normalize(item.HitCondition), Normalize(item.LogMessage))).ToArray(),
+            request.Breakpoints.Select(item => DebugInitialConfigurationMapper.Map(item, workspace)).ToArray(),
             cancellationToken).ConfigureAwait(false);
         await PublishBreakpointSelectionAsync(services, owner, mutation, request.DebugTreeId,
             "setSourceBreakpoints", context).ConfigureAwait(false);

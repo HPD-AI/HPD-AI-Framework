@@ -41,10 +41,10 @@ public sealed class RealDebuggerTests : IDisposable
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }
 
-    /// <summary>Asked for by <c>stopOnEntry</c>. There it can be looked at, and it has not run yet.</summary>
+    /// <summary>Asked for by <c>stopOnEntry</c>. There it can be looked at, it has not run yet, and a breakpoint can be set.</summary>
     [RealToolTheory(List)]
     [RealToolData(List)]
-    public async Task AProgram_StopsAtItsStart_WhenAsked(string debugger, string place)
+    public async Task AProgram_StopsAtItsStart_AndAtABreakpointThatIsSetThere(string debugger, string place)
     {
         var test = Cases[debugger];
         foreach (var (name, text) in test.Files)
@@ -53,10 +53,11 @@ public sealed class RealDebuggerTests : IDisposable
             RealTools.Run(line, _project.FullName, place);
 
         var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName),
-            new { action = "launch", target = test.Target, adapterId = debugger, stopOnEntry = true });
+            new { action = "launch", target = test.Target, adapterId = debugger, stopOnEntry = true }, new { path = test.File, line = test.Line });
 
         var all = string.Join("\n\n", model.Results);
-        Assert.True(model.Stop is not null && !System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
+        Assert.True(model.Start is not null && !System.Text.RegularExpressions.Regex.IsMatch(model.Start, @"\bvalue=42\b"), all);
+        Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
         Assert.True(model.Finished, all);
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }
@@ -85,9 +86,9 @@ public sealed class RealDebuggerTests : IDisposable
         initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
     };
 
-    private static async Task<ScriptedDebugger> DebugAsync(string debugger, ProvisionedEnvironment environment, object launch)
+    private static async Task<ScriptedDebugger> DebugAsync(string debugger, ProvisionedEnvironment environment, object launch, object? breakpoint = null)
     {
-        var model = new ScriptedDebugger(launch);
+        var model = new ScriptedDebugger(launch, breakpoint);
 
         await using (var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
             .WithEventComposition(CodingEventTestCodec.Composition)
