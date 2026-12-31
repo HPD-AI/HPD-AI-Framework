@@ -210,7 +210,8 @@ export async function startHarness(extra = []) {
   const keep = chunk => { log.push(...chunk.toString().split('\n').filter(Boolean)); if (log.length > 2000) log.splice(0, log.length - 2000); };
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
-  harness = { process: child, log, base: `http://localhost:${port}`, stop: () => child.kill('SIGTERM') };
+  // By address: from the second page or so that Firefox 161 opens at `localhost`, it offers no candidate.
+  harness = { process: child, log, base: `http://127.0.0.1:${port}`, stop: () => child.kill('SIGTERM') };
   for (let i = 0; i < 300; i++) {
     if (child.exitCode !== null) throw new Error(`harness exited with ${child.exitCode}: ${log.slice(-5).join(' | ')}`);
     try { if ((await fetch(`${harness.base}/status`)).ok) return harness; } catch { /* not listening yet */ }
