@@ -10,11 +10,16 @@ using HPD.Video.Primitives;
 namespace HPD.Calls;
 
 /// <summary>
-/// One audio of a call, as <see cref="Call.Audio"/> returns it: the inbound and outbound endpoints, real-time playback,
-/// what the listener has heard, and the audio counters. It is never null, and its endpoints exist before the call is
-/// admitted and stay the same for the whole call, so audio can be wired up front.
+/// One audio of a call, <see cref="Call.Audio"/> (the caller's voice) or <see cref="Call.ScreenAudio"/> (the sound of a
+/// shared screen): the inbound and outbound endpoints, real-time playback, what the listener has heard, and the audio
+/// counters. It is never null, and its endpoints exist before the call is admitted and stay the same for the whole call, so
+/// audio can be wired up front.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <see cref="IsSupported"/> says whether the route carries this audio. When it is false, <see cref="Inbound"/> has ended,
+/// <see cref="Outbound"/> refuses writes and <see cref="ReadStatesAsync"/> ends at once, so one handler serves every route.
+/// </para>
 /// <para>
 /// Inbound audio arrives once media flows, and outbound frames are dropped until the call kind opens its outbound path: on
 /// connect, or earlier for early media the call kind starts on purpose.
@@ -39,7 +44,7 @@ public sealed partial class CallAudio
     private IAudioFrameViewSink? directSink;
     private int inboundFrameCapacity;
     private Func<AudioStatistics>? statisticsSource;
-    private bool supported;
+    private volatile bool supported;
     private volatile bool ended;
     private readonly object endpointGate = new();
     private BoundedAudioFramePipe? inboundPipe;
@@ -59,22 +64,25 @@ public sealed partial class CallAudio
         this.call = call;
         directSink = inboundAudioSink;
         this.inboundFrameCapacity = inboundFrameCapacity;
-        states = new StateBroadcast<CallAudioState>(call, default);
+        states = new StateBroadcast<CallAudioState>(call, default, completed: true);
     }
+
+    /// <summary>Gets a value indicating whether the route carries this audio; fixed for the call.</summary>
+    public bool IsSupported => supported;
 
     /// <summary>
     /// Gets decoded audio from the peer; it ends when the call ends. It is a source that is already completed when a sink
     /// (<see cref="CallAudioOptions.InboundAudioSink"/>) receives the frames instead.
     /// </summary>
     /// <exception cref="InvalidOperationException">The call kind has not created its audio endpoints; every call kind creates them before the call is admitted.</exception>
-    public IAudioSource Inbound => Volatile.Read(ref inboundSource) ?? throw NoEndpoints();
+    public IAudioSource Inbound => Volatile.Read(ref inboundSource) ?? (supported ? throw NoEndpoints() : Unsupported.Source);
 
     /// <summary>
     /// Gets the sink for audio to send, in the call's format (<see cref="IAudioSink.PreferredFormat"/>). It stays open until
     /// the call ends; while the call does not send (<see cref="State"/>) what is written is dropped.
     /// </summary>
     /// <exception cref="InvalidOperationException">The call kind has not created its audio endpoints; every call kind creates them before the call is admitted.</exception>
-    public IAudioSink Outbound => Volatile.Read(ref outbound) ?? throw NoEndpoints();
+    public IAudioSink Outbound => (IAudioSink?)Volatile.Read(ref outbound) ?? (supported ? throw NoEndpoints() : Unsupported.Sink);
 
     /// <summary>Gets which audio directions run now, as negotiated; both false before the call kind creates its endpoints.</summary>
     public CallAudioState State => states.Current;
@@ -180,6 +188,7 @@ public sealed partial class CallAudio
             }
 
             supported = true;
+            states.Open();
         }
 
         return new CallAudioRoute(this);
@@ -507,13 +516,13 @@ public sealed partial class CallAudio
         return PlayCoreAsync(sink, source, default, default, null, cancellationToken);
     }
 
-    // Call.PlayAsync: the same run, with a picture that follows it.
-    internal Task<AudioPlaybackResult> PlayWithVideoAsync(IAudioSource audio, IVideoSource video, CancellationToken cancellationToken)
+    // Call.PlayAsync and Call.PlayScreenAsync: the same run, with a picture that follows it.
+    internal Task<AudioPlaybackResult> PlayWithVideoAsync(IAudioSource audio, IVideoSource video, CallVideo target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(audio);
         ArgumentNullException.ThrowIfNull(video);
-        IAudioSink sink = PreparePlayback(orVideo: true);
-        return PlayWithPictureAsync(sink, audio, PicturePlayback.Open(call, this, call.Video, video), cancellationToken);
+        IAudioSink sink = PreparePlayback(target);
+        return PlayWithPictureAsync(sink, audio, PicturePlayback.Open(call, this, target, video), cancellationToken);
     }
 
     private async Task<AudioPlaybackResult> PlayWithPictureAsync(IAudioSink sink, IAudioSource audio, PicturePlayback picture, CancellationToken cancellationToken)
@@ -568,7 +577,8 @@ public sealed partial class CallAudio
     }
 
 
-    private IAudioSink PreparePlayback(bool orVideo = false)
+    // With a picture to go with it, a playback runs as long as either of the two can be sent.
+    private IAudioSink PreparePlayback(CallVideo? picture = null)
     {
         IAudioSink sink = Outbound;
         if (IsEnded)
@@ -579,14 +589,18 @@ public sealed partial class CallAudio
         }
 
         // The published state, so that a caller that reads State after a refusal sees why, or that the direction is back.
-        if (!State.CanSend && !(orVideo && call.Video.State.CanSend))
+        bool picturing = picture?.State.CanSend == true;
+        if (!State.CanSend && !picturing)
         {
-            throw new CallException(CallFailure.InvalidState, orVideo
-                ? "The call sends neither audio nor video (Audio.State.CanSend and Video.State.CanSend are false)."
-                : "The call does not send audio (State.CanSend is false).");
+            throw new CallException(CallFailure.InvalidState, picture is not null
+                ? "The call sends neither this audio nor its picture (their State.CanSend is false)."
+                : supported
+                    ? "The call does not send audio (State.CanSend is false)."
+                    : "The call does not carry this audio (IsSupported is false).");
         }
 
-        return sink;
+        // A route without this audio still shows the picture: the audio is read in step and dropped.
+        return supported ? sink : Unsupported.Discard;
     }
 
     private bool IsEnded => ended || call.IsEnding || call.State is CallState.Failed or CallState.Closed;
@@ -1334,6 +1348,42 @@ public sealed partial class CallAudio
             await clearable.ClearAsync(cancellationToken).ConfigureAwait(false);
             counter.OnCleared(queued);
         }
+    }
+
+    /// <summary>What an audio the route does not carry answers with.</summary>
+    private static class Unsupported
+    {
+        private static readonly AudioFormat Format = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 48_000, ChannelCount = 2 };
+
+        public static readonly IAudioSource Source = new CompletedAudioSource(Format);
+
+        public static readonly IAudioSink Sink = new UnsupportedSink(Format, refuses: true);
+
+        // Where a playback with a picture writes: taken, and nothing of it sent.
+        public static readonly IAudioSink Discard = new UnsupportedSink(Format, refuses: false);
+    }
+
+    private sealed class UnsupportedSink(AudioFormat format, bool refuses) : IAudioSink
+    {
+        public AudioFormat? PreferredFormat => format;
+
+        public AudioSinkState State => refuses ? AudioSinkState.Completed : AudioSinkState.Open;
+
+        public bool TryWrite(in AudioFrame frame) => !refuses;
+
+        public ValueTask WriteAsync(AudioFrame frame, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return refuses
+                ? throw new InvalidOperationException("The route does not carry this audio (IsSupported is false).")
+                : ValueTask.CompletedTask;
+        }
+
+        public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public ValueTask CompleteAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     /// <summary>The inbound endpoint of a call whose frames go to a configured sink: already completed, so reads end at once.</summary>

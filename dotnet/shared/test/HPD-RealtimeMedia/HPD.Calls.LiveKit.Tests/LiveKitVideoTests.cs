@@ -44,7 +44,7 @@ public sealed partial class LiveKitVideoTests
         ScriptedSfu sfu = await harness.JoinAsync(FakeRoom.Join(0, 0, Bob(1, Voice(), Camera("TR_vcam"), Screen("TR_vscreen"))));
         LiveKitCall bob = await ConnectedAsync(harness);
 
-        Assert.Equal(["microphone", "camera", "screen_share"], PublishSources(sfu));
+        Assert.Equal(["microphone", "camera", "screen_share", "screen_share_audio"], PublishSources(sfu));
         await CallsHarness.EventuallyAsync(() => bob.Video.State.CanReceive && bob.Screen.State.CanReceive, "The call cannot receive.");
         await using SfuPicture camera = await SfuPicture.SendAsync(sfu, "TR_vcam", codecs, mark: 3);
         await using SfuPicture screen = await SfuPicture.SendAsync(sfu, "TR_vscreen", codecs, mark: 7);

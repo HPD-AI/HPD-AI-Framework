@@ -735,7 +735,7 @@ static void SmokeLibOpus()
     {
         var format = new EncodedAudioFormat { Encoding = AudioEncoding.Opus, SampleRate = 48000, ChannelCount = 2, RtpClockRate = 48000 };
         var pcmFormat = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 48000, ChannelCount = 2 };
-        Require(factory!.TryCreateEncoderProvider(pcmFormat, format, new OpusCodecOptions(), out IOpusEncoderProvider encoder), "libopus encoder was not created.");
+        Require(factory!.TryCreateEncoderProvider(pcmFormat, format, new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider encoder), "libopus encoder was not created.");
         Require(factory.TryCreateDecoderProvider(format, new OpusCodecOptions(), out IOpusDecoderProvider decoder), "libopus decoder was not created.");
         using (encoder)
         using (decoder)

@@ -6,8 +6,8 @@ using HPD.Video.Primitives;
 namespace HPD.Calls;
 
 /// <summary>
-/// The picture of one <see cref="Call.PlayAsync"/> (design V-S5 section 5.2). It reads the video source on a task of its own,
-/// so that the voice never waits for it, and hands each frame to <see cref="Call.Video"/> once the audio sample its
+/// The picture of one <see cref="Call.PlayAsync"/> or <see cref="Call.PlayScreenAsync"/> (design V-S5 section 5.2). It reads the video source on a task of its own,
+/// so that the voice never waits for it, and hands each frame to its <see cref="CallVideo"/> once the audio sample its
 /// <see cref="VideoFrame.CaptureTime"/> names has left.
 /// </summary>
 /// <remarks>

@@ -177,6 +177,7 @@ public sealed record SipCallOptions : RtpCallOptions
     internal SipMediaOptions ToMediaOptions(SdesMode sdes) => new()
     {
         Codecs = Codecs,
+        Encoding = Audio.Encoding,
         TelephoneEvents = TelephoneEvents,
         TelephoneEventPayloadType = TelephoneEventPayloadType,
         ComfortNoise = ComfortNoise,

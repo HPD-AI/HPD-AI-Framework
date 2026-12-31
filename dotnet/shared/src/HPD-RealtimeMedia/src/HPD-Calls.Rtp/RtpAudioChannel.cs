@@ -39,6 +39,7 @@ public sealed class RtpAudioChannel
     private AudioPipeline? pipeline;
     private AudioPipeline? receivingPipeline;
     private IAudioSink? attached;
+    private HeldAudioSink? holding;
 
     /// <summary>Initializes the channel; it is what the audio's statistics read from now on.</summary>
     /// <param name="route">The audio's route (<see cref="Call.SupportAudio"/>).</param>
@@ -98,6 +99,30 @@ public sealed class RtpAudioChannel
     }
 
     /// <summary>
+    /// Holds what is written to <see cref="CallAudio.Outbound"/> until there is a pipeline to send it, for a call kind that
+    /// has one only once something is written, such as a LiveKit track published by its first write. Up to
+    /// <paramref name="capacity"/> is held: <see cref="IAudioFrameSink.TryWrite"/> then refuses and
+    /// <see cref="IAudioSink.WriteAsync"/> waits. The first <see cref="SetPipeline"/> sends it, and the playback timeline
+    /// runs on as one; <see cref="DetachPipeline"/> drops it. What is held counts as queued and not played.
+    /// </summary>
+    /// <param name="capacity">How much audio is held at most.</param>
+    /// <param name="firstWrite">Called once, at the first write, on the writer's thread: it must not block or throw.</param>
+    /// <exception cref="InvalidOperationException">The audio has no endpoints yet, or a pipeline.</exception>
+    public void HoldOutbound(TimeSpan capacity, Action firstWrite)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(capacity, TimeSpan.Zero);
+        ArgumentNullException.ThrowIfNull(firstWrite);
+        if (Route.Format is not { } format || Pipeline is not null)
+        {
+            throw new InvalidOperationException("Audio is held for an audio with endpoints and no pipeline yet.");
+        }
+
+        var sink = new HeldAudioSink(format, capacity, firstWrite);
+        Volatile.Write(ref holding, sink);
+        Route.AttachOutbound(sink, sink);
+    }
+
+    /// <summary>
     /// Sets the running pipeline and sends <see cref="CallAudio.Outbound"/> to it once the outbound path is open
     /// (<see cref="CallAudioRoute.OpenOutbound"/>). Call it again with a replacement pipeline to re-attach the same audio
     /// endpoints to it; they are never recreated. When the pipeline encodes at another rate or channel count than the
@@ -119,7 +144,16 @@ public sealed class RtpAudioChannel
         attached = running.OutboundAudio;
 
         // The pipeline's sink tracks playback even when a conversion wraps it.
-        Route.AttachOutbound(target, running.OutboundAudio as IAudioPlaybackTracker);
+        var playback = running.OutboundAudio as IAudioPlaybackTracker;
+
+        // A sink that held what was written stays attached and forwards, so that the timeline it began goes on.
+        if (target is not null && Interlocked.Exchange(ref holding, null) is { } held)
+        {
+            held.Release(target, playback);
+            return;
+        }
+
+        Route.AttachOutbound(target, playback);
     }
 
     /// <summary>
@@ -144,6 +178,7 @@ public sealed class RtpAudioChannel
     /// <returns>The pipeline that was attached, or null.</returns>
     public AudioPipeline? DetachPipeline()
     {
+        Interlocked.Exchange(ref holding, null)?.Abandon();
         Route.AttachOutbound(null);
         attached = null;
         return Interlocked.Exchange(ref pipeline, null);

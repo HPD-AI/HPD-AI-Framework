@@ -69,7 +69,7 @@ public sealed class MediaSessionOpusPlayoutTests(ITestOutputHelper output)
     public async Task LostFrames_CountAsFecRecovered_OnlyWhenTheNextPacketCarriesLbrr()
     {
         // The encoder adds LBRR (in-band FEC) to the SILK frames its bit budget allows when it expects loss.
-        using LibOpusCodecProviderFactory opus = CreateOpus(new LibOpusOptions { LibraryPath = OpusLibrary.Path, Bitrate = 24_000, ExpectedPacketLossPercent = 20 });
+        using LibOpusCodecProviderFactory opus = CreateOpus(new LibOpusOptions { LibraryPath = OpusLibrary.Path, ExpectedPacketLossPercent = 20 });
         Assert.True(opus.CanInspectLbrr);
         var codecs = new OpusCodecFactory(opus);
         RtpAudioMediaMap map = OpusMap();
@@ -152,7 +152,7 @@ public sealed class MediaSessionOpusPlayoutTests(ITestOutputHelper output)
     private static List<byte[]> EncodeSpeechLike(IAudioCodecFactory codecs, in EncodedAudioFormat format, int frames)
     {
         var pcmFormat = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = format.SampleRate, ChannelCount = format.ChannelCount };
-        Assert.True(codecs.TryCreateEncoder(pcmFormat, format, out IAudioEncoder encoder));
+        Assert.True(codecs.TryCreateEncoder(pcmFormat, format, new AudioEncodingOptions { Bitrate = 24_000 }, out IAudioEncoder encoder));
         var payloads = new List<byte[]>();
         var sink = new PayloadSink(payloads);
         try

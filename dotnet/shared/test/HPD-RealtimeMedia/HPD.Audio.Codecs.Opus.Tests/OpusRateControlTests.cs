@@ -114,9 +114,9 @@ public sealed class OpusRateControlTests
     [LibOpusFact]
     public void TheEncodedSizeFollowsTheRate_OverTwoSecondsOfFrames()
     {
-        using LibOpusCodecProviderFactory libopus = Create(32_000);
+        using LibOpusCodecProviderFactory libopus = Create();
         var factory = new OpusCodecFactory(libopus);
-        Assert.True(factory.TryCreateEncoder(Pcm(48000), Opus(48000), out IAudioEncoder created));
+        Assert.True(factory.TryCreateEncoder(Pcm(48000), Opus(48000), new AudioEncodingOptions(), out IAudioEncoder created));
         var encoder = (OpusEncoder)created;
         byte[] noise = Noise(100 * 960);
 
@@ -136,8 +136,8 @@ public sealed class OpusRateControlTests
     [LibOpusFact]
     public void LibopusIsAskedForTheRate_OnTheEncodingThread_BeforeTheNextEncode()
     {
-        using LibOpusCodecProviderFactory libopus = Create(32_000);
-        Assert.True(libopus.TryCreateEncoderProvider(Pcm(48000), Opus(48000), new OpusCodecOptions(), out IOpusEncoderProvider provider));
+        using LibOpusCodecProviderFactory libopus = Create();
+        Assert.True(libopus.TryCreateEncoderProvider(Pcm(48000), Opus(48000), new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider provider));
         var encoder = new OpusEncoder(provider);
         byte[] pcm = Noise(960);
 
@@ -150,10 +150,10 @@ public sealed class OpusRateControlTests
         provider.Dispose();
     }
 
-    private static LibOpusCodecProviderFactory Create(int bitrate)
+    private static LibOpusCodecProviderFactory Create()
     {
         Assert.True(
-            LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = LibOpusLocator.Path, Bitrate = bitrate }, out LibOpusCodecProviderFactory? factory, out string? error),
+            LibOpusCodecProviderFactory.TryCreate(new LibOpusOptions { LibraryPath = LibOpusLocator.Path }, out LibOpusCodecProviderFactory? factory, out string? error),
             error);
         return factory!;
     }

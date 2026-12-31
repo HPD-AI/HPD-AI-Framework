@@ -82,7 +82,7 @@ public sealed class G711CodecTests
         var factory = new G711CodecFactory();
 
         Assert.True(factory.TryCreateDecoder(PcmuFormat, out IAudioDecoder decoder));
-        Assert.True(factory.TryCreateEncoder(PcmFormat, PcmuFormat, out IAudioEncoder encoder));
+        Assert.True(factory.TryCreateEncoder(PcmFormat, PcmuFormat, new AudioEncodingOptions(), out IAudioEncoder encoder));
         Assert.IsType<G711Decoder>(decoder);
         Assert.IsType<G711Encoder>(encoder);
     }
@@ -94,8 +94,8 @@ public sealed class G711CodecTests
 
         bool zeroRateDecoder = factory.TryCreateDecoder(PcmuFormat with { SampleRate = 0 }, out _);
         bool zeroClockDecoder = factory.TryCreateDecoder(PcmuFormat with { RtpClockRate = 0 }, out _);
-        bool zeroChannelEncoder = factory.TryCreateEncoder(PcmFormat with { ChannelCount = 0 }, PcmuFormat, out _);
-        bool mismatchedOutput = factory.TryCreateEncoder(PcmFormat, PcmuFormat with { SampleRate = 16000 }, out _);
+        bool zeroChannelEncoder = factory.TryCreateEncoder(PcmFormat with { ChannelCount = 0 }, PcmuFormat, new AudioEncodingOptions(), out _);
+        bool mismatchedOutput = factory.TryCreateEncoder(PcmFormat, PcmuFormat with { SampleRate = 16000 }, new AudioEncodingOptions(), out _);
 
         Assert.False(zeroRateDecoder);
         Assert.False(zeroClockDecoder);
