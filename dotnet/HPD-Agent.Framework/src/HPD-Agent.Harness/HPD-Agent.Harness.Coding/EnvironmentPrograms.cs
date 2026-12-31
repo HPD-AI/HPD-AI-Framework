@@ -40,7 +40,10 @@ internal static class EnvironmentPrograms
 
     /// <summary>Whether the programs run on Windows. Only the host's own processes do: every other place is Linux, also on a Windows host.</summary>
     internal static bool OnWindows(RuntimeProcessExecutionBinding processes) =>
-        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == "hpd.execution.host-process";
+        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == HostProcesses;
+
+    /// <summary>The provider that runs programs on the application's own machine.</summary>
+    internal const string HostProcesses = "hpd.execution.host-process";
 
     /// <summary>The full paths of the programs with one of <paramref name="names"/>, the best first: nearest in the project, then on the <c>PATH</c>.</summary>
     /// <param name="processes">Where the programs run.</param>

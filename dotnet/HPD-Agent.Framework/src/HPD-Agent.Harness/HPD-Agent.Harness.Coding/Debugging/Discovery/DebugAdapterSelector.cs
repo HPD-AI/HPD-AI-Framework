@@ -87,6 +87,9 @@ public sealed record DebugAdapterSelectionResult
                 $"{commands} was not found or was built without Python.",
             Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
                 $"{commands} cannot see the processes here, as in a sandbox inside a container.",
+            Adapters.BuiltInBehavioralDebugAdapterFactory.OpenToOthers =>
+                $"{commands} listens on a port, and here other programs of this machine could use it to run code as the agent. " +
+                "It needs a container, or on Linux a sandbox without all of the internet.",
             Adapters.JavaScriptDebugAdapterFactory.CannotUseSockets =>
                 $"{commands} needs Unix sockets, which programs may not use here.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>

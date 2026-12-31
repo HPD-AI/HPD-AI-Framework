@@ -1,3 +1,6 @@
+using HPD.Environment.Contracts;
+using HPD.Environment.HostProcess;
+using HPD.Environment.Runtime;
 using System.Text.Json;
 using HPD.Agent.Permissions;
 using HPD.Agent.Tests.Shared;
@@ -24,6 +27,34 @@ public sealed class RealDebuggerTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
         foreach (var line in test.Prepare ?? [])
             RealTools.Run(line, _project.FullName);
+        var model = await DebugAsync(debugger, test, RealTools.Environment(place, _project.FullName));
+
+        var all = string.Join("\n\n", model.Results);
+        Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
+        Assert.True(model.Finished, all);
+        await RealTools.AssertNothingLeftAsync(_project.FullName);
+    }
+
+    /// <summary>With all of the internet a sandbox shares the machine's network, and any program there could run code through the debugger.</summary>
+    [RealToolTheory(List)]
+    [RealToolData(List)]
+    public async Task ADebuggerThatListensOnAPort_IsRefused_WithTheMachinesNetwork(string debugger, string place)
+    {
+        if (place != "here" || debugger is not ("delve" or "rdbg" or "javascript") || OperatingSystem.IsWindows())
+            return; // only these listen, and only here the network can be the machine's
+        var test = Cases[debugger];
+        foreach (var (name, text) in test.Files)
+            await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
+
+        var model = await DebugAsync(debugger, test, new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.All });
+
+        Assert.Null(model.Stop);
+        Assert.Contains(model.Results, static result => result.Contains("other programs of this machine could use it", StringComparison.Ordinal));
+        await RealTools.AssertNothingLeftAsync(_project.FullName);
+    }
+
+    private static async Task<ScriptedDebugger> DebugAsync(string debugger, Case test, ProvisionedEnvironment environment)
+    {
         var model = new ScriptedDebugger(new
         {
             action = "launch", target = test.Target, adapterId = debugger,
@@ -33,7 +64,7 @@ public sealed class RealDebuggerTests : IDisposable
         await using (var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
             .WithEventComposition(CodingEventTestCodec.Composition)
             .WithPermissions(AuthorizationMode.Bypass)
-            .WithEnvironment(RealTools.Environment(place, _project.FullName))
+            .WithEnvironment(environment)
             .AddAgent("coder", new AgentConfig { Name = "coder", MaxAgenticIterations = 60 }
                 .WithToolHarness<CodingToolHarness>(options => options.Configure(new CodingHarnessConfig
                 {
@@ -45,11 +76,7 @@ public sealed class RealDebuggerTests : IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
         }
-
-        var all = string.Join("\n\n", model.Results);
-        Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
-        Assert.True(model.Finished, all);
-        await RealTools.AssertNothingLeftAsync(_project.FullName);
+        return model;
     }
 
     /// <param name="Files">The project, by name.</param>

@@ -8,9 +8,18 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 public abstract class BuiltInBehavioralDebugAdapterFactory(
     StandardDebugAdapterFactory standardFactory,
     IReadOnlyList<string> probeArguments,
-    bool readsProcesses = false)
+    bool readsProcesses = false,
+    bool listensOnAPort = false)
     : IDebugAdapterFactory
 {
+    /// <summary>The adapter listens on a port, and other programs of the machine could connect to it and run code as the agent.</summary>
+    internal const string OpenToOthers = "ADAPTER_PORT_OPEN_TO_OTHERS";
+
+    // A container has a network of its own. On the application's own machine only a sandbox on Linux has, and only without all of the internet.
+    private static bool SharesItsNetwork(RuntimeProcessExecutionBinding processes, ProcessIsolationPolicy isolation) =>
+        processes.ProcessProvider.ProviderId.Value == EnvironmentPrograms.HostProcesses &&
+        (!OperatingSystem.IsLinux() || isolation.Mode != ProcessIsolationMode.Isolated || isolation.Network.Mode == NetworkEgressMode.Unrestricted);
+
     /// <summary>The adapter reads its program through <c>/proc</c>, which has other process numbers here.</summary>
     internal const string CannotSeeProcesses = "ADAPTER_CANNOT_SEE_PROCESSES";
 
@@ -27,6 +36,9 @@ public abstract class BuiltInBehavioralDebugAdapterFactory(
             descriptor,
             context with { ProbeArgumentsOverride = probeArguments },
             cancellationToken).ConfigureAwait(false);
+        if (listensOnAPort && availability.Kind == DebugAdapterAvailabilityKind.Available &&
+            context.ProcessExecution is { } execution && SharesItsNetwork(execution, context.ProcessSandbox))
+            return new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: OpenToOthers);
         return !readsProcesses || availability.Kind != DebugAdapterAvailabilityKind.Available ||
             context.ProcessExecution is not { } processes || EnvironmentPrograms.OnWindows(processes) ||
             await SucceedsAsync(processes, context, "sh", SeesItself, cancellationToken).ConfigureAwait(false)
@@ -129,7 +141,7 @@ public sealed class LldbDapAdapterFactory(StandardDebugAdapterFactory standardFa
 
 /// <summary>It has no other way than a port, and picks a free one.</summary>
 public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["version"], readsProcesses: true)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["version"], readsProcesses: true, listensOnAPort: true)
 {
     protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan) =>
         plan with { Transport = DebugPortRelay.Shell(plan.Transport with { Arguments = [.. plan.CommandArguments, "--listen=127.0.0.1:0"] }) };
@@ -137,7 +149,7 @@ public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFact
 
 /// <summary>Its parts find each other over a socket in the temporary directory, and without one it waits for ever.</summary>
 public sealed class JavaScriptDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--help"])
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--help"], listensOnAPort: true)
 {
     /// <summary>Programs may not use Unix sockets among each other here.</summary>
     internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
@@ -152,7 +164,6 @@ public sealed class JavaScriptDebugAdapterFactory(StandardDebugAdapterFactory st
     {
         var availability = await base.ProbeAsync(descriptor, context, cancellationToken).ConfigureAwait(false);
         return availability.Kind != DebugAdapterAvailabilityKind.Available || context.ProcessExecution is not { } processes ||
-            EnvironmentPrograms.OnWindows(processes) ||
             await SucceedsAsync(processes, context, "node", UsesSocket, cancellationToken).ConfigureAwait(false)
                 ? availability
                 : new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: CannotUseSockets);
@@ -164,7 +175,7 @@ public sealed class JavaScriptDebugAdapterFactory(StandardDebugAdapterFactory st
 
 /// <summary>It starts the program itself, and is asked to only by its own arguments.</summary>
 public sealed class RubyDebugAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"])
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"], listensOnAPort: true)
 {
     protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
     {

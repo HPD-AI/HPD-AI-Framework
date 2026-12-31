@@ -103,16 +103,19 @@ available merely because its generated wire type exists.
 
 ## Supported adapter declarations
 
-| Adapter ID | Default transport | Status | Qualification evidence |
-|---|---|---|---|
-| `debugpy` | stdio | supported | Full launch, stop, threads, stack, continue, and termination against debugpy 1.8.21 |
-| `netcoredbg` | stdio | supported | Direct launch plus public hosted xUnit, NUnit, MSTest, and source-generator flows against netcoredbg 3.2.0-1092 |
-| `lldb-dap` | stdio | supported | Full launch flow against Apple LLDB-DAP and a compiled Rust executable |
-| `gdb` | stdio | supported when installed | Launch, stop, variables, continue, and exit against gdb 15.1 in an environment; refused in a sandbox inside a container |
-| `codelldb` | TCP server | disabled by default | Generated/configuration/unit coverage; real-adapter qualification not yet run on this host |
-| `delve` | stdio/TCP | supported when installed | Generated/configuration/unit coverage; real-adapter qualification requires Go and Delve |
-| `javascript` | TCP server | experimental | Official vscode-js-debug 1.117.0 starts, connects, and initializes; standalone launch is not qualified |
-| `rdbg` | stdio/socket | supported when installed | Generated/configuration/unit coverage; real-adapter qualification requires modern Ruby and rdbg |
+| Adapter ID | Speaks over | Default | Run with the real program, Linux directly in the sandbox | In a container |
+|---|---|---|---|---|
+| `debugpy` | stdio | on | 1.8.23: launch, stop, variable, continue, end | the same |
+| `netcoredbg` | stdio | on | 3.1.3: the same, and a debugged xUnit test | refused: it cannot see its processes there |
+| `gdb` | stdio | on | 15.1: the same | refused, as netcoredbg |
+| `lldb-dap` | stdio | on | 18.1.3: the same | refused, as netcoredbg |
+| `codelldb` | stdio | off | 1.12.3: the same | refused, as netcoredbg |
+| `delve` | a port, through a relay | on | 1.28.0: the same | refused, as netcoredbg |
+| `rdbg` | a port, through a relay | on | 1.9.2: the same | the same |
+| `javascript` | a port, through a relay | experimental | 1.140.0: refused, it needs Unix sockets between its own parts | refused, the same |
+
+A debugger that listens on a port does not ask who connects. It is refused where other programs could: directly on macOS and Windows, and on
+Linux with all of the internet, where a sandbox has no network of its own.
 
 An unavailable optional adapter is not a debugger-runtime failure. Selection returns bounded
 installation guidance and does not execute an unapproved candidate.

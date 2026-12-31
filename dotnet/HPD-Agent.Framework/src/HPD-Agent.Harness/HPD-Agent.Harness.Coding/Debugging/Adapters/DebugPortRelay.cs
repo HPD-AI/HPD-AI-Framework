@@ -3,7 +3,8 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 /// <summary>
 /// Some debuggers listen on a port instead of using their standard streams, and a port in a sandbox or container cannot be reached from outside.
 /// A relay starts the debugger there, connects to its port, and speaks for it over the standard streams. Each is written in what its debugger
-/// needs anyway, so that nothing has to be installed.
+/// needs anyway, so that nothing has to be installed. None of them asks who connects, so they are only used where nobody else can: in a container,
+/// and in a sandbox on Linux without all of the internet (see <see cref="BuiltInBehavioralDebugAdapterFactory.OpenToOthers"/>).
 /// </summary>
 internal static class DebugPortRelay
 {
@@ -164,8 +165,7 @@ internal static class DebugPortRelay
           ask("configurationDone", {}, () => { toSecond = true; });
         }
 
-        const windows = process.platform === "win32";
-        const debuggerProcess = spawn(windows ? `"${command}"` : command, args, { stdio: ["ignore", "pipe", "inherit"], shell: windows });
+        const debuggerProcess = spawn(command, args, { stdio: ["ignore", "pipe", "inherit"] });
         debuggerProcess.on("error", (error) => { console.error(error.message); process.exit(1); });
         debuggerProcess.on("exit", (code) => process.exit(code ?? 1));
         let said = "";

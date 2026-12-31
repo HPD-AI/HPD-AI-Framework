@@ -430,6 +430,25 @@ public sealed class DebugRuntimeBindingTests
         refused.SafeReasonCode.Should().Be(reason);
     }
 
+    [Theory]
+    [InlineData("dlv", typeof(DelveAdapterFactory))]
+    [InlineData("rdbg", typeof(RubyDebugAdapterFactory))]
+    [InlineData("js-debug-adapter", typeof(JavaScriptDebugAdapterFactory))]
+    public async Task A_debugger_that_listens_on_a_port_is_refused_where_others_could_connect(string command, Type factory)
+    {
+        var adapter = (IDebugAdapterFactory)Activator.CreateInstance(factory, new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))!;
+        var descriptor = Descriptor() with { Id = command, CommandHints = [command] };
+        var alone = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
+        var shared = alone with { Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted } };
+        async Task<string?> RefusedAsync(string provider, ProcessIsolationPolicy isolation) => (await adapter.ProbeAsync(descriptor,
+            Resolution(Execution(new ProbeProcessProvider { ProviderId = new(provider) }), DebugAdapterTrustLevel.Trusted) with { ProcessSandbox = isolation })).SafeReasonCode;
+
+        (await RefusedAsync("hpd.execution.host-process", shared)).Should().Be("ADAPTER_PORT_OPEN_TO_OTHERS");
+        (await RefusedAsync("hpd.execution.host-process", alone with { Mode = ProcessIsolationMode.Disabled })).Should().Be("ADAPTER_PORT_OPEN_TO_OTHERS");
+        (await RefusedAsync("hpd.execution.host-process", alone) == "ADAPTER_PORT_OPEN_TO_OTHERS").Should().Be(!OperatingSystem.IsLinux());
+        (await RefusedAsync("hpd.execution.docker-containers", shared)).Should().NotBe("ADAPTER_PORT_OPEN_TO_OTHERS");
+    }
+
     private static DebugAdapterDescriptor Descriptor() => new()
     {
         Id = "fixture",
@@ -497,7 +516,7 @@ public sealed class DebugRuntimeBindingTests
 
     private sealed class ProbeProcessProvider : IProcessProvider
     {
-        public ProviderId ProviderId => new("test.process");
+        public ProviderId ProviderId { get; init; } = new("test.process");
         public int RunCount { get; private set; }
         public int StartCount { get; private set; }
         public IProcessOutputSink? StartOutputSink { get; private set; }
