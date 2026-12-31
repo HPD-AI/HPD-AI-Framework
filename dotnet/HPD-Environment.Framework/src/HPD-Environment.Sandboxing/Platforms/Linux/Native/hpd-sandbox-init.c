@@ -36,6 +36,7 @@
 #include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -447,34 +448,65 @@ static int is_waiting(int questions, uint64_t question) {
     return ioctl(questions, SECCOMP_IOCTL_NOTIF_ID_VALID, &question) == 0;
 }
 
+static int64_t milliseconds(void) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return time.tv_sec * 1000LL + time.tv_nsec / 1000000;
+}
+
+static void wake(int signal) {
+    (void)signal;
+}
+
+/* Whether the socket is connected to the address already. A Unix socket can have been reached by another path, so it only is connected. */
+static int is_connected_to(int socket, const struct sockaddr *address, socklen_t size) {
+    struct sockaddr_storage peer = { 0 };
+    socklen_t length_of_peer = sizeof peer;
+    if (getpeername(socket, (struct sockaddr *)&peer, &length_of_peer) != 0)
+        return 0;
+    if (peer.ss_family == AF_INET && size >= sizeof(struct sockaddr_in)) {
+        const struct sockaddr_in *one = (const struct sockaddr_in *)&peer, *other = (const struct sockaddr_in *)address;
+        return other->sin_family == AF_INET && one->sin_port == other->sin_port && one->sin_addr.s_addr == other->sin_addr.s_addr;
+    }
+    if (peer.ss_family == AF_INET6 && size >= sizeof(struct sockaddr_in6)) {
+        const struct sockaddr_in6 *one = (const struct sockaddr_in6 *)&peer, *other = (const struct sockaddr_in6 *)address;
+        return other->sin6_family == AF_INET6 && one->sin6_port == other->sin6_port &&
+            memcmp(&one->sin6_addr, &other->sin6_addr, sizeof one->sin6_addr) == 0;
+    }
+    return peer.ss_family == AF_UNIX;
+}
+
 /*
- * Connects as the socket would by itself, waiting or not. The wait is made of short ones, and ends when the thread's does: a signal takes
- * it out of its call, and it may then ask again. Whoever is connected already had such a signal between the connection and the answer.
+ * Connects as the socket would by itself, waiting or not. A timer interrupts the wait, which ends when the thread's does: a signal takes
+ * the thread out of its call, and it may then ask again. Whoever is connected already had such a signal between the connection and the
+ * answer. Nothing of the socket is changed, because the command has it as well.
  */
 static int connect_patiently(int questions, uint64_t question, int socket, const struct sockaddr *address, socklen_t size) {
-    int flags = fcntl(socket, F_GETFL), waits = (flags & O_NONBLOCK) == 0;
+    struct sigaction action = { .sa_handler = wake };
+    sigaction(SIGALRM, &action, NULL);
+    sigset_t alarms;
+    sigemptyset(&alarms);
+    sigaddset(&alarms, SIGALRM);
+    sigprocmask(SIG_UNBLOCK, &alarms, NULL);
+    struct itimerval pauses = { { 0, PAUSE_MILLISECONDS * 1000 }, { 0, PAUSE_MILLISECONDS * 1000 } };
+    setitimer(ITIMER_REAL, &pauses, NULL);
+
+    /* The kernel counts the socket's own limit anew after each interruption. */
     struct timeval limit = { 0 };
     socklen_t length_of_limit = sizeof limit;
     getsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &limit, &length_of_limit);
-    long left = limit.tv_sec * 1000 + limit.tv_usec / 1000;
-    int limited = left > 0;
+    int limited = limit.tv_sec != 0 || limit.tv_usec != 0;
+    int64_t end = milliseconds() + limit.tv_sec * 1000LL + (limit.tv_usec + 999) / 1000;
     for (;;) {
-        if (waits)
-            fcntl(socket, F_SETFL, flags | O_NONBLOCK);
-        int error = connect(socket, address, size) == 0 ? 0 : errno;
-        if (waits)
-            fcntl(socket, F_SETFL, flags);
-        if (error == 0 || error == EISCONN)
+        if (connect(socket, address, size) == 0)
             return 0;
-        int coming = error == EINPROGRESS || error == EALREADY;
-        if (!waits || (!coming && error != EAGAIN))
+        int error = errno;
+        if (error == EISCONN && is_connected_to(socket, address, size))
+            return 0;
+        if (error != EINTR || !is_waiting(questions, question))
             return error;
-        if (limited && (left -= PAUSE_MILLISECONDS) < 0)
-            return coming ? EINPROGRESS : EAGAIN;
-        struct pollfd ready = { .fd = coming ? socket : -1, .events = POLLOUT };
-        poll(&ready, 1, PAUSE_MILLISECONDS);
-        if (!is_waiting(questions, question))
-            return EINTR;
+        if (limited && milliseconds() >= end)
+            return address->sa_family == AF_UNIX ? EAGAIN : EINPROGRESS;
     }
 }
 

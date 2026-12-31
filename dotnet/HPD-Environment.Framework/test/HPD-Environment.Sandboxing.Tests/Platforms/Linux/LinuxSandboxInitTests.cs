@@ -97,9 +97,32 @@ public sealed class LinuxSandboxInitTests : IDisposable
             time.sleep(0.2)
             print(subprocess.run("cat /proc/[0-9]*/comm 2>/dev/null | grep -cx init", shell=True, capture_output=True, text=True).stdout.strip()
                 if sys.argv[2] == "False" else 1)
+            # A connection that waits is not given up because of signals, however often they come.
+            def many(number):
+                path = f"/tmp/many{number}"
+                full = socket.socket(UNIX); full.bind(path); full.listen(0)
+                signal.signal(signal.SIGALRM, lambda *_: None); signal.siginterrupt(signal.SIGALRM, False)
+                failed = 0
+                for _ in range(12):
+                    first = connect(path)
+                    threading.Timer(0.06, lambda: [full.accept() for _ in range(2)]).start()
+                    signal.setitimer(signal.ITIMER_REAL, 0.0005, 0.0005)
+                    try: connect(path)
+                    except OSError: failed += 1
+                    signal.setitimer(signal.ITIMER_REAL, 0)
+                    time.sleep(0.01)
+                return failed
+            children = []
+            for number in range(8):
+                child = os.fork()
+                if child == 0: os._exit(many(number))
+                children.append(child)
+            print(sum(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) for child in children), "given up")
             # TCP is as it was.
             tcp = socket.create_server(("127.0.0.1", 0))
-            print(socket.create_connection(tcp.getsockname()).getpeername() == tcp.getsockname(), reason_of(lambda: socket.create_connection(("127.0.0.1", 9))))
+            other = socket.create_server(("127.0.0.1", 0)); twice = socket.create_connection(tcp.getsockname())
+            print(reason_of(lambda: twice.connect(other.getsockname())))
+            print(twice.getpeername() == tcp.getsockname(), reason_of(lambda: socket.create_connection(("127.0.0.1", 9))))
             own = socket.socket(UNIX); own.bind("/tmp/own"); own.listen(50)
             threading.Thread(target=lambda: [own.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
             def switch():
@@ -126,6 +149,8 @@ public sealed class LinuxSandboxInitTests : IDisposable
             waited
             gave up
             1
+            0 given up
+            Transport endpoint is already connected
             True Connection refused
             ['/tmp/own', 'Connection refused']
 
