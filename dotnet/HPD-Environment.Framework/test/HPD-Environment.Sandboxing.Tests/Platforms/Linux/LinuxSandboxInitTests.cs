@@ -180,6 +180,42 @@ public sealed class LinuxSandboxInitTests : IDisposable
         (await StartAsync(command)).Should().Be((0, "connected, Permission denied\n"));
     }
 
+    /// <summary>The kernel finds it by a number, whoever made it, so neither files nor the network keep it apart.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Shared_memory_of_others_is_not_there(bool inContainer)
+    {
+        RequireTools();
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        int key = Random.Shared.Next(1, int.MaxValue);
+        string Script(string action) => $"""
+            import ctypes
+            kernel = ctypes.CDLL(None)
+            {action}
+            """.ReplaceLineEndings("\n");
+        string find = $"kernel.shmget({key}, 4096, 0) >= 0";
+        await using var manager = new SandboxIsolationManager(new LinuxSandboxHost { InContainer = inContainer, ProcessDomains = false });
+        var command = await manager.WrapCommandAsync(CommandInvocation.From("/usr/bin/python3",
+            ["-c", Script($"print({find}, kernel.shmget({key}, 4096, 0o1600) >= 0, {find})")], "/"),
+            Plan(ProcessIsolationPolicy.Default.UnixSockets, null));
+        using var outside = Process.Start(new ProcessStartInfo("/usr/bin/python3",
+            ["-c", Script($"identifier = kernel.shmget({key}, 4096, 0o1666); print({find}, flush=True); input(); kernel.shmctl(identifier, 0, None)")])
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            (await outside.StandardOutput.ReadLineAsync()).Should().Be("True");
+            (await StartAsync(command)).Should().Be((0, "False True True\n"));
+        }
+        finally
+        {
+            await outside.StandardInput.WriteLineAsync();
+            await outside.WaitForExitAsync();
+        }
+    }
+
     private Socket Listen(string name)
     {
         var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);

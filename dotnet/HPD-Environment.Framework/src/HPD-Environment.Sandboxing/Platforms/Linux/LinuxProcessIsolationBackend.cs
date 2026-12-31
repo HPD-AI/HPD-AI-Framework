@@ -138,6 +138,7 @@ internal sealed class LinuxProcessIsolationBackend(
         // 5. Devices, processes and environment.
         builder.WithDevices();
         builder.WithHostNameIsolation();
+        builder.WithSharedMemoryIsolation();
         bool ownDomain = _host is { InContainer: true, ProcessDomains: true };
         if (ownDomain)
             builder.WithSurroundingProcesses();

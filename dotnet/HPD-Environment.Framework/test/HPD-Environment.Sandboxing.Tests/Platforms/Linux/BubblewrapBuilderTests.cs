@@ -204,6 +204,10 @@ public class BubblewrapBuilderTests
         Assert.Contains("--unshare-uts", new BubblewrapBuilder().WithHostNameIsolation().GetArguments());
 
     [Fact]
+    public void WithSharedMemoryIsolation_AddsUnshareIpc() =>
+        Assert.Contains("--unshare-ipc", new BubblewrapBuilder().WithSharedMemoryIsolation().GetArguments());
+
+    [Fact]
     public void WithDevices_AddsDevMount()
     {
         var builder = new BubblewrapBuilder();

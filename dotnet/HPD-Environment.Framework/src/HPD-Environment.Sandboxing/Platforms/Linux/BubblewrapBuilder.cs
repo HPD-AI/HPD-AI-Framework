@@ -250,6 +250,13 @@ internal sealed class BubblewrapBuilder
         return this;
     }
 
+    /// <summary>System V shared memory, semaphores and message queues, and POSIX message queues, of the command's own.</summary>
+    public BubblewrapBuilder WithSharedMemoryIsolation()
+    {
+        _args.Add("--unshare-ipc");
+        return this;
+    }
+
     /// <summary>A user namespace also for root, who does not need one to start but has no other way to mount in a container.</summary>
     public BubblewrapBuilder WithUserNamespace()
     {
