@@ -271,6 +271,9 @@ public abstract class RtpCall : Call
         return channel;
     }
 
+    /// <summary>Gets the channel of every audio of the call, <see cref="Voice"/> first.</summary>
+    protected IReadOnlyList<RtpAudioChannel> AudioChannels => Volatile.Read(ref channels);
+
     /// <summary>
     /// Gets the running pipeline that sends one audio of the call, or null when it has none, for anything the call does not
     /// expose.

@@ -368,7 +368,8 @@ public sealed partial class WebRtcPeerConnection
     /// <see cref="CreateAnswerAsync"/>; m-lines the offer shows as rejected (port 0 without <c>a=bundle-only</c>) stop their transceivers
     /// here, before the answer, with no <see cref="WebRtcTransceiver.RejectionReason"/>. A transceiver this side cannot answer has
     /// <see cref="WebRtcTransceiver.CanAccept"/> false and, once answered, a rejection reason. Offers with new ICE credentials
-    /// restart ICE once answered; a restart waits for a running one to settle first. On glare a polite connection rolls
+    /// restart ICE once answered; a restart waits for a running one to settle first, or replaces it
+    /// (<see cref="WebRtcPeerConnectionOptions.ReplaceRunningRestart"/>). On glare a polite connection rolls
     /// its own offer back and asks for negotiation again once this exchange ends.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The connection closed, also while waiting for a running ICE restart.</exception>
@@ -876,9 +877,24 @@ public sealed partial class WebRtcPeerConnection
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.NegotiationNeeded });
     }
 
-    /// <summary>Waits until no ICE restart runs, and holds the restart slot for this one.</summary>
+    /// <summary>
+    /// Waits until no ICE restart runs, and holds the restart slot for this one; with
+    /// <see cref="WebRtcPeerConnectionOptions.ReplaceRunningRestart"/> the running one is stopped first.
+    /// </summary>
     private async Task ReserveRestartAsync(CancellationToken cancellationToken)
     {
+        if (options.ReplaceRunningRestart && Volatile.Read(ref restartStop) is { } running)
+        {
+            try
+            {
+                await running.CancelAsync().ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                // It settled meanwhile.
+            }
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closing);
         try
         {
@@ -886,6 +902,13 @@ public sealed partial class WebRtcPeerConnection
         }
         catch (OperationCanceledException) when (closing.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
+            throw new ObjectDisposedException(nameof(WebRtcPeerConnection), "The peer connection closed while an ICE restart was waiting.");
+        }
+
+        // Closing stops the running restart too, and it may free the gate before this wait hears of the close.
+        if (closing.IsCancellationRequested)
+        {
+            ReleaseRestartGate();
             throw new ObjectDisposedException(nameof(WebRtcPeerConnection), "The peer connection closed while an ICE restart was waiting.");
         }
 

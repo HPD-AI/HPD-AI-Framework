@@ -83,6 +83,19 @@ public sealed record WebRtcCallOptions : RtpCallOptions
     public bool OfferAudio { get; init; } = true;
 
     /// <summary>
+    /// Gets how long a connected call waits for a peer that has stopped answering, such as a browser without a network,
+    /// before it fails with <see cref="CallFailure.IceFailed"/>: 30 seconds by default, which is also the most (RFC 7675), and
+    /// more than the 8 seconds after which the call is <see cref="CallState.Disconnected"/>. Connecting and an ICE restart have
+    /// their own limit of 16 seconds.
+    /// <para>
+    /// While the peer does not answer, the call sends no RTP: playbacks wait and go on where they were, audio written live is
+    /// dropped, and pictures start again with a keyframe. RTCP and consent checks go on. An ICE restart brings the same call
+    /// back, and a newer one replaces one still running.
+    /// </para>
+    /// </summary>
+    public TimeSpan ReconnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Gets the factory of the loggers of calls created with these options and of the <see cref="WebRtcCallEndpoint"/>
     /// that admits them, or null for <see cref="NullLoggerFactory"/> (no logging). Calls log under
     /// <c>HPD.Calls.WebRTC.WebRtcCall</c>, the endpoint under <c>HPD.Calls.WebRTC.WebRtcCallEndpoint</c>, their
@@ -395,8 +408,8 @@ public sealed class WebRtcCall : RtpCall
 
             if (result.IceRestart)
             {
+                // The state stays: Connected while the old path answers, and Disconnected from when it does not until one does.
                 WebRtcLog.IceRestartStarted(logger, Id);
-                Transition(CallState.Connecting);
             }
 
             TakeRoles(result.Added);
@@ -528,6 +541,7 @@ public sealed class WebRtcCall : RtpCall
         ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
         ILogger logger = loggerFactory.CreateLogger(WebRtcLog.CallCategory);
         WebRtcPeerConnection connection;
+        WebRtcCall? created = null;
         try
         {
             connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
@@ -549,6 +563,12 @@ public sealed class WebRtcCall : RtpCall
                 IcePolicy = options.IcePolicy,
                 IceTcp = options.IceTcp,
                 GatheringTimeout = options.GatheringTimeout,
+
+                // A browser without a network: the call waits for it and sends it nothing meanwhile (design V-S8 section 5.4).
+                ReconnectTimeout = options.ReconnectTimeout,
+                HoldMediaWhilePathSilent = true,
+                ReplaceRunningRestart = true,
+                MediaHeldChanged = held => Volatile.Read(ref created)?.HoldPlaybacksAsync(held) ?? ValueTask.CompletedTask,
                 LoggerFactory = options.LoggerFactory,
 
                 // A call with video has a data channel for receive requests (design V-S6 section 7.1); an audio call has none.
@@ -601,7 +621,9 @@ public sealed class WebRtcCall : RtpCall
             throw;
         }
 
-        return new WebRtcCall(callId, direction, identity, options, connection, loggerFactory, logger);
+        var call = new WebRtcCall(callId, direction, identity, options, connection, loggerFactory, logger);
+        Volatile.Write(ref created, call);
+        return call;
     }
 
     /// <summary>Applies the peer's offer and answers it.</summary>
@@ -895,6 +917,23 @@ public sealed class WebRtcCall : RtpCall
         };
     }
 
+    // While the path is silent the playbacks of every audio wait, as on a held SIP call: what they queued is taken back before
+    // the transport holds its RTP, and they go on once it may leave again.
+    private async ValueTask HoldPlaybacksAsync(bool held)
+    {
+        foreach (RtpAudioChannel channel in AudioChannels)
+        {
+            if (held)
+            {
+                await channel.Route.PauseForCallKindAsync(ending).ConfigureAwait(false);
+            }
+            else
+            {
+                channel.Route.ResumeForCallKind();
+            }
+        }
+    }
+
     private void StartConnecting()
     {
         Transition(CallState.Connecting);
@@ -987,7 +1026,7 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    /// <summary>Maps the connection's consent, ICE restart, DTLS close and circuit breaker events to Connected, Disconnected, Connecting, Failed and a remote hang-up.</summary>
+    /// <summary>Maps the connection's consent, DTLS close and circuit breaker events to Connected, Disconnected, Failed and a remote hang-up.</summary>
     private async Task WatchAsync(CancellationToken cancellationToken)
     {
         try
@@ -1019,7 +1058,6 @@ public sealed class WebRtcCall : RtpCall
                         return;
                     case WebRtcPeerConnectionEventKind.IceRestartCompleted:
                         WebRtcLog.IceRestartCompleted(logger, Id);
-                        Transition(CallState.Connected);
                         break;
                     case WebRtcPeerConnectionEventKind.IceRestartFailed:
                         // A failed restart leaves the call on its old path, which is still valid while consent holds.
@@ -1028,7 +1066,6 @@ public sealed class WebRtcCall : RtpCall
                             WebRtcLog.IceRestartFailed(logger, Id);
                         }
 
-                        Transition(CallState.Connected);
                         break;
                     case WebRtcPeerConnectionEventKind.RemoteClosed:
                         // The peer closed DTLS (close_notify or a fatal alert), as a closed browser tab does: a remote hang-up, not a failure.

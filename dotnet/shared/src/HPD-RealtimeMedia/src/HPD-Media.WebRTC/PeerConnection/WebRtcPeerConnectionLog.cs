@@ -144,6 +144,22 @@ internal static partial class WebRtcPeerConnectionLog
         Message = "WebRTC: congestion feedback negotiated for the bundle: {Mechanism}.")]
     public static partial void CongestionMechanismNegotiated(ILogger logger, SdpCongestionMechanisms mechanism);
 
+    [LoggerMessage(EventId = 5762, EventName = "WebRtcMediaHeld", Level = LogLevel.Information,
+        Message = "The path in use is silent: no RTP is sent until it answers or a restart selects another.")]
+    public static partial void MediaHeld(ILogger logger);
+
+    [LoggerMessage(EventId = 5763, EventName = "WebRtcMediaReleased", Level = LogLevel.Information,
+        Message = "The path answers again: RTP is sent.")]
+    public static partial void MediaReleased(ILogger logger);
+
+    [LoggerMessage(EventId = 5764, EventName = "WebRtcMediaHeldHandlerFailed", Level = LogLevel.Warning,
+        Message = "What was to run before or after the media is held failed or took too long.")]
+    public static partial void MediaHeldHandlerFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 5765, EventName = "WebRtcIceRestartReplaced", Level = LogLevel.Debug,
+        Message = "A newer ICE restart replaced the one that was running.")]
+    public static partial void IceRestartReplaced(ILogger logger);
+
     [LoggerMessage(EventId = 5737, EventName = "WebRtcRemoteCandidatesIgnored", Level = LogLevel.Debug,
         Message = "Peer connection: {Count} candidate lines of the remote description are ignored (a transport or TCP type this side does not pair, TCP with ICE-TCP off, or they do not parse); the rest applies.")]
     public static partial void RemoteCandidatesIgnored(ILogger logger, int count);

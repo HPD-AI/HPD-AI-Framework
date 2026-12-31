@@ -31,6 +31,16 @@ the screen has its own. An offer without audio (`OfferAudio = false`, or a brows
 video call, and audio can be added by renegotiation. Renegotiation works from the first exchange, before the call
 connects. A video direction that is off has no packets, and a section that sends no frames sends none either.
 
+## A browser without a network
+
+A call whose peer stops answering is `Disconnected` after 8 s and fails with `IceFailed` after
+`WebRtcCallOptions.ReconnectTimeout` (30 s by default and at most, RFC 7675). While the path is silent it sends no RTP,
+whatever its state, also while an ICE restart runs; RTCP and consent checks go on. Playbacks of every audio pause as on a
+held SIP call and go on where they were, audio written live is dropped and counted as suppressed, pictures start with a
+keyframe on return, the circuit breaker's clocks start over, and the bandwidth estimate returns to its value from before
+the silence on the same addresses (on others it starts as for a new call). A newer restart offer replaces a running one and
+is answered at once. The state stays `Disconnected` until a path works.
+
 ## Receive requests
 
 A call with video has one data channel, `hpd` (negotiated, stream id 100), which both sides open; the data channel
