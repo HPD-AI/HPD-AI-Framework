@@ -304,7 +304,8 @@ public sealed class LinuxSandboxInitTests : IDisposable
     private async Task<string> CompileAsync(string size, int socketcall)
     {
         RequireTools();
-        Skip.IfNot(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64 && File.Exists("/usr/bin/gcc"), "Needs gcc on x64.");
+        bool arm = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+        Skip.IfNot(File.Exists("/usr/bin/gcc") && !(arm && size == "-m32"), "Needs gcc, and for a 32-bit program one that makes them.");
         string source = Path.Combine(_directory, "sockets.c"), program = Path.Combine(_directory, "sockets");
         await File.WriteAllTextAsync(source, """
             #ifdef __x86_64__
@@ -312,6 +313,13 @@ public sealed class LinuxSandboxInitTests : IDisposable
             static long call(long n, long a, long b, long c, long d) {
                 long r; register long r10 __asm__("r10") = d;
                 __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c), "r"(r10) : "rcx", "r11", "memory"); return r;
+            }
+            #elif defined(__aarch64__)
+            enum { WRITE = 64, EXIT = 93, SOCKET = 198, PAIR = 199, CONNECT = 203 };
+            static long call(long n, long a, long b, long c, long d) {
+                register long x8 __asm__("x8") = n; register long x0 __asm__("x0") = a; register long x1 __asm__("x1") = b;
+                register long x2 __asm__("x2") = c; register long x3 __asm__("x3") = d;
+                __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc"); return x0;
             }
             #else
             enum { WRITE = 4, EXIT = 1, SOCKET = 359, PAIR = 360, CONNECT = 362 };
@@ -345,7 +353,7 @@ public sealed class LinuxSandboxInitTests : IDisposable
             }
             """);
         var (code, _) = await StartAsync(new PreparedSandboxCommand("gcc",
-            [size, "-O1", "-fno-stack-protector", "-nostdlib", "-static", $"-DSOCKETCALL={socketcall}", $"-DOUTSIDE=\"{Path.Combine(_directory, "outside")}\"", "-o", program, source]));
+            [.. arm ? [] : (string[])[size], "-O1", "-fno-stack-protector", "-nostdlib", "-static", $"-DSOCKETCALL={socketcall}", $"-DOUTSIDE=\"{Path.Combine(_directory, "outside")}\"", "-o", program, source]));
         code.Should().Be(0);
         return program;
     }
