@@ -19,8 +19,10 @@ async function read(readable, take) {
   }
 }
 
-// [arrival, number, PSNR, width, source, flash] of one picture, from its luma.
-function videoJudge(kind) {
+// [arrival, number, PSNR, width, source, flash] of one picture, from its luma. `converted`: it went through the browser's colours,
+// which may bend the greys between black and white (Safari's do); one curve through both, the same over the whole picture, is
+// taken out. What a codec or a loss does to a picture is no such curve.
+function videoJudge(kind, converted = false) {
   const expected = new Uint8Array(WIDTH * HEIGHT);
   return (at, buffer, offset, stride, width, height) => {
     const sample = (x, y) => buffer[offset + y * stride + x];
@@ -38,7 +40,21 @@ function videoJudge(kind) {
         else { black += sample(x, TOP / 2); blacks++; }
       }
       const low = blacks ? black / blacks : 16, high = whites ? white / whites : 235;
-      const level = Int16Array.from({ length: 256 }, (_, v) => Math.round(low + (v - 16) * (high - low) / 219));
+      const range = high - low;
+      const share = v => (v - 16) / 219;
+      let bend = 0;
+      if (converted && range > 0) {
+        let up = 0, down = 0;
+        for (let y = TOP + 1; y < HEIGHT; y += 5) {
+          for (let x = 1; x < WIDTH; x += 5) {
+            const u = share(expected[y * WIDTH + x]), arch = u * (1 - u);
+            up += arch * ((sample(x, y) - low) / range - u);
+            down += arch * arch;
+          }
+        }
+        bend = up / down;
+      }
+      const level = Int16Array.from({ length: 256 }, (_, v) => Math.round(low + range * (share(v) + bend * share(v) * (1 - share(v)))));
       // Every third pixel of every third row, which does not line up with the 8- and 16-pixel blocks.
       let sum = 0, count = 0;
       for (let y = 0; y < HEIGHT; y += 3) {
@@ -69,7 +85,7 @@ function watchVideo(kind, readable) {
 
 // A picture as an element showed it: its luma is computed from its colours; the levels are calibrated as any capture's are.
 function pictureJudge(kind) {
-  const judge = videoJudge(kind);
+  const judge = videoJudge(kind, true);
   let luma = new Uint8Array(0);
   return (at, { data, width, height }) => {
     if (luma.length < width * height) luma = new Uint8Array(width * height);

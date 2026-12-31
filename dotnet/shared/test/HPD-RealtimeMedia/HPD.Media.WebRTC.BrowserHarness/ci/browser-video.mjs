@@ -29,13 +29,14 @@ const reader = option('reader', undefined, undefined);
 
 // What cannot run where, in one place. `feature` is what the page finds out about the browser (harness.features()), or what a
 // path finds out as it runs; its bars are not run only where that says false. An entry without one holds in every browser.
-const features = {};
+const features = { microphone: !(process.platform === 'darwin' && process.env.CI && option('browser', undefined, undefined) === 'chrome') };
 const CANNOT_RUN = [
   { bar: /estimatedPlayoutTimestamp/, feature: 'estimatedPlayoutTimestamp', why: 'the browser reports no estimatedPlayoutTimestamp' },
   { bar: /^no freeze, HPD to|^the picture never freezes/, feature: 'freezeCount', why: 'the browser counts no freezes (freezeCount)' },
   { bar: /^time frozen, HPD to/, feature: 'totalFreezesDuration', why: 'the browser times no freezes (totalFreezesDuration)' },
   { bar: /^no audio gap, HPD to|^no gap in the voice, HPD to|^setReceiveVideo during/, feature: 'concealedSamples', why: 'the browser counts no concealed samples' },
   { path: '13', feature: 'hides', why: 'another tab in front does not hide a page of this browser under WebDriver' },
+  { path: 'own', feature: 'microphone', why: 'Chrome on GitHub\'s Mac never answers a request for a microphone, a fake one either, and its sound stops with it' },
   { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
 ];
 setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)

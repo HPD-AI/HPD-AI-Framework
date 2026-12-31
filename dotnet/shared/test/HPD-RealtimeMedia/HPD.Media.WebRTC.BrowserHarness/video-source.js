@@ -85,10 +85,8 @@ export function pattern(source, drawn = () => {}) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
-  // On the page, small: Safari takes no picture of a canvas that is not drawn on one.
-  canvas.style.width = '32px';
-  document.body.append(canvas);
-  const context = canvas.getContext('2d');
+  // Kept in memory: of a canvas that the graphics process draws, Safari sends no picture.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   const image = context.createImageData(WIDTH, HEIGHT);
   const pixels = new Uint32Array(image.data.buffer);
   const luma = new Uint8Array(WIDTH * HEIGHT);
@@ -115,7 +113,7 @@ export function pattern(source, drawn = () => {}) {
     if (running) timer = setTimeout(draw, Math.max(0, start + count * 1000 / 30 - performance.now()));
   };
   draw();
-  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); canvas.remove(); } };
+  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
 }
 
 /** The SNR (dB) of the samples against their best sine at `frequency` plus DC, and its amplitude (as SipBridge.SineSnr). */
