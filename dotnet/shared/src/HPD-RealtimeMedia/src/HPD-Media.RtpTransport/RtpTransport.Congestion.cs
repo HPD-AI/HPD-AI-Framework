@@ -10,6 +10,12 @@ public sealed partial class RtpTransport
     /// <summary>How often the transport asks the controller for its next decision (design section 4.0).</summary>
     internal static readonly TimeSpan ProcessInterval = TimeSpan.FromMilliseconds(25);
 
+    /// <summary>
+    /// How long a sender is given nothing to send before its share goes to the others (libwebrtc <c>video_send_stream_impl.cc</c>: an encoder that
+    /// produced nothing for 2 s leaves the allocator until its next frame). A camera that is off and a screen nobody shares take nothing then.
+    /// </summary>
+    internal static readonly TimeSpan IdleAfter = TimeSpan.FromSeconds(2);
+
     /// <summary>The share of the previous target a new <see cref="BandwidthChanged"/> must differ by when nothing else changed (design section 10: raised when the value changed beyond a threshold).</summary>
     private const double BandwidthChangeFraction = 0.05;
 
@@ -272,8 +278,17 @@ public sealed partial class RtpTransport
         }
     }
 
-    /// <summary>Gives the allocator a sender's changed state: active or not, its maximum and its priority. Called after the sender's lock was released.</summary>
+    /// <summary>
+    /// Gives the allocator a sender's changed state: active or not, its maximum and its priority. Called after the sender's lock was released. A sender
+    /// that asks for something else gets its share anew, also when it was idle.
+    /// </summary>
     internal void UpdateAllocation(RtpSender sender)
+    {
+        sender.NoteWork();
+        RenewAllocation(sender);
+    }
+
+    private void RenewAllocation(RtpSender sender)
     {
         if (sender.AllocationHandle is not { } handle)
         {
@@ -516,13 +531,22 @@ public sealed partial class RtpTransport
             allocationScratch = new EncodingAllocation[Math.Max(count, allocationScratch.Length * 2)];
         }
 
+        long now = time.GetTimestamp();
+        foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
+        {
+            if (sender.FollowIdle(now, cutActive && sender.Kind != RtpMediaKind.Audio))
+            {
+                RenewAllocation(sender);
+            }
+        }
+
         Span<EncodingAllocation> result = allocationScratch.AsSpan(0, count);
         allocator.Allocate(target, result);
         PublishLimits();
         bool deliver = false;
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.AllocationHandle is not { } handle)
+            if (sender.IsIdle || sender.AllocationHandle is not { } handle)
             {
                 continue;
             }

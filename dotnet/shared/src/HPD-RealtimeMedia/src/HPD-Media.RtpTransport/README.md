@@ -36,7 +36,8 @@ and nothing that belongs to one codec or one signaling protocol:
 - **Congestion control** (`HPD-Media.Congestion`). With transport-wide feedback or RFC 8888 negotiated, the transport numbers
   every packet it sends, sends and reads feedback every 50 to 100 ms, and keeps a bandwidth estimate (`Bandwidth`,
   `BandwidthChanged`): a delay and loss based send-side controller with probing, a bitrate allocator that gives each sender
-  (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
+  (`RtpSenderInit.Allocation`) a share (one that is given nothing to send for 2 s leaves its share to the others until its
+  next packet), and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
   (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
   maximum bitrate and when the breaker arms.
 - **What this side can receive** (REMB, draft-alvestrand-rmcat-remb-03). Where a received codec negotiated `goog-remb` and

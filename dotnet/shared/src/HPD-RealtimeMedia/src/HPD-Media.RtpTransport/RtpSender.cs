@@ -71,6 +71,9 @@ public sealed class RtpSender
     private bool haveRaisedAllocation;
     private bool pendingAllocation;
     private bool allocationClosed;
+    private long shareSince;
+    private long lastWork;
+    private bool idle;
     private bool removed;
 
     internal RtpSender(RtpTransport transport, RtpMediaKind kind, uint[] ssrcs, RtpEncodingParameters[] encodings, IRtpSenderClock? clock, RtpAllocationParameters? allocation = null)
@@ -1003,7 +1006,7 @@ public sealed class RtpSender
 
     /// <summary>
     /// What the sender asks the allocator for now: its kind's defaults or its <see cref="RtpSenderInit.Allocation"/>, completed by the encoding's maximum
-    /// and priority. The encoding is active only while the sender can send what was negotiated.
+    /// and priority. The encoding is active only while the sender can send what was negotiated, and is not idle.
     /// </summary>
     internal AllocationConfig BuildAllocationConfig()
     {
@@ -1014,7 +1017,7 @@ public sealed class RtpSender
         lock (gate)
         {
             current = encodings;
-            sending = canSend && negotiated && !removed;
+            sending = canSend && negotiated && !removed && !Volatile.Read(ref idle);
             total = maxTotalBitrate;
             for (int i = 0; i < streams.Length; i++)
             {
@@ -1068,6 +1071,38 @@ public sealed class RtpSender
         };
     }
 
+    /// <summary>Gets a value indicating whether the sender is left out when the target is divided (<see cref="FollowIdle"/>).</summary>
+    internal bool IsIdle => Volatile.Read(ref idle);
+
+    /// <summary>Notes that the application gave the sender something to send, or asked something else of it.</summary>
+    internal void NoteWork() => Volatile.Write(ref lastWork, transport.Time.GetTimestamp());
+
+    /// <summary>
+    /// Decides whether the sender is idle: it had a share for <see cref="RtpTransport.IdleAfter"/> and was given nothing to send. What it does not use
+    /// goes to the others until its next packet; it keeps the share it had, to start with. A sender that is paused is not idle: the pause may be
+    /// why nothing comes, and nothing would end it. Returns true when the answer changed.
+    /// </summary>
+    internal bool FollowIdle(long now, bool heldBack)
+    {
+        bool next = false;
+        if (!heldBack && CanSendNow)
+        {
+            lock (allocationGate)
+            {
+                next = haveAllocation && !currentAllocation.Paused &&
+                    transport.Time.GetElapsedTime(Math.Max(shareSince, Volatile.Read(ref lastWork)), now) >= RtpTransport.IdleAfter;
+            }
+        }
+
+        if (next == idle)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref idle, next);
+        return true;
+    }
+
     /// <summary>Keeps the allocator's latest share; returns true when it differs enough from the last one raised that the observer should hear it.</summary>
     internal bool SetAllocation(in RtpSenderAllocation allocation)
     {
@@ -1076,6 +1111,11 @@ public sealed class RtpSender
             if (allocationClosed)
             {
                 return false;
+            }
+
+            if (!haveAllocation || currentAllocation.Paused)
+            {
+                shareSince = transport.Time.GetTimestamp();
             }
 
             currentAllocation = allocation;

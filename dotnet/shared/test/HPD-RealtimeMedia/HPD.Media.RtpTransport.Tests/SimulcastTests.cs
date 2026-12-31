@@ -71,9 +71,11 @@ public sealed class SimulcastTests
         }
     }
 
-    /// <summary>The transport allocates on its process timer: the clock moves until the sender's allocation says what is expected.</summary>
+    /// <summary>The transport allocates on its process timer: the clock moves until the sender's allocation says what is expected. The source runs meanwhile: one that
+    /// gives nothing for two seconds is idle, and gets no size turned on.</summary>
     private static Task AllocatedAsync(TransportKit kit, RtpSender video, Func<RtpSenderAllocation, bool> expected) => SendPathTests.WaitUntilAsync(() =>
     {
+        video.NoteWork();
         kit.Time.Advance(TimeSpan.FromMilliseconds(25));
         return video.Allocation is { } allocation && expected(allocation);
     });
@@ -762,6 +764,82 @@ public sealed class SimulcastTests
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 0), small)));
 
         Assert.Equal((1L, 0L), (video.GetStatistics(0).RetransmittedPackets, video.GetStatistics(0).RetransmissionsSkipped));
+    }
+
+    // Two videos of one encoding each on one transport, whose target is what both want together at most.
+    private static (TransportKit Kit, RtpSender Camera, RtpSender Screen) CreateTwo(long rate)
+    {
+        (TransportKit kit, RtpSender camera) = Create(count: 1, rate: rate, rtx: false);
+        RtpSender screen = AddSimulcast(kit.Transport, 1);
+        kit.Transport.Apply(new RtpTransportParameters
+        {
+            HeaderExtensions = Extensions(),
+            Senders = [Negotiated(camera, rtx: false), Negotiated(screen, rtx: false, mid: "2")]
+        });
+        return (kit, camera, screen);
+    }
+
+    private static void Pass(TransportKit kit, TimeSpan time, params RtpSender[] writing)
+    {
+        for (TimeSpan at = TimeSpan.Zero; at < time; at += TimeSpan.FromMilliseconds(25))
+        {
+            foreach (RtpSender sender in writing)
+            {
+                Send(sender, 0, 3000);
+            }
+
+            kit.Time.Advance(TimeSpan.FromMilliseconds(25));
+        }
+    }
+
+    [Fact]
+    public async Task ASenderGivenNothingToSend_LeavesItsShareToTheOther_AndHasItAgainWithItsNextPacket()
+    {
+        (TransportKit kit, RtpSender camera, RtpSender screen) = CreateTwo(1_000_000);
+        await using TransportKit _ = kit;
+        await AllocatedAsync(kit, screen, static a => !a.Paused);
+        Pass(kit, TimeSpan.FromSeconds(1), camera, screen);
+        long shared = camera.Allocation!.Value.Bitrate;
+        long before = screen.Allocation!.Value.Bitrate;
+        Assert.InRange(shared + before, 900_000, 1_000_000);
+
+        // Just short of two seconds of silence nothing has changed.
+        Pass(kit, TimeSpan.FromSeconds(1.9), camera);
+        Assert.False(screen.IsIdle);
+        Assert.Equal(shared, camera.Allocation!.Value.Bitrate);
+
+        Pass(kit, TimeSpan.FromSeconds(0.2), camera);
+        Assert.True(screen.IsIdle);
+        Assert.False(camera.IsIdle);
+        Assert.InRange(camera.Allocation!.Value.Bitrate, 900_000, 1_000_000);
+
+        // The silent one keeps the share it had, to start with, and may send at once.
+        Assert.Equal(before, screen.Allocation!.Value.Bitrate);
+        Assert.Equal(RtpSendResult.Queued, Send(screen, 0, 6000));
+        kit.Time.Advance(TimeSpan.FromMilliseconds(25));
+        Assert.False(screen.IsIdle);
+        Assert.Equal((shared, before), (camera.Allocation!.Value.Bitrate, screen.Allocation!.Value.Bitrate));
+    }
+
+    [Fact]
+    public async Task ASenderThatIsPaused_IsNotIdle_SoItsPauseCanEnd()
+    {
+        // Enough for the camera's least rate and not for both: the second one is paused, and its source may then well write nothing.
+        (TransportKit kit, RtpSender camera, RtpSender screen) = CreateTwo(180_000);
+        await using TransportKit _ = kit;
+        await AllocatedAsync(kit, camera, static a => !a.Paused);
+        RtpSender paused = screen.Allocation is { Paused: true } ? screen : camera;
+        RtpSender other = ReferenceEquals(paused, screen) ? camera : screen;
+        Assert.True(paused.Allocation!.Value.Paused);
+
+        Pass(kit, TimeSpan.FromSeconds(5), other);
+        Assert.False(paused.IsIdle);
+        Assert.True(paused.Allocation!.Value.Paused);
+
+        // Once the other has nothing to send, the paused one gets the room, although nothing was written to it.
+        Pass(kit, RtpTransport.IdleAfter + TimeSpan.FromMilliseconds(50));
+        Assert.True(other.IsIdle);
+        Assert.False(paused.Allocation!.Value.Paused);
     }
 
     [Fact]
