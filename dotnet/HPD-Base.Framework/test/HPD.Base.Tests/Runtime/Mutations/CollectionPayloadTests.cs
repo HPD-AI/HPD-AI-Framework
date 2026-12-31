@@ -241,13 +241,13 @@ public sealed class CollectionPayloadTests
         };
 
         Assert.Equal(OperationStatus.NotFound, Status(await records.UpsertAsync(
-            id, new PayloadPlainRecord { Text = "x" }, RecordUpsertExistenceCondition.UpdateOnly)));
+            id, new PayloadPlainRecord { Text = "x", More = "" }, RecordUpsertExistenceCondition.UpdateOnly)));
         RevisionToken? first = (await records.UpsertAsync(id, new PayloadPlainRecord { Text = "x", More = "more" })).RequireValue().Record.Revision;
         Assert.Equal(OperationStatus.Conflict, Status(await records.UpsertAsync(
-            id, new PayloadPlainRecord { Text = "y" }, RecordUpsertExistenceCondition.CreateOnly)));
-        PayloadPlainRecord replaced = (await records.UpsertAsync(id, new PayloadPlainRecord { Text = "y" }, expectedRevision: first)).RequireValue().Record.Value;
-        Assert.Equal(("y", null), (replaced.Text, replaced.More));
-        Assert.Equal(OperationStatus.Conflict, Status(await records.UpsertAsync(id, new PayloadPlainRecord { Text = "z" }, expectedRevision: first)));
+            id, new PayloadPlainRecord { Text = "y", More = "" }, RecordUpsertExistenceCondition.CreateOnly)));
+        PayloadPlainRecord replaced = (await records.UpsertAsync(id, new PayloadPlainRecord { Text = "y", More = "" }, expectedRevision: first)).RequireValue().Record.Value;
+        Assert.Equal(("y", ""), (replaced.Text, replaced.More));
+        Assert.Equal(OperationStatus.Conflict, Status(await records.UpsertAsync(id, new PayloadPlainRecord { Text = "z", More = "" }, expectedRevision: first)));
 
         // There is no patch to apply when no update is given.
         Assert.Equal(BaseMutationErrorCodes.BatchItemInvalid, Code(await host.BatchAsync(Upsert("patch", RecordUpsertUpdateMode.Patch))));
