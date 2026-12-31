@@ -1,0 +1,62 @@
+using System.Text.Json;
+using HPD.Agent.Permissions;
+using HPD.Agent.Tests.Shared;
+using HPD.Agent.ToolHarness.Coding.Tests;
+
+namespace HPD.Agent.Harness.Coding.Tests;
+
+/// <summary>Every declared debugger: an agent stops a small program at a line, reads its variable, lets it go on, and sees it end.</summary>
+[Collection(DebugRealAdapterCollection.Name)]
+public sealed class RealDebuggerTests : IDisposable
+{
+    private const string List = "debuggers.json";
+    private static readonly IReadOnlyDictionary<string, Case> Cases = RealTools.Load<Case>(List);
+    private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("hpd-debugger-");
+
+    public void Dispose() => _project.Delete(recursive: true);
+
+    [RealToolTheory(List)]
+    [RealToolData(List)]
+    public async Task AProgram_StopsAtALine_ShowsItsVariable_AndEnds(string debugger, string place)
+    {
+        var test = Cases[debugger];
+        foreach (var (name, text) in test.Files)
+            await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
+        foreach (var line in test.Prepare ?? [])
+            RealTools.Run(line, _project.FullName);
+        var model = new ScriptedDebugger(new
+        {
+            action = "launch", target = test.Target, adapterId = debugger,
+            initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
+        });
+
+        await using (var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model))
+            .WithEventComposition(CodingEventTestCodec.Composition)
+            .WithPermissions(AuthorizationMode.Bypass)
+            .WithEnvironment(RealTools.Environment(place, _project.FullName))
+            .AddAgent("coder", new AgentConfig { Name = "coder", MaxAgenticIterations = 60 }
+                .WithToolHarness<CodingToolHarness>(options => options.Configure(new CodingHarnessConfig
+                {
+                    Debuggers = new() { EnabledAdapters = [debugger], EnabledExperimentalAdapters = [debugger] },
+                }))
+                .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test"))
+            .BuildAsync())
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+        }
+
+        var all = string.Join("\n\n", model.Results);
+        Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
+        Assert.True(model.Finished, all);
+        await RealTools.AssertNothingLeftAsync(_project.FullName);
+    }
+
+    /// <param name="Files">The project, by name.</param>
+    /// <param name="Target">What is debugged, as the agent names it.</param>
+    /// <param name="File">Where the breakpoint is; there the variable <c>value</c> is 42.</param>
+    /// <param name="Line">The breakpoint's line.</param>
+    /// <param name="Prepare">What has to run in the project first, such as a compiler.</param>
+    internal sealed record Case(
+        IReadOnlyDictionary<string, string> Files, JsonElement Target, string File, int Line, IReadOnlyList<string>? Prepare);
+}

@@ -1,0 +1,53 @@
+{
+  "pyright": {
+    "program": "pyright-langserver",
+    "install": {"all": ["npm install -g pyright"]},
+    "version": "pyright --version",
+    "files": {"pyproject.toml": "", "main.py": "def double(value: int) -> int:\n    return value * 2\n\nprint(double(21))\n"},
+    "file": "main.py",
+    "right": "double(21)",
+    "wrong": "double(\"21\")",
+    "says": "not assignable"
+  },
+  "basedpyright": {
+    "program": "basedpyright-langserver",
+    "install": {"all": ["npm install -g basedpyright"]},
+    "version": "basedpyright --version",
+    "files": {"pyproject.toml": "", "main.py": "def double(value: int) -> int:\n    return value * 2\n\nprint(double(21))\n"},
+    "file": "main.py",
+    "right": "double(21)",
+    "wrong": "double(\"21\")",
+    "says": "not assignable"
+  },
+  "ruff": {
+    "program": "ruff",
+    "install": {"all": ["python3 -m pip install ruff"]},
+    "version": "ruff --version",
+    "files": {"pyproject.toml": "", "main.py": "value = 42\nprint(value)\n"},
+    "file": "main.py",
+    "right": "print(value)",
+    "wrong": "print(valeu)",
+    "says": "Undefined name"
+  },
+  "gopls": {
+    "program": "gopls",
+    "install": {"all": ["go install golang.org/x/tools/gopls@latest"]},
+    "version": "gopls version",
+    "files": {"go.mod": "module example\n\ngo 1.22\n", "main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar value int = 42\n\tfmt.Println(value)\n}\n"},
+    "file": "main.go",
+    "right": "int = 42",
+    "wrong": "int = \"42\"",
+    "says": "cannot use"
+  },
+  "typescript": {
+    "program": "typescript-language-server",
+    "install": {"all": ["npm install -g typescript-language-server"]},
+    "prepare": ["npm install --no-audit --no-fund"],
+    "version": "typescript-language-server --version",
+    "files": {"package.json": "{ \"devDependencies\": { \"typescript\": \"^5.9.0\" } }\n", "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true } }\n", "main.ts": "const value: number = 42;\nconsole.log(value);\n"},
+    "file": "main.ts",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  }
+}

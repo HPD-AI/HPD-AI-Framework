@@ -1,0 +1,10 @@
+{
+  "delve": {
+    "program": "dlv",
+    "install": { "all": ["go install github.com/go-delve/delve/cmd/dlv@latest"] },
+    "version": "dlv version",
+    "files": { "go.mod": "module example\n\ngo 1.22\n", "main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvalue := 40\n\tvalue += 2\n\tfmt.Println(value)\n}\n" },
+    "target": { "targetKind": "sourceFile", "path": "main.go" },
+    "file": "main.go", "line": 8
+  }
+}
