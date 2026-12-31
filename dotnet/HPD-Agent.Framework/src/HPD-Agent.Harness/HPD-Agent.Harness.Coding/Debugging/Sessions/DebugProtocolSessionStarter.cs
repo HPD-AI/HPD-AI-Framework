@@ -80,7 +80,7 @@ internal sealed class DebugProtocolSessionStarter(
             }
             transport = null;
             session.State.Transition(DebugSessionStatus.Initializing);
-            var order = adapterPlan.StartsAtOnce ? new BreakpointsFirst() : null;
+            var order = new StartOrder { BreakpointsFirst = adapterPlan.StartsAtOnce };
             var coordinator = new DebugConfigurationCoordinator(
                 ct => ConfigureAsync(session, breakpoints, breakpointPolicy, order, ct), lifetime);
             registerHandlers(session, tree, coordinator, request);
@@ -94,7 +94,7 @@ internal sealed class DebugProtocolSessionStarter(
                 : "launch";
             var startTask = coordinator.RunLaunchAsync(async ct =>
             {
-                if (order is not null)
+                if (order.BreakpointsFirst)
                     await order.Set.Task.WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
                 Task start = adapterPlan.Method == DebugAdapterStartMethod.Attach
                     ? session.Protocol.SendAsync(
@@ -108,7 +108,7 @@ internal sealed class DebugProtocolSessionStarter(
                             adapterPlan.Arguments, noDebug: false, restartData),
                         ct,
                         TimeSpan.FromSeconds(30)).AsTask();
-                order?.Asked.TrySetResult();
+                order.Asked.TrySetResult();
                 await start.ConfigureAwait(false);
             }, cancellationToken);
             await coordinator.AwaitStartBoundaryAsync(cancellationToken).ConfigureAwait(false);
@@ -163,9 +163,12 @@ internal sealed class DebugProtocolSessionStarter(
         DebugSession session,
         DebugDesiredBreakpointSnapshot breakpoints,
         DebugInitialBreakpointPolicy breakpointPolicy,
-        BreakpointsFirst? order,
+        StartOrder order,
         CancellationToken cancellationToken)
     {
+        // An adapter may be ready for breakpoints before it was told what to start, and refuse them until then.
+        if (!order.BreakpointsFirst)
+            await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await DebugBreakpointProtocolApplier.ApplyAllAsync(
@@ -176,11 +179,11 @@ internal sealed class DebugProtocolSessionStarter(
         }
         catch (Exception exception)
         {
-            order?.Set.TrySetException(exception);
+            order.Set.TrySetException(exception);
             throw;
         }
 
-        if (order is not null)
+        if (order.BreakpointsFirst)
         {
             order.Set.TrySetResult();
             await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -195,15 +198,16 @@ internal sealed class DebugProtocolSessionStarter(
                 cancellationToken).ConfigureAwait(false);
         }
         catch (DebugAdapterRequestException exception)
-            when (order is not null && exception.Error.ResponseMessage == "notStopped")
+            when (order.BreakpointsFirst && exception.Error.ResponseMessage == "notStopped")
         {
             // The program already runs, with its breakpoints: an adapter that starts at once was not waiting for this.
         }
     }
 
-    /// <summary>Breakpoints, then the start, then the end of the configuration: for an adapter that starts at once.</summary>
-    private sealed class BreakpointsFirst
+    /// <summary>The start is asked for, then come the breakpoints; or, for an adapter that starts at once, the other way round.</summary>
+    private sealed class StartOrder
     {
+        internal required bool BreakpointsFirst { get; init; }
         internal TaskCompletionSource Set { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

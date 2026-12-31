@@ -1,24 +1,19 @@
 namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 
 /// <summary>
-/// Some debuggers listen on a port instead of using their standard streams, and a port in a sandbox or container cannot be reached from outside.
-/// A relay starts the debugger there, connects to its port, and speaks for it over the standard streams. Each is written in what its debugger
-/// needs anyway, so that nothing has to be installed. None of them asks who connects, so they are only used where nobody else can: in a container,
-/// and in a sandbox on Linux without all of the internet (see <see cref="BuiltInBehavioralDebugAdapterFactory.OpenToOthers"/>).
+/// The programs behind <see cref="DebugPortRelay"/>. None of these debuggers asks who connects, so they are only used where nobody else can: in a
+/// container, and in a sandbox on Linux without all of the internet (see <see cref="StandardDebugAdapterFactory.IsOpenToOthers"/>).
 /// </summary>
-internal static class DebugPortRelay
+internal static class DebugPortRelays
 {
-    /// <summary>For a debugger that has the program's output in its own protocol. Its arguments are the debugger's command.</summary>
-    internal static DebugAdapterTransportPlan Shell(DebugAdapterTransportPlan debugger) => Through(debugger, "sh", "-c", ShellScript, "hpd-relay");
-
-    /// <summary>For Ruby's debugger, whose program writes to the debugger's own streams: the relay tells the client what it writes.</summary>
-    internal static DebugAdapterTransportPlan Ruby(DebugAdapterTransportPlan debugger) => Through(debugger, "ruby", "-e", RubyScript, "--");
-
-    /// <summary>
-    /// For the JavaScript debugger, which debugs the program in a second session on a second connection. The relay opens it, repeats what the first
-    /// was told, and shows the client one session.
-    /// </summary>
-    internal static DebugAdapterTransportPlan JavaScript(DebugAdapterTransportPlan debugger) => Through(debugger, "node", "-e", JavaScriptScript, "--");
+    /// <summary>The plan that starts a debugger through its relay. More arguments for the debugger may follow.</summary>
+    internal static DebugAdapterTransportPlan Through(DebugPortRelay relay, DebugAdapterTransportPlan debugger) => relay switch
+    {
+        DebugPortRelay.Shell => Through(debugger, "sh", "-c", ShellScript, "hpd-relay"),
+        DebugPortRelay.Ruby => Through(debugger, "ruby", "-e", RubyScript, "--"),
+        DebugPortRelay.JavaScript => Through(debugger, "node", "-e", JavaScriptScript, "--"),
+        _ => throw new InvalidOperationException($"There is no relay '{relay}'.")
+    };
 
     private static DebugAdapterTransportPlan Through(DebugAdapterTransportPlan debugger, string program, params string[] arguments) =>
         debugger with { Command = program, Arguments = [.. arguments, debugger.Command, .. debugger.Arguments] };

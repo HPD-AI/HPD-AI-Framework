@@ -4,6 +4,7 @@ using HPD.Environment.Runtime;
 using System.Text.Json;
 using HPD.Agent.Permissions;
 using HPD.Agent.Tests.Shared;
+using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Agent.ToolHarness.Coding.Tests;
 
 namespace HPD.Agent.Harness.Coding.Tests;
@@ -17,6 +18,10 @@ public sealed class RealDebuggerTests : IDisposable
     private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("hpd-debugger-");
 
     public void Dispose() => _project.Delete(recursive: true);
+
+    [Fact]
+    public void EveryDeclaredDebugger_IsInTheList() =>
+        Assert.Equal(BuiltInDebugAdapterCatalog.Entries.Select(static entry => entry.Descriptor.Id).Order(StringComparer.Ordinal), Cases.Keys.Order(StringComparer.Ordinal));
 
     [RealToolTheory(List)]
     [RealToolData(List)]
@@ -40,7 +45,7 @@ public sealed class RealDebuggerTests : IDisposable
     [RealToolData(List)]
     public async Task ADebuggerThatListensOnAPort_IsRefused_WithTheMachinesNetwork(string debugger, string place)
     {
-        if (place != "here" || debugger is not ("delve" or "rdbg" or "javascript") || OperatingSystem.IsWindows())
+        if (place != "here" || BuiltInDebugAdapterCatalog.Entries.Single(entry => entry.Descriptor.Id == debugger).Descriptor.Port is null || OperatingSystem.IsWindows())
             return; // only these listen, and only here the network can be the machine's
         var test = Cases[debugger];
         foreach (var (name, text) in test.Files)

@@ -19,6 +19,9 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
     private const string FactoryAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterFactoryAttribute";
     private const string CommandHintAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterCommandHintAttribute";
     private const string ArgumentHintsAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterArgumentHintsAttribute";
+    private const string PortAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterPortAttribute";
+    private const string NeedsAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterNeedsAttribute";
+    private const string ProbeAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterProbeAttribute";
     private const string PriorityAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterPriorityAttribute";
     private const string ExperimentalAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterExperimentalAttribute";
     private const string DisabledAttribute = "HPD.Agent.ToolHarness.Coding.Debugging.Attributes.DebugAdapterDisabledByDefaultAttribute";
@@ -117,7 +120,7 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             Report(context, DebugAdapterGeneratorDiagnostics.MissingTargetKinds, symbol, symbol.Name);
             invalid = true;
         }
-        const int supportedTargetKinds = 1 | 2 | 4 | 8 | 16 | 32;
+        const int supportedTargetKinds = 1 | 2 | 4 | 8 | 16;
         if ((targetKinds & ~supportedTargetKinds) != 0)
         {
             ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.UnsupportedTargetKinds, symbol, TargetKindsAttribute, 0, 0, symbol.Name, targetKinds);
@@ -153,6 +156,50 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
                 invalid = true;
             }
         }
+        for (var index = 0; index < arguments.Count; index++)
+        {
+            if (NamesAPort(arguments[index]))
+            {
+                ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.PortInArgumentHints, symbol, ArgumentHintsAttribute, 0, index, symbol.Name, arguments[index]);
+                invalid = true;
+            }
+        }
+        var port = GetPort(symbol);
+        if (port is { Relay: < 0 or > JavaScriptRelay })
+        {
+            ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.UnsupportedPortRelay, symbol, PortAttribute, 0, 0, symbol.Name, port.Relay);
+            invalid = true;
+        }
+        if (port is not null && port.Arguments.Any(static argument => string.IsNullOrWhiteSpace(argument) || argument.Contains('\0')))
+        {
+            ReportOn(DebugAdapterGeneratorDiagnostics.InvalidArgumentHint, PortAttribute);
+            invalid = true;
+        }
+        if (port is not null && !port.Arguments.Any(static argument => argument == "0" || argument.EndsWith("=0", StringComparison.Ordinal) || argument.EndsWith(":0", StringComparison.Ordinal)))
+        {
+            ReportOn(DebugAdapterGeneratorDiagnostics.PortNotFree, PortAttribute);
+            invalid = true;
+        }
+        // Ruby's debugger listens only for this machine by itself.
+        if (port is { Relay: not RubyRelay } && !port.Arguments.Any(static argument => argument.Contains("127.0.0.1")))
+        {
+            ReportOn(DebugAdapterGeneratorDiagnostics.PortOpenToOthers, PortAttribute);
+            invalid = true;
+        }
+        var needs = GetInt(symbol, NeedsAttribute);
+        if ((needs & ~(1 | 2)) != 0)
+        {
+            ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.UnsupportedNeeds, symbol, NeedsAttribute, 0, 0, symbol.Name, needs);
+            invalid = true;
+        }
+        var probe = Has(symbol, ProbeAttribute) ? GetStrings(symbol, ProbeAttribute) : ["--version"];
+        if (probe.Count == 0 || probe.Any(static argument => string.IsNullOrWhiteSpace(argument) || argument.Contains('\0')))
+        {
+            ReportOn(DebugAdapterGeneratorDiagnostics.InvalidProbe, ProbeAttribute);
+            invalid = true;
+        }
+        void ReportOn(DiagnosticDescriptor descriptor, string attribute) =>
+            ReportAtAttributeArgument(context, descriptor, symbol, attribute, 0, -1, symbol.Name);
         var priority = GetInt(symbol, PriorityAttribute);
         if (priority is < -10000 or > 10000)
         {
@@ -181,7 +228,7 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             return null;
         return new AdapterInfo(
             id!, languages, extensions, roots, targetKinds, programKinds, commands,
-            arguments,
+            arguments, port, needs, probe,
             priority, Has(symbol, ExperimentalAttribute), Has(symbol, DisabledAttribute),
             factory?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "global::HPD.Agent.ToolHarness.Coding.Debugging.StandardDebugAdapterFactory");
     }
@@ -211,6 +258,10 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             writer.AppendLine($"                ProgramKinds = (global::HPD.Agent.ToolHarness.Coding.Debugging.DebugAdapterProgramKind){adapter.ProgramKinds},");
             writer.AppendLine($"                CommandHints = [{List(adapter.CommandHints)}],");
             writer.AppendLine($"                ArgumentHints = [{List(adapter.ArgumentHints)}],");
+            if (adapter.Port is { } port)
+                writer.AppendLine($"                Port = new((global::HPD.Agent.ToolHarness.Coding.Debugging.DebugPortRelay){port.Relay}, [{List(port.Arguments)}]),");
+            writer.AppendLine($"                Needs = (global::HPD.Agent.ToolHarness.Coding.Debugging.DebugAdapterNeeds){adapter.Needs},");
+            writer.AppendLine($"                ProbeArguments = [{List(adapter.ProbeArguments)}],");
             writer.AppendLine($"                Priority = {adapter.Priority},");
             writer.AppendLine($"                EnabledByDefault = {(!adapter.Disabled).ToString().ToLowerInvariant()},");
             writer.AppendLine($"                Experimental = {adapter.Experimental.ToString().ToLowerInvariant()},");
@@ -285,5 +336,23 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
     private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
     private static string Identifier(string value) => new(value.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
 
-    private sealed record AdapterInfo(string Id, IReadOnlyList<string> Languages, IReadOnlyList<string> Extensions, IReadOnlyList<string> RootMarkers, int TargetKinds, int ProgramKinds, IReadOnlyList<string> CommandHints, IReadOnlyList<string> ArgumentHints, int Priority, bool Experimental, bool Disabled, string FactoryType);
+    // The values of DebugPortRelay.
+    private const int RubyRelay = 1;
+    private const int JavaScriptRelay = 2;
+
+    private static PortInfo? GetPort(INamedTypeSymbol symbol) =>
+        Attribute(symbol, PortAttribute)?.ConstructorArguments is { Length: 2 } port && port[0].Value is int relay && port[1].Kind == TypedConstantKind.Array
+            ? new(relay, port[1].Values.Select(static item => item.Value as string ?? "").ToArray())
+            : null;
+
+    private static bool NamesAPort(string argument)
+    {
+        if (argument.StartsWith("--port", StringComparison.Ordinal) || argument.StartsWith("--listen", StringComparison.Ordinal))
+            return true;
+        var colon = argument.LastIndexOf(':');
+        return colon >= 0 && colon < argument.Length - 1 && argument.Skip(colon + 1).All(char.IsDigit);
+    }
+
+    private sealed record PortInfo(int Relay, IReadOnlyList<string> Arguments);
+    private sealed record AdapterInfo(string Id, IReadOnlyList<string> Languages, IReadOnlyList<string> Extensions, IReadOnlyList<string> RootMarkers, int TargetKinds, int ProgramKinds, IReadOnlyList<string> CommandHints, IReadOnlyList<string> ArgumentHints, PortInfo? Port, int Needs, IReadOnlyList<string> ProbeArguments, int Priority, bool Experimental, bool Disabled, string FactoryType);
 }

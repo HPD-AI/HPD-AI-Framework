@@ -208,6 +208,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 - Debugging a .NET test works in the agent's sandbox on Linux. The debugger and the test were started in two sandboxes, where neither sees the other. They now share one. In a sandbox inside a container netcoredbg crashes, and is refused like gdb.
 - A debugger has the limits of its agent. It asked for others: where an agent may not go past its limits, as in a container, it was refused when the agent had internet, and a .NET test always.
 - A refusal of a debugger carries its own words.
+- A debugger's declaration says how to connect to it. `DebugAdapterPort` names the port arguments and what connects to it there, `DebugAdapterNeeds` what it needs from the place it runs in, and `DebugAdapterProbe` how to see that it is there. The generator refuses a declaration that contradicts itself. **Breaking:** the factories of netcoredbg, lldb-dap, codelldb, delve and JavaScript are gone, as is `DebugAdapterResolutionContext.ProbeArgumentsOverride`.
+- A debugger that is slow at its first start is no longer called missing: it has 15 s instead of 3 to show that it is there, and the agent is told when it did not answer. Breakpoints are sent after the start was asked for; rdbg could refuse them on a slow machine.
+- **Breaking:** the way to debug a program at a registered remote endpoint is gone. The agent was offered it, and it could not work: nothing implemented the connection. `IDebugApprovedTransportConnector`, `IDebugEndpointResolver`, `AuthorizedDebugEndpointDescriptor`, `DebugAdapterTransportKind`, `DebugTargetKind.RegisteredRemoteEndpoint`, `EndpointDebugAttachTarget` and every `EndpointCatalogRevision` are removed.
 - `ReadFile`, `Grep`, `GlobSearch`, `ListDirectory` and the `Debug` actions that only inspect are declared as reading only and safe to repeat.
 
 ### HPD-Agent.Evaluations

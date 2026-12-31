@@ -206,7 +206,6 @@ public static class DebugAdapterSemanticPlanExtensions
         DebugAdapterDescriptor descriptor,
         DebugAdapterResolutionContext resolution,
         DebugSemanticAttachConfiguration configuration,
-        string? endpointId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -216,7 +215,6 @@ public static class DebugAdapterSemanticPlanExtensions
         {
             Resolution = resolution,
             ProcessId = configuration.ProcessId,
-            EndpointId = endpointId,
             WorkingDirectory = configuration.WorkingDirectory,
             Configuration = adapterConfiguration
         }, cancellationToken);

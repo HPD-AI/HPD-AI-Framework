@@ -103,20 +103,15 @@ public sealed class DebugAdapterCatalogTests
         var services = new ServiceCollection()
             .AddSingleton(expected)
             .AddSingleton<DebugPyAdapterFactory>()
-            .AddSingleton<CodeLldbAdapterFactory>()
             .AddSingleton<GdbAdapterFactory>()
-            .AddSingleton<NetCoreDbgAdapterFactory>()
-            .AddSingleton<DelveAdapterFactory>()
-            .AddSingleton<JavaScriptDebugAdapterFactory>()
             .AddSingleton<RubyDebugAdapterFactory>()
-            .AddSingleton<LldbDapAdapterFactory>()
             .BuildServiceProvider();
         var catalog = new DebugAdapterCatalog(
             [BuiltInDebugAdapterCatalog.CreateProvider()],
             services);
 
         catalog.Entries.Should().HaveCount(8);
-        catalog.GetFactory("lldb-dap").Should().BeOfType<LldbDapAdapterFactory>();
+        catalog.GetFactory("lldb-dap").Should().BeSameAs(expected, "its declaration says all there is");
         catalog.GetFactory("gdb").Should().BeOfType<GdbAdapterFactory>();
         catalog.GetFactory("debugpy").Should().BeOfType<DebugPyAdapterFactory>();
     }

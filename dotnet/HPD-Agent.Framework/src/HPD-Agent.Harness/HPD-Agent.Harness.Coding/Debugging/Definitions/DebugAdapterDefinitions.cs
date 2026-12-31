@@ -11,8 +11,7 @@ public enum DebugTargetKind
     SourceFile = 2,
     ProjectDirectory = 4,
     Module = 8,
-    Process = 16,
-    RegisteredRemoteEndpoint = 32
+    Process = 16
 }
 
 [Flags]
@@ -23,6 +22,40 @@ public enum DebugAdapterProgramKind
     ExecutableFile = 2,
     ProjectDirectory = 4
 }
+
+/// <summary>What a debugger needs from the place it runs in, beside its program. Where it is missing the debugger is not offered.</summary>
+[Flags]
+public enum DebugAdapterNeeds
+{
+    None = 0,
+
+    /// <summary>It reads the program through <c>/proc</c>, and does not find it when that has other process numbers.</summary>
+    ProcessNumbers = 1,
+
+    /// <summary>Its parts talk to each other over Unix sockets, except on Windows, and wait for ever without them.</summary>
+    UnixSockets = 2
+}
+
+/// <summary>
+/// What connects to a debugger that listens on a port. A port in a sandbox or container cannot be reached from outside, so it runs beside the
+/// debugger, finds the port it chose, and speaks for it over input and output. Each is written in what its debugger needs anyway.
+/// </summary>
+public enum DebugPortRelay
+{
+    /// <summary>For a debugger that names <c>127.0.0.1:port</c> when it listens, and has the program's output in its own protocol.</summary>
+    Shell,
+
+    /// <summary>For Ruby's debugger, whose program writes to the debugger's own streams.</summary>
+    Ruby,
+
+    /// <summary>For the JavaScript debugger, which debugs the program over a second connection.</summary>
+    JavaScript
+}
+
+/// <summary>A debugger that listens on a port instead of using input and output.</summary>
+/// <param name="Relay">What connects to it.</param>
+/// <param name="Arguments">The arguments that make it listen: only for this machine, on a free port that it chooses.</param>
+public sealed record DebugAdapterPort(DebugPortRelay Relay, IReadOnlyList<string> Arguments);
 
 public sealed record DebugAdapterProvenance
 {
@@ -57,6 +90,14 @@ public sealed record DebugAdapterDescriptor
     public DebugAdapterProgramKind ProgramKinds { get; init; }
     public IReadOnlyList<string> CommandHints { get; init; } = [];
     public IReadOnlyList<string> ArgumentHints { get; init; } = [];
+
+    /// <summary>The port it listens on; null when it speaks over its input and output.</summary>
+    public DebugAdapterPort? Port { get; init; }
+
+    public DebugAdapterNeeds Needs { get; init; }
+
+    /// <summary>The arguments that show it is there and starts.</summary>
+    public IReadOnlyList<string> ProbeArguments { get; init; } = ["--version"];
     public int Priority { get; init; }
     public bool EnabledByDefault { get; init; } = true;
     public bool Experimental { get; init; }
@@ -189,7 +230,9 @@ internal static class DebugAdapterCatalogSnapshot
             FileExtensions = entry.Descriptor.FileExtensions.ToImmutableArray(),
             RootMarkers = entry.Descriptor.RootMarkers.ToImmutableArray(),
             CommandHints = entry.Descriptor.CommandHints.ToImmutableArray(),
-            ArgumentHints = entry.Descriptor.ArgumentHints.ToImmutableArray()
+            ArgumentHints = entry.Descriptor.ArgumentHints.ToImmutableArray(),
+            Port = entry.Descriptor.Port is { } port ? port with { Arguments = port.Arguments.ToImmutableArray() } : null,
+            ProbeArguments = entry.Descriptor.ProbeArguments.ToImmutableArray()
         }
     };
 }

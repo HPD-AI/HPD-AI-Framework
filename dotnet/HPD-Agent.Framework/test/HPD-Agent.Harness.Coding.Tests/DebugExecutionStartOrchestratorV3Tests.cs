@@ -298,7 +298,6 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
                 EnvironmentId = "environment",
                 EnvironmentRevision = 1,
                 PolicyRevision = 1,
-                EndpointCatalogRevision = 1,
                 PackageProvenance = new()
                 {
                     PackageId = "fixture",
@@ -316,7 +315,6 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
                 FilteredEnvironment = new Dictionary<string, string?>(),
                 Transport = new()
                 {
-                    Kind = DebugAdapterTransportKind.HostCallback,
                     Command = string.Empty
                 },
                 Arguments = arguments.RootElement.Clone()

@@ -484,7 +484,7 @@ public sealed class DebugSessionStateTests
     }
 
     [Fact]
-    public async Task Tree_authorization_rejects_endpoint_revision_or_identity_changes()
+    public async Task Tree_authorization_rejects_another_process_provider()
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
@@ -492,7 +492,7 @@ public sealed class DebugSessionStateTests
         await using var tree = Tree(ownership, "root", manager, plan);
         var changed = plan with
         {
-            Transport = plan.Transport with { EndpointId = "another-endpoint" }
+            ProcessProviderId = "another-provider"
         };
 
         var validate = () => tree.Authorization.ValidateCurrent(tree.RuntimeBinding, changed);
@@ -602,13 +602,12 @@ public sealed class DebugSessionStateTests
             EnvironmentId = "env",
             EnvironmentRevision = 1,
             PolicyRevision = 1,
-            EndpointCatalogRevision = 1,
             PackageProvenance = new() { PackageId = "fixture", PackageVersion = "1", AssemblyName = "fixture" },
             TrustDecision = new() { TrustLevel = DebugAdapterTrustLevel.Trusted, PolicyRevision = "1", ReasonCode = "TEST" },
             CanonicalWorkingDirectory = "/workspace",
             AuthorizationScope = "debug.adapter.launch",
             FilteredEnvironment = new Dictionary<string, string?>(),
-            Transport = new() { Kind = DebugAdapterTransportKind.ApprovedTcpConnect, Command = "" },
+            Transport = new() { Command = "fixture" },
             Arguments = json.RootElement.Clone()
         };
     }

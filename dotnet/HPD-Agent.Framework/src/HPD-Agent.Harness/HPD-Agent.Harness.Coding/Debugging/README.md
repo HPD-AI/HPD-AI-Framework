@@ -117,6 +117,21 @@ available merely because its generated wire type exists.
 A debugger that listens on a port does not ask who connects. It is refused where other programs could: directly on macOS and Windows, and on
 Linux with all of the internet, where a sandbox has no network of its own.
 
+### Declaring a debugger
+
+A class with attributes is all that most need. `BuiltInDebugAdapters.cs` has every built-in one.
+
+| Attribute | Says | Without it |
+|---|---|---|
+| `DebugAdapterPort(relay, arguments)` | it listens on a port, which arguments make it, and what connects to it there | it speaks over its input and output |
+| `DebugAdapterNeeds(needs)` | what it needs from the place: `ProcessNumbers`, `UnixSockets`. Where that is missing the debugger is not offered | nothing |
+| `DebugAdapterProbe(arguments)` | the arguments that show it is there | `--version` |
+| `DebugAdapterFactory(type)` | it does something that a declaration cannot say, such as debugpy, which finds the project's Python | the declaration is the plan |
+
+The relay and the refusal where others could connect follow from `DebugAdapterPort`. The generator refuses a port outside it, one that is not
+free or not only for this machine, and values it does not know (`HPDDBG020` to `HPDDBG025`).
+A new debugger also needs a small project in `RealTools/debuggers.json`; a test says so when it is missing.
+
 An unavailable optional adapter is not a debugger-runtime failure. Selection returns bounded
 installation guidance and does not execute an unapproved candidate.
 
@@ -181,7 +196,7 @@ variables, commands, or runner output.
 | Adapter crash and pending-request settlement | `Adapter_eof_and_disposal_settle_pending_requests_exactly_once` |
 | Disposal and waiter cleanup | protocol lifecycle soak, owned-resource rollback, and terminal-record tests |
 | Protocol and diagnostic resource limits | `DebugProtocolTransportTests`; client pending/event/reverse-request limit tests |
-| Transport isolation | `DebugRuntimeBindingTests` verifies direct commands, captured environment bindings, approved endpoints, and shell-free execution |
+| Transport isolation | `DebugRuntimeBindingTests` verifies direct commands, captured environment bindings, and that a debugger with a port is refused where others could connect |
 | Ownership and authorization | `DebugExecutionStartOrchestratorV3Tests`, `DebugExecutionPlanningV3Tests`, `DebugPhase6FoundationTests`, and `DebugSessionProjectionTests` |
 | Output, artifact, trace, and secret boundaries | `DebugSessionProjectionTests`, `DebugProtocolClientTests`, and `DebugHostRequestBrokerTests` |
 | Native AOT | `test/HPD-Agent.Debugging.AotSmoke` |
@@ -208,7 +223,7 @@ records.
   executable/argument construction, workspace containment, adapter trust,
   reservation, and activation revalidation; the entire runner process tree is
   then owned and stopped by the debug tree.
-- Remote TCP/Unix endpoints require approved opaque endpoint identity and authority.
+- An adapter is always a program that runs where the agent works. There is no connection to one that runs elsewhere.
 - Launch and attach configuration is composed from closed semantic inputs; arbitrary model JSON
   is not forwarded.
 - Adapter output and evaluated values are untrusted data. Inline output, traces, diagnostics,

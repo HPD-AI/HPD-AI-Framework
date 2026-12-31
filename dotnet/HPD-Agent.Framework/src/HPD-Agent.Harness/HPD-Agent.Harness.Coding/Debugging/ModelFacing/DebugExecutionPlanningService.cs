@@ -205,7 +205,6 @@ internal sealed class DebugExecutionPlanningService(
         var targetKind = operation.Target switch
         {
             ProcessDebugAttachTarget => DebugTargetKind.Process,
-            EndpointDebugAttachTarget => DebugTargetKind.RegisteredRemoteEndpoint,
             _ => throw new ArgumentOutOfRangeException(nameof(operation.Target))
         };
         ValidateExplicitAdapter(operation.AdapterId, targetKind);
@@ -224,13 +223,11 @@ internal sealed class DebugExecutionPlanningService(
         resolution = resolution with { TrustDecision = trustPolicy.Evaluate(descriptor) };
         var processId = (operation.Target as ProcessDebugAttachTarget)?.ProcessId
             .ToString(CultureInfo.InvariantCulture);
-        var endpointId = (operation.Target as EndpointDebugAttachTarget)?.EndpointId;
         var adapter = await factory.CreateSemanticAttachPlanAsync(
             configurationComposer,
             descriptor,
             resolution,
             new DebugSemanticAttachConfiguration(workspacePath, processId),
-            endpointId,
             cancellationToken).ConfigureAwait(false);
         var plan = new DirectAdapterDebugExecutionPlan
         {
@@ -457,7 +454,6 @@ internal sealed class DebugExecutionPlanningService(
             EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
-            EndpointCatalogRevision = 0,
             AuthorizationScope = authorizationScope,
             FilteredEnvironment = ImmutableDictionary<string, string?>.Empty,
             ProcessExecution = process,

@@ -135,6 +135,11 @@ internal static class EnvironmentPrograms
         try: socket.socket(socket.AF_UNIX).close()
         except PermissionError: print("/forbidden")' && exit 0
         fi
+        if command -v node >/dev/null; then
+          node -e 'const path = require("path").join(require("os").tmpdir(), `hpd-${process.pid}.sock`);
+        require("net").createServer().on("error", (error) => { if (/EACCES|EPERM/.test(error.code)) console.log("/forbidden"); process.exit(0); })
+          .listen(path, () => process.exit(0))' && exit 0
+        fi
         exit 0
         """;
 
@@ -142,7 +147,20 @@ internal static class EnvironmentPrograms
     internal static async ValueTask<bool> AreUnixSocketsForbiddenAsync(
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
-        Lines(await RunAsync(processes, "sh", ["-c", SocketScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/forbidden");
+        Lines(await RunAsync(processes, "sh", ["-c", SocketScript], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
+
+    // A sandbox in a container has the container's /proc, with other numbers: a debugger would start the program and not find its memory. The shell
+    // itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
+    private const string ProcessScript = """
+        [ -e /proc/version ] || exit 0
+        read -r id rest </proc/self/stat && [ "$id" = "$$" ] || printf '/unseen\n'
+        """;
+
+    /// <summary>Whether <c>/proc</c> has the processes under the numbers they have here.</summary>
+    internal static async ValueTask<bool> CanSeeProcessesAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        OnWindows(processes) ||
+        !Lines(await RunAsync(processes, "sh", ["-c", ProcessScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/unseen");
 
     private static IEnumerable<string> WindowsNames(string name) =>
         WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
@@ -178,7 +196,8 @@ internal static class EnvironmentPrograms
         .ToArray();
 
     private static async ValueTask<string> RunAsync(
-        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken)
+        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
+        bool limited = true)
     {
         ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
             new ProcessInvocationSpec
@@ -186,7 +205,7 @@ internal static class EnvironmentPrograms
                 Target = processes.ExecutionTarget,
                 Role = ProcessRole.Sidecar,
                 Command = new ProcessCommandSpec { FileName = program, Arguments = arguments, WorkingDirectory = directory },
-                Limits = new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024),
+                Limits = limited ? new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024) : null, // too little for Node
                 Io = new ProcessIoSpec
                 {
                     StandardOutput = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaximumOutputBytes },

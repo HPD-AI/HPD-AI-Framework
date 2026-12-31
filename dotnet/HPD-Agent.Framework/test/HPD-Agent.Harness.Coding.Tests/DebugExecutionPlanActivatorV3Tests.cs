@@ -589,7 +589,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
                 EnvironmentId = "environment",
                 EnvironmentRevision = 1,
                 PolicyRevision = 1,
-                EndpointCatalogRevision = 1,
                 PackageProvenance = Descriptor.Provenance,
                 TrustDecision = Trust,
                 ProcessExecution = Binding,
@@ -601,7 +600,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
                 FilteredEnvironment = new Dictionary<string, string?>(),
                 Transport = new()
                 {
-                    Kind = DebugAdapterTransportKind.EnvironmentStdio,
                     Command = "fixture"
                 },
                 Arguments = arguments.RootElement.Clone()
@@ -615,7 +613,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             EnvironmentRevision = 1,
             TargetPlatform = "test",
             PolicyRevision = 1,
-            EndpointCatalogRevision = 1,
             AuthorizationScope = scope,
             ProcessExecution = Binding,
             TrustDecision = Trust

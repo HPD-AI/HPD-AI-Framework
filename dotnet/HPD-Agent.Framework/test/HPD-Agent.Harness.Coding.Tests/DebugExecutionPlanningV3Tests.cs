@@ -1363,7 +1363,6 @@ public sealed class DebugExecutionPlanningV3Tests
         EnvironmentId = "environment",
         EnvironmentRevision = 1,
         PolicyRevision = 1,
-        EndpointCatalogRevision = 1,
         PackageProvenance = new()
         {
             PackageId = "fixture",
@@ -1381,11 +1380,7 @@ public sealed class DebugExecutionPlanningV3Tests
         FilteredEnvironment = new Dictionary<string, string?>(),
         Transport = new()
         {
-            Kind = DebugAdapterTransportKind.ApprovedTcpConnect,
-            Command = string.Empty,
-            EndpointId = "endpoint",
-            AuthorizedAddress = "loopback:1",
-            AuthorityReference = "authority"
+            Command = "fixture"
         },
         Arguments = arguments.Clone()
     };

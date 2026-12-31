@@ -476,7 +476,6 @@ internal sealed class DebugExecutionPlanActivator(
                     new DebugSemanticAttachConfiguration(
                         plan.Attach.WorkingDirectory,
                         ready.SystemProcessId.ToString(CultureInfo.InvariantCulture)),
-                    endpointId: null,
                     cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (
@@ -755,7 +754,6 @@ internal sealed class DebugExecutionPlanActivator(
             EnvironmentRevision = adapter.EnvironmentRevision,
             TargetPlatform = runtime.ProcessExecution is { } process && EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = adapter.PolicyRevision,
-            EndpointCatalogRevision = adapter.EndpointCatalogRevision,
             AuthorizationScope = adapter.AuthorizationScope,
             FilteredEnvironment = adapter.FilteredEnvironment,
             ProcessExecution = adapter.ProcessExecution,
