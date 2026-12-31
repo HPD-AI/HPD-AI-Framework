@@ -3,7 +3,8 @@
 Browser client for HPD realtime media calls: voice, camera and screen. It talks to a
 `WebRtcCallEndpoint` (mapped in ASP.NET Core with `AddWebRtc` and `MapCalls`) and handles
 everything after the first offer: the call id, trickled candidates, renegotiation, ICE restart with
-the same call, reconnection, capture, playback, statistics, DTMF, and typed errors.
+the same call, recovery of lost devices and lost networks, capture, playback, statistics, DTMF, and
+typed errors.
 
 ```ts
 import { RealtimeCall, RealtimeMediaError } from '@hpd/realtime-media-client';
@@ -46,10 +47,13 @@ the client offers audio only.
 | `videoElement` | | plays the voice and the camera; no audio element is made, and a `playback` element is not used |
 | `screenElement` | | plays the server's screen |
 | `playback` | `true` | a hidden audio element, or your own; `false`: the client plays nothing, in no element |
+| `pauseWhenHidden` | `true` | ask for no pictures while the page is hidden |
+| `reconnect` | | `{ limitMs: 120000, delayMs: 500, disconnectedGraceMs: 2000 }`, or `false` |
 | `on` | | handlers subscribed before `connect` does anything |
 
-`connect` rejects at once when nothing would be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `reconnect`, `closeOnPageHide`,
-`createPeerConnection`, `getUserMedia` and `getDisplayMedia` are there as well.
+`connect` rejects at once when nothing would be offered. `iceServers`, `headers`, `fetch`, `gatheringTimeoutMs`, `closeOnPageHide`,
+`createPeerConnection`, `getUserMedia`, `getDisplayMedia`, `enumerateDevices`, `queryPermission` and
+`deviceChanges` (what raises `devicechange`) are there as well.
 
 ## Turning things on and off
 
@@ -59,14 +63,51 @@ called from a click; `stopScreenShare()` ends it, as does the browser's own "Sto
 - Capture starts in the call that asks for it. Negotiations run one after another, and each promise
   resolves when the server has the newest state.
 - Off stops the track, so the camera light goes out. A stream you passed in is detached, never stopped.
-- `true` opens what was used last, on the same device.
+- `true` opens what was used last, on the device the page had.
 - If turning something on fails, its track is stopped and the promise rejects.
-- `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null }`, kind
-  `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+- `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null, interrupted }`,
+  kind `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+- A `RealtimeMediaError` from a device or screen that could not be opened keeps the browser's own name for
+  the reason in `browserError`, such as `NotReadableError`.
 
 `setReceiveVideo(true)` and `setReceiveAudio(false)` change during the call what `receiveVideo` and
 `receiveAudio` set at `connect`. Sections are added or change direction and are offered; ICE is not
 restarted and the voice goes on.
+
+## A lost or interrupted device
+
+A camera or microphone the client opened that ends, or that leaves the list of devices, is opened again:
+first the device used last, then any other. A page that named one device with `deviceId: { exact }` gets
+that one or nothing.
+
+- Back within 3 s, only the track is replaced: nothing is offered. After that the direction is given up
+  until a device is back.
+- When nothing can be opened, `error` says so once, and the client tries again when the devices change and
+  when the page becomes visible. It does not poll.
+- Nothing is opened on a hidden page: browsers allow it only for a page in view.
+- A permission that was taken away is not asked for again: `error` raises `media_denied`, and the device is
+  opened when the permission is granted. Where the browser cannot say what the permission is, or gave it for
+  once only, opening the device again may show its question.
+- `setCamera`, `setMicrophone` and `close` overtake a recovery.
+- The client does not go back to the first device when that is plugged in again while another works;
+  `setMicrophone(true)` or `setCamera(true)` does.
+- A stream you passed in is reported and never replaced. A screen share needs a click and is never
+  opened again.
+
+A phone call or a switch on the device can mute a camera or microphone without ending it, and shared
+video can be muted too. `local` then has `interrupted: true`, and `false` when it is back. A device still
+interrupted when the page becomes visible is opened once more.
+
+## A page in the background
+
+The voice goes on both ways, and so do the camera and the screen share, as far as the system lets them.
+After the page has been hidden for 5 s the client asks the server for no pictures, and as soon as it is
+visible for what was wanted before. Your own `setVideoRequest` is kept beside it, and the smaller wish wins.
+This applies only to pictures the client plays in `videoElement` or `screenElement`, not to one in
+picture-in-picture. `pauseWhenHidden: false` turns it off.
+
+When the page becomes visible, every element that should play is told to play again; a browser that
+refuses raises `playback` with `blocked`.
 
 ## Asking for less
 
@@ -106,9 +147,17 @@ a new section. When the answer rejects everything, `connect` rejects with `media
 server that can take nothing in an offer refuses it with its own reason, such as `no_common_codec`
 for a video-only page at a server without video.
 
-A dropped connection restarts ICE on the same call. If the server has lost the call, the client
-starts over under the same id with the same sections and live tracks. A camera or microphone it
-opened that ended meanwhile is opened again; a screen is not, since sharing needs a click.
+A dropped connection restarts ICE on the same call, with tries after 0.5, 1, 2 and then every 5 s for two
+minutes (`reconnect.limitMs`); then `state` is `failed`. Every signaling request for a call that exists
+has 5 s and is then aborted, except one that starts over (below), which has 15 s. When the browser says it is online, or the page wakes or becomes visible with
+a broken connection, the client waits 2 s for ICE and then tries at once. A server that answers a try with
+a refusal ends the tries. `restart()` gives up a try under way and starts its own.
+
+If the server no longer has the call, the client starts over under the same id with the same sections and
+live tracks, and raises `restarted`: the server ended the first call, and its handler runs anew. To find
+the earlier conversation, send a key of your own with every request (`headers`) and let the application
+look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen is
+not, since sharing needs a click.
 
 ## Statistics, DTMF, closing
 
@@ -161,6 +210,9 @@ sends as it decides; the server still drops what it does not want.
 - A `microphone` stream sends its first audio track only, and a stream without one is refused.
 - `ontrack` is no longer used: sections are offered with `addTransceiver` and read by the reference
   kept, so a custom `createPeerConnection` must provide transceivers.
+- `reconnect.attempts` is gone; `reconnect.limitMs` says for how long to try.
+- A camera or microphone that ends is opened again by the client.
+- `local` events have `interrupted`.
 - On a call with video the client opens the data channel `hpd`, so a custom `createPeerConnection`
   must provide `createDataChannel`, and `RTCRtpSender.getParameters` and `setParameters`.
 - A camera or screen is sent only while the server's application reads it (contract 3.2.0).

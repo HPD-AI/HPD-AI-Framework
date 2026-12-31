@@ -96,6 +96,14 @@ export class Playback {
     this.apply(this.screen, tracks.screen ? [tracks.screen] : []);
   }
 
+  /** The page's element this client plays a picture in, if there is one. */
+  elementFor(kind: 'video' | 'screen'): HTMLVideoElement | null {
+    if ((this.options.playback ?? true) === false) {
+      return null;
+    }
+    return (kind === 'video' ? this.options.videoElement : this.options.screenElement) ?? null;
+  }
+
   /** Plays every element that has something to play; call it from a click when playback is `blocked`. */
   async start(): Promise<void> {
     // Every play() is called before the first wait, so each one is inside the click.

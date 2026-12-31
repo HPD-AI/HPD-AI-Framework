@@ -20,6 +20,12 @@ export class FakeTrack extends EventTarget {
   stop() { this.readyState = 'ended'; }
   /** The device was unplugged, or the browser's "Stop sharing" was pressed. */
   end() { this.readyState = 'ended'; this.dispatchEvent(new Event('ended')); }
+  /** The system or a switch took the device away for a while. */
+  mute() {
+    if (this.muted) return;
+    this.muted = true;
+    this.dispatchEvent(new Event('mute'));
+  }
   unmute() {
     if (!this.muted) return;
     this.muted = false;
@@ -47,14 +53,45 @@ export function fakeDevices() {
     hold: false,
     pending: [],
     fail: null,
+    /** The devices plugged in, by kind, the default first. */
+    present: { audio: ['audio-device'], video: ['video-device'] },
+    /** Ids of devices that are there and cannot be opened. */
+    broken: new Set(),
+    /** Raises `devicechange`; with it, the list and the permission, a call's device options. */
+    changes: new EventTarget(),
+    change() { devices.changes.dispatchEvent(new Event('devicechange')); },
+    enumerateDevices: async () => ['audio', 'video'].flatMap(kind =>
+      devices.present[kind].map(deviceId => ({ kind: `${kind}input`, deviceId }))),
+    permissions: { microphone: 'granted', camera: 'granted' },
+    statuses: [],
+    queryPermission: async ({ name }) => {
+      const status = Object.assign(new EventTarget(), { name });
+      Object.defineProperty(status, 'state', { get: () => devices.permissions[name] });
+      devices.statuses.push(status);
+      return status;
+    },
+    permit(name, state) {
+      devices.permissions[name] = state;
+      for (const status of devices.statuses) if (status.name === name) status.dispatchEvent(new Event('change'));
+    },
     getUserMedia: constraints => open(constraints, ['audio', 'video'].filter(kind => constraints[kind])),
-    getDisplayMedia: constraints => open(constraints, ['video']),
+    getDisplayMedia: constraints => open(constraints, ['video'], { video: ['video-device'] }),
   };
-  function open(constraints, kinds) {
+  function open(constraints, kinds, plugged) {
     devices.requests.push(constraints);
     const make = () => {
-      if (devices.fail) throw new Error(devices.fail);
-      const tracks = kinds.map(kind => new FakeTrack(kind, { deviceId: `${kind}-device` }));
+      if (devices.fail) throw Object.assign(new Error(devices.fail), { name: devices.fail });
+      const tracks = kinds.map(kind => {
+        const asked = constraints[kind]?.deviceId;
+        const present = (plugged ?? devices.present)[kind];
+        const exact = asked?.exact;
+        if (present.length === 0 || (exact && !present.includes(exact))) {
+          throw Object.assign(new Error('Requested device not found'), { name: 'NotFoundError' });
+        }
+        const id = exact ?? (present.includes(asked?.ideal) ? asked.ideal : present[0]);
+        if (devices.broken.has(id)) throw Object.assign(new Error('Could not start source'), { name: 'NotReadableError' });
+        return new FakeTrack(kind, { deviceId: id });
+      });
       devices.tracks.push(...tracks);
       return new FakeStream(tracks);
     };
@@ -325,6 +362,19 @@ export function answeringServer(pcId = 'pc_test') {
 
 /** The sections of an offer the fake connection made, as `kind direction`. */
 export const sectionsOf = request => [...request.body.sdp.matchAll(/^m=(\w+) (\w+)/gm)].map(match => `${match[1]} ${match[2]}`);
+
+/** A document stand-in that can be hidden and shown; `restore` takes it away again. */
+export function fakeDocument(extra = {}) {
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
+    pictureInPictureElement: null,
+    hide() { this.visibilityState = 'hidden'; this.dispatchEvent(new Event('visibilitychange')); },
+    show() { this.visibilityState = 'visible'; this.dispatchEvent(new Event('visibilitychange')); },
+    restore() { delete globalThis.document; },
+  }, extra);
+  globalThis.document = document;
+  return document;
+}
 
 export const tick = () => new Promise(resolve => setImmediate(resolve));
 

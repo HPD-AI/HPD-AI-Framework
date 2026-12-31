@@ -18,7 +18,8 @@
 // fields of /status.
 // Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
 // HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
-// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it. --shaper-test measures the relay and exits.
+// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it, and POST /net/cut?media=&signaling= (true
+// or false, each) cuts or mends while they run. --shaper-test measures the relay and exits.
 // LiveKit: ci/livekit-chrome.mjs adds --livekit <url> --livekit-client <dist of the npm package> (LiveKitHarness.cs), which serves
 // /livekit and joins the server's rooms as an agent. Firefox and Safari: ci/browser-call.mjs drives /browser.
 
@@ -178,6 +179,7 @@ app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
     shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
     return Results.Json(shaped.Settings, videoJson);
 });
+app.MapPost("/net/cut", (bool? media, bool? signaling) => Results.Json(shaped.Cut(media ?? false, signaling ?? false), videoJson));
 app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
 app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();

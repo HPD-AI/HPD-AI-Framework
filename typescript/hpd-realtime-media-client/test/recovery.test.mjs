@@ -1,0 +1,805 @@
+// Hand-written runtime tests of recovery: lost and interrupted devices, a hidden page, and a connection that drops.
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import { RealtimeCall, RealtimeMediaError } from '../dist/index.js';
+import {
+  FakeElement, FakePeerConnection, FakeStream, answerTo, answeringServer, cameraStream, fakeDevices, fakeDocument,
+  fakeServer, microphoneStream, refusal, sectionsOf, tick,
+} from './fake-webrtc.mjs';
+
+globalThis.MediaStream = FakeStream;
+
+let devices;
+let document;
+let page;
+const calls = [];
+
+beforeEach(() => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  FakePeerConnection.instances = [];
+  FakePeerConnection.answer = () => 'sendrecv';
+  FakePeerConnection.media = true;
+  devices = fakeDevices();
+  document = fakeDocument({ createElement: () => new FakeElement(), body: { appendChild() {} } });
+  // The window's own events, for `online`.
+  page = new EventTarget();
+  globalThis.addEventListener = page.addEventListener.bind(page);
+  globalThis.removeEventListener = page.removeEventListener.bind(page);
+});
+
+afterEach(async () => {
+  const closing = calls.splice(0).map(call => call.close());
+  await pass(3000);
+  await Promise.all(closing);
+  document.restore();
+  delete globalThis.addEventListener;
+  delete globalThis.removeEventListener;
+  mock.timers.reset();
+});
+
+/** Lets promises and replies that are ready run. */
+async function settle() {
+  for (let i = 0; i < 20; i++) await tick();
+}
+
+/** Lets this much time pass, in steps small enough for timers that set timers. */
+async function pass(ms) {
+  await settle();
+  for (let left = ms; left > 0; left -= 100) {
+    mock.timers.tick(Math.min(left, 100));
+    await settle();
+  }
+}
+
+async function connect(server, extra = {}) {
+  const call = await RealtimeCall.connect({
+    endpoint: '/offer',
+    fetch: server.fetch,
+    createPeerConnection: configuration => new FakePeerConnection(configuration),
+    getUserMedia: devices.getUserMedia,
+    getDisplayMedia: devices.getDisplayMedia,
+    enumerateDevices: devices.enumerateDevices,
+    queryPermission: devices.queryPermission,
+    deviceChanges: devices.changes,
+    ...extra,
+  });
+  calls.push(call);
+  return call;
+}
+
+const pc = () => FakePeerConnection.instances.at(-1);
+const transceivers = () => pc().transceivers;
+const directions = () => transceivers().map(t => `${t.kind} ${t.direction}`);
+const sent = index => transceivers()[index].sender.track;
+const live = () => devices.tracks.filter(track => !track.stopped);
+
+function watch(call) {
+  const seen = { local: [], errors: [], states: [], restarted: [] };
+  call.on('local', event => seen.local.push(`${event.kind} ${event.stream ? 'on' : 'off'}${event.interrupted ? ' interrupted' : ''}`));
+  call.on('error', error => seen.errors.push(error.reason));
+  call.on('state', state => seen.states.push(state));
+  call.on('restarted', event => seen.restarted.push(event.pcId));
+  return seen;
+}
+
+/** Unplugs the device a track came from and ends the track. */
+function unplug(track, remaining = []) {
+  devices.present[track.kind] = remaining;
+  track.end();
+}
+
+// --- a lost device -----------------------------------------------------------------------------------------------
+
+test('a camera and a microphone that end come back on another device with no new offer', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  const seen = watch(call);
+  const [audio, video] = devices.tracks;
+
+  unplug(audio, ['audio-two']);
+  unplug(video, ['video-two']);
+  await settle();
+
+  assert.deepEqual([sent(0).deviceId, sent(1).deviceId], ['audio-two', 'video-two']);
+  assert.deepEqual(seen.local, ['audio off', 'video off', 'audio on', 'video on']);
+  await pass(5000);
+  assert.equal(server.posts().length, 1);
+  assert.deepEqual(directions(), ['audio sendrecv', 'video sendonly']);
+});
+
+test('with no other device the direction is kept for 3 s, then given up; a device that appears is opened', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  const seen = watch(call);
+
+  unplug(devices.tracks[1]);
+  await pass(2900);
+  assert.equal(server.posts().length, 1);
+  assert.equal(transceivers()[1].direction, 'sendonly');
+  assert.equal(sent(1), null);
+  await pass(200);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video inactive']);
+  assert.deepEqual(seen.errors, ['media_unavailable']);
+
+  const requests = devices.requests.length;
+  await pass(60_000);
+  assert.equal(devices.requests.length, requests, 'no polling');
+
+  devices.present.video = ['video-two'];
+  devices.change();
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-two');
+  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video sendonly']);
+  assert.deepEqual(seen.errors, ['media_unavailable'], 'said once');
+});
+
+test('what else is negotiated while a source is recovering keeps its direction', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  unplug(devices.tracks[1]);
+  await call.shareScreen();
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendonly', 'video sendonly']);
+  await pass(3000);
+  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'video sendonly']);
+});
+
+test('the device used last is tried first, then any other; a page that named one exactly gets only that one', async () => {
+  const server = answeringServer();
+  devices.present.video = ['video-device', 'video-two'];
+  await connect(server, { camera: { width: 640 } });
+  devices.broken.add('video-device');
+  devices.tracks[1].end();
+  await settle();
+  assert.deepEqual(devices.requests.slice(1), [
+    { video: { width: 640, deviceId: { ideal: 'video-device' } } },
+    { video: { width: 640 } },
+  ]);
+
+  devices = fakeDevices();
+  devices.present.video = ['video-device', 'video-two'];
+  const call = await connect(server, { camera: { deviceId: { exact: 'video-device' } } });
+  const seen = watch(call);
+  unplug(devices.tracks[1], ['video-two']);
+  await pass(3000);
+  assert.deepEqual(devices.requests.slice(1), [{ video: { deviceId: { exact: 'video-device' } } }]);
+  assert.equal(sent(1), null);
+  assert.deepEqual(seen.errors, ['media_unavailable']);
+
+  devices.present.video = ['video-two', 'video-device'];
+  devices.change();
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-device');
+});
+
+test('the browser\'s name for why a device could not be opened is kept', async () => {
+  devices.fail = 'NotReadableError';
+  await assert.rejects(connect(answeringServer()), error =>
+    error instanceof RealtimeMediaError && error.reason === 'media_unavailable' && error.browserError === 'NotReadableError');
+});
+
+test('a device that stands in stays until the page asks: true goes back to the one it had', async () => {
+  const server = answeringServer();
+  devices.present.audio = ['audio-device', 'audio-two'];
+  const call = await connect(server);
+  unplug(devices.tracks[0], ['audio-two']);
+  await settle();
+  assert.equal(sent(0).deviceId, 'audio-two');
+
+  devices.present.audio = ['audio-two', 'audio-device'];
+  devices.change();
+  await pass(1000);
+  assert.equal(sent(0).deviceId, 'audio-two', 'it does not go back by itself');
+
+  await call.setMicrophone(true);
+  assert.equal(sent(0).deviceId, 'audio-device');
+  const requests = devices.requests.length;
+  await call.setMicrophone(true);
+  assert.equal(devices.requests.length, requests);
+  assert.equal(live().length, 1);
+});
+
+test('a track still live whose device left the list is replaced; a list that hides its ids changes nothing', async () => {
+  devices.present.video = ['video-device', 'video-two'];
+  await connect(answeringServer(), { camera: true });
+  const before = sent(1);
+
+  devices.present = { audio: [''], video: [''] };
+  devices.change();
+  await settle();
+  assert.equal(sent(1), before);
+
+  devices.present = { audio: ['audio-device'], video: ['video-two'] };
+  devices.change();
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-two');
+  assert.equal(before.stopped, true);
+  // The browser's own event comes later.
+  before.dispatchEvent(new Event('ended'));
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-two');
+});
+
+test('nothing is opened on a hidden page; a lost device is opened as soon as the page is seen', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  document.hide();
+  const requests = devices.requests.length;
+  devices.present.video = ['video-two'];
+  devices.tracks[1].end();
+  devices.change();
+  await pass(4000);
+  assert.equal(devices.requests.length, requests);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video inactive']);
+  assert.equal(call.localCamera, null);
+
+  document.show();
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-two');
+  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video sendonly']);
+});
+
+test('a permission taken away: one media_denied, nothing asked again; given back, the device is opened', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  const seen = watch(call);
+  const requests = devices.requests.length;
+  devices.permissions.camera = 'denied';
+  devices.tracks[1].end();
+  await settle();
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video inactive'], 'no 3 s of waiting for nothing');
+  devices.change();
+  document.hide();
+  document.show();
+  await pass(5000);
+  assert.deepEqual(seen.errors, ['media_denied']);
+  assert.equal(devices.requests.length, requests);
+
+  // Reset to asking is not given back.
+  devices.permit('camera', 'prompt');
+  devices.change();
+  await settle();
+  assert.equal(devices.requests.length, requests);
+
+  devices.permit('camera', 'denied');
+  devices.permit('camera', 'granted');
+  await settle();
+  assert.equal(devices.requests.length, requests + 1);
+  assert.ok(call.localCamera);
+  assert.deepEqual(seen.errors, ['media_denied']);
+});
+
+test('where the browser cannot say, a refusal to open ends the tries with media_denied', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true, queryPermission: async () => { throw new TypeError('unknown name'); } });
+  const seen = watch(call);
+  devices.fail = 'NotAllowedError';
+  devices.tracks[1].end();
+  await settle();
+  const requests = devices.requests.length;
+  devices.change();
+  document.hide();
+  document.show();
+  await pass(5000);
+  assert.equal(devices.requests.length, requests);
+  assert.deepEqual(seen.errors, ['media_denied']);
+
+  devices.fail = null;
+  await call.setCamera(true);
+  assert.ok(call.localCamera);
+});
+
+test('a stream the page passed is reported and never replaced, and a screen is never opened again', async () => {
+  const server = answeringServer();
+  const microphone = microphoneStream();
+  const call = await connect(server, { microphone });
+  await call.shareScreen();
+  const seen = watch(call);
+  const requests = devices.requests.length;
+
+  microphone.getTracks()[0].end();
+  devices.tracks[0].end();
+  devices.change();
+  document.hide();
+  document.show();
+  await pass(5000);
+
+  assert.deepEqual(seen.local, ['audio off', 'screen off']);
+  assert.equal(devices.requests.length, requests);
+});
+
+test('a device whose track ends at once, time after time, waits for the devices to change', async () => {
+  await connect(answeringServer(), { camera: true });
+  for (let i = 0; i < 10 && sent(1); i++) {
+    sent(1).end();
+    await settle();
+  }
+  assert.equal(devices.requests.length, 4, 'the first capture and three tries');
+  devices.change();
+  await settle();
+  assert.ok(sent(1));
+});
+
+// --- lost devices against what the page does meanwhile -----------------------------------------------------------
+
+/** A call with a camera that has ended, and the try to open it again held. */
+async function lostCamera(server = answeringServer(), extra = {}) {
+  const call = await connect(server, { camera: true, ...extra });
+  devices.hold = true;
+  devices.tracks[1].end();
+  await settle();
+  assert.equal(devices.pending.length, 1);
+  devices.hold = false;
+  return { call, server };
+}
+
+test('setCamera(false) overtakes a recovery: what it opens is stopped', async () => {
+  const { call, server } = await lostCamera();
+  await call.setCamera(false);
+  devices.pending[0].resolve();
+  await pass(4000);
+  assert.equal(call.localCamera, null);
+  assert.equal(live().filter(track => track.kind === 'video').length, 0);
+  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio sendrecv', 'video inactive']);
+  assert.equal(server.posts().length, 2);
+});
+
+test('setCamera with another choice overtakes a recovery, and so does setCamera(true)', async () => {
+  for (const request of [{ facingMode: 'environment' }, true]) {
+    devices = fakeDevices();
+    const { call } = await lostCamera();
+    await call.setCamera(request);
+    const chosen = sent(1);
+    devices.pending[0].resolve();
+    await settle();
+    assert.equal(sent(1), chosen);
+    assert.equal(live().filter(track => track.kind === 'video').length, 1);
+  }
+});
+
+test('setMicrophone overtakes the recovery of a microphone', async () => {
+  const server = answeringServer();
+  const call = await connect(server);
+  devices.hold = true;
+  devices.tracks[0].end();
+  await settle();
+  devices.hold = false;
+  await call.setMicrophone(false);
+  devices.pending[0].resolve();
+  await pass(4000);
+  assert.equal(live().length, 0);
+  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio recvonly']);
+});
+
+test('when what the page asks during a loss fails, the lost device is looked for again', async () => {
+  const call = await connect(answeringServer(), { camera: true });
+  devices.present.video = [];
+  devices.tracks[1].end();
+  await settle();
+  devices.present.video = ['video-two'];
+  await assert.rejects(call.setCamera({ deviceId: { exact: 'gone' } }));
+  await settle();
+  assert.equal(sent(1).deviceId, 'video-two');
+});
+
+test('stopping the screen share does not disturb a recovery', async () => {
+  const server = answeringServer();
+  const call = await connect(server, { camera: true });
+  await call.shareScreen();
+  devices.hold = true;
+  devices.tracks[1].end();
+  await settle();
+  devices.hold = false;
+  await call.stopScreenShare();
+  devices.pending[0].resolve();
+  await settle();
+  assert.ok(call.localCamera);
+  assert.deepEqual(directions(), ['audio sendrecv', 'video sendonly', 'video inactive']);
+});
+
+test('close during a recovery leaves nothing open and says nothing', async () => {
+  const { call } = await lostCamera();
+  const seen = watch(call);
+  await call.close();
+  devices.pending[0].resolve();
+  await pass(4000);
+  assert.equal(live().length, 0);
+  assert.deepEqual(seen.errors, []);
+});
+
+test('restart during a recovery offers the section as it was, and the device joins it', async () => {
+  const { call, server } = await lostCamera();
+  await call.restart();
+  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio sendrecv', 'video sendonly']);
+  devices.pending[0].resolve();
+  await settle();
+  assert.ok(sent(1));
+  assert.equal(server.posts().length, 2);
+});
+
+test('a call lost during a recovery starts over with the section held, and the device goes into the new one', async () => {
+  let lost = false;
+  const server = fakeServer(request => {
+    if (request.method !== 'POST') return { status: 204 };
+    if (lost && !request.body.restart_pc) { lost = false; return refusal('unknown_call', 404); }
+    return answerTo(request);
+  });
+  const { call } = await lostCamera(server);
+  lost = true;
+  await call.restart();
+  assert.equal(FakePeerConnection.instances.length, 2);
+  assert.deepEqual(sectionsOf(server.posts().at(-1)), ['audio sendrecv', 'video sendonly']);
+  devices.pending[0].resolve();
+  await settle();
+  assert.ok(sent(1));
+});
+
+// --- interrupted -------------------------------------------------------------------------------------------------
+
+test('a muted device is reported as interrupted, and opened once more when the page is seen', async () => {
+  const call = await connect(answeringServer(), { camera: true });
+  await call.shareScreen();
+  const seen = watch(call);
+  const [, camera, screen] = devices.tracks;
+
+  camera.mute();
+  camera.unmute();
+  screen.mute();
+  assert.deepEqual(seen.local, ['video on interrupted', 'video on', 'screen on interrupted']);
+
+  camera.mute();
+  const requests = devices.requests.length;
+  document.hide();
+  await settle();
+  document.show();
+  await settle();
+  assert.equal(devices.requests.length, requests + 1, 'the camera once, the screen never');
+  assert.notEqual(sent(1), camera);
+  assert.equal(camera.stopped, true);
+  assert.equal(seen.local.at(-1), 'video on');
+});
+
+test('an interrupted device is not opened once more over what the page did meanwhile', async () => {
+  const call = await connect(answeringServer(), { camera: true });
+  devices.tracks[1].mute();
+  devices.hold = true;
+  document.hide();
+  document.show();
+  await settle();
+  devices.hold = false;
+  await call.setCamera(false);
+  devices.pending[0].resolve();
+  await settle();
+  assert.equal(call.localCamera, null);
+  assert.equal(live().filter(track => track.kind === 'video').length, 0);
+});
+
+test('a page seen again plays every element, and says when the browser refuses', async () => {
+  const video = new FakeElement();
+  const playback = [];
+  await connect(answeringServer(), { receiveVideo: true, videoElement: video, on: { playback: state => playback.push(state) } });
+  await settle();
+  const plays = video.plays;
+  video.blocked = true;
+  document.hide();
+  document.show();
+  await settle();
+  assert.equal(video.plays, plays + 1);
+  assert.equal(playback.at(-1), 'blocked');
+});
+
+// --- a hidden page -----------------------------------------------------------------------------------------------
+
+async function watching(extra = {}) {
+  const video = new FakeElement();
+  const screen = new FakeElement();
+  const call = await connect(answeringServer(), { receiveVideo: true, videoElement: video, screenElement: screen, ...extra });
+  const channel = pc().channels[0];
+  channel.open();
+  await pass(200);
+  channel.sent.length = 0;
+  const messages = () => channel.sent.splice(0).map(text => JSON.parse(text));
+  return { call, video, screen, messages };
+}
+
+const paused = source => ({ type: 'video-request', source, paused: true });
+
+test('a page hidden for 5 s asks for no pictures, and for what it wanted as soon as it is seen', async () => {
+  const { call, messages } = await watching();
+  call.setVideoRequest('camera', { maxWidth: 640 });
+  await pass(200);
+  messages();
+
+  document.hide();
+  await pass(4900);
+  assert.deepEqual(messages(), []);
+  await pass(400);
+  assert.deepEqual(messages(), [{ type: 'video-request', source: 'camera', maxWidth: 640, paused: true }, paused('screen')]);
+
+  // The page's own wish is kept beside it.
+  call.setVideoRequest('camera', { maxWidth: 320 });
+  await pass(200);
+  assert.deepEqual(messages(), [{ type: 'video-request', source: 'camera', maxWidth: 320, paused: true }]);
+
+  document.show();
+  await pass(400);
+  assert.deepEqual(messages(), [
+    { type: 'video-request', source: 'camera', maxWidth: 320, paused: false },
+    { type: 'video-request', source: 'screen' },
+  ]);
+});
+
+test('a picture the page paused stays paused when it is seen again', async () => {
+  const { call, messages } = await watching();
+  call.setVideoRequest('screen', { paused: true });
+  document.hide();
+  await pass(5400);
+  messages();
+  document.show();
+  await pass(400);
+  assert.equal(messages().find(message => message.source === 'screen').paused, true);
+});
+
+test('hidden and seen within the 5 s asks for nothing, and the next 5 s start anew', async () => {
+  const { messages } = await watching();
+  document.hide();
+  await pass(4000);
+  document.show();
+  await pass(2000);
+  document.hide();
+  await pass(4000);
+  assert.deepEqual(messages(), []);
+  await pass(1400);
+  assert.equal(messages().length, 2);
+});
+
+test('a picture in picture-in-picture is not paused, until it leaves the small window', async () => {
+  const video = new EventTarget();
+  Object.assign(video, new FakeElement(), { play: async () => {} });
+  const { messages } = await watching({ videoElement: video });
+  document.pictureInPictureElement = video;
+  document.hide();
+  await pass(5400);
+  assert.deepEqual(messages(), [paused('screen')]);
+  document.pictureInPictureElement = null;
+  video.dispatchEvent(new Event('leavepictureinpicture'));
+  await pass(200);
+  assert.deepEqual(messages(), [paused('camera')]);
+});
+
+test('only pictures the client plays are paused, and pauseWhenHidden false pauses none', async () => {
+  for (const [extra, expected] of [
+    [{ videoElement: undefined }, [paused('screen')]],
+    [{ playback: false }, []],
+    [{ pauseWhenHidden: false }, []],
+  ]) {
+    devices = fakeDevices();
+    const { messages } = await watching(extra);
+    document.hide();
+    await pass(6000);
+    assert.deepEqual(messages(), expected);
+    document.show();
+  }
+});
+
+// --- without a network -------------------------------------------------------------------------------------------
+
+/** A server whose offers after the first do what `mode` says: 'answer', 'silent', or a reply. */
+function network(mode = 'silent') {
+  const net = { mode, times: [], signals: [] };
+  const server = fakeServer((request, index) => {
+    if (request.method !== 'POST') return { status: 204 };
+    if (index === 0) return answerTo(request);
+    net.times.push(Date.now() - net.since);
+    if (net.mode === 'silent') return new Promise(() => {});
+    return net.mode === 'answer' ? answerTo(request) : net.mode(request);
+  });
+  const fetch = (url, init) => {
+    if (init.method === 'POST') net.signals.push(init.signal);
+    return server.fetch(url, init);
+  };
+  return Object.assign(net, { server: { ...server, fetch }, since: 0 });
+}
+
+async function dropped(mode, extra) {
+  const net = network(mode);
+  const call = await connect(net.server, { microphone: false, ...extra });
+  pc().setConnectionState('connected');
+  const seen = watch(call);
+  net.since = Date.now();
+  return { net, call, seen };
+}
+
+const lostWay = () => ({ status: 502, contentType: 'text/html', body: 'bad gateway' });
+
+test('tries come after 0.5, 1, 2 and then every 5 s, for two minutes', async () => {
+  const { net, call, seen } = await dropped(lostWay);
+  pc().setConnectionState('failed');
+  await pass(140_000);
+  assert.deepEqual(net.times.slice(0, 6), [500, 1500, 3500, 8500, 13500, 18500]);
+  assert.ok(net.times.at(-1) <= 120_000 && net.times.at(-1) > 114_000, `${net.times.at(-1)}`);
+  assert.equal(call.state, 'failed');
+  assert.deepEqual(seen.states, ['connecting', 'failed']);
+});
+
+test('reconnect.limitMs sets how long, and connected ends the tries', async () => {
+  const short = await dropped(lostWay, { reconnect: { limitMs: 4000 } });
+  pc().setConnectionState('failed');
+  await pass(20_000);
+  assert.deepEqual(short.net.times, [500, 1500, 3500]);
+  assert.equal(short.call.state, 'failed');
+
+  const long = await dropped(lostWay);
+  pc().setConnectionState('failed');
+  await pass(1000);
+  pc().setConnectionState('connected');
+  await pass(20_000);
+  assert.equal(long.net.times.length, 1);
+  assert.equal(long.call.state, 'connected');
+});
+
+test('each request has 5 s and is then aborted, and the tries go on', async () => {
+  const { net, seen } = await dropped('silent');
+  pc().setConnectionState('failed');
+  await pass(600);
+  assert.equal(net.signals.at(-1).aborted, false);
+  await pass(4800);
+  assert.equal(net.signals.at(-1).aborted, false);
+  await pass(200);
+  assert.equal(net.signals.at(-1).aborted, true);
+  assert.deepEqual(seen.errors, ['network']);
+  await pass(1100);
+  assert.equal(net.times.length, 2);
+});
+
+test('a change of the page\'s that hangs is aborted after 5 s and does not hold up the tries', async () => {
+  const { net, call } = await dropped('silent');
+  const camera = assert.rejects(call.setCamera(true), error => error.reason === 'network');
+  await settle();
+  pc().setConnectionState('failed');
+  await pass(5100);
+  await camera;
+  assert.equal(call.localCamera, null);
+  net.mode = 'answer';
+  await pass(100);
+  assert.equal(pc().restarts, 1);
+});
+
+test('a refusal ends the tries', async () => {
+  const { net, call, seen } = await dropped(() => refusal('invalid_state'));
+  pc().setConnectionState('failed');
+  await pass(30_000);
+  assert.equal(net.times.length, 1);
+  assert.equal(call.state, 'failed');
+  assert.deepEqual(seen.errors, ['invalid_state']);
+  pc().setConnectionState('disconnected');
+  page.dispatchEvent(new Event('online'));
+  await pass(10_000);
+  assert.equal(net.times.length, 1);
+  assert.equal(call.state, 'failed');
+});
+
+test('online with a broken connection: 2 s for ICE, then the hanging try is given up for a new one', async () => {
+  const { net, seen } = await dropped('silent');
+  pc().setConnectionState('disconnected');
+  await pass(3000);
+  assert.equal(net.times.length, 1, 'the first try hangs');
+  const hanging = net.signals.at(-1);
+  net.mode = 'answer';
+  page.dispatchEvent(new Event('online'));
+  await pass(1900);
+  assert.equal(hanging.aborted, false);
+  await pass(200);
+  assert.equal(hanging.aborted, true);
+  assert.equal(net.times.length, 2);
+  assert.ok(net.times[1] <= 5100, `${net.times[1]}`);
+  assert.deepEqual(seen.errors, [], 'giving up a request is no error');
+});
+
+test('online before the drop counts as one brings a try at once, without the grace and the first wait', async () => {
+  const { net } = await dropped('answer', { reconnect: { disconnectedGraceMs: 60_000 } });
+  pc().setConnectionState('disconnected');
+  page.dispatchEvent(new Event('online'));
+  await pass(2100);
+  assert.deepEqual(net.times, [2000]);
+});
+
+test('ICE that recovers within the 2 s needs no try, and online on a good connection does nothing', async () => {
+  const { net } = await dropped('answer', { reconnect: { disconnectedGraceMs: 60_000 } });
+  page.dispatchEvent(new Event('online'));
+  await pass(3000);
+  pc().setConnectionState('disconnected');
+  page.dispatchEvent(new Event('online'));
+  await pass(1000);
+  pc().setConnectionState('connected');
+  await pass(10_000);
+  assert.deepEqual(net.times, []);
+});
+
+test('a page that wakes gives up the try in flight; one that is only seen again does not', async () => {
+  for (const [event, givenUp] of [[() => document.dispatchEvent(new Event('resume')), true], [() => { document.hide(); document.show(); }, false]]) {
+    const { net } = await dropped('silent');
+    pc().setConnectionState('failed');
+    await pass(600);
+    const hanging = net.signals.at(-1);
+    event();
+    await pass(2100);
+    assert.equal(hanging.aborted, givenUp);
+    assert.equal(net.times.length, givenUp ? 2 : 1);
+    await calls.at(-1).close();
+  }
+});
+
+test('restart overtakes a hanging try', async () => {
+  const { net, call, seen } = await dropped('silent');
+  pc().setConnectionState('failed');
+  await pass(600);
+  const hanging = net.signals.at(-1);
+  net.mode = 'answer';
+  await call.restart();
+  assert.equal(hanging.aborted, true);
+  assert.equal(net.times.length, 2);
+  assert.deepEqual(seen.errors, []);
+});
+
+test('close aborts a hanging request at once, and nothing is tried after it', async () => {
+  const { net, call, seen } = await dropped('silent');
+  pc().setConnectionState('failed');
+  await pass(600);
+  await call.close();
+  assert.equal(net.signals.at(-1).aborted, true);
+  page.dispatchEvent(new Event('online'));
+  await pass(30_000);
+  assert.equal(net.times.length, 1);
+  assert.deepEqual(seen.errors, []);
+});
+
+test('a server that no longer knows the call: a new one, and restarted says so once', async () => {
+  const { net, call, seen } = await dropped(request => request.body.restart_pc ? answerTo(request) : refusal('unknown_call', 404));
+  pc().setConnectionState('failed');
+  await pass(600);
+  assert.equal(net.times.length, 2);
+  assert.equal(FakePeerConnection.instances.length, 2);
+  assert.deepEqual(seen.restarted, ['pc_test']);
+  pc().setConnectionState('connected');
+  await pass(20_000);
+  assert.equal(net.times.length, 2);
+  assert.equal(call.state, 'connected');
+});
+
+test('a lost reply to the offer that starts over still ends in one new call, and restarted', async () => {
+  let replies = 0;
+  const { net, seen } = await dropped(request => {
+    if (!request.body.restart_pc) return refusal('unknown_call', 404);
+    return replies++ === 0 ? new Promise(() => {}) : answerTo(request);
+  });
+  pc().setConnectionState('failed');
+  await pass(18_000);
+  assert.ok(net.times.length >= 3);
+  assert.deepEqual(seen.restarted, ['pc_test']);
+});
+
+test('a server that gathers for longer than 5 s still gets to answer the offer that starts over', async () => {
+  const { net, seen } = await dropped(request => request.body.restart_pc
+    ? new Promise(resolve => setTimeout(() => resolve(answerTo(request)), 6000)) : refusal('unknown_call', 404));
+  pc().setConnectionState('failed');
+  await pass(8000);
+  assert.equal(net.times.length, 2);
+  assert.deepEqual(seen.restarted, ['pc_test']);
+  assert.deepEqual(seen.errors, []);
+});
+
+test('candidates that hang are given up after 5 s and do not hold up what follows', async () => {
+  const server = answeringServer();
+  const signals = [];
+  const fetch = (url, init) => init.method === 'PATCH' && signals.push(init.signal) === 1
+    ? new Promise(() => {}) : server.fetch(url, init);
+  const call = await connect({ ...server, fetch }, { microphone: false });
+  const seen = watch(call);
+  pc().candidate('candidate:2 1 udp 1 203.0.113.5 40000 typ host');
+  await settle();
+  const restarted = call.restart();
+  await pass(5100);
+  await restarted;
+  assert.equal(signals[0].aborted, true);
+  assert.deepEqual(seen.errors, ['network']);
+});

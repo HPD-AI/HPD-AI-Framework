@@ -279,20 +279,21 @@ test('the browser\'s own "Stop sharing" ends the share: local null, a new offer,
   devices.tracks[1].end();
   await until(() => server.posts().length === 3, 'the offer that stops the share');
 
-  assert.deepEqual(local, [{ kind: 'screen', stream: null }]);
+  assert.deepEqual(local, [{ kind: 'screen', stream: null, interrupted: false }]);
   assert.equal(call.localScreen, null);
   assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'video inactive']);
 });
 
-test('an unplugged camera is reported and can be turned on again', async () => {
-  const call = await RealtimeCall.connect(options(answeringServer(), { camera: true }));
+test('an ended camera of the page\'s own stream is reported and can be turned on again', async () => {
+  const stream = cameraStream();
+  const call = await RealtimeCall.connect(options(answeringServer(), { camera: stream }));
   const local = [];
   call.on('local', event => local.push([event.kind, event.stream !== null]));
-  devices.tracks[1].end();
+  stream.getTracks()[0].end();
   await until(() => transceivers()[1].direction === 'inactive' && local.length === 1);
   assert.deepEqual(local, [['video', false]]);
-  await call.setCamera(true);
-  assert.equal(transceivers()[1].sender.track, devices.tracks[2]);
+  await call.setCamera({ width: 640 });
+  assert.equal(transceivers()[1].sender.track, devices.tracks[1]);
 });
 
 // --- the server's media ------------------------------------------------------------------------------------------
