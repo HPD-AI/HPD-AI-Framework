@@ -165,7 +165,8 @@ async function bothSee() {
     await session.join();
     for (const source of ['microphone', 'camera', 'screen']) await session.run('publish', 0, source);
     await session.control('camera', 1);
-    await session.control('screen', 1);
+    // 15 pictures a second, as LiveKit's client sends a screen of this size and as the page does.
+    await session.control('screen', 2);
     // Long enough for a size that a busy machine turned off at the start: HPD tries it again after 40 s, and the server watches a size
     // that came back for 10 s before it forwards it.
     const full = await session.until(() => [session.server.camera, session.server.screen, session.shown.video, session.shown.screen].every(p => width(p) === 1280), 90000);

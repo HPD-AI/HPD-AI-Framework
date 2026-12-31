@@ -57,7 +57,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     private readonly Heard voice = new();
     private readonly Tone tone = new();
     private volatile bool writeCamera;
-    private volatile bool writeScreen;
+    private volatile int writeScreen;
     private readonly TaskCompletionSource readCamera = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int cameraWritten;
     private int avatarSeconds;
@@ -103,7 +103,8 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
         switch (command)
         {
             case "camera": writeCamera = value != 0; break;
-            case "screen": writeScreen = value != 0; break;
+            // 0 for none, 1 for all 30 pictures a second, 2 for every other one.
+            case "screen": writeScreen = value; break;
             case "read": readCamera.TrySetResult(); break;
             // What the application wants of the page's camera: this width at 10 pictures a second, or all of it for 0.
             case "want":
@@ -239,7 +240,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                     call.Video.Outbound.TryWrite(VideoFrame.CreateContiguous(format, cameraPixels) with { CaptureTime = capture });
                 }
 
-                if (writeScreen)
+                if (writeScreen is > 0 and int every && due % every == 0)
                 {
                     Source.Render(screenPixels, Source.ServerScreen, ++screenWritten);
                     call.Screen.Outbound.TryWrite(VideoFrame.CreateContiguous(format, screenPixels) with { CaptureTime = capture });
