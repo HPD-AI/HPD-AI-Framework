@@ -35,8 +35,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private bool _ready;
     // When the last work ended. What was found in it is published right after that.
     private long _workEndedAt; // ticks
-    // Whether what a server last published about a file is what it had published before. Kept for servers that repeat it after a change.
-    private readonly ConcurrentDictionary<string, bool> _repeated = new(StringComparer.Ordinal);
+    // What a server that repeats itself had published about a file before its last change.
+    private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
     // The files whose opening the server has not answered yet, and since when.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _opened = new(StringComparer.Ordinal);
     private Task? _readLoop;
@@ -258,6 +258,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         while (!Capabilities.DocumentDiagnostics && _opened.TryGetValue(request.Uri, out var opened) && DateTimeOffset.UtcNow - opened < FirstAnswerLimit)
             await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         _opened.TryRemove(request.Uri, out _);
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) && _pushDiagnostics.TryGetValue(request.Uri, out var known))
+            _beforeChange[request.Uri] = known;
 
         await SendNotificationAsync(
             LanguageProtocolDescriptors.DidChangeTextDocumentNotification.Method,
@@ -458,8 +460,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     /// <summary>Whether all there is yet is what was known before the change, from a server that says that first and what is new later.</summary>
     private bool IsRepeated(LanguageServerDiagnosticRequest request, DateTimeOffset? pushedAt) =>
-        _repeated.GetValueOrDefault(request.Uri) &&
-        _pushDiagnostics.TryGetValue(request.Uri, out var last) && last.ReceivedAt - pushedAt < request.Debounce;
+        _beforeChange.TryGetValue(request.Uri, out var before) && _pushDiagnostics.TryGetValue(request.Uri, out var last) &&
+        last.ReceivedAt - pushedAt < request.Debounce && Keys(last).SequenceEqual(Keys(before));
+
+    private IEnumerable<string> Keys(LanguageServerDiagnosticSet set) => set.Diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, set.Path, diagnostic));
 
     private bool Finds(LanguageServerDiagnosticRequest request) => Answers(request).Any(static set => set.Diagnostics.Count > 0);
 
@@ -1052,10 +1056,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             return;
         }
 
-        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics))
-            _repeated[uri] = _pushDiagnostics.TryGetValue(uri, out var before) &&
-                before.Diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, path, diagnostic))
-                    .SequenceEqual(diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, path, diagnostic)));
         _pushDiagnostics[uri] = new LanguageServerDiagnosticSet
         {
             Path = path,

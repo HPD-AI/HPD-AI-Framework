@@ -1067,5 +1067,22 @@
     "right": "= 42",
     "wrong": "= \"42\"",
     "says": "Cannot convert value of type 'String' to specified type 'Int'"
+  },
+  "tlaplus": {
+    "program": "tlapm_lsp",
+    "install": {
+      "linux": [
+        "curl -fL https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz | sudo tar -xz -C /opt",
+        "sudo ln -s /opt/tlapm/bin/tlapm_lsp /usr/local/bin/tlapm_lsp"
+      ]
+    },
+    "version": "tlapm_lsp --version",
+    "files": {
+      "Example.tla": "---- MODULE Example ----\nTHEOREM 1 = 1\n====\n"
+    },
+    "file": "Example.tla",
+    "right": "1 = 1",
+    "wrong": "1 = = 1",
+    "says": "."
   }
 }

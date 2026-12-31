@@ -307,6 +307,28 @@ public sealed class LanguageServerEnvironmentProcessTests
         (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 0);
     }
 
+    [Fact]
+    public async Task AServer_ThatRepeatsWhatItKnew_IsHeard_WhenItSaysWhatIsNewTwice()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                Publish(server, version: 0, Error);
+            if (method != "textDocument/didChange")
+                return;
+            Publish(server, version: 1, Error);
+            Publish(server, version: 1, "");
+            Publish(server, version: 1, "");
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.RepeatsOldDiagnostics);
+        await OpenAsync(service);
+        await AskAsync(service, version: 0);
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Partial.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("csharp")]
     [InlineData("biome")]
