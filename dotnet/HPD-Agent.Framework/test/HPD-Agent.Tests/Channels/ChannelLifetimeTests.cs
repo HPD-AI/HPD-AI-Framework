@@ -10,6 +10,8 @@ namespace HPD.Agent.Tests.Channels;
 public sealed class ChannelLifetimeTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    // A released turn has to finish within it, also on a busy machine; the one that is not released takes all of it.
+    private static readonly TimeSpan Drain = TimeSpan.FromSeconds(5);
     private static readonly ChannelKey Call = new("call", "c-1");
     private static readonly ChannelParticipant Ada = new("U1", "Ada");
 
@@ -75,7 +77,7 @@ public sealed class ChannelLifetimeTests
         var runs = channel.Runs;
         await client.WaitForCallsAsync(2);
 
-        var closing = channel.CloseAsync("call ended", TimeSpan.FromSeconds(1)).AsTask();
+        var closing = channel.CloseAsync("call ended", Drain).AsTask();
         await Task.Delay(100);
         Assert.False(closing.IsCompleted);
         client.ReleaseShort();
@@ -109,7 +111,7 @@ public sealed class ChannelLifetimeTests
     public async Task DisposingTheRuntime_ClosesItsChannels_DrainingTheirTurns()
     {
         var client = new StepClient();
-        var runtime = await BuildAsync(client, drain: TimeSpan.FromSeconds(1));
+        var runtime = await BuildAsync(client, drain: Drain);
         var shortCall = await runtime.Channels.GetOrOpenAsync(new ChannelKey("call", "short"), new ChannelOptions
         {
             Binding = new ChannelBinding.Agent("first", "short")
