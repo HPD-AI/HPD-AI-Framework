@@ -186,8 +186,8 @@ public sealed class SipCallTransferTests
                 await refer.NotifyAsync(100, "Trying");
 
                 // The peer hangs up first; the subscription keeps the dialog for the final NOTIFY (RFC 5057).
+                // The hang-up is answered before the result goes out, so the result has the whole second a transfer waits for it.
                 await peer.Session.EndAsync(new SipReason("Q.850", 16, null));
-                await Task.Delay(300);
                 await refer.NotifyAsync(200, "OK");
             });
             return ValueTask.CompletedTask;

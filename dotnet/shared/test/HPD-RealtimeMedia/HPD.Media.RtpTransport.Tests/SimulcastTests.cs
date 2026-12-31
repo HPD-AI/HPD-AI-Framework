@@ -168,9 +168,13 @@ public sealed class SimulcastTests
     {
         const int Packets = 60;
         (RtpKeying left, RtpKeying right) = Keys.Pair(replayWindow: 1024);
+
+        // The relay below moves the time, so a relay that the machine holds up holds the time up too: by the machine's clock the receiver
+        // would go on asking meanwhile, and could have asked for a packet as often as it ever does before the first answer.
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
         var there = new FakePath();
         var back = new FakePath();
-        RtpTransportOptions Options(FakePath path, RtpKeying keying) => TransportKit.Options(path, TimeProvider.System, keying, static o => o with
+        RtpTransportOptions Options(FakePath path, RtpKeying keying) => TransportKit.Options(path, time, keying, static o => o with
         {
             Rtcp = new RtpRtcpOptions { Interval = TimeSpan.FromMilliseconds(100) },
             Congestion = new RtpCongestionOptions { FixedRate = 20_000_000, CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } }
@@ -179,9 +183,6 @@ public sealed class SimulcastTests
         await using RtpTransport receiving = RtpTransport.Create(Options(back, right));
         RtpSender video = AddSimulcast(sending);
         RtpReceiver receiver = receiving.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
-
-        // Every packet is waited for: a machine that stands still for the usual second must not end the requests for one.
-        receiver.RepairHorizon = TimeSpan.FromSeconds(30);
         sending.Apply(new RtpTransportParameters { HeaderExtensions = Extensions(), Senders = [Negotiated(video)] });
         RtpCodecParameters repair = new() { PayloadType = RtxPayloadType, MimeType = "video/rtx", ClockRate = 90_000, SdpFmtpLine = $"apt={VideoPayloadType}" };
         receiving.Apply(new RtpTransportParameters
@@ -230,6 +231,7 @@ public sealed class SimulcastTests
                 }
 
                 await Task.Delay(1);
+                time.Advance(TimeSpan.FromMilliseconds(1));
             }
         });
 
