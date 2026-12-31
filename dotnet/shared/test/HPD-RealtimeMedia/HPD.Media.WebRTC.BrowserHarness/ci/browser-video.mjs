@@ -1,46 +1,86 @@
 #!/usr/bin/env node
-// The acceptance run of browser video (V-S5 design 8): starts the BrowserHarness, drives /video (the built TypeScript client)
-// in the browser through the ten paths, each with its bar, and writes every number, passed or not, to chrome-video.json and
-// chrome-video.md in the output directory. Exits 1 when a bar is missed. See README.md beside this file for the paths.
+// The acceptance run of browser video and of recovery (V-S5 design 8, V-S8 design 6 and 7), in Chrome, Firefox and Safari:
+// starts the BrowserHarness, drives its pages (the built TypeScript client) over WebDriver through the paths, each with its bar,
+// and writes every number, passed or not, to browser-video-<browser>.json and .md in the output directory. A bar that cannot run
+// in the browser is reported as not run, never as passed (the table below). Exits 1 when a bar is missed. See README.md.
 //
-//   node chrome-video.mjs [--channel chrome] [--libopus PATH] [--out DIR] [--address A] [--paths shaper,1,2,...]
+//   node browser-video.mjs --browser chrome|firefox|safari [--size 1280x720] [--paths shaper,1,2,...] [--libopus PATH]
+//     [--out DIR] [--address A] [--driver PATH] [--binary PATH] [--reader elements]
 //
-// Environment: HPD_LIBOPUS_PATH, CHROME_CHANNEL, PLAYWRIGHT_DIR, HARNESS_DLL, INTEROP_OUT, as chrome-interop.mjs reads them;
-// GITHUB_STEP_SUMMARY. The harness must be built with libvpx staged (HPD-Video.Codecs.Vpx.Native) and the client built (dist/).
-// The address is this machine's first LAN IPv4 address unless given: HPD, the relay and the browser must reach each other.
+// Environment: BROWSER_NAME, BROWSER_BINARY, HPD_LIBOPUS_PATH, HARNESS_DLL, INTEROP_OUT, QUIET_WAIT, GITHUB_STEP_SUMMARY. The
+// harness must be built with libvpx staged (HPD-Video.Codecs.Vpx.Native) and the client built (dist/). The address is this
+// machine's first LAN IPv4 address unless given: HPD, the relay and the browser must reach each other.
 
 import { execFile } from 'node:child_process';
-import { dirname } from 'node:path';
-import { bar, currentPath, harnessDll, loadPlaywright, longestGap, median, note, option, pageStalls, post, psnrOf,
-  round, runPath, sleep, startHarness, summarise, timeUntil, watchStalls } from './common.mjs';
+import { readdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { bar, currentPath, harnessDll, longestGap, median, note, option, outDir, pageStalls, post, psnrOf,
+  round, runPath, setCannotRun, sleep, startHarness, summarise, timeUntil, watchStalls } from './common.mjs';
+import { BROWSERS, driverLog, launch } from './webdriver.mjs';
 
-const channel = option('channel', 'CHROME_CHANNEL', undefined);
+const name = option('browser', 'BROWSER_NAME', 'chrome');
+if (!BROWSERS.includes(name)) throw new Error(`unknown browser ${name}`);
+const Name = name[0].toUpperCase() + name.slice(1);
 const only = option('paths', undefined, undefined)?.split(',');
+// A Mac runner has three processors and runs both ends of the call: its pictures are smaller (V-S8 design 6.2).
+const size = option('size', undefined, process.platform === 'darwin' ? '640x360' : '1280x720');
+const [WIDTH, HEIGHT] = size.split('x').map(Number);
+const reader = option('reader', undefined, undefined);
+
+// What cannot run where, in one place. `feature` is what the page finds out about the browser (harness.features()), or what a
+// path finds out as it runs; its bars are not run only where that says false. An entry without one holds in every browser.
+const features = {};
+const CANNOT_RUN = [
+  { bar: /estimatedPlayoutTimestamp/, feature: 'estimatedPlayoutTimestamp', why: 'the browser reports no estimatedPlayoutTimestamp' },
+  { bar: /^no freeze, HPD to|^the picture never freezes/, feature: 'freezeCount', why: 'the browser counts no freezes (freezeCount)' },
+  { bar: /^time frozen, HPD to/, feature: 'totalFreezesDuration', why: 'the browser times no freezes (totalFreezesDuration)' },
+  { bar: /^no audio gap, HPD to|^no gap in the voice, HPD to|^setReceiveVideo during/, feature: 'concealedSamples', why: 'the browser counts no concealed samples' },
+  { path: '13', feature: 'hides', why: 'another tab in front does not hide a page of this browser under WebDriver' },
+  { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
+];
+setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)
+  && (entry.bar === undefined || (what !== undefined && entry.bar.test(what)))
+  && (entry.feature === undefined || features[entry.feature] === false))?.why ?? null);
 
 let base;
 let browser;
+const shotsIn = directory => { try { return readdirSync(directory).filter(f => f.endsWith('.png')); } catch { return []; } };
 const network = (settings = {}) => post(`/net?${new URLSearchParams(settings)}`);
+
+/** A tab on one of the harness's pages, ready, watched for stalls, and allowed to play sound. */
+async function openPage(path) {
+  const page = await browser.newPage();
+  await page.goto(`${base}${path}`);
+  await page.waitForFunction(() => window.ready);
+  await page.evaluate(watchStalls);
+  return page;
+}
+
+let shots = 0;
+/** Closes a page of a path: what its picture was, its errors and its stalls are kept. */
+async function closePage(page) {
+  // Kept only for a path that missed something.
+  await page.screenshot(join(outDir, `${name}-path-${currentPath().id}-${++shots}.png`)).catch(() => {});
+  const errors = await page.evaluate(() => window.__errors).catch(() => []);
+  if (errors?.length) note('page errors', errors.slice(0, 5));
+  pageStalls(await page.evaluate(() => window.__stalls).catch(() => []));
+}
 
 /** A page, and everything both ends have measured of its call, collected as it comes. */
 async function open() {
-  const context = await browser.newContext();
-  await context.grantPermissions(['microphone'], { origin: base });
-  await context.addInitScript(watchStalls);
-  const page = await context.newPage();
-  const messages = [];
-  page.on('console', m => messages.push(m.text()));
-  page.on('pageerror', e => messages.push('pageerror ' + e.message));
-  await page.goto(`${base}/video`);
-  await page.waitForFunction(() => window.ready);
+  const page = await openPage(`/video${reader ? `?reader=${reader}` : ''}`);
+  await page.click('#go');
   const call = {
-    page, messages, pcId: null,
+    page, pcId: null,
     server: { camera: [], screen: [], windows: [], beeps: [], bandwidth: [], reports: [], status: null },
     shown: { video: [], screen: [], windows: [], beeps: [], own: { flashes: [], beeps: [] }, events: [], written: {} },
-    run: (name, ...args) => page.evaluate(([n, a]) => window.harness[n](...a), [name, args]),
+    run: (method, ...args) => page.evaluate((n, a) => window.harness[n](...a), method, args),
     async connect(options) {
       const connected = await call.run('connect', options);
       call.pcId = connected.pcId;
       call.connectedAt = Date.now();
+      // A browser that plays only after a click gets one.
+      if ((await call.run('life')).marks.some(([, what]) => what === 'playback blocked')) await page.click('#go');
       return connected;
     },
     control: (command, value = 0) => post(`/video/control?id=${call.pcId}&command=${command}&value=${value}`),
@@ -79,9 +119,9 @@ async function open() {
     },
     report: () => call.run('report'),
     close: async () => {
-      pageStalls(await page.evaluate(() => window.__stalls).catch(() => []));
+      await closePage(page);
       await call.run('close').catch(() => {});
-      await context.close();
+      await page.close();
     },
   };
   return call;
@@ -140,19 +180,19 @@ async function clean() {
     });
     const toPage = { decoded: inbound(end, 'video').framesDecoded, encoded: server.camera.sent.frames };
     const toHpd = { decoded: server.camera.inbound.frames, encoded: outbound(end, 'video').framesEncoded };
-    for (const [name, frames] of [['HPD to Chrome', toPage], ['Chrome to HPD', toHpd]]) {
+    for (const [name, frames] of [[`HPD to ${Name}`, toPage], [`${Name} to HPD`, toHpd]]) {
       bar(`frames decoded of encoded, ${name}`, '>= 95 %', { ...frames, percent: round(100 * frames.decoded / frames.encoded, 2) }, frames.decoded >= 0.95 * frames.encoded);
     }
-    bar('no freeze, HPD to Chrome', 'freezeCount 0', freezes.chrome, freezes.chrome.count === 0);
+    bar(`no freeze, HPD to ${Name}`, 'freezeCount 0', freezes.chrome, freezes.chrome.count === 0);
     // A gap between pictures that were also captured that far apart was in what Chrome sent, as on a machine short of CPU.
     const gaps = gapsIn(call.server.camera, 4);
-    note('gaps in the pictures, HPD to Chrome', gapsIn(call.shown.video));
+    note(`gaps in the pictures, HPD to ${Name}`, gapsIn(call.shown.video));
     const captured = gaps.filter(g => g.captureMs > 150).length;
-    bar('no freeze, Chrome to HPD', 'FreezeCount 0, but for gaps Chrome captured', { ...freezes.hpd, gapsCaptured: captured, gaps }, freezes.hpd.count <= captured);
-    for (const [name, pictures] of [['HPD to Chrome', call.shown.video], ['Chrome to HPD', call.server.camera]]) {
+    bar(`no freeze, ${Name} to HPD`, 'FreezeCount 0, but for gaps Chrome captured', { ...freezes.hpd, gapsCaptured: captured, gaps }, freezes.hpd.count <= captured);
+    for (const [name, pictures] of [[`HPD to ${Name}`, call.shown.video], [`${Name} to HPD`, call.server.camera]]) {
       const psnr = psnrOf(pictures);
       const after5 = psnrOf(pictures.filter(p => p[0] >= pictures[0][0] + 5000));
-      bar(`PSNR of every picture, ${name}`, '>= 30 dB, all 1280x720', { ...psnr, after5sMin: after5.min }, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 30);
+      bar(`PSNR of every picture, ${name}`, `>= 30 dB, all ${size}`, { ...psnr, after5sMin: after5.min }, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 30);
     }
     bar('the estimate leaves its 300 kbit/s start', '> 1 Mbit/s', { hpdTargetBitrate: bandwidth.targetBitrate, limit: bandwidth.limit }, bandwidth.targetBitrate > 1_000_000);
     note('chromeAvailableOutgoingBitrate', late.availableOutgoingBitrate);
@@ -175,16 +215,16 @@ async function randomLoss() {
     note('relay', Object.fromEntries(['up', 'down'].map(d => [d, { offered: net[d].offered, dropped: net[d].lossDropped, percent: round(100 * net[d].lossDropped / net[d].offered, 2) }])));
     const span = pictures => (pictures.at(-1)?.[0] - pictures[0]?.[0]) / 1000;
     const directions = [
-      ['HPD to Chrome', call.shown.video, inbound(report, 'video').totalFreezesDuration, inbound(report, 'video').freezeCount],
-      ['Chrome to HPD', call.server.camera, seconds(server.camera.inbound.totalFreezesDuration), server.camera.inbound.freezeCount]];
+      [`HPD to ${Name}`, call.shown.video, inbound(report, 'video').totalFreezesDuration, inbound(report, 'video').freezeCount],
+      [`${Name} to HPD`, call.server.camera, seconds(server.camera.inbound.totalFreezesDuration), server.camera.inbound.freezeCount]];
     for (const [name, pictures, frozen, count] of directions) {
       const psnr = psnrOf(pictures);
       bar(`no wrong picture, ${name}`, 'every picture >= 27 dB', psnr, psnr.compared > 100 && psnr.otherSize === 0 && psnr.min >= 27);
       bar(`time frozen, ${name}`, '< 5 %', { frozenSeconds: round(frozen, 2), ofSeconds: round(span(pictures), 1), percent: round(100 * frozen / span(pictures), 2), freezes: count },
         pictures.length > 100 && frozen < 0.05 * span(pictures));
     }
-    note('gaps in the pictures, HPD to Chrome', gapsIn(call.shown.video));
-    note('gaps in the pictures, Chrome to HPD', gapsIn(call.server.camera, 4));
+    note(`gaps in the pictures, HPD to ${Name}`, gapsIn(call.shown.video));
+    note(`gaps in the pictures, ${Name} to HPD`, gapsIn(call.server.camera, 4));
     note('the estimate', call.server.bandwidth.filter((_, i) => i % 2 === 0));
     note('hpdEstimate', server.bandwidth);
     note('hpdEncoding', server.camera.sent);
@@ -213,7 +253,7 @@ async function narrowPath() {
     const late = await call.report();
     const span = (Date.now() - earlyAt) / 1000;
     const net = await (await fetch(`${base}/net/status?id=${call.pcId}`)).json();
-    for (const [name, link] of [['Chrome to HPD', net.up], ['HPD to Chrome', net.down]]) {
+    for (const [name, link] of [[`${Name} to HPD`, net.up], [`HPD to ${Name}`, net.down]]) {
       // IP bytes offered to the link, in whole seconds from the first datagram.
       const perSecond = [];
       for (let i = 0; i + 10 <= link.offeredPer100Ms.length; i += 10) {
@@ -236,13 +276,13 @@ async function narrowPath() {
     }
     const rate = (from, to, type, bytes, header, index) => round((rtp(to, type, 'video', index)[bytes] + (rtp(to, type, 'video', index)[header] ?? 0)
       - rtp(from, type, 'video', index)[bytes] - (rtp(from, type, 'video', index)[header] ?? 0)) * 8 / span / 1000, 1);
-    for (const [name, type, bytes, header] of [['Chrome to HPD', 'outbound-rtp', 'bytesSent', 'headerBytesSent'], ['HPD to Chrome', 'inbound-rtp', 'bytesReceived', 'headerBytesReceived']]) {
+    for (const [name, type, bytes, header] of [[`${Name} to HPD`, 'outbound-rtp', 'bytesSent', 'headerBytesSent'], [`HPD to ${Name}`, 'inbound-rtp', 'bytesReceived', 'headerBytesReceived']]) {
       const rates = { cameraKbps: rate(early, late, type, bytes, header, 0), screenKbps: rate(early, late, type, bytes, header, 1) };
       bar(`the screen gets at least the camera's rate, ${name}`, 'screen >= camera, from 15 s', rates, rates.screenKbps >= rates.cameraKbps && rates.screenKbps > 0);
     }
     const pageHears = pageSnr(call), hpdHears = serverSnr(call);
-    bar('audio SNR median, HPD to Chrome', '>= 30 dB', { ...pageHears, from15s: pageSnr(call, call.connectedAt + 15000).medianDb }, pageHears.medianDb >= 30);
-    bar('audio SNR median, Chrome to HPD', '>= 30 dB', { ...hpdHears, from15s: serverSnr(call, call.connectedAt + 15000).medianDb }, hpdHears.medianDb >= 30);
+    bar(`audio SNR median, HPD to ${Name}`, '>= 30 dB', { ...pageHears, from15s: pageSnr(call, call.connectedAt + 15000).medianDb }, pageHears.medianDb >= 30);
+    bar(`audio SNR median, ${Name} to HPD`, '>= 30 dB', { ...hpdHears, from15s: serverSnr(call, call.connectedAt + 15000).medianDb }, hpdHears.medianDb >= 30);
     note('pictures', { hpdCameraFrames: call.server.camera.length, hpdScreenFrames: call.server.screen.length, pageCameraFrames: call.shown.video.length, pageScreenFrames: call.shown.screen.length,
       chromeQuality: [0, 1].map(i => `${outbound(late, 'video', i).frameWidth}x${outbound(late, 'video', i).frameHeight} ${outbound(late, 'video', i).qualityLimitationReason}`),
       hpdSizes: [call.server.status.camera.sent, call.server.status.screen.sent].map(s => `${s.width}x${s.height} ${s.qualityLimitation}`) });
@@ -260,7 +300,7 @@ async function offAndOn() {
     await call.during(6000);
     const before = await call.report();
     const missing = call.server.status.audio.missingMs, lost = call.server.status.audioLost;
-    const back = { 'Chrome to HPD': [], 'HPD to Chrome': [] };
+    const back = { [`${Name} to HPD`]: [], [`HPD to ${Name}`]: [] };
     const stale = [];
     for (let cycle = 0; cycle < 5; cycle++) {
       await call.run('cameraOff');
@@ -276,8 +316,8 @@ async function offAndOn() {
         toHpd = call.server.camera.find(p => p[1] > before.page);
         toPage = call.shown.video.find(p => p[1] > before.server);
       }
-      back['Chrome to HPD'].push(toHpd ? round(toHpd[0] - at, 0) : null);
-      back['HPD to Chrome'].push(toPage ? round(toPage[0] - at, 0) : null);
+      back[`${Name} to HPD`].push(toHpd ? round(toHpd[0] - at, 0) : null);
+      back[`HPD to ${Name}`].push(toPage ? round(toPage[0] - at, 0) : null);
       // For the report: whether anything arrived while the camera was off.
       stale.push(call.shown.video.filter(p => p[0] > at - 1000 && p[0] < at).map(p => p[1] - before.server));
       await call.during(1500);
@@ -292,9 +332,9 @@ async function offAndOn() {
       silentConcealedSamples: inbound(after, 'audio').silentConcealedSamples - inbound(before, 'audio').silentConcealedSamples,
       concealmentEvents: inbound(after, 'audio').concealmentEvents - inbound(before, 'audio').concealmentEvents,
     };
-    bar('no audio gap, HPD to Chrome', 'concealedSamples 0', concealed, concealed.concealedSamples === 0);
+    bar(`no audio gap, HPD to ${Name}`, 'concealedSamples 0', concealed, concealed.concealedSamples === 0);
     const server = { missingMs: round(call.server.status.audio.missingMs - missing), lostPackets: call.server.status.audioLost - lost, longestArrivalGapMs: round(call.server.status.audio.longestArrivalGapMs) };
-    bar('no audio gap, Chrome to HPD', 'no time without a frame on the call timeline, no packet lost', server, server.missingMs === 0 && server.lostPackets === 0);
+    bar(`no audio gap, ${Name} to HPD`, 'no time without a frame on the call timeline, no packet lost', server, server.missingMs === 0 && server.lostPackets === 0);
   } finally {
     await call.close();
   }
@@ -349,10 +389,10 @@ async function iceRestart() {
       bar(`ICE restarted, ${name}`, 'new ICE credentials', { restarted }, restarted);
       const times = call.shown.video.filter(p => p[0] >= at - 500).map(p => p[0]);
       const gap = { longestMs: round(longestGap(times), 0), lastPictureAfterMs: round(times.at(-1) - at, 0) };
-      bar(`picture back after the restart, ${name}, HPD to Chrome`, 'no gap over 2000 ms', gap, times.length > 30 && gap.longestMs <= 2000 && gap.lastPictureAfterMs > 5000);
+      bar(`picture back after the restart, ${name}, HPD to ${Name}`, 'no gap over 2000 ms', gap, times.length > 30 && gap.longestMs <= 2000 && gap.lastPictureAfterMs > 5000);
       if (on) {
         const first = call.server.camera[counts.server];
-        bar(`picture back after the restart, ${name}, Chrome to HPD`, '<= 2000 ms', { ms: first ? round(first[0] - at, 0) : null }, first && first[0] - at <= 2000);
+        bar(`picture back after the restart, ${name}, ${Name} to HPD`, '<= 2000 ms', { ms: first ? round(first[0] - at, 0) : null }, first && first[0] - at <= 2000);
       }
       bar(`the voice still arrives, ${name}`, 'frames go on', { framesIn6s: call.server.status.audio.frames - counts.voice }, call.server.status.audio.frames - counts.voice > 200);
     }
@@ -398,7 +438,7 @@ async function lipSync() {
     await phase('after a clear', 8000);
     // How Chrome gets there: [second, ms that it held sound, ms that it held pictures, sound minus picture] of each second.
     const every = buffers.filter((_, i) => i % 5 === 0);
-    note('held by Chrome, HPD to Chrome', every.slice(1).map((b, i) => [round((b[0] - call.connectedAt) / 1000, 0),
+    note(`held by Chrome, HPD to ${Name}`, every.slice(1).map((b, i) => [round((b[0] - call.connectedAt) / 1000, 0),
       ...[1, 2].map(k => b[k][1] > every[i][k][1] ? round((b[k][0] - every[i][k][0]) / (b[k][1] - every[i][k][1]), 0) : null), round(b[3], 0)]));
     // Inbound: the first picture of each flash against the beep nearest to it, by CaptureTime.
     const flashes = call.server.camera.filter((p, i, all) => p[5] === 1 && all[i - 1]?.[5] === 0 && p[4] !== null);
@@ -433,7 +473,7 @@ async function lipSync() {
       note(`flash drawn minus beep ${name}`, { fromTheSoundGraphMs: round(during(made), 0), leavingChromeMs: round(during(drawn), 0),
         pictureStatedLateByChromeMs: round(during(early), 0), statedByChromeMs: round(source, 0), byHpdMs: round(during(offsets), 0) });
       for (const measure of offsets) if (measure[0] >= from && measure[0] < to) measure[1] -= source ?? 0;
-      for (const [direction, measured, least] of [['HPD to Chrome (estimatedPlayoutTimestamp)', playout, 20], ['Chrome to HPD (CaptureTime of flash and beep, less what Chrome said they were apart)', offsets, 4]]) {
+      for (const [direction, measured, least] of [[`HPD to ${Name} (estimatedPlayoutTimestamp)`, playout, 20], [`${Name} to HPD (CaptureTime of flash and beep, less what ${Name} said they were apart)`, offsets, 4]]) {
         const values = measured.filter(([at]) => at >= from && at < to).map(([, value]) => value);
         const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
           minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
@@ -653,17 +693,385 @@ async function receiveLater() {
   }
 }
 
+// ---- the browser's own camera and microphone ----
+
+/** One call from /browser, with the devices the browser has (the fake ones of a test run), as a page would open them. */
+async function ownDevices() {
+  await network();
+  const page = await openPage('/browser');
+  const run = (method, ...args) => page.evaluate((n, a) => window.page[n](...a), method, args);
+  // What both sides have received so far, collected as it comes. The harness's pictures: [at, number, psnr, width, ...]; the
+  // page's: [at, number, width]; windows: the harness's [at, snr440, amplitude440, amplitude1500, loudness], the page's
+  // [at, SNR of its tone, amplitude, loudness, the tone's frequency].
+  const hpd = { pictures: [], windows: [], status: null };
+  const own = { pictures: [], windows: [], status: null };
+  let id = null;
+  const collect = async () => {
+    const response = await fetch(`${base}/video/status?id=${encodeURIComponent(id)}&camera=${hpd.pictures.length}&windows=${hpd.windows.length}`);
+    if (!response.ok) throw new Error(`GET /video/status: ${response.status}`);
+    hpd.status = await response.json();
+    hpd.pictures.push(...hpd.status.camera.pictures);
+    hpd.windows.push(...hpd.status.audio.windows);
+    own.status = await run('status', own.pictures.length, own.windows.length);
+    own.pictures.push(...own.status.pictures);
+    own.windows.push(...own.status.windows);
+  };
+  const until = (check, limitMs) => timeUntil(async () => { await collect(); return check(); }, limitMs, 100);
+  const during = async ms => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) await collect();
+  };
+  const control = (command, value) => post(`/video/control?id=${encodeURIComponent(id)}&command=${command}&value=${value}`);
+  const seenSince = (side, at) => side.pictures.filter(p => p[0] > at);
+  const hpdWidth = () => hpd.pictures.at(-1)?.[3], pageWidth = () => own.pictures.at(-1)?.[2];
+  try {
+    await page.click('#start');
+    const started = await run('started');
+    if (!started || started.failed) throw new Error(`the call did not start: ${started?.failed ?? 'the click did nothing'}`);
+    id = started.pcId;
+    const connected = await timeUntil(async () => (await run('status', 1e9, 1e9)).state === 'connected', 30000, 100);
+    bar('connects', 'connected within 30 s, no section refused', { ms: connected.ms, ...started, pcId: undefined },
+      connected.ms !== null && !started.videoRefused && !started.audioRefused);
+    await control('camera', 1);
+
+    const sent = await until(() => hpd.pictures.length > 0, 30000);
+    bar('HPD sees the camera', 'a picture within 30 s', { ms: sent.ms }, sent.ms !== null);
+    let from = Date.now();
+    await during(5000);
+    const sees = seenSince(hpd, from).length;
+    const loud = hpd.windows.filter(w => w[0] > from && w[4] > 100).length;
+    bar('HPD goes on seeing the camera', 'at least 30 pictures in 5 s', { pictures: sees, width: hpdWidth() }, sees >= 30);
+    // A fake microphone beeps in one browser and hums in another, so loudness is all that is asked of it.
+    bar('HPD hears the microphone', 'at least 5 windows of sound in 5 s', { loudWindows: loud, of: hpd.windows.filter(w => w[0] > from).length }, loud >= 5);
+    const heard = own.windows.filter(w => w[0] > from);
+    // A browser that catches up plays faster for a while, and the tone is higher then: Safari on GitHub's Mac at 633 Hz for 5 s,
+    // clean and as loud as before. So its frequency may be 10 % off; how clean it is has no such room.
+    const tone = heard.filter(w => w[1] >= 20 && w[2] > 300 && Math.abs(w[4] - 600) <= 60).length;
+    bar('the page hears HPD\'s tone', 'within 10 % of 600 Hz, SNR >= 20 dB, in 80 % of the windows of 5 s',
+      { windows: heard.length, tone, frequency: [Math.min(...heard.map(w => w[4])), Math.max(...heard.map(w => w[4]))], medianSnr: median(heard.map(w => w[1])), audio: own.status.audio },
+      heard.length >= 20 && tone >= heard.length * 0.8);
+    bar('no picture before it is asked for', 'none', { pictures: own.pictures.length }, own.pictures.length === 0);
+
+    await run('receiveVideo', true);
+    const shown = await until(() => own.pictures.length > 0, 10000);
+    bar('setReceiveVideo(true): HPD\'s picture arrives', 'within 10 s', { ms: shown.ms }, shown.ms !== null);
+    from = Date.now();
+    await during(5000);
+    bar('the page goes on seeing HPD', 'at least 30 pictures in 5 s', { pictures: seenSince(own, from).length, width: pageWidth() }, seenSince(own, from).length >= 30);
+    const full = pageWidth();
+
+    await run('camera', false);
+    await during(2000);
+    from = Date.now();
+    await during(2000);
+    bar('camera off: no more pictures at HPD', 'none for 2 s, from 2 s after', { pictures: seenSince(hpd, from).length }, seenSince(hpd, from).length === 0);
+    from = Date.now();
+    await run('camera', true);
+    const again = await until(() => seenSince(hpd, from).length > 0, 10000);
+    bar('camera on again: a picture at HPD', 'within 10 s', { ms: again.ms }, again.ms !== null);
+    await during(3000);
+    const before = hpdWidth();
+
+    await control('want', 320);
+    const small = await until(() => hpdWidth() <= 320, 10000);
+    bar('HPD asks for 320 wide, and gets it', 'within 10 s', { ms: small.ms, before, width: hpdWidth() }, small.ms !== null && before > 320);
+    await control('want', 0);
+    const whole = await until(() => hpdWidth() >= before, 10000);
+    bar('HPD asks for all of it, and gets it', 'within 10 s', { ms: whole.ms, width: hpdWidth() }, whole.ms !== null);
+
+    await run('wish', { maxWidth: 320 });
+    const narrow = await until(() => pageWidth() <= 320, 10000);
+    bar('the page asks for 320 wide, and gets it', 'within 10 s', { ms: narrow.ms, before: full, width: pageWidth() }, narrow.ms !== null && full > 320);
+    await run('wish', {});
+    const wide = await until(() => pageWidth() >= full, 10000);
+    bar('the page asks for all of it, and gets it', 'within 10 s', { ms: wide.ms, width: pageWidth() }, wide.ms !== null);
+
+    // Read here, while both directions have been flowing for a while.
+    const report = await run('report');
+    note('the page\'s streams', report);
+    const video = report.filter(r => r.kind === 'video' && r.codec);
+    bar('video is VP8 both ways', 'video/VP8', video.map(r => `${r.type} ${r.codec}`),
+      video.some(r => r.type === 'inbound-rtp') && video.some(r => r.type === 'outbound-rtp') && video.every(r => /vp8/i.test(r.codec)));
+
+    await run('receiveVideo', false);
+    await during(2000);
+    from = Date.now();
+    await during(2000);
+    bar('setReceiveVideo(false): no more pictures', 'none for 2 s, from 2 s after', { pictures: seenSince(own, from).length }, seenSince(own, from).length === 0);
+    from = Date.now();
+    await run('receiveVideo', true);
+    const back = await until(() => seenSince(own, from).length > 0, 10000);
+    bar('setReceiveVideo(true) again: HPD\'s picture', 'within 10 s', { ms: back.ms }, back.ms !== null);
+
+    await collect();
+    const { errors, events } = own.status;
+    note('the page\'s events', events.slice(0, 30));
+    note('HPD\'s call', { state: hpd.status.state, failure: hpd.status.failure, error: hpd.status.error, loudness: round(Math.max(...hpd.windows.map(w => w[4])), 0) });
+    bar('no error', 'none at the page or at HPD, and the call goes on', { errors, failure: hpd.status.failure, error: hpd.status.error, page: own.status.state, hpd: hpd.status.state },
+      errors.length === 0 && !hpd.status.failure && !hpd.status.error && own.status.state === 'connected' && hpd.status.state === 'Connected');
+  } finally {
+    await closePage(page);
+    await run('close').catch(() => {});
+    await page.close();
+  }
+}
+
+// ---- recovery (V-S8 design 5 and 7) ----
+
+/** Collects until `check` says something; the milliseconds since `at`, by the collected time `check` returns, or null. */
+async function since(call, at, check, limitMs) {
+  const found = await timeUntil(async () => { await call.collect(); return check(); }, limitMs, 100);
+  return found.value ? round(found.value - at, 0) : null;
+}
+
+// Row 11.
+async function lostDevices() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ camera: true, simulated: true });
+    await call.during(5000);
+    const offersNow = async () => (await call.run('life')).offers.length;
+    // The first picture of video `source` after `at`, and the first window of the voice after `at` whose amplitude says it is
+    // that of microphone `loud` (0.25) or of the quieter one (0.1); a window is 200 ms, so one that began before is not counted.
+    const picture = (at, source) => () => call.server.camera.find(p => p[0] > at && p[6] === source)?.[0];
+    const voice = (at, loud) => () => call.server.windows.find(w => w[0] > at + 200 && (loud ? w[2] > 5500 : w[2] > 1500 && w[2] < 5000))?.[0];
+    bar('the call opened its devices', 'pictures of camera 1 and the voice of microphone 1 at HPD',
+      { pictures: call.server.camera.length, amplitude: median(call.server.windows.slice(-10).map(w => w[2])) },
+      call.server.camera.at(-1)?.[6] === 1 && call.server.windows.at(-1)?.[2] > 5500);
+
+    for (const [kind, what, check] of [['video', 'camera', at => picture(at, 5)], ['audio', 'microphone', at => voice(at, false)]]) {
+      const offers = await offersNow();
+      const at = Date.now();
+      await call.run('devices', 'unplug', kind);
+      const back = await since(call, at, check(at), 8000);
+      await call.during(Math.max(0, 4000 - (Date.now() - at)));
+      bar(`the ${what} ends, another is there: back on it`, 'at HPD within 3 s, with no new offer', { ms: back, offers: await offersNow() - offers },
+        back !== null && back <= 3000 && await offersNow() === offers);
+    }
+
+    // The only one left of each is unplugged.
+    for (const [kind, what, id, check] of [['video', 'camera', 'cam-1', at => picture(at, 1)], ['audio', 'microphone', 'mic-1', at => voice(at, true)]]) {
+      const offers = await offersNow();
+      const at = Date.now();
+      await call.run('devices', 'unplug', kind);
+      await call.during(4500);
+      const life = await call.run('life');
+      const offeredAt = life.offers.slice(offers).map(t => t - at);
+      const direction = life.directions.find(d => d[0] === kind);
+      bar(`the ${what} ends with no other: off`, 'no offer before 3 s, then one that no longer sends it, by 4 s',
+        { offersAfterMs: offeredAt, direction }, offeredAt.length === 1 && offeredAt[0] >= 2900 && offeredAt[0] <= 4000 && ['recvonly', 'inactive'].includes(direction?.[1]));
+      const plugged = Date.now();
+      await call.run('devices', 'plug', id);
+      const back = await since(call, plugged, check(plugged), 8000);
+      bar(`a ${what} appears: back`, 'at HPD within 2 s', { ms: back }, back !== null && back <= 2000);
+      await call.during(1500);
+    }
+    note('the page\'s life', (await call.run('life')).marks);
+  } finally {
+    await call.close();
+  }
+}
+
+// Row 12.
+async function permissionTaken() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ camera: true, simulated: true });
+    await call.during(4000);
+    const before = (await call.run('life')).opened.length;
+    await call.run('devices', 'permission', 'camera', 'denied');
+    await call.during(4000);
+    // The devices change twice more, and the page is told it is seen: none of it asks again.
+    await call.run('devices', 'change');
+    await call.during(1500);
+    await call.run('devices', 'change');
+    await call.during(1500);
+    const life = await call.run('life');
+    const denied = life.marks.filter(([, what]) => what === 'error media_denied').length;
+    const asked = life.opened.slice(before).filter(([, kind]) => kind === 'video').length;
+    bar('the camera\'s permission is taken away', 'one media_denied, getUserMedia is not called again', { denied, asked, marks: life.marks.map(m => m[1]) }, denied === 1 && asked === 0);
+    const at = Date.now();
+    await call.run('devices', 'permission', 'camera', 'granted');
+    note('given back: a picture at HPD after, ms', await since(call, at, () => call.server.camera.find(p => p[0] > at)?.[0], 8000));
+  } finally {
+    await call.close();
+  }
+}
+
+// Row 13.
+async function hiddenPage() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/video/sharp/offer', camera: true, maintainResolution: true });
+    await call.control('camera', 1);
+    await call.during(6000);
+    const before = await call.report();
+    const missing = call.server.status.audio.missingMs, lost = call.server.status.audioLost;
+    // Only the server is read while the page is away: reading the page would bring it to the front.
+    const server = async () => (await fetch(`${base}/video/status?id=${call.pcId}&camera=1000000000&windows=1000000000`)).json();
+    const hiddenAt = Date.now();
+    const other = await browser.newPage();
+    let at6, at15;
+    try {
+      await sleep(Math.max(0, 6000 - (Date.now() - hiddenAt)));
+      at6 = (await server()).camera.sent.frames;
+      await sleep(Math.max(0, 15000 - (Date.now() - hiddenAt)));
+      at15 = (await server()).camera.sent.frames;
+    } finally {
+      await other.close();
+    }
+    const returnedAt = Date.now();
+    await call.page.front();
+    await call.during(4000);
+    const visibility = await call.page.evaluate(() => window.__visibility);
+    features.hides = visibility.some(([at, state]) => at >= hiddenAt && at < returnedAt && state === 'hidden');
+    note('visibility', visibility.map(([at, state]) => [round((at - hiddenAt) / 1000, 1), state]));
+    const after = await call.report();
+    const shownWhileHidden = call.shown.video.filter(p => p[0] > hiddenAt + 6000 && p[0] < returnedAt).length;
+    bar('no picture is sent to the hidden page', 'none from 6 s after it was hidden', { sentByHpdFrom6sTo15s: at15 - at6, arrivedAtThePage: shownWhileHidden },
+      at15 === at6 && shownWhileHidden === 0);
+    const inward = { missingMs: round(call.server.status.audio.missingMs - missing), lostPackets: call.server.status.audioLost - lost };
+    bar(`no gap in the voice, ${Name} to HPD`, 'no time without a frame on the call timeline, no packet lost', inward, inward.missingMs === 0 && inward.lostPackets === 0);
+    const concealed = inbound(after, 'audio').concealedSamples - inbound(before, 'audio').concealedSamples;
+    bar(`no gap in the voice, HPD to ${Name}`, 'concealedSamples 0', { concealedSamples: concealed }, concealed === 0);
+    const first = call.shown.video.find(p => p[0] >= returnedAt);
+    bar('a picture when the page is seen again', 'within 1 s', { ms: first ? round(first[0] - returnedAt, 0) : null }, !!first && first[0] - returnedAt <= 1000);
+  } finally {
+    await call.close();
+  }
+}
+
+/** One cut of rows 14 and 15; the bars carry its name, and a failure in it does not take the others with it. */
+async function outageCase(seconds, signaling, said) {
+  const label = `${signaling ? 'media and signaling' : 'media only'}, ${said ? 'with' : 'without'} the online event`;
+  try {
+    await outage(seconds, signaling, said, label);
+  } catch (error) {
+    bar(`${label}: ran`, 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
+  }
+}
+
+/** The network cut, or mended. */
+const cut = (media, signaling) => post(`/net/cut?media=${media}&signaling=${signaling}`);
+
+/**
+ * Rows 14 and 15: a call through the relay, whose network is cut for `seconds`, its media and with `signaling` its signaling
+ * too; with `said` the page hears the browser's offline and online events. Then what arrives again, and when, and on which call.
+ */
+async function outage(seconds, signaling, said, label) {
+  await network();
+  await cut(false, false);
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/shaped/video/sharp/offer', camera: true, maintainResolution: true });
+    await call.control('camera', 1);
+    await call.during(8000);
+    // The camera's bits a second, each way, as the page counts them: what it sends, and what it receives of HPD's.
+    const bytes = async () => {
+      const report = await call.report();
+      return { at: Date.now(), up: outbound(report, 'video').bytesSent ?? 0, down: inbound(report, 'video').bytesReceived ?? 0 };
+    };
+    const rate = (from, to, way) => round((to[way] - from[way]) * 8 / (to.at - from.at), 0);
+    const first = await bytes();
+    await call.during(5000);
+    const second = await bytes();
+    const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down') };
+    // The harness's call under this page's id.
+    const statusOf = async (camera, windows) => (await fetch(`${base}/video/status?id=${call.pcId}&camera=${camera}&windows=${windows}`)).json().catch(() => null);
+    const firstBorn = (await statusOf(1e9, 1e9)).born;
+
+    await cut(true, signaling);
+    if (said) await call.run('network', false);
+    await sleep(seconds * 1000);
+    await cut(false, false);
+    const mendedAt = Date.now();
+    if (said) await call.run('network', true);
+
+    const limit = said ? 5000 : 10000;
+    // What each of the four has received since the mend: the first picture and the first window with its tone, at each end.
+    const arrived = { [`${Name} to HPD picture`]: null, [`${Name} to HPD voice`]: null, [`HPD to ${Name} picture`]: null, [`HPD to ${Name} voice`]: null };
+    // A call that starts over keeps its id: the harness's new probe has a time of its own, and is read from its beginning.
+    let shownFrom = { video: 0, windows: 0 }, server = { camera: 0, windows: 0 }, born = firstBorn;
+    for (; Date.now() - mendedAt < 30000 && Object.values(arrived).includes(null); await sleep(150)) {
+      const shown = await call.run('status', shownFrom.video, 0, shownFrom.windows);
+      shownFrom = { video: shownFrom.video + shown.pictures.video.length, windows: shownFrom.windows + shown.windows.length };
+      arrived[`HPD to ${Name} picture`] ??= shown.pictures.video.find(p => p[0] > mendedAt)?.[0] ?? null;
+      arrived[`HPD to ${Name} voice`] ??= shown.windows.find(w => w[0] > mendedAt + 200 && w[2] > 1000)?.[0] ?? null;
+      const status = await statusOf(server.camera, server.windows);
+      if (!status?.camera) continue;
+      if (status.born !== born) {
+        born = status.born;
+        server = { camera: 0, windows: 0 };
+        continue;
+      }
+      // HPD writes its camera on a new call once it is there.
+      if (status.state === 'Connected' && status.cameraWritten === 0) await post(`/video/control?id=${call.pcId}&command=camera&value=1`);
+      server = { camera: server.camera + status.camera.pictures.length, windows: server.windows + status.audio.windows.length };
+      arrived[`${Name} to HPD picture`] ??= status.camera.pictures.find(p => p[0] > mendedAt)?.[0] ?? null;
+      arrived[`${Name} to HPD voice`] ??= status.audio.windows.find(w => w[0] > mendedAt + 200 && w[2] > 1000)?.[0] ?? null;
+    }
+    const each = Object.fromEntries(Object.entries(arrived).map(([what, at]) => [what, at === null ? null : round(at - mendedAt, 0)]));
+    const backMs = Object.values(each).includes(null) ? null : Math.max(...Object.values(each));
+    const life = await call.run('life');
+    const restarted = life.marks.filter(([, what]) => what === 'restarted').length;
+    const last = await statusOf(1e9, 1e9);
+    const sameCall = last.born === firstBorn;
+    const measured = { backMs, each, sameCall, restartedEvents: restarted, page: life.state, callAtHpd: last.state, failureAtHpd: last.failure };
+    const times = `within ${limit / 1000} s of the mend`;
+    if (seconds < 30) {
+      bar(`${label}: the same call goes on, media both ways`, times, measured, backMs !== null && backMs <= limit && sameCall && restarted === 0);
+      // Looked for from when the media is back, each second.
+      let previous = await bytes(), best = { upKbps: 0, downKbps: 0 }, atMs = { up: null, down: null };
+      for (const from = Date.now(); backMs !== null && Date.now() - from < 10000 && (atMs.up === null || atMs.down === null);) {
+        await sleep(1000);
+        const now = await bytes();
+        for (const way of ['up', 'down']) {
+          const kbps = rate(previous, now, way);
+          best[`${way}Kbps`] = Math.max(best[`${way}Kbps`], kbps);
+          if (atMs[way] === null && kbps >= 0.9 * baseline[`${way}Kbps`]) atMs[way] = now.at - from;
+        }
+        previous = now;
+      }
+      bar(`${label}: the camera is at its bitrate again, both ways`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
+        atMs.up !== null && atMs.down !== null);
+    } else {
+      bar(`${label}: a new call, media both ways, and the page is told`, times, measured, backMs !== null && backMs <= limit && !sameCall && restarted === 1);
+    }
+    note(`${label}: the page's life`, life.marks.map(([at, what]) => [round((at - mendedAt) / 1000, 1), what]));
+  } finally {
+    await cut(false, false);
+    await call.close();
+  }
+}
+
 const all = [
   ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
   ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', async () => { await lipSync(); await avatar(); }], ['8', 'a server without video', serverWithoutVideo],
   ['9', 'video only, then the microphone', videoOnly],
-  ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); }]];
+  ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); }],
+  ['own', 'the browser\'s own camera and microphone', ownDevices], ['11', 'a device ends', lostDevices],
+  ['12', 'a permission is taken away', permissionTaken], ['13', 'the page is hidden', hiddenPage],
+  ['14', '25 s without a network', async () => {
+    for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
+  }],
+  ['14b', '25 s without a network, in a bridge', async () => {}],
+  ['15', '60 s without a network', async () => {
+    for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(60, signaling, said);
+  }]];
 
 const started = Date.now();
 let version = null;
 let fatal = null;
 let harness = null;
-const run = (id, title, path) => only && !only.includes(id) ? null : runPath(id, title, path);
+const run = async (id, title, path) => {
+  if (only && !only.includes(id)) return;
+  const before = new Set(shotsIn(outDir));
+  await runPath(id, title, path);
+  // The pictures of its pages are kept when it missed something.
+  if (!currentPath()?.bars.some(b => !b.pass)) for (const file of shotsIn(outDir).filter(f => !before.has(f))) rmSync(join(outDir, file));
+};
 try {
   await run('shaper', 'the relay, without WebRTC', async () => {
     const test = await new Promise(done => execFile('dotnet', [harnessDll, '--shaper-test'], { cwd: dirname(harnessDll), timeout: 90000 }, (error, stdout, stderr) => done({ error, stdout, stderr })));
@@ -671,21 +1079,29 @@ try {
     const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
     for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
   });
-  harness = await startHarness();
+  harness = await startHarness(['--size', size]);
   base = harness.base;
-  const { chromium } = loadPlaywright();
-  browser = await chromium.launch({
-    channel, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
-  });
-  version = `${channel ?? 'chromium'} ${browser.version()}`;
+  browser = await launch(name, { driver: option('driver', undefined, undefined), binary: option('binary', 'BROWSER_BINARY', undefined) });
+  version = browser.version;
+  console.log(`      ${version}, pictures of ${size}`);
+  const probe = await openPage('/video');
+  await probe.click('#go');
+  Object.assign(features, await probe.evaluate(() => window.harness.features()));
+  await probe.close();
+  console.log(`      features: ${JSON.stringify(features)}`);
+  // Chrome has all of it: a probe that finds less there is at fault, and would leave bars out unseen.
+  if (name === 'chrome' && !['trackProcessor', 'freezeCount', 'totalFreezesDuration', 'estimatedPlayoutTimestamp', 'concealedSamples'].every(f => features[f])) {
+    throw new Error(`Chrome reports less than the paths need: ${JSON.stringify(features)}`);
+  }
   for (const [id, title, path] of all) await run(id, title, path);
 } catch (error) {
   fatal = String(error.message ?? error);
   console.log('ERROR ' + (error?.stack ?? error));
 } finally {
-  await browser?.close().catch(() => {});
+  await browser?.quit().catch(() => {});
 }
 
-const code = summarise('chrome-video', 'Chrome video acceptance', { browser: version, started, fatal });
+const code = summarise(`browser-video-${name}`, `Browser video acceptance, ${Name}`, { browser: version, started, fatal,
+  extra: { size, features, driver: fatal ? driverLog.slice(-30) : undefined } });
 harness?.stop();
 process.exit(code);

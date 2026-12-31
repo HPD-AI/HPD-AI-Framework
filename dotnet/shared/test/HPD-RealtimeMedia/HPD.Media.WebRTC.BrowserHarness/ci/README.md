@@ -1,7 +1,15 @@
-# Chrome interop (design 12.4), automated
+# The browser tests
+
+Every script drives its pages over plain WebDriver (`webdriver.mjs`), with no package: it starts chromedriver, geckodriver or
+safaridriver in a process group of its own and stops it with everything it started. chromedriver is told to leave out the three
+switches it starts Chrome with that keep a page that is away as busy as one in front. The driver is `--driver`, else the one in
+`CHROMEWEBDRIVER` or `GECKOWEBDRIVER` (GitHub's runners), else the one on the PATH; the browser is `--binary`
+(`BROWSER_BINARY`), else the one the driver finds. Safari needs `sudo safaridriver --enable` once.
+
+## Chrome interop (design 12.4)
 
 `chrome-interop.mjs` starts the harness (`bin/Release/net10.0/HPD.Media.WebRTC.BrowserHarness.dll`, on a free port), drives its page
-with Playwright and checks, each with its measured numbers (JSON and Markdown summary in `ci/out/`, the Markdown also appended to
+over WebDriver and checks, each with its measured numbers (JSON and Markdown summary in `ci/out/`, the Markdown also appended to
 `$GITHUB_STEP_SUMMARY`); the exit code is 1 if any check fails. The harness is always stopped at the end.
 
 | id | check |
@@ -19,12 +27,10 @@ with Playwright and checks, each with its measured numbers (JSON and Markdown su
 dotnet build dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness -c Release
 (cd typescript/hpd-realtime-media-client && npm ci && npm run build)   # the page loads the client from dist/
 export HPD_LIBOPUS_PATH=/path/to/libopus.so
-# Playwright, installed anywhere (CI: npm install playwright@1.63.0 --prefix "$RUNNER_TEMP/pw"):
-PLAYWRIGHT_DIR=$RUNNER_TEMP/pw node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/chrome-interop.mjs --channel chrome
+node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/chrome-interop.mjs
 ```
 
-`--channel chrome` (or `CHROME_CHANNEL=chrome`) runs the installed Google Chrome; without it Playwright's Chromium runs.
-Other options: `--out DIR`, `--loss 0.05`, `--loss-seed 7`, `--address 127.0.0.1`, `--libopus PATH`, `--harness-dll PATH`.
+Options: `--driver PATH`, `--binary PATH`, `--out DIR`, `--loss 0.05`, `--loss-seed 7`, `--address 127.0.0.1`, `--libopus PATH`, `--harness-dll PATH`.
 
 ## Notes
 
@@ -34,24 +40,37 @@ Other options: `--out DIR`, `--loss 0.05`, `--loss-seed 7`, `--address 127.0.0.1
   and says so in its note.
 - HPD counts 3 dropped RTP packets while Chrome's DTMF digits play, so the page's own no-loss verdict fails; `STRICT_DTMF_NOLOSS=1` gates on it.
 
-## Video (`chrome-video.mjs`): the acceptance run
+## Browser video and recovery (`browser-video.mjs`): the acceptance run
 
-Browser video between HPD and the browser, through the built TypeScript client on the harness's `/video` page, in the nine
-paths of the V-S5 design, section 8, each with its bar. Every number is written, passed or not, to `chrome-video.json` and
-`chrome-video.md` (also appended to `$GITHUB_STEP_SUMMARY`), with the machine's load during each path; the exit code is 1
-when a bar is missed. A run takes about five minutes.
+Browser video between HPD and the browser, through the built TypeScript client on the harness's `/video` page, in the ten
+paths of the V-S5 design, section 8, one call with the browser's own camera and microphone, and the recovery paths of the V-S8
+design, rows 11 to 15, each with its bar, in Chrome, Firefox or Safari. Every number is written, passed or not, to
+`browser-video-<browser>.json` and `.md` (also appended to `$GITHUB_STEP_SUMMARY`), with the machine's load during each path;
+a path that misses keeps a picture of its pages. The exit code is 1 when a bar is missed. A run takes about eighteen minutes, ten
+of them in rows 14 and 15: eight cuts of 25 or 60 s, each with a call to warm up and its recovery.
 
 ```bash
 # Besides the build above: stage libvpx first (HPD-Video.Codecs.Vpx.Native), so that the harness bundles it.
-PLAYWRIGHT_DIR=$RUNNER_TEMP/pw node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/chrome-video.mjs --channel chrome
+node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/browser-video.mjs --browser chrome
 ```
 
-Options: `--channel`, `--libopus PATH`, `--out DIR`, `--harness-dll PATH` as above; `--address A` (default: the first LAN
-IPv4 address; HPD, the relay and the browser must reach each other there); `--paths shaper,1,7` runs only those.
+Options: `--browser chrome|firefox|safari` (`BROWSER_NAME`, default Chrome); `--size WxH`; `--driver`, `--binary`, `--libopus PATH`,
+`--out DIR`, `--harness-dll PATH` as above; `--address A` (default: the first LAN IPv4 address; HPD, the relay and the browser
+must reach each other there); `--paths shaper,1,own,14` runs only those; `--reader elements` reads what arrives from elements
+and Web Audio, as a browser without `MediaStreamTrackProcessor` does.
 
-**The source** is 1280x720 at 30 frames a second, made alike by `Source.cs` and `video-source.js`: the video it belongs to
-and its number in 20 large blocks across the top quarter, a moving background of 16x16 tiles, a 320x320 field of 8x8 blocks
-that are new in every picture (on a clean path Chrome sends about 2.5 Mbit/s for it, HPD 1.2 to 2.7), and a square that flashes
+**Not run.** What cannot run in a browser is in one table at the top of the script, with the reason. A bar it names is written
+as *not run*, counted apart, never as passed. What the browser can do is found out by the page (a connection of the page to
+itself says what its statistics hold; path 13 sees whether another tab in front hides it) and written in the result. In Chrome
+a missing statistic ends the run instead. A browser that plays sound only after a click is given one.
+
+**The size** is 640x360 on a Mac and 1280x720 elsewhere (`--size`): a Mac runner has three processors and runs both ends of
+the call, and at 1280x720 missed something in nearly every run. The bars are the same; the full size is tested on Linux. The
+noise field and the flash square take the same share of the picture at both sizes.
+
+**The source** is pictures of that size at 30 frames a second, made alike by `Source.cs` and `video-source.js`: the video it belongs to
+and its number in 20 large blocks across the top quarter, a moving background of 16x16 tiles, a field of 8x8 blocks
+(320x320 at 1280x720) that are new in every picture (at 1280x720 on a clean path Chrome sends about 2.5 Mbit/s for it, HPD 1.2 to 2.7), and a square that flashes
 once a second. Each end computes the picture it should have received from the number, and compares it: HPD on every luma
 sample, the page (in a worker, `video-watch.js`) on every third sample of every third row. The black and white of the number
 blocks, as received, give the levels, so a capture that maps to limited range is not counted as error.
@@ -64,7 +83,7 @@ rate, delay and loss with plain datagrams; the run starts with it.
 
 | path | what runs | bars |
 |---|---|---|
-| 1 clean | camera both ways beside the voice, both ends keeping the size, about 20 s | in each direction: 95 % of the encoded frames decoded; no freeze (a gap that Chrome already captured is not counted); every picture 1280x720 and at least 30 dB. HPD's estimate over 1 Mbit/s |
+| 1 clean | camera both ways beside the voice, both ends keeping the size, about 20 s | in each direction: 95 % of the encoded frames decoded; no freeze (a gap that Chrome already captured is not counted); every picture of the full size and at least 30 dB. HPD's estimate over 1 Mbit/s |
 | 2 loss | 5 % random loss, camera both ways, 25 s | every picture at least 27 dB (one whose noise field is wrong has 25.6 dB, one whose field is a picture old 20); frozen under 5 % of the time (`totalFreezesDuration` over first to last picture) |
 | 3 narrow | 100 ms and 500 kbit/s each way; camera, screen and voice, 40 s | from 15 s the IP bytes offered to each link under 500 kbit/s on average, and its queue never full; the screen's rate at least the camera's; median tone SNR at least 30 dB |
 | 4 off and on | the camera off and on five times, at both ends | a picture made after the camera came on within 2 s; no `concealedSamples` in the page; no gap in the call timeline and no packet lost in HPD |
@@ -80,6 +99,20 @@ are not counted. Path 1 reads the freeze counters while both sources run: HPD se
 stopped again once a second (V-S4), which a receiver counts as frozen. Freezes and rates depend on the machine keeping up with software VP8 at 720p in both processes: read a
 miss beside the load printed with its path.
 
+| path | what runs | bars |
+|---|---|---|
+| own | `/browser`: the browser's own camera and microphone (the fake ones of a test run); camera off and on, a receive request from each side, `setReceiveVideo` during the call | each seen at the other end within its limit; the page hears HPD's tone; VP8 both ways; no error |
+| 11 a device ends | camera, then microphone: unplugged with another there; then the last one unplugged, and one plugged in | back at HPD within 3 s with no new offer; with none, no offer before 3 s and then one that no longer sends it (by 4 s); back within 2 s of one appearing |
+| 12 permission taken away | the camera's permission is denied; the devices change twice | one `media_denied`, `getUserMedia` not called again |
+| 13 page hidden | another tab in front for 15 s | no picture sent to it from 6 s on; no gap in the voice either way; a picture within 1 s of its return |
+| 14 25 s without a network | media cut, and with signaling too; with the browser's `offline` and `online` events and without | the same call, media both ways within 5 s of the mend with the event and 10 s without; the camera at 90 % of its bitrate, each way, within 10 s more |
+| 14b the same in a bridge | not in the harness yet | not run |
+| 15 60 s without a network | as row 14 | a new call, the same times, the page told with `restarted` |
+
+The devices of rows 11 and 12 are the page's own (`getUserMedia`, `enumerateDevices`, `queryPermission` and the device event,
+which the client takes as options): they test HPD's client and server, not that a browser raises the events. The network of rows
+14 and 15 is the harness's relay and its cut (`POST /net/cut?media=&signaling=`); cut signaling is answered by nothing at all.
+
 ## Waiting for a quiet machine, and stalls (`common.mjs`)
 
 Every path prints the machine's load and how often HPD's process and the browser's page stood still (a thread that sleeps
@@ -89,27 +122,14 @@ busy, and prints what it found.
 
 ## LiveKit's client (`livekit-chrome.mjs`)
 
-HPD in a LiveKit room against `livekit-client` in Chrome (the harness's `/livekit` page): paths `1`, `3`, `6`, `both`,
+HPD in a LiveKit room against `livekit-client` in Chrome (only Chrome) (the harness's `/livekit` page): paths `1`, `3`, `6`, `both`,
 `adaptive` and `7`, for rows 1, 3, 6 and 7 of the V-S6 design, section 9. The script starts its own server, from
 `--livekit-server PATH` (or `LIVEKIT_SERVER`), else the `livekit/livekit-server:v1.14.1` image with host networking, and its
 own STUN responder.
 
 ```bash
 (cd dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci && npm ci)   # livekit-client, at the locked version
-node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/livekit-chrome.mjs --channel chrome
+node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/livekit-chrome.mjs
 ```
 
 `--paths 1,3` runs only those; `--out`, `--harness-dll`, `--address` as above.
-
-## Other browsers (`browser-call.mjs`)
-
-One call from the harness's `/browser` page in Firefox or Safari, driven through WebDriver with no package: microphone and
-camera to HPD, HPD's picture and a sine back, camera off and on, a receive request from each side, and `setReceiveVideo`
-during the call.
-
-```bash
-node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/browser-call.mjs --browser firefox   # or safari, chrome
-```
-
-Firefox uses `$GECKOWEBDRIVER/geckodriver` or the one on the PATH; Safari needs `sudo safaridriver --enable` once; `chrome`
-uses a `chromedriver` on the PATH, to try the script itself. `--binary PATH` names another browser program.

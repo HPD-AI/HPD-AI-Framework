@@ -1,6 +1,6 @@
 // The video call of the harness: it plays a 600 Hz tone, writes a numbered camera and screen when told to, reads what the
 // browser sends on call.Video, call.Screen and call.Audio, and reports every picture and every window of sound at
-// /video/status. ci/chrome-video.mjs drives it through /video/control.
+// /video/status. ci/browser-video.mjs drives it through /video/control.
 
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
@@ -21,7 +21,8 @@ internal sealed class VideoCalls
     public Task RunAsync(Call call, CancellationToken cancellationToken)
     {
         var probe = new VideoProbe(call, ReadCameraAtStart);
-        Entry(call.Id).TrySetResult(probe);
+        // A page that starts over keeps its call id: the new call takes the old one's place.
+        calls.AddOrUpdate(call.Id, static (_, made) => Made(made), static (_, entry, made) => entry.TrySetResult(made) ? entry : Made(made), probe);
         return probe.RunAsync(cancellationToken);
     }
 
@@ -42,6 +43,13 @@ internal sealed class VideoCalls
     }
 
     private TaskCompletionSource<VideoProbe> Entry(string id) => calls.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    private static TaskCompletionSource<VideoProbe> Made(VideoProbe probe)
+    {
+        var entry = new TaskCompletionSource<VideoProbe>(TaskCreationOptions.RunContinuationsAsynchronously);
+        entry.SetResult(probe);
+        return entry;
+    }
 }
 
 internal sealed class VideoProbe(Call call, bool readCameraAtStart)
@@ -50,6 +58,9 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     private readonly WebRtcCall? browser = call as WebRtcCall;
 
     private const int SoundRate = 48000;
+
+    // When this call reached the harness: what tells it from an earlier one under the same id.
+    private readonly double born = Now;
 
     private readonly object gate = new();
     private readonly Received camera = new(Source.PageCamera);
@@ -136,6 +147,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 failure = call.Failure?.ToString(),
                 media = call.Media.ToString(),
                 error,
+                born,
                 cameraWritten,
                 screenWritten,
                 camera = camera.Status(call.Video, cameraSince),

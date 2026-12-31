@@ -1,7 +1,15 @@
 // The pictures of the video harness, as Source.cs makes them: a change here is a change there. The pages draw them, and
 // video-watch.js compares what it receives with them. Below them, what the pages share to send and to listen.
 
-export const WIDTH = 1280, HEIGHT = 720, TOP = HEIGHT / 4;
+// The size is the harness's (--size), which makes its own pictures at it.
+import { WIDTH, HEIGHT } from './size.js';
+
+export { WIDTH, HEIGHT };
+export const TOP = HEIGHT / 4;
+// Where the noise field and the flash square lie, by the size of the picture: the same share of it at every size.
+const SCALE = WIDTH / 1280;
+const FIELD = 320 * SCALE, FIELD_TOP = 360 * SCALE;
+export const FLASH_X = 960 * SCALE, FLASH_WIDTH = 256 * SCALE, FLASH_HEIGHT = 180 * SCALE;
 
 const hash = (a, b, c, d) => {
   let x = Math.imul(a, 0x9E3779B1) ^ Math.imul(b, 0x85EBCA77) ^ Math.imul(c, 0xC2B2AE3D) ^ Math.imul(d, 0x27D4EB2F);
@@ -9,12 +17,12 @@ const hash = (a, b, c, d) => {
   return x >>> 0;
 };
 const row = new Uint8Array(WIDTH);
-const noise = new Uint8Array(320);
+const noise = new Uint8Array(FIELD);
 
 /** Writes the luma of picture `number` of video `source`. */
 export function render(luma, source, number) {
   const bits = (source << 16) | (number & 0xffff);
-  for (let block = 0; block < 20; block++) row.fill(bits & (1 << (19 - block)) ? 235 : 16, block * 64, (block + 1) * 64);
+  for (let block = 0; block < 20; block++) row.fill(bits & (1 << (19 - block)) ? 235 : 16, block * WIDTH / 20, (block + 1) * WIDTH / 20);
   for (let y = 0; y < TOP; y++) luma.set(row, y * WIDTH);
   let tileRow = -1;
   for (let y = TOP; y < HEIGHT; y++) {
@@ -30,12 +38,12 @@ export function render(luma, source, number) {
     }
     luma.set(row, y * WIDTH);
   }
-  for (let by = 0; by < 40; by++) {
-    for (let bx = 0; bx < 40; bx++) noise.fill(60 + (hash(source, number, bx, by) % 137), bx * 8, bx * 8 + 8);
-    for (let y = 0; y < 8; y++) luma.set(noise, (360 + by * 8 + y) * WIDTH);
+  for (let by = 0; by < FIELD / 8; by++) {
+    for (let bx = 0; bx < FIELD / 8; bx++) noise.fill(60 + (hash(source, number, bx, by) % 137), bx * 8, bx * 8 + 8);
+    for (let y = 0; y < 8; y++) luma.set(noise, (FIELD_TOP + by * 8 + y) * WIDTH);
   }
   const flash = number % 30 < 3 ? 235 : 16;
-  for (let y = 360; y < 540; y++) luma.fill(flash, y * WIDTH + 960, y * WIDTH + 1216);
+  for (let y = FIELD_TOP; y < FIELD_TOP + FLASH_HEIGHT; y++) luma.fill(flash, y * WIDTH + FLASH_X, y * WIDTH + FLASH_X + FLASH_WIDTH);
 }
 
 // A source that is stopped and made again goes on counting, so that a number going back is a fault.
@@ -50,8 +58,14 @@ export function pattern(source, drawn = () => {}) {
   const image = context.createImageData(WIDTH, HEIGHT);
   const pixels = new Uint32Array(image.data.buffer);
   const luma = new Uint8Array(WIDTH * HEIGHT);
-  const stream = canvas.captureStream(0);
-  const track = stream.getVideoTracks()[0];
+  // A picture is taken when one has been drawn, where the browser can be told so (on the track, or on the stream).
+  let stream = canvas.captureStream(0);
+  let track = stream.getVideoTracks()[0];
+  const taker = track.requestFrame ? track : stream.requestFrame ? stream : null;
+  if (!taker) {
+    stream = canvas.captureStream(30);
+    track = stream.getVideoTracks()[0];
+  }
   let timer, running = true;
   const start = performance.now();
   let count = 0;
@@ -60,7 +74,7 @@ export function pattern(source, drawn = () => {}) {
     render(luma, source, number);
     for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (luma[i] * 0x10101);
     context.putImageData(image, 0, 0);
-    track.requestFrame();
+    taker?.requestFrame();
     drawn(number);
     // Thirty a second by the clock; a picture that is late is not made up for.
     count = Math.max(count + 1, Math.floor((performance.now() - start) * 30 / 1000) + 1);
