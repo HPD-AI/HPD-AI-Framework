@@ -534,7 +534,9 @@ public sealed partial class RtpTransport
         long now = time.GetTimestamp();
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.FollowIdle(now, cutActive && sender.Kind != RtpMediaKind.Audio))
+            // What it asks is read again before its first share: it may have been negotiated just now.
+            sender.AwaitsNegotiation = sender.Allocation is null && !sender.CanSendNow;
+            if (sender.FollowIdle(now, cutActive && sender.Kind != RtpMediaKind.Audio) || sender.Allocation is null)
             {
                 RenewAllocation(sender);
             }
@@ -546,7 +548,8 @@ public sealed partial class RtpTransport
         bool deliver = false;
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
-            if (sender.IsIdle || sender.AllocationHandle is not { } handle)
+            // A sender that never could send has no share yet: told "nothing", it would read as a path without room.
+            if (sender.IsIdle || sender.AwaitsNegotiation || sender.AllocationHandle is not { } handle)
             {
                 continue;
             }

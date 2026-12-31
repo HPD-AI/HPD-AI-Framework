@@ -63,7 +63,7 @@ is answered at once. The state stays `Disconnected` until a path works.
 
 A call with video has one data channel, `hpd` (negotiated, stream id 100), which both sides open; the data channel
 section comes with whichever offer first has video, and an audio call is unchanged. One message goes in both
-directions:
+directions, the receive request:
 
 ```json
 {"type":"video-request","source":"camera","maxWidth":640,"maxHeight":360,"maxFrameRate":15,"paused":false}
@@ -77,6 +77,16 @@ not set, and more than 20 messages a second close the channel.
   with HPD's client then sends no more than is wanted, and nothing while nobody reads.
 - What the page asks (`call.setVideoRequest` in the client) is applied to what this side sends: a smaller size, a lower
   frame rate, or nothing, with `SendPause = Requested`.
+
+The call also says when a picture it sends is over (`CallVideo.EndPicture()`) and when the next one starts:
+
+```json
+{"type":"video-picture","source":"camera","number":1,"ended":true}
+```
+
+The numbers of a source rise, and a page acts only on one higher than the last, so that a late end cannot blank a new
+picture. The newest of each source is sent again when a channel opens. A page's `call.Video.State.PeerRequest` is what
+its last receive request said.
 
 A page without the channel is asked nothing: it sends as it decides, and a pause or a lower frame rate still spare this
 side the decoding. The page's own data channels get no answer: a call has no data API.

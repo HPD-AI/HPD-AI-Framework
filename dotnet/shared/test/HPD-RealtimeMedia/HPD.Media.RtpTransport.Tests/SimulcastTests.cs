@@ -822,6 +822,25 @@ public sealed class SimulcastTests
     }
 
     [Fact]
+    public async Task ASenderHearsOfNoShare_BeforeItIsNegotiated()
+    {
+        (TransportKit kit, RtpSender camera) = Create(count: 1, rtx: false);
+        await using TransportKit _ = kit;
+        RtpSender screen = AddSimulcast(kit.Transport, 1);
+        Pass(kit, TimeSpan.FromSeconds(1), camera);
+        Assert.NotNull(camera.Allocation);
+        Assert.Null(screen.Allocation);
+
+        kit.Transport.Apply(new RtpTransportParameters
+        {
+            HeaderExtensions = Extensions(),
+            Senders = [Negotiated(camera, rtx: false), Negotiated(screen, rtx: false, mid: "2")]
+        });
+        Pass(kit, TimeSpan.FromMilliseconds(50), camera);
+        Assert.False(screen.Allocation!.Value.Paused);
+    }
+
+    [Fact]
     public async Task ASenderThatIsPaused_IsNotIdle_SoItsPauseCanEnd()
     {
         // Enough for the camera's least rate and not for both: the second one is paused, and its source may then well write nothing.

@@ -114,6 +114,11 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
         switch (command)
         {
             case "camera": writeCamera = value != 0; break;
+            // The application says there is no picture for now; "camera" starts the next one.
+            case "end":
+                writeCamera = false;
+                call.Video.EndPicture();
+                break;
             // 0 for none, 1 for all 30 pictures a second, 2 for every other one.
             case "screen": writeScreen = value; break;
             case "read": readCamera.TrySetResult(); break;
@@ -144,6 +149,8 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
             return new
             {
                 state = call.State.ToString(),
+                peerRequest = call.Video.State.PeerRequest,
+                sendPause = call.Video.State.SendPause.ToString(),
                 failure = call.Failure?.ToString(),
                 media = call.Media.ToString(),
                 error,

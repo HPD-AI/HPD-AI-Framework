@@ -116,18 +116,20 @@ internal sealed class LiveKitPublisher(
         var created = new LiveKitCallVideo(
             source,
             route,
-            askPeer => new RtpVideoChannel(
+            (askPeer, pictureEnded) => new RtpVideoChannel(
                 route, video, role, budget, role == RtpVideoRole.Screen ? host.ScreenTimeline : host.Timeline, room.TimeProvider, room.LoggerFactory, askPeer,
                 (width, height, cancellationToken) => publication!.PublishAsync(width, height, cancellationToken),
                 minimumPictureSide: LiveKitMedia.MinimumPictureSide,
                 outgrown: (width, height) => publication!.Outgrown(width, height),
 
                 // The server drops a size that goes quiet; it gives a screen longer, which the pipeline's own repeats meet.
-                keepSizesAlive: role == RtpVideoRole.Camera),
+                keepSizesAlive: role == RtpVideoRole.Camera,
+                pictureEnded: pictureEnded),
             wantedChanged,
             () => room.Membership.IsReceiveBandwidthLimited,
             room.TimeProvider);
         publication = new LiveKitVideoPublication(this, cids, source, name, stream, created);
+        created.PictureEndedChanged = publication.FollowPictureEnded;
         videos.Add(publication);
         Cids = [.. Cids, cids.First, cids.Second];
         return created;
@@ -583,8 +585,16 @@ internal sealed class LiveKitPublisher(
 
         private readonly Lock state = new();
 
-        // Touched under the state's lock: the track published now, the one it replaced, the size a republication waits for.
+        // Touched under the state's lock: the track published now, the one it replaced, the size a republication waits for, and
+        // its sizes.
         private LiveKitLocalTrack? current;
+        private LiveKitVideoSize[] sizes = [];
+
+        // What mutes and unmutes the track, one change after the other. A lock of its own: it is asked for under the video's lock,
+        // which is taken under the state's.
+        private readonly Lock muteState = new();
+        private Task muting = Task.CompletedTask;
+        private bool muteStopped;
         private LiveKitLocalTrack? replaced;
         private (int Width, int Height)? outgrownTo;
         private Task republishing = Task.CompletedTask;
@@ -616,7 +626,7 @@ internal sealed class LiveKitPublisher(
             {
                 if (ReferenceEquals(current, track))
                 {
-                    video.SetWatched(track.IsWatched);
+                    ApplyWatchedLocked(track);
                 }
             }
         }
@@ -632,6 +642,72 @@ internal sealed class LiveKitPublisher(
             }
 
             await SendOnAsync(track, cancellationToken).ConfigureAwait(false);
+
+            // The track was published again as it was when the room was left: what has changed since is said now.
+            FollowPictureEnded();
+        }
+
+        /// <summary>The picture was ended, or began anew: the track is muted, or unmuted. Returns at once.</summary>
+        public void FollowPictureEnded()
+        {
+            lock (muteState)
+            {
+                if (!muteStopped)
+                {
+                    Task before = muting;
+                    muting = Task.Run(() => MuteAsync(before));
+                }
+            }
+        }
+
+        private async Task MuteAsync(Task before)
+        {
+            await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            bool ended = video.IsPictureEnded;
+            LiveKitLocalTrack? track;
+            lock (state)
+            {
+                track = current;
+            }
+
+            // Without a track there is nothing to mute yet: it is published as it is to be.
+            if (track is { IsUnpublished: false } && track.Muted != ended)
+            {
+                try
+                {
+                    await publisher.Room.Membership.SetTrackMutedAsync(track, ended, publisher.Lifetime).ConfigureAwait(false);
+                    if (!ended)
+                    {
+                        // What was sent while the server still had it muted went to nobody.
+                        video.Channel.ForceKeyFrame();
+                    }
+                }
+                catch (OperationCanceledException) when (publisher.Lifetime.IsCancellationRequested)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                    // The track is being published again, or the membership ended: a rejoin says it again, or nothing has to.
+                }
+            }
+
+            if (!video.IsPictureEnded)
+            {
+                video.RefreshWatched();
+            }
+        }
+
+        // Under the state's lock.
+        private void ApplyWatchedLocked(LiveKitLocalTrack track)
+        {
+            video.SetWatched(track.IsWatched);
+
+            // The server names sizes by rank. The largest, and none, are no limit; another is the size the picture was
+            // published with at that rank, and the publication keeps its size while the source is asked for less.
+            int largest = track.LargestWatchedEncoding;
+            video.SetPeerRequest(largest >= 0 && largest < sizes.Length - 1
+                ? new VideoReceiveRequest { MaxWidth = sizes[largest].Width, MaxHeight = sizes[largest].Height }
+                : VideoReceiveRequest.Full);
         }
 
         /// <summary>Publishes the picture with the sizes of its first frame, and gives it the m-line to send on.</summary>
@@ -680,6 +756,14 @@ internal sealed class LiveKitPublisher(
             // The channel first: it cancels the publication it waits for, and no longer says it is outgrown.
             await video.DisposeAsync().ConfigureAwait(false);
             await last.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            Task muted;
+            lock (muteState)
+            {
+                muteStopped = true;
+                muted = muting;
+            }
+
+            await muted.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         private async Task RepublishAsync(Task before)
@@ -736,32 +820,36 @@ internal sealed class LiveKitPublisher(
             try
             {
                 long most = Math.Min(publisher.Options.Video?.MaxBitrate ?? int.MaxValue, int.MaxValue);
+                LiveKitVideoSize[] published =
+                [
+                    .. video.Channel.SizesFor(width, height).Select(size => new LiveKitVideoSize
+                    {
+                        Width = Math.Max(size.Width, 2),
+                        Height = Math.Max(size.Height, 2),
+                        ScaleResolutionDownBy = size.ScaleResolutionDownBy,
+                        Bitrate = (int)Math.Min(size.MaxBitrate, most)
+                    })
+                ];
                 LiveKitLocalTrack track = await publisher.Room.Membership.PublishTrackAsync(new LiveKitVideoTrackOptions
                 {
                     Cid = string.Equals(old?.Cid, cids.First, StringComparison.Ordinal) ? cids.Second : cids.First,
                     Name = name,
                     Source = source,
                     StreamId = stream,
-                    Sizes =
-                    [
-                        .. video.Channel.SizesFor(width, height).Select(size => new LiveKitVideoSize
-                        {
-                            Width = Math.Max(size.Width, 2),
-                            Height = Math.Max(size.Height, 2),
-                            ScaleResolutionDownBy = size.ScaleResolutionDownBy,
-                            Bitrate = (int)Math.Min(size.MaxBitrate, most)
-                        })
-                    ]
+                    Muted = video.IsPictureEnded,
+                    Sizes = published
                 }, cancellationToken).ConfigureAwait(false);
                 LiveKitAudioLog.CallTrackPublished(publisher.Logger, host.Id, track.Cid, track.Sid, track.Mid);
                 lock (state)
                 {
                     replaced = old;
                     current = track;
-                    video.SetWatched(track.IsWatched);
+                    sizes = published;
+                    ApplyWatchedLocked(track);
                 }
 
                 await SendOnAsync(track, cancellationToken).ConfigureAwait(false);
+                FollowPictureEnded();
                 if (old is { IsUnpublished: false })
                 {
                     await publisher.Room.Membership.UnpublishTrackAsync(old, cancellationToken).ConfigureAwait(false);

@@ -225,7 +225,7 @@ public sealed class WebRtcCall : RtpCall
 
     private RtpVideoChannel CreateChannel(CallVideo video, RtpVideoOptions options, RtpVideoRole role, RtpVideoBudget budget) =>
         new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory,
-            askPeer: wanted => control!.Want(role, wanted));
+            askPeer: wanted => control!.Want(role, wanted), pictureEnded: ended => control!.PictureEnded(role, ended));
 
     // What the peer asks of the picture this side sends it.
     private void ApplyPeerRequest(RtpVideoRole role, VideoReceiveRequest request) =>

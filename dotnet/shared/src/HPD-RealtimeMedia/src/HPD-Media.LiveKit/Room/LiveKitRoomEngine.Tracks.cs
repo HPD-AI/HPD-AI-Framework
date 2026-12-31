@@ -567,19 +567,24 @@ internal sealed partial class LiveKitRoomEngine
         // A peer that took no simulcast gets one stream, the largest size: it is sent while anything is asked for.
         bool lone = count > 1 && state.Track.Transceiver.Negotiation is { } negotiation &&
             SdpMediaNegotiator.SimulcastReceiveRids(negotiation.RemoteSection.Attributes.Span).Count == 0;
+        int largest = -1;
         for (int i = 0; i < count; i++)
         {
             bool wanted = lone ? qualities != 0 : IsSizeWanted(qualities, i, count);
             sender.SetSuspended(i, RtpSuspendReason.NotWatched, !wanted);
+            largest = wanted ? i : largest;
         }
 
-        SetWatched(state.Track, qualities != 0);
+        SetWatched(state.Track, qualities != 0, largest);
     }
 
-    private void SetWatched(LiveKitLocalTrack track, bool watched)
+    private void SetWatched(LiveKitLocalTrack track, bool watched, int largest = LiveKitLocalTrack.AllWatched)
     {
-        if (track.IsWatched != watched)
+        // Every size and no word yet read the same: nothing changes between them.
+        bool same = track.LargestWatched == largest || (largest != -1 && largest == track.LargestWatchedEncoding);
+        if (track.IsWatched != watched || !same)
         {
+            track.LargestWatched = largest;
             track.IsWatched = watched;
             Emit(new LiveKitLocalTrackWatchedChangedEvent(track, watched));
         }

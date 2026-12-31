@@ -106,6 +106,13 @@ An agent that looks at a screen asks for what it needs and reads it, as
   under half or over twice the published one, for 2 s, the call publishes a new track and then unpublishes the old one.
   Viewers see one track end and another start, so what they had asked of the old one (size, frame rate, the element it was
   attached to) has to be applied to the new one.
+- **What the room asks** is `CallVideoState.PeerRequest`. The server names sizes by rank, not in pixels: while the
+  largest published size is watched there is no limit, and otherwise the limit is the published size of the largest one
+  watched. A bridge that asks its source for less keeps the publication at its size, so nothing is published again for
+  it.
+- `CallVideo.EndPicture()` mutes the track, and the next frame written unmutes it. The track is added muted after a
+  rejoin, and muted once it is published if the picture ended before that. While it is muted, the server asking for
+  nothing is not reported as `NotWatched`.
 - Received voice and picture have `CaptureTime` on one line only in a room with `sync_streams`, for a publisher that gives
   both the same stream name; the screen and its sound are on one line the same way, by their own stream name, apart from
   voice and camera. A LiveKit server otherwise names each track's RTCP source (CNAME) by track, and then only one track of

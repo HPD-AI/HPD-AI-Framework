@@ -421,6 +421,11 @@ public sealed class TypeScriptSdkGenerator
         `remoteScreen` hold the same streams. The voice and the camera are in step because the server sends
         them as one stream; the screen is its own.
 
+        A server can also say that a picture is over (`call.Video.EndPicture()` in .NET), so that none is
+        shown rather than the last one standing still. `track` then gives `null` for `video` or `screen`, and
+        the stream again when the next picture starts. It is said on the data channel `hpd`, in numbered
+        `video-picture` messages; if the channel closes, the last picture is shown again.
+
         A browser may refuse to play without a click. `playback` then says `blocked`; call
         `call.startPlayback()` from a click, and it says `playing`.
 

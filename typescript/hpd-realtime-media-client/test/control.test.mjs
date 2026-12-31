@@ -302,3 +302,57 @@ test('the source\'s size is what the browser reports: its media-source, else the
   track.getSettings = () => ({});
   assert.equal(await sourceSize(sender([])), null);
 });
+
+const picture = (source, number, ended) => JSON.stringify({ type: 'video-picture', source, number, ended });
+
+/** A call that receives both pictures, with its channel open and what `track` said of them. */
+async function watching() {
+  const call = await connect({ receiveVideo: true });
+  channel().open();
+  const events = [];
+  call.on('track', event => events.push([event.kind, event.stream?.getTracks().length ?? 0]));
+  assert.ok(call.remoteVideo && call.remoteScreen);
+  return { call, events };
+}
+
+test('a picture the server ends is a null track, and the stream again when the next one starts', async () => {
+  const { call, events } = await watching();
+  const track = call.remoteVideo.getTracks()[0];
+
+  channel().receive(picture('camera', 1, true));
+  assert.equal(call.remoteVideo, null);
+  assert.ok(call.remoteScreen && call.remoteAudio);
+  channel().receive(picture('camera', 2, false));
+  assert.deepEqual(call.remoteVideo.getTracks(), [track]);
+  assert.deepEqual(events, [['video', 0], ['video', 1]]);
+
+  channel().receive(picture('screen', 1, true));
+  assert.equal(call.remoteScreen, null);
+});
+
+test('an end that comes late does not blank a picture that began since, and what is not whole is ignored', async () => {
+  const { call, events } = await watching();
+
+  channel().receive(picture('camera', 2, false));
+  channel().receive(picture('camera', 1, true));
+  channel().receive(picture('camera', 2, true));
+  channel().receive('{"type":"video-picture","source":"camera","ended":true}');
+  channel().receive('{"type":"video-picture","source":"camera","number":-3,"ended":true}');
+  channel().receive('{"type":"video-picture","source":"camera","number":9,"ended":1}');
+  channel().receive(picture('microphone', 9, true));
+
+  assert.ok(call.remoteVideo);
+  assert.deepEqual(events, []);
+});
+
+test('when the channel closes the last picture is shown again', async () => {
+  const { call } = await watching();
+  channel().receive(picture('camera', 1, true));
+  assert.equal(call.remoteVideo, null);
+
+  // More than twenty messages in a second close it.
+  for (let i = 0; i < 21; i++) channel().receive('{}');
+
+  assert.equal(channel().readyState, 'closed');
+  assert.ok(call.remoteVideo);
+});

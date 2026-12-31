@@ -355,6 +355,8 @@
       network: online => dispatchEvent(new Event(online ? 'online' : 'offline')),
       wish: (source, request) => call.setVideoRequest(source, request),
       receiveVideo: on => call.setReceiveVideo(on),
+      // The pictures the call's own element shows: none once the server has ended its camera's.
+      shownPictures: () => remote.srcObject?.getVideoTracks().length ?? 0,
       // What this page sends of its camera and what it was told, the ICE credentials, and whether there is a data channel.
       async sending() {
         const sender = call.peerConnection.getTransceivers().filter(t => t.receiver.track.kind === 'video')[0]?.sender;

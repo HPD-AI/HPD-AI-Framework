@@ -379,6 +379,53 @@ async function cameraAndScreen() {
   }
 }
 
+/** An ended picture ends at the page, and the next one starts; what the page asks is what the server's state says. */
+async function endedPictureAndPeerRequest() {
+  const call = await open();
+  const within = async (ms, holds) => {
+    const at = Date.now();
+    for (;;) {
+      await call.collect();
+      if (await holds()) return { ms: Date.now() - at, ok: true };
+      if (Date.now() - at > ms) return { ms: Date.now() - at, ok: false };
+      await sleep(50);
+    }
+  };
+  const said = what => call.shown.events.filter(e => e === what).length;
+  try {
+    await call.connect({ camera: true });
+    await call.control('camera', 1);
+    await call.during(5000);
+    for (const [cycle, quiet] of [['first', 3000], ['second', 500]]) {
+      const nulls = said('track video null'), starts = said('track video');
+      await call.control('end');
+      const ended = await within(1000, async () => said('track video null') > nulls && await call.run('shownPictures') === 0);
+      bar(`ended picture, ${cycle}: the page has none`, 'track null and no picture in the element within 1000 ms', ended, ended.ok);
+      const from = Date.now() + 500;
+      await call.during(quiet);
+      const late = call.shown.video.filter(p => p[0] > from).length;
+      bar(`ended picture, ${cycle}: nothing more is sent`, 'no picture after 500 ms', { pictures: late }, late === 0);
+      const written = call.server.status.cameraWritten;
+      await call.control('camera', 1);
+      const back = await within(2000, async () => said('track video') > starts && await call.run('shownPictures') === 1
+        && call.shown.video.some(p => p[1] > written));
+      bar(`ended picture, ${cycle}: the next one`, 'the stream again and a new picture within 2000 ms', back, back.ok);
+      await call.during(1500);
+    }
+    for (const [name, request, holds] of [
+      ['320 wide', { maxWidth: 320 }, s => s.peerRequest.maxWidth === 320 && !s.peerRequest.isPaused],
+      ['paused', { paused: true }, s => s.peerRequest.isPaused && s.sendPause === 'Requested'],
+      ['everything', {}, s => !s.peerRequest.maxWidth && !s.peerRequest.isPaused && s.sendPause === 'None'],
+    ]) {
+      await call.run('wish', 'camera', request);
+      const seen = await within(1000, async () => holds(call.server.status));
+      bar(`peer request, ${name}`, 'in the call state within 1000 ms', { ...seen, state: call.server.status.peerRequest }, seen.ok);
+    }
+  } finally {
+    await call.close();
+  }
+}
+
 async function iceRestart() {
   await network();
   const call = await open();
@@ -1063,7 +1110,7 @@ const all = [
   ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
   ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', async () => { await lipSync(); await avatar(); }], ['8', 'a server without video', serverWithoutVideo],
   ['9', 'video only, then the microphone', videoOnly],
-  ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); }],
+  ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); await endedPictureAndPeerRequest(); }],
   ['own', 'the browser\'s own camera and microphone', ownDevices], ['11', 'a device ends', lostDevices],
   ['12', 'a permission is taken away', permissionTaken], ['13', 'the page is hidden', hiddenPage],
   ['14', '25 s without a network', async () => {

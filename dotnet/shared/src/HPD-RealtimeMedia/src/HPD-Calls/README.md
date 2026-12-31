@@ -58,7 +58,7 @@ same digit also arrives out-of-band (RFC 4733 or the carrier's events) within 20
 `Video` (the camera) and `Screen` (a shared screen) are each a `CallVideo`, never null. `IsSupported` says
 whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` and a
 LiveKit call given `LiveKitCallOptions.Video` do; SIP calls do not yet. `State` (`CallVideoState`:
-`CanReceive`, `CanSend`, `ReceivePause`, `SendPause`) and `ReadStatesAsync` follow what can go through, and why
+`CanReceive`, `CanSend`, `ReceivePause`, `SendPause`, `PeerRequest`) and `ReadStatesAsync` follow what can go through, and why
 a picture stands still (`VideoPause`: the first that holds of `Off`, `Requested`, `NotRead`, `NotWatched` and
 `Bandwidth`).
 
@@ -75,6 +75,17 @@ decides. A LiveKit call tells the server. Frames above the frame rate that still
 frames to send at any time before the call ends: while the call cannot send it keeps only the newest and sends
 it, as a keyframe, once it can. `RequestKeyFrame` asks the sender for a keyframe, and `Statistics`
 (`VideoStatistics`) reports both directions.
+
+`State.PeerRequest` (a `VideoReceiveRequest`) is what the other side asks of the picture it is sent: for a browser what
+its page's receive request says, for a LiveKit room the largest size the server asks for. `Full` where nothing is asked.
+A call follows it by itself; a pause also shows as `SendPause = Requested`.
+
+`EndPicture()` says that there is no picture for now: what waits to be sent is dropped, and nothing is repeated. The
+next frame written starts a picture, with a keyframe. A browser page with HPD's client is told, and shows none until
+then; in a LiveKit room the track is muted. A page without the data channel keeps the last picture. It does nothing on
+a call without video, one that has ended, and twice in a row. While a playback sends a picture the playback goes first:
+the picture ends when the playback does, unless the application has written a frame meanwhile. A paused playback holds
+nothing back.
 
 ## The sound of a shared screen
 
@@ -106,6 +117,14 @@ is due already waits. The audio never waits for the video. Clear, cancellation a
 pause holds both. While it runs, writes to `Video.Outbound` are taken and dropped. Every frame read is disposed;
 neither source is. Play one at a time. A renderer faster than real time writes to a `BoundedVideoFramePipe` with
 `WriteAsync`.
+
+## What a bridge uses
+
+`CallBridgeLeg.TryClaim(call)` takes a call for one bridge; a second one gets null until the first is disposed. Through it
+the bridge sets its own wish to receive beside the application's `ReceiveRequest` (the smaller counts), says that it asks
+a source for less, so that nothing is published again for it, sees whether a playback is sending on an audio or a video,
+and writes pictures that only such a playback drops. `PairClock` holds a picture until the sound of its moment has left:
+at most 500 ms, and not at all while no sound is sent or it has paused for more than 100 ms.
 
 ## Install
 

@@ -1074,6 +1074,9 @@ public sealed class RtpSender
     /// <summary>Gets a value indicating whether the sender is left out when the target is divided (<see cref="FollowIdle"/>).</summary>
     internal bool IsIdle => Volatile.Read(ref idle);
 
+    /// <summary>Gets or sets whether the target is divided before the sender could send for the first time. Only the process step uses it.</summary>
+    internal bool AwaitsNegotiation { get; set; }
+
     /// <summary>Notes that the application gave the sender something to send, or asked something else of it.</summary>
     internal void NoteWork() => Volatile.Write(ref lastWork, transport.Time.GetTimestamp());
 
