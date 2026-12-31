@@ -157,6 +157,11 @@ limits them. They cost processor time and upload: measured once at 720p with VP8
 about 3.2 Mbit/s where one size takes 2.5. The largest size is turned off first when the link or the
 processor cannot carry it. Browser calls send one size.
 
+When HPD stops a size, its viewers in a LiveKit room see a still picture until the server notices and
+moves them to a smaller one: about a second for a camera, 2 to 4 seconds for a screen. The same holds when
+the link to HPD gets slow: at 300 kbit/s the received picture stood still for 6 to 9 seconds, until the
+server had lowered its size, while the voice went on with a gap of up to 0.3 seconds.
+
 **One picture for a whole LiveKit room.** A call's tracks are private, so an avatar written to ten calls
 is encoded and sent ten times. A broadcast is encoded and sent once:
 

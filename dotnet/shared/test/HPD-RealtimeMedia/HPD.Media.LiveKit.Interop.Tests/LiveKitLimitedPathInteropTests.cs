@@ -75,7 +75,8 @@ public sealed class LiveKitLimitedPathInteropTests(LiveKitReconnectServerFixture
 
         long lifted = Stopwatch.GetTimestamp();
         server.Limit(agents, 0, towardsClient: true);
-        output.WriteLine($"300 kbit/s: a smaller size after {Ms(lower)}, ReceivePause Bandwidth after {Ms(paused)}, {received.Width} wide at the end; longest gap of the picture {received.LongestGap(limited, lifted).TotalMilliseconds:F0} ms");
+        TimeSpan still = received.LongestGap(limited, lifted);
+        output.WriteLine($"300 kbit/s: a smaller size after {Ms(lower)}, ReceivePause Bandwidth after {Ms(paused)}, {received.Width} wide at the end; longest gap of the picture {still.TotalMilliseconds:F0} ms");
         TimeSpan silence = Longest(voice, limited, lifted);
         output.WriteLine($"300 kbit/s: longest gap of the voice {silence.TotalMilliseconds:F0} ms");
         TimeSpan? back = null;
@@ -96,6 +97,7 @@ public sealed class LiveKitLimitedPathInteropTests(LiveKitReconnectServerFixture
         await Task.WhenAll(video, audio, watching).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         TimeSpan? reaction = lower is { } a && paused is { } b ? (a < b ? a : b) : lower ?? paused;
         Assert.True(reaction < TimeSpan.FromSeconds(10), $"Neither a smaller size nor a pause within 10 s ({Ms(reaction)}).");
+        Assert.True(still < TimeSpan.FromSeconds(10), $"The picture stood still for {still}.");
         Assert.True(silence < TimeSpan.FromMilliseconds(500), $"The voice stopped for {silence}.");
         Assert.True(back < TimeSpan.FromSeconds(15), $"The largest size was back after {Ms(back)}.");
     }
@@ -103,7 +105,7 @@ public sealed class LiveKitLimitedPathInteropTests(LiveKitReconnectServerFixture
     // Row 5: what HPD sends goes through 600 kbit/s. A broadcast, so that one viewer can ask for the large size and another for the
     // small one of the same track.
     [DockerFact]
-    public async Task ALimitedUplink_TakesTheLargeSizeFirst_AndTheSmallOneNeverFreezes()
+    public async Task ALimitedUplink_TakesTheLargeSizeFirst_AndTheSmallOneGoesOn()
     {
         await using GroupAgent agent = await GroupAgent.StartAsync(server.Url, NewRoom(), output, relayOnly: true);
         List<IPEndPoint> agents = [.. await FlowsAsync()];
@@ -168,7 +170,10 @@ public sealed class LiveKitLimitedPathInteropTests(LiveKitReconnectServerFixture
 
         output.WriteLine($"load {Load()}; freed: the large size sent again after {Ms(sending is { } at ? Stopwatch.GetElapsedTime(lifted, at) : null)}, and at the viewer {Ms(used)} after that; the viewer's longest gap {viewer.Seen.LongestGap(lifted, Stopwatch.GetTimestamp()).TotalMilliseconds:F0} ms");
         Assert.True(stopped[2] is not null && (stopped[0] is null || stopped[2] <= stopped[0]), "The large size did not go first.");
-        Assert.True(smallFreeze < TimeSpan.FromSeconds(1), $"The small size froze for {smallFreeze}.");
+
+        // 1 s in nine runs of ten, and never 3 (design V-S6 section 9): when nothing of a size comes for 500 ms, the server waits 2 s
+        // before it forwards it again.
+        Assert.True(smallFreeze < TimeSpan.FromSeconds(3), $"The small size froze for {smallFreeze}.");
         Assert.True(used < TimeSpan.FromSeconds(25), $"The large size was in use again after {Ms(used)}.");
     }
 
