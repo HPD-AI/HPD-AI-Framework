@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HPD.Agent.Middleware;
+using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware.Protocol.Generated;
 
@@ -30,7 +31,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IProcessInvocationHandle? _environmentProcess;
     private Stream? _stdin;
-    private Stream? _stdout;
+    private EnvironmentProcessOutputStream? _stdout;
+    private volatile string? _ended;
     private Task? _readLoop;
     private int _nextRequestId;
     private int _diagnosticRegistrationVersion;
@@ -60,7 +62,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     public LanguageServerClientCapabilities Capabilities { get; private set; } = new();
 
-    public bool IsRunning => _environmentProcess is not null;
+    public bool IsRunning => _environmentProcess is not null && _ended is null;
+
+    /// <summary>Why the server is gone although nobody stopped it; null while it runs.</summary>
+    public string? Ended => _ended;
 
     public IReadOnlyList<LanguageServerDiagnosticSet> CurrentDiagnostics
         => GetMergedCurrentDiagnostics();
@@ -115,9 +120,31 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
         await StartEnvironmentProcessAsync(cancellationToken)
             .ConfigureAwait(false);
-        _readLoop = Task.Run(() => ReadLoopAsync(_disposeCts.Token), CancellationToken.None);
+        _readLoop = Task.Run(async () =>
+        {
+            try { await ReadLoopAsync(_disposeCts.Token).ConfigureAwait(false); }
+            catch (Exception) when (_disposeCts.IsCancellationRequested) { }
+            catch (Exception exception) when (exception is IOException or InvalidOperationException or JsonException or FormatException) { }
+            await NoteEndAsync().ConfigureAwait(false);
+        }, CancellationToken.None);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Nothing answers any more: whoever waits is told why.</summary>
+    private async Task NoteEndAsync()
+    {
+        int? exitCode = null;
+        if (!_disposeCts.IsCancellationRequested)
+        {
+            try { exitCode = (await _environmentProcess!.WaitAsync(_disposeCts.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false)).ExitCode; }
+            catch (Exception exception) when (exception is TimeoutException or OperationCanceledException or IOException or InvalidOperationException or NotSupportedException) { }
+        }
+        _ended = WithErrors(exitCode is { } code ? $"It ended with exit code {code.ToString(CultureInfo.InvariantCulture)}." : "It ended.");
+        foreach (var pending in _pendingRequests.Values)
+            pending.TrySetException(new InvalidOperationException(_ended));
+    }
+
+    private string WithErrors(string text) => _stdout?.Errors is { Length: > 0 } errors ? $"{text} It said: {errors}" : text;
 
     private async ValueTask StartEnvironmentProcessAsync(
         CancellationToken cancellationToken)
@@ -135,6 +162,12 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 .ToExecutionPath(logical)
                 .Value;
         }
+        var environment = _launchDescriptor.Environment.ToDictionary(
+            pair => pair.Key,
+            pair => (string?)pair.Value,
+            StringComparer.Ordinal);
+        foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
+            environment.TryAdd(name, value);
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
                 new ProcessInvocationSpec
@@ -147,11 +180,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                         Arguments =
                             _launchDescriptor.Arguments.ToArray(),
                         WorkingDirectory = workingDirectory,
-                        Environment =
-                            _launchDescriptor.Environment.ToDictionary(
-                                pair => pair.Key,
-                                pair => (string?)pair.Value,
-                                StringComparer.Ordinal),
+                        Environment = environment,
                     },
                     Io = new ProcessIoSpec
                     {
@@ -369,19 +398,17 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             if (pull.MatchedRequestedDocument)
                 return GetCurrentDiagnosticsForPath(request.Path);
 
-            if (timeout == TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
-                return GetCurrentDiagnosticsForPath(request.Path);
-
             var remaining = deadline - DateTimeOffset.UtcNow;
             if (remaining <= TimeSpan.Zero)
-                return GetCurrentDiagnosticsForPath(request.Path);
+                return GetFreshOrPartial(request);
 
             var registrationChange = WaitForDiagnosticRegistrationChangeAsync(
                 registrationVersion,
                 remaining,
                 cancellationToken).AsTask();
 
-            var delay = Task.Delay(remaining, cancellationToken);
+            // A server that is still busy with the last change refuses, and is asked again.
+            var delay = Task.Delay(pull.Refused && remaining > AskAgainAfter ? AskAgainAfter : remaining, cancellationToken);
             var completed = await Task.WhenAny(freshPush, registrationChange, delay).ConfigureAwait(false);
 
             if (completed == freshPush)
@@ -400,13 +427,31 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                     registrationVersion = GetDiagnosticRegistrationVersion();
                     continue;
                 }
-
-                return GetCurrentDiagnosticsForPath(request.Path);
+            }
+            else if (pull.Refused)
+            {
+                continue;
             }
 
-            return GetCurrentDiagnosticsForPath(request.Path);
+            return GetFreshOrPartial(request);
         }
     }
+
+    private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>What the server said about this version of the file; when nothing yet, that, and not what it said about an earlier one.</summary>
+    private IReadOnlyList<LanguageServerDiagnosticSet> GetFreshOrPartial(LanguageServerDiagnosticRequest request) =>
+        GetFreshPushDiagnostics(request) is { Length: > 0 } fresh
+            ? fresh
+            : [new LanguageServerDiagnosticSet
+            {
+                Path = request.Path,
+                ServerId = _serverId,
+                Source = LanguageServerDiagnosticSource.Publish,
+                Version = request.DocumentVersion,
+                ReceivedAt = DateTimeOffset.UtcNow,
+                Partial = true
+            }];
 
     public async ValueTask DisposeAsync()
     {
@@ -464,14 +509,24 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
     }
 
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(45);
+
     private async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var parameters = CreateInitializeParameters();
-        var result = await SendRequestAsync(
-            LanguageProtocolDescriptors.InitializeRequest.Method,
-            parameters,
-            TimeSpan.FromSeconds(45),
-            cancellationToken).ConfigureAwait(false);
+        JsonNode? result;
+        try
+        {
+            result = await SendRequestAsync(
+                LanguageProtocolDescriptors.InitializeRequest.Method,
+                parameters,
+                StartLimit,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(WithErrors($"It did not answer within {StartLimit.TotalSeconds:0} seconds of its start."));
+        }
 
         Capabilities = ParseServerCapabilities(result);
         await SendNotificationAsync(LanguageProtocolDescriptors.InitializedNotification.Method, new JsonObject(), cancellationToken).ConfigureAwait(false);
@@ -498,7 +553,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
         return new JsonObject
         {
-            ["processId"] = Environment.ProcessId,
+            // Servers watch this process and end when they do not see it, which in a sandbox they never do. The environment ends them.
+            ["processId"] = null,
             ["rootUri"] = CreateDirectoryUri(_root).AbsoluteUri,
             ["workspaceFolders"] = workspaceFolders,
             ["capabilities"] = CreateClientCapabilities(),
@@ -570,6 +626,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var id = Interlocked.Increment(ref _nextRequestId);
         var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingRequests[id] = tcs;
+        if (_ended is { } ended)
+            tcs.TrySetException(new InvalidOperationException(ended));
 
         await SendMessageAsync(
             new JsonObject
@@ -722,7 +780,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             _pendingRequests.TryRemove(idNode.GetValue<int>(), out var pending))
         {
             if (message.TryGetPropertyValue("error", out var errorNode) && errorNode is not null)
-                pending.TrySetException(new InvalidOperationException(errorNode.ToJsonString()));
+                pending.TrySetException(new LanguageServerRefusedException(errorNode["message"]?.ToString() ?? errorNode.ToJsonString()));
             else
                 pending.TrySetResult(message["result"]);
 
@@ -1095,11 +1153,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
         var sets = new List<LanguageServerDiagnosticSet>();
         var handled = false;
+        var refused = false;
         var matched = false;
         foreach (var task in tasks)
         {
             var result = await task.ConfigureAwait(false);
             handled |= result.Handled;
+            refused |= result.Refused;
             matched |= result.MatchedRequestedDocument;
             sets.AddRange(result.Sets);
         }
@@ -1107,6 +1167,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return new LanguageServerDiagnosticPullResult
         {
             Handled = handled,
+            Refused = refused,
             MatchedRequestedDocument = matched ||
                 sets.Any(set => string.Equals(set.Path, requestedPath, StringComparison.Ordinal)),
             Sets = sets
@@ -1173,6 +1234,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             return LanguageServerDiagnosticPullResult.NotHandled;
         }
+        catch (LanguageServerRefusedException)
+        {
+            return LanguageServerDiagnosticPullResult.NotNow;
+        }
 
         return ParseDocumentDiagnosticReport(request.Path, request.Uri, result);
     }
@@ -1198,6 +1263,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return LanguageServerDiagnosticPullResult.NotHandled;
+        }
+        catch (LanguageServerRefusedException)
+        {
+            return LanguageServerDiagnosticPullResult.NotNow;
         }
 
         return ParseWorkspaceDiagnosticReport(request.Path, result);
@@ -1464,6 +1533,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     }
 }
 
+/// <summary>The server answered a request with an error, in its own words.</summary>
+internal sealed class LanguageServerRefusedException(string message) : InvalidOperationException(message);
+
 internal sealed record LanguageServerDynamicRegistration
 {
     public required string Id { get; init; }
@@ -1476,6 +1548,10 @@ internal sealed record LanguageServerDiagnosticPullResult
 {
     public static LanguageServerDiagnosticPullResult NotHandled { get; } = new();
 
+    /// <summary>The server had no answer now, such as while it still reads the project.</summary>
+    public static LanguageServerDiagnosticPullResult NotNow { get; } = new() { Refused = true };
+
+    public bool Refused { get; init; }
     public bool Handled { get; init; }
     public bool MatchedRequestedDocument { get; init; }
     public IReadOnlyList<LanguageServerDiagnosticSet> Sets { get; init; } = [];

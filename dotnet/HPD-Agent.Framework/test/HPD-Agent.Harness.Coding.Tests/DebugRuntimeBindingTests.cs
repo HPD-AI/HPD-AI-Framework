@@ -387,8 +387,7 @@ public sealed class DebugRuntimeBindingTests
         var codeLldbDescriptor = Descriptor() with
         {
             Id = "codelldb",
-            CommandHints = ["codelldb"],
-            ArgumentHints = ["--port", "0"]
+            CommandHints = ["codelldb"]
         };
         var codeLldbPlan = await new CodeLldbAdapterFactory(standard).CreateLaunchPlanAsync(
             codeLldbDescriptor,
@@ -401,8 +400,7 @@ public sealed class DebugRuntimeBindingTests
         delvePlan.Transport.AllocatesDynamicLoopbackEndpoint.Should().BeTrue();
         delvePlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AdapterReportsSelectedPort);
         delvePlan.CommandArguments.Should().Equal("dap", "--listen=127.0.0.1:0");
-        codeLldbPlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentTcpServer);
-        codeLldbPlan.Transport.Arguments.Should().Equal("--port", "0");
+        codeLldbPlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentStdio);
         javaScriptPlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AppendSelectedPortAndLoopbackHost);
     }
 

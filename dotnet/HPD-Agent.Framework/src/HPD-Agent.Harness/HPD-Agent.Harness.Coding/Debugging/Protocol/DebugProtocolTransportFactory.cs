@@ -86,6 +86,10 @@ public sealed class DebugProtocolTransportFactory
             !string.Equals(plan.ProcessProviderId, binding.ProcessProvider.ProviderId.Value, StringComparison.Ordinal))
             throw new InvalidOperationException("The adapter start plan process provider does not match its captured binding.");
 
+        var environment = new Dictionary<string, string?>(plan.FilteredEnvironment, StringComparer.Ordinal);
+        foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(binding, plan.CanonicalWorkingDirectory, cancellationToken).ConfigureAwait(false))
+            environment.TryAdd(name, value);
+
         var spec = new ProcessInvocationSpec
         {
             Target = binding.ExecutionTarget,
@@ -95,7 +99,7 @@ public sealed class DebugProtocolTransportFactory
                 FileName = plan.Transport.Command,
                 Arguments = plan.Transport.Arguments.ToArray(),
                 WorkingDirectory = plan.CanonicalWorkingDirectory,
-                Environment = new Dictionary<string, string?>(plan.FilteredEnvironment, StringComparer.Ordinal)
+                Environment = environment
             },
             Io = new ProcessIoSpec
             {

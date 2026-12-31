@@ -101,6 +101,26 @@ internal static class EnvironmentPrograms
         return null;
     }
 
+    // A sandbox on the user's own machine may read the home directory and not write there. The other place is the sandbox's own.
+    private const string CacheScript = """
+        home=${XDG_CACHE_HOME:-$HOME/.cache}
+        mkdir -p "$home" 2>/dev/null && [ -w "$home" ] && exit 0
+        own=${TMPDIR:-/tmp}; own=${own%/}/hpd-cache
+        mkdir -p "$own" && printf '%s\n' "$own"
+        """;
+
+    /// <summary>
+    /// The variables that give a program a place for its cache, when the usual one cannot be written; none when it can. Compilers, and the language
+    /// servers and debuggers that use them, fail without one.
+    /// </summary>
+    internal static async ValueTask<IReadOnlyDictionary<string, string>> CacheVariablesAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        !OnWindows(processes) &&
+        Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
+            // Go asks for its own on macOS.
+            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+
     private static IEnumerable<string> WindowsNames(string name) =>
         WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
             ? [name]

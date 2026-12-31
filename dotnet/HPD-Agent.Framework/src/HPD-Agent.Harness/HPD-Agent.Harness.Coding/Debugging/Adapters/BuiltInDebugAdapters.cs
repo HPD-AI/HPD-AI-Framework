@@ -52,7 +52,6 @@ public sealed class LldbDapAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process | DebugTargetKind.RegisteredRemoteEndpoint)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("codelldb")]
-[DebugAdapterArgumentHints("--port", "0")]
 [DebugAdapterDisabledByDefault]
 [DebugAdapterFactory(typeof(CodeLldbAdapterFactory))]
 public sealed class CodeLldbAdapterDeclaration;

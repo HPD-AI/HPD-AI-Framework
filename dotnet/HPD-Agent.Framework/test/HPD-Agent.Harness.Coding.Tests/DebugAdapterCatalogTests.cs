@@ -52,7 +52,7 @@ public sealed class DebugAdapterCatalogTests
         entries["gdb"].Descriptor.ArgumentHints.Should().Equal("-i", "dap");
         entries["lldb-dap"].Descriptor.Languages.Should().Contain("zig");
         entries["lldb-dap"].Descriptor.RootMarkers.Should().Contain("build.zig");
-        entries["codelldb"].Descriptor.ArgumentHints.Should().Equal("--port", "0");
+        entries["codelldb"].Descriptor.ArgumentHints.Should().BeEmpty("without a port it speaks over its standard streams, which every environment has");
         entries["delve"].Descriptor.RootMarkers.Should().Contain(["go.mod", "go.sum", "go.work"]);
         entries["javascript"].Descriptor.RootMarkers.Should().Contain(["package.json", "tsconfig.json", "jsconfig.json"]);
         entries["debugpy"].Descriptor.ArgumentHints.Should().Equal("-I", "-m", "debugpy.adapter");

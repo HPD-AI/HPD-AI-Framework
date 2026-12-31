@@ -135,9 +135,7 @@ public sealed class NetCoreDbgAdapterFactory(StandardDebugAdapterFactory standar
 public sealed class CodeLldbAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(
         standardFactory,
-        ["--version"],
-        DebugAdapterTransportKind.EnvironmentTcpServer,
-        DebugDynamicEndpointMode.AdapterReportsSelectedPort);
+        ["--version"]);
 
 public sealed class DelveAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(

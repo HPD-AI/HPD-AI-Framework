@@ -1142,6 +1142,7 @@ public sealed class LanguageServerMiddlewareTests
             {
                 Path = path,
                 Uri = uri,
+                LanguageId = "csharp",
                 Text = correctedText,
                 Version = 1
             }, timeout.Token);

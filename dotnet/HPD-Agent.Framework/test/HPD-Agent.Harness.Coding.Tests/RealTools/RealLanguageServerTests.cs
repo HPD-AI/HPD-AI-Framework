@@ -81,7 +81,8 @@ public sealed class RealLanguageServerTests : IDisposable
         var errors = Errors(model.Results[1], server);
         Assert.True(errors.Any(error => error.Line == line && Regex.IsMatch(error.Message, test.Says) && error.Path.EndsWith(test.File, StringComparison.Ordinal)),
             $"Expected '{test.Says}' in line {line}.\n{all}");
-        Assert.True(!model.Results[2].Contains("<language_server_diagnostics", StringComparison.Ordinal), all);
+        // Said to be checked, and not only silent.
+        Assert.True(model.Results[2].Contains("status=\"available\"", StringComparison.Ordinal) && !Errors(model.Results[2], server).Any(), all);
 
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }

@@ -421,6 +421,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                 {
                     Path = resolution.Path,
                     Uri = uri,
+                    LanguageId = languageId,
                     Text = text,
                     Version = version
                 },
@@ -525,7 +526,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         });
 
         var formatted = _formatter.FormatMutationDiagnostics(
-            resolution.Path,
+            paths.LogicalPath,
             mutation.ToolName,
             diagnostics,
             Options.Feedback);

@@ -21,7 +21,14 @@ public sealed class LanguageServerDiagnosticFormatter
         writer.WriteStartElement("language_server_diagnostics");
         writer.WriteAttributeString("path", path);
         writer.WriteAttributeString("source", source);
-        writer.WriteAttributeString("status", "available");
+        var unfinished = diagnosticSets.Where(static set => set.Partial).Select(static set => set.ServerId).Distinct(StringComparer.Ordinal).ToArray();
+        writer.WriteAttributeString("status", unfinished.Length == 0 ? "available" : "unfinished");
+        if (unfinished.Length > 0)
+        {
+            writer.WriteStartElement("message");
+            writer.WriteString($"No answer in time about this version of the file, so errors in it may be missing here: {string.Join(", ", unfinished)}.");
+            writer.WriteEndElement();
+        }
 
         var emitted = WriteDiagnosticSets(writer, diagnosticSets, options, options.MaxFeedbackCharacters);
         if (emitted.Truncated)

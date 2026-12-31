@@ -280,6 +280,7 @@ public sealed record LanguageServerDocumentChangeRequest
 {
     public required string Path { get; init; }
     public required string Uri { get; init; }
+    public required string LanguageId { get; init; }
     public required string Text { get; init; }
     public int Version { get; init; }
 }
@@ -417,8 +418,8 @@ public sealed record LanguageServerUnavailableServer
     public int ConfigVersion { get; init; }
     /// <summary>What is missing or went wrong, in words.</summary>
     public string? Reason { get; init; }
-    /// <summary>Whether the server was not found, rather than failing when it started. It is looked for again.</summary>
-    public bool NotFound { get; init; }
+    /// <summary>Whether it is started again after a while: it was not found, or ended after it had worked, rather than failing when it started.</summary>
+    public bool TryAgain { get; init; }
     /// <summary>Whether the agent was told. It is told once in a session.</summary>
     public bool Told { get; init; }
     public DateTimeOffset LastAttemptedAt { get; init; }
