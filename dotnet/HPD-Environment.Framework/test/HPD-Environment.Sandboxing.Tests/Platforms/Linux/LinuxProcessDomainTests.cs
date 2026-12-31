@@ -99,7 +99,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
         IsRunning(daemon).Should().BeFalse();
     }
 
-    /// <summary>The first process waits for the filter at times, and children that end wake it without a pause. Neither may hold up the end.</summary>
+    /// <summary>Connections wait for the filter, and children that end wake the first process without a pause. Neither may hold up the end.</summary>
     [SkippableFact]
     public async Task ASandboxEnds_AlsoWhileTheFilterDoesNotAnswer()
     {
@@ -119,7 +119,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
         long start = Stopwatch.GetTimestamp();
         while (IsRunning(init) && Stopwatch.GetElapsedTime(start) < Limit)
             await Task.Delay(20);
-        Stopwatch.GetElapsedTime(start).Should().BeLessThan(TimeSpan.FromSeconds(5), "the helper waits no longer");
+        Stopwatch.GetElapsedTime(start).Should().BeLessThan(TimeSpan.FromSeconds(1), "nothing waits for the filter");
     }
 
     private static IEnumerable<int> ChildrenOf(int id) => File.ReadAllText($"/proc/{id}/task/{id}/children")

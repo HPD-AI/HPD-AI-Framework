@@ -61,7 +61,8 @@ public sealed record ServiceSandboxRequest
     public IReadOnlyList<SandboxProcessRequest> Processes { get; init; } = [];
 
     /// <summary>
-    /// Its programs reach each other by Unix sockets, as those of a browser do. None of the machine's own may be in reach then: on this
+    /// Its processes reach each other by Unix sockets, as those of a desktop do. What one process starts can do that anyway, except with all
+    /// of the internet. None of the machine's own may be in reach then: on this
     /// machine the sandbox sees only its folders and the system's programs (<c>/usr</c>, <c>/opt</c>, <c>/etc</c>), and the service is refused
     /// where that is not possible.
     /// </summary>

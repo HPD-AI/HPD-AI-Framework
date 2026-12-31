@@ -1,12 +1,12 @@
 /*
- * The first process inside a Linux sandbox. It starts one command that can open no Unix socket and no socket of a virtual machine,
- * collects the processes the command leaves behind, and carries connections over the sandbox's edge: those to 127.0.0.1 inside go to Unix
+ * The first process inside a Linux sandbox. It starts one command that can open no socket of a virtual machine and no
+ * Unix socket, or only for its own programs among each other (--own-unix-sockets), collects the processes the command leaves behind, and carries connections over the sandbox's edge: those to 127.0.0.1 inside go to Unix
  * sockets that were bound into it, behind which the internet filter listens (--forward), and those to a Unix socket it makes in a folder
  * that was bound into it go to a port of the command's on 127.0.0.1 (--port). The sandbox itself has no network. The programs in a folder
  * can come before all others (--programs).
  *
- * Usage: hpd-sandbox-init [--own-domain] [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]...
- *                         -- COMMAND [ARGUMENT]...
+ * Usage: hpd-sandbox-init [--own-domain] [--own-unix-sockets | --allow-unix-sockets] [--programs FOLDER]
+ *                         [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
  *
@@ -38,11 +38,20 @@
 #include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <linux/netlink.h>
+#include <linux/openat2.h>
+#include <linux/rtnetlink.h>
+#include <linux/sock_diag.h>
+#include <linux/unix_diag.h>
 #include <netinet/tcp.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/uio.h>
 
 #define FAILED 126
 
@@ -115,7 +124,15 @@ static void start_watcher(void) {
 
 /* ---- What the command may not do ---- */
 
-static struct sock_filter program[256];
+/* The Unix sockets the command may connect to: none, those made in this sandbox, or all it finds. */
+static enum { NO_SOCKETS, OWN_SOCKETS, ALL_SOCKETS } unix_sockets;
+
+/* Whether this process decides on some of the command's calls. */
+static int is_asked(void) {
+    return own_domain || unix_sockets == OWN_SOCKETS;
+}
+
+static struct sock_filter program[384];
 static unsigned short length;
 static unsigned short open_jumps[8];
 static int open_count;
@@ -167,16 +184,16 @@ static void need_call(uint32_t architecture, uint32_t call) {
 
 /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
 static const struct {
-    uint32_t architecture, socket, socketpair, io_uring_setup;
+    uint32_t architecture, socket, socketpair, connect, io_uring_setup;
     uint32_t process[FOR_A_PROCESS]; /* prlimit64, sched_setparam, sched_setscheduler, sched_setattr, sched_setaffinity */
     uint32_t some[FOR_SOME];         /* setpriority, ioprio_set */
 } kinds[] = {
 #if defined(__x86_64__)
-    { AUDIT_ARCH_X86_64, 41, 53, 425, { 302, 142, 144, 314, 203 }, { 141, 251 } },
-    { AUDIT_ARCH_I386, 359, 360, 425, { 340, 154, 156, 351, 241 }, { 97, 289 } },
+    { AUDIT_ARCH_X86_64, 41, 53, 42, 425, { 302, 142, 144, 314, 203 }, { 141, 251 } },
+    { AUDIT_ARCH_I386, 359, 360, 362, 425, { 340, 154, 156, 351, 241 }, { 97, 289 } },
 #elif defined(__aarch64__)
-    { AUDIT_ARCH_AARCH64, 198, 199, 425, { 261, 118, 119, 274, 122 }, { 140, 30 } },
-    { AUDIT_ARCH_ARM, 281, 288, 425, { 369, 154, 156, 380, 241 }, { 97, 314 } },
+    { AUDIT_ARCH_AARCH64, 198, 199, 203, 425, { 261, 118, 119, 274, 122 }, { 140, 30 } },
+    { AUDIT_ARCH_ARM, 281, 288, 283, 425, { 369, 154, 156, 380, 241 }, { 97, 314 } },
 #else
 #error "This architecture has no rules."
 #endif
@@ -185,30 +202,41 @@ static const struct {
 
 /*
  * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
- * this one. No sandbox may have one. Unix sockets are for those that are allowed them. Returns where the questions of the command's calls
+ * this one. No sandbox may have one. Returns where the questions of the command's calls
  * arrive, or -1 when none are asked.
  */
-static int restrict_command(int allow_unix_sockets) {
+static int restrict_command(void) {
+    length = 0;
     for (size_t i = 0; i < KINDS; i++) {
         need_call(kinds[i].architecture, kinds[i].socket);
         load_argument(0);
         need(BPF_JEQ, AF_VSOCK);
         refuse(EACCES);
 
-        if (!allow_unix_sockets) {
+        if (unix_sockets == NO_SOCKETS) {
             need_call(kinds[i].architecture, kinds[i].socket);
             load_argument(0);
             need(BPF_JEQ, AF_UNIX);
             refuse(EACCES);
-
-            /* The ends of a datagram pair can send to any path. Those of a stream pair cannot, and programs start their children with one. */
-            need_call(kinds[i].architecture, kinds[i].socketpair);
+        }
+        /*
+         * One for datagrams, which the kernel also makes of a raw one, can send to any path without a connection, and so can the ends of
+         * a pair. Those of a stream pair cannot, and programs start their children with one.
+         */
+        uint32_t makers[] = { kinds[i].socket, kinds[i].socketpair }, kinds_of_datagram[] = { SOCK_DGRAM, SOCK_RAW };
+        for (int which = 0; unix_sockets != ALL_SOCKETS && which < 4; which++) {
+            need_call(kinds[i].architecture, makers[which / 2]);
             load_argument(0);
             need(BPF_JEQ, AF_UNIX);
             load_argument(1);
             emit(BPF_ALU | BPF_AND | BPF_K, 0xf);
-            need(BPF_JEQ, SOCK_DGRAM);
+            need(BPF_JEQ, kinds_of_datagram[which % 2]);
             refuse(EACCES);
+        }
+        /* Every connection, because the call does not say what kind of socket it is for. */
+        if (unix_sockets == OWN_SOCKETS) {
+            need_call(kinds[i].architecture, kinds[i].connect);
+            finish(SECCOMP_RET_USER_NOTIF);
         }
 
         /* Its requests open sockets without a call that could be refused. */
@@ -229,7 +257,7 @@ static int restrict_command(int allow_unix_sockets) {
 
 #if defined(__x86_64__)
     /* The older 32-bit way: one call for every socket operation, with the domain out of reach in memory. */
-    static const uint32_t operations[] = { 1 /* socket */, 8 /* socketpair */ };
+    static const uint32_t operations[] = { 1 /* socket */, 3 /* connect */, 8 /* socketpair */ };
     for (size_t i = 0; i < sizeof operations / sizeof operations[0]; i++) {
         need_call(AUDIT_ARCH_I386, 102 /* socketcall */);
         load_argument(0);
@@ -247,10 +275,17 @@ static int restrict_command(int allow_unix_sockets) {
 
     emit(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog filter = { .len = length, .filter = program };
-    int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, own_domain ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0, &filter);
+    /* Go stops its threads with signals all the time. A connection that was made must not be asked for again after one. */
+    unsigned flags = (is_asked() ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0) |
+        (unix_sockets == OWN_SOCKETS ? 1 << 5 /* SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV */ : 0);
+    int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, flags, &filter);
+    if (questions < 0 && errno == EINVAL && unix_sockets == OWN_SOCKETS) {
+        unix_sockets = NO_SOCKETS; /* Before Linux 5.19. */
+        return restrict_command();
+    }
     if (questions < 0)
         fail("cannot restrict the command");
-    return own_domain ? questions : -1;
+    return is_asked() ? questions : -1;
 }
 
 /* ---- The questions of the command's calls ---- */
@@ -307,6 +342,146 @@ static int is_own(const struct seccomp_data *call) {
     return target > 0 && target != getpid() && target != watcher && kill(target, 0) == 0;
 }
 
+/* ---- Unix sockets of the sandbox's own ---- */
+
+/*
+ * The one thing a network of the sandbox's own does not keep apart is a Unix socket with a path: whoever sees the path reaches it, also a
+ * container engine's. The kernel lists the sockets that were made in this network, with the files they were bound to, so one of the
+ * sandbox's own can be told from others. The connection is then made here. Were the command to go on with its call after the check, another
+ * of its threads could have put another path, or another socket, in place.
+ */
+
+/* Whether a socket of this network is bound to the file. With file == NULL, whether the kernel can say. */
+static int is_made_here(const struct stat *file) {
+    int kernel = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_SOCK_DIAG);
+    if (kernel < 0)
+        return 0;
+    struct { struct nlmsghdr head; struct unix_diag_req text; } request = {
+        .head = { .nlmsg_len = sizeof request, .nlmsg_type = SOCK_DIAG_BY_FAMILY, .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP },
+        .text = { .sdiag_family = AF_UNIX, .udiag_states = ~0U, .udiag_show = UDIAG_SHOW_VFS },
+    };
+    int found = 0, more = send(kernel, &request, sizeof request, 0) == sizeof request;
+    while (more) {
+        static _Alignas(struct nlmsghdr) char part[32768];
+        ssize_t got = recv(kernel, part, sizeof part, 0);
+        if (got <= 0)
+            break;
+        for (struct nlmsghdr *head = (struct nlmsghdr *)part; NLMSG_OK(head, got); head = NLMSG_NEXT(head, got)) {
+            if (head->nlmsg_type == NLMSG_DONE || head->nlmsg_type == NLMSG_ERROR) {
+                found |= file == NULL && head->nlmsg_type == NLMSG_DONE;
+                more = 0;
+                break;
+            }
+            struct unix_diag_msg *entry = NLMSG_DATA(head);
+            struct rtattr *item = (struct rtattr *)(entry + 1);
+            for (int left = (int)NLMSG_PAYLOAD(head, sizeof *entry); file != NULL && RTA_OK(item, left); item = RTA_NEXT(item, left)) {
+                if (item->rta_type != UNIX_DIAG_VFS)
+                    continue;
+                struct unix_diag_vfs *bound = RTA_DATA(item);
+                /* It gives half of the file's number. One that needs more is not told from others, and not taken for the same. */
+                found |= file->st_ino == bound->udiag_vfs_ino &&
+                    (major(file->st_dev) << 20 | minor(file->st_dev)) == bound->udiag_vfs_dev;
+            }
+        }
+    }
+    close(kernel);
+    return found;
+}
+
+static int open_process(pid_t process) {
+    return (int)syscall(434 /* pidfd_open */, process, 0);
+}
+
+static int take_descriptor(int process, int descriptor) {
+    return (int)syscall(438 /* pidfd_getfd */, process, descriptor, 0);
+}
+
+/* An older kernel, or a container that forbids one of the calls, cannot do it. */
+static int can_connect_for_others(void) {
+    int own = open_process(getpid()), taken = own < 0 ? -1 : take_descriptor(own, own);
+    struct iovec bytes = { &own, sizeof own };
+    int can = taken >= 0 && process_vm_readv(getpid(), &bytes, 1, &bytes, 1, 0) == sizeof own && is_made_here(NULL);
+    close(taken);
+    close(own);
+    return can;
+}
+
+/* The process a thread belongs to. */
+static pid_t process_of(pid_t thread) {
+    char name[64], text[1024];
+    snprintf(name, sizeof name, "/proc/%d/status", thread);
+    int status = open(name, O_RDONLY | O_CLOEXEC);
+    ssize_t got = status < 0 ? -1 : read(status, text, sizeof text - 1);
+    close(status);
+    text[got > 0 ? got : 0] = '\0';
+    const char *line = strstr(text, "\nTgid:");
+    return line == NULL ? -1 : (pid_t)atoi(line + 6);
+}
+
+/* Opens the file at the path as the thread sees it, without following it further than to the socket. */
+static int open_socket(pid_t thread, const char *path) {
+    char folder[64];
+    snprintf(folder, sizeof folder, "/proc/%d/%s", thread, *path == '/' ? "root" : "cwd");
+    int start = open(folder, O_PATH | O_CLOEXEC);
+    struct open_how how = { .flags = O_PATH | O_CLOEXEC, .resolve = *path == '/' ? RESOLVE_IN_ROOT : 0 };
+    int file = start < 0 ? -1 : (int)syscall(SYS_openat2, start, path, &how, sizeof how);
+    int error = errno;
+    close(start);
+    errno = error;
+    return file;
+}
+
+/* Makes the connection a thread of the command asked for. Returns the error, or 0. */
+static int connect_for(int questions, const struct seccomp_notif *question) {
+    int process = open_process(process_of((pid_t)question->pid));
+    int socket = process < 0 ? -1 : take_descriptor(process, (int)question->data.args[0]);
+    if (socket < 0)
+        return process < 0 ? EACCES : errno;
+
+    union { struct sockaddr any; struct sockaddr_un text; struct sockaddr_storage all; char room[sizeof(struct sockaddr_storage) + 1]; } address = { 0 };
+    int size = (int)question->data.args[2];
+    if (size < 0 || (size_t)size > sizeof address.all)
+        return EINVAL;
+    struct iovec here = { &address, (size_t)size }, there = { (void *)(uintptr_t)question->data.args[1], (size_t)size };
+    if (size > 0 && process_vm_readv((pid_t)question->pid, &here, 1, &there, 1, 0) != size)
+        return EFAULT;
+    /* All of that was the thread's own only if it still waits: its number could be another's by now. */
+    if (ioctl(questions, SECCOMP_IOCTL_NOTIF_ID_VALID, &question->id) != 0)
+        return EACCES;
+
+    int family;
+    socklen_t length_of_family = sizeof family;
+    if (getsockopt(socket, SOL_SOCKET, SO_DOMAIN, &family, &length_of_family) != 0)
+        return errno;
+    /* A name without a file belongs to one network anyway. */
+    if (family == AF_UNIX && address.any.sa_family == AF_UNIX && size > (int)offsetof(struct sockaddr_un, sun_path) &&
+        address.text.sun_path[0] != '\0') {
+        if ((size_t)size > sizeof address.text)
+            return EINVAL;
+        int file = open_socket((pid_t)question->pid, address.text.sun_path);
+        struct stat status;
+        if (file < 0 || fstat(file, &status) != 0)
+            return errno;
+        /* As for one whose program has ended: programs then start another, and in this sandbox nobody is behind either. */
+        if (!S_ISSOCK(status.st_mode) || !is_made_here(&status))
+            return ECONNREFUSED;
+        /* This very file, whatever is at the path by now. */
+        size = (int)offsetof(struct sockaddr_un, sun_path) +
+            snprintf(address.text.sun_path, sizeof address.text.sun_path, "/proc/self/fd/%d", file) + 1;
+    }
+    return connect(socket, &address.any, (socklen_t)size) == 0 ? 0 : errno;
+}
+
+/* ---- Answers ---- */
+
+static int is_connection(const struct seccomp_data *call) {
+    for (size_t i = 0; i < KINDS; i++) {
+        if (call->arch == kinds[i].architecture && (uint32_t)call->nr == kinds[i].connect)
+            return 1;
+    }
+    return 0;
+}
+
 static void answer(int questions) {
     /* The kernel's own may have grown since this was built. */
     union { struct seccomp_notif text; char room[1024]; } question = { 0 };
@@ -314,6 +489,17 @@ static void answer(int questions) {
     if (ioctl(questions, SECCOMP_IOCTL_NOTIF_RECV, &question) != 0)
         return; /* Whoever asked is gone. */
     reply.text.id = question.text.id;
+    if (is_connection(&question.text.data)) {
+        /* One that is accepted late must hold up nobody else. */
+        pid_t helper = fork();
+        if (helper > 0)
+            return;
+        reply.text.error = helper < 0 ? -EAGAIN : -connect_for(questions, &question.text);
+        ioctl(questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
+        if (helper == 0)
+            _exit(0);
+        return;
+    }
     if (is_own(&question.text.data))
         reply.text.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
     else
@@ -334,6 +520,9 @@ static int forward_count;
 struct link {
     int ends[2];
     int opening; /* The connection to ends[1] is not there yet. */
+    /* Set while a Unix socket has no room for one more connection. Nothing tells when it has, so it is tried again until then. */
+    const char *full;
+    time_t until;
     int ended[2];
     size_t start[2], stop[2];
     char buffers[2][BUFFER_SIZE];
@@ -382,9 +571,24 @@ static void add_port(const char *port, const char *path) {
     add((struct forward){ .listener = listener, .port = (uint16_t)atoi(port) }, "--port");
 }
 
-/* Returns a socket on its way to where the forward leads, or -1. */
-static int reach(const struct forward *forward) {
-    int server = socket(forward->port != 0 ? AF_INET : AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | (forward->port != 0 ? SOCK_NONBLOCK : 0), 0);
+#define PAUSE_MILLISECONDS 20
+#define PATIENCE_SECONDS 10
+
+static time_t now(void) {
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return time.tv_sec;
+}
+
+static int reach_path(int server, const char *path) {
+    struct sockaddr_un address = unix_address(path);
+    return connect(server, (struct sockaddr *)&address, sizeof address) == 0;
+}
+
+/* Returns a socket on its way to where the forward leads, or -1. It never waits: everything else here would wait with it. */
+static int reach(const struct forward *forward, int *full) {
+    int server = socket(forward->port != 0 ? AF_INET : AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    *full = 0;
     if (server < 0)
         return -1;
     int reached;
@@ -394,13 +598,10 @@ static int reach(const struct forward *forward) {
         setsockopt(server, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof yes);
         reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 || errno == EINPROGRESS;
     } else {
-        struct sockaddr_un address = unix_address(forward->path);
-        /* Nothing else happens here while this waits, not even the end of the sandbox. */
-        struct timeval limit = { .tv_sec = 1 };
-        setsockopt(server, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
-        reached = connect(server, (struct sockaddr *)&address, sizeof address) == 0 && fcntl(server, F_SETFL, O_NONBLOCK) == 0;
+        reached = reach_path(server, forward->path);
+        *full = !reached && errno == EAGAIN;
     }
-    if (reached)
+    if (reached || *full)
         return server;
     close(server);
     return -1;
@@ -411,7 +612,7 @@ static void open_link(const struct forward *forward) {
     if (client < 0)
         return;
 
-    int server = reach(forward);
+    int full, server = reach(forward, &full);
     struct link *link = calloc(1, sizeof *link);
     if (link_count == link_room) {
         int room = link_room == 0 ? 16 : link_room * 2;
@@ -432,6 +633,8 @@ static void open_link(const struct forward *forward) {
     link->ends[0] = client;
     link->ends[1] = server;
     link->opening = forward->port != 0;
+    link->full = full ? forward->path : NULL;
+    link->until = now() + PATIENCE_SECONDS;
     links[link_count++] = link;
 }
 
@@ -441,6 +644,11 @@ static int waiting(const struct link *link, int side) {
 
 /* Moves what can be moved. Returns whether the link is still of use. */
 static int move(struct link *link) {
+    if (link->full != NULL) {
+        if (!reach_path(link->ends[1], link->full))
+            return errno == EAGAIN && now() < link->until;
+        link->full = NULL;
+    }
     if (link->opening) {
         int error = 0;
         socklen_t size = sizeof error;
@@ -514,9 +722,16 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
         polls[1] = (struct pollfd){ .fd = questions, .events = POLLIN };
         for (int i = 0; i < forward_count; i++)
             polls[2 + i] = (struct pollfd){ .fd = forwards[i].listener, .events = POLLIN };
+        int pause = -1;
         for (int i = 0; i < link_count; i++) {
             const struct link *link = links[i];
+            if (link->full != NULL)
+                pause = PAUSE_MILLISECONDS;
             for (int side = 0; side < 2; side++) {
+                if (link->full != NULL) {
+                    polls[fixed + 2 * i + side] = (struct pollfd){ .fd = -1 };
+                    continue;
+                }
                 if (link->opening) {
                     polls[fixed + 2 * i + side] = (struct pollfd){ .fd = side == 1 ? link->ends[1] : -1, .events = POLLOUT };
                     continue;
@@ -527,7 +742,7 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
             }
         }
 
-        if (poll(polls, (nfds_t)count, -1) < 0 && errno != EINTR)
+        if (poll(polls, (nfds_t)count, pause) < 0 && errno != EINTR)
             fail("poll");
 
         /* Asked first and by itself: read in turn, it comes after every child that has ended, and there can always be another. */
@@ -536,7 +751,7 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
             leave(128 + SIGKILL);
 
         for (int i = link_count - 1; i >= 0; i--) {
-            if ((polls[fixed + 2 * i].revents | polls[fixed + 2 * i + 1].revents) == 0 || move(links[i]))
+            if ((links[i]->full == NULL && (polls[fixed + 2 * i].revents | polls[fixed + 2 * i + 1].revents) == 0) || move(links[i]))
                 continue;
             close(links[i]->ends[0]);
             close(links[i]->ends[1]);
@@ -581,12 +796,14 @@ int main(int argc, char *argv[]) {
     /* What was left open outside is not for the command. Kernels before 5.9 cannot do this; there it is only a pipe of bubblewrap's. */
     syscall(SYS_close_range, 3, ~0U, 0);
 
-    int allow_unix_sockets = 0, next = 1;
+    int next = 1;
     for (; next < argc && strcmp(argv[next], "--") != 0; next++) {
         if (strcmp(argv[next], "--own-domain") == 0) {
             own_domain = 1;
         } else if (strcmp(argv[next], "--allow-unix-sockets") == 0) {
-            allow_unix_sockets = 1;
+            unix_sockets = ALL_SOCKETS;
+        } else if (strcmp(argv[next], "--own-unix-sockets") == 0) {
+            unix_sockets = can_connect_for_others() ? OWN_SOCKETS : NO_SOCKETS;
         } else if (strcmp(argv[next], "--programs") == 0 && next + 1 < argc) {
             add_programs(argv[++next]);
         } else if (strcmp(argv[next], "--forward") == 0 && next + 2 < argc) {
@@ -600,7 +817,8 @@ int main(int argc, char *argv[]) {
         }
     }
     if (next + 1 >= argc || strcmp(argv[next], "--") != 0) {
-        fprintf(stderr, "Usage: %s [--own-domain] [--allow-unix-sockets] [--programs FOLDER] [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--own-domain] [--own-unix-sockets | --allow-unix-sockets] [--programs FOLDER] "
+            "[--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...\n", argv[0]);
         return FAILED;
     }
     char **command_line = &argv[next + 1];
@@ -630,7 +848,7 @@ int main(int argc, char *argv[]) {
     }
 
     int way[2] = { -1, -1 };
-    if (own_domain && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, way) != 0)
+    if (is_asked() && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, way) != 0)
         fail("socketpair");
     pid_t command = fork();
     if (command < 0)
@@ -640,8 +858,8 @@ int main(int argc, char *argv[]) {
         sigprocmask(SIG_SETMASK, &before, NULL);
         if (own_domain)
             enter_domain();
-        int questions = restrict_command(allow_unix_sockets);
-        if (own_domain)
+        int asks = is_asked(), questions = restrict_command();
+        if (asks && questions >= 0)
             hand_over(way[1], questions);
         execvp(command_line[0], command_line);
         fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
@@ -649,7 +867,7 @@ int main(int argc, char *argv[]) {
     }
 
     int questions = -1;
-    if (own_domain) {
+    if (is_asked()) {
         close(way[1]);
         questions = take_over(way[0]);
     }

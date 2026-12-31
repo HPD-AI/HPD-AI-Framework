@@ -94,7 +94,10 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal("in", (await RunAsync(with, Knock("/tmp/own"))).Output);
         Assert.Equal("project-content", (await RunAsync(with, $"cat '{PathOf(with, "default", "code.txt")}'")).Output);
         Assert.StartsWith("out: ", (await RunAsync(without, Knock("/tmp/own"))).Output);
-        Assert.Contains("ermission denied", (await RunAsync(without, Listen)).Output);
+        // Without it only what one process starts can.
+        await using var alone = await StartAsync(without, Listen);
+        await WaitForAsync(alone, "ready");
+        Assert.Equal("out: Connection refused", (await RunAsync(without, Knock("/tmp/own"))).Output);
     }
 
     /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>

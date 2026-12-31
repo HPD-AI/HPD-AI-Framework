@@ -21,15 +21,107 @@ public sealed class LinuxSandboxInitTests : IDisposable
     [InlineData("-m64", 0)]
     [InlineData("-m32", 0)]
     [InlineData("-m32", 1)]
-    public async Task A_command_opens_no_Unix_or_virtual_machine_socket(string size, int socketcall)
+    public async Task A_command_reaches_no_Unix_socket_outside_and_no_virtual_machine(string size, int socketcall)
     {
+        using var outside = Listen("outside");
         string program = await CompileAsync(size, socketcall);
 
-        // The older call hides what kind of socket it is for, so it opens none.
-        string others = socketcall == 0 ? "stream pair 0, internet 0, machine 13" : "stream pair 13, internet 13, machine 13";
-        (await RunAsync(ProcessIsolationPolicy.Default.UnixSockets, program)).Should().Be((0, $"unix 13, datagram pair 13, {others}\n"));
-        (await RunAsync(new UnixSocketAccessPolicy { AllowAll = true }, program))
-            .Should().Be((0, (socketcall == 0 ? "unix 0, datagram pair 0" : "unix 13, datagram pair 13") + $", {others}\n"));
+        // The older call hides what kind of socket it is for, so it opens none. Nobody listens for the command (111), or it is refused (13).
+        (await RunAsync(ProcessIsolationPolicy.Default.UnixSockets, program)).Should().Be((0, socketcall == 0
+            ? "unix 0, outside 111, datagram 13, pair 13, raw pair 13, stream pair 0, internet 0, machine 13\n"
+            : "unix 13, outside 13, datagram 13, pair 13, raw pair 13, stream pair 13, internet 13, machine 13\n"));
+        (await RunAsync(new UnixSocketAccessPolicy { AllowAll = true }, program)).Should().Be((0, socketcall == 0
+            ? "unix 0, outside 0, datagram 0, pair 0, raw pair 0, stream pair 0, internet 0, machine 13\n"
+            : "unix 13, outside 13, datagram 13, pair 13, raw pair 13, stream pair 13, internet 13, machine 13\n"));
+    }
+
+    /// <summary>With the network of the machine, a socket of the sandbox's own cannot be told from one outside.</summary>
+    [SkippableFact]
+    public async Task With_all_of_the_internet_a_command_opens_no_Unix_socket()
+    {
+        using var outside = Listen("outside");
+        string program = await CompileAsync("-m64", 0);
+
+        (await RunAsync(Plan(ProcessIsolationPolicy.Default.UnixSockets, null, NetworkEgressMode.Unrestricted), false, program))
+            .Output.Should().StartWith("unix 13, outside 9");
+    }
+
+    /// <summary>As a language server and what it starts do. The last one goes on while the path leads to the socket outside every other moment.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Programs_of_a_command_reach_each_other_by_Unix_sockets(bool domains)
+    {
+        RequireTools();
+        Skip.IfNot(File.Exists("/usr/bin/python3") && (!domains || LinuxProcessDomain.IsAvailable), "Needs python3, and Landlock.");
+        using var outside = Listen("outside");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "talk.py"), """
+            import os, signal, socket, sys, threading, time
+            UNIX = socket.AF_UNIX
+            outside = sys.argv[1]
+            def connect(path, kind=socket.SOCK_STREAM):
+                client = socket.socket(UNIX, kind)
+                client.connect(path)
+                return client
+            def talk(path, kind=socket.SOCK_STREAM):
+                with socket.socket(UNIX, kind) as server:
+                    server.bind(path)
+                    server.listen(1)
+                    client = connect(path, kind)
+                    server.accept()[0].send(b"hello")
+                    return client.recv(9).decode(), client.getpeername()
+            def reason(path):
+                try: connect(path)
+                except OSError as error: return error.strerror
+                return "CONNECTED"
+            os.chdir("/tmp")
+            print(talk("/tmp/full"), talk("relative"), talk("\0name")[0], talk("/tmp/packets", socket.SOCK_SEQPACKET)[0])
+            print(reason("/tmp/none"), "|", reason("/tmp/full"), "|", reason(outside))
+            os.symlink(outside, "/tmp/link")
+            print(reason("/tmp/link"))
+            # One that waits is not asked for twice when signals come.
+            server = socket.socket(UNIX); server.bind("/tmp/busy"); server.listen(0); first = connect("/tmp/busy")
+            signal.signal(signal.SIGALRM, lambda *_: None); signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
+            threading.Timer(0.3, lambda: [server.accept() for _ in range(2)]).start()
+            connect("/tmp/busy"); signal.setitimer(signal.ITIMER_REAL, 0)
+            print("waited")
+            own = socket.socket(UNIX); own.bind("/tmp/own"); own.listen(50)
+            threading.Thread(target=lambda: [own.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
+            def switch():
+                while True:
+                    for path in (outside, "/tmp/own"):
+                        os.symlink(path, "/tmp/next"); os.rename("/tmp/next", "/tmp/switched")
+            os.symlink("/tmp/own", "/tmp/switched")
+            threading.Thread(target=switch, daemon=True).start()
+            seen, end = set(), time.time() + 1.5
+            while time.time() < end:
+                try: seen.add(connect("/tmp/switched").getpeername())
+                except OSError as error: seen.add(error.strerror)
+            print(sorted(seen), flush=True)
+            os._exit(0)
+            """.ReplaceLineEndings("\n"));
+
+        var (code, output) = await RunAsync(Plan(ProcessIsolationPolicy.Default.UnixSockets, null), domains,
+            "/usr/bin/python3", Path.Combine(_directory, "talk.py"), Path.Combine(_directory, "outside"));
+
+        output.Should().Be("""
+            ('hello', '/tmp/full') ('hello', 'relative') hello hello
+            No such file or directory | Connection refused | Connection refused
+            Connection refused
+            waited
+            ['/tmp/own', 'Connection refused']
+
+            """.ReplaceLineEndings("\n"));
+        code.Should().Be(0);
+        outside.Poll(0, SelectMode.SelectRead).Should().BeFalse("nobody connected");
+    }
+
+    private Socket Listen(string name)
+    {
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(Path.Combine(_directory, name)));
+        listener.Listen();
+        return listener;
     }
 
     [SkippableFact]
@@ -116,13 +208,13 @@ public sealed class LinuxSandboxInitTests : IDisposable
         string source = Path.Combine(_directory, "sockets.c"), program = Path.Combine(_directory, "sockets");
         await File.WriteAllTextAsync(source, """
             #ifdef __x86_64__
-            enum { WRITE = 1, EXIT = 60, SOCKET = 41, PAIR = 53 };
+            enum { WRITE = 1, EXIT = 60, SOCKET = 41, PAIR = 53, CONNECT = 42 };
             static long call(long n, long a, long b, long c, long d) {
                 long r; register long r10 __asm__("r10") = d;
                 __asm__ volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c), "r"(r10) : "rcx", "r11", "memory"); return r;
             }
             #else
-            enum { WRITE = 4, EXIT = 1, SOCKET = 359, PAIR = 360 };
+            enum { WRITE = 4, EXIT = 1, SOCKET = 359, PAIR = 360, CONNECT = 362 };
             static long call(long n, long a, long b, long c, long d) {
                 long r; __asm__ volatile("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d) : "memory"); return r;
             }
@@ -132,38 +224,51 @@ public sealed class LinuxSandboxInitTests : IDisposable
                 long r = SOCKETCALL ? call(102, pair ? 8 : 1, (long)arguments, 0, 0) : call(pair ? PAIR : SOCKET, domain, type, 0, (long)ends);
                 return r < 0 ? -r : 0;
             }
+            static long reach(void) {
+                static struct { unsigned short family; char path[108]; } address = { 1, OUTSIDE };
+                long socket = call(SOCKET, 1, 1, 0, 0), arguments[3] = { socket, (long)&address, sizeof address };
+                long r = SOCKETCALL ? call(102, 3, (long)arguments, 0, 0) : call(CONNECT, socket, (long)&address, sizeof address, 0);
+                return r < 0 ? -r : 0;
+            }
             static void say(const char *text, long number) {
                 int length = 0; while (text[length]) length++;
                 call(WRITE, 1, (long)text, length, 0);
-                char digits[2] = { (char)('0' + number / 10), (char)('0' + number % 10) };
-                call(WRITE, 1, (long)(number > 9 ? digits : digits + 1), number > 9 ? 2 : 1, 0);
+                char digits[3]; int first = 3;
+                do digits[--first] = (char)('0' + number % 10); while (number /= 10);
+                call(WRITE, 1, (long)(digits + first), 3 - first, 0);
             }
             void _start(void) {
-                say("unix ", use(0, 1, 1)); say(", datagram pair ", use(1, 1, 2 | 02000000)); say(", stream pair ", use(1, 1, 1));
+                say("unix ", use(0, 1, 1)); say(", outside ", reach()); say(", datagram ", use(0, 1, 2));
+                say(", pair ", use(1, 1, 2 | 02000000)); say(", raw pair ", use(1, 1, 3)); say(", stream pair ", use(1, 1, 1));
                 say(", internet ", use(0, 2, 1)); say(", machine ", use(0, 40, 1));
                 call(WRITE, 1, (long)"\n", 1, 0); call(EXIT, 0, 0, 0, 0);
             }
             """);
         var (code, _) = await StartAsync(new PreparedSandboxCommand("gcc",
-            [size, "-O1", "-fno-stack-protector", "-nostdlib", "-static", $"-DSOCKETCALL={socketcall}", "-o", program, source]));
+            [size, "-O1", "-fno-stack-protector", "-nostdlib", "-static", $"-DSOCKETCALL={socketcall}", $"-DOUTSIDE=\"{Path.Combine(_directory, "outside")}\"", "-o", program, source]));
         code.Should().Be(0);
         return program;
     }
 
-    private async Task<(int Code, string Output)> RunAsync(UnixSocketAccessPolicy sockets, string program, params string[] arguments)
+    private Task<(int Code, string Output)> RunAsync(UnixSocketAccessPolicy sockets, string program, params string[] arguments) =>
+        RunAsync(Plan(sockets, null), false, program, arguments);
+
+    /// <summary>With domains it runs as in a container.</summary>
+    private static async Task<(int Code, string Output)> RunAsync(SandboxIsolationPlan plan, bool domains, string program, params string[] arguments)
     {
         RequireTools();
-        await using var manager = new SandboxIsolationManager();
-        var command = await manager.WrapCommandAsync(CommandInvocation.From(program, arguments, "/"), Plan(sockets, null));
+        await using var manager = new SandboxIsolationManager(new LinuxSandboxHost { InContainer = domains, ProcessDomains = domains });
+        var command = await manager.WrapCommandAsync(CommandInvocation.From(program, arguments, "/"), plan);
         return await StartAsync(command);
     }
 
     /// <summary>Reads the test's folder, which is in the host's /tmp, except what is hidden in it.</summary>
-    private SandboxIsolationPlan Plan(UnixSocketAccessPolicy sockets, string? domain) => SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default with
+    private SandboxIsolationPlan Plan(
+        UnixSocketAccessPolicy sockets, string? domain, NetworkEgressMode mode = NetworkEgressMode.Blocked) => SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default with
     {
         Mode = ProcessIsolationMode.Isolated,
         UnixSockets = sockets,
-        Network = domain is null ? ProcessIsolationPolicy.Default.Network : new NetworkEgressPolicy
+        Network = domain is null ? ProcessIsolationPolicy.Default.Network with { Mode = mode } : new NetworkEgressPolicy
         {
             Mode = NetworkEgressMode.Filtered,
             AllowedDomains = [new DomainRule { Pattern = domain }],
