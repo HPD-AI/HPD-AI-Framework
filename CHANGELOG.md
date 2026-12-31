@@ -211,6 +211,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - A refusal of a debugger carries its own words.
 - A debugger's declaration says how to connect to it. `DebugAdapterPort` names the port arguments and what connects to it there, `DebugAdapterNeeds` what it needs from the place it runs in, and `DebugAdapterProbe` how to see that it is there. The generator refuses a declaration that contradicts itself. **Breaking:** the factories of netcoredbg, lldb-dap, codelldb, delve and JavaScript are gone, as is `DebugAdapterResolutionContext.ProbeArgumentsOverride`.
 - An answer of a language server is not held back by work that our own question started, as pyright reports it. Such a server was asked again and again, for up to 20 s after every edit.
+- **Breaking:** the language server `emmet-language-server` is gone. It only completes what is typed and never reports an error, and every edit of a page waited 5 s for it.
 - ruby-lsp is asked about a file when it has applied the last change. Asked earlier it answered for the old text, and kept that answer.
 - An old error that a language server repeats right after the agent's fix is no longer reported for the fixed text. Errors that are the same as before a change are waited for 2 s.
 - A debugger that is slow at its first start is no longer called missing: it has 15 s instead of 3 to show that it is there, and the agent is told when it did not answer. Breakpoints are sent after the start was asked for; rdbg could refuse them on a slow machine.

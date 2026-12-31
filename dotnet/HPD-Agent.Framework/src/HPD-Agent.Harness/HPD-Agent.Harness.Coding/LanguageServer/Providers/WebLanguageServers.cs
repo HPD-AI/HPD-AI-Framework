@@ -66,14 +66,6 @@ public sealed class BiomeLanguageServer;
 [LanguageServerArguments("--stdio")]
 public sealed class TailwindCssLanguageServer;
 
-/// <summary>Provides Emmet completions for markup and stylesheet files.</summary>
-[HpdLanguageServer("emmet-language-server")]
-[LanguageServerExtensions(".html", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte")]
-[LanguageServerRootMarkers(".git")]
-[LanguageServerExecutable("emmet-language-server")]
-[LanguageServerArguments("--stdio")]
-public sealed class EmmetLanguageServer;
-
 /// <summary>Provides Vue language intelligence.</summary>
 [HpdLanguageServer("vue")]
 [LanguageServerExtensions(".vue")]

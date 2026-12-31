@@ -509,23 +509,6 @@
     "says": "not assignable",
     "server": "typescript"
   },
-  "emmet-language-server": {
-    "program": "emmet-language-server",
-    "install": {
-      "all": [
-        "npm install -g @olrtg/emmet-language-server"
-      ]
-    },
-    "version": "npm ls -g @olrtg/emmet-language-server",
-    "files": {
-      "package.json": "{}\n",
-      "index.html": "<p>Hello</p>\n"
-    },
-    "file": "index.html",
-    "right": "</p>",
-    "wrong": "</b>",
-    "says": "."
-  },
   "jdtls": {
     "prepare": [
       "mvn -q -B dependency:go-offline compile"

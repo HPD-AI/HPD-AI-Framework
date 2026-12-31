@@ -18,7 +18,7 @@ public sealed class LanguageServerMiddlewareTests
     {
         var definitions = new GeneratedLanguageServerRegistryProvider().GetAll().ToArray();
 
-        definitions.Should().HaveCount(52);
+        definitions.Should().HaveCount(51);
         definitions.Select(static definition => definition.Id)
             .Should().OnlyHaveUniqueItems();
         definitions.Should().OnlyContain(static definition =>
