@@ -778,6 +778,30 @@ test('a lost reply to the offer that starts over still ends in one new call, and
   assert.deepEqual(seen.restarted, ['pc_test']);
 });
 
+test('a connection whose encryption failed: a new call at the next try, though the server still has the old one', async () => {
+  let replies = 0;
+  const { net, call, seen } = await dropped(request =>
+    request.body.restart_pc && replies++ === 0 ? lostWay() : answerTo(request));
+  const old = pc();
+  old.setConnectionState('failed');
+  await pass(600);
+  assert.equal(net.server.requests.at(-1).body.restart_pc, undefined);
+  assert.equal(FakePeerConnection.instances.length, 1);
+
+  // Whatever is tried from here on asks for a new call, also after a reply that was lost: the server may still have the old one.
+  const before = net.server.requests.length;
+  for (const transceiver of old.getTransceivers()) transceiver.sender.transport = { state: 'failed' };
+  await pass(12_000);
+  const offers = net.server.requests.slice(before).filter(request => request.method === 'POST').map(request => request.body);
+  assert.ok(offers.length >= 2, `${offers.length}`);
+  assert.deepEqual(offers.slice(0, 2).map(body => [body.restart_pc, body.pc_id]), [[true, 'pc_test'], [true, 'pc_test']]);
+  assert.deepEqual(seen.restarted, ['pc_test']);
+  assert.equal(old.closed, true);
+  pc().setConnectionState('connected');
+  await pass(20_000);
+  assert.equal(call.state, 'connected');
+});
+
 test('a server that gathers for longer than 5 s still gets to answer the offer that starts over', async () => {
   const { net, seen } = await dropped(request => request.body.restart_pc
     ? new Promise(resolve => setTimeout(() => resolve(answerTo(request)), 6000)) : refusal('unknown_call', 404));

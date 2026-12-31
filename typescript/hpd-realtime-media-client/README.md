@@ -184,7 +184,11 @@ The client decides by what a browser reports, not by its name.
   with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
 - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
   and Safari 27.2, measured between two connections in one page.
-- The CI has one call with Firefox and one with Safari. Nothing else is verified in them.
+- Firefox: after a network was gone for some seconds, the call may come back as a new one (`restarted`)
+  where Chrome continues the old one. Firefox 161 fails a connection's encryption for good when its data
+  channel sends its 30 s heartbeat while an ICE restart has no path yet.
+- Firefox 161 gathers no candidates in the second and later pages opened at `localhost`, so a call does not
+  connect there. Open the page at `127.0.0.1` while developing.
 
 ## What does not work
 

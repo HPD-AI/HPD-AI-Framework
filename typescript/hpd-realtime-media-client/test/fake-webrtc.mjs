@@ -273,6 +273,8 @@ export class FakePeerConnection extends EventTarget {
     return channel;
   }
 
+  getTransceivers() { return [...this.transceivers]; }
+
   addTransceiver(trackOrKind, init) {
     const transceiver = new FakeTransceiver(trackOrKind, init);
     this.transceivers.push(transceiver);

@@ -40,6 +40,13 @@ const MAX_SHORT_LIVED = 3;
 
 const DefaultReconnect: Required<ReconnectPolicy> = { limitMs: 120_000, delayMs: 500, disconnectedGraceMs: 2000 };
 
+/**
+ * Whether the connection's DTLS failed, which is for good (W3C). Firefox fails it when it has something to send while an ICE
+ * restart has no path yet, as its data channel does every 30 s.
+ */
+const encryptionFailed = (pc: RTCPeerConnection): boolean =>
+  pc.getTransceivers().some(transceiver => transceiver.sender.transport?.state === 'failed') || pc.sctp?.transport.state === 'failed';
+
 const hidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
 
 /** The order sections are first offered in. It says nothing to the server, which goes by their names. */
@@ -120,7 +127,7 @@ export class RealtimeCall {
   private readonly requests = new Requests();
   private readonly reconnection: Reconnection | null;
   private readonly deviceChanges: EventTarget | undefined;
-  /** The server no longer had the call; the page is told when the new one is answered. */
+  /** The call was lost, at the server or here; the page is told when the new one is answered. */
   private startingOver = false;
   private closed = false;
   private closing: Promise<void> | null = null;
@@ -1155,22 +1162,25 @@ export class RealtimeCall {
 
   private async runNegotiation(iceRestart: boolean): Promise<void> {
     const first = this.pc === null;
+    // An ICE restart cannot bring back a connection whose encryption failed, and a new call that was asked for and not
+    // answered is still to be asked for: the server may have the lost one.
+    const anew = !first && (this.startingOver || (iceRestart && encryptionFailed(this.pc!)));
     if (first) {
       this.createConnection();
-    } else if (iceRestart) {
+    } else if (!anew && iceRestart) {
       this.pc!.restartIce();
       this.candidates.reset();
-    } else if (!this.needsNegotiation()) {
+    } else if (!anew && !this.needsNegotiation()) {
       return;
     }
     if (this.current === 'new') {
       this.setState('connecting');
     }
 
-    let answer = await this.exchange(first || iceRestart, {});
+    let answer = anew ? 'unknown_call' as const : await this.exchange(first || iceRestart, {});
     if (answer === 'unknown_call') {
-      // The server no longer has the call (it timed out or restarted): start over under the same id. The DTLS session
-      // died with it, so the connection is new, with the same sections.
+      // The server no longer has the call (it timed out or restarted), or the page lost its end of it: start over under the
+      // same id. The DTLS session died with it, so the connection is new, with the same sections.
       this.startingOver = true;
       await this.stats().catch(ignore);
       await this.reopen();
