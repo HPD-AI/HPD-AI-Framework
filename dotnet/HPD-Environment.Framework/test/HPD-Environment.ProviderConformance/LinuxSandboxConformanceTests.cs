@@ -97,6 +97,17 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Contains("ermission denied", (await RunAsync(without, Listen)).Output);
     }
 
+    /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>
+    [SkippableFact]
+    public async Task ACommand_RunsAProgramItPutInTmp()
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal((0, "works\n"), await RunAsync(access, "printf '#!/bin/sh\necho works\n' > /tmp/built && chmod +x /tmp/built && /tmp/built"));
+    }
+
     [SkippableFact]
     public async Task ACommand_CannotTouchTheProcessesOfAnotherSandbox()
     {
