@@ -34,9 +34,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     // What the server says it works on, and since when.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _work = new(StringComparer.Ordinal);
     private bool _ready;
-    // When the last work ended. What was found in it is published right after that.
-    private long _workEndedAt; // ticks
-    // When the last pieces of work were announced or begun, and when they ended.
+    // When work was announced that has not ended yet, and the last pieces that have. What was found in one is published right after it.
     private readonly ConcurrentDictionary<string, DateTimeOffset> _announced = new(StringComparer.Ordinal);
     private volatile IReadOnlyList<(DateTimeOffset Began, DateTimeOffset Ended)> _done = [];
     // What the server had published about a file before its last change.
@@ -277,6 +275,16 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 ContentChanges = CreateDidChangeContentChanges(Capabilities.Change, request.Text, previousText)
             }, LspJsonContext.Default.DidChangeTextDocumentParams),
             cancellationToken).ConfigureAwait(false);
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.AppliesChangesLate))
+            await WaitUntilAppliedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The protocol has every server refuse a request it does not know that begins with "$/". It does so after what it got before.</summary>
+    private async Task WaitUntilAppliedAsync(CancellationToken cancellationToken)
+    {
+        try { await SendRequestAsync("$/applied", null, ApplyLimit, cancellationToken).ConfigureAwait(false); }
+        catch (LanguageServerRefusedException) { }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
     }
 
     private static List<TextDocumentContentChangeEvent> CreateDidChangeContentChanges(
@@ -483,8 +491,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var answered = pulled || pushed;
             // What it found while it still works is worth fixing at once; that it found nothing is not worth much yet.
             var working = IsWorking(request, answered);
-            var quietSince = Math.Max(Volatile.Read(ref _workEndedAt), (pulled ? request.StartedAt : pushedAt ?? now).UtcTicks);
-            if (answered && (!working || HasErrors(request)) && now.UtcTicks - quietSince >= Quiet(request, pulled).Ticks && !IsRepeated(request, pushedAt))
+            var workEnded = _done is [.., var last] ? last.Ended : DateTimeOffset.MinValue;
+            var quiet = Quiet(request, pulled, pushedAt);
+            if (answered && (!working || HasErrors(request)) && now - Later(workEnded, pulled ? request.StartedAt : pushedAt ?? now) >= quiet)
             {
                 _ready |= !working;
                 return Answers(request);
@@ -492,13 +501,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
             // After its work it has the time again to say what it found, but not without end when it always begins anew.
             var workLimit = _ready ? WorkLimit : FirstWorkLimit;
-            var since = working ? started.UtcTicks : Math.Max(started.UtcTicks, Volatile.Read(ref _workEndedAt));
-            if (now.UtcTicks - since >= (working ? workLimit : request.Timeout).Ticks || now - started >= workLimit + request.Timeout)
+            var since = working ? started : Later(started, workEnded);
+            if (now - since >= (working ? workLimit : request.Timeout) || now - started >= workLimit + request.Timeout)
             {
                 _ready |= working;
                 if (working)
                     _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
-                return answered && !working && !IsRepeated(request, pushedAt) ? Answers(request) : Unfinished(request, pulled);
+                return answered && !working && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);
             }
             await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         }
@@ -512,17 +521,22 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         _work.Values.Any(began => !_ready || !answered || began >= request.StartedAt);
 
     /// <summary>How long the server has to be quiet before what it said counts as its last word on this version of the file.</summary>
-    private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled) =>
-        !pulled && LastSaysTheSameAsBefore(request) is { Diagnostics.Count: > 0 } last ? last.Version is null ? OldAnswerQuiet : NothingFoundQuiet
+    private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled, DateTimeOffset? pushedAt) =>
+        !pulled && LastSaysTheSameAsBefore(request) is { } last && OldAnswerQuiet(last, last.ReceivedAt - pushedAt >= request.Debounce) is { } quiet ? quiet
         : HasErrors(request) ? request.Debounce
         : !_ready ? FirstQuiet
         : pulled || Finds(request) ? request.Debounce
         : NothingFoundQuiet;
 
-    /// <summary>Whether all there is yet is what was known before the change, from a server that says that first and what is new later.</summary>
-    private bool IsRepeated(LanguageServerDiagnosticRequest request, DateTimeOffset? pushedAt) =>
-        _launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) && LastSaysTheSameAsBefore(request) is { } last &&
-        last.ReceivedAt - pushedAt < request.Debounce;
+    /// <summary>
+    /// How long what is the same as before the change is waited for. A server that is known to repeat it first is waited for until it said it twice.
+    /// </summary>
+    private TimeSpan? OldAnswerQuiet(LanguageServerDiagnosticSet last, bool twice) =>
+        _launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) ? twice ? null : TimeSpan.MaxValue
+        : last.Diagnostics.Count > 0 ? OldErrorsQuiet
+        : null;
+
+    private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
 
     /// <summary>
     /// What the server published last, when that is what it had found before the change. It may have sent it before it saw the change, and some send it
@@ -546,8 +560,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private static readonly TimeSpan FirstQuiet = TimeSpan.FromSeconds(2);
     // Some publish what they find in steps, the syntax before the types, so nothing found may not be the last word.
     private static readonly TimeSpan NothingFoundQuiet = TimeSpan.FromSeconds(1);
-    // Without a version, what is the same as before may have been sent before the server saw the change.
-    private static readonly TimeSpan OldAnswerQuiet = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan OldErrorsQuiet = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ApplyLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan FirstAnswerLimit = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
 
@@ -1101,11 +1115,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 _work.TryAdd(token, DateTimeOffset.MinValue);
                 break;
             case "end":
-                var ended = DateTimeOffset.UtcNow;
-                var known = _work.TryRemove(token, out var began);
-                if (_announced.TryRemove(token, out var announced) || known)
-                    _done = [.. _done.TakeLast(15), (announced == default ? began : announced, ended)];
-                Volatile.Write(ref _workEndedAt, ended.UtcTicks);
+                _work.TryRemove(token, out var began);
+                _done = [.. _done.TakeLast(15), (_announced.TryRemove(token, out var announced) ? announced : began, DateTimeOffset.UtcNow)];
                 break;
         }
     }

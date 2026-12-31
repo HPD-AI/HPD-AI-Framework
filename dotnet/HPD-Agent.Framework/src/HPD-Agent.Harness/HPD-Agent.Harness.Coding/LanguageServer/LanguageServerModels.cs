@@ -188,6 +188,12 @@ public enum LanguageServerTraits
     /// It is not told, and keeps the same text it got with the change.
     /// </summary>
     LosesSavedText = 4,
+
+    /// <summary>
+    /// It reads a file when a question about it arrives, which can be before it applied the last change. It then answers for the old text, and keeps
+    /// that answer. It is asked nothing about a file until it applied the change.
+    /// </summary>
+    AppliesChangesLate = 8,
 }
 
 public sealed record LanguageServerLaunchDescriptor

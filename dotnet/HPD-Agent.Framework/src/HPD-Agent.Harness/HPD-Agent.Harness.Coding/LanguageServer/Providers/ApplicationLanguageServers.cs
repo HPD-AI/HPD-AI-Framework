@@ -68,6 +68,7 @@ public sealed class MetalsLanguageServer;
 [LanguageServerLanguageIds(".rb", "ruby", ".rake", "ruby", ".gemspec", "ruby", ".erb", "erb")]
 [LanguageServerRootMarkers("Gemfile", ".ruby-version", ".ruby-gemset")]
 [LanguageServerExecutable("ruby-lsp")]
+[LanguageServerTraits(LanguageServerTraits.AppliesChangesLate)]
 public sealed class RubyLanguageServer;
 
 /// <summary>Provides alternative Ruby language intelligence through Solargraph.</summary>

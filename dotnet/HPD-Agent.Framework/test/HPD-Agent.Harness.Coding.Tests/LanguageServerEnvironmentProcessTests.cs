@@ -354,6 +354,27 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
+    public async Task AServer_ThatAppliesChangesLate_IsAskedWhenItHas()
+    {
+        var applied = Task.CompletedTask;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method == "textDocument/didChange")
+                applied = Task.Delay(300);
+            if (method == "$/applied")
+                _ = applied.ContinueWith(_ => server.Send($$$"""{"jsonrpc":"2.0","id":{{{message["id"]}}},"error":{"code":-32601,"message":"Method not found"}}"""), TaskScheduler.Default);
+            if (method == "textDocument/diagnostic")
+                server.Answer(message, applied.IsCompleted ? $$"""{"kind":"full","items":[{{Error}}]}""" : """{"kind":"full","items":[]}""");
+        }, Pulls);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.AppliesChangesLate);
+        await OpenAsync(service);
+
+        await ChangeAsync(service, version: 1);
+
+        (await AskAsync(service, version: 1)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task AServer_ForWhichEveryQuestionIsWork_IsNotAskedWithoutEnd()
     {
         var asked = 0;
