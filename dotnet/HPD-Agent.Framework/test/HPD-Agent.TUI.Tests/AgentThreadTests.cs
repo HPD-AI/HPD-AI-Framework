@@ -37,11 +37,12 @@ public abstract class AgentThreadScenarios(HostMode mode)
         Assert.Equal(AgentServiceStatus.Success, submitted.Status);
         Assert.False(thread.Target.IsDraft);
         Assert.NotNull(thread.Key);
-        Assert.Equal(1, host.Streaming.ObserveCalls);
         var thread0 = await host.Services.Threads.GetThreadAsync(thread.Key!.Value.SessionId, thread.Key.Value.ThreadId);
         Assert.Equal(AgentServiceStatus.Success, thread0.Status);
 
         await host.WaitForEntryAsync(transcript, entry => IsFinalAssistant(entry, "ok"), "the answer is shown");
+        // Observing starts beside the submit. The answer can only have come through it.
+        Assert.Equal(1, host.Streaming.ObserveCalls);
         Assert.Equal(AgentThreadFeed.Live, await host.ReadAsync(thread, _ => thread.Feed));
         var entries = await host.EntriesAsync(transcript);
         Assert.Contains(entries, entry => entry.Key?.StartsWith("user:", StringComparison.Ordinal) == true && Plain(entry).Contains("hello"));
