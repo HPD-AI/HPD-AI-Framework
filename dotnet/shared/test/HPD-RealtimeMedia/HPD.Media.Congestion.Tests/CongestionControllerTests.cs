@@ -655,6 +655,44 @@ public sealed class CongestionControllerTests
         }
     }
 
+    // Design V-S8 section 5.4: the estimate halves from one second of silence on, before the path counts as silent, and returns.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterSendingWasHeld_TheTargetIsThatFromBeforeTheSilence_OnTheSamePath_AndTheStartRateOnANewOne(bool newPath)
+    {
+        var rig = new ControllerRig(new CongestionControllerOptions { StartBitrate = 2_000_000 });
+        for (int i = 0; i < 21; i++)
+        {
+            rig.SteadyRound();
+            rig.Controller.Process(rig.Now);
+        }
+
+        long before = rig.Controller.State.TargetBitrate;
+        long unreported = rig.Send(100, 2, CongestionPacketClass.Audio);
+        for (int i = 0; i < 400; i++)
+        {
+            rig.Send(100, 2, CongestionPacketClass.Audio);
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            rig.Controller.Process(rig.Now);
+        }
+
+        Assert.True(rig.Controller.State.TargetBitrate < before / 8, $"{rig.Controller.State.TargetBitrate} of {before}");
+
+        // Nothing is sent for a long while; a late report of what was lost meanwhile changes nothing.
+        rig.Advance(TimeSpan.FromSeconds(20));
+        rig.Controller.OnTransportFeedback([rig.Lost(unreported)], rig.Now);
+        if (newPath)
+        {
+            rig.Controller.OnNetworkRouteChanged();
+        }
+
+        rig.Controller.OnSendingReleased(rig.Now);
+
+        long expected = newPath ? 2_000_000 : before;
+        Assert.InRange(rig.Controller.Process(rig.Now).TargetBitrate, expected - 1, expected + 1);
+    }
+
     [Fact]
     public void WhileTheLossModelTriesAHigherRate_ThePaddingRateIsTheTarget()
     {

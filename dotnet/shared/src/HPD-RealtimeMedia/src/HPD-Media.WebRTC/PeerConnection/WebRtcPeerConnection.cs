@@ -71,6 +71,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     // SCTP bursts a congestion window of records; the view holds them while the DTLS reader catches up.
     private const int DtlsViewDataCapacity = 512;
     private static readonly TimeSpan GatheringGrace = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MediaHeldTimeout = TimeSpan.FromSeconds(1);
 
     private readonly WebRtcPeerConnectionOptions options;
     private readonly ILogger logger;
@@ -108,6 +109,11 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
     private Task connectTask = Task.CompletedTask;
     private CancellationTokenSource? connectStop;
     private Task restartTask = Task.CompletedTask;
+
+    // The restart that runs, for a newer one to stop; null once its ICE has settled.
+    private CancellationTokenSource? restartStop;
+    private readonly SemaphoreSlim holdGate = new(1, 1);
+    private bool mediaHeld;
     private HandshakeBox? handshake;
     private volatile WebRtcPeerConnectionState state;
     private volatile WebRtcPeerConnectionFailure failure;
@@ -154,6 +160,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             Rtcp = options.Transport.Rtcp,
             Pacer = options.Transport.Pacer,
             Congestion = options.Transport.Congestion,
+            KeepEstimateOnSameAddresses = options.HoldMediaWhilePathSilent,
             UnknownSsrc = options.Transport.UnknownSsrc,
             AudioReceiveCapacity = options.Transport.AudioReceiveCapacity,
             VideoReceiveCapacity = options.Transport.VideoReceiveCapacity,
@@ -311,6 +318,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
             Role = IceRole.Controlled,
             GatheringPolicy = options.IcePolicy,
             TcpPolicy = options.IceTcp,
+            ReconnectTimeout = options.ReconnectTimeout,
             IceServers = options.IceServers,
             GatheringTimeout = options.GatheringTimeout,
             LoggerFactory = options.LoggerFactory,
@@ -1173,6 +1181,81 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         receiveLoop = ReceiveLoopAsync(selected, stop.Token);
         _ = WatchPathAsync(selected, stop.Token);
         _ = await transport.ReplacePathAsync(_ => ValueTask.FromResult(selected)).ConfigureAwait(false);
+
+        // The checks that selected the path were answered on it: it is not silent.
+        await SetMediaHeldAsync(held: false, silent: null).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Holds the media while <paramref name="silent"/>, the path in use, is silent, or releases it
+    /// (<see cref="WebRtcPeerConnectionOptions.HoldMediaWhilePathSilent"/>). The owner of the media hears of it before RTP stops
+    /// and after RTP may leave again.
+    /// </summary>
+    private async ValueTask SetMediaHeldAsync(bool held, IDatagramPath? silent)
+    {
+        if (!options.HoldMediaWhilePathSilent)
+        {
+            return;
+        }
+
+        await holdGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (held == mediaHeld || Volatile.Read(ref disposed) != 0 || (held && !ReferenceEquals(silent, CurrentPath)))
+            {
+                return;
+            }
+
+            if (!held)
+            {
+                transport.SetMediaHeld(false);
+            }
+
+            await NotifyMediaHeldAsync(held).ConfigureAwait(false);
+            if (held)
+            {
+                if (!ReferenceEquals(silent, CurrentPath))
+                {
+                    // A restart selected another path meanwhile.
+                    await NotifyMediaHeldAsync(false).ConfigureAwait(false);
+                    return;
+                }
+
+                transport.SetMediaHeld(true);
+            }
+
+            mediaHeld = held;
+            if (held)
+            {
+                WebRtcPeerConnectionLog.MediaHeld(logger);
+            }
+            else
+            {
+                WebRtcPeerConnectionLog.MediaReleased(logger);
+            }
+        }
+        finally
+        {
+            holdGate.Release();
+        }
+    }
+
+    private async ValueTask NotifyMediaHeldAsync(bool held)
+    {
+        if (options.MediaHeldChanged is not { } changed)
+        {
+            return;
+        }
+
+        try
+        {
+            await changed(held).AsTask().WaitAsync(MediaHeldTimeout, closing).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The media is held or released all the same.
+            WebRtcPeerConnectionLog.MediaHeldHandlerFailed(logger, ex);
+        }
     }
 
     /// <summary>The one receive loop: RFC 7983 demultiplexing of DTLS, SRTP and SRTCP on the selected path.</summary>
@@ -1226,6 +1309,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                 {
                     case PathState.Degraded:
                         pathState = PathState.Degraded;
+                        await SetMediaHeldAsync(held: true, watched).ConfigureAwait(false);
+                        if (!ReferenceEquals(watched, CurrentPath))
+                        {
+                            return;
+                        }
+
                         if (State == WebRtcPeerConnectionState.Connected)
                         {
                             WebRtcPeerConnectionLog.ConsentDegraded(logger);
@@ -1236,6 +1325,7 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                         break;
                     case PathState.Ready:
                         pathState = PathState.Ready;
+                        await SetMediaHeldAsync(held: false, silent: null).ConfigureAwait(false);
                         if (State == WebRtcPeerConnectionState.Disconnected)
                         {
                             WebRtcPeerConnectionLog.ConsentRecovered(logger);
@@ -1269,29 +1359,32 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         WebRtcPeerConnectionLog.IceRestartStarted(logger, locallyInitiated ? "local" : "remote");
         Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.IceRestartStarted });
         var request = new IceRestartRequest { RemoteCredentials = remote, RestartId = remote.UsernameFragment, LocalCredentials = local };
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(closing);
+        Volatile.Write(ref restartStop, stop);
         if (CurrentPath is null)
         {
-            restartTask = RestartBeforeConnectedAsync(request);
+            restartTask = RestartBeforeConnectedAsync(request, stop);
             return;
         }
 
         ValueTask<IDatagramPath> next;
         try
         {
-            next = ice.RestartAsync(request, closing);
+            next = ice.RestartAsync(request, stop.Token);
         }
         catch (Exception ex)
         {
+            EndRestartStop(stop);
             restartGate.Release();
             WebRtcPeerConnectionLog.IceRestartFailed(logger, ex);
             Raise(new WebRtcPeerConnectionEvent { Kind = WebRtcPeerConnectionEventKind.IceRestartFailed, Message = ex.Message });
             return;
         }
 
-        restartTask = CompleteRestartAsync(next);
+        restartTask = CompleteRestartAsync(next, stop);
     }
 
-    private async Task CompleteRestartAsync(ValueTask<IDatagramPath> pending)
+    private async Task CompleteRestartAsync(ValueTask<IDatagramPath> pending, CancellationTokenSource stop)
     {
         try
         {
@@ -1322,8 +1415,12 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
                 RemoteEndPoint = next.RemoteEndPoint
             });
         }
-        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
+            if (!closing.IsCancellationRequested)
+            {
+                WebRtcPeerConnectionLog.IceRestartReplaced(logger);
+            }
         }
         catch (Exception ex)
         {
@@ -1335,30 +1432,44 @@ public sealed partial class WebRtcPeerConnection : IAsyncDisposable
         }
         finally
         {
+            EndRestartStop(stop);
             ReleaseRestartGate();
         }
     }
 
-    private async Task RestartBeforeConnectedAsync(IceRestartRequest request)
+    private async Task RestartBeforeConnectedAsync(IceRestartRequest request, CancellationTokenSource stop)
     {
         try
         {
             connectStop?.Cancel();
             await IgnoreFailureAsync(connectTask).ConfigureAwait(false);
-            if (closing.IsCancellationRequested)
+            if (stop.IsCancellationRequested)
             {
                 return;
             }
 
-            connectStop = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            CancellationTokenSource connect = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            connectStop = connect;
             var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            connectTask = RunTransportAsync(ct => ice.RestartAsync(request, ct), connectStop.Token, settled);
-            await settled.Task.ConfigureAwait(false);
+            connectTask = RunTransportAsync(ct => ice.RestartAsync(request, ct), connect.Token, settled);
+
+            // A newer restart stops this one's ICE only: the handshake that follows runs on after the gate is free.
+            using (stop.Token.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), connect))
+            {
+                await settled.Task.ConfigureAwait(false);
+            }
         }
         finally
         {
+            EndRestartStop(stop);
             ReleaseRestartGate();
         }
+    }
+
+    private void EndRestartStop(CancellationTokenSource stop)
+    {
+        Interlocked.CompareExchange(ref restartStop, null, stop);
+        stop.Dispose();
     }
 
     private void ReleaseRestartGate()

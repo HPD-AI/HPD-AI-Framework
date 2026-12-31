@@ -30,7 +30,11 @@ internal sealed class BrowserPeer : IAsyncDisposable
     private readonly List<IAsyncDisposable> running = [];
     private bool called;
 
-    public BrowserPeer(RtpCodecCapability[]? audio = null, bool data = false, bool dataWithVideo = false)
+    /// <param name="waits">
+    /// Whether the peer outlasts a network that is gone, as a browser does: it keeps the connection 30 s without an answer,
+    /// sends nothing meanwhile (so its own circuit breaker does not end it), and a newer restart replaces a running one.
+    /// </param>
+    public BrowserPeer(RtpCodecCapability[]? audio = null, bool data = false, bool dataWithVideo = false, bool waits = false)
     {
         Connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
         {
@@ -40,7 +44,10 @@ internal sealed class BrowserPeer : IAsyncDisposable
             Codecs = new RtpCodecCapabilities { Audio = audio ?? [Pcmu], Video = [Vp8, H264] },
             BindAddress = IPAddress.Loopback,
             EnableDataChannelSection = data,
-            DataChannelSectionRequiresVideo = dataWithVideo
+            DataChannelSectionRequiresVideo = dataWithVideo,
+            ReconnectTimeout = waits ? TimeSpan.FromSeconds(30) : null,
+            HoldMediaWhilePathSilent = waits,
+            ReplaceRunningRestart = waits
         });
     }
 
@@ -63,6 +70,12 @@ internal sealed class BrowserPeer : IAsyncDisposable
 
     public string Answer { get; private set; } = string.Empty;
 
+    /// <summary>What the call is given of each offer, such as without its candidates.</summary>
+    public Func<string, string> Offering { get; set; } = static sdp => sdp;
+
+    /// <summary>What the peer is given of each answer, such as with a relay's candidate in place of the call's.</summary>
+    public Func<string, string> Answering { get; set; } = static sdp => sdp;
+
     public WebRtcTransceiver AddAudio() =>
         Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Audio, Direction = SdpMediaDirection.SendRecv });
 
@@ -70,22 +83,23 @@ internal sealed class BrowserPeer : IAsyncDisposable
         Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = RtpMediaKind.Video, Direction = SdpMediaDirection.SendRecv });
 
     /// <summary>Offers to the call: the first time as a new call, afterwards as a renegotiation.</summary>
-    public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null)
+    public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null, bool iceRestart = false)
     {
         await Connection.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
-        WebRtcLocalOffer offer = await Connection.CreateOfferAsync();
+        WebRtcLocalOffer offer = await Connection.CreateOfferAsync(iceRestart);
+        string sdp = Offering(offer.Description.Sdp);
         if (!called)
         {
-            Call = await WebRtcCall.AnswerAsync(offer.Description.Sdp, options!);
+            Call = await WebRtcCall.AnswerAsync(sdp, options!);
             Answer = Call.LocalDescription;
             called = true;
         }
         else
         {
-            Answer = await Call.RenegotiateAsync(offer.Description.Sdp).WaitAsync(Timeout);
+            Answer = await Call.RenegotiateAsync(sdp).WaitAsync(Timeout);
         }
 
-        Assert.Equal(WebRtcSessionStatus.Success, await Connection.SetRemoteAnswerAsync(Answer, offer.OfferId));
+        Assert.Equal(WebRtcSessionStatus.Success, await Connection.SetRemoteAnswerAsync(Answering(Answer), offer.OfferId));
         return Call;
     }
 

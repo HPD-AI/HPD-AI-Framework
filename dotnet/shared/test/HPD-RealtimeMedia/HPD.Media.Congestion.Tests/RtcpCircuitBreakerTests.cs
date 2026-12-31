@@ -245,6 +245,56 @@ public sealed class RtcpCircuitBreakerTests
         Assert.False(rig.Breaker.Armed);
     }
 
+    // ---- Sending held on purpose (design V-S8 section 5.4) ----
+
+    [Fact]
+    public void WhileSendingIsHeld_NoTimeoutRuns_AndItCountsAnewFromTheFirstPacketAfter()
+    {
+        var rig = new Rig();
+        rig.Send(TimeSpan.FromSeconds(8), Audio, 100, 5000);
+        rig.Breaker.OnSendingHeld(rig.Now);
+
+        // A packet already on its way is still told of.
+        rig.Breaker.OnPacketSent(rig.Now, Audio, 100, true);
+        rig.Advance(TimeSpan.FromSeconds(22));
+        Assert.Equal(CircuitBreakerAction.None, rig.Breaker.Process(rig.Now).Action);
+
+        rig.Breaker.OnSendingReleased(rig.Now);
+        rig.Send(TimeSpan.FromSeconds(14.9), Audio, 100, 5000);
+        Assert.Equal(CircuitBreakerAction.None, rig.Breaker.Process(rig.Now).Action);
+
+        // The rule itself is as before: 15 s of sending without a report stop the sender.
+        rig.Send(TimeSpan.FromSeconds(0.2), Audio, 100, 5000);
+        Assert.Equal(CircuitBreakerReason.RtcpTimeout, rig.Breaker.Process(rig.Now).Reason);
+    }
+
+    [Fact]
+    public void AfterAHold_TheReportsFromBeforeAreDropped()
+    {
+        var rig = new Rig();
+        rig.Audio5s();
+        rig.Block(Audio, 0, 100);
+
+        // Four of the five reports that would end a sender whose packets no longer arrive.
+        for (int report = 1; report <= 4; report++)
+        {
+            rig.Audio5s();
+            Assert.Equal(CircuitBreakerAction.None, rig.Block(Audio, 0, 100).Action);
+        }
+
+        rig.Breaker.OnSendingHeld(rig.Now);
+        rig.Advance(TimeSpan.FromSeconds(20));
+        rig.Breaker.OnSendingReleased(rig.Now);
+
+        // The first after the hold only starts anew, though its highest sequence number has not moved and it reports the gap
+        // as lost, and four more like it are one short again.
+        for (int report = 0; report <= 4; report++)
+        {
+            rig.Audio5s();
+            Assert.Equal(CircuitBreakerAction.None, rig.Block(Audio, 255, 100).Action);
+        }
+    }
+
     // ---- Media timeout (section 4.2) ----
 
     [Fact]

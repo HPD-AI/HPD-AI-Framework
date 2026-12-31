@@ -330,6 +330,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     {
     }
 
+    void IRtpSenderObserver.SendingReleased() => ForceKeyFrame();
+
     void IRtpSenderObserver.KeyFrameRequested(RtpKeyFrameRequest request)
     {
         lock (gate)

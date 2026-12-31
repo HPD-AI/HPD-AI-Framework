@@ -1637,6 +1637,12 @@ internal sealed class IceConsentOptions
     public required TimeSpan DegradedTimeout { get; init; }
 
     public required TimeSpan FailedTimeout { get; init; }
+
+    /// <summary>
+    /// Gets how often a check goes while consent is late, or null for <see cref="KeepAliveInterval"/>: a path that is given
+    /// longer to come back is also asked more often, so that it is found again before consent runs out.
+    /// </summary>
+    public TimeSpan? LateCheckInterval { get; init; }
 }
 
 /// <summary>
@@ -1953,7 +1959,8 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(tick, cancellationToken).ConfigureAwait(false);
+                bool late = consent.LateCheckInterval is not null && State == PathState.Degraded;
+                await Task.Delay(late && consent.LateCheckInterval!.Value < tick ? consent.LateCheckInterval.Value : tick, cancellationToken).ConfigureAwait(false);
                 TimeSpan sinceConsent = clock.Elapsed - TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks));
                 if (sinceConsent >= consent.FailedTimeout)
                 {
@@ -1964,13 +1971,18 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
 
                 if (sinceConsent >= consent.DegradedTimeout)
                 {
+                    if (consent.LateCheckInterval is not null && State == PathState.Ready)
+                    {
+                        nextCheckAt = clock.Elapsed;
+                    }
+
                     Transition(PathState.Degraded, "ICE consent is late.");
                 }
 
                 if (consent.SendChecks && clock.Elapsed >= nextCheckAt)
                 {
                     await SendConsentCheckAsync(request, cancellationToken).ConfigureAwait(false);
-                    nextCheckAt = clock.Elapsed + Jittered(consent.KeepAliveInterval);
+                    nextCheckAt = clock.Elapsed + (late ? consent.LateCheckInterval!.Value : Jittered(consent.KeepAliveInterval));
                 }
             }
         }

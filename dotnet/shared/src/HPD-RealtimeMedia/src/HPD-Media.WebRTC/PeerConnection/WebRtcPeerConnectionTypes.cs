@@ -109,6 +109,38 @@ public sealed record WebRtcPeerConnectionOptions
     public TimeSpan GatheringTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Gets how long a connected path may go without consent before the connection fails, or null for the 16 seconds that
+    /// connecting and an ICE restart have, which this leaves as they are. More than the 8 seconds after which the connection says
+    /// it is disconnected, and at most 30 seconds (RFC 7675 section 5.1).
+    /// </summary>
+    public TimeSpan? ReconnectTimeout { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether no RTP is sent while the path in use is silent: from when its consent is late, whatever
+    /// the connection's state, also while an ICE restart runs, until that path answers again or a restart selects another. Nothing
+    /// RTP leaves meanwhile: no media, resend, probe or padding; senders count what they are given as suppressed
+    /// (<see cref="RtpSender.CanSend"/>). RTCP and consent checks go on. The circuit breaker's clocks stand still and start over
+    /// when sending does, without the reports from before; the bandwidth estimate goes back to its value from before the silence
+    /// on a path between the same addresses, and starts as on a new connection on any other. False by default.
+    /// </summary>
+    public bool HoldMediaWhilePathSilent { get; init; }
+
+    /// <summary>
+    /// Gets what <see cref="HoldMediaWhilePathSilent"/> tells the owner of the media, or null: it is called with true before RTP
+    /// is held, so that what keeps unsent media can stop writing and keep it, and with false once RTP may leave again. Calls
+    /// come one at a time, in order, and are awaited for up to a second. It runs on the connection's own loops: it must not
+    /// negotiate or close the connection.
+    /// </summary>
+    public Func<bool, ValueTask>? MediaHeldChanged { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether a newer ICE restart replaces one that is still running, instead of waiting for it to
+    /// settle: the older one stops checking, raises no further event, and the path in use stays until a restart selects
+    /// another. False by default.
+    /// </summary>
+    public bool ReplaceRunningRestart { get; init; }
+
+    /// <summary>
     /// Gets a value indicating whether this side yields when a remote offer collides with its own (glare): a polite
     /// connection rolls its offer back, answers, and asks for negotiation again; an impolite one ignores the remote offer.
     /// True by default.
@@ -154,7 +186,7 @@ public sealed record WebRtcPeerConnectionOptions
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     /// <summary>
-    /// Gets the logger factory (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>, events 5710-5737; candidate
+    /// Gets the logger factory (category <c>HPD.Media.WebRTC.WebRtcPeerConnection</c>, events 5710-5737 and 5750-5765; candidate
     /// gathering, TURN over TCP and TLS (5700-5709) and ICE-TCP (5738-5749) log under
     /// <c>HPD.Media.WebRTC.FullIceDatagramPathFactory</c>; the RTP transport logs under <c>HPD.Media.RtpTransport.*</c>,
     /// events 5800-5899), or null for none.
@@ -199,6 +231,11 @@ public sealed record WebRtcPeerConnectionOptions
         }
 
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(GatheringTimeout, TimeSpan.Zero, "options.GatheringTimeout");
+        if (ReconnectTimeout is { } reconnect)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(reconnect, IceDatagramPathOptionsValidator.DefaultDegradedTimeout, "options.ReconnectTimeout");
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(reconnect, IceDatagramPathOptionsValidator.MaxConsentTimeout, "options.ReconnectTimeout");
+        }
         ArgumentOutOfRangeException.ThrowIfLessThan(SctpPort, 1, "options.SctpPort");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(SctpPort, 65535, "options.SctpPort");
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxMessageSize, 1, "options.MaxMessageSize");

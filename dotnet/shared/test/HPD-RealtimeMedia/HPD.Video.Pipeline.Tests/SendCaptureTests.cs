@@ -324,6 +324,29 @@ public sealed class SendCaptureTests
         Assert.False(rig.IsKeyFrame(rig.Frames[^1]));
     }
 
+    // Design V-S8 section 5.4: the transport holds its RTP while the path is silent, and the peer lacks what came before.
+    [Fact]
+    public async Task AfterTheTransportHeldItsMedia_TheNewestFrameIsSentAsAKeyFrame()
+    {
+        await using SendRig rig = await SendRig.CreateAsync();
+        await rig.SourceAsync(0.2);
+        int sent = rig.Frames.Count;
+
+        rig.Transport.SetMediaHeld(true);
+        await rig.RunAsync(50);
+        await rig.WriteAsync(level: 2);
+        await rig.RunAsync(3000);
+
+        Assert.False(rig.Sender.CanSend);
+        Assert.Equal(sent, rig.Frames.Count);
+
+        rig.Transport.SetMediaHeld(false);
+        await rig.RunAsync(200);
+
+        Assert.Equal(sent + 1, rig.Frames.Count);
+        Assert.True(rig.IsKeyFrame(rig.Frames[^1]));
+    }
+
     [Fact]
     public async Task WhileTheAllocationIsPaused_NothingIsEncoded_AndItResumesWithoutAKeyFrame()
     {

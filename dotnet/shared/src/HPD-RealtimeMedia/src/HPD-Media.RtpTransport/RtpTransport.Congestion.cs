@@ -40,6 +40,7 @@ public sealed partial class RtpTransport
     private long targetBitrate;
     private long breakerCut = long.MaxValue;
     private int rtpStopped;
+    private int mediaHeld;
     private long lastPacingRate;
     private long lastPaddingRate;
     private long paddingSent;
@@ -130,7 +131,10 @@ public sealed partial class RtpTransport
     internal bool RtpStopped => Volatile.Read(ref rtpStopped) != 0;
 
     /// <summary>Gets a value indicating whether a sender of <paramref name="kind"/> may send now: false once the breaker stopped RTP, and for non-audio kinds while the breaker's cut holds.</summary>
-    internal bool MaySend(RtpMediaKind kind) => Volatile.Read(ref rtpStopped) == 0 && (kind == RtpMediaKind.Audio || Volatile.Read(ref breakerCut) == long.MaxValue);
+    internal bool MaySend(RtpMediaKind kind) => Volatile.Read(ref rtpStopped) == 0 && !MediaHeld && (kind == RtpMediaKind.Audio || Volatile.Read(ref breakerCut) == long.MaxValue);
+
+    /// <summary>Gets a value indicating whether the owner holds the transport's RTP (<see cref="SetMediaHeld"/>).</summary>
+    internal bool MediaHeld => Volatile.Read(ref mediaHeld) != 0;
 
     /// <summary>Gets the controller's target, which the retransmission budget is a share of (design section 3.5): the fixed rate in the test mode.</summary>
     internal long RetransmissionTargetBitrate => Volatile.Read(ref targetBitrate);
@@ -439,7 +443,7 @@ public sealed partial class RtpTransport
         NoteRoundTrip();
 
         // Audio never probes (design R8), nor does a video sender before its first media.
-        bool padCapable = HasPaddingCapableSender();
+        bool padCapable = !MediaHeld && HasPaddingCapableSender();
         current.SetCanProbe(padCapable && Volatile.Read(ref breakerCut) == long.MaxValue && options.Congestion.FixedRate is null);
         CongestionUpdate update = current.Process(now);
         if (breaker is { } circuit)
@@ -482,7 +486,7 @@ public sealed partial class RtpTransport
         for (int i = 0; i < update.ProbeClusterCount; i++)
         {
             // The breaker's verdict of this very step can still stop a cluster the controller asked for.
-            if (!cutActive && pacer.AddProbeCluster(update.GetProbeCluster(i)))
+            if (!cutActive && !MediaHeld && pacer.AddProbeCluster(update.GetProbeCluster(i)))
             {
                 wake = true;
             }
