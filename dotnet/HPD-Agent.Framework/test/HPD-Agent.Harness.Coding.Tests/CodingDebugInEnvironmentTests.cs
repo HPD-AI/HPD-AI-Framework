@@ -33,6 +33,34 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
         await DebugAsync("gdb", new { targetKind = "executable", path = "main" }, "main.c", 5);
     }
 
+    [DebuggerFact("gdb", "gcc")]
+    public async Task Gdb_HasTheLimitsOfItsAgent_AlsoOneWithInternet()
+    {
+        Write("main.c", "#include <stdio.h>\nint main(void) {\n    int value = 40;\n    value += 2;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n");
+        Run("gcc", "-g", "-O0", "-o", "main", "main.c");
+
+        await DebugAsync("gdb", new { targetKind = "executable", path = "main" }, "main.c", 5,
+            new LocalEnvironment(_project.FullName) { Internet = SandboxInternet.Only("example.com"), AllowEscape = false });
+    }
+
+    /// <summary>The debugger attaches to the process that runs the test, which it only sees when both are in one sandbox.</summary>
+    [RealAdapterFact("HPD_NETCOREDBG", "HPD_DOTNET")]
+    public async Task NetCoreDbg_DebugsATest()
+    {
+        var fixture = new DirectoryInfo(AppContext.BaseDirectory);
+        const string name = "HPD-Agent.Harness.Coding.RealAdapterFixture";
+        while (!Directory.Exists(Path.Combine(fixture.FullName, name))) fixture = fixture.Parent!;
+        Write("Tests.csproj", File.ReadAllText(Path.Combine(fixture.FullName, name, name + ".csproj"))
+            .Replace("<TargetFrameworks>net11.0;net10.0</TargetFrameworks>", "<TargetFramework>net10.0</TargetFramework>", StringComparison.Ordinal));
+        Write("SumTests.cs", "public class SumTests\n{\n    [Fact]\n    public void Adds()\n    {\n        var value = 40;\n        value += 2;\n        Assert.Equal(42, value);\n    }\n}\n");
+        Run(System.Environment.GetEnvironmentVariable("HPD_DOTNET")!, "build", "--nologo", "-v", "quiet");
+        Directory.CreateDirectory(Path.Combine(_project.FullName, "node_modules/.bin"));
+        File.CreateSymbolicLink(Path.Combine(_project.FullName, "node_modules/.bin/netcoredbg"), System.Environment.GetEnvironmentVariable("HPD_NETCOREDBG")!);
+
+        await DebugAsync("netcoredbg", new { targetKind = "test", path = "Tests.csproj", projectPath = "Tests.csproj" }, "SumTests.cs", 8,
+            new LocalEnvironment(_project.FullName) { AllowEscape = false });
+    }
+
     [RealAdapterFact("HPD_DEBUGPY_PYTHON")]
     public async Task Debugpy_OfTheProjectsVirtualEnvironment_DebugsAProgramWithItsPackages()
     {

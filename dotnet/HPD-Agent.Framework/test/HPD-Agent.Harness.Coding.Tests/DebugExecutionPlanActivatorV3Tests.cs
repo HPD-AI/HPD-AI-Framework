@@ -81,7 +81,13 @@ public sealed class DebugExecutionPlanActivatorV3Tests
         activated.AdapterStartMethod.Should().Be(DebugAdapterStartMethod.Attach);
         activated.OwnedResources.Should().ContainSingle();
         fixture.Factory.AttachedProcessId.Should().Be("4217");
-        fixture.Provider.Handle!.Spec.Should().BeSameAs(plan.Host.Invocation);
+        var started = fixture.Provider.Handle!.Spec;
+        started.Isolation.Should().BeSameAs(plan.Host.Invocation.Isolation);
+        if (OperatingSystem.IsWindows())
+            started.Should().BeSameAs(plan.Host.Invocation);
+        else
+            // The debugger is started later in the same sandbox, by the shell that starts the runner.
+            started.Command.Arguments[1].Should().Contain("exec 'dotnet'");
         await activated.OwnedResources[0].DisposeAsync();
         fixture.Provider.Handle!.StopCount.Should().Be(1);
         fixture.Provider.Handle.DisposeCount.Should().Be(1);

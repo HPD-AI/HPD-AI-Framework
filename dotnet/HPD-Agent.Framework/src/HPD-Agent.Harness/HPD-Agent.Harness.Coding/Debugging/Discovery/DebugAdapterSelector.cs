@@ -84,7 +84,9 @@ public sealed record DebugAdapterSelectionResult
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "debugpy" =>
                 $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
-                $"{commands} was not found, was built without Python, or cannot see the processes here, as in a sandbox inside a container.",
+                $"{commands} was not found or was built without Python.",
+            Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
+                $"{commands} cannot see the processes here, as in a sandbox inside a container.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY" => $"the environment's limits do not let {commands} start.",

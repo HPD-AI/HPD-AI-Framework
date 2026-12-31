@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Agent.Middleware;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 
@@ -7,17 +9,45 @@ public abstract class BuiltInBehavioralDebugAdapterFactory(
     StandardDebugAdapterFactory standardFactory,
     IReadOnlyList<string> probeArguments,
     DebugAdapterTransportKind transportKind = DebugAdapterTransportKind.EnvironmentStdio,
-    DebugDynamicEndpointMode dynamicEndpointMode = DebugDynamicEndpointMode.None)
+    DebugDynamicEndpointMode dynamicEndpointMode = DebugDynamicEndpointMode.None,
+    bool readsProcesses = false)
     : IDebugAdapterFactory
 {
-    public ValueTask<DebugAdapterAvailability> ProbeAsync(
+    /// <summary>The adapter reads its program through <c>/proc</c>, which has other process numbers here.</summary>
+    internal const string CannotSeeProcesses = "ADAPTER_CANNOT_SEE_PROCESSES";
+
+    // The shell itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
+    private const string SeesItself = "[ -e /proc/version ] || exit 0; read -r id rest </proc/self/stat && [ \"$id\" = \"$$\" ]";
+
+    public async ValueTask<DebugAdapterAvailability> ProbeAsync(
         DebugAdapterDescriptor descriptor,
         DebugAdapterResolutionContext context,
         CancellationToken cancellationToken = default)
-        => standardFactory.ProbeAsync(
+    {
+        var availability = await standardFactory.ProbeAsync(
             descriptor,
             context with { ProbeArgumentsOverride = probeArguments },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        return !readsProcesses || availability.Kind != DebugAdapterAvailabilityKind.Available ||
+            context.ProcessExecution is not { } processes || EnvironmentPrograms.OnWindows(processes) ||
+            await SeesProcessesAsync(processes, context, cancellationToken).ConfigureAwait(false)
+                ? availability
+                : new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: CannotSeeProcesses);
+    }
+
+    /// <summary>
+    /// Whether <c>/proc</c> has the processes under the numbers they have here. A sandbox in a container has the container's, with other
+    /// numbers: a debugger would start the program and not find its memory.
+    /// </summary>
+    private static async ValueTask<bool> SeesProcessesAsync(
+        RuntimeProcessExecutionBinding processes, DebugAdapterResolutionContext context, CancellationToken cancellationToken) =>
+        (await processes.ProcessProvider.RunAsync(new ProcessInvocationSpec
+        {
+            Target = processes.ExecutionTarget,
+            Command = new ProcessCommandSpec { FileName = "sh", Arguments = ["-c", SeesItself], WorkingDirectory = context.WorkspaceRoot },
+            Policy = ProcessInvocationPolicy.Default with { Timeout = TimeSpan.FromSeconds(3) },
+            Isolation = context.ProcessSandbox,
+        }, cancellationToken: cancellationToken).ConfigureAwait(false)).ExitCode == 0;
 
     public virtual async ValueTask<DebugAdapterStartPlan> CreateLaunchPlanAsync(
         DebugAdapterDescriptor descriptor,
@@ -79,18 +109,11 @@ public sealed class DebugPyAdapterFactory(StandardDebugAdapterFactory standardFa
 /// GDB before version 16 runs the program when it is asked to start it, and refuses breakpoints while it runs. Later versions wait until they
 /// are configured, and take breakpoints before the start too. The program is named when GDB itself starts, so that it already knows the
 /// program's lines when the breakpoints are set.
-/// <para>
-/// The check asks for what it cannot work without: its Python, which speaks the protocol, and a <c>/proc</c> with the processes under the
-/// numbers they have here. A sandbox in a container has the container's <c>/proc</c>, with other numbers: GDB would start the program, not find
-/// its memory, and wait for ever.
-/// </para>
+/// The check asks for its Python, which speaks the protocol.
 /// </summary>
 public sealed class GdbAdapterFactory(StandardDebugAdapterFactory standardFactory)
-    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--batch", "-nx", "-iex", Check])
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--batch", "-nx", "-iex", "python import gdb; gdb.execute('quit 0')"], readsProcesses: true)
 {
-    private const string Check =
-        "python import os, gdb; gdb.execute('quit %d' % (os.path.exists('/proc/self') and os.readlink('/proc/self') != str(os.getpid())))";
-
     protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan)
     {
         var arguments = plan.Arguments.TryGetProperty("program", out var program) && program.GetString() is { } path
@@ -104,6 +127,10 @@ public sealed class GdbAdapterFactory(StandardDebugAdapterFactory standardFactor
         };
     }
 }
+
+/// <summary>Reads the program through <c>/proc</c>: with other process numbers there it crashes when the program starts.</summary>
+public sealed class NetCoreDbgAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory, ["--version"], readsProcesses: true);
 
 public sealed class CodeLldbAdapterFactory(StandardDebugAdapterFactory standardFactory)
     : BuiltInBehavioralDebugAdapterFactory(

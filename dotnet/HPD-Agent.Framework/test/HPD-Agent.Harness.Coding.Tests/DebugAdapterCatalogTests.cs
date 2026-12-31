@@ -105,6 +105,7 @@ public sealed class DebugAdapterCatalogTests
             .AddSingleton<DebugPyAdapterFactory>()
             .AddSingleton<CodeLldbAdapterFactory>()
             .AddSingleton<GdbAdapterFactory>()
+            .AddSingleton<NetCoreDbgAdapterFactory>()
             .AddSingleton<DelveAdapterFactory>()
             .AddSingleton<JavaScriptDebugAdapterFactory>()
             .BuildServiceProvider();

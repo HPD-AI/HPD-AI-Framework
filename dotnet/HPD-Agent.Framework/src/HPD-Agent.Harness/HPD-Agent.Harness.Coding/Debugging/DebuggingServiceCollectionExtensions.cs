@@ -17,6 +17,7 @@ public static class DebuggingServiceCollectionExtensions
         services.TryAddSingleton<StandardDebugAdapterFactory>();
         services.TryAddSingleton<DebugPyAdapterFactory>();
         services.TryAddSingleton<GdbAdapterFactory>();
+        services.TryAddSingleton<NetCoreDbgAdapterFactory>();
         services.TryAddSingleton<CodeLldbAdapterFactory>();
         services.TryAddSingleton<DelveAdapterFactory>();
         services.TryAddSingleton<JavaScriptDebugAdapterFactory>();

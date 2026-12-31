@@ -82,6 +82,13 @@ public sealed record DebugRuntimeBinding
     public required RuntimeWorkspaceBinding Workspace { get; init; }
     /// <summary>Gets the invocation-wide process sandbox policy selected by the host.</summary>
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
+
+    /// <summary>
+    /// The limits of a debugger and its program: the agent's own, like those of its commands. When nobody set any, they are still isolated.
+    /// </summary>
+    internal static ProcessIsolationPolicy Limits(ProcessIsolationPolicy agent) =>
+        agent.Mode == ProcessIsolationMode.ProviderDefault ? agent with { Mode = ProcessIsolationMode.Isolated } : agent;
+
     public required DebugEventScope EventScope { get; init; }
     public required DebugRuntimeBindingState State { get; init; }
 

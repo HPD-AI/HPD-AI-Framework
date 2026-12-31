@@ -449,31 +449,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
                         StopProcessTree = true,
                         StopOnRunCancellation = true
                     },
-                    Isolation = new ProcessIsolationPolicy
-                    {
-                        Mode = ProcessIsolationMode.Isolated,
-                        Network = new NetworkEgressPolicy
-                        {
-                            Mode = NetworkEgressMode.Filtered,
-                            AllowedDomains =
-                            [
-                                new DomainRule
-                                {
-                                    Pattern = "localhost",
-                                    Kind = DomainRuleKind.Localhost,
-                                    Reason = "debug-ready-loopback",
-                                },
-                            ],
-                            RequireProxyMediation = false,
-                        },
-                        Interactive = ProcessInteractivePolicy.Default with
-                        {
-                            AllowStdin = true,
-                            AllowLocalBinding = true,
-                        },
-                        Degradation =
-                            ProcessIsolationDegradationPolicy.FailClosed,
-                    },
+                    Isolation = DebugRuntimeBinding.Limits(context.Runtime.ProcessSandbox),
                     Io = ProcessIoSpec.Default with
                     {
                         StandardOutput = ProcessOutputSpec.CaptureAndStream with
