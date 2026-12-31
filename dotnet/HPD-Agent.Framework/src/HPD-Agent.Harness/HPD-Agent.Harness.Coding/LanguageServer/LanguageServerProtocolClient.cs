@@ -26,16 +26,17 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private readonly ConcurrentDictionary<string, LanguageServerDynamicRegistration> _dynamicRegistrations = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
-    private readonly object _diagnosticRegistrationSignalLock = new();
-    private TaskCompletionSource<int> _diagnosticRegistrationSignal =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IProcessInvocationHandle? _environmentProcess;
     private Stream? _stdin;
     private EnvironmentProcessOutputStream? _stdout;
     private volatile string? _ended;
+    // What the server says it works on, and since when.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _work = new(StringComparer.Ordinal);
+    private bool _ready;
     private Task? _readLoop;
     private int _nextRequestId;
-    private int _diagnosticRegistrationVersion;
+    // Counts when the server wants to be asked again: it offers more kinds of diagnostics, or has new ones.
+    private int _diagnosticAsks;
     private bool _shutdownStarted;
 
     public LanguageServerProtocolClient(
@@ -384,66 +385,73 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (request.Mode == LanguageServerDiagnosticMode.None)
             return GetCurrentDiagnosticsForPath(request.Path);
 
-        var timeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.Zero : request.Timeout;
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        var registrationVersion = GetDiagnosticRegistrationVersion();
-        var freshPush = WaitForFreshPushDiagnosticsAsync(request, cancellationToken).AsTask();
-
+        var started = DateTimeOffset.UtcNow;
+        var asksChanged = -1;
+        var askAgainAt = DateTimeOffset.MaxValue;
+        DateTimeOffset? pushedAt = null;
+        var pulled = false;
         while (true)
         {
-            var pull = request.Mode == LanguageServerDiagnosticMode.Workspace
-                ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
-                : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
-
-            if (pull.MatchedRequestedDocument)
-                return GetCurrentDiagnosticsForPath(request.Path);
-
-            var remaining = deadline - DateTimeOffset.UtcNow;
-            if (remaining <= TimeSpan.Zero)
-                return GetFreshOrPartial(request);
-
-            var registrationChange = WaitForDiagnosticRegistrationChangeAsync(
-                registrationVersion,
-                remaining,
-                cancellationToken).AsTask();
-
-            // A server that is still busy with the last change refuses, and is asked again.
-            var delay = Task.Delay(pull.Refused && remaining > AskAgainAfter ? AskAgainAfter : remaining, cancellationToken);
-            var completed = await Task.WhenAny(freshPush, registrationChange, delay).ConfigureAwait(false);
-
-            if (completed == freshPush)
+            var now = DateTimeOffset.UtcNow;
+            if (Volatile.Read(ref _diagnosticAsks) is var changed && changed != asksChanged || now >= askAgainAt)
             {
-                if (await freshPush.ConfigureAwait(false))
-                    return GetCurrentDiagnosticsForPath(request.Path);
-
-                freshPush = WaitForFreshPushDiagnosticsAsync(request, cancellationToken).AsTask();
-                continue;
+                asksChanged = changed;
+                var pull = request.Mode == LanguageServerDiagnosticMode.Workspace
+                    ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
+                    : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
+                pulled |= pull.MatchedRequestedDocument;
+                now = DateTimeOffset.UtcNow;
+                // A server that is still busy with the last change refuses, and is asked again.
+                askAgainAt = pull.Refused ? now + AskAgainAfter : DateTimeOffset.MaxValue;
             }
 
-            if (completed == registrationChange)
+            var pushed = GetFreshPushDiagnostics(request).Length > 0;
+            if (pushed)
+                pushedAt ??= now;
+            var answered = pulled || pushed;
+            // What it found while it still works is worth fixing at once; that it found nothing is not worth much yet.
+            var working = IsWorking(request, answered);
+            if (answered && (!working || HasErrors(request)) && (pulled || now - pushedAt >= request.Debounce))
             {
-                if (await registrationChange.ConfigureAwait(false))
-                {
-                    registrationVersion = GetDiagnosticRegistrationVersion();
-                    continue;
-                }
-            }
-            else if (pull.Refused)
-            {
-                continue;
+                _ready |= !working;
+                return Answers(request);
             }
 
-            return GetFreshOrPartial(request);
+            var limit = !working ? request.Timeout : _ready ? WorkLimit : FirstWorkLimit;
+            if (now - started >= limit)
+            {
+                _ready |= working;
+                if (working)
+                    _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
+                return answered && !working ? Answers(request) : Unfinished(request, pulled);
+            }
+            await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         }
     }
 
+    /// <summary>
+    /// Whether the server says that it works on something this file has to wait for. Until it was ready once, that is all it does, such as reading
+    /// the project. Later only what it began after the change matters to a file it answered for: some read a big project for minutes.
+    /// </summary>
+    private bool IsWorking(LanguageServerDiagnosticRequest request, bool answered) =>
+        _work.Values.Any(began => !_ready || !answered || began >= request.StartedAt);
+
+    private bool HasErrors(LanguageServerDiagnosticRequest request) =>
+        Answers(request).Any(static set => set.Diagnostics.Any(static diagnostic => diagnostic.Severity == LanguageServerDiagnosticSeverity.Error));
+
+    private static readonly TimeSpan LookAfter = TimeSpan.FromMilliseconds(25);
+    private static readonly TimeSpan FirstWorkLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan WorkLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>What the server said about this version of the file; when nothing yet, that, and not what it said about an earlier one.</summary>
-    private IReadOnlyList<LanguageServerDiagnosticSet> GetFreshOrPartial(LanguageServerDiagnosticRequest request) =>
-        GetFreshPushDiagnostics(request) is { Length: > 0 } fresh
-            ? fresh
-            : [new LanguageServerDiagnosticSet
+    /// <summary>What the server said about this version of the file. What it published about an earlier one is not given.</summary>
+    private IReadOnlyList<LanguageServerDiagnosticSet> Answers(LanguageServerDiagnosticRequest request) =>
+        [.. GetCurrentDiagnosticsForPath(request.Path).Where(set => set.Source != LanguageServerDiagnosticSource.Publish || IsFreshDiagnosticSet(set, request))];
+
+    private IReadOnlyList<LanguageServerDiagnosticSet> Unfinished(LanguageServerDiagnosticRequest request, bool pulled) =>
+        [
+            .. Answers(request).Where(set => pulled || set.Source == LanguageServerDiagnosticSource.Publish),
+            new LanguageServerDiagnosticSet
             {
                 Path = request.Path,
                 ServerId = _serverId,
@@ -451,7 +459,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 Version = request.DocumentVersion,
                 ReceivedAt = DateTimeOffset.UtcNow,
                 Partial = true
-            }];
+            },
+        ];
 
     public async ValueTask DisposeAsync()
     {
@@ -577,6 +586,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             ["general"] = new JsonObject
             {
                 ["positionEncodings"] = new JsonArray("utf-16")
+            },
+            ["window"] = new JsonObject
+            {
+                ["workDoneProgress"] = true
             },
             ["textDocument"] = new JsonObject
             {
@@ -796,7 +809,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = new Uri(_root).AbsoluteUri,
+            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -816,7 +829,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             ["id"] = idNode?.DeepClone()
         };
 
-        if (result is null && method is not ("workspace/configuration" or "workspace/workspaceFolders" or "client/registerCapability" or "client/unregisterCapability" or "workspace/diagnostic/refresh"))
+        if (result is null && method is not ("workspace/configuration" or "workspace/workspaceFolders" or "client/registerCapability" or "client/unregisterCapability" or "workspace/diagnostic/refresh" or "window/workDoneProgress/create"))
         {
             response["error"] = new JsonObject
             {
@@ -885,7 +898,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         if (changed)
-            SignalDiagnosticRegistrationChanged();
+            Interlocked.Increment(ref _diagnosticAsks);
 
         return new JsonObject();
     }
@@ -911,7 +924,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         if (changed)
-            SignalDiagnosticRegistrationChanged();
+            Interlocked.Increment(ref _diagnosticAsks);
 
         return new JsonObject();
     }
@@ -919,6 +932,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private JsonObject HandleDiagnosticRefresh()
     {
         DiagnosticsRefreshRequested = true;
+        Interlocked.Increment(ref _diagnosticAsks);
         return new JsonObject();
     }
 
@@ -958,8 +972,31 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return result;
     }
 
+    private void HandleProgress(JsonNode? parameters)
+    {
+        if (parameters?["token"]?.ToJsonString() is not { } token || parameters["value"] is not JsonObject value)
+            return;
+        switch (value["kind"]?.ToString())
+        {
+            case "begin":
+                _work[token] = DateTimeOffset.UtcNow;
+                break;
+            case "report":
+                _work.TryAdd(token, DateTimeOffset.MinValue);
+                break;
+            case "end":
+                _work.TryRemove(token, out _);
+                break;
+        }
+    }
+
     private void HandleNotification(string method, JsonNode? parameters)
     {
+        if (method == "$/progress")
+        {
+            HandleProgress(parameters);
+            return;
+        }
         if (method != LanguageProtocolDescriptors.PublishDiagnosticsNotification.Method)
             return;
 
@@ -990,44 +1027,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             Diagnostics = diagnostics,
             ReceivedAt = DateTimeOffset.UtcNow
         };
-    }
-
-    private async ValueTask<bool> WaitForFreshPushDiagnosticsAsync(
-        LanguageServerDiagnosticRequest request,
-        CancellationToken cancellationToken)
-    {
-        var timeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.Zero : request.Timeout;
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        while (true)
-        {
-            var diagnostics = GetFreshPushDiagnostics(request);
-            if (diagnostics.Length > 0)
-            {
-                if (request.Debounce > TimeSpan.Zero)
-                {
-                    var remaining = deadline - DateTimeOffset.UtcNow;
-                    var debounce = request.Debounce < remaining ? request.Debounce : remaining;
-                    if (debounce > TimeSpan.Zero)
-                        await Task.Delay(debounce, cancellationToken).ConfigureAwait(false);
-
-                    diagnostics = GetFreshPushDiagnostics(request);
-                }
-
-                return diagnostics.Length > 0;
-            }
-
-            if (timeout == TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
-                return false;
-
-            var waitRemaining = deadline - DateTimeOffset.UtcNow;
-            var delay = waitRemaining < TimeSpan.FromMilliseconds(50)
-                ? waitRemaining
-                : TimeSpan.FromMilliseconds(50);
-            if (delay <= TimeSpan.Zero)
-                return false;
-
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     private LanguageServerDiagnosticSet[] GetFreshPushDiagnostics(LanguageServerDiagnosticRequest request)
@@ -1080,55 +1079,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 registration.Method == "textDocument/diagnostic" &&
                 (!requireWorkspaceDiagnostics || registration.WorkspaceDiagnostics))
             .ToArray();
-
-    private int GetDiagnosticRegistrationVersion()
-    {
-        lock (_diagnosticRegistrationSignalLock)
-            return _diagnosticRegistrationVersion;
-    }
-
-    private ValueTask<bool> WaitForDiagnosticRegistrationChangeAsync(
-        int observedVersion,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        Task<int> signalTask;
-        lock (_diagnosticRegistrationSignalLock)
-        {
-            if (_diagnosticRegistrationVersion != observedVersion)
-                return ValueTask.FromResult(true);
-
-            signalTask = _diagnosticRegistrationSignal.Task;
-        }
-
-        return WaitForDiagnosticRegistrationChangeCoreAsync(signalTask, timeout, cancellationToken);
-    }
-
-    private static async ValueTask<bool> WaitForDiagnosticRegistrationChangeCoreAsync(
-        Task<int> signalTask,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        if (timeout <= TimeSpan.Zero)
-            return false;
-
-        var completed = await Task.WhenAny(signalTask, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
-        return completed == signalTask;
-    }
-
-    private void SignalDiagnosticRegistrationChanged()
-    {
-        TaskCompletionSource<int> previous;
-        var version = Interlocked.Increment(ref _diagnosticRegistrationVersion);
-        lock (_diagnosticRegistrationSignalLock)
-        {
-            previous = _diagnosticRegistrationSignal;
-            _diagnosticRegistrationSignal = new TaskCompletionSource<int>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-
-        previous.TrySetResult(version);
-    }
 
     private static string CreateDiagnosticKey(
         string serverId,

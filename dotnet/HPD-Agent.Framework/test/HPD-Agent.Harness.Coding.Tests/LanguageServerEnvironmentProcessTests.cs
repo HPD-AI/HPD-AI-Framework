@@ -137,7 +137,7 @@ public sealed class LanguageServerEnvironmentProcessTests
         var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
         {
             if (method == "textDocument/didOpen")
-                server.Send($$$"""{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"{{{FileUri}}}","version":0,"diagnostics":[{{{Error}}}]}}""");
+                Publish(server, version: 0, Error);
         }, Pushes);
         await using var service = await ServiceAsync(servers);
         await OpenAsync(service);
@@ -150,6 +150,33 @@ public sealed class LanguageServerEnvironmentProcessTests
         new LanguageServerDiagnosticFormatter().FormatMutationDiagnostics("a.fake", "EditFile", diagnostics, new LanguageServerFeedbackOptions())
             .Should().Contain("status=\"unfinished\"").And.Contain("errors in it may be missing here: fake.");
     }
+
+    [Fact]
+    public async Task AServer_ThatSaysItStillWorks_IsWaitedFor()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "initialized")
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"load","value":{"kind":"begin","title":"Reading the project"}}}""");
+            if (method == "textDocument/didOpen")
+                _ = Task.Run(async () =>
+                {
+                    Publish(server, version: 0, "");
+                    await Task.Delay(3000); // longer than the request's own limit
+                    Publish(server, version: 0, Error);
+                    server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"load","value":{"kind":"end"}}}""");
+                });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        var diagnostics = await AskAsync(service, version: 0);
+
+        diagnostics.Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 1);
+    }
+
+    private static void Publish(FakeLanguageServer.Running server, int version, string diagnostics) => server.Send(
+        $$$"""{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"{{{FileUri}}}","version":{{{version}}},"diagnostics":[{{{diagnostics}}}]}}""");
 
     private static ValueTask<LanguageServerOpenResult> OpenAsync(LanguageServerService service) => service.OpenDocumentAsync(
         new LanguageServerDocumentOpenRequest { Path = File, Uri = FileUri, LanguageId = "fake", Text = "text 0", Version = 0 });

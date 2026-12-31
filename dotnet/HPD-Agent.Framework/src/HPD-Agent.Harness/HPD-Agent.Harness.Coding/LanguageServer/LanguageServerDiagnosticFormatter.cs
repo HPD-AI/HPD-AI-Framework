@@ -26,7 +26,7 @@ public sealed class LanguageServerDiagnosticFormatter
         if (unfinished.Length > 0)
         {
             writer.WriteStartElement("message");
-            writer.WriteString($"No answer in time about this version of the file, so errors in it may be missing here: {string.Join(", ", unfinished)}.");
+            writer.WriteString($"Not finished with this version of the file in time, so errors in it may be missing here: {string.Join(", ", unfinished)}.");
             writer.WriteEndElement();
         }
 
