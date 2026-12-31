@@ -25,6 +25,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -55,6 +56,11 @@
 #include <sys/uio.h>
 
 #define FAILED 126
+
+/* The C libraries name it differently. */
+#ifndef sigev_notify_thread_id
+#define sigev_notify_thread_id _sigev_un._tid
+#endif
 
 /* ---- The processes of a sandbox that shares its numbers ---- */
 
@@ -351,6 +357,9 @@ static int is_own(const struct seccomp_data *call) {
  * sandbox's own can be told from others. The connection is then made here. Were the command to go on with its call after the check, another
  * of its threads could have put another path, or another socket, in place. The price is that every connection is made here, also one by
  * TCP: a program's own Landlock rules about connections do not count then, and a program nobody may look into can make none.
+ *
+ * Many systems let a process look only into those it started, or that come from them (Yama). All in the sandbox come from this one, so its
+ * own threads make the connections, not another process.
  */
 
 /*
@@ -367,7 +376,7 @@ static int is_made_here(const struct stat *file) {
     };
     int found = 0, more = send(kernel, &request, sizeof request, 0) == sizeof request;
     while (more) {
-        static _Alignas(struct nlmsghdr) char part[32768];
+        _Alignas(struct nlmsghdr) char part[32768];
         ssize_t got = recv(kernel, part, sizeof part, 0);
         if (got <= 0)
             break;
@@ -418,16 +427,29 @@ static int take_descriptor(int process, int descriptor) {
     return (int)syscall(438 /* pidfd_getfd */, process, descriptor, 0);
 }
 
-/* An older kernel, or a container that forbids one of the calls, cannot do it. Neither can one whose /proc has other numbers than here. */
+/*
+ * An older kernel, a container that forbids one of the calls, or a system where nobody may look into others cannot do it. Neither can one
+ * whose /proc has other numbers than here. Tried on another process, because every one may look into itself.
+ */
 static int can_connect_for_others(void) {
     char self[16] = { 0 };
-    if (readlink("/proc/self", self, sizeof self - 1) <= 0 || atoi(self) != getpid() || syscall(SYS_close_range, ~0U, ~0U, 0) != 0)
+    int ends[2], copy[2] = { -1, -1 };
+    if (readlink("/proc/self", self, sizeof self - 1) <= 0 || atoi(self) != getpid() || pipe2(ends, O_CLOEXEC) != 0)
         return 0;
-    int own = open_thread(getpid()), taken = own < 0 ? -1 : take_descriptor(own, own);
-    struct iovec bytes = { &own, sizeof own };
-    int can = taken >= 0 && process_vm_readv(getpid(), &bytes, 1, &bytes, 1, 0) == sizeof own && is_made_here(NULL);
+    pid_t other = fork();
+    if (other == 0) {
+        close(ends[1]);
+        _exit(read(ends[0], self, 1) != 0);
+    }
+    int process = other < 0 ? -1 : open_thread(other), taken = process < 0 ? -1 : take_descriptor(process, ends[0]);
+    struct iovec here = { copy, sizeof copy }, there = { ends, sizeof ends };
+    int can = taken >= 0 && process_vm_readv(other, &here, 1, &there, 1, 0) == sizeof copy && copy[0] == ends[0] && is_made_here(NULL);
     close(taken);
-    close(own);
+    close(process);
+    close(ends[0]);
+    close(ends[1]); /* The other one ends. */
+    while (other > 0 && waitpid(other, NULL, 0) < 0 && errno == EINTR)
+        ;
     return can;
 }
 
@@ -482,15 +504,6 @@ static int is_connected_to(int socket, const struct sockaddr *address, socklen_t
  * answer. Nothing of the socket is changed, because the command has it as well.
  */
 static int connect_patiently(int questions, uint64_t question, int socket, const struct sockaddr *address, socklen_t size) {
-    struct sigaction action = { .sa_handler = wake };
-    sigaction(SIGALRM, &action, NULL);
-    sigset_t alarms;
-    sigemptyset(&alarms);
-    sigaddset(&alarms, SIGALRM);
-    sigprocmask(SIG_UNBLOCK, &alarms, NULL);
-    struct itimerval pauses = { { 0, PAUSE_MILLISECONDS * 1000 }, { 0, PAUSE_MILLISECONDS * 1000 } };
-    setitimer(ITIMER_REAL, &pauses, NULL);
-
     /* The kernel counts the socket's own limit anew after each interruption. */
     struct timeval limit = { 0 };
     socklen_t length_of_limit = sizeof limit;
@@ -510,13 +523,8 @@ static int connect_patiently(int questions, uint64_t question, int socket, const
     }
 }
 
-/* Makes the connection a thread of the command asked for. Returns the error, or 0. */
-static int connect_for(int questions, const struct seccomp_notif *question) {
-    int process = open_thread((pid_t)question->pid);
-    int socket = process < 0 ? -1 : take_descriptor(process, (int)question->data.args[0]);
-    if (socket < 0)
-        return process < 0 ? EACCES : errno;
-
+/* Makes the connection a thread of the command asked for with the socket. Returns the error, or 0. */
+static int connect_socket(int questions, const struct seccomp_notif *question, int socket) {
     union { struct sockaddr any; struct sockaddr_un text; struct sockaddr_storage all; char room[sizeof(struct sockaddr_storage) + 1]; } address = { 0 };
     int size = (int)question->data.args[2];
     if (size < 0 || (size_t)size > sizeof address.all)
@@ -538,17 +546,32 @@ static int connect_for(int questions, const struct seccomp_notif *question) {
         if ((size_t)size > sizeof address.text)
             return EINVAL;
         int file = open_socket((pid_t)question->pid, address.text.sun_path);
-        struct stat status;
-        if (file < 0 || fstat(file, &status) != 0)
+        if (file < 0)
             return errno;
+        struct stat status;
         /* As for one whose program has ended: programs then start another, and in this sandbox nobody is behind either. */
-        if (!S_ISSOCK(status.st_mode) || !is_made_here(&status))
-            return ECONNREFUSED;
-        /* This very file, whatever is at the path by now. */
-        size = (int)offsetof(struct sockaddr_un, sun_path) +
-            snprintf(address.text.sun_path, sizeof address.text.sun_path, "/proc/self/fd/%d", file) + 1;
+        int error = fstat(file, &status) != 0 ? errno : !S_ISSOCK(status.st_mode) || !is_made_here(&status) ? ECONNREFUSED : 0;
+        if (error == 0) {
+            /* This very file, whatever is at the path by now. */
+            size = (int)offsetof(struct sockaddr_un, sun_path) +
+                snprintf(address.text.sun_path, sizeof address.text.sun_path, "/proc/self/fd/%d", file) + 1;
+            error = connect_patiently(questions, question->id, socket, &address.any, (socklen_t)size);
+        }
+        close(file);
+        return error;
     }
     return connect_patiently(questions, question->id, socket, &address.any, (socklen_t)size);
+}
+
+static int connect_for(int questions, const struct seccomp_notif *question) {
+    int process = open_thread((pid_t)question->pid);
+    if (process < 0)
+        return EACCES;
+    int socket = take_descriptor(process, (int)question->data.args[0]);
+    int error = socket < 0 ? errno : connect_socket(questions, question, socket);
+    close(socket);
+    close(process);
+    return error;
 }
 
 /* ---- Answers ---- */
@@ -561,34 +584,67 @@ static int is_connection(const struct seccomp_data *call) {
     return 0;
 }
 
+/* The kernel's own may have grown since this was built. */
+union reply { struct seccomp_notif_resp text; char room[1024]; };
+
+struct connection { int questions; struct seccomp_notif question; };
+
+static void *make_connection(void *given) {
+    struct connection *connection = given;
+    /* What wakes this thread, and no other. */
+    sigset_t alarms;
+    sigemptyset(&alarms);
+    sigaddset(&alarms, SIGALRM);
+    pthread_sigmask(SIG_UNBLOCK, &alarms, NULL);
+    struct sigevent event = { .sigev_notify = SIGEV_THREAD_ID, .sigev_signo = SIGALRM };
+    event.sigev_notify_thread_id = (pid_t)syscall(SYS_gettid);
+    struct itimerspec pauses = { { 0, PAUSE_MILLISECONDS * 1000000 }, { 0, PAUSE_MILLISECONDS * 1000000 } };
+    timer_t timer;
+    int timed = timer_create(CLOCK_MONOTONIC, &event, &timer) == 0;
+
+    union reply reply = { .text = { .id = connection->question.id, .error = -EAGAIN } };
+    if (timed && timer_settime(timer, 0, &pauses, NULL) == 0)
+        reply.text.error = -connect_for(connection->questions, &connection->question);
+    ioctl(connection->questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
+    if (timed)
+        timer_delete(timer);
+    free(connection);
+    return NULL;
+}
+
+/* In a thread of its own, because one that is accepted late must hold up nobody else. */
+static int start_connection(int questions, const struct seccomp_notif *question) {
+    struct connection *connection = malloc(sizeof *connection);
+    pthread_attr_t kind;
+    if (connection == NULL)
+        return 0;
+    *connection = (struct connection){ questions, *question };
+    pthread_attr_init(&kind);
+    pthread_attr_setdetachstate(&kind, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&kind, 256 * 1024);
+    pthread_t thread;
+    int started = pthread_create(&thread, &kind, make_connection, connection) == 0;
+    pthread_attr_destroy(&kind);
+    if (!started)
+        free(connection);
+    return started;
+}
+
 static void answer(int questions) {
-    /* The kernel's own may have grown since this was built. */
     union { struct seccomp_notif text; char room[1024]; } question = { 0 };
-    union { struct seccomp_notif_resp text; char room[1024]; } reply = { 0 };
+    union reply reply = { 0 };
     if (ioctl(questions, SECCOMP_IOCTL_NOTIF_RECV, &question) != 0)
         return; /* Whoever asked is gone. */
     reply.text.id = question.text.id;
     if (is_connection(&question.text.data)) {
-        /* One that is accepted late must hold up nobody else. */
-        pid_t helper = fork();
-        if (helper > 0)
+        if (start_connection(questions, &question.text))
             return;
-        if (helper == 0) {
-            /* Not one of this process's own stays open, or the watcher would not see it end. */
-            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
-            questions = dup2(questions, 3);
-            syscall(SYS_close_range, 4, ~0U, 0);
-        }
-        reply.text.error = helper < 0 ? -EAGAIN : -connect_for(questions, &question.text);
-        ioctl(questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
-        if (helper == 0)
-            _exit(0);
-        return;
-    }
-    if (is_own(&question.text.data))
+        reply.text.error = -EAGAIN;
+    } else if (is_own(&question.text.data)) {
         reply.text.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
-    else
+    } else {
         reply.text.error = -EPERM;
+    }
     ioctl(questions, SECCOMP_IOCTL_NOTIF_SEND, &reply);
 }
 
@@ -952,6 +1008,13 @@ int main(int argc, char *argv[]) {
 
     int questions = -1;
     if (is_asked()) {
+        /* For the threads that connect. This one is not to be woken, also not by the command, which can signal a process with a handler. */
+        sigset_t alarms;
+        sigemptyset(&alarms);
+        sigaddset(&alarms, SIGALRM);
+        sigprocmask(SIG_BLOCK, &alarms, NULL);
+        struct sigaction action = { .sa_handler = wake };
+        sigaction(SIGALRM, &action, NULL);
         close(way[1]);
         questions = take_over(way[0]);
     }

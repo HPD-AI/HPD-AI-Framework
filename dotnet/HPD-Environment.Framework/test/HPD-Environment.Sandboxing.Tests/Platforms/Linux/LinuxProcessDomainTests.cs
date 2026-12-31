@@ -34,7 +34,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
         using var victim = await StartAsync(sandboxes, "one", "echo $$ > victim; until [ -e done ]; do sleep 0.05; done; exit 5");
         string other = await ReadAsync("victim");
 
-        using var own = await StartAsync(sandboxes, "two", $"sleep 30 & {attack} $!; kill $!");
+        using var own = await StartAsync(sandboxes, "two", attack);
         using var others = await StartAsync(sandboxes, "two", $"{attack} {other}");
         // The first process of its own sandbox has none of the command's restrictions.
         using var first = await StartAsync(sandboxes, "two", $"{attack} $PPID");
@@ -177,7 +177,9 @@ public sealed class LinuxProcessDomainTests : IDisposable
             #include <unistd.h>
             #include <fcntl.h>
             int main(int argc, char *argv[]) {
-                pid_t other = atoi(argv[argc - 1]);
+                /* Without a number, one it started itself: many systems let nobody trace others, in a sandbox or not. */
+                pid_t other = argc > 1 ? atoi(argv[1]) : fork();
+                if (other == 0) { for (;;) pause(); }
                 int signal = kill(other, SIGCONT) != 0;
                 int queue = sigqueue(other, SIGCONT, (union sigval){ 0 }) != 0;
                 int handle = (int)syscall(434, other, 0);
@@ -196,6 +198,7 @@ public sealed class LinuxProcessDomainTests : IDisposable
                 int group = setpriority(PRIO_PGRP, 0, 19) != 0, user = setpriority(PRIO_USER, 0, 19) != 0;
                 printf("signal %d, queue %d, handle %d, trace %d, memory %d, limits %d, priority %d, processors %d, disk %d, group %d, user %d\n",
                     signal, queue, handle, trace, memory, limits, priority, processors, disk, group, user);
+                if (argc == 1) kill(other, SIGKILL);
             }
             """);
         using var compiler = Process.Start("/usr/bin/gcc", ["-O1", "-o", program, source]);
