@@ -103,6 +103,8 @@ static ContainerRequest Request(string command, string files, string folder)
     if (System.Environment.GetEnvironmentVariable("PROBE_HOME") == "real")
         foreach (var name in new[] { "USERPROFILE", "LOCALAPPDATA", "APPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "PUBLIC" }) values[name] = System.Environment.GetEnvironmentVariable(name)!;
     values["DOTNET_EnableDiagnostics"] = "0";
+    if (System.Environment.GetEnvironmentVariable("PROBE_MODULES") is not null)
+        values["PSModulePath"] = values["SystemRoot"] + @"\System32\WindowsPowerShell\v1.0\Modules;" + values["ProgramFiles"] + @"\WindowsPowerShell\Modules";
     var policy = new FilesystemPolicy { ReadwritePaths = { folder } };
     if (files == "drive") { policy.ReadonlyPaths.Add(@"C:\"); policy.DeniedPaths.Add(@"C:\Users"); }
     var inner = new Containment.ProcessContainer();

@@ -1,74 +1,33 @@
-# Temporary: Microsoft's MXC built by us, without what sends reports to Microsoft, and the tools in it.
+# Temporary: Windows PowerShell in MXC, with Microsoft's library and with ours.
 name: tmp windows probe
 on:
   push:
     branches: [hpd/loving-pasteur-78m725]
     paths: [".github/workflows/tmp-probe.yml"]
-permissions:
-  contents: read
+permissions: { contents: read, actions: read }
 concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix: { include: [{ runner: windows-11-arm, arch: arm64 }, { runner: windows-latest, arch: x64 }] }
-    name: build (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+  powershell:
+    strategy: { fail-fast: false, matrix: { library: [theirs, ours], machine: [1, 2] } }
+    name: powershell ${{ matrix.library }} ${{ matrix.machine }}
+    runs-on: windows-11-arm
+    timeout-minutes: 15
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { repository: microsoft/mxc, ref: 6ed7dd96129b1acce9abcf612a353e5ef93cf20c, path: mxc, persist-credentials: false }
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: "10.0.x\n11.0.x" }
-      - name: Build the library
-        env: { MXC_TELEMETRY_COMPONENT_PATH: "" }
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          # The switch above, and for certain: what it would read is not there.
-          Move-Item mxc/src/mxc-sdk/resources/telemetry-component $env:RUNNER_TEMP/component
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          cd mxc/sdk/dotnet/Microsoft.Mxc.Sdk; rustc -vV
-          dotnet build -c Release -f net10.0 -o $env:RUNNER_TEMP/ours
-          "RESULT built in $([int]$clock.Elapsed.TotalMinutes) min"
-      - name: Is anything of it left
-        run: |
-          $probe = 'dotnet/HPD-Environment.Framework/test/Probe'
-          dotnet publish $probe -c Release -r win-${{ matrix.arch }} --self-contained -o C:\theirs; if ($LASTEXITCODE) { exit 1 }
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class C { [DllImport("component.dll", EntryPoint="mxc_telemetry_metadata_v1")] static extern IntPtr F(); public static string Group() => Marshal.PtrToStringUTF8(F()).Split((char)59)[1]; public static int Find(byte[] all, byte[] what) => all.AsSpan().IndexOf(what); }'
-          Copy-Item $env:RUNNER_TEMP/component/${{ matrix.arch }}/mxc_telemetry.dll "$env:SystemRoot\System32\component.dll"
-          $group = [Guid]::Parse([C]::Group()).ToByteArray()
-          $found = @{}
-          foreach ($one in @{ n = 'theirs'; f = 'C:\theirs\mxc_ffi.dll' }, @{ n = 'ours'; f = "$env:RUNNER_TEMP/ours/mxc_ffi.dll" }) {
-            $bytes = [IO.File]::ReadAllBytes($one.f); $at = [C]::Find($bytes, $group)
-            $found[$one.n] = $at -ge 0; "RESULT $($one.n): $([math]::Round($bytes.Length / 1MB, 1)) MB, Microsoft's group for reports is in it: $($at -ge 0), signed: $((Get-AuthenticodeSignature $one.f).Status)"
+      - uses: actions/download-artifact@v4
+        with: { name: mxc-arm64, path: ours, run-id: 53178408871, github-token: "${{ github.token }}" }
+      - run: |
+          $to = "$env:ProgramFiles\probe"
+          dotnet publish dotnet/HPD-Environment.Framework/test/Probe -c Release -r win-arm64 --self-contained -o "$to"
+          if ('${{ matrix.library }}' -eq 'ours') { foreach ($f in 'mxc_ffi.dll', 'Microsoft.Mxc.Sdk.dll') { Copy-Item -Force (Get-ChildItem -Recurse ours -Filter $f)[0].FullName $to } }
+          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/*.mjs $to; "RESULT ${{ matrix.library }}: $((Get-Item $to\mxc_ffi.dll).Length)"
+          $env:QUIET = '1'; $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          foreach ($n in 1..3) {
+            Remove-Item Env:PROBE_MODULES -ErrorAction Ignore
+            node $to\refused.mjs "plain$n" $ps -NoProfile -NonInteractive -Command "cmd /c echo hi | Select-String hi"
+            $env:PROBE_MODULES = '1'
+            node $to\refused.mjs "modules$n" $ps -NoProfile -NonInteractive -Command "cmd /c echo hi | Select-String hi"
           }
-          if (-not $found.theirs) { throw 'the check finds nothing in the published library either' }
-          if ($found.ours) { throw 'our library would report' }
-      - name: Put ours in place of theirs
-        run: |
-          $to = "$env:ProgramFiles\probe"; Copy-Item -Recurse C:\theirs $to
-          foreach ($f in 'mxc_ffi.dll', 'Microsoft.Mxc.Sdk.dll') { Copy-Item -Force "$env:RUNNER_TEMP/ours/$f" $to; "RESULT $f is ours: $((Get-FileHash $to\$f).Hash -eq (Get-FileHash $env:RUNNER_TEMP/ours/$f).Hash)" }
-          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/tools/* $to; Copy-Item dotnet/HPD-Environment.Framework/test/Probe/*.mjs $to
-          Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
-          Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
-          Set-Content "$env:USERPROFILE\probe-secret.txt" secret
-          $v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"; "RESULT Windows $($v.DisplayVersion) $($v.CurrentBuild).$($v.UBR)"
-          & $to\probe.exe info
-      - name: Tools
-        if: matrix.arch == 'arm64'
-        run: node "$env:ProgramFiles\probe\drive.mjs" tools parents
-      - name: A program for the .NET that is part of Windows
-        if: matrix.arch == 'arm64'
-        run: |
-          $to = "$env:ProgramFiles\probe"; $env:QUIET = '1'
-          Set-Content fx.cs 'class P { static void Main() { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); var c = new System.Net.Sockets.TcpClient(); c.Connect((System.Net.IPEndPoint)l.LocalEndpoint); var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c echo child") { UseShellExecute = false, RedirectStandardOutput = true }); System.Console.WriteLine(p.StandardOutput.ReadToEnd() + System.Environment.Version + " connected " + c.Connected + ", ready after " + (int)(System.DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds + " ms"); } }'
-          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:$to\fx.exe fx.cs
-          "RESULT outside: $((& $to\fx.exe) -join ' ')"
-          foreach ($n in 1..4) { node $to\refused.mjs "fx$n" $to\fx.exe; node $to\refused.mjs "cmd$n" "$env:SystemRoot\System32\cmd.exe" /d /c echo hi }
-      - name: Ways out
-        if: matrix.arch == 'arm64'
-        run: '& "$env:ProgramFiles\probe\probe.exe" escapes'
-      - uses: actions/upload-artifact@v4
-        with: { name: "mxc-${{ matrix.arch }}", path: "${{ runner.temp }}/ours/*.dll", retention-days: 7 }
