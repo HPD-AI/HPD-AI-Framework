@@ -10,14 +10,14 @@ using HPD.ML.Transforms;
 /// <summary>What a model says it takes and gives, and that the file keeps it.</summary>
 public class ContractTests
 {
-    private static IDataHandle Houses() => InMemoryDataHandle.FromColumns(
+    private static IDataHandle Houses() => Table.From(
         ("Id", new[] { "a", "b", "c", "d" }),
         ("Size", new float[] { 50, 80, 120, 200 }),
         ("Rooms", new float[] { 2, 3, 4, 6 }),
         ("Price", new float[] { 100, 160, 240, 400 }),
         ("Sold", new[] { false, true, false, true }));
 
-    private static string[] Names(ISchema schema) => [.. schema.Columns.Select(c => c.Name)];
+    private static string[] Names(DataSchema schema) => [.. schema.Fields.Select(c => c.Name)];
 
     private static ModelOperation Predicting(IModel model) => Assert.Single(model.Contract!.Operations);
 
@@ -60,7 +60,7 @@ public class ContractTests
     public void ALabelThatAStepTurnsIntoNumbers_IsNotAnInput()
     {
         var keys = new Dictionary<string, int> { ["small"] = 0, ["large"] = 1 };
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Size", new float[] { 1, 2, 8, 9 }),
             ("Kind", new[] { "small", "small", "large", "large" }));
 
@@ -71,7 +71,7 @@ public class ContractTests
         Assert.Equal(["Size"], Names(Predicting(model).Inputs));
         Assert.DoesNotContain("Kind", Names(Predicting(model).Outputs));
         var row = model.PredictOne(("Size", 9f));
-        Assert.NotNull(row.Schema.FindByName("PredictedLabel"));
+        Assert.NotNull(row.Schema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -93,9 +93,9 @@ public class ContractTests
             | ITransform.Concatenate("Features", "Size", "Rooms")
             | ILearner.LogisticRegression("Sold")).Fit(Houses());
 
-        var row = model.PredictOne([.. Predicting(model).Inputs.Columns.Select(c => (c.Name, (object)100f))]);
+        var row = model.PredictOne([.. Predicting(model).Inputs.Fields.Select(c => (c.Name, (object)100f))]);
 
-        Assert.All(Predicting(model).Outputs.Columns, c => Assert.NotNull(row.Schema.FindByName(c.Name)));
+        Assert.All(Predicting(model).Outputs.Fields, c => Assert.NotNull(row.Schema.Find(c.Name)));
     }
 
     [Fact]
@@ -111,8 +111,8 @@ public class ContractTests
         Assert.Equal(Describe(before.Inputs), Describe(after.Inputs));
         Assert.Equal(Describe(before.Outputs), Describe(after.Outputs));
 
-        static string[] Describe(ISchema schema)
-            => [.. schema.Columns.Select(c => $"{c.Name} {c.Type.ClrType.Name} {c.Type.IsVector}")];
+        static string[] Describe(DataSchema schema)
+            => [.. schema.Fields.Select(c => $"{c.Name} {c.Type}")];
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public class ContractTests
     [Fact]
     public void AStepThatDoesNotSayWhatItReads_GivesNoContract_AndTheModelIsNotSaved()
     {
-        var model = (new LambdaTransform(row => row, schema => schema)
+        var model = (new LambdaTransform(batch => batch, schema => schema)
             | ITransform.Concatenate("Features", "Size", "Rooms")
             | ILearner.OrdinaryLeastSquares("Price")).Fit(Houses());
 

@@ -5,7 +5,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Replaces missing/NaN/null values with a replacement value.
+/// Replaces missing values, NaN and empty texts with a replacement value. A column of whole numbers, or of yes and
+/// no, that gets a fraction becomes a column of doubles.
 /// </summary>
 public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
 {
@@ -26,46 +27,66 @@ public sealed class MissingValueReplaceTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         // The column is made anew, as its values are not those that came in.
-        var column = inputSchema.FindByName(_columnName);
-        return column is null
-            ? inputSchema
-            : inputSchema.MergeHorizontal(
-                new Schema([new Column(column.Name, column.Type, column.Annotations)]), ConflictPolicy.LastWriterWins);
-    }
+        => inputSchema.Find(_columnName) is { } column
+            ? ColumnSteps.OutputSchema(inputSchema, _columnName, null, OutputType(column.Type))
+            : inputSchema;
+
+    private DataType OutputType(DataType type)
+        => type.Kind is >= DataKind.Bool and <= DataKind.UInt64 && _replacement.Value is float or double or decimal
+            && Convert.ToDouble(_replacement.Value) is var number && !double.IsInteger(number)
+                ? DataType.Float64
+                : type;
 
     public IDataHandle Apply(IDataHandle input)
     {
-        // The learner always gives a float. In a column of doubles it is stored as one, like the values around it.
-        var type = input.Schema.FindByName(_columnName)?.Type;
-        var value = type is { IsVector: false } && type.ClrType == typeof(double) && _replacement.Value is float number
-            ? (double)number
-            : _replacement.Value;
-        return new ColumnsDataHandle(input, input.Schema, (type?.IsVector, value) switch
+        var schema = this.OutputSchemaFor(input.Schema);
+        return ColumnSteps.Apply(input, schema, _columnName, null, batch =>
         {
-            (false, float f) when type!.ClrType == typeof(float) => Numbers(f),
-            (false, double d) when type!.ClrType == typeof(double) => Numbers(d),
-            _ => ComputedColumns.One(_columnName, _columnName, row => Replaced(row, value))
+            var column = batch[_columnName];
+            var type = schema[_columnName].Type;
+            bool any = false;
+            for (int row = 0; row < batch.Rows && !any; row++)
+                any = ColumnSteps.IsMissing(column, row);
+            if (!any && type.Equals(column.Type))
+                return column.Retain();
+
+            return (column.Type.Kind, type.Kind) switch
+            {
+                (DataKind.Float32, _) => Filled<float>(column),
+                (DataKind.Float64, _) => Filled<double>(column),
+                (DataKind.Int32, DataKind.Int32) => Filled<int>(column),
+                (DataKind.Int64, DataKind.Int64) => Filled<long>(column),
+                _ => Replaced(column, type)
+            };
         });
     }
 
-    private object? Replaced(IRow row, object value)
-        => LateValue.Of(row, _columnName) is var stored && IsMissing(stored) ? value : stored;
+    private ColumnData Filled<T>(ColumnData column) where T : unmanaged, INumber<T>
+    {
+        using var one = ColumnData.FromArray(new[] { _replacement.Value }, column.Type);
+        var value = one.Column<T>()[0];
+        var view = column.Column<T>();
+        var there = view.Validity;
+        var values = view.Values.ToArray();
+        for (int row = 0; row < values.Length; row++)
+            if (!there[row] || T.IsNaN(values[row]))
+                values[row] = value;
+        return ColumnData.From<T>(values, column.Type);
+    }
 
-    /// <summary>The same for a column of plain numbers.</summary>
-    private ComputedColumns Numbers<T>(T value) where T : struct, IFloatingPoint<T>
-        => ComputedColumns.One(_columnName, _columnName, row
-            => row.TryGetValue<T>(_columnName, out var stored)
-                ? T.IsNaN(stored) ? value : stored
-                : IsMissing(row.GetValue<object>(_columnName)) ? value : row.GetValue<T>(_columnName));
-
-    internal static bool IsMissing(object? value)
-        => value is null
-            || (value is float f && float.IsNaN(f))
-            || (value is double d && double.IsNaN(d))
-            || (value is string s && string.IsNullOrWhiteSpace(s));
+    private ColumnData Replaced(ColumnData column, DataType type)
+    {
+        // A yes or no column takes the 0 and 1 of a learner.
+        var value = type.Kind == DataKind.Bool && _replacement.Value is 0f or 1f
+            ? _replacement.Value is 1f
+            : _replacement.Value;
+        var values = new object?[column.Length];
+        for (int row = 0; row < values.Length; row++)
+            values[row] = ColumnSteps.IsMissing(column, row) ? value : column.GetValue(row);
+        return ColumnData.FromArray(values, type);
+    }
 }
 
 /// <summary>
@@ -95,22 +116,18 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
 
         var values = new List<float>();
-        using var cursor = input.TrainData.GetCursor([_columnName]);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var val = cursor.Current.GetValue<object>(_columnName);
-            if (val is float f && !float.IsNaN(f)) values.Add(f);
-            else if (val is double d && !double.IsNaN(d)) values.Add((float)d);
-            else if (val is int i) values.Add(i);
-        }
+        foreach (var batch in input.TrainData.Batches(new() { Columns = [_columnName] }, ct))
+            using (batch)
+                foreach (double value in batch.ReadDoubles(_columnName, MissingNumbers.NaN))
+                    if (!double.IsNaN(value))
+                        values.Add((float)value);
 
         float replacement = _strategy switch
         {

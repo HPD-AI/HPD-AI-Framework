@@ -7,7 +7,7 @@ using System.Text;
 /// </summary>
 internal sealed class CheckpointFolder : IDisposable
 {
-    private const string Format = "hpd-ml-checkpoint-3";
+    private const string Format = "hpd-ml-checkpoint-4";
 
     private readonly string _folder, _last, _before, _temporary;
     private readonly FileStream _lock;

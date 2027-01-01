@@ -49,26 +49,39 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var extra = new Schema([
-            new Column("Alert", FieldType.Scalar<bool>()),
-            new Column("RawScore", FieldType.Scalar<float>()),
-            new Column("Magnitude", FieldType.Scalar<float>())
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
-    }
+    private static readonly DataField[] Added =
+    [
+        new("Alert", DataType.Bool),
+        new("RawScore", DataType.Float32),
+        new("Magnitude", DataType.Float32)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public SpectralResidualState InitializeState() => new(_windowSize);
 
-    public (SpectralResidualState NextState, IRow Output) ProcessRow(SpectralResidualState state, IRow input)
+    public (SpectralResidualState NextState, ColumnBatch Output) Process(SpectralResidualState state, ColumnBatch rows)
     {
-        double observation = input.GetValue<float>(_inputColumn);
+        var values = rows.ReadSingles(_inputColumn);
+        var alert = new bool[values.Length];
+        var rawScore = new float[values.Length];
+        var magnitude = new float[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            (alert[i], rawScore[i], magnitude[i]) = Step(state, values[i]);
+
+        return (state, rows.With(
+            (Added[0], ColumnData.From<bool>(alert)),
+            (Added[1], ColumnData.From<float>(rawScore)),
+            (Added[2], ColumnData.From<float>(magnitude))));
+    }
+
+    private (bool Alert, float RawScore, float Magnitude) Step(SpectralResidualState state, double observation)
+    {
         state.Window.Push(observation);
         state.RowCount++;
 
         if (!state.Window.IsFull)
-            return (state, MakeOutput(input, false, 0, 0));
+            return (false, 0, 0);
 
         int n = state.Window.Count;
         var series = new double[n];
@@ -132,23 +145,10 @@ public sealed class SpectralResidualDetector : IScanTransform<SpectralResidualSt
         double score = Math.Abs(saliency[last] - localMean) / Math.Max(localMean, 1e-10);
         bool alert = score >= _threshold;
 
-        return (state, MakeOutput(input, alert, (float)score, (float)saliency[last]));
+        return (alert, (float)score, (float)saliency[last]);
     }
 
     public IStateSerializer<SpectralResidualState> StateSerializer => new SpectralResidualStateSerializer(_windowSize);
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ScanDataHandle<SpectralResidualState>(this, input);
-
-    private IRow MakeOutput(IRow input, bool alert, float score, float magnitude)
-    {
-        var schema = GetOutputSchema(input.Schema);
-        var values = new Dictionary<string, object>();
-        foreach (var col in input.Schema.Columns)
-            values[col.Name] = LateValue.Of(input, col.Name)!;
-        values["Alert"] = alert;
-        values["RawScore"] = score;
-        values["Magnitude"] = magnitude;
-        return new DictionaryRow(schema, values);
-    }
+    public IDataHandle Apply(IDataHandle input) => input.Scan(this);
 }

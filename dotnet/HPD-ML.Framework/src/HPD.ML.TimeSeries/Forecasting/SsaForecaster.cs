@@ -46,29 +46,41 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    internal static DataField[] Added(int horizon)
     {
-        var extra = new Schema([
-            new Column("Forecast", FieldType.Vector<float>(_horizon)),
-            new Column("LowerBound", FieldType.Vector<float>(_horizon)),
-            new Column("UpperBound", FieldType.Vector<float>(_horizon))
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
+        var type = DataType.Vector(DataType.Float32, horizon);
+        return [new("Forecast", type), new("LowerBound", type), new("UpperBound", type)];
     }
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added(_horizon));
 
     public SsaForecastState InitializeState() => new(_params);
 
-    public (SsaForecastState NextState, IRow Output) ProcessRow(SsaForecastState state, IRow input)
+    public (SsaForecastState NextState, ColumnBatch Output) Process(SsaForecastState state, ColumnBatch rows)
     {
-        double observation = input.GetValue<float>(_inputColumn);
+        var values = rows.ReadSingles(_inputColumn);
+        var forecasts = new float[checked(values.Length * _horizon)];
+        var lower = new float[forecasts.Length];
+        var upper = new float[forecasts.Length];
+        for (int i = 0; i < values.Length; i++)
+            Step(state, values[i],
+                forecasts.AsSpan(i * _horizon, _horizon), lower.AsSpan(i * _horizon, _horizon), upper.AsSpan(i * _horizon, _horizon));
+
+        var added = Added(_horizon);
+        return (state, rows.With(
+            (added[0], ColumnData.From<float>(forecasts, added[0].Type)),
+            (added[1], ColumnData.From<float>(lower, added[1].Type)),
+            (added[2], ColumnData.From<float>(upper, added[2].Type))));
+    }
+
+    /// <summary>Leaves the spans at 0 while there is less history than the window.</summary>
+    private void Step(SsaForecastState state, double observation, Span<float> forecast, Span<float> lower, Span<float> upper)
+    {
         state.ObservationWindow.Push(observation);
         state.RowCount++;
 
         if (!state.ObservationWindow.IsFull)
-        {
-            var empty = new float[_horizon];
-            return (state, MakeOutput(input, empty, empty, empty));
-        }
+            return;
 
         // Forecast h steps using AR coefficients
         var alpha = state.Parameters.AutoRegressiveCoefficients;
@@ -86,12 +98,9 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
             extended[L + h] = predicted;
         }
 
-        var forecast = new float[_horizon];
         for (int h = 0; h < _horizon; h++)
             forecast[h] = (float)extended[L + h];
 
-        var lower = new float[_horizon];
-        var upper = new float[_horizon];
         var margins = Margins();
         for (int h = 0; h < _horizon; h++)
         {
@@ -109,22 +118,16 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
                 dot += evecs[k * L + i] * state.ObservationWindow[state.ObservationWindow.Count - L + i];
             state.SsaStateVector[k] = dot;
         }
-
-        return (state, MakeOutput(input, forecast, lower, upper));
     }
 
     public IReadOnlyList<string> OperationNames => ["forecast"];
 
-    public IReadOnlyList<ModelOperation> Operations(ISchema trainedOn)
+    public IReadOnlyList<ModelOperation> Operations(DataSchema trainedOn)
         =>
         [
             new("forecast",
-                new Schema([trainedOn.FindByName(_inputColumn)!]),
-                new Schema([
-                    new Column("Forecast", FieldType.Scalar<float[]>()),
-                    new Column("LowerBound", FieldType.Scalar<float[]>()),
-                    new Column("UpperBound", FieldType.Scalar<float[]>())
-                ]),
+                new DataSchema(trainedOn.Find(_inputColumn)!),
+                new DataSchema(Answered),
                 [new("horizon", SettingType.WholeNumber, _horizon, Min: 1, Max: LongestHorizon)],
                 Stateful: true)
         ];
@@ -133,37 +136,56 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
     public IScanning Scanning(string operation, IReadOnlyDictionary<string, object> settings)
         => new SsaForecaster(_params, _inputColumn, (int)settings["horizon"], _confidenceLevel);
 
+    /// <summary>The columns of the answer to "forecast", whose length a setting says.</summary>
+    private static readonly DataField[] Answered =
+    [
+        new("Forecast", DataType.List(DataType.Float32)),
+        new("LowerBound", DataType.List(DataType.Float32)),
+        new("UpperBound", DataType.List(DataType.Float32))
+    ];
+
     /// <summary>One row with the forecast, or none while there is less history than the window.</summary>
-    public IDataHandle Answer(string operation, IRow? last, long rows)
+    public IDataHandle Answer(string operation, ColumnBatch? last, long rows)
     {
-        float[][] Column(string name) => last is null || rows < _params.WindowSize ? [] : [last.GetValue<float[]>(name)];
-        return InMemoryDataHandle.FromColumns(
-            ("Forecast", Column("Forecast")), ("LowerBound", Column("LowerBound")), ("UpperBound", Column("UpperBound")));
+        int answers = last is null || rows < _params.WindowSize ? 0 : 1;
+        var schema = new DataSchema(Answered);
+        return Table.From(schema, [new ColumnBatch(schema, [.. Answered.Select(field => ColumnData.FromArray(
+            answers == 0 ? Array.Empty<float[]>() : [(float[])last![field.Name].GetValue(last.Rows - 1)!], field.Type))], answers)]);
     }
 
     public IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings)
     {
         var state = Scanning(operation, settings).Start();
-        IRow? last = null;
-        int count = 0;
-        using (var cursor = rows.GetCursor([_inputColumn]))
-            while (cursor.MoveNext())
-            {
-                last = state.Push(cursor.Current);
-                count++;
-            }
+        ColumnBatch? last = null;
+        long count = 0;
+        try
+        {
+            foreach (var batch in rows.Batches(new() { Columns = [_inputColumn] }))
+                using (batch)
+                {
+                    if (batch.Rows == 0)
+                        continue;
+                    using var answered = state.Push(batch);
+                    last?.Dispose();
+                    last = answered.Slice(answered.Rows - 1, 1);
+                    count += batch.Rows;
+                }
 
-        if (count < _params.WindowSize)
-            throw new ArgumentException(
-                $"A forecast needs at least {_params.WindowSize} rows of history, but there are {count}.");
+            if (count < _params.WindowSize)
+                throw new ArgumentException(
+                    $"A forecast needs at least {_params.WindowSize} rows of history, but there are {count}.");
 
-        return Answer(operation, last, count);
+            return Answer(operation, last, count);
+        }
+        finally
+        {
+            last?.Dispose();
+        }
     }
 
     public IStateSerializer<SsaForecastState> StateSerializer => new SsaForecastStateSerializer(_params);
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ScanDataHandle<SsaForecastState>(this, input);
+    public IDataHandle Apply(IDataHandle input) => input.Scan(this);
 
     /// <summary>
     /// How far the range reaches to each side, at each step ahead. An error one step ahead is carried into the later
@@ -212,17 +234,5 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
                 + 4.374664141464968) * t + 2.938163982698783)
             / ((((0.007784695709041462 * t + 0.3224671290700398) * t + 2.445134137142996) * t + 3.754408661907416) * t + 1);
         return p < 0.5 ? tail : -tail;
-    }
-
-    private IRow MakeOutput(IRow input, float[] forecast, float[] lower, float[] upper)
-    {
-        var schema = GetOutputSchema(input.Schema);
-        var values = new Dictionary<string, object>();
-        foreach (var col in input.Schema.Columns)
-            values[col.Name] = LateValue.Of(input, col.Name)!;
-        values["Forecast"] = forecast;
-        values["LowerBound"] = lower;
-        values["UpperBound"] = upper;
-        return new DictionaryRow(schema, values);
     }
 }

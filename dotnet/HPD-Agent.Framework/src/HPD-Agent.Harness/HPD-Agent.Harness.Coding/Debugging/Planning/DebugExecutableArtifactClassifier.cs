@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
 
 internal enum DebugExecutableArtifactKind
@@ -21,7 +23,7 @@ internal interface IDebugExecutableArtifactClassifier
 /// <summary>
 /// Associates a managed artifact only when its canonical path exactly matches evaluated project output.
 /// </summary>
-internal sealed class DotNetDebugExecutableArtifactClassifier(
+internal sealed partial class DotNetDebugExecutableArtifactClassifier(
     IDotNetDebugProjectEvaluator evaluator) : IDebugExecutableArtifactClassifier
 {
     public async ValueTask<DebugExecutableArtifactClassification> ClassifyAsync(
@@ -48,11 +50,13 @@ internal sealed class DotNetDebugExecutableArtifactClassifier(
         foreach (var project in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Only the folders of its output say how it was built: those above the project may have any name.
+            var output = Path.GetRelativePath(Path.GetDirectoryName(project)!, context.CanonicalTargetPath);
             var evaluation = await evaluator.EvaluateAsync(new()
             {
                 CanonicalProjectPath = project,
-                Configuration = InferConfiguration(context.CanonicalTargetPath),
-                TargetFramework = InferTargetFramework(context.CanonicalTargetPath),
+                Configuration = InferConfiguration(output),
+                TargetFramework = InferTargetFramework(output),
                 ProcessExecution = process,
                 ProcessSandbox = context.Runtime.ProcessSandbox,
                 RuntimeWorkspace = context.RuntimeWorkspace,
@@ -88,10 +92,11 @@ internal sealed class DotNetDebugExecutableArtifactClassifier(
     }
 
     private static string? InferTargetFramework(string artifact)
-        => Segments(artifact).FirstOrDefault(segment =>
-            segment.StartsWith("net", StringComparison.OrdinalIgnoreCase) &&
-            segment.Length > 3 &&
-            segment.Skip(3).Any(char.IsDigit));
+        => Segments(artifact).LastOrDefault(static segment => TargetFrameworkName().IsMatch(segment));
+
+    /// <summary>Such as net10.0, net10.0-windows, net48, netcoreapp3.1.</summary>
+    [GeneratedRegex(@"^net(coreapp|standard)?\d+(\.\d+)*(-[a-z]+[\d.]*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TargetFrameworkName();
 
     private static IReadOnlyList<string> Segments(string path)
         => path.Split(

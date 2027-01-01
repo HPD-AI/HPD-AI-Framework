@@ -37,7 +37,7 @@ public sealed class ComposedTransform : ITransform
 
     public TransformProperties Properties { get; }
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
         var schema = inputSchema;
         foreach (var t in _transforms)

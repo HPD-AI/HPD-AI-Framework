@@ -51,8 +51,21 @@ public class MlxRecomputeTests
     [MlxFact]
     public void WhatIsRecomputed_IsNotKept_AndTheNumbersAreTheSame()
     {
-        var kept = Train(recompute: false);
-        var again = Train(recompute: true);
+        // MLX queues work ahead of the device, and lets go of what a piece of work held only when that is done. So unless
+        // it is short of memory, the peak counts all that was queued, whatever a step keeps: on a Mac's graphics processor
+        // that is every value of the step, and what is computed again comes on top. With a limit of 0 it waits as it does
+        // when memory runs out, and what is left is what the step needs.
+        long limit = MlxLibrary.MemoryLimit(0);
+        (float[] Numbers, long Peak) kept, again;
+        try
+        {
+            kept = Train(recompute: false);
+            again = Train(recompute: true);
+        }
+        finally
+        {
+            MlxLibrary.MemoryLimit(limit);
+        }
 
         Near.Check(kept.Numbers, again.Numbers, 1e-4f, "losses");
         // Six blocks each keep 2048 rows of 2048 numbers, 16 MB. What MLX holds at once also has the weights, the

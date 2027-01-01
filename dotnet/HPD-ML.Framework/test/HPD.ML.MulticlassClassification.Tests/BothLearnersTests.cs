@@ -26,16 +26,16 @@ public class BothLearnersTests
         var learner = Learner(name, classes: 3);
         var scored = learner.Fit(data).Apply(data);
 
-        Assert.Equal(["Features", "Label", "Score", "PredictedLabel"], scored.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["Features", "Label", "Score", "PredictedLabel"], scored.Schema.Fields.Select(c => c.Name));
         foreach (var schema in new[] { scored.Schema, learner.GetOutputSchema(data.Schema) })
         {
-            Assert.Equal((typeof(float), true, 3), (schema.FindByName("Score")!.Type.ClrType, schema.FindByName("Score")!.Type.IsVector, schema.FindByName("Score")!.Type.Dimensions!.Single()));
-            Assert.Equal((typeof(uint), false), (schema.FindByName("PredictedLabel")!.Type.ClrType, schema.FindByName("PredictedLabel")!.Type.IsVector));
+            Assert.Equal(DataType.Vector(DataType.Float32, 3), schema["Score"].Type);
+            Assert.Equal(DataType.UInt32, schema["PredictedLabel"].Type);
         }
         var probabilities = Column<float[]>(scored, "Score");
         Assert.All(probabilities, p => Assert.Equal(1, p.Sum(), 1e-6));
         Assert.Equal(probabilities.Select(p => (uint)Array.IndexOf(p, p.Max())), Column<uint>(scored, "PredictedLabel"));
-        Assert.True(Column<int>(scored, "PredictedLabel").Zip(Y).Count(p => p.First == p.Second) >= 16);
+        Assert.True(Column<uint>(scored, "PredictedLabel").Zip(Y).Count(p => p.First == p.Second) >= 16);
     }
 
     [Theory]
@@ -43,8 +43,8 @@ public class BothLearnersTests
     public void WithoutNumberOfClasses_TheSizeOfScoreIsKnownAfterTraining(string name)
     {
         var data = Rows(X, Y);
-        Assert.Null(Learner(name).GetOutputSchema(data.Schema).FindByName("Score")!.Type.Dimensions);
-        Assert.Equal([3], Learner(name).Fit(data).Apply(data).Schema.FindByName("Score")!.Type.Dimensions!);
+        Assert.Equal(DataType.List(DataType.Float32), Learner(name).GetOutputSchema(data.Schema)["Score"].Type);
+        Assert.Equal(DataType.Vector(DataType.Float32, 3), Learner(name).Fit(data).Apply(data).Schema["Score"].Type);
     }
 
     [Theory]
@@ -145,7 +145,7 @@ public class BothLearnersTests
             Assert.StartsWith("Row 5 of 'Features' has ", training);
             Assert.Contains("at position 2. It must be a number. Fill gaps with ReplaceMissing", training);
 
-            string scoring = Assert.Throws<InvalidOperationException>(() => model.Apply(Asking(x)).Materialize()).Message;
+            string scoring = Assert.Throws<InvalidOperationException>(() => model.Apply(Asking(x)).ToTable()).Message;
             Assert.StartsWith("'Features' has ", scoring);
             Assert.Contains("ReplaceMissing", scoring);
         }
@@ -158,11 +158,14 @@ public class BothLearnersTests
     {
         float[][] x = [.. X];
         x[7] = [1, 2];
-        Assert.StartsWith("Row 7 of 'Features' has 2 values, but the first row has 3.", Error(name, Rows(x, Y)));
+        Assert.StartsWith("Row 7 of 'Features' has 2 values, but 3 are needed.", Error(name, Rows(x, Y)));
         Assert.StartsWith("Row 0 of 'Features' has no values", Error(name, Rows(X.Select(_ => Array.Empty<float>()).ToArray(), Y)));
 
-        string scoring = Assert.Throws<InvalidOperationException>(() => Learner(name).Fit(Rows(X, Y)).Apply(Asking(x)).Materialize()).Message;
-        Assert.StartsWith("'Features' has 2 values, but the model was trained on 3.", scoring);
+        string scoring = Assert.Throws<InvalidOperationException>(() => Learner(name).Fit(Rows(X, Y)).Apply(Asking(x)).ToTable()).Message;
+        Assert.StartsWith("Row 7 of 'Features' has 2 values, but 3 are needed.", scoring);
+        string alone = Assert.Throws<InvalidOperationException>(
+            () => Learner(name).Fit(Rows(X, Y)).Apply(Asking(new float[][] { [1, 2] })).ToTable()).Message;
+        Assert.StartsWith("'Features' has 2 values, but the model was trained on 3.", alone);
     }
 
     [Theory]
@@ -203,7 +206,7 @@ public class BothLearnersTests
         var data = Many(300, 700, 3);
         var scored = Learner(name).Fit(data).Apply(data);
         Assert.All(Column<float[]>(scored, "Score"), p => Assert.Equal(1, p.Sum(), 1e-5));
-        Assert.True(Column<int>(scored, "PredictedLabel").Zip(Column<int>(data, "Label")).Count(p => p.First == p.Second) > 290);
+        Assert.True(Column<uint>(scored, "PredictedLabel").Zip(Column<int>(data, "Label")).Count(p => p.First == p.Second) > 290);
     }
 
     /// <summary>Row by row and all at once are two ways through the code.</summary>
@@ -213,6 +216,6 @@ public class BothLearnersTests
     {
         var data = Many(3000, 5, 3);
         var scored = Learner(name).Fit(data).Apply(data);
-        Assert.Equal(Column<float[]>(scored, "Score"), Column<float[]>(scored.Materialize(), "Score"));
+        Assert.Equal(Column<float[]>(scored, "Score"), Column<float[]>(scored.ToTable(), "Score"));
     }
 }

@@ -68,7 +68,7 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => Columns;
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => RecommendationScoringTransform.OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => RecommendationScoringTransform.OutputSchema(inputSchema);
 
     /// <summary>
     /// Validation data is not used: the loss on it says little about how good the lists of items are. The README shows
@@ -118,7 +118,7 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
     /// The amount of each row, and which rows are 0, or null if none is. Someone who did something 0 times did not do it,
     /// so such a row is like one that is not there.
     /// </summary>
-    private (double[] Amounts, bool[]? None) Amounts(InMemoryDataHandle rows)
+    private (double[] Amounts, bool[]? None) Amounts(Table rows)
     {
         if (_amountColumn is null)
         {

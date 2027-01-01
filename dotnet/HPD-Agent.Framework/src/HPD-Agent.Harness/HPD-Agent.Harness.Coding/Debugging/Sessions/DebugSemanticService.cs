@@ -296,9 +296,10 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         DebugTreeLookupScope owner, string treeId, string? sessionId, CancellationToken cancellationToken)
     {
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.Inspect);
+        var stopsBefore = session.State.Stops;
         var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.ThreadsRequest,
             new DapNoArguments(), cancellationToken).ConfigureAwait(false);
-        session.State.ReconcileThreads(response.Threads);
+        session.State.ReconcileThreads(response.Threads, stopsBefore);
         var primaryStoppedThreadId = session.State.PrimaryStoppedThreadId;
         return session.State.Threads.Take(100).Select(thread => new DebugSemanticThread(
             thread.ThreadId, thread.Name, thread.IsStopped,
@@ -362,7 +363,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var tree = manager.ResolveTree(owner, treeId);
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.Inspect);
         var reference = session.Projections.ResolveSuspensionToken(variablesToken, "variables", out var threadId, out var frameId);
-        var generation = threadId > 0 ? RequireStoppedThread(session, threadId).SuspensionEpoch : session.Projections.Generations.Variables;
+        var generation = threadId is not null ? RequireStoppedThread(session, threadId).SuspensionEpoch : session.Projections.Generations.Variables;
         var context = ContinuationContext(tree, session, "variables",
             $"reference={variablesToken};filter={filter ?? "all"};pageSize={pageSize}", generation);
         var start = continuationToken is null ? 0 : tree.Continuations.Resolve(continuationToken, context).AdapterOffset;
@@ -383,13 +384,9 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
                 : null,
             variable.NamedVariables, variable.IndexedVariables,
             string.IsNullOrWhiteSpace(variable.MemoryReference) ? null
-                : threadId > 0
-                    ? session.Projections.CreateSuspensionTextToken(threadId, frameId, "memory", variable.MemoryReference)
-                    : session.Projections.CreateSessionTextToken("memory", variable.MemoryReference),
+                : session.Projections.CreateSuspensionTextToken(threadId, frameId, "memory", variable.MemoryReference),
             variable.ValueLocationReference is > 0
-                ? threadId > 0
-                    ? session.Projections.CreateSuspensionToken(threadId, frameId, "location", variable.ValueLocationReference.Value)
-                    : session.Projections.CreateSessionToken("location", variable.ValueLocationReference.Value)
+                ? session.Projections.CreateSuspensionToken(threadId, frameId, "location", variable.ValueLocationReference.Value)
                 : null)).ToArray();
         var nextOffset = checked(start + items.Length);
         var next = items.Length == pageSize && left != pageSize ? tree.Continuations.Create(context, new(nextOffset)) : null;
@@ -430,7 +427,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
                 "REPL evaluation requires privileged authorization."))
                 .Validate(tree, session, DebugPrivilegedOperation.PrivilegedEvaluate);
         int? frameId = null;
-        var threadId = RequireAnyStoppedThread(session).ThreadId;
+        int? threadId = RequireAnyStoppedThread(session).ThreadId;
         if (frameToken is not null)
             frameId = session.Projections.ResolveSuspensionToken(frameToken, "frame", out threadId, out _);
         var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.EvaluateRequest,
@@ -501,7 +498,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.MutateVariables);
         authorization.Validate(tree, session, DebugPrivilegedOperation.SetExpression);
         int? frameId = null;
-        var threadId = RequireAnyStoppedThread(session).ThreadId;
+        int? threadId = RequireAnyStoppedThread(session).ThreadId;
         if (frameToken is not null)
             frameId = session.Projections.ResolveSuspensionToken(frameToken, "frame", out threadId, out _);
         var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.SetExpressionRequest,
@@ -555,14 +552,13 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.Inspect);
         int? variablesReference = null;
         int? frameId = null;
-        int threadId;
+        int? threadId;
         if (variablesToken is not null)
         {
             variablesReference = session.Projections.ResolveSuspensionToken(
                 variablesToken, "variables", out threadId, out var variablesFrame);
             frameId = variablesFrame;
-            if (threadId == 0)
-                threadId = session.State.Threads.FirstOrDefault(x => x.IsStopped)?.ThreadId
+            threadId ??= session.State.Threads.FirstOrDefault(x => x.IsStopped)?.ThreadId
                     ?? throw new InvalidOperationException("Data-breakpoint discovery requires a stopped thread.");
         }
         else if (frameToken is not null)
@@ -823,7 +819,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
             throw new DebugSemanticException(DebugSemanticFailureReason.AdapterRequestFailed,
                 "The adapter returned more memory data than requested.");
         var rangeId = session.Projections.TrackMemoryRange(memoryReference, offset, Math.Max(1, bytes.Length));
-        var rangeToken = session.Projections.CreateSessionTextToken("memoryRange", rangeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var rangeToken = session.Projections.CreateSuspensionTextToken(null, null, "memoryRange", rangeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return new(Bound(response.Address, 1024)!, bytes, unreadable, bytes.Length + unreadable < count || unreadable > 0, rangeToken);
     }
 
@@ -871,7 +867,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var tree = manager.ResolveTree(owner, treeId);
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.Inspect);
         string reference;
-        int referenceThreadId;
+        int? referenceThreadId;
         int? referenceFrameId;
         try
         {
@@ -906,10 +902,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
                     Bound(location.Origin, 256), Bound(location.PresentationHint, 128));
             }
             return new DebugSemanticInstruction(
-                referenceThreadId > 0
-                    ? session.Projections.CreateSuspensionTextToken(referenceThreadId, referenceFrameId,
-                        "instruction", item.Address)
-                    : session.Projections.CreateSessionTextToken("instruction", item.Address),
+                session.Projections.CreateSuspensionTextToken(referenceThreadId, referenceFrameId, "instruction", item.Address),
                 Bound(item.Address, 1024)!, Bound(item.InstructionBytes, 4096), Bound(item.Instruction, 4096)!,
                 Bound(item.Symbol, 1024), source, item.Line, item.Column, item.EndLine, item.EndColumn,
                 Bound(item.PresentationHint, 128));
@@ -1046,10 +1039,10 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var session = AuthorizedSession(owner, treeId, sessionId, DebugTreeGrant.RoutineExecutionControl);
         var frameId = session.Projections.ResolveSuspensionToken(frameToken, "frame", out var threadId, out _);
         var stopped = RequireStoppedThread(session, threadId);
-        if (session.Projections.FindStackFrame(threadId, stopped.SuspensionEpoch, frameId)?.CanRestart == false)
+        if (session.Projections.FindStackFrame(stopped.ThreadId, stopped.SuspensionEpoch, frameId)?.CanRestart == false)
             throw new DebugSemanticException(DebugSemanticFailureReason.InvalidSessionState,
                 "The selected stack frame cannot be restarted.");
-        return ResumeAndWaitAsync(owner, treeId, sessionId, threadId, allThreadsResume: false, waitTimeout,
+        return ResumeAndWaitAsync(owner, treeId, sessionId, stopped.ThreadId, allThreadsResume: false, waitTimeout,
             (current, ct) => current.Protocol.SendAsync(DebugProtocolDescriptors.RestartFrameRequest,
                 new RestartFrameArguments { FrameId = frameId }, ct).AsTask(), cancellationToken);
     }
@@ -1141,7 +1134,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         return session;
     }
 
-    private static DebugThreadSnapshot RequireStoppedThread(DebugSession session, int threadId)
+    private static DebugThreadSnapshot RequireStoppedThread(DebugSession session, int? threadId)
         => session.State.Threads.SingleOrDefault(x => x.ThreadId == threadId && x.IsStopped)
             ?? throw new DebugSemanticException(DebugSemanticFailureReason.InvalidSessionState,
                 $"Debug thread '{threadId}' is not stopped.");
@@ -1185,7 +1178,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
     }
 
     private static DebugSemanticMutationResult MutationResult(
-        DebugSession session, int threadId, int? frameId, string value, string? type,
+        DebugSession session, int? threadId, int? frameId, string value, string? type,
         int? variablesReference, int? namedVariables, int? indexedVariables,
         string? memoryReference, int? valueLocationReference)
         => new(BoundUtf8(value, 64 * 1024), Bound(type, 1024),
@@ -1194,9 +1187,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
                     threadId, frameId, variablesReference.Value, namedVariables, indexedVariables) : null,
             namedVariables, indexedVariables,
             string.IsNullOrWhiteSpace(memoryReference) ? null
-                : threadId > 0
-                    ? session.Projections.CreateSuspensionTextToken(threadId, frameId, "memory", memoryReference)
-                    : session.Projections.CreateSessionTextToken("memory", memoryReference),
+                : session.Projections.CreateSuspensionTextToken(threadId, frameId, "memory", memoryReference),
             valueLocationReference is > 0
                 ? session.Projections.CreateSuspensionToken(threadId, frameId, "location", valueLocationReference.Value) : null,
             PriorVariableDerivedTokensInvalidated: true);

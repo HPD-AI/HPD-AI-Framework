@@ -30,7 +30,7 @@ public static class InvokeExtensions
                 if (step is IProvidesOperations provider && provider.OperationNames.Contains(operation))
                     return provider.Invoke(operation, data, values);
                 if (step is IRequiresColumns needs
-                    && needs.RequiredColumns.All(c => data.Schema.FindByName(c.Name) is not null))
+                    && needs.RequiredColumns.All(c => data.Schema.Find(c.Name) is not null))
                     data = step.Apply(data);
             }
 
@@ -40,7 +40,7 @@ public static class InvokeExtensions
 
     /// <summary>The operation asked for and all of its settings, once the columns and settings are known to fit it.</summary>
     internal static (ModelOperation Operation, Dictionary<string, object> Settings) Checked(
-        IModel model, string operation, ISchema rows, Dictionary<string, object>? settings)
+        IModel model, string operation, DataSchema rows, Dictionary<string, object>? settings)
     {
         var contract = model.Contract ?? throw new InvalidOperationException(
             "The model does not say what it takes, because one of its steps does not say which columns it reads.");
@@ -49,14 +49,14 @@ public static class InvokeExtensions
             nameof(operation));
 
         var problems = new List<string>();
-        var inputs = asked.Inputs.Columns;
+        var inputs = asked.Inputs.Fields;
         for (int i = 0; i < inputs.Count; i++)
         {
             var input = inputs[i];
-            if (rows.FindByName(input.Name) is not { } column)
+            if (rows.Find(input.Name) is not { } column)
                 problems.Add($"column '{input.Name}' is missing");
             else if (!Fits(column.Type, input.Type, Kind(asked, input.Name)))
-                problems.Add($"column '{input.Name}' holds {Said(column.Type)}, but {Said(input.Type)} is needed");
+                problems.Add($"column '{input.Name}' holds {column.Type}, but {input.Type} is needed");
         }
 
         var values = asked.Settings.Count == 0 && settings is not { Count: > 0 } ? [] : Settings(asked, settings, problems);
@@ -74,33 +74,25 @@ public static class InvokeExtensions
     }
 
     /// <summary>Whether a value of one type can be given where the model was trained on another.</summary>
-    private static bool Fits(IFieldType given, IFieldType trained, ValueKind? kind)
+    private static bool Fits(DataType given, DataType trained, ValueKind? kind)
     {
-        var type = Element(given);
-        if (type == typeof(object))
-            return true;
         if (kind == ValueKind.File)
-            return type == typeof(string) || type == typeof(byte[]);
-        return Group(given) == Group(trained);
+            return given.Kind is DataKind.Text or DataKind.Categorical or DataKind.Bytes or DataKind.Large;
+        return Group(Held(given)) == Group(Held(trained));
 
-        static (bool Several, string Scalar) Group(IFieldType field)
-        {
-            var clr = Element(field);
-            if (clr.IsArray || field.IsVector)
-                return (true, Scalar(clr.IsArray ? clr.GetElementType()! : clr));
-            return (false, Scalar(clr));
-        }
+        static DataType Held(DataType type) => type.Kind == DataKind.Large ? type.Element! : type;
 
-        static string Scalar(Type clr)
-            => clr == typeof(string) ? "text"
-                : clr == typeof(DateTime) || clr == typeof(DateTimeOffset) ? "time"
-                : "numbers";
+        static (bool Several, string Scalar) Group(DataType type)
+            => type.Kind is DataKind.Vector or DataKind.Sparse or DataKind.List
+                ? (true, Scalar(type.Element!))
+                : (false, Scalar(type));
+
+        static string Scalar(DataType type)
+            => type.IsNumber ? "numbers"
+                : type.Kind is DataKind.Text or DataKind.Categorical ? "text"
+                : type.Kind is DataKind.Date or DataKind.Timestamp ? "time"
+                : type.Kind.ToString();
     }
-
-    private static Type Element(IFieldType field) => Nullable.GetUnderlyingType(field.ClrType) ?? field.ClrType;
-
-    private static string Said(IFieldType field)
-        => field.IsVector && !field.ClrType.IsArray ? $"{field.ClrType.Name}[]" : Element(field).Name;
 
     private static Dictionary<string, object> Settings(
         ModelOperation operation, Dictionary<string, object>? given, List<string> problems)

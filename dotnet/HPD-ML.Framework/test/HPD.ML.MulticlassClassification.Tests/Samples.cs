@@ -21,16 +21,16 @@ internal static class Samples
     /// <summary>Three rows to ask about.</summary>
     public static readonly float[][] Asked = [[0f, 0f, 0f], [2f, -1f, 0.5f], [-1f, 3f, 1f]];
 
-    public static InMemoryDataHandle Rows(Array features, Array labels)
-        => InMemoryDataHandle.FromColumns(("Features", features), ("Label", labels));
+    public static Table Rows(Array features, Array labels)
+        => Table.From(("Features", features), ("Label", labels));
 
-    public static IDataHandle Asking(Array features) => InMemoryDataHandle.FromColumns(("Features", features));
+    public static IDataHandle Asking(Array features) => Table.From(("Features", features));
 
-    public static InMemoryDataHandle Of(int[] classes)
+    public static Table Of(int[] classes)
         => Rows(X.Where((_, i) => classes.Contains(Y[i])).ToArray(), Y.Where(classes.Contains).ToArray());
 
     /// <summary>Many rows of overlapping classes.</summary>
-    public static InMemoryDataHandle Many(int rows, int features, int classes, int seed = 1)
+    public static Table Many(int rows, int features, int classes, int seed = 1)
     {
         var random = new Random(seed);
         var x = new float[rows][];
@@ -45,11 +45,7 @@ internal static class Samples
 
     public static List<T> Column<T>(IDataHandle data, string name)
     {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return values;
+        return data.Values<T>(name);
     }
 
     public static float[] Probabilities(IModel model, Array asked) => [.. Column<float[]>(model.Apply(Asking(asked)), "Score").SelectMany(p => p)];

@@ -112,7 +112,7 @@ public class SdcaRegressionCorrectnessTests
     }
 
     private static IDataHandle ToData(float[][] x, double[] y)
-        => InMemoryDataHandle.FromColumns(("Features", x), ("Label", y));
+        => Table.From(("Features", x), ("Label", y));
 
     private static double[] Fit(float[][] x, double[] y, SdcaRegressionOptions options)
         => Weights(new SdcaRegressionLearner(options: options).Fit(new LearnerInput(ToData(x, y))));

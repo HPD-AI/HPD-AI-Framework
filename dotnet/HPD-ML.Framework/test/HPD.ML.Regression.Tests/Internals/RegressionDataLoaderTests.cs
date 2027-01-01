@@ -13,7 +13,7 @@ public class RegressionDataLoaderTests
         var (features, labels, featureCount) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(2, featureCount);
-        Assert.Equal(2, features.Count);
+        Assert.Equal(2, features.Rows);
         Assert.Equal(1.0, features[0][0], 0.001);
         Assert.Equal(2.0, features[0][1], 0.001);
     }
@@ -66,7 +66,7 @@ public class RegressionDataLoaderTests
 
         var (features, labels, _) = RegressionDataLoader.Load(data, "Features", "Label", default);
 
-        Assert.Empty(features);
+        Assert.Equal(0, features.Rows);
         Assert.Empty(labels);
     }
 }

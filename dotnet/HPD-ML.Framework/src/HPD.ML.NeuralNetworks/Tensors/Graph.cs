@@ -13,11 +13,18 @@ namespace HPD.ML.NeuralNetworks;
 /// Whether the engine may write it while the run goes on, so that a write of a slice costs only the slice. If the run
 /// fails, the numbers are then lost: all are 0. Not for weights.
 /// </param>
+/// <param name="Donate">
+/// For weights and states: the engine may give the memory of what is there to the program, which writes the new numbers
+/// over the old ones, so that a run does not need room for both. An engine that does must leave the old numbers there if
+/// the guard is not finite or a check fails, and if the run fails otherwise, the held value is lost: whatever reads it
+/// throws, until numbers are written into it again. An engine may ignore it.
+/// </param>
 /// <param name="Guard">
 /// Which of the outputs, a single number, must be finite for the value to be written; -1 to always write it. So a step
 /// that is not applied leaves the numbers as they were, at no cost.
 /// </param>
-internal sealed record Update(int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false, int Guard = -1);
+internal sealed record Update(
+    int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false, int Guard = -1, bool Donate = false);
 
 /// <summary>
 /// A gradient as an optimizer takes it. Where several devices share the rows, each has a part of its sum, which is added

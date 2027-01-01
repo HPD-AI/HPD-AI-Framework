@@ -19,17 +19,7 @@ internal static class DebugInitialConfigurationMapper
         var configuration = new DebugInitialConfiguration
         {
             SourceBreakpoints = input?.SourceBreakpoints?
-                .Select(item => new DebugSourceBreakpoint(
-                    DebugWorkspaceAccess.ToEffective(
-                        workspace,
-                        DebugWorkspaceAccess.Resolve(
-                            workspace,
-                            item.Path)),
-                    item.Line,
-                    item.Column,
-                    Normalize(item.Condition),
-                    Normalize(item.HitCondition),
-                    Normalize(item.LogMessage)))
+                .Select(item => Map(item, workspace))
                 .ToArray() ?? [],
             FunctionBreakpoints = input?.FunctionBreakpoints?
                 .Select(item => new DebugFunctionBreakpoint(
@@ -50,6 +40,15 @@ internal static class DebugInitialConfigurationMapper
             configuration.ExceptionFilters);
         return configuration;
     }
+
+    /// <summary>The adapter is given the file's whole path, whatever the agent calls it.</summary>
+    public static DebugSourceBreakpoint Map(DebugSourceBreakpointInput input, RuntimeWorkspaceBinding workspace) => new(
+        DebugWorkspaceAccess.ToEffective(workspace, DebugWorkspaceAccess.Resolve(workspace, input.Path)),
+        input.Line,
+        input.Column,
+        Normalize(input.Condition),
+        Normalize(input.HitCondition),
+        Normalize(input.LogMessage));
 
     private static string? Normalize(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value;

@@ -40,7 +40,7 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     /// <summary>The size of Score is only known before training if NumberOfClasses is set.</summary>
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ClassScoringTransform.OutputSchema(inputSchema, _options.NumberOfClasses);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
@@ -48,7 +48,7 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct.ThrowIfCancellationRequested);
+        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
         var loss = new SoftmaxLoss(rows, ct.ThrowIfCancellationRequested);
 
         // Two classes share the work: each gets half of the weight w that LogisticRegression would give to one, and so

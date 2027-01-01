@@ -43,11 +43,11 @@ internal sealed class Scope(Module module, Scope? parent, int call, Module? netw
     {
         var parent = _current;
         var recording = Recording.Current;
-        var calls = parent is null ? recording?.Calls : parent._calls ??= [];
+        IDictionary<Module, int>? calls = parent is null ? recording?.Calls : parent._calls ??= [];
         int call = 0;
         if (calls is not null)
         {
-            call = calls.GetValueOrDefault(module);
+            calls.TryGetValue(module, out call);
             calls[module] = call + 1;
         }
         return new(module, parent, call, recording?.Network);

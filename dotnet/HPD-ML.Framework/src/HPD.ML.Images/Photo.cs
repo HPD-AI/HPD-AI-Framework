@@ -1,11 +1,11 @@
 namespace HPD.ML.Images;
 
-using HPD.ML.Core;
+using HPD.ML.Abstractions;
 using SkiaSharp;
 
 /// <summary>A photo that is read from its file, or from the bytes of one, when someone needs its numbers.</summary>
-/// <param name="source">The name of a file, or a <c>byte[]</c> with what is in it.</param>
-internal sealed class Photo(object? source, int width, int height) : LateValue
+/// <param name="source">The name of a file, a <c>byte[]</c> with what is in it, or a <see cref="LargeValue"/> that gives those bytes.</param>
+internal sealed class Photo(object? source, int width, int height) : LargeValue
 {
     /// <summary>Reads only the start of the file.</summary>
     public override void Check() => Open().Dispose();
@@ -60,15 +60,16 @@ internal sealed class Photo(object? source, int width, int height) : LateValue
 
     private SKCodec Open()
     {
-        byte[] bytes = source switch
+        object? held = source is LargeValue later ? later.Read() : source;
+        byte[] bytes = held switch
         {
             byte[] given => given,
             string { Length: > 0 } => [],
             null or "" => throw new InvalidOperationException("There is no photo: the name of the file is missing."),
-            _ => throw new InvalidOperationException($"A photo is the name of a file or a byte[], not a {source.GetType().Name}.")
+            _ => throw new InvalidOperationException($"A photo is the name of a file or a byte[], not a {held.GetType().Name}.")
         };
         // The stream gives a clear error for a file that is missing or may not be read.
-        Stream stream = source is string file ? OpenFile(file) : new MemoryStream(bytes, writable: false);
+        Stream stream = held is string file ? OpenFile(file) : new MemoryStream(bytes, writable: false);
         var codec = SKCodec.Create(stream); // it closes the stream
         if (codec is not null)
             return codec;

@@ -42,13 +42,15 @@ env:
 
 jobs:
   linux-docker:
-    name: Sandbox unit (Linux ${{ matrix.architecture }}, Docker engine)
+    name: Sandbox unit (${{ matrix.runner }}, Docker engine)
     strategy:
       fail-fast: false
       matrix:
         include:
           - { architecture: x64, runner: ubuntu-24.04 }
           - { architecture: arm64, runner: ubuntu-24.04-arm }
+          # Has a rule of its own for bubblewrap, which the setting below does not turn off.
+          - { architecture: x64, runner: ubuntu-26.04 }
     runs-on: ${{ matrix.runner }}
     defaults: { run: { working-directory: dotnet } }
     env:
@@ -96,6 +98,22 @@ jobs:
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
+      # To find out, not to pass: an Ubuntu as it is installed, with the profile for bubblewrap that Ubuntu offers.
+      - name: The home folder with Ubuntu's own rule for user namespaces
+        if: ${{ !cancelled() && matrix.architecture == 'x64' }}
+        continue-on-error: true
+        run: |
+          if [ ! -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apt-get install -y -q apparmor-profiles
+            sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --version
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          bwrap --ro-bind / / --dev /dev true && echo "bubblewrap starts"
+          dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0 --no-build --filter FullyQualifiedName~LinuxHomeLayer || true
+          sudo dmesg | grep -i 'apparmor="DENIED"' | tail -20
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: No unit left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
@@ -119,6 +137,15 @@ jobs:
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      # Alone and after the others: it opens the machine to our sandboxes, as an administrator, and closes it again.
+      - name: git, Node.js, npm and Python in the sandbox once the machine is prepared
+        if: ${{ !cancelled() }}
+        # Not in bash, which gives what it starts the right to change any file's access, and an administrator's window does not.
+        shell: pwsh
+        env: { HPD_WINDOWS_SANDBOX_SETUP: "1" }
+        run: >-
+          dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+          --filter "FullyQualifiedName~WindowsSandboxSetupTests" --logger "console;verbosity=detailed"
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
@@ -140,7 +167,11 @@ jobs:
         run: >-
           dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+      # For the test that builds with Go, which this machine does not have on its PATH.
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
+        env: { HPD_BUILD_TOOLS: "1" }
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}

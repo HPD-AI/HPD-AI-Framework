@@ -19,7 +19,7 @@ public class ZipSerializerTests
     }
 
     private static IModel CreateTestModel(double[] weights, double bias)
-        => new Model(new TestTransform(), new TestParameters { Weights = weights, Bias = bias }, new Schema([]));
+        => new Model(new TestTransform(), new TestParameters { Weights = weights, Bias = bias }, new DataSchema());
 
     private static MemoryStream Save(IModel model, SaveContent content = SaveContent.All, ZipSerializer? serializer = null)
     {
@@ -150,7 +150,7 @@ public class ZipSerializerTests
         var manifest = ReadManifest(Save(CreateTestModel([1.0, 2.0], 0.5)));
 
         Assert.Equal("hpd-ml-zip", manifest.FormatId);
-        Assert.Equal(3, manifest.FormatVersion);
+        Assert.Equal(4, manifest.FormatVersion);
         Assert.InRange(manifest.SavedAtUtc, before, DateTime.UtcNow);
         Assert.Equal(2, manifest.Components!.Count);
         var transform = manifest.Components[manifest.Transform!.Value]!;
@@ -286,7 +286,7 @@ public class ZipSerializerTests
     [InlineData("""{"formatId":"wrong-format","formatVersion":2}""")]
     [InlineData("""{"formatId":"hpd-ml-zip-v1","schemaVersion":1,"content":7,"parameterType":"NeuralNetworkParameters"}""")] // the old layout
     [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":1}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"components":"laid out in some future way"}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":5,"components":"laid out in some future way"}""")]
     [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":2}""")] // from before models said what they take
     [InlineData("{}")]
     public void Load_WrongFormat_Throws(string manifest)
@@ -300,12 +300,12 @@ public class ZipSerializerTests
     [InlineData("not json")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":-1,"parameters":0,"components":[null]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[null]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[{"kind":"transform"}]}""")]
-    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":3,"transform":0,"parameters":0,"components":[{"kind":"parameters","typeId":"test.parameters","version":1}]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"transform":0,"parameters":0,"components":[]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"transform":-1,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"transform":0,"parameters":0,"components":[null]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"transform":0,"parameters":0,"components":[{"kind":"transform"}]}""")]
+    [InlineData("""{"formatId":"hpd-ml-zip","formatVersion":4,"transform":0,"parameters":0,"components":[{"kind":"parameters","typeId":"test.parameters","version":1}]}""")]
     public void Load_MalformedManifest_Throws(string manifest)
     {
         var stream = Tamper(CreateTestModel([1.0], 0.0), "manifest.json", _ => System.Text.Encoding.UTF8.GetBytes(manifest));

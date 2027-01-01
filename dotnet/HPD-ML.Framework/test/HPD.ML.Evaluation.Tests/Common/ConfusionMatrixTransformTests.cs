@@ -1,5 +1,7 @@
 namespace HPD.ML.Evaluation.Tests;
 
+using HPD.ML.Abstractions;
+
 public class ConfusionMatrixTransformTests
 {
     [Fact]
@@ -56,11 +58,11 @@ public class ConfusionMatrixTransformTests
     {
         var transform = new ConfusionMatrixTransform();
         var schema = transform.GetOutputSchema(
-            new HPD.ML.Core.SchemaBuilder().AddColumn<float>("dummy").Build());
+            new DataSchema(new DataField("dummy", DataType.Float32)));
 
-        Assert.NotNull(schema.FindByName("TrueLabel"));
-        Assert.NotNull(schema.FindByName("PredictedLabel"));
-        Assert.NotNull(schema.FindByName("Count"));
+        Assert.NotNull(schema.Find("TrueLabel"));
+        Assert.NotNull(schema.Find("PredictedLabel"));
+        Assert.NotNull(schema.Find("Count"));
     }
 
     [Fact]

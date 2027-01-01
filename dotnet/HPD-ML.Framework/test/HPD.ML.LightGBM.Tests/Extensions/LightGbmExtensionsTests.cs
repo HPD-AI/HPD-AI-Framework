@@ -19,12 +19,10 @@ public class LightGbmExtensionsTests
         var learner = ILearner.LightGbmBinaryClassification();
         Assert.IsType<LightGbmLearner>(learner);
         // Verify via output schema — binary mode produces Score + Probability + PredictedLabel
-        var schema = new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 2)
-            .Build();
+        var schema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
         var outputSchema = learner.GetOutputSchema(schema);
-        Assert.NotNull(outputSchema.FindByName("Probability"));
-        Assert.NotNull(outputSchema.FindByName("PredictedLabel"));
+        Assert.NotNull(outputSchema.Find("Probability"));
+        Assert.NotNull(outputSchema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -32,12 +30,10 @@ public class LightGbmExtensionsTests
     {
         var learner = ILearner.LightGbmRegression();
         Assert.IsType<LightGbmLearner>(learner);
-        var schema = new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 2)
-            .Build();
+        var schema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
         var outputSchema = learner.GetOutputSchema(schema);
-        Assert.NotNull(outputSchema.FindByName("Score"));
-        Assert.Null(outputSchema.FindByName("Probability"));
+        Assert.NotNull(outputSchema.Find("Score"));
+        Assert.Null(outputSchema.Find("Probability"));
     }
 
     [Fact]
@@ -45,14 +41,12 @@ public class LightGbmExtensionsTests
     {
         var learner = ILearner.LightGbmMulticlass(5);
         Assert.IsType<LightGbmLearner>(learner);
-        var schema = new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 2)
-            .Build();
+        var schema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
         var outputSchema = learner.GetOutputSchema(schema);
-        var scoreCol = outputSchema.FindByName("Score");
+        var scoreCol = outputSchema.Find("Score");
         Assert.NotNull(scoreCol);
-        Assert.True(scoreCol!.Type.IsVector);
-        Assert.NotNull(outputSchema.FindByName("PredictedLabel"));
+        Assert.Equal(DataKind.Vector, scoreCol!.Type.Kind);
+        Assert.NotNull(outputSchema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -60,11 +54,9 @@ public class LightGbmExtensionsTests
     {
         var learner = ILearner.LightGbmRanking();
         Assert.IsType<LightGbmLearner>(learner);
-        var schema = new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 2)
-            .Build();
+        var schema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
         var outputSchema = learner.GetOutputSchema(schema);
-        Assert.NotNull(outputSchema.FindByName("Score"));
-        Assert.Null(outputSchema.FindByName("Probability"));
+        Assert.NotNull(outputSchema.Find("Score"));
+        Assert.Null(outputSchema.Find("Probability"));
     }
 }

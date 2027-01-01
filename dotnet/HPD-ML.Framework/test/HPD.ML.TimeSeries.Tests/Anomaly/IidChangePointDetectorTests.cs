@@ -1,6 +1,7 @@
 namespace HPD.ML.TimeSeries.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class IidChangePointDetectorTests
 {
@@ -35,23 +36,15 @@ public class IidChangePointDetectorTests
             alerting: AlertingMode.RawScore, threshold: 20);
         var state = detector.InitializeState();
 
-        // Build up score history
-        var schema = new HPD.ML.Core.Schema([
-            new HPD.ML.Core.Column("Value", HPD.ML.Core.FieldType.Scalar<float>())
-        ]);
-
-        // Push normal values
-        for (int i = 0; i < 20; i++)
+        // Push normal values, then an extreme one to trigger an alert
+        var normal = Table.From(("Value", Enumerable.Repeat(5f, 20).ToArray()));
+        var spike = Table.From(("Value", new[] { 500f }));
+        foreach (var table in new[] { normal, spike })
         {
-            var values = new Dictionary<string, object> { ["Value"] = 5f };
-            var row = new HPD.ML.Core.DictionaryRow(schema, values);
-            (state, _) = detector.ProcessRow(state, row);
+            (state, var answers) = detector.Process(state, table.Batches[0]);
+            using (answers)
+                Assert.Equal(table.RowCount, answers.Rows);
         }
-
-        // Push extreme value to trigger alert
-        var spikeValues = new Dictionary<string, object> { ["Value"] = 500f };
-        var spikeRow = new HPD.ML.Core.DictionaryRow(schema, spikeValues);
-        (state, _) = detector.ProcessRow(state, spikeRow);
 
         // After alert, martingale should have been reset
         Assert.Equal(0, state.LogMartingale);
@@ -63,7 +56,7 @@ public class IidChangePointDetectorTests
         var data = TestHelper.ConstantData(5);
         var detector = new IidChangePointDetector();
         var output = detector.Apply(data);
-        Assert.NotNull(output.Schema.FindByName("MartingaleScore"));
+        Assert.NotNull(output.Schema.Find("MartingaleScore"));
     }
 
     [Fact]
@@ -73,7 +66,7 @@ public class IidChangePointDetectorTests
         // Verify via output schema - it should have MartingaleScore
         var data = TestHelper.ConstantData(3);
         var schema = detector.GetOutputSchema(data.Schema);
-        Assert.NotNull(schema.FindByName("MartingaleScore"));
+        Assert.NotNull(schema.Find("MartingaleScore"));
     }
 
     [Fact]

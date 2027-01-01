@@ -116,12 +116,12 @@ public class VersionTests : ModelFiles
     {
         string Sales(float level, string name)
         {
-            var data = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 80).Select(i => level + i % 5).ToArray()));
+            var data = Table.From(("Sales", Enumerable.Range(0, 80).Select(i => level + i % 5).ToArray()));
             return Saved(ILearner.SsaForecasting("Sales", new() { WindowSize = 10, Horizon = 3 }).Fit(data), name);
         }
 
         static IDataHandle Days(int from, int count)
-            => InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(from, count).Select(i => 10f + i % 5).ToArray()));
+            => Table.From(("Sales", Enumerable.Range(from, count).Select(i => 10f + i % 5).ToArray()));
 
         await using var models = new ModelRuntime();
         var old = await models.LoadAsync("sales", Sales(10, "old"));
@@ -157,7 +157,7 @@ public class VersionTests : ModelFiles
         await models.LoadAsync("price", next, Sharing(1));
         Assert.Equal(3, await Price(models));
 
-        var sales = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 40).Select(i => (float)i).ToArray()));
+        var sales = Table.From(("Sales", Enumerable.Range(0, 40).Select(i => (float)i).ToArray()));
         string other = Saved(ILearner.SsaForecasting("Sales", new()).Fit(sales), "sales");
         await Assert.ThrowsAsync<ModelContractException>(() => models.LoadAsync("price", other));
         Assert.Equal(2, models["price"].Info.Versions.Count);

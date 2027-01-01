@@ -13,7 +13,7 @@ public class DriftTests : ModelFiles
 
     private string Trained(string name = "model")
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Size", Between(0, 20)), ("Price", Between(0, 40)));
         var learner = ITransform.Concatenate("Features", "Size") | ILearner.OrdinaryLeastSquares("Price");
         return Saved(learner.Fit(data), name);

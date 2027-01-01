@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
 
@@ -12,7 +13,8 @@ public sealed record DebugAdapterAvailabilityCacheKey(
     string ProjectMarkerFingerprint,
     long LaunchPolicyRevision,
     string TrustPolicyRevision,
-    long EndpointCatalogRevision);
+    ProcessIsolationMode Isolation,
+    NetworkEgressMode Network);
 
 public interface IDebugAdapterAvailabilityCache
 {
@@ -22,7 +24,6 @@ public interface IDebugAdapterAvailabilityCache
         CancellationToken cancellationToken = default);
 
     void InvalidateEnvironment(string environmentId);
-    void InvalidateEndpointCatalog(long currentRevision);
 }
 
 public sealed class DebugAdapterAvailabilityCache : IDebugAdapterAvailabilityCache
@@ -79,13 +80,6 @@ public sealed class DebugAdapterAvailabilityCache : IDebugAdapterAvailabilityCac
         ArgumentException.ThrowIfNullOrWhiteSpace(environmentId);
         foreach (var pair in _entries)
             if (pair.Key.EnvironmentId.Equals(environmentId, StringComparison.Ordinal))
-                _entries.TryRemove(pair);
-    }
-
-    public void InvalidateEndpointCatalog(long currentRevision)
-    {
-        foreach (var pair in _entries)
-            if (pair.Key.EndpointCatalogRevision != currentRevision)
                 _entries.TryRemove(pair);
     }
 

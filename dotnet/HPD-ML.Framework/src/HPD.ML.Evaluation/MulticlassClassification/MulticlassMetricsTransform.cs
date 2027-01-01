@@ -26,15 +26,15 @@ public sealed class MulticlassMetricsTransform : ITransform, IRedrawable
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        return new SchemaBuilder()
-            .AddColumn<double>("MicroAccuracy")
-            .AddColumn<double>("MacroAccuracy")
-            .AddColumn<double>("LogLoss")
-            .AddColumn<double>("LogLossReduction")
-            .Build();
-    }
+    private static readonly DataField[] Added =
+    [
+        new("MicroAccuracy", DataType.Float64),
+        new("MacroAccuracy", DataType.Float64),
+        new("LogLoss", DataType.Float64),
+        new("LogLossReduction", DataType.Float64)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => new(Added);
 
     private (List<int> Labels, List<int> Predictions, List<float[]?> Scores) Read(IDataHandle input)
     {
@@ -42,14 +42,16 @@ public sealed class MulticlassMetricsTransform : ITransform, IRedrawable
         var predictions = new List<int>();
         var scoreVectors = new List<float[]?>();
 
-        using var cursor = input.GetCursor([_labelColumn, _predictedLabelColumn, _scoreColumn]);
-        while (cursor.MoveNext())
-        {
-            labels.Add(cursor.Current.GetValue<int>(_labelColumn));
-            predictions.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
+        foreach (var batch in input.Batches(new() { Columns = [.. new[] { _labelColumn, _predictedLabelColumn, _scoreColumn }.Distinct()] }))
+            using (batch)
+            {
+                labels.AddRange(MetricHelpers.ReadClasses(batch, _labelColumn));
+                predictions.AddRange(MetricHelpers.ReadClasses(batch, _predictedLabelColumn));
 
-            scoreVectors.Add(cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scores) ? scores : null);
-        }
+                var scores = batch[_scoreColumn];
+                for (int row = 0; row < batch.Rows; row++)
+                    scoreVectors.Add(scores.GetValue(row) as float[]);
+            }
 
         return (labels, predictions, scoreVectors);
     }
@@ -60,7 +62,7 @@ public sealed class MulticlassMetricsTransform : ITransform, IRedrawable
 
         int n = labels.Count;
         if (n == 0)
-            return InMemoryDataHandle.FromColumns(
+            return Table.From(
                 ("MicroAccuracy", new double[] { 0 }), ("MacroAccuracy", new double[] { 0 }),
                 ("LogLoss", new[] { double.NaN }), ("LogLossReduction", new[] { double.NaN }));
 
@@ -98,7 +100,7 @@ public sealed class MulticlassMetricsTransform : ITransform, IRedrawable
         double logLossReduction = double.IsNaN(logLoss) ? double.NaN
             : baselineLogLoss > 0 ? 1.0 - logLoss / baselineLogLoss : 0;
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("MicroAccuracy", new[] { microAccuracy }),
             ("MacroAccuracy", new[] { macroAccuracy }),
             ("LogLoss", new[] { logLoss }),

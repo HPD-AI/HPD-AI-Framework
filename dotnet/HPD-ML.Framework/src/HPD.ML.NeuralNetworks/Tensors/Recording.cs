@@ -29,7 +29,7 @@ internal sealed class Recording : IDisposable
     public Module? Network { get; set; }
 
     /// <summary>How often each module has been called outside all others.</summary>
-    public Dictionary<Module, int> Calls { get; } = [];
+    public OrderedDictionary<Module, int> Calls { get; } = [];
 
     /// <summary>In how many bits matrix products may be computed.</summary>
     public Precision Precision { get; init; }

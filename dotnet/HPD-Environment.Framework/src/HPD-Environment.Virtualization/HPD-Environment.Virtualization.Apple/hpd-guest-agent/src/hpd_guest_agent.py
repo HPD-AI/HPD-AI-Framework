@@ -2777,7 +2777,8 @@ class GuestAgent:
             "SystemProcessId": popen.pid,
             "ProviderProcessId": "guest-" + process_id,
             "ExitCode": popen.returncode,
-            "CompletionKind": 1,
+            # Completed, or Exited with another code.
+            "CompletionKind": 0 if popen.returncode == 0 else 1,
             "StartedAt": state.get("started_at"),
             "ExitedAt": exited_at,
             "Duration": "00:00:00",

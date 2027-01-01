@@ -6,7 +6,7 @@ using HPD.ML.Core;
 /// <summary>
 /// Assigns values to bins using equal-density (quantile) binning.
 /// Output is the bin index normalized to [0, 1], as float. NaN stays NaN.
-/// The elements of a float[] column each have their own bins.
+/// The elements of a vector column each have their own bins.
 /// </summary>
 public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
 {
@@ -34,7 +34,7 @@ public sealed class BinNormalizeTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IDataHandle Apply(IDataHandle input)
@@ -85,7 +85,7 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)

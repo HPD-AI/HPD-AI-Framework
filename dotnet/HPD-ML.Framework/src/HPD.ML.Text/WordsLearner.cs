@@ -23,20 +23,18 @@ public sealed class WordsLearner : ILearner, IRequiresColumns
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(_column, ColumnKind.Text)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => TextColumn.OutputSchema(inputSchema, _output);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => TextSteps.OutputSchema(inputSchema, _output);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         input.RefuseInitialModel(this);
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
         var lookup = counts.GetAlternateLookup<ReadOnlySpan<char>>();
-        using (var cursor = input.TrainData.GetCursor([_column]))
-            while (cursor.MoveNext())
-            {
-                ct.ThrowIfCancellationRequested();
-                foreach (var word in WordList.In(cursor.Current.GetValue<string?>(_column)))
-                    lookup[word.Span] = lookup.TryGetValue(word.Span, out long count) ? count + 1 : 1;
-            }
+        foreach (var batch in input.TrainData.Batches(new() { Columns = [_column] }, ct))
+            using (batch)
+                foreach (var text in batch.ReadTexts(_column))
+                    foreach (var word in WordList.In(text))
+                        lookup[word.Span] = lookup.TryGetValue(word.Span, out long count) ? count + 1 : 1;
         if (counts.Count == 0)
             throw new InvalidOperationException($"There is not a single word in '{_column}'.");
 
@@ -60,18 +58,31 @@ public sealed class WordsTransform : ITransform, IRequiresColumns
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.Text)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => TextColumn.OutputSchema(inputSchema, Output);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => TextSteps.OutputSchema(inputSchema, Output);
 
-    public IDataHandle Apply(IDataHandle input) => TextColumn.Apply(input, Column, Output, Words.Read);
+    public IDataHandle Apply(IDataHandle input) => TextSteps.Apply(input, Column, Output, Words.Read);
 }
 
 /// <summary>What the steps of this package share.</summary>
-internal static class TextColumn
+internal static class TextSteps
 {
-    public static ISchema OutputSchema(ISchema input, string output)
-        => OutputColumn.AddTo(input, new Column(output, FieldType.Scalar<int[]>()));
+    private static DataField Added(string output) => new(output, DataType.List(DataType.Int32));
 
+    public static DataSchema OutputSchema(DataSchema input, string output) => input.With(Added(output));
+
+    /// <summary>The numbers of each text. A missing text gives what <paramref name="read"/> gives for null.</summary>
     public static IDataHandle Apply(IDataHandle input, string column, string output, Func<string?, int[]> read)
-        => new ColumnsDataHandle(input, OutputSchema(input.Schema, output), ComputedColumns.One(
-            output, column, row => read(row.GetValue<string?>(column))));
+        => input.Compute([Added(output)], [column], batch =>
+        {
+            var texts = batch[column].Text();
+            using var lists = new ListBuilder();
+            using var numbers = new ColumnWriter<int>();
+            for (int row = 0; row < batch.Rows; row++)
+            {
+                var given = read(texts.GetString(row));
+                numbers.Append(given);
+                lists.Append(given.Length);
+            }
+            return [lists.Finish(numbers.Finish())];
+        });
 }

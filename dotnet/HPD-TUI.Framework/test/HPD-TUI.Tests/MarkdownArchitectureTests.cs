@@ -78,10 +78,10 @@ public sealed class MarkdownArchitectureTests
         var context = new RenderContext(24, 4, Theme.Default);
         _ = view.Measure(in context, HPD.TUI.Layout.LayoutConstraints.Loose(24, context.Height));
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++) _ = view.Measure(in context, HPD.TUI.Layout.LayoutConstraints.Loose(24, context.Height));
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var index = 0; index < 100; index++) _ = view.Measure(in context, HPD.TUI.Layout.LayoutConstraints.Loose(24, context.Height));
+        });
     }
 
     [Fact]
@@ -99,15 +99,15 @@ public sealed class MarkdownArchitectureTests
         var warmWriter = new DisplayListBuilder(grid, grid.Width);
         view.Render(in context, ref warmWriter);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var index = 0; index < 100; index++)
+        Allocations.AssertNone(() =>
         {
-            grid.Clear();
-            var writer = new DisplayListBuilder(grid, grid.Width);
-            view.Render(in context, ref writer);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (var index = 0; index < 100; index++)
+            {
+                grid.Clear();
+                var writer = new DisplayListBuilder(grid, grid.Width);
+                view.Render(in context, ref writer);
+            }
+        });
     }
 
     [Fact]

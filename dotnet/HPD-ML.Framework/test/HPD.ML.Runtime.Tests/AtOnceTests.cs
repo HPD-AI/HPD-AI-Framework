@@ -16,7 +16,7 @@ public class AtOnceTests : ModelFiles
 {
     private const int Count = 120;
 
-    private static IDataHandle Houses() => InMemoryDataHandle.FromColumns(
+    private static IDataHandle Houses() => Table.From(
         ("Size", Enumerable.Range(0, Count).Select(i => i % 17 == 0 ? float.NaN : i).ToArray()),
         ("City", Enumerable.Range(0, Count).Select(i => i % 3 == 0 ? "Lyon" : "Paris").ToArray()),
         ("Note", Enumerable.Range(0, Count).Select(i => i % 2 == 0 ? "bright flat with a view" : "dark cellar").ToArray()),
@@ -38,7 +38,7 @@ public class AtOnceTests : ModelFiles
         async Task<string> Ask()
         {
             var answer = (await served.InvokeAsync(operation, rows)).Rows;
-            return JsonSerializer.Serialize(answer.Schema.Columns.Select(c => Values(answer, c.Name)));
+            return JsonSerializer.Serialize(answer.Schema.Fields.Select(c => Values(answer, c.Name)));
         }
 
         string alone = await Ask();
@@ -48,21 +48,7 @@ public class AtOnceTests : ModelFiles
     }
 
     private static List<object> Values(IDataHandle rows, string name)
-    {
-        var values = new List<object>();
-        using var cursor = rows.GetCursor([name]);
-        while (cursor.MoveNext())
-        {
-            var type = rows.Schema.FindByName(name)!.Type;
-            values.Add(
-                type.ClrType == typeof(float) && !type.IsVector ? cursor.Current.GetValue<float>(name).ToString("R")
-                : type.ClrType == typeof(bool) ? cursor.Current.GetValue<bool>(name)
-                : type.ClrType == typeof(string) && !type.IsVector ? cursor.Current.GetValue<string>(name)
-                : (object?)cursor.Current.GetValue<object>(name) ?? "");
-        }
-
-        return values;
-    }
+        => [.. rows.ReadValues(name).Select(value => value is float number ? number.ToString("R") : value ?? "")];
 
     [Fact]
     public Task LinearRegression()
@@ -76,7 +62,7 @@ public class AtOnceTests : ModelFiles
     public Task NeuralNetwork()
         => Check((Prepared() | ILearner.NeuralNetwork("Price", () => new SmallNet(), options: new() { Epochs = 2, Seed = 1 })).Fit(Houses()), Houses());
 
-    private static IDataHandle Ratings() => InMemoryDataHandle.FromColumns(
+    private static IDataHandle Ratings() => Table.From(
         ("User", Enumerable.Range(0, Count).Select(i => $"u{i % 11}").ToArray()),
         ("Item", Enumerable.Range(0, Count).Select(i => $"i{i * 7 % 13}").ToArray()),
         ("Stars", Enumerable.Range(0, Count).Select(i => 1f + i % 5).ToArray()));
@@ -87,7 +73,7 @@ public class AtOnceTests : ModelFiles
     public Task Recommendation(string operation, string column)
         => Check(
             ILearner.MatrixFactorization("User", "Item", "Stars").Fit(Ratings()),
-            InMemoryDataHandle.FromColumns((column, Values(Ratings(), column).Cast<string>().ToArray())),
+            Table.From((column, Values(Ratings(), column).Cast<string>().ToArray())),
             operation);
 
     [Theory]
@@ -95,7 +81,7 @@ public class AtOnceTests : ModelFiles
     [InlineData("forecast")]
     public Task Forecasting(string operation)
     {
-        var sales = InMemoryDataHandle.FromColumns(
+        var sales = Table.From(
             ("Sales", Enumerable.Range(0, Count).Select(i => 10f + i % 7).ToArray()));
         return Check(ILearner.SsaForecasting("Sales", new() { WindowSize = 14, Horizon = 7 }).Fit(sales), sales, operation);
     }

@@ -2,6 +2,7 @@ namespace HPD.ML.DataSources.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 public class PipelineTests : IDisposable
 {
@@ -30,14 +31,14 @@ public class PipelineTests : IDisposable
     [Fact]
     public void CsvRoundTrip_Write_Read_DataMatches()
     {
-        var source = InMemoryDataHandle.FromColumns(
+        var source = Table.From(
             ("Id", new int[] { 10, 20, 30 }),
             ("Score", new double[] { 1.1, 2.2, 3.3 }));
 
         var path = TempPath();
         CsvWriter.Write(source, path);
-        var loaded = CsvDataHandle.Create(path);
-        var materialized = loaded.Materialize();
+        var loaded = CsvSource.Open(path);
+        var materialized = loaded.ToTable();
 
         var ids = TestFileHelper.CollectIntColumn(materialized, "Id");
         var scores = TestFileHelper.CollectDoubleColumn(materialized, "Score");
@@ -51,16 +52,16 @@ public class PipelineTests : IDisposable
     public void Csv_Load_Transform_Materialize()
     {
         var path = CreateFile("Id,Name,Score\n1,Alice,10\n2,Bob,20\n3,Carol,30", ".csv");
-        var handle = CsvDataHandle.Create(path);
+        var handle = CsvSource.Open(path);
 
         var transform = ColumnSelectTransform.Keep("Id", "Score");
         var result = transform.Apply(handle);
-        var materialized = result.Materialize();
+        var materialized = result.ToTable();
 
-        Assert.Equal(2, materialized.Schema.Columns.Count);
-        Assert.NotNull(materialized.Schema.FindByName("Id"));
-        Assert.NotNull(materialized.Schema.FindByName("Score"));
-        Assert.Null(materialized.Schema.FindByName("Name"));
+        Assert.Equal(2, materialized.Schema.Count);
+        Assert.NotNull(materialized.Schema.Find("Id"));
+        Assert.NotNull(materialized.Schema.Find("Score"));
+        Assert.Null(materialized.Schema.Find("Name"));
     }
 
     [Fact]
@@ -71,8 +72,8 @@ public class PipelineTests : IDisposable
         for (int i = 0; i < 100; i++) lines.Add(i.ToString());
         var path = CreateFile(string.Join('\n', lines), ".csv");
 
-        var handle = CsvDataHandle.Create(path);
-        var materialized = handle.Materialize();
+        var handle = CsvSource.Open(path);
+        var materialized = handle.ToTable();
         var (train, test) = materialized.Split(0.2, seed: 42);
 
         Assert.Equal(80L, train.RowCount);
@@ -91,11 +92,11 @@ public class PipelineTests : IDisposable
         var path = CreateFile(
             "{\"id\":1,\"val\":10}\n{\"id\":2,\"val\":20}\n{\"id\":3,\"val\":30}\n{\"id\":4,\"val\":40}\n{\"id\":5,\"val\":50}",
             ".jsonl");
-        var handle = JsonDataHandle.Create(path, new JsonOptions { IsJsonLines = true });
-        var materialized = handle.Materialize();
+        var handle = JsonSource.Open(path, new JsonOptions { IsJsonLines = true });
+        var materialized = handle.ToTable();
 
-        var filtered = new FilteredDataHandle(materialized, row => row.GetValue<int>("id") <= 3);
-        var result = filtered.Materialize();
+        var filtered = materialized.Where(new ColumnName<int>("id") <= 3);
+        var result = filtered.ToTable();
 
         Assert.Equal(3L, result.RowCount);
         var ids = TestFileHelper.CollectIntColumn(result, "id");
@@ -103,14 +104,14 @@ public class PipelineTests : IDisposable
     }
 
     [Fact]
-    public void DictionaryData_Shuffle_Cursor()
+    public void DictionaryData_Shuffle_Read()
     {
         var rows = Enumerable.Range(0, 10).Select(i =>
             (IReadOnlyDictionary<string, object>)new Dictionary<string, object> { ["Id"] = i }
         ).ToList();
 
-        var handle = DictionaryDataHandle.Create(rows);
-        var shuffled = new ShuffledDataHandle(handle, seed: 42);
+        var handle = IDataHandle.FromDictionaries(rows);
+        var shuffled = handle.ToTable(new() { Order = Order.FullShuffle(42) });
 
         var ids = TestFileHelper.CollectIntColumn(shuffled, "Id");
         Assert.Equal(10, ids.Count);
@@ -120,20 +121,15 @@ public class PipelineTests : IDisposable
     }
 
     [Fact]
-    public void Csv_MissingValues_NaN_Pipeline()
+    public void Csv_MissingValues_Pipeline()
     {
-        var path = CreateFile("Score\n1.0\n\n3.0", ".csv");
-        var schema = new SchemaBuilder().AddColumn<float>("Score").Build();
-        var handle = CsvDataHandle.Create(path, schema, new CsvOptions
-        {
-            MissingValuePolicy = MissingValuePolicy.NaN
-        });
+        var path = CreateFile("Score,Id\n1.0,1\n,2\n3.0,3", ".csv");
+        var schema = new DataSchema(new DataField("Score", DataType.Float32), new DataField("Id", DataType.Int32));
+        var handle = CsvSource.Open(path, schema);
 
-        var materialized = handle.Materialize();
-        var scores = TestFileHelper.CollectFloatColumn(materialized, "Score");
+        var materialized = handle.ToTable();
 
-        Assert.Equal(1.0f, scores[0], 0.01f);
-        Assert.True(float.IsNaN(scores[1]));
-        Assert.Equal(3.0f, scores[2], 0.01f);
+        Assert.Equal([1f, null, 3f], materialized.ReadValues("Score").Cast<float?>());
+        Assert.Equal([1f, float.NaN, 3f], materialized.ReadSingles("Score", MissingNumbers.NaN));
     }
 }

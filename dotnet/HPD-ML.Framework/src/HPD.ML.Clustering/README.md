@@ -40,7 +40,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
 
-var trips = InMemoryDataHandle.FromColumns(("Features", new float[][]
+var trips = Table.From(("Features", new float[][]
 {
     [1.0f, 1.0f], [1.2f, 1.1f], [0.9f, 1.2f], [1.1f, 0.8f], [1.3f, 1.3f],
     [5.0f, 4.0f], [5.2f, 4.1f], [5.1f, 3.8f], [4.8f, 4.2f], [5.3f, 3.9f],
@@ -54,7 +54,7 @@ var found = (DbscanParameters)model.Parameters;
 Console.WriteLine($"{found.ClusterCount} clusters, noise rows: {found.NoiseRowCount}"); // 2 clusters, noise rows: 1
 
 var taxi = model.PredictOne(("Features", new float[] { 1.1f, 1.4f }));
-Console.WriteLine(taxi.GetValue<uint>("PredictedLabel")); // 1
+Console.WriteLine(taxi.ReadDoubles("PredictedLabel")[0]); // 1
 ```
 
 A row with at least `MinimumNeighbors` rows within the radius, itself included, is in a dense place. It is called a core
@@ -85,4 +85,4 @@ A greater `MinimumNeighbors` (5 if not set) asks for denser places. Take a great
 - The model keeps the core points, which may be nearly all training rows. So a saved model is about as large as the data.
 - A million rows with 2 features take about a second. With dozens of features it takes longer, and most of all if the rows
   form no clusters: then twice the rows take four times as long. Reduce them with `ILearner.Pca` first.
-- Missing values (NaN) are an error. Fill them first, for example with `ILearner.ReplaceMissing("Age")`.
+- Missing values and NaN are errors. Fill them first, for example with `ILearner.ReplaceMissing("Age")`.

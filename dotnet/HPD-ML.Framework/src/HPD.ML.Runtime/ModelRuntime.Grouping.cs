@@ -8,16 +8,16 @@ using HPD.ML.Core;
 // Nothing waits for a group to fill.
 public sealed partial class ModelRuntime
 {
-    private async Task<(ModelAnswer Answer, IDataHandle Inputs)> InvokeInGroupAsync(
+    private async Task<(ModelAnswer Answer, Table Inputs)> InvokeInGroupAsync(
         Entry entry, IModel model, IDataHandle rows, TagList tags, CancellationToken ct)
     {
         // Refused here, so that a call that is wrong fails by itself and is in no group.
         var asked = InvokeExtensions.Checked(model, ModelContract.Predict, rows.Schema, null).Operation;
-        var inputs = rows is InMemoryDataHandle
+        var inputs = rows is Table
             ? Inputs(rows, asked, ct)
             : await Task.Run(() => Inputs(rows, asked, ct), ct).ConfigureAwait(false);
 
-        var call = new GroupedCall((InMemoryDataHandle)inputs, asked);
+        var call = new GroupedCall(inputs, asked);
         using (ct.UnsafeRegister(static (state, token) => ((GroupedCall)state!).Done.TrySetCanceled(token), call))
         {
             Enqueue(entry, call);
@@ -118,40 +118,40 @@ public sealed partial class ModelRuntime
     }
 
     /// <summary>
-    /// The same columns, and arrays in them of the same lengths: rows of different lengths cannot be computed as one.
+    /// The same columns, and lists in them of the same lengths: rows of different lengths cannot be computed as one.
     /// </summary>
     private static bool Alike(GroupedCall first, GroupedCall next)
         => first.Lengths is { } lengths && next.Lengths is { } others && lengths.SequenceEqual(others)
-            && first.Inputs.Schema.Columns.All(a => next.Inputs.Schema.FindByName(a.Name) is { } b
-                && a.Type.ClrType == b.Type.ClrType
-                && (a.Type.Dimensions ?? []).SequenceEqual(b.Type.Dimensions ?? []));
+            && first.Inputs.Schema.Fields.All(a => next.Inputs.Schema.Find(a.Name) is { } b && a.Type.Equals(b.Type));
 
-    /// <summary>The length of the arrays in each column that holds arrays, or null if they differ within a column.</summary>
-    private static int[]? LengthsOf(InMemoryDataHandle rows, ModelOperation asked)
+    /// <summary>The length of the lists in each column that holds lists, or null if they differ within a column.</summary>
+    private static int[]? LengthsOf(Table rows)
     {
         var lengths = new List<int>();
-        foreach (var name in asked.Inputs.Columns.Select(c => c.Name).Distinct())
+        for (int c = 0; c < rows.Schema.Count; c++)
         {
-            var values = rows.Column(name);
-            var element = values.GetType().GetElementType()!;
-            if (element != typeof(object) && !element.IsArray)
+            if (rows.Schema[c].Type.Kind != DataKind.List)
                 continue;
-            int length = -1, others = 0;
-            foreach (var value in values)
+            int length = -1, missing = 0;
+            foreach (var batch in rows.Batches)
             {
-                if (value is not Array one)
+                var lists = batch[c].List();
+                for (int row = 0; row < batch.Rows; row++)
                 {
-                    others++;
-                    continue;
-                }
+                    if (!lists.Validity[row])
+                    {
+                        missing++;
+                        continue;
+                    }
 
-                if (length >= 0 && one.Length != length)
-                    return null;
-                length = one.Length;
+                    int count = lists.Range(row).Count;
+                    if (length >= 0 && count != length)
+                        return null;
+                    length = count;
+                }
             }
 
-            // A column of objects may hold no arrays at all. A column of arrays holds nothing else.
-            if (others > 0 && (length >= 0 || element.IsArray))
+            if (missing > 0 && length >= 0)
                 return null;
             if (length >= 0)
                 lengths.Add(length);
@@ -168,7 +168,7 @@ public sealed partial class ModelRuntime
             return;
         }
 
-        List<(IDataHandle Rows, TimeSpan Took)>? together = null;
+        List<(Table Rows, TimeSpan Took)>? together = null;
         try
         {
             together = Together(model, group);
@@ -191,10 +191,8 @@ public sealed partial class ModelRuntime
         bool same = together is not null, allAlone = true;
         for (int i = 0; i < group.Count; i++)
         {
-            var alone = Alone(entry, model, group[i]);
-            allAlone &= alone is not null;
-            if (alone is not null && same)
-                same = Same(alone, together![i].Rows);
+            int at = i;
+            allAlone &= Alone(entry, model, group[i], alone => same = same && Same(alone, together![at].Rows));
         }
 
         if (together is null)
@@ -229,83 +227,68 @@ public sealed partial class ModelRuntime
         _metrics.GroupingStopped(entry.Name);
     }
 
-    private IDataHandle? Alone(Entry entry, IModel model, GroupedCall call)
+    /// <param name="compare">Sees the answer before the caller has it.</param>
+    private bool Alone(Entry entry, IModel model, GroupedCall call, Action<Table>? compare = null)
     {
         try
         {
             long started = _options.Time.GetTimestamp();
             var answered = Compute(model, call.Inputs, call.Asked);
-            entry.Took(_options.Time.GetElapsedTime(started));
-            call.Done.TrySetResult((answered, _options.Time.GetElapsedTime(started)));
-            return answered;
+            var took = _options.Time.GetElapsedTime(started);
+            entry.Took(took);
+            compare?.Invoke(answered);
+            call.Done.TrySetResult((answered, took));
+            return true;
         }
         catch (Exception ex)
         {
             call.Done.TrySetException(ex);
-            return null;
+            return false;
         }
     }
 
-    private static InMemoryDataHandle Compute(IModel model, IDataHandle inputs, ModelOperation asked)
-        => Only(
-            model.Transform.Apply(inputs), Selection.Of(asked.Outputs),
-            static () => { });
+    private static Table Compute(IModel model, Table inputs, ModelOperation asked)
+        => Only(model.Transform.Apply(inputs), Selection.Of(asked.Outputs), CancellationToken.None);
 
     /// <summary>The answers of a group, one for each call, or null if the model did not give a row for each row.</summary>
-    private List<(IDataHandle, TimeSpan)>? Together(IModel model, List<GroupedCall> group)
+    private List<(Table, TimeSpan)>? Together(IModel model, List<GroupedCall> group)
     {
         long started = _options.Time.GetTimestamp();
         int total = group.Sum(call => (int)call.Inputs.RowCount!.Value);
-        var first = group[0].Inputs;
-        var columns = new Dictionary<string, Array>(StringComparer.Ordinal);
-        foreach (var column in first.Schema.Columns)
-        {
-            var joined = Array.CreateInstance(first.Column(column.Name).GetType().GetElementType()!, total);
-            int at = 0;
-            foreach (var call in group)
-            {
-                int rows = (int)call.Inputs.RowCount!.Value;
-                Array.Copy(call.Inputs.Column(column.Name), 0, joined, at, rows);
-                at += rows;
-            }
-
-            columns[column.Name] = joined;
-        }
-
-        var answered = Compute(model, Materializer.Create(first.Schema, columns, total), group[0].Asked);
+        // Into one batch: calls of one row each would otherwise be computed one by one.
+        var joined = Gathered([.. group.SelectMany(call => call.Inputs.Batches)], group[0].Inputs.Schema, 0, total);
+        var answered = Compute(model, joined, group[0].Asked);
         if (answered.RowCount != total)
             return null;
         var took = _options.Time.GetElapsedTime(started);
 
-        var answers = new List<(IDataHandle, TimeSpan)>(group.Count);
+        var answers = new List<(Table, TimeSpan)>(group.Count);
         int offset = 0;
         foreach (var call in group)
         {
             int rows = (int)call.Inputs.RowCount!.Value;
-            var own = new Dictionary<string, Array>(StringComparer.Ordinal);
-            foreach (var column in answered.Schema.Columns)
-            {
-                var all = answered.Column(column.Name);
-                var part = Array.CreateInstance(all.GetType().GetElementType()!, rows);
-                Array.Copy(all, offset, part, 0, rows);
-                own[column.Name] = part;
-            }
-
-            answers.Add((Materializer.Create(answered.Schema, own, rows), took));
+            answers.Add((Gathered(answered.Batches, answered.Schema, offset, rows), took));
             offset += rows;
         }
 
         return answers;
     }
 
-    /// <summary>The same answers, numbers as far as running rows together may move their last digits.</summary>
-    private static bool Same(IDataHandle alone, IDataHandle together)
+    /// <summary>A table of its own of some rows of batches, as if they followed one another.</summary>
+    private static Table Gathered(IReadOnlyList<ColumnBatch> batches, DataSchema schema, long from, int count)
     {
-        var a = (InMemoryDataHandle)alone;
-        var b = (InMemoryDataHandle)together;
-        return a.RowCount == b.RowCount
-            && a.Schema.Columns.All(c => SameValue(a.Column(c.Name), b.Column(c.Name)));
+        if (count == 0)
+            return Table.From(schema, []);
+        var rows = new long[count];
+        for (int i = 0; i < count; i++)
+            rows[i] = from + i;
+        return Table.From(schema, [ColumnBatch.Gather(batches, rows)]);
     }
+
+    /// <summary>The same answers, numbers as far as running rows together may move their last digits.</summary>
+    private static bool Same(Table alone, Table together)
+        => alone.RowCount == together.RowCount
+            && alone.Schema.Fields.All(c => SameValue(alone.ReadValues(c.Name), together.ReadValues(c.Name)));
 
     private static bool SameValue(object? a, object? b)
     {
@@ -330,12 +313,12 @@ public sealed partial class ModelRuntime
             => x.Equals(y) || Math.Abs(x - y) <= 1e-4 * Math.Max(1, Math.Max(Math.Abs(x), Math.Abs(y)));
     }
 
-    private sealed class GroupedCall(InMemoryDataHandle inputs, ModelOperation asked)
+    private sealed class GroupedCall(Table inputs, ModelOperation asked)
     {
-        public InMemoryDataHandle Inputs { get; } = inputs;
+        public Table Inputs { get; } = inputs;
         public ModelOperation Asked { get; } = asked;
-        public int[]? Lengths { get; } = LengthsOf(inputs, asked);
-        public TaskCompletionSource<(IDataHandle Rows, TimeSpan Took)> Done { get; } =
+        public int[]? Lengths { get; } = LengthsOf(inputs);
+        public TaskCompletionSource<(Table Rows, TimeSpan Took)> Done { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

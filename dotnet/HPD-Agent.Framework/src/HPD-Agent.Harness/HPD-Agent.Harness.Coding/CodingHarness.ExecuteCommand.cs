@@ -1010,6 +1010,10 @@ public partial class CodingToolHarness
         return values;
     }
 
+    /// <summary>What the place a command ran in knows of its failure, and the command does not.</summary>
+    internal static IReadOnlyList<string> EnvironmentNotes(ProcessInvocationResult result) =>
+        [.. result.Diagnostics.Where(static condition => condition.Severity >= DiagnosticSeverity.Warning).Select(static condition => condition.Message)];
+
     private static ExecuteCommandResult FormatExecuteCommandResult(
         ExecuteCommandRequest request,
         string shell,
@@ -1052,6 +1056,9 @@ public partial class CodingToolHarness
             writer.WriteString(interpretation.Message);
             writer.WriteEndElement();
         }
+
+        foreach (var note in EnvironmentNotes(result))
+            writer.WriteElementString("environment_note", note);
 
         writer.WriteEndElement();
         writer.Flush();
@@ -1247,6 +1254,9 @@ public partial class CodingToolHarness
         writer.WriteString(SanitizeTerminalOutputForXml(tail));
         writer.WriteEndElement();
 
+        foreach (var note in background.EnvironmentNotes)
+            writer.WriteElementString("environment_note", note);
+
         writer.WriteEndElement();
         writer.Flush();
         return new ExecuteCommandResult
@@ -1274,7 +1284,7 @@ public partial class CodingToolHarness
                 "Background command was not found for this session."));
         }
 
-        background.SuppressFinalStateNotification("handled-by-foreground-stop");
+        background.StopIsAnswered = true;
 
         if (background.Status == ExecuteCommandProcessOperationStatus.Running)
             await background.Process.StopAsync(

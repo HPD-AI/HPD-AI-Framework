@@ -76,7 +76,7 @@ public class NativeTrainingTests
     [NativeFact]
     public void ScalarFeatureColumn_Trains()
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("X", Enumerable.Range(0, 100).Select(i => (double)i).ToArray()),
             ("Y", Enumerable.Range(0, 100).Select(i => i >= 50).ToArray()));
         var model = new LightGbmLearner("Y", "X", TrainingData.Options(LightGbmObjective.Binary)).Fit(new LearnerInput(data));
@@ -321,7 +321,7 @@ public class NativeTrainingTests
         features[7] = new float[length];
         var error = Assert.Throws<InvalidOperationException>(
             () => new LightGbmLearner().Fit(new LearnerInput(TrainingData.Create(features, x => x[0]))));
-        Assert.Contains($"Row 7 of 'Features' has {length} values, but the first row has 2", error.Message);
+        Assert.Contains($"Row 7 of 'Features' has {length} values, but 2 are needed", error.Message);
     }
 
     /// <summary>LightGBM itself accepts this, and reads beyond the end of the validation rows.</summary>

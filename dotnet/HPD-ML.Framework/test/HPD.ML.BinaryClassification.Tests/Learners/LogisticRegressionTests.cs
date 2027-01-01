@@ -28,7 +28,7 @@ public class LogisticRegressionTests
         var random = new Random(1);
         var rows = Enumerable.Range(0, 5000).Select(_ => new[] { random.NextSingle() * 4 - 2, random.NextSingle() * 40 - 20 }).ToArray();
         var labels = rows.Select(r => random.NextDouble() < 1 / (1 + Math.Exp(-(2 * r[0] - 0.1 * r[1] + 0.5)))).ToArray();
-        var data = InMemoryDataHandle.FromColumns(("Features", rows), ("Label", labels));
+        var data = Table.From(("Features", rows), ("Label", labels));
 
         var model = new LogisticRegressionLearner(options: new() { L2Regularization = 0 }).Fit(new LearnerInput(data));
 
@@ -44,7 +44,7 @@ public class LogisticRegressionTests
     public void Fit_VeryLargeNumbers_StayNumbers()
     {
         // The scores are far beyond what Exp can hold.
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Features", new[] { new[] { 1e6f }, new[] { -1e6f }, new[] { 2e6f }, new[] { -3e6f } }), ("Label", new[] { true, false, true, false }));
         var model = new LogisticRegressionLearner().Fit(new LearnerInput(data));
         var p = (LinearModelParameters)model.Parameters;
@@ -103,9 +103,9 @@ public class LogisticRegressionTests
         var model = learner.Fit(new LearnerInput(data));
         var result = model.Transform.Apply(data);
 
-        Assert.NotNull(result.Schema.FindByName("Score"));
-        Assert.NotNull(result.Schema.FindByName("Probability"));
-        Assert.NotNull(result.Schema.FindByName("PredictedLabel"));
+        Assert.NotNull(result.Schema.Find("Score"));
+        Assert.NotNull(result.Schema.Find("Probability"));
+        Assert.NotNull(result.Schema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -233,15 +233,12 @@ public class LogisticRegressionTests
     public void GetOutputSchema_IncludesScoringColumns()
     {
         var learner = new LogisticRegressionLearner();
-        var inputSchema = new HPD.ML.Core.SchemaBuilder()
-            .AddColumn<float>("Features")
-            .AddColumn<bool>("Label")
-            .Build();
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Float32), new DataField("Label", DataType.Bool));
 
         var outputSchema = learner.GetOutputSchema(inputSchema);
-        Assert.NotNull(outputSchema.FindByName("Score"));
-        Assert.NotNull(outputSchema.FindByName("Probability"));
-        Assert.NotNull(outputSchema.FindByName("PredictedLabel"));
+        Assert.NotNull(outputSchema.Find("Score"));
+        Assert.NotNull(outputSchema.Find("Probability"));
+        Assert.NotNull(outputSchema.Find("PredictedLabel"));
     }
 
     [Fact]

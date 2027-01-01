@@ -23,7 +23,7 @@ internal static class Models
         var ensemble = new TreeEnsemble([Tree(0), Tree(0.1), stump, Tree(-0.1), stump, Tree(0.2)], bias: 0.05, classes);
         var parameters = new TreeEnsembleParameters(ensemble, [3, 1.5, 0]);
         return new Model(new TreeEnsembleScoringTransform(parameters, "Inputs", mode, classes), parameters,
-            new Schema([new Column("Inputs", FieldType.Vector<float>(3))]));
+            new DataSchema(new DataField("Inputs", DataType.Vector(DataType.Float32, 3))));
     }
 }
 

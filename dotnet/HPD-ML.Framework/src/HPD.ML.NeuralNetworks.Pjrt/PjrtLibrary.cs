@@ -574,7 +574,12 @@ internal sealed unsafe class PjrtLibrary
         }
     }
 
-    public long TemporaryBytes(PjrtExecutable executable)
+    public long TemporaryBytes(PjrtExecutable executable) => MemoryStats(executable).temp_size_in_bytes;
+
+    /// <summary>How many bytes of what a run of the program gives are in the memory of what it was given.</summary>
+    public long AliasBytes(PjrtExecutable executable) => MemoryStats(executable).alias_size_in_bytes;
+
+    public PJRT_Executable_GetCompiledMemoryStats_Args MemoryStats(PjrtExecutable executable)
     {
         var get = new PJRT_LoadedExecutable_GetExecutable_Args
         {
@@ -588,7 +593,7 @@ internal sealed unsafe class PjrtLibrary
                 struct_size = (nuint)PjrtStructSizes.PJRT_Executable_GetCompiledMemoryStats_Args, executable = get.executable
             };
             Check(_api->PJRT_Executable_GetCompiledMemoryStats(&args), "ask what a compiled step takes");
-            return args.temp_size_in_bytes;
+            return args;
         }
         finally
         {
@@ -678,7 +683,7 @@ internal sealed unsafe class PjrtLibrary
 }
 
 /// <summary>What the plugin refused to do, in its words.</summary>
-internal sealed class PjrtException(string message) : InvalidOperationException(message);
+internal sealed class PjrtException(string message, Exception? cause = null) : InvalidOperationException(message, cause);
 
 /// <summary>A frozen weight on the device. Freed when .NET finds that nothing uses it any more.</summary>
 internal sealed class PjrtBuffer : SafeHandleZeroOrMinusOneIsInvalid

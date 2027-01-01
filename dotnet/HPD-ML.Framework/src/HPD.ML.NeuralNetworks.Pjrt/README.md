@@ -90,6 +90,11 @@ step with `new Step(..., placement: placement.Of(network))`.
   that certainly does not fit a device that says how much memory it has.
 - An operation of your own is split along an axis only if every GPU gets as much, so that it never sees made-up rows. Where
   your code throws on one GPU, the step fails with its words and nothing changes.
+- A training step writes the new weights, and what the optimizer remembers, over the old ones, so a GPU does not need room
+  for both. What a check refuses and gradients that are not finite leave them as they were. A run that fails in another way
+  after it has started, such as on a GPU that fails, loses them and says so: load them again from a file.
+  `new Step(..., keepOnFailure: true)` keeps them instead, for the memory of a second copy. What a report says of working
+  memory does not count what is saved this way.
 - A split that does not fit the network, such as two `Outputs` layers in a row, moves numbers between GPUs and saves less.
 - Nothing is chosen for you by memory, and a placement decides only how fast a run is, never what comes out.
 - The whole weight is still built, saved and loaded in the main memory of the machine, in one piece.

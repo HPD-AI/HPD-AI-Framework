@@ -52,7 +52,7 @@ public class ContinueTests
     {
         // The average is 0 and the spread 1, so nothing is scaled.
         var rows = Made.Table(
-            ("Features", FieldType.Vector<float>(1), new[] { new[] { 1f }, new[] { -1f } }), ("Amount", FieldType.Scalar<float>(), new[] { 1f, -1f }));
+            ("Features", DataType.Vector(DataType.Float32, 1), new[] { new[] { 1f }, new[] { -1f } }), ("Amount", DataType.Float32, new[] { 1f, -1f }));
         ILearner Learner(int epochs) => ILearner.NeuralNetwork("Amount", () => new Linear(),
             options: new() { Epochs = epochs, Optimizer = () => new Momentum(0.1f) });
         float Weight(IModel model) => Weights(model)["weights"][0];
@@ -73,9 +73,9 @@ public class ContinueTests
         // The new customers are older, so a new scaling would give the network other numbers for the same age.
         var (old, check) = (Made.Customers(80, 1), Made.Customers(40, 2));
         var recent = Made.Table(
-            ("Age", FieldType.Scalar<float>(), Made.Read<float>(old, "Age").Select(a => a + 40).ToArray()),
-            ("City", FieldType.Scalar<string>(), Made.Read<string>(old, "City")),
-            ("Left", FieldType.Scalar<bool>(), Made.Read<bool>(old, "Left")));
+            ("Age", DataType.Float32, Made.Read<float>(old, "Age").Select(a => a + 40).ToArray()),
+            ("City", DataType.Text, Made.Read<string>(old, "City")),
+            ("Left", DataType.Bool, Made.Read<bool>(old, "Left")));
         ILearner Learner(Action<ChurnNet, TrainingData>? train = null) => Fits.Customers(
             ILearner.NeuralNetwork("Left", () => new ChurnNet(8), options: new() { Epochs = 3, Seed = 1 }, train: train));
 
@@ -121,12 +121,12 @@ public class ContinueTests
         Says("'hidden.weights' of [3, 8], and now it is 'hidden.weights' of [3, 9]",
             ILearner.NeuralNetwork("Amount", () => new ChurnNet(9), options: options), amounts);
 
-        var wider = Made.Table(("Features", FieldType.Vector<float>(2), new[] { new[] { 1f, 2f } }), ("Amount", FieldType.Scalar<float>(), new[] { 1f }));
+        var wider = Made.Table(("Features", DataType.Vector(DataType.Float32, 2), new[] { new[] { 1f, 2f } }), ("Amount", DataType.Float32, new[] { 1f }));
         Says("feature 1 was 'Features' with [3], and now it is 'Features' with [2]", ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), options: options), wider);
         Says("feature 1 was 'Features' with [3], and now it is 'Amount' with [1]",
             ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), options: options, features: "Amount"), amounts);
 
-        var yesNo = Made.Table(("Features", FieldType.Vector<float>(3), new[] { new float[3] }), ("Amount", FieldType.Scalar<bool>(), new[] { true }));
+        var yesNo = Made.Table(("Features", DataType.Vector(DataType.Float32, 3), new[] { new float[3] }), ("Amount", DataType.Bool, new[] { true }));
         Says("its label was 1 amount(s), and now it is yes/no", ILearner.NeuralNetwork("Amount", () => new ChurnNet(8), options: options), yesNo);
 
         Says("its label was one of 3 classes, and now it is one of 4 classes",

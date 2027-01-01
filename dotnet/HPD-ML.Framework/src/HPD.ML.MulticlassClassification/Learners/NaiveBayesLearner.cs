@@ -38,7 +38,7 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
     /// <summary>The size of Score is only known before training if NumberOfClasses is set.</summary>
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ClassScoringTransform.OutputSchema(inputSchema, _options.NumberOfClasses);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
@@ -46,7 +46,7 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
         input.RefuseLabelNamedLikeOutput(this, _labelColumn);
 
-        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct.ThrowIfCancellationRequested);
+        var rows = ClassRows.Load(input.TrainData, _featureColumn, _labelColumn, _options.NumberOfClasses, ct);
         int features = rows.FeatureCount;
         var inClasses = Measure(rows, ct.ThrowIfCancellationRequested);
 
@@ -87,7 +87,7 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
         int classes = rows.Seen.Length;
         var (blocks, size) = rows.InBlocks(checked(2 * classes * rows.FeatureCount));
         var parts = new Spread[blocks];
-        ComputedColumns.InBlocks(blocks, b =>
+        Parallelism.InBlocks(blocks, b =>
         {
             checkCancelled();
             parts[b] = new Spread(classes, rows.FeatureCount);

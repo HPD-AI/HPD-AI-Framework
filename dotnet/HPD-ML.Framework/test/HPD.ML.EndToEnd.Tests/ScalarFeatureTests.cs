@@ -33,15 +33,15 @@ public sealed class ScalarFeatureTests : IDisposable
         switch (source)
         {
             case "float":
-                return InMemoryDataHandle.FromColumns(
+                return Table.From(
                     ("X", x.Select(v => (float)v).ToArray()), ("Above", above), ("Line", line));
             case "double":
-                return InMemoryDataHandle.FromColumns(("X", x), ("Above", above), ("Line", line));
+                return Table.From(("X", x), ("Above", above), ("Line", line));
             case "csv":
                 File.WriteAllLines(_csv, x.Select((v, i) => string.Create(CultureInfo.InvariantCulture,
                     $"{v:F3},{above[i]},{line[i]}")).Prepend("X,Above,Line"));
-                var data = CsvDataHandle.Create(_csv);
-                Assert.Equal(typeof(double), data.Schema.FindByName("X")!.Type.ClrType);
+                var data = CsvSource.Open(_csv);
+                Assert.Equal(DataType.Float64, data.Schema["X"].Type);
                 return data;
             default:
                 throw new ArgumentOutOfRangeException(nameof(source));
@@ -145,7 +145,7 @@ public sealed class ScalarFeatureTests : IDisposable
         var model = ILearner.Dbscan(0.012, "X").Fit(new LearnerInput(Data(source)));
 
         // The values are 0.005 apart, and the last dense place is at 0.985. A number of another type is read as well.
-        var test = InMemoryDataHandle.FromColumns(("X", new[] { 0.5, 0.9965, 0.998, -30.0 }));
+        var test = Table.From(("X", new[] { 0.5, 0.9965, 0.998, -30.0 }));
         Assert.Equal([1u, 1u, 0u, 0u], TestData.Column<uint>(model.Transform.Apply(test), "PredictedLabel"));
     }
 
@@ -157,14 +157,14 @@ public sealed class ScalarFeatureTests : IDisposable
         var model = ILearner.IsolationForest("X", new() { Seed = 1 }).Fit(new LearnerInput(Data(source)));
 
         // The values are spread evenly over [0, 1), and a number of another type is read as well.
-        var test = InMemoryDataHandle.FromColumns(("X", new[] { 0.5, 30.0, -30.0 }));
+        var test = Table.From(("X", new[] { 0.5, 30.0, -30.0 }));
         Assert.Equal([false, true, true], TestData.Column<bool>(model.Transform.Apply(test), "PredictedLabel"));
     }
 
     [Fact]
     public void MinMaxNormalize_OnADoubleColumn_ReadsItsValues()
     {
-        var data = InMemoryDataHandle.FromColumns(("X", new[] { 10.0, 20.0, 30.0 }));
+        var data = Table.From(("X", new[] { 10.0, 20.0, 30.0 }));
 
         var scaled = ILearner.MinMaxNormalize("X").Fit(new LearnerInput(data)).Transform.Apply(data);
 
@@ -174,12 +174,12 @@ public sealed class ScalarFeatureTests : IDisposable
     [Fact]
     public void MinMaxNormalize_OnATextColumn_FailsClearly()
     {
-        var data = InMemoryDataHandle.FromColumns(("Name", new[] { "a", "b" }));
-        var error = Assert.Throws<InvalidCastException>(
+        var data = Table.From(("Name", new[] { "a", "b" }));
+        var error = Assert.Throws<InvalidOperationException>(
             () => ILearner.MinMaxNormalize("Name").Fit(new LearnerInput(data)));
 
         Assert.Contains("Name", error.Message);
-        Assert.Contains("String", error.Message);
+        Assert.Contains("Text", error.Message);
     }
 
     private static double MetricOf(IDataHandle metrics, string name)

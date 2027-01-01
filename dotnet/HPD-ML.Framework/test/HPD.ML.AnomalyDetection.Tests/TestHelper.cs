@@ -5,9 +5,11 @@ using HPD.ML.Core;
 
 internal static class TestHelper
 {
-    public static IDataHandle Data(params (string Name, Array Values)[] columns) => InMemoryDataHandle.FromColumns(columns);
+    public static IDataHandle Data(params (string Name, Array Values)[] columns) => Core.Table.From(columns);
 
     public static IDataHandle Table(params float[][] rows) => Data(("Features", rows));
+
+    public static FeatureRows Rows(float[][] rows) => FeatureRows.Read(Table(rows), "Features", default);
 
     /// <summary>Gaussian rows, all from the same place.</summary>
     public static float[][] Cloud(int rows, int features, int seed)
@@ -28,11 +30,7 @@ internal static class TestHelper
 
     public static T[] Column<T>(IDataHandle data, string name)
     {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return [.. values];
+        return [.. data.Values<T>(name)];
     }
 
     public static void AssertSame(IsolationTree expected, IsolationTree actual)

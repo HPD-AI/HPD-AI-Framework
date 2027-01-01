@@ -79,8 +79,8 @@ public class KMeansLearnerTests
         var model = learner.Fit(new LearnerInput(data));
         var predictions = model.Transform.Apply(data);
 
-        Assert.NotNull(predictions.Schema.FindByName("PredictedLabel"));
-        Assert.NotNull(predictions.Schema.FindByName("Score"));
+        Assert.NotNull(predictions.Schema.Find("PredictedLabel"));
+        Assert.NotNull(predictions.Schema.Find("Score"));
     }
 
     [Fact]

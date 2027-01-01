@@ -263,16 +263,19 @@ public sealed class DebugOperationDispatcher
         var services = _runtimeServices.Create(runtime);
         var owner = new DebugTreeLookupScope(runtime.AgentRuntimeRegistrationId, runtime.SessionId, runtime.ThreadId);
 
+        var tree = services.Manager.FindTree(owner, TreeId(operation));
+        using var call = tree?.End.EnterCall();
+
         return operation switch
         {
             ListDebugSessionsOperation => ListSessions(services, owner, context),
-            GetDebugStatusOperation request => Status(services, owner, request, context),
+            GetDebugStatusOperation request => Status(services, owner, tree, request, context),
             GetDebugHealthOperation request => Health(services, owner, request, context),
-            SnapshotDebugOperation request => Snapshot(services, owner, request, context),
+            SnapshotDebugOperation request => Snapshot(services, owner, tree, request, context),
             InspectDebugStopOperation request => await InspectStopAsync(services, owner, request, context, cancellationToken).ConfigureAwait(false),
-            DisconnectDebugOperation request => await DisconnectAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
+            DisconnectDebugOperation request => await DisconnectAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
             TerminateDebugOperation request => await TerminateAsync(
-                services, owner, request, context, cancellationToken).ConfigureAwait(false),
+                services, owner, tree, request, context, cancellationToken).ConfigureAwait(false),
             RestartDebugOperation request => await RestartAsync(
                 services,
                 owner,
@@ -288,15 +291,15 @@ public sealed class DebugOperationDispatcher
             SetDataBreakpointsOperation request => await SetDataBreakpointsAsync(services, owner, request, context, cancellationToken).ConfigureAwait(false),
             GetDebugBreakpointsOperation request => Breakpoints(services, owner, request, context),
             GetBreakpointLocationsOperation request => await BreakpointLocationsAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            ContinueDebugOperation request => await ContinueAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            PauseDebugOperation request => await PauseAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            StepOverDebugOperation request => await StepOverAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            StepInDebugOperation request => await StepInAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            StepOutDebugOperation request => await StepOutAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            StepBackDebugOperation request => await StepBackAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            ReverseContinueDebugOperation request => await ReverseContinueAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            RestartFrameDebugOperation request => await RestartFrameAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
-            GotoDebugOperation request => await GotoAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
+            ContinueDebugOperation request => await ContinueAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            PauseDebugOperation request => await PauseAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            StepOverDebugOperation request => await StepOverAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            StepInDebugOperation request => await StepInAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            StepOutDebugOperation request => await StepOutAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            StepBackDebugOperation request => await StepBackAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            ReverseContinueDebugOperation request => await ReverseContinueAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            RestartFrameDebugOperation request => await RestartFrameAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
+            GotoDebugOperation request => await GotoAsync(services, owner, tree, request, cancellationToken).ConfigureAwait(false),
             TerminateThreadsDebugOperation request => await TerminateThreadsAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
             GetThreadsOperation request => await ThreadsAsync(services, owner, request, cancellationToken).ConfigureAwait(false),
             GetStackTraceOperation request => await StackAsync(services, owner, request, context, cancellationToken).ConfigureAwait(false),
@@ -334,6 +337,7 @@ public sealed class DebugOperationDispatcher
     private string Status(
         DebugRuntimeServices services,
         DebugTreeLookupScope owner,
+        DebugSessionTree? tree,
         GetDebugStatusOperation request,
         FunctionExecutionContext context)
     {
@@ -342,6 +346,7 @@ public sealed class DebugOperationDispatcher
             context.ResultMetadata.Set(
                 CodingToolMetadataKeys.DebugTerminalRecord,
                 DebugTerminalRecordMetadataProjection.Project(terminal));
+            tree?.End.Answer();
             return _formatter.Success("getStatus", Attr(
                 ("debugTreeId", request.DebugTreeId),
                 ("debugSessionId", request.DebugSessionId),
@@ -385,6 +390,7 @@ public sealed class DebugOperationDispatcher
     private string Snapshot(
         DebugRuntimeServices services,
         DebugTreeLookupScope owner,
+        DebugSessionTree? tree,
         SnapshotDebugOperation request,
         FunctionExecutionContext context)
     {
@@ -404,6 +410,7 @@ public sealed class DebugOperationDispatcher
             context.ResultMetadata.Set(
                 CodingToolMetadataKeys.DebugTerminalRecord,
                 DebugTerminalRecordMetadataProjection.Project(terminal));
+            tree?.End.Answer();
             return _formatter.Success("snapshot", Attr(
                 ("debugTreeId", snapshot.DebugTreeId),
                 ("debugSessionId", snapshot.ActiveDebugSessionId),
@@ -421,7 +428,7 @@ public sealed class DebugOperationDispatcher
                 ("retainedOutputBytes", output.RetainedBytes)),
                 BoundOutput(output, request.MaximumOutputBytes));
         }
-        var tree = services.Manager.ResolveTree(owner, request.DebugTreeId);
+        tree = services.Manager.ResolveTree(owner, request.DebugTreeId);
         var session = tree.SelectSession(request.DebugSessionId);
         context.ResultMetadata.Set(CodingToolMetadataKeys.DebugSessionSnapshot, snapshot);
         context.ResultMetadata.Set(CodingToolMetadataKeys.DebugBreakpoints, breakpoints);
@@ -532,19 +539,22 @@ public sealed class DebugOperationDispatcher
             ("exceptionFilterIds", Join(capabilities?.ExceptionFilters.Select(item => item.FilterId)))), details);
     }
 
-    private async Task<string> DisconnectAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DisconnectDebugOperation request, CancellationToken cancellationToken)
+    private async Task<string> DisconnectAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, DisconnectDebugOperation request, CancellationToken cancellationToken)
     {
         await services.Semantics.DisconnectAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             request.Mode == DebugDisconnectMode.Detach ? false : request.Mode == DebugDisconnectMode.TerminateDebuggee,
             request.Mode == DebugDisconnectMode.SuspendDebuggee,
             cancellationToken).ConfigureAwait(false);
+        if (tree?.HasEnded == true)
+            tree.End.Answer();
         return _formatter.Success("disconnect", Attr(("debugTreeId", request.DebugTreeId), ("mode", request.Mode)));
     }
 
     private async Task<string> TerminateAsync(
         DebugRuntimeServices services,
         DebugTreeLookupScope owner,
+        DebugSessionTree? tree,
         TerminateDebugOperation request,
         FunctionExecutionContext context,
         CancellationToken cancellationToken)
@@ -557,6 +567,7 @@ public sealed class DebugOperationDispatcher
             context.ResultMetadata.Set(
                 CodingToolMetadataKeys.DebugTerminalRecord,
                 DebugTerminalRecordMetadataProjection.Project(terminal));
+            tree?.End.Answer();
             return _formatter.Success("terminate", Attr(
                 ("debugTreeId", request.DebugTreeId),
                 ("target", request.Target),
@@ -573,6 +584,8 @@ public sealed class DebugOperationDispatcher
         var result = await services.Lifecycle.TerminateAsync(
             owner, request.DebugTreeId, request.DebugSessionId, scope,
             terminateDebuggee: true, cancellationToken).ConfigureAwait(false);
+        if (result.TreeDisposed || request.Target != DebugTerminationTarget.Session)
+            tree?.End.Answer();
         return _formatter.Success("terminate", Attr(
             ("debugTreeId", request.DebugTreeId), ("target", request.Target),
             ("graceful", result.Graceful), ("treeDisposed", result.TreeDisposed)));
@@ -622,6 +635,8 @@ public sealed class DebugOperationDispatcher
                 session.AdapterStartMethod == DebugAdapterStartMethod.Launch,
             suspendDebuggee: false,
             cancellationToken).ConfigureAwait(false);
+        // The agent restarts it, and has not to be told that the old one ended.
+        tree.End.Answer();
         return await RequireStarts().RestartAsync(
             replacementOperation,
             permission,
@@ -631,8 +646,9 @@ public sealed class DebugOperationDispatcher
 
     private async Task<string> SetSourceBreakpointsAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, SetSourceBreakpointsOperation request, FunctionExecutionContext context, CancellationToken cancellationToken)
     {
+        var workspace = services.Manager.ResolveTree(owner, request.DebugTreeId).RuntimeBinding.Workspace;
         var mutation = await services.Breakpoints.SetSourceAsync(owner, request.DebugTreeId, request.DebugSessionId,
-            request.Breakpoints.Select(item => new DebugSourceBreakpoint(item.Path, item.Line, item.Column, Normalize(item.Condition), Normalize(item.HitCondition), Normalize(item.LogMessage))).ToArray(),
+            request.Breakpoints.Select(item => DebugInitialConfigurationMapper.Map(item, workspace)).ToArray(),
             cancellationToken).ConfigureAwait(false);
         await PublishBreakpointSelectionAsync(services, owner, mutation, request.DebugTreeId,
             "setSourceBreakpoints", context).ConfigureAwait(false);
@@ -794,50 +810,50 @@ public sealed class DebugOperationDispatcher
             items.Select(item => $"{item.Line}:{item.Column}"));
     }
 
-    private async Task<string> ContinueAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, ContinueDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("continue", await services.Semantics.ContinueAsync(
+    private async Task<string> ContinueAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, ContinueDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "continue", await services.Semantics.ContinueAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> PauseAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, PauseDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("pause", await services.Semantics.PauseAsync(owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
+    private async Task<string> PauseAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, PauseDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "pause", await services.Semantics.PauseAsync(owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> StepOverAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, StepOverDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("stepOver", await services.Semantics.NextAsync(
+    private async Task<string> StepOverAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, StepOverDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "stepOver", await services.Semantics.NextAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, Granularity(request.Granularity), Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> StepInAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, StepInDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("stepIn", await services.Semantics.StepInAsync(
+    private async Task<string> StepInAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, StepInDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "stepIn", await services.Semantics.StepInAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, request.TargetToken, Granularity(request.Granularity), Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> StepOutAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, StepOutDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("stepOut", await services.Semantics.StepOutAsync(
+    private async Task<string> StepOutAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, StepOutDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "stepOut", await services.Semantics.StepOutAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, Granularity(request.Granularity), Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> StepBackAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, StepBackDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("stepBack", await services.Semantics.StepBackAsync(
+    private async Task<string> StepBackAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, StepBackDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "stepBack", await services.Semantics.StepBackAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, Granularity(request.Granularity), Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> ReverseContinueAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, ReverseContinueDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("reverseContinue", await services.Semantics.ReverseContinueAsync(
+    private async Task<string> ReverseContinueAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, ReverseContinueDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "reverseContinue", await services.Semantics.ReverseContinueAsync(
             owner, request.DebugTreeId, request.DebugSessionId,
             ResolvePrimaryStoppedThreadId(services, owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId),
             request.SingleThread, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> RestartFrameAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, RestartFrameDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("restartFrame", await services.Semantics.RestartFrameAsync(owner, request.DebugTreeId, request.DebugSessionId, request.FrameToken, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
+    private async Task<string> RestartFrameAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, RestartFrameDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "restartFrame", await services.Semantics.RestartFrameAsync(owner, request.DebugTreeId, request.DebugSessionId, request.FrameToken, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
-    private async Task<string> GotoAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, GotoDebugOperation request, CancellationToken cancellationToken)
-        => OperationResult("goto", await services.Semantics.GotoAsync(owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId, request.TargetToken, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
+    private async Task<string> GotoAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, DebugSessionTree? tree, GotoDebugOperation request, CancellationToken cancellationToken)
+        => OperationResult(tree, "goto", await services.Semantics.GotoAsync(owner, request.DebugTreeId, request.DebugSessionId, request.ThreadId, request.TargetToken, Timeout(request.WaitTimeoutMilliseconds), cancellationToken).ConfigureAwait(false));
 
     private async Task<string> TerminateThreadsAsync(DebugRuntimeServices services, DebugTreeLookupScope owner, TerminateThreadsDebugOperation request, CancellationToken cancellationToken)
     {
@@ -880,12 +896,8 @@ public sealed class DebugOperationDispatcher
         string? sessionId,
         int? requestedThreadId)
     {
-        if (requestedThreadId is > 0)
-            return requestedThreadId.Value;
-        if (requestedThreadId is <= 0)
-            throw new DebugSemanticException(
-                DebugSemanticFailureReason.InvalidArguments,
-                "A debugger thread ID must be positive when supplied.");
+        if (requestedThreadId is { } requested)
+            return requested;
         return services.Manager.ResolveTree(owner, treeId)
             .SelectSession(sessionId)
             .State.PrimaryStoppedThreadId
@@ -1097,8 +1109,10 @@ public sealed class DebugOperationDispatcher
         return _formatter.Success("cancelProgress", Attr(("accepted", accepted)));
     }
 
-    private string OperationResult(string action, DebugOperationResult result)
+    private string OperationResult(DebugSessionTree? tree, string action, DebugOperationResult result)
     {
+        if (result.EndedStatus is DebugSessionStatus.Terminated && tree?.HasEnded == true)
+            tree.End.Answer();
         var invalidatesTokens = action is "continue" or "stepOver" or "stepIn" or "stepOut" or
             "stepBack" or "reverseContinue" or "restartFrame" or "goto";
         return _formatter.Success(action, Attr(

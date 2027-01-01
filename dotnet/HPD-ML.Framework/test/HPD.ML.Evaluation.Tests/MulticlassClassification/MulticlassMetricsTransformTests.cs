@@ -1,5 +1,7 @@
 namespace HPD.ML.Evaluation.Tests;
 
+using HPD.ML.Abstractions;
+
 public class MulticlassMetricsTransformTests
 {
     [Fact]
@@ -121,10 +123,10 @@ public class MulticlassMetricsTransformTests
     {
         var transform = new MulticlassMetricsTransform();
         var schema = transform.GetOutputSchema(
-            new HPD.ML.Core.SchemaBuilder().AddColumn<float>("dummy").Build());
+            new DataSchema(new DataField("dummy", DataType.Float32)));
 
         foreach (var name in new[] { "MicroAccuracy", "MacroAccuracy", "LogLoss", "LogLossReduction" })
-            Assert.NotNull(schema.FindByName(name));
+            Assert.NotNull(schema.Find(name));
     }
 
     [Fact]

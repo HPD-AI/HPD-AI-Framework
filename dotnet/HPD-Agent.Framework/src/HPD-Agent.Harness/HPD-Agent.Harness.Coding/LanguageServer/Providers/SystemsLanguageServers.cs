@@ -6,6 +6,8 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerLanguageIds(".cs", "csharp", ".csx", "csharp")]
 [LanguageServerRootMarkers("*.sln", "*.slnx", "*.csproj", "Directory.Build.props", "global.json")]
 [LanguageServerExecutable("csharp-ls")]
+[LanguageServerArguments("server", "--stdio")]
+[LanguageServerTraits(LanguageServerTraits.NeedsUnixSockets)]
 public sealed class CSharpLanguageServer;
 
 /// <summary>Provides Rust language intelligence through rust-analyzer.</summary>
@@ -47,6 +49,7 @@ public sealed class ZigLanguageServer;
 [LanguageServerLanguageIds(".odin", "odin")]
 [LanguageServerRootMarkers("ols.json", ".git")]
 [LanguageServerExecutable("ols")]
+[LanguageServerTraits(LanguageServerTraits.RepeatsOldDiagnostics)]
 public sealed class OdinLanguageServer;
 
 /// <summary>Provides Nix language intelligence through nixd.</summary>
@@ -54,8 +57,31 @@ public sealed class OdinLanguageServer;
 [LanguageServerExtensions(".nix")]
 [LanguageServerLanguageIds(".nix", "nix")]
 [LanguageServerRootMarkers("flake.nix", "default.nix", "shell.nix")]
-[LanguageServerExecutable("nixd")]
-public sealed class NixdLanguageServer;
+public sealed partial class NixdLanguageServer : ILanguageServerProvider
+{
+    // At its start it evaluates all of nixpkgs for completions, which needs the network and a store it can write. Without them that never ends.
+    private static readonly StaticCommandLanguageServerProvider Command = new(
+        ["flake.nix", "default.nix", "shell.nix"],
+        "nixd",
+        ["--nixpkgs-expr={ }", "--nixos-options-expr={ }"],
+        environment: new Dictionary<string, string>(StringComparer.Ordinal) { ["NIX_REMOTE"] = "dummy://" });
+
+    /// <inheritdoc />
+    public string ConfigurationIdentity => Command.ConfigurationIdentity;
+
+    /// <inheritdoc />
+    public ValueTask<string?> ResolveRootAsync(LanguageServerRootContext context, CancellationToken cancellationToken = default) =>
+        Command.ResolveRootAsync(context, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<LanguageServerLaunchDescriptor?> ResolveLaunchAsync(LanguageServerLaunchContext context, CancellationToken cancellationToken = default) =>
+        Command.ResolveLaunchAsync(context, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<LanguageServerInitialization> CreateInitializationAsync(
+        LanguageServerInitializationContext context, CancellationToken cancellationToken = default) =>
+        Command.CreateInitializationAsync(context, cancellationToken);
+}
 
 /// <summary>Provides alternative Nix language intelligence through nil.</summary>
 [HpdLanguageServer("nil")]

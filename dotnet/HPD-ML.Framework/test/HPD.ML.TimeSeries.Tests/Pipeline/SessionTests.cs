@@ -11,8 +11,8 @@ public class SessionTests
     private static float[] Series()
         => [.. Enumerable.Range(0, Count).Select(i => i == 70 ? 40f : (float)(Math.Sin(i / 3.0) * 5 + i % 4))];
 
-    private static IDataHandle Rows(float[] values, int from, int count)
-        => InMemoryDataHandle.FromColumns(("Value", values.AsSpan(from, count).ToArray()));
+    private static Table Rows(float[] values, int from, int count)
+        => Table.From(("Value", values.AsSpan(from, count).ToArray()));
 
     public static TheoryData<string> Detectors => ["iid spike", "iid change", "spectral", "ssa spike", "ssa change", "forecast"];
 
@@ -40,17 +40,14 @@ public class SessionTests
     /// <summary>The rows of an answer, without the series, which a session does not give back.</summary>
     private static List<string> Read(IDataHandle answers)
     {
-        var names = answers.Schema.Columns.Select(c => c.Name).Where(n => n != "Value").ToList();
-        var rows = new List<string>();
-        using var cursor = answers.GetCursor(names);
-        while (cursor.MoveNext())
-            rows.Add(string.Join("|", names.Select(name => cursor.Current.GetValue<object>(name) switch
-            {
-                float[] many => string.Join(",", many.Select(x => x.ToString("R"))),
-                float one => one.ToString("R"),
-                var other => other.ToString()
-            })));
-        return rows;
+        var names = answers.Schema.Fields.Select(c => c.Name).Where(n => n != "Value").ToList();
+        var columns = names.ConvertAll(name => answers.ReadValues(name));
+        return [.. Enumerable.Range(0, columns[0].Length).Select(row => string.Join("|", columns.Select(column => column[row] switch
+        {
+            float[] many => string.Join(",", many.Select(x => x.ToString("R"))),
+            float one => one.ToString("R"),
+            var other => other!.ToString()
+        })))];
     }
 
     [Theory]
@@ -68,7 +65,8 @@ public class SessionTests
             var session = model.OpenSession();
             if (saved is not null)
                 session.Restore(saved);
-            parts.AddRange(Read(session.Push(Rows(values, from, count))));
+            var answered = session.Push(Rows(values, from, count));
+            parts.AddRange(Read(answered));
             saved = session.Save();
             Assert.Equal(from + count, session.Rows);
         }
@@ -104,7 +102,7 @@ public class SessionTests
         cancel.Cancel();
 
         Assert.ThrowsAny<OperationCanceledException>(() => session.Push(Rows(values, 30, 5), ct: cancel.Token));
-        Assert.Throws<ArgumentException>(() => session.Push(InMemoryDataHandle.FromColumns(("Other", new[] { 1f }))));
+        Assert.Throws<ArgumentException>(() => session.Push(Table.From(("Other", new[] { 1f }))));
 
         Assert.Equal(before, session.Save());
         Assert.Equal(30, session.Rows);

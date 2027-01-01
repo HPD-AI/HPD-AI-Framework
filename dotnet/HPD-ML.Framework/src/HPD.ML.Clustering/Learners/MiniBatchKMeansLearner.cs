@@ -35,7 +35,7 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new ClusteringScoringTransform(
                 new ClusteringModelParameters(_options.NumberOfClusters, 1, new float[_options.NumberOfClusters]),
                 _featureColumn)
@@ -46,8 +46,8 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn, ct);
-        int n = data.Length;
+        var data = input.TrainData.ReadFeatures(_featureColumn, ct: ct);
+        int n = data.Rows, dim = data.Width;
         int k = _options.NumberOfClusters;
         int batchSize = Math.Min(_options.BatchSize, n);
 
@@ -57,9 +57,9 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
         // Initialize centroids
         float[] centroids = _options.Initialization switch
         {
-            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng, ct),
-            KMeansInitialization.Random => RandomInit.Initialize(data, k, dim, rng),
-            _ => KMeansParallelInit.Initialize(data, k, dim, rng, ct)
+            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, rng, ct),
+            KMeansInitialization.Random => RandomInit.Initialize(data, k, rng),
+            _ => KMeansParallelInit.Initialize(data, k, rng, ct)
         };
 
         var centroidCounts = new long[k];
@@ -82,9 +82,10 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
                 int idx = batch[b];
                 int bestK = 0;
                 float bestDist = float.MaxValue;
+                var point = data[idx];
                 for (int c = 0; c < k; c++)
                 {
-                    float dist = DistanceHelper.DistanceSquared(data[idx], centroids, c * dim, dim);
+                    float dist = DistanceHelper.DistanceSquared(point, centroids, c * dim, dim);
                     if (dist < bestDist)
                     {
                         bestDist = dist;
@@ -113,8 +114,9 @@ public sealed class MiniBatchKMeansLearner : ILearner, IRequiresColumns
 
                 float eta = 1.0f / centroidCounts[c];
                 int offset = c * dim;
+                var point = data[idx];
                 for (int d = 0; d < dim; d++)
-                    centroids[offset + d] = (1 - eta) * centroids[offset + d] + eta * data[idx][d];
+                    centroids[offset + d] = (1 - eta) * centroids[offset + d] + eta * point[d];
             }
 
             // Convergence check

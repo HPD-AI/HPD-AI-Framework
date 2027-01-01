@@ -65,7 +65,7 @@ public class SsaAnomalyLearnerTests
         });
         var model = learner.Fit(new LearnerInput(data));
         var predictions = model.Transform.Apply(TestHelper.SineData(10));
-        Assert.NotNull(predictions.Schema.FindByName("MartingaleScore"));
+        Assert.NotNull(predictions.Schema.Find("MartingaleScore"));
     }
 
     [Fact]

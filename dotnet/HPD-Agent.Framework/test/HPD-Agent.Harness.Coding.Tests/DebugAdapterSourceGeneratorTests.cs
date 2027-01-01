@@ -42,9 +42,18 @@ public sealed class DebugAdapterSourceGeneratorTests
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\" \")]", "HPDDBG012")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"./adapter\")]", "HPDDBG012")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterArgumentHints(\" \")]", "HPDDBG013")]
-    [InlineData("[DebugAdapterTargetKinds((DebugTargetKind)64)]\n[DebugAdapterCommandHint(\"adapter\")]", "HPDDBG015")]
+    [InlineData("[DebugAdapterTargetKinds((DebugTargetKind)32)]\n[DebugAdapterCommandHint(\"adapter\")]", "HPDDBG015")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPriority(10001)]", "HPDDBG016")]
     [InlineData("[DebugAdapterTargetKinds(DebugTargetKind.SourceFile)]\n[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterFactory(typeof(StandardDebugAdapterFactory))]", "HPDDBG017")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterArgumentHints(\"--listen=127.0.0.1:0\")]", "HPDDBG020")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterArgumentHints(\"--port=4711\")]\n[DebugAdapterPort(DebugPortRelay.Shell, \"127.0.0.1:0\")]", "HPDDBG020")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort((DebugPortRelay)3, \"127.0.0.1:0\")]", "HPDDBG021")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.Shell, \"127.0.0.1:4711\")]", "HPDDBG022")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.Ruby)]", "HPDDBG022")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.JavaScript, \"0\")]", "HPDDBG023")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.Shell, \"0.0.0.0:0\")]", "HPDDBG023")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterNeeds((DebugAdapterNeeds)4)]", "HPDDBG024")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterProbe]", "HPDDBG025")]
     public void Invalid_declarations_report_actionable_diagnostics(string varyingAttributes, string expectedId)
     {
         var source = $$"""
@@ -116,6 +125,9 @@ public sealed class DebugAdapterSourceGeneratorTests
             [DebugAdapterProgramKinds(DebugAdapterProgramKind.SourceFile)]
             [DebugAdapterCommandHint("fixture-debug")]
             [DebugAdapterArgumentHints("--dap")]
+            [DebugAdapterPort(DebugPortRelay.Shell, "--listen=127.0.0.1:0")]
+            [DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers | DebugAdapterNeeds.UnixSockets)]
+            [DebugAdapterProbe("version")]
             [DebugAdapterPriority(42)]
             public sealed class FixtureAdapter;
             """;

@@ -1,28 +1,31 @@
 namespace HPD.ML.AspNetCore;
 
 using System.Collections;
+using System.Globalization;
 using System.Text.Json;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>Writes the rows of an answer as JSON. A number that JSON cannot hold, such as NaN, is written as null.</summary>
 internal static class AnswerWriter
 {
     public static void Rows(Utf8JsonWriter json, IDataHandle rows)
     {
-        var columns = rows.Schema.Columns;
+        var columns = rows.Schema.Fields;
         json.WriteStartArray("rows");
-        using var cursor = rows.GetCursor(columns.Select(c => c.Name));
-        while (cursor.MoveNext())
-        {
-            json.WriteStartObject();
-            foreach (var column in columns)
-            {
-                json.WritePropertyName(column.Name);
-                Value(json, cursor.Current.GetValue<object>(column.Name));
-            }
+        foreach (var batch in rows.Batches())
+            using (batch)
+                for (int row = 0; row < batch.Rows; row++)
+                {
+                    json.WriteStartObject();
+                    for (int c = 0; c < columns.Count; c++)
+                    {
+                        json.WritePropertyName(columns[c].Name);
+                        Value(json, batch[c].GetValue(row));
+                    }
 
-            json.WriteEndObject();
-        }
+                    json.WriteEndObject();
+                }
 
         json.WriteEndArray();
     }
@@ -35,8 +38,9 @@ internal static class AnswerWriter
             case string text: json.WriteStringValue(text); break;
             case bool yes: json.WriteBooleanValue(yes); break;
             case float n when float.IsFinite(n): json.WriteNumberValue(n); break;
+            case Half n when Half.IsFinite(n): json.WriteNumberValue((float)n); break;
             case double n when double.IsFinite(n): json.WriteNumberValue(n); break;
-            case float or double: json.WriteNullValue(); break;
+            case float or double or Half: json.WriteNullValue(); break;
             case decimal n: json.WriteNumberValue(n); break;
             case int n: json.WriteNumberValue(n); break;
             case long n: json.WriteNumberValue(n); break;
@@ -48,6 +52,8 @@ internal static class AnswerWriter
             case sbyte n: json.WriteNumberValue(n); break;
             case DateTime time: json.WriteStringValue(time); break;
             case DateTimeOffset time: json.WriteStringValue(time); break;
+            case DateOnly or TimeOnly: json.WriteStringValue(string.Create(CultureInfo.InvariantCulture, $"{value:O}")); break;
+            case Guid id: json.WriteStringValue(id); break;
             case IEnumerable list:
                 json.WriteStartArray();
                 foreach (var each in list)

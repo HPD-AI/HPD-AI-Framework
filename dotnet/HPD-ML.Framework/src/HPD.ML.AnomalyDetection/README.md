@@ -14,7 +14,7 @@ dotnet add package HPD-ML-AnomalyDetection
 ## Use
 
 ```csharp
-var data = InMemoryDataHandle.FromColumns(
+var data = Table.From(
     ("Amount", new[] { 12f, 15f, 11f, 14f, 13f, 950f, 12f, 16f }),
     ("Hour", new[] { 10f, 11f, 9f, 14f, 13f, 3f, 12f, 15f }));
 
@@ -76,6 +76,6 @@ usually better.
 
 ## Good to know
 
-- Missing values (NaN) are an error. Fill them first, for example with `ILearner.ReplaceMissing("Amount")`.
+- Missing values and NaN are errors. Fill them first, for example with `ILearner.ReplaceMissing("Amount")`.
 - A column that had the same value in every training row is not used. The forest does not notice when it changes later.
 - If all training rows are equal, or there is only one, every row gets the score 0.5 and none is odd.

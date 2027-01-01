@@ -1,10 +1,11 @@
 namespace HPD.ML.Transforms;
 
+using System.Text;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Hashes column values to a fixed-size integer range (feature hashing / hashing trick).
+/// Hashes column values to a fixed-size integer range (feature hashing / hashing trick). A missing value stays missing.
 /// </summary>
 public sealed class HashTransform : ITransform, IRequiresColumns
 {
@@ -31,36 +32,35 @@ public sealed class HashTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var outName = _outputColumnName ?? _columnName;
-        var columns = inputSchema.Columns.Select(c =>
-            c.Name == _columnName && outName == _columnName
-                ? new Column(outName, FieldType.Scalar<uint>(), c.Annotations)
-                : c).ToList();
-
-        if (outName != _columnName)
-            columns.Add(new Column(outName, FieldType.Scalar<uint>()));
-
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => ColumnSteps.OutputSchema(inputSchema, _columnName, _outputColumnName, DataType.UInt32);
 
     public IDataHandle Apply(IDataHandle input)
     {
         uint mask = (1u << _numBits) - 1;
-        return new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName,
-            row => MurmurHash3(row.GetValue<object>(_columnName)?.ToString() ?? "", _seed) & mask));
+        return ColumnSteps.Apply(input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, batch =>
+        {
+            var column = batch[_columnName];
+            bool isText = column.Type.Kind is DataKind.Text or DataKind.Bytes or DataKind.Categorical;
+            using var hashes = new ColumnWriter<uint>(capacity: batch.Rows);
+            for (int row = 0; row < batch.Rows; row++)
+                if (column.IsMissing(row))
+                    hashes.AppendMissing();
+                else
+                    hashes.Append(mask & MurmurHash3(
+                        isText ? column.Text()[row] : Encoding.UTF8.GetBytes(column.GetValue(row)!.ToString()!), _seed));
+            return hashes.Finish();
+        });
     }
 
-    internal static uint MurmurHash3(string key, uint seed)
+    internal static uint MurmurHash3(ReadOnlySpan<byte> bytes, uint seed)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(key);
         uint h = seed;
         int i = 0;
 
         while (i + 4 <= bytes.Length)
         {
-            uint k = BitConverter.ToUInt32(bytes, i);
+            uint k = BitConverter.ToUInt32(bytes[i..]);
             k *= 0xcc9e2d51; k = (k << 15) | (k >> 17); k *= 0x1b873593;
             h ^= k; h = (h << 13) | (h >> 19); h = h * 5 + 0xe6546b64;
             i += 4;

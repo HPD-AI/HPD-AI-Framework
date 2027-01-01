@@ -19,6 +19,7 @@ internal sealed class WindowsProcessIsolationBackend(
     private const string NetworkUnavailable =
         "On Windows, blocked or filtered network egress needs an AppContainer, which cannot enforce the other limits that were asked for. Ask for fewer, or use a provider that enforces them.";
 
+    private static int s_looked;
     private bool _warningLogged;
 
     public ChannelReader<ProcessIsolationViolation>? Violations =>
@@ -32,11 +33,15 @@ internal sealed class WindowsProcessIsolationBackend(
         ArgumentNullException.ThrowIfNull(plan);
         cancellationToken.ThrowIfCancellationRequested();
         if (CanUseAppContainer(plan))
+        {
+            SayWhatIsMissing();
             return Task.FromResult(new PreparedSandboxCommand(command.FileName, command.ArgumentList)
             {
                 UseWindowsAppContainer = true,
                 WindowsFilterPort = httpProxy?.Port,
             });
+        }
+
         RequireDegradedExecution(plan);
         LogDegradation();
         return Task.FromResult(new PreparedSandboxCommand(command.FileName, command.ArgumentList));
@@ -114,6 +119,20 @@ internal sealed class WindowsProcessIsolationBackend(
         {
             throw new PlatformNotSupportedException(
                 "Windows Host Process confinement is unavailable and provider degradation was not explicitly allowed. Select Docker Containers or set the degradation policy.");
+        }
+    }
+
+    /// <summary>Once for the application, and not as a fault: the sandbox holds, and what needs none of it works.</summary>
+    private void SayWhatIsMissing()
+    {
+        if (!OperatingSystem.IsWindows() || logger is null || Interlocked.Exchange(ref s_looked, 1) != 0)
+            return;
+        var missing = WindowsSandboxReadiness.Missing();
+        if (missing.Count > 0)
+        {
+            logger.LogWarning(
+                "Sandboxes on this machine cannot use {Missing}. An administrator opens them once: run \"hpd-session-launcher sandbox setup\", or the script of WindowsSandboxSetup.",
+                string.Join(", nor ", missing));
         }
     }
 

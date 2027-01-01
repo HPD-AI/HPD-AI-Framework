@@ -169,8 +169,58 @@ public sealed record LanguageServerDefinition
     public bool Experimental { get; init; }
 }
 
+/// <summary>What the harness has to know about how a language server works.</summary>
+[Flags]
+public enum LanguageServerTraits
+{
+    None = 0,
+
+    /// <summary>It publishes a file's old diagnostics again at once after a change, and the new ones when its compiler is done.</summary>
+    RepeatsOldDiagnostics = 1,
+
+    /// <summary>
+    /// Its parts talk to each other over Unix sockets, except on Windows. Without them it waits long, or finds nothing in a file with errors.
+    /// </summary>
+    NeedsUnixSockets = 2,
+
+    /// <summary>
+    /// Of a file it has open it is told only the new text, not that it was saved or changed on the disk. Such news at the wrong moment makes it
+    /// forget the text (gleam), or take back the errors it just found (haskell-language-server).
+    /// </summary>
+    WantsOnlyTheText = 4,
+
+    /// <summary>
+    /// It reads a file when a question about it arrives, which can be before it applied the last change. It then answers for the old text, and keeps
+    /// that answer. It is asked nothing about a file until it applied the change.
+    /// </summary>
+    AppliesChangesLate = 8,
+
+    /// <summary>
+    /// When it could not load the project it reports no errors in any file, and tells of it in an error message to the user or the log. Other
+    /// servers log errors that mean nothing for the file, so those are not passed on.
+    /// </summary>
+    TellsWhenItCannotCheck = 16,
+
+    /// <summary>
+    /// It publishes at once that a file it can parse has no errors, and the compiler's errors after a build, which it announces in its log and ends
+    /// with a telemetry event, both as ElixirLS does. A build is work that is waited for.
+    /// </summary>
+    TellsOfItsBuilds = 32,
+
+    /// <summary>It is silent for seconds before and between the steps of loading the project, and finds no errors until it has done all of them.</summary>
+    PausesWhileItLoads = 64,
+
+    /// <summary>
+    /// It was installed with parts of its own in the user's cache folder. It is not sent to another one where that can only be read, because it can
+    /// do without writing there, and not without them.
+    /// </summary>
+    KeepsPartsInCache = 128,
+}
+
 public sealed record LanguageServerLaunchDescriptor
 {
+    public LanguageServerTraits Traits { get; init; }
+
     public required string FileName { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = [];
     public IReadOnlyDictionary<string, string> Environment { get; init; }
@@ -280,6 +330,7 @@ public sealed record LanguageServerDocumentChangeRequest
 {
     public required string Path { get; init; }
     public required string Uri { get; init; }
+    public required string LanguageId { get; init; }
     public required string Text { get; init; }
     public int Version { get; init; }
 }
@@ -350,6 +401,9 @@ public sealed record LanguageServerState
 
     public IReadOnlyDictionary<string, LanguageServerUnavailableServer> UnavailableServers { get; init; }
         = new Dictionary<string, LanguageServerUnavailableServer>(StringComparer.Ordinal);
+
+    /// <summary>What the agent was told last of each server's own trouble. It is told once in a session.</summary>
+    public IReadOnlyDictionary<string, string> ToldTroubles { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 public sealed record LanguageServerDocumentSnapshot
@@ -376,6 +430,8 @@ public sealed record LanguageServerDiagnosticSet
     public IReadOnlyList<LanguageServerDiagnostic> Diagnostics { get; init; } = [];
     public DateTimeOffset ReceivedAt { get; init; }
     public bool Partial { get; init; }
+    /// <summary>Why the server cannot check files, in its words.</summary>
+    public string? Trouble { get; init; }
 }
 
 public enum LanguageServerDiagnosticSource
@@ -417,8 +473,8 @@ public sealed record LanguageServerUnavailableServer
     public int ConfigVersion { get; init; }
     /// <summary>What is missing or went wrong, in words.</summary>
     public string? Reason { get; init; }
-    /// <summary>Whether the server was not found, rather than failing when it started. It is looked for again.</summary>
-    public bool NotFound { get; init; }
+    /// <summary>Whether it is started again after a while: it was not found, or ended after it had worked, rather than failing when it started.</summary>
+    public bool TryAgain { get; init; }
     /// <summary>Whether the agent was told. It is told once in a session.</summary>
     public bool Told { get; init; }
     public DateTimeOffset LastAttemptedAt { get; init; }
@@ -432,6 +488,9 @@ public sealed record LanguageServerClientCapabilities
     public bool IncludeTextOnSave { get; init; }
     public string PositionEncoding { get; init; } = "utf-16";
     public bool DocumentDiagnostics { get; init; }
+
+    /// <summary>The name under which the server gives its diagnostics, when it has one.</summary>
+    public string? DiagnosticIdentifier { get; init; }
     public bool WorkspaceDiagnostics { get; init; }
 }
 

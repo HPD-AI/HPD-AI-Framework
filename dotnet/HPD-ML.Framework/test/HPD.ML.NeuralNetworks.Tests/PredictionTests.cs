@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks.Tests;
 
+using System.Runtime.CompilerServices;
 using CustomerNet;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
@@ -10,7 +11,7 @@ public class PredictionTests
     private static readonly NetworkOptions Short = new() { Epochs = 1, Seed = 1 };
 
     /// <summary>The scores of every row in a table of its own.</summary>
-    private static string Alone(IModel model, IDataHandle data, string column, FieldType type)
+    private static string Alone(IModel model, IDataHandle data, string column, DataType type)
         => string.Join(" ", Made.Read<object>(data, column).Select(value =>
         {
             Array one = value is int[] words ? new[] { words } : new[] { (float[])value };
@@ -25,7 +26,7 @@ public class PredictionTests
         foreach (var learner in new[] { Fits.Reviews(Short), ILearner.NeuralNetwork("Happy", () => new Unmasked(), options: Short, features: "Words") })
         {
             var model = learner.Fit(Made.Reviews(40, 2));
-            Assert.Equal(Alone(model, data, "Words", new(typeof(int[]))), Made.Bits(model.Apply(data)));
+            Assert.Equal(Alone(model, data, "Words", DataType.List(DataType.Int32)), Made.Bits(model.Apply(data)));
         }
     }
 
@@ -34,7 +35,7 @@ public class PredictionTests
     {
         var data = Made.Photos(300, 1);
         var model = Fits.Photos(Short).Fit(Made.Photos(40, 2));
-        Assert.Equal(Alone(model, data, "Photo", FieldType.Vector<float>(1, 12, 12)), Made.Bits(model.Apply(data)));
+        Assert.Equal(Alone(model, data, "Photo", DataType.Vector(DataType.Float32, 1, 12, 12)), Made.Bits(model.Apply(data)));
     }
 
     [Fact]
@@ -42,64 +43,76 @@ public class PredictionTests
     {
         var data = Made.Rounds(300, 0, 30, 1);
         var model = ILearner.NeuralNetwork("End", () => new Repeater(), options: Short).Fit(Made.Rounds(20, 1, 3, 2));
-        Assert.Equal(Alone(model, data, "Features", FieldType.Vector<float>(2)), Made.Bits(model.Apply(data)));
+        Assert.Equal(Alone(model, data, "Features", DataType.Vector(DataType.Float32, 2)), Made.Bits(model.Apply(data)));
     }
 
     [Fact]
     public void OtherColumns_StayWithTheirRow()
     {
         var data = Made.Reviews(600, 1);
-        var numbered = Made.Table(("Row", FieldType.Scalar<int>(), Enumerable.Range(0, 600).ToArray()), ("Words", new(typeof(int[])), Made.Read<int[]>(data, "Words")));
+        var numbered = Made.Table(("Row", DataType.Int32, Enumerable.Range(0, 600).ToArray()), ("Words", DataType.List(DataType.Int32), Made.Read<int[]>(data, "Words")));
         var output = Fits.Reviews(Short).Fit(Made.Reviews(20, 2)).Apply(numbered);
 
         Assert.Equal(600, output.RowCount);
         Assert.Equal(Enumerable.Range(0, 600), Made.Read<int>(output, "Row"));
-        using var cursor = output.GetCursor(["Row", "Score", "Probability", "PredictedLabel"]);
-        Assert.Throws<InvalidOperationException>(() => cursor.Current);
-        while (cursor.MoveNext())
-            Assert.Equal(cursor.Current.GetValue<float>("Score") > 0, cursor.Current.GetValue<bool>("PredictedLabel"));
-        Assert.False(cursor.MoveNext());
-        Assert.Throws<InvalidOperationException>(() => cursor.Current);
+        Assert.Equal(
+            Made.Read<float>(output, "Score").Select(score => score > 0), Made.Read<bool>(output, "PredictedLabel"));
     }
 
     /// <summary>A source without an end, that counts what is taken from it.</summary>
-    private sealed class Endless(int size = 3, int? badRow = null) : IRowCursor
+    private sealed class Endless(int? badRow = null) : StreamNode
     {
-        private static readonly Schema Schema = new([new Column("Features", new FieldType(typeof(float[]))), new Column("Other", FieldType.Scalar<int>())], default);
+        private const int Rows = 100; // in each batch
+        private static readonly DataSchema Made =
+            new(new DataField("Features", DataType.List(DataType.Float32)), new DataField("Other", DataType.Int32));
 
         public int Taken { get; private set; }
         public bool Disposed { get; private set; }
         public string[] Columns { get; private set; } = [];
-        public IDataHandle Data => new CursorDataHandle(Schema, columns =>
-        {
-            Columns = [.. columns];
-            return this;
-        });
-        public IRow Current => new DictionaryRow(Schema, new() { ["Features"] = Taken == badRow ? new float[2] : [Taken, .. new float[size - 1]] });
+        public override DataSchema Schema => Made;
 
-        public bool MoveNext()
+        public override async IAsyncEnumerable<ColumnBatch> ReadBatchesAsync(
+            IReadOnlyList<int> columns, BatchPool pool, [EnumeratorCancellation] CancellationToken ct)
         {
-            Taken++;
-            return true;
+            await Task.CompletedTask;
+            Columns = [.. columns.Select(c => Made[c].Name)];
+            try
+            {
+                while (true)
+                {
+                    int first = Taken;
+                    Taken += Rows;
+                    float[][] features = [.. Enumerable.Range(first + 1, Rows).Select(row => row == badRow ? new float[2] : [row, 0, 0])];
+                    var all = new ColumnBatch(Made,
+                        [ColumnData.FromArray(features, Made[0].Type, pool), ColumnData.From<int>(new int[Rows], pool: pool)],
+                        sources: RowPositions.Range(0, first, Rows));
+                    using (all)
+                        yield return all.Select([.. Columns]);
+                }
+            }
+            finally
+            {
+                Disposed = true;
+            }
         }
-
-        public void Dispose() => Disposed = true;
     }
 
     [Fact]
     public void Rows_AreTakenALittleAtATime()
     {
         var source = new Endless();
-        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(source.Data);
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(source);
         Assert.Equal(0, source.Taken);
-        using (var cursor = output.GetCursor(["Score"]))
-        {
-            Assert.True(cursor.MoveNext());
-            Assert.InRange(source.Taken, 1, 256);
-            for (int i = 0; i < 1000; i++)
-                Assert.True(cursor.MoveNext());
-            Assert.InRange(source.Taken, 1001, 1001 + 256);
-        }
+        int given = 0;
+        foreach (var batch in output.Batches(new() { Columns = ["Score"], BatchRows = 256 }))
+            using (batch)
+            {
+                given += batch.Rows;
+                // A batch of the reader, and no more of the source's than it takes to fill it.
+                Assert.InRange(source.Taken, given, given + 100);
+                if (given > 1000)
+                    break;
+            }
         Assert.True(source.Disposed);
         // The network needs its column, even if nobody asked for it, and nothing else.
         Assert.Equal(["Features"], source.Columns);
@@ -111,19 +124,50 @@ public class PredictionTests
         const int Count = 12_000;
         var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
         var source = new Endless();
-        using var cursor = model.Apply(source.Data).GetCursor(["Score"]);
-        var scores = new float[Count];
-        for (int i = 0; i < Count; i++)
-        {
-            Assert.True(cursor.MoveNext());
-            Assert.InRange(source.Taken, i + 1, i + 1 + Math.Max(256, i / 4));
-            scores[i] = cursor.Current.GetValue<float>("Score");
-        }
+        var scores = new List<float>();
+        foreach (var batch in model.Apply(source).Batches(new() { Columns = ["Score"] }))
+            using (batch)
+            {
+                scores.AddRange(batch.ReadSingles("Score"));
+                Assert.InRange(source.Taken, scores.Count, scores.Count + 100);
+                if (scores.Count >= Count)
+                    break;
+            }
 
         for (int at = 0; at < Count; at += 100)
         {
-            var few = Made.Table(("Features", FieldType.Vector<float>(3), Enumerable.Range(at + 1, 100).Select(i => new float[] { i, 0, 0 }).ToArray()));
-            Assert.Equal(Made.Scores(model.Apply(few)), scores[at..(at + 100)]);
+            var few = Made.Table(("Features", DataType.Vector(DataType.Float32, 3), Enumerable.Range(at + 1, 100).Select(i => new float[] { i, 0, 0 }).ToArray()));
+            Assert.Equal(Made.Scores(model.Apply(few)), scores.Skip(at).Take(100));
+        }
+    }
+
+    /// <summary>Reads until it fails, which it does again when asked again, and gives how many rows came out.</summary>
+    private static int RowsBefore(IDataHandle output, int batchRows, string expected)
+    {
+        var reader = output.Read(new() { Columns = ["Score"], BatchRows = batchRows });
+        try
+        {
+            int rows = 0;
+            while (true)
+            {
+                try
+                {
+                    using var batch = reader.NextAsync().AsTask().GetAwaiter().GetResult();
+                    Assert.NotNull(batch);
+                    rows += batch.Rows;
+                }
+                catch (InvalidOperationException error)
+                {
+                    Assert.Contains(expected, error.Message);
+                    Assert.Contains(expected, Assert.Throws<InvalidOperationException>(
+                        () => reader.NextAsync().AsTask().GetAwaiter().GetResult()).Message);
+                    return rows;
+                }
+            }
+        }
+        finally
+        {
+            reader.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }
 
@@ -135,41 +179,58 @@ public class PredictionTests
         var rows = Enumerable.Range(1, 12_000).Select(i => i == 11_000 ? new[] { bad, bad, bad } : [i % 7, 1, 0]).ToArray();
         var model = Fits.Amounts(Short).Fit(Made.Amounts(5, 1));
         Assert.Throws<InvalidOperationException>(() => model.PredictOne(("Features", rows[10_999])));
-        var output = model.Apply(Made.Table(("Features", FieldType.Vector<float>(3), rows)));
-        using var cursor = output.GetCursor(["Score"]);
-        for (int i = 1; i < 11_000; i++)
-            Assert.True(cursor.MoveNext());
-        for (int i = 0; i < 2; i++)
-            Assert.Contains(expected, Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message);
+        var output = model.Apply(Made.Table(("Features", DataType.Vector(DataType.Float32, 3), rows)));
+        // A table is predicted in its blocks of 4096 rows: those before the one with the bad row come out.
+        Assert.Equal(8000, RowsBefore(output, 1000, expected));
     }
 
     [Fact]
-    public void ARow_StaysAsItWas_WhenTheCursorGoesOn()
+    public void ABatch_StaysAsItWas_WhenTheReaderGoesOn()
     {
-        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless().Data);
-        using var cursor = output.GetCursor(["Features", "Score"]);
-        Assert.True(cursor.MoveNext());
-        var first = cursor.Current;
-        float score = first.GetValue<float>("Score");
-        for (int i = 0; i < 600; i++)
-            Assert.True(cursor.MoveNext());
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless());
+        using var batches = output.Batches(new() { Columns = ["Features", "Score"], BatchRows = 100 }).GetEnumerator();
+        Assert.True(batches.MoveNext());
+        using var first = batches.Current;
+        float score = first.ReadSingles("Score")[0];
+        for (int i = 0; i < 6; i++)
+        {
+            Assert.True(batches.MoveNext());
+            batches.Current.Dispose();
+        }
 
-        Assert.Equal((1f, score), (first.GetValue<float[]>("Features")[0], first.GetValue<float>("Score")));
-        Assert.Equal((double)score, first.GetValue<double>("Score"));
-        Assert.False(first.TryGetValue<string>("Score", out _));
-        Assert.Contains("'Score' holds", Assert.Throws<InvalidCastException>(() => first.GetValue<string>("Score")).Message);
-        Assert.Throws<KeyNotFoundException>(() => first.GetValue<float>("Nothing"));
+        Assert.Equal((1f, score), (first.ReadFeatures("Features")[0][0], first.ReadSingles("Score")[0]));
+    }
+
+    /// <summary>A photo that is not there until it is asked for, and counts how often it is.</summary>
+    private sealed class Large(int size, float value, Action read) : LargeValue
+    {
+        public override object Read()
+        {
+            read();
+            var numbers = new float[size];
+            numbers[0] = value;
+            return numbers;
+        }
     }
 
     [Fact]
     public void LargeRows_AreTakenFewAtATime()
     {
-        const int Size = 1 << 14;
-        var one = Made.Table(("Features", FieldType.Vector<float>(Size), new[] { new float[Size] }), ("Amount", FieldType.Scalar<float>(), new[] { 1f }));
-        var source = new Endless(Size);
-        using var cursor = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short).Fit(one).Apply(source.Data).GetCursor(["Score"]);
-        Assert.True(cursor.MoveNext());
-        Assert.InRange(source.Taken, 2, 4);
+        const int Size = 1 << 14, Rows = 500;
+        var type = DataType.Large(DataType.Vector(DataType.Float32, Size));
+        int read = 0;
+        Table Data(Func<int, float> value) => Core.Table.From(
+            ("Features", ColumnData.Large(type.Element!, Enumerable.Range(0, Rows)
+                .Select(row => (LargeValue?)new Large(Size, value(row), () => Interlocked.Increment(ref read))).ToArray())),
+            ("Amount", ColumnData.From<float>(new float[Rows])));
+        var model = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short).Fit(Data(_ => 1));
+
+        read = 0;
+        var output = model.Apply(Data(row => row == 1 ? float.NaN : 1));
+        Assert.Contains("'Features' has NaN in row 2", Assert.Throws<InvalidOperationException>(() => output.ReadSingles("Score")).Message);
+        // Only those that went through the network together were read, not all of the batch.
+        Assert.InRange(read, 2, Math.Max(4, Cores.Count));
+        Assert.Equal(Rows, model.Apply(Data(_ => 1)).ReadSingles("Score").Length);
     }
 
     [Fact]
@@ -177,27 +238,18 @@ public class PredictionTests
     {
         var learner = ILearner.NeuralNetwork("Left", () => new ChurnNet(4), options: Short);
         IDataHandle Rows(params float[] ages) => Made.Table(
-            ("Features", FieldType.Scalar<float>(), ages), ("Left", FieldType.Scalar<bool>(), ages.Select(a => a > 0).ToArray()));
-        using var cursor = learner.Fit(Rows(1, -1)).Apply(Rows(1, 2, float.MaxValue, 3)).GetCursor(["Score", "PredictedLabel"]);
-        Assert.True(cursor.MoveNext());
-        Assert.True(cursor.MoveNext());
-        for (int i = 0; i < 2; i++)
-        {
-            string message = Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message;
-            Assert.Contains("gives no number for row 3", message);
-            Assert.Contains("normalize", message);
-        }
+            ("Features", DataType.Float32, ages), ("Left", DataType.Bool, ages.Select(a => a > 0).ToArray()));
+        var output = learner.Fit(Rows(1, -1)).Apply(Rows(1, 2, float.MaxValue, 3));
+        string message = Assert.Throws<InvalidOperationException>(() => output.ReadSingles("Score")).Message;
+        Assert.Contains("gives no number for row 3", message);
+        Assert.Contains("normalize", message);
     }
 
     [Fact]
     public void ABadRow_FailsAfterTheRowsBeforeIt()
     {
-        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless(badRow: 300).Data);
-        using var cursor = output.GetCursor(["Score"]);
-        for (int i = 1; i < 300; i++)
-            Assert.True(cursor.MoveNext());
-        Assert.Contains("in row 300", Assert.Throws<InvalidOperationException>(() => cursor.MoveNext()).Message);
-        Assert.Throws<InvalidOperationException>(() => cursor.MoveNext());
+        var output = Fits.Amounts(Short).Fit(Made.Amounts(5, 1)).Apply(new Endless(badRow: 300));
+        Assert.Equal(200, RowsBefore(output, 100, "in row 300"));
     }
 
     [Fact]
@@ -208,7 +260,13 @@ public class PredictionTests
         float[] scores = Made.Scores(model.Apply(data));
         var ages = Made.Read<float>(data, "Age");
         var cities = Made.Read<string>(data, "City");
-        Assert.Equal(scores, ages.Zip(cities, (age, city) => model.PredictOne(("Age", age), ("City", city)).GetValue<float>("Score")));
+        Assert.Equal(scores, ages.Zip(cities, (age, city) => One(model, age, city)));
+    }
+
+    private static float One(IModel model, float age, string city)
+    {
+        var answer = model.PredictOne(("Age", age), ("City", city));
+        return answer.ReadSingles("Score")[0];
     }
 
     [Fact]

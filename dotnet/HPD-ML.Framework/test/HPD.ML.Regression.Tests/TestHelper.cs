@@ -7,7 +7,7 @@ using HPD.ML.Core;
 public static class TestHelper
 {
     public static IDataHandle Data(params (string Name, Array Values)[] columns)
-        => InMemoryDataHandle.FromColumns(columns);
+        => Table.From(columns);
 
     /// <summary>
     /// Creates linear regression data: y = slope * x + intercept + noise.
@@ -96,19 +96,12 @@ public static class TestHelper
 
     public static List<float> CollectFloat(IDataHandle data, string column)
     {
-        var values = new List<float>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<float>(column));
-        return values;
+        return data.Values<float>(column);
     }
 
     public static int CountRows(IDataHandle data)
     {
-        int count = 0;
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext()) count++;
-        return count;
+        return data.AllRows().Count;
     }
 
     /// <summary>
@@ -116,18 +109,8 @@ public static class TestHelper
     /// </summary>
     public static double MSE(IDataHandle predictions, string labelColumn = "Label")
     {
-        double sum = 0;
-        int count = 0;
-        using var cursor = predictions.GetCursor(["Score", labelColumn]);
-        while (cursor.MoveNext())
-        {
-            var score = cursor.Current.GetValue<float>("Score");
-            var label = Convert.ToDouble(cursor.Current.GetValue<object>(labelColumn));
-            double diff = score - label;
-            sum += diff * diff;
-            count++;
-        }
-        return count > 0 ? sum / count : 0;
+        double[] scores = predictions.ReadDoubles("Score"), labels = predictions.ReadDoubles(labelColumn);
+        return scores.Length > 0 ? scores.Zip(labels, (score, label) => (score - label) * (score - label)).Average() : 0;
     }
 
     public static double WeightNorm(LinearModelParameters p)

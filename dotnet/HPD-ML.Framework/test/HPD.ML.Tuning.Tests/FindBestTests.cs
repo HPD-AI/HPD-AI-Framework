@@ -41,8 +41,8 @@ public class FindBestTests
         Assert.Equal(best, result.Best.Score);
         Assert.Equal(best, result.Best.Settings["x"]);
         Assert.Equal(6, winner.Seen.Count);
-        Assert.Equal(Data.Xs(Data.Hundred), Data.Xs(winner.Seen[5]));
-        Assert.All(winner.Seen.Take(5), fold => Assert.Equal(80, Data.Xs(fold).Length));
+        Assert.Equal(Data.Xs(Data.Hundred), winner.Seen[5]);
+        Assert.All(winner.Seen.Take(5), fold => Assert.Equal(80, fold.Length));
         Assert.Same(result.Best, result.Trials[0]);
         Assert.Equal(20, result.Trials.Count);
     }
@@ -53,7 +53,7 @@ public class FindBestTests
         var learners = new List<Fake>();
         Find(t => { t.Number("x", 0.0, 1); learners.Add(Fake.Always(1)); return learners[^1]; });
         for (int fold = 0; fold < 5; fold++)
-            Assert.Single(learners.Select(l => string.Join(" ", Data.Xs(l.Seen[fold]))).Distinct());
+            Assert.Single(learners.Select(l => string.Join(" ", l.Seen[fold])).Distinct());
     }
 
     [Fact]

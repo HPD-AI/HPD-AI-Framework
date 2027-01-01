@@ -141,6 +141,34 @@ public class SeatbeltProfileBuilderTests
         Assert.Contains("(allow network*)", profile);
     }
 
+    [SkippableFact]
+    public void AllOfTheInternet_IsNotTheSocketsOfTheUser()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
+        const string closed = "(deny network-outbound (remote unix-socket))";
+
+        string open = new SeatbeltProfileBuilder("test").WithNetwork(true).Build();
+        Assert.True(open.IndexOf("(allow network*)", StringComparison.Ordinal) < open.IndexOf(closed, StringComparison.Ordinal));
+        Assert.DoesNotContain(closed, new SeatbeltProfileBuilder("test").WithNetwork(true).AllowAllUnixSockets().Build());
+        // What is named stays open.
+        string named = new SeatbeltProfileBuilder("test").WithNetwork(true).AllowUnixSocket("/opt/x.sock").Build();
+        Assert.Contains(closed, named);
+        Assert.True(named.IndexOf(closed, StringComparison.Ordinal) < named.IndexOf("(allow network-outbound (remote unix-socket \"/opt/x.sock\"))", StringComparison.Ordinal));
+    }
+
+    [SkippableFact]
+    public void OtherUnits_StayClosed_WhereTheFolderThatHoldsThemIsOpen()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
+        string profile = new SeatbeltProfileBuilder("test").AllowWrite("/opt/t").KeepOutOfOtherUnits("/opt/t/hpd-unit-me").Build();
+
+        int closed = profile.IndexOf("(require-all (regex #\"^/opt/t/hpd-unit-\") (require-not (subpath \"/opt/t/hpd-unit-me\")))", StringComparison.Ordinal);
+        Assert.True(closed > profile.LastIndexOf("(allow file-write", StringComparison.Ordinal), profile);
+        string kept = profile[profile.IndexOf("(deny file-write-create file-write-unlink", StringComparison.Ordinal)..];
+        Assert.Contains("(literal \"/opt/t/hpd-unit-me\")", kept);
+        Assert.Contains("(literal \"/opt/t\")", kept);
+    }
+
     [Fact]
     public void WithNetwork_DeniesNetworkWhenFalse()
     {

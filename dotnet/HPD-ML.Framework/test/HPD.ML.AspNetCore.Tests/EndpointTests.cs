@@ -31,7 +31,7 @@ public sealed class EndpointTests : IDisposable
 
     private string Priced(float slope = 2, string name = "price")
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Size", Enumerable.Range(0, 20).Select(i => (float)i).ToArray()),
             ("Price", Enumerable.Range(0, 20).Select(i => slope * i).ToArray()));
         return Saved(
@@ -42,7 +42,7 @@ public sealed class EndpointTests : IDisposable
 
     private string Shop()
     {
-        var ratings = InMemoryDataHandle.FromColumns(
+        var ratings = Table.From(
             ("User", Enumerable.Range(0, 60).Select(i => $"u{i % 5}").ToArray()),
             ("Item", Enumerable.Range(0, 60).Select(i => $"i{i * 7 % 11}").ToArray()),
             ("Stars", Enumerable.Range(0, 60).Select(i => 1f + i % 5).ToArray()));
@@ -160,7 +160,7 @@ public sealed class EndpointTests : IDisposable
     [Fact]
     public async Task ASession_IsOpened_Pushed_AndDeleted()
     {
-        var history = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
+        var history = Table.From(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
         string path = Saved(ILearner.SsaForecasting("Sales", new() { WindowSize = 10, Horizon = 3 }).Fit(history), "sales");
         await using var app = await Start(ml => ml.AddModel("sales", path));
         var client = app.GetTestClient();
@@ -192,8 +192,8 @@ public sealed class EndpointTests : IDisposable
     [Fact]
     public async Task AVersion_IsShadowed_Promoted_AndDropped_OverHttp()
     {
-        var data = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
-        var more = InMemoryDataHandle.FromColumns(("Sales", Enumerable.Range(0, 60).Select(i => 50f + i % 7).ToArray()));
+        var data = Table.From(("Sales", Enumerable.Range(0, 60).Select(i => 10f + i % 5).ToArray()));
+        var more = Table.From(("Sales", Enumerable.Range(0, 60).Select(i => 50f + i % 7).ToArray()));
         var learner = ILearner.SsaForecasting("Sales", new() { WindowSize = 10, Horizon = 3 });
         string old = Saved(learner.Fit(data), "old"), next = Saved(learner.Fit(more), "new");
         await using var app = await Start(
@@ -247,7 +247,7 @@ public sealed class EndpointTests : IDisposable
         static ILearner Pipeline() => ITransform.Concatenate("Features", "Size")
             | ILearner.OnlineGradientDescent("Price", options: new() { NumberOfIterations = 20 });
         var sizes = Enumerable.Range(0, 100).Select(i => i / 100f).ToArray();
-        var data = InMemoryDataHandle.FromColumns(("Size", sizes), ("Price", sizes.Select(s => 2 * s).ToArray()));
+        var data = Table.From(("Size", sizes), ("Price", sizes.Select(s => 2 * s).ToArray()));
         string path = Saved(Pipeline().Fit(data), "price");
         await using var app = await Start(
             ml =>
@@ -304,7 +304,7 @@ public sealed class EndpointTests : IDisposable
             File.WriteAllBytes(path, Bitmap((byte)(i * 40)));
             return path;
         }).ToArray();
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Photo", photos), ("Price", Enumerable.Range(0, 6).Select(i => (float)i).ToArray()));
         ILearner learner = ILearner.OrdinaryLeastSquares("Price", "Pixels", new() { L2Regularization = 1 });
         learner = copied

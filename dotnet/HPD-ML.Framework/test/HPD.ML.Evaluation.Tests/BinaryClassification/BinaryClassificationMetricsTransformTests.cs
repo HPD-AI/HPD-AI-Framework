@@ -1,5 +1,7 @@
 namespace HPD.ML.Evaluation.Tests;
 
+using HPD.ML.Abstractions;
+
 public class BinaryClassificationMetricsTransformTests
 {
     [Fact]
@@ -143,14 +145,14 @@ public class BinaryClassificationMetricsTransformTests
     {
         var transform = new BinaryClassificationMetricsTransform();
         var schema = transform.GetOutputSchema(
-            new HPD.ML.Core.SchemaBuilder().AddColumn<float>("dummy").Build());
+            new DataSchema(new DataField("dummy", DataType.Float32)));
 
         string[] expected = ["AUC", "Accuracy", "F1Score", "Precision", "Recall",
             "LogLoss", "LogLossReduction", "PositivePrecision", "PositiveRecall",
             "NegativePrecision", "NegativeRecall"];
 
         foreach (var name in expected)
-            Assert.NotNull(schema.FindByName(name));
+            Assert.NotNull(schema.Find(name));
     }
 
     [Fact]

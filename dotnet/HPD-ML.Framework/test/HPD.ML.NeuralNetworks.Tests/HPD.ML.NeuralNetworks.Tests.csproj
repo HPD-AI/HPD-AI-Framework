@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.SourceGenerator\HPD.ML.NeuralNetworks.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\HPD.ML.NeuralNetworks.Outside\HPD.ML.NeuralNetworks.Outside.csproj" />
     <ProjectReference Include="..\HPD.ML.NeuralNetworks.SecondProgram\HPD.ML.NeuralNetworks.SecondProgram.csproj" ReferenceOutputAssembly="false" />

@@ -36,8 +36,8 @@ public sealed class PipelineJourneyTests : IDisposable
         string path = Path.GetTempFileName();
         _files.Add(path);
         File.WriteAllLines(path, lines);
-        var data = CsvDataHandle.Create(path);
-        Assert.Equal(typeof(int), data.Schema.FindByName("Age")!.Type.ClrType);
+        var data = CsvSource.Open(path);
+        Assert.Equal(DataType.Int32, data.Schema["Age"].Type);
         return data;
     }
 
@@ -121,15 +121,12 @@ public sealed class PipelineJourneyTests : IDisposable
         };
         var batch = Rows(model.Apply(test), outputs);
 
-        using var cursor = test.GetCursor(["Age", "Income", "City"]);
-        foreach (string expected in batch)
+        var (ages, incomes, cities) = (test.ReadValues("Age"), test.ReadValues("Income"), test.ReadValues("City"));
+        Assert.Equal(ages.Length, batch.Count);
+        for (int i = 0; i < batch.Count; i++)
         {
-            cursor.MoveNext();
-            var predicted = model.PredictOne(
-                ("Age", cursor.Current.GetValue<int>("Age")),
-                ("Income", cursor.Current.GetValue<int>("Income")),
-                ("City", cursor.Current.GetValue<string>("City")));
-            Assert.Equal(expected, Row(predicted, outputs));
+            var predicted = model.PredictOne(("Age", ages[i]), ("Income", incomes[i]), ("City", cities[i])).Batches[0];
+            Assert.Equal(batch[i], Row(predicted, 0, outputs));
         }
     }
 
@@ -137,14 +134,14 @@ public sealed class PipelineJourneyTests : IDisposable
     [Fact]
     public void PredictOne_NeedsNoLabel_WhenAStepConvertsIt()
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("X", new[] { 1f, 2f, 3f, 4f }), ("Answer", new[] { "no", "no", "yes", "yes" }));
         var model = (ITransform.ValueToKey("Answer", new Dictionary<string, int> { ["no"] = 0, ["yes"] = 1 })
             | new ColumnRenameTransform("Answer", "Label")
             | ILearner.LogisticRegression("Label", "X", new() { L2Regularization = 0f })).Fit(data);
 
-        Assert.False(model.PredictOne(("X", 1f)).GetValue<bool>("PredictedLabel"));
-        Assert.True(model.PredictOne(("X", 4f)).GetValue<bool>("PredictedLabel"));
+        Assert.False(TestData.One<bool>(model.PredictOne(("X", 1f)), "PredictedLabel"));
+        Assert.True(TestData.One<bool>(model.PredictOne(("X", 4f)), "PredictedLabel"));
     }
 
     [Fact]
@@ -171,7 +168,7 @@ public sealed class PipelineJourneyTests : IDisposable
     public void CrossValidation_FitsThePreprocessingOnEachFoldsTrainingDataAlone()
     {
         // Every tenth row is an outlier of its own size, so each fold's training data has its own mean.
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("X", Enumerable.Range(0, 100).Select(i => i % 10 == 0 ? i * 1000f : i).ToArray()),
             ("Label", Enumerable.Range(0, 100).Select(i => i % 2 == 0).ToArray()));
         var pipeline = ILearner.MeanVarianceNormalize("X") | ILearner.LogisticRegression("Label", "X");
@@ -212,11 +209,11 @@ public sealed class PipelineJourneyTests : IDisposable
         var encoded = ILearner.OneHotEncode("Colour", outputColumn: "Features").Fit(data).Apply(data);
         var expected = Rows(encoded);
 
-        Assert.Equal(expected, Rows(encoded.Materialize()));
-        Assert.Equal(expected, Rows(new CachedDataHandle(encoded)));
-        Assert.Equal(expected.Order(), Rows(new ShuffledDataHandle(encoded, seed: 1)).Order());
+        Assert.Equal(expected, Rows(encoded.ToTable()));
+        Assert.Equal(expected, Rows(new CachedTable(encoded)));
+        Assert.Equal(expected.Order(), Rows(encoded.ToTable(new() { Order = Order.Shuffled(1) })).Order());
         var (train, test) = encoded.Split(seed: 1);
-        Assert.Equal(expected.Order(), Rows(train.Materialize()).Concat(Rows(test.Materialize())).Order());
+        Assert.Equal(expected.Order(), Rows(train.ToTable()).Concat(Rows(test.ToTable())).Order());
 
         var learner = ILearner.LogisticRegression(options: new() { L2Regularization = 0f });
         var folds = CrossValidator.Evaluate(encoded, learner, ITransform.BinaryClassificationMetrics(), folds: 3, seed: 1).Folds;
@@ -233,19 +230,20 @@ public sealed class PipelineJourneyTests : IDisposable
 
     private static List<string> Rows(IDataHandle data, string[]? names = null)
     {
-        names ??= [.. data.Schema.Columns.Select(c => c.Name)];
+        names ??= [.. data.Schema.Fields.Select(c => c.Name)];
         var rows = new List<string>();
-        using var cursor = data.GetCursor(names);
-        while (cursor.MoveNext())
-            rows.Add(Row(cursor.Current, names));
+        foreach (var batch in data.Batches(new() { Columns = names }))
+            using (batch)
+                for (int row = 0; row < batch.Rows; row++)
+                    rows.Add(Row(batch, row, names));
         return rows;
     }
 
     /// <summary>Exact text: .NET writes floating point so that it reads back to the same bits.</summary>
-    private static string Row(IRow row, string[] names)
-        => string.Join("|", names.Select(name => row.GetValue<object>(name) switch
+    private static string Row(ColumnBatch batch, int row, string[] names)
+        => string.Join("|", names.Select(name => batch[name].GetValue(row) switch
         {
             Array a => $"{a.GetType().Name}[{string.Join(",", a.Cast<object>())}]",
-            var value => $"{value.GetType().Name}:{value}"
+            var value => $"{value?.GetType().Name}:{value}"
         }));
 }

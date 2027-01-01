@@ -1858,7 +1858,7 @@ internal static class ActRunner
             async Task<Rect?> HolderAsync() => await Choices.NodeAsync(host.A11y, id, deadline, CancellationToken.None).ConfigureAwait(false) is { Bounds: { IsKnown: true, Value: var box } } node
                 && TypingRules.FieldHolders.Contains(node.Role.Role) ? box : null;
             if (await HolderAsync().ConfigureAwait(false) is not { } around) return null;
-            var clock = Stopwatch.StartNew();
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(TypingRules.FieldInWithinMs);
             for (var tries = 0; ; await Task.Delay(Readback.Pause(tries++), CancellationToken.None).ConfigureAwait(false))
             {
                 var held = await host.A11y.FocusedAsync(deadline, CancellationToken.None).ConfigureAwait(false);
@@ -1869,7 +1869,7 @@ internal static class ActRunner
                     // The two can be told places that do not fit together until the pointer was in the window (act.arrive_first).
                     if (await ArriveAsync(id.Window).ConfigureAwait(false) && await HolderAsync().ConfigureAwait(false) is { } now) { around = now; continue; }
                 }
-                if (!wait || clock.ElapsedMilliseconds >= TypingRules.FieldInWithinMs || deadline.Expired) return null;
+                if (!wait || Readback.Over(until, tries) || deadline.Expired) return null;
             }
         }
 

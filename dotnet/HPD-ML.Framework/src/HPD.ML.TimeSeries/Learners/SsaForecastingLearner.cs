@@ -39,15 +39,7 @@ public sealed class SsaForecastingLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var extra = new Schema([
-            new Column("Forecast", FieldType.Vector<float>(_options.Horizon)),
-            new Column("LowerBound", FieldType.Vector<float>(_options.Horizon)),
-            new Column("UpperBound", FieldType.Vector<float>(_options.Horizon))
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(SsaForecaster.Added(_options.Horizon));
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {

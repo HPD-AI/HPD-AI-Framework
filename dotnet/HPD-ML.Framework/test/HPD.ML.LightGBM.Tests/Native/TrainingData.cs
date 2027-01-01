@@ -32,11 +32,11 @@ internal static class TrainingData
         _ => Signal(x) + 10,
     };
 
-    public static InMemoryDataHandle Create(LightGbmObjective objective, int rows = 300, int seed = 1)
+    public static Table Create(LightGbmObjective objective, int rows = 300, int seed = 1)
         => Create(Features(rows, seed), x => Label(objective, x));
 
-    public static InMemoryDataHandle Create(float[][] features, Func<float[], float> label)
-        => InMemoryDataHandle.FromColumns(
+    public static Table Create(float[][] features, Func<float[], float> label)
+        => Table.From(
             ("Features", features),
             ("Label", features.Select(label).ToArray()),
             ("GroupId", Enumerable.Range(0, features.Length).Select(i => i / 10).ToArray()),

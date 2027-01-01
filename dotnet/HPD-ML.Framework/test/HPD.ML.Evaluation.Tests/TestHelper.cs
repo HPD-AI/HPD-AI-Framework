@@ -2,58 +2,24 @@ namespace HPD.ML.Evaluation.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 internal static class TestHelper
 {
     public static IDataHandle Data(params (string Name, Array Values)[] columns)
-        => InMemoryDataHandle.FromColumns(columns);
+        => Table.From((ReadOnlySpan<(string, Array)>)columns);
 
-    public static double ReadMetric(IDataHandle metrics, string name)
-    {
-        using var cursor = metrics.GetCursor([name]);
-        cursor.MoveNext();
-        return cursor.Current.GetValue<double>(name);
-    }
+    public static double ReadMetric(IDataHandle metrics, string name) => metrics.Values<double>(name)[0];
 
-    public static string ReadString(IDataHandle data, string column, int row = 0)
-    {
-        using var cursor = data.GetCursor([column]);
-        for (int i = 0; i <= row; i++) cursor.MoveNext();
-        return cursor.Current.GetValue<string>(column);
-    }
+    public static string ReadString(IDataHandle data, string column, int row = 0) => data.Values<string>(column)[row];
 
-    public static int ReadInt(IDataHandle data, string column, int row = 0)
-    {
-        using var cursor = data.GetCursor([column]);
-        for (int i = 0; i <= row; i++) cursor.MoveNext();
-        return cursor.Current.GetValue<int>(column);
-    }
+    public static int ReadInt(IDataHandle data, string column, int row = 0) => data.Values<int>(column)[row];
 
-    public static int CountRows(IDataHandle data)
-    {
-        int count = 0;
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext()) count++;
-        return count;
-    }
+    public static int CountRows(IDataHandle data) => data.ReadValues(data.Schema[0].Name).Length;
 
-    public static List<double> CollectDouble(IDataHandle data, string column)
-    {
-        var result = new List<double>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            result.Add(cursor.Current.GetValue<double>(column));
-        return result;
-    }
+    public static List<double> CollectDouble(IDataHandle data, string column) => [.. data.ReadDoubles(column)];
 
-    public static List<string> CollectString(IDataHandle data, string column)
-    {
-        var result = new List<string>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            result.Add(cursor.Current.GetValue<string>(column));
-        return result;
-    }
+    public static List<string> CollectString(IDataHandle data, string column) => data.Values<string>(column);
 
     /// <summary>
     /// Creates binary model output from probabilities: Score is the logit and

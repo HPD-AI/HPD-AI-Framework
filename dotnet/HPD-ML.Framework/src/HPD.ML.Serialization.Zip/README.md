@@ -55,8 +55,8 @@ A model says which columns to give it and which it answers with, and the file ke
 foreach (var operation in IModel.Load("model.zip").Contract!.Operations)
 {
     Console.WriteLine(operation.Name);                                           // predict
-    Console.WriteLine(string.Join(", ", operation.Inputs.Columns.Select(c => c.Name)));  // Size, Rooms
-    Console.WriteLine(string.Join(", ", operation.Outputs.Columns.Select(c => c.Name))); // Score
+    Console.WriteLine(string.Join(", ", operation.Inputs.Fields.Select(c => c.Name)));  // Size, Rooms
+    Console.WriteLine(string.Join(", ", operation.Outputs.Fields.Select(c => c.Name))); // Score
 }
 ```
 

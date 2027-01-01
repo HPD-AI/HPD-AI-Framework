@@ -4,8 +4,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Maps integer keys back to original string values.
-/// The inverse of ValueToKeyTransform.
+/// Maps integer keys back to original string values. A key that has none gives an empty text, and a missing key
+/// stays missing. The inverse of ValueToKeyTransform.
 /// </summary>
 public sealed class KeyToValueTransform : ITransform, IRequiresColumns
 {
@@ -32,24 +32,20 @@ public sealed class KeyToValueTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var outName = _outputColumnName ?? _columnName;
-        var columns = inputSchema.Columns.Select(c =>
-            c.Name == _columnName && outName == _columnName
-                ? new Column(outName, FieldType.Scalar<string>(), c.Annotations)
-                : c).ToList();
-
-        if (outName != _columnName)
-            columns.Add(new Column(outName, FieldType.Scalar<string>()));
-
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => ColumnSteps.OutputSchema(inputSchema, _columnName, _outputColumnName, DataType.Text);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName ?? _columnName, _columnName, row =>
+        => ColumnSteps.Apply(input, this.OutputSchemaFor(input.Schema), _columnName, _outputColumnName, batch =>
         {
-            int key = row.GetValue<int>(_columnName);
-            return key >= 0 && key < _keyValues.Count ? _keyValues[key] : "";
-        }));
+            var keys = batch.ReadDoubles(_columnName, MissingNumbers.NaN);
+            var column = batch[_columnName];
+            using var values = new TextBuilder();
+            for (int row = 0; row < keys.Length; row++)
+                if (column.IsMissing(row))
+                    values.AppendMissing();
+                else
+                    values.Append(keys[row] >= 0 && keys[row] < _keyValues.Count ? _keyValues[(int)keys[row]] : "");
+            return values.Finish();
+        });
 }

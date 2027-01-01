@@ -25,8 +25,8 @@ public class MeanVarianceNormalizeTests
         var data = TestHelper.Data(("V", new float[] { 1, 2 }));
         var transform = new MeanVarianceNormalizeTransform("V", [1.5], [0.5], outputColumnName: "Z");
         var result = transform.Apply(data);
-        Assert.NotNull(result.Schema.FindByName("V"));
-        Assert.NotNull(result.Schema.FindByName("Z"));
+        Assert.NotNull(result.Schema.Find("V"));
+        Assert.NotNull(result.Schema.Find("Z"));
     }
 
     [Fact]

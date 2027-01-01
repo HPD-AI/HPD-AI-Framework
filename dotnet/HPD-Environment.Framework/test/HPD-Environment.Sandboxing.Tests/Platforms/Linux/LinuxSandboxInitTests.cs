@@ -94,9 +94,11 @@ public sealed class LinuxSandboxInitTests : IDisposable
             def give_up(*_): raise TimeoutError
             fill = connect("/tmp/busy"); signal.signal(signal.SIGALRM, give_up); signal.setitimer(signal.ITIMER_REAL, 0.1)
             print(reason_of(lambda: connect("/tmp/busy")))
-            time.sleep(0.2)
-            print(subprocess.run("cat /proc/[0-9]*/comm 2>/dev/null | grep -cx init", shell=True, capture_output=True, text=True).stdout.strip()
-                if sys.argv[2] == "False" else 1)
+            # The first process makes the connections, each in a thread of its own.
+            def threads(): return next(line.split()[1] for line in open(f"/proc/{os.getppid()}/status") if line.startswith("Threads:"))
+            end = time.time() + 5
+            while threads() != "1" and time.time() < end: time.sleep(0.02)
+            print(threads())
             # A connection that waits is not given up because of signals, however often they come.
             def many(number):
                 path = f"/tmp/many{number}"

@@ -22,7 +22,7 @@ public sealed record ModelContract(IReadOnlyList<ModelOperation> Operations, IRe
 /// <param name="Settings">Values of one call that are not columns, such as how many items to give.</param>
 /// <param name="Stateful">True if the answer to a row depends on the rows before it.</param>
 public sealed record ModelOperation(
-    string Name, ISchema Inputs, ISchema Outputs, IReadOnlyList<OperationSetting> Settings, bool Stateful = false)
+    string Name, DataSchema Inputs, DataSchema Outputs, IReadOnlyList<OperationSetting> Settings, bool Stateful = false)
 {
     /// <summary>What each input holds, in the order of <see cref="Inputs"/>.</summary>
     public IReadOnlyList<InputDetail> Details { get; init; } = [];

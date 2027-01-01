@@ -100,6 +100,21 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal("out: Connection refused", (await RunAsync(without, Knock("/tmp/own"))).Output);
     }
 
+    /// <summary>An agent is told that its command failed when a provider says anything else of one that did not.</summary>
+    [SkippableTheory]
+    [InlineData(0, ProcessCompletionKind.Completed)]
+    [InlineData(3, ProcessCompletionKind.Exited)]
+    public async Task HowACommandEnded_IsSaidTheSameEverywhere(int code, ProcessCompletionKind expected)
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        await using var process = await StartAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), $"exit {code}");
+
+        var result = await process.WaitAsync();
+
+        Assert.Equal((code, expected), (result.ExitCode, result.CompletionKind));
+    }
+
     /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>
     [SkippableFact]
     public async Task ACommand_RunsAProgramItPutInTmp()
@@ -109,6 +124,40 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
 
         Assert.Equal((0, "works\n"), await RunAsync(access, "printf '#!/bin/sh\necho works\n' > /tmp/built && chmod +x /tmp/built && /tmp/built"));
+    }
+
+    /// <summary>Compilers and package managers keep their caches there, and fail when they cannot.</summary>
+    [SkippableFact]
+    public async Task WhatACommandWritesAtHome_StaysInItsSandbox()
+    {
+        RequireLinuxSandbox();
+        var environment = Create(Project);
+        environment.Sandboxes["one"] = new();
+        environment.Sandboxes["two"] = new();
+        await using var session = await OpenAsync(environment);
+        var one = await session.ForAgentAsync(new() { Sandbox = "one" });
+        var two = await session.ForAgentAsync(new() { Sandbox = "two" });
+        string name = ".hpd-home-test-" + Guid.NewGuid().ToString("N");
+
+        Assert.Equal((0, ""), await RunAsync(one, $"mkdir ~/{name} && echo built > ~/{name}/part"));
+
+        Assert.Equal((0, "built\n"), await RunAsync(one, $"cat ~/{name}/part"));
+        Assert.Equal((0, "none\n"), await RunAsync(two, $"[ -e ~/{name} ] || echo none"));
+        if (System.Environment.GetEnvironmentVariable("HOME") is { } home)
+            Assert.False(Directory.Exists(Path.Combine(home, name)));
+    }
+
+    /// <summary>In a container the home folder and what is written in it are on different disks, and the kernel gives a file there two names.</summary>
+    [SkippableFact]
+    public async Task ProgramsOfACommand_ReachEachOtherByASocketAtHome()
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        Skip.If((await RunAsync(access, "command -v perl")).Exit != 0, "The image has no perl.");
+        const string Listen = "perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0); bind(S, sockaddr_un(\"own\")) or die $!; listen(S, 5); sleep 20' &";
+
+        Assert.Equal((0, "in"), await RunAsync(access, $"mkdir ~/meet; cd ~/meet || exit 1; {Listen} for i in $(seq 100); do [ -S own ] && break; sleep 0.05; done; sleep 0.2; {Knock("own")}"));
     }
 
     [SkippableFact]

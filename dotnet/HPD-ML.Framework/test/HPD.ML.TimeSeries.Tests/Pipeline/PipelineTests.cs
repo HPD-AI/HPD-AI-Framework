@@ -1,6 +1,7 @@
 namespace HPD.ML.TimeSeries.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class PipelineTests
 {
@@ -67,5 +68,49 @@ public class PipelineTests
         Assert.All(scores, s => Assert.True(float.IsFinite(s)));
         var magnitudes = TestHelper.CollectFloat(output, "Magnitude");
         Assert.All(magnitudes, m => Assert.True(float.IsFinite(m)));
+    }
+
+    [Fact]
+    public void StateGoesOn_FromBatchToBatch_AndEachPassStartsAfresh()
+    {
+        var data = TestHelper.SineData(10_000, period: 12);
+        var detector = new IidSpikeDetector(scoreWindowSize: 50);
+        var output = detector.Apply(data);
+        var whole = TestHelper.CollectFloat(output, "PValue");
+        var state = detector.InitializeState();
+        var oneByOne = new List<float>();
+        var table = data.ToTable();
+        foreach (var batch in table.Batches)
+            for (int row = 0; row < batch.Rows; row += 1000)
+            {
+                using var part = batch.Slice(row, Math.Min(1000, batch.Rows - row));
+                (state, var answers) = detector.Process(state, part);
+                using (answers)
+                    oneByOne.AddRange(answers.ReadSingles("PValue"));
+            }
+
+        Assert.Equal(oneByOne, whole);
+        Assert.Equal(whole, TestHelper.CollectFloat(output, "PValue"));
+    }
+
+    [Fact]
+    public void AMissingReading_IsRefused_AndNamed()
+    {
+        var data = Table.From(("Value", new float?[] { 1, null, 3 }));
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => TestHelper.CollectFloat(new IidSpikeDetector().Apply(data), "RawScore"));
+
+        Assert.Contains("Row 1 of 'Value' has no value", error.Message);
+    }
+
+    [Fact]
+    public void ReadingsOfAnyNumberType_AreScored()
+    {
+        var data = Table.From(("Value", new[] { 1.0, 2.0, 3.0 }));
+
+        var output = new IidSpikeDetector().Apply(data);
+
+        Assert.Equal([1f, 2f, 3f], TestHelper.CollectFloat(output, "RawScore"));
     }
 }

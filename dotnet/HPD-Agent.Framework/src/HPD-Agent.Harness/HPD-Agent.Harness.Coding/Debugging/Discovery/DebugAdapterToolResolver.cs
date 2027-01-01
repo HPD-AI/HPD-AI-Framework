@@ -66,7 +66,7 @@ public sealed class CatalogCommandDebugAdapterToolSearchPolicy : IDebugAdapterTo
             .Select(tool => new DebugAdapterToolCandidate
             {
                 Command = tool.command,
-                ProbeArguments = context.ProbeArgumentsOverride ?? ["--version"],
+                ProbeArguments = descriptor.ProbeArguments,
                 SearchScope = tool.Item2,
                 LocationIdentity = tool.command,
                 PackageId = descriptor.Provenance.PackageId,
@@ -156,6 +156,9 @@ public interface IDebugAdapterToolResolver
 public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResolver
 {
     private const int MaxVersionBytes = 4096;
+
+    // The first start of a large program from a cold disk takes several seconds.
+    internal static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
     private readonly IDebugAdapterToolSearchPolicy _searchPolicy;
 
     public EnvironmentDebugAdapterToolResolver(IDebugAdapterToolSearchPolicy? searchPolicy = null)
@@ -173,6 +176,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
         if (context.ProcessExecution is null)
             return new(false, SafeReasonCode: "PROCESS_EXECUTION_BINDING_UNAVAILABLE");
 
+        var late = false;
         foreach (var candidate in await _searchPolicy.GetApprovedCandidatesAsync(descriptor, context, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -189,6 +193,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (result.Violations.Count != 0)
                     return new(false, SafeReasonCode: "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY");
+                late |= result.CompletionKind == ProcessCompletionKind.TimedOut;
                 if (result.ExitCode != 0 || result.CompletionKind is ProcessCompletionKind.FailedToStart or ProcessCompletionKind.TimedOut or ProcessCompletionKind.Faulted)
                     continue;
                 return new(
@@ -212,7 +217,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
                 // Missing and broken candidates are ordinary negative availability.
             }
         }
-        return new(false, SafeReasonCode: "ADAPTER_COMMAND_NOT_AVAILABLE");
+        return new(false, SafeReasonCode: late ? "ADAPTER_DID_NOT_ANSWER" : "ADAPTER_COMMAND_NOT_AVAILABLE");
     }
 
     private static ProcessInvocationSpec CreateProbeSpec(
@@ -233,7 +238,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
             StandardOutput = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaxVersionBytes },
             StandardError = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaxVersionBytes }
         },
-        Policy = ProcessInvocationPolicy.Default with { Timeout = TimeSpan.FromSeconds(3), OutputDrainTimeout = TimeSpan.FromSeconds(1) },
+        Policy = ProcessInvocationPolicy.Default with { Timeout = ProbeTimeout, OutputDrainTimeout = TimeSpan.FromSeconds(1) },
         Isolation = processSandbox,
         ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics
     };

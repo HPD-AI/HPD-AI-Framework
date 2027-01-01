@@ -20,17 +20,24 @@ public sealed class MissingValueDropTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _columnNames.Select(name => new ColumnRequirement(name));
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)
-        => new FilteredDataHandle(input, row =>
+    {
+        // Marked in a column of their own, which the filter reads, so that no value is made into an object per row.
+        const string Dropped = "\0dropped";
+        var marked = input.Compute([new DataField(Dropped, DataType.Bool)], [.. _columnNames.Distinct()], batch =>
         {
-            foreach (var col in _columnNames)
+            var dropped = new bool[batch.Rows];
+            foreach (var name in _columnNames)
             {
-                var val = row.GetValue<object>(col);
-                if (MissingValueReplaceTransform.IsMissing(val))
-                    return false;
+                var column = batch[name];
+                for (int row = 0; row < dropped.Length; row++)
+                    dropped[row] |= ColumnSteps.IsMissing(column, row);
             }
-            return true;
+            return [ColumnData.From<bool>(dropped)];
         });
+        return new SelectNode(marked.Where(!new ColumnName<bool>(Dropped)), input.Schema,
+            [.. Enumerable.Range(0, input.Schema.Count)]);
+    }
 }

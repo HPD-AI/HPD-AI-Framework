@@ -20,8 +20,8 @@ public static class ReferenceExtensions
                 return model;
 
             // Pictures and files are not summarized: reading each of them once more would cost much of what training does.
-            var columns = predict.Inputs.Columns
-                .Where(c => data.Schema.FindByName(c.Name) is not null && !IsCostly(c, predict))
+            var columns = predict.Inputs.Fields
+                .Where(c => data.Schema.Find(c.Name) is not null && !IsCostly(c, predict))
                 .ToList();
             if (columns.Count == 0)
                 return model;
@@ -32,16 +32,8 @@ public static class ReferenceExtensions
                 summaries.Add(Summarize(column.Name, output: false, sample.Select(row => row[columns.IndexOf(column)])));
 
             // A stateful model's answer to a row depends on the rows before it, which a sample does not keep.
-            if (!predict.Stateful && columns.Count == predict.Inputs.Columns.Count && sample.Count > 0)
-            {
-                var first = sample.Take(MostAnswered).ToList();
-                var rows = Materializer.Create(
-                    new Schema(columns),
-                    columns.Select((c, i) => (c, i)).ToDictionary(
-                        p => p.c.Name, p => Materializer.ToArray(p.c.Type, first.ConvertAll(row => row[p.i]))),
-                    first.Count);
-                summaries.AddRange(Answers(plain.Transform, rows, predict, ct));
-            }
+            if (!predict.Stateful && columns.Count == predict.Inputs.Count && sample.Count > 0)
+                summaries.AddRange(Answers(plain.Transform, data.Schema, columns, [.. sample.Take(MostAnswered)], predict, ct));
 
             return plain with { Contract = contract with { Reference = summaries } };
         }
@@ -52,19 +44,19 @@ public static class ReferenceExtensions
     /// a value far larger than the rest. Training has succeeded by then, and a summary is no reason to lose its model.
     /// </summary>
     private static List<ColumnSummary> Answers(
-        ITransform transform, IDataHandle rows, ModelOperation predict, CancellationToken ct)
+        ITransform transform, DataSchema schema, List<DataField> columns, List<object?[]> sample, ModelOperation predict,
+        CancellationToken ct)
     {
-        var names = predict.Outputs.Columns.Select(c => c.Name).ToList();
+        var names = predict.Outputs.Fields.Select(c => c.Name).ToList();
         var answers = names.ConvertAll(_ => new List<object?>());
         try
         {
-            using var cursor = transform.Apply(rows).GetCursor(names);
-            while (cursor.MoveNext())
-            {
-                ct.ThrowIfCancellationRequested();
-                for (int i = 0; i < names.Count; i++)
-                    answers[i].Add(Copy(LateValue.Of(cursor.Current, names[i])));
-            }
+            var rows = Table.From((ReadOnlySpan<(string, ColumnData)>)[.. columns.Select((c, i) => (c.Name,
+                ColumnData.FromArray(sample.Select(row => row[i]).ToArray(), schema[c.Name].Type)))]);
+            foreach (var batch in transform.Apply(rows).Batches(new() { Columns = names }, ct))
+                using (batch)
+                    for (int i = 0; i < names.Count; i++)
+                        answers[i].AddRange(batch.ReadValues(names[i]));
         }
         catch (InvalidOperationException)
         {
@@ -74,34 +66,35 @@ public static class ReferenceExtensions
         return [.. names.Select((name, i) => Summarize(name, output: true, answers[i]))];
     }
 
-    private static bool IsCostly(IColumn column, ModelOperation operation)
-        => column.Type.Dimensions is { Count: > 1 }
+    private static bool IsCostly(DataField column, ModelOperation operation)
+        => column.Type.Shape.Count > 1 || column.Type.Kind == DataKind.Large
             || operation.Details.FirstOrDefault(d => d.Column == column.Name)?.Kind == ValueKind.File;
 
     /// <summary>Some rows, each as likely as any other, the same ones every time.</summary>
-    private static List<object?[]> Sample(IDataHandle data, List<IColumn> columns, CancellationToken ct)
+    private static List<object?[]> Sample(IDataHandle data, List<DataField> columns, CancellationToken ct)
     {
         var sample = new List<object?[]>();
         var random = new Random(0);
         long seen = 0;
-        using var cursor = data.GetCursor(columns.Select(c => c.Name));
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            long place = seen++ < MostRows ? sample.Count : random.NextInt64(seen);
-            if (place >= MostRows)
-                continue;
-            object?[] row = [.. columns.Select(c => Copy(LateValue.Of(cursor.Current, c.Name)))];
-            if (place == sample.Count)
-                sample.Add(row);
-            else
-                sample[(int)place] = row;
-        }
+        string[] names = [.. columns.Select(c => c.Name)];
+        foreach (var batch in data.Batches(new() { Columns = names }, ct))
+            using (batch)
+                for (int at = 0; at < batch.Rows; at++)
+                {
+                    long place = seen++ < MostRows ? sample.Count : random.NextInt64(seen);
+                    if (place >= MostRows)
+                        continue;
+                    var row = new object?[columns.Count];
+                    for (int i = 0; i < row.Length; i++)
+                        row[i] = batch[i].GetValue(at);
+                    if (place == sample.Count)
+                        sample.Add(row);
+                    else
+                        sample[(int)place] = row;
+                }
 
         return sample;
     }
-
-    private static object? Copy(object? value) => value is Array array ? array.Clone() : value;
 
     private static ColumnSummary Summarize(string column, bool output, IEnumerable<object?> values)
     {

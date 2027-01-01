@@ -33,21 +33,21 @@ public class ValueToKeyTests
     [Fact]
     public void V2K_InPlace_ChangesType()
     {
-        var schema = new SchemaBuilder().AddColumn("V", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("V", DataType.Text));
         var transform = new ValueToKeyTransform("V", Mapping);
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.Equal(typeof(int), outSchema.FindByName("V")!.Type.ClrType);
+        Assert.Equal(DataType.Int32, outSchema.Find("V")!.Type);
     }
 
     [Fact]
     public void V2K_OutputColumn_AddsNew()
     {
-        var schema = new SchemaBuilder().AddColumn("V", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("V", DataType.Text));
         var transform = new ValueToKeyTransform("V", Mapping, outputColumnName: "Key");
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.NotNull(outSchema.FindByName("V"));
-        Assert.NotNull(outSchema.FindByName("Key"));
-        Assert.Equal(typeof(int), outSchema.FindByName("Key")!.Type.ClrType);
+        Assert.NotNull(outSchema.Find("V"));
+        Assert.NotNull(outSchema.Find("Key"));
+        Assert.Equal(DataType.Int32, outSchema.Find("Key")!.Type);
     }
 
     [Fact]

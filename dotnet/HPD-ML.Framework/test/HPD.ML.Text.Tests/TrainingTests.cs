@@ -21,14 +21,14 @@ public partial class ReviewNet(int words) : Module
 
 public class TrainingTests
 {
-    private static IDataHandle Reviews(int count, int seed)
+    private static Table Reviews(int count, int seed)
     {
         string[] good = ["great", "lovely", "superb"], bad = ["awful", "boring", "poor"], other = ["the", "film", "was", "with", "music", "and", "actors"];
         var random = new Random(seed);
         bool[] liked = [.. Enumerable.Range(0, count).Select(_ => random.Next(2) == 1)];
         string[] texts = [.. liked.Select(l => string.Join(' ', Enumerable.Range(0, random.Next(2, 30))
             .Select(_ => other[random.Next(other.Length)]).Append((l ? good : bad)[random.Next(3)]).Shuffle()) + "!")];
-        return InMemoryDataHandle.FromColumns(("Review", texts), ("Liked", liked));
+        return Table.From(("Review", (Array)texts), ("Liked", liked));
     }
 
     [Fact]
@@ -52,17 +52,21 @@ public class TrainingTests
         {
             File.Delete(file);
         }
-        Assert.True(model.PredictOne(("Review", "A superb film, with Marsians")).GetValue<bool>("PredictedLabel"));
-        Assert.False(model.PredictOne(("Review", "BORING")).GetValue<bool>("PredictedLabel"));
+        Assert.True(Liked("A superb film, with Marsians"));
+        Assert.False(Liked("BORING"));
+
+        bool Liked(string review)
+        {
+            var answer = model.PredictOne(("Review", review)).Batches[0];
+            return answer.Column<bool>("PredictedLabel")[0];
+        }
     }
 
     private static List<(float Score, bool Right)> Answers(IModel model, IDataHandle data)
     {
-        var answers = new List<(float, bool)>();
-        using var cursor = model.Apply(data).GetCursor(["Score", "PredictedLabel", "Liked"]);
-        while (cursor.MoveNext())
-            answers.Add((cursor.Current.GetValue<float>("Score"), cursor.Current.GetValue<bool>("PredictedLabel") == cursor.Current.GetValue<bool>("Liked")));
-        return answers;
+        var table = model.Apply(data).ToTable(new() { Columns = ["Score", "PredictedLabel", "Liked"] });
+        bool[] predicted = table.ReadYesNo("PredictedLabel"), liked = table.ReadYesNo("Liked");
+        return [.. table.ReadSingles("Score").Select((score, i) => (score, predicted[i] == liked[i]))];
     }
 
     [Fact]

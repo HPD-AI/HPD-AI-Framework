@@ -1,6 +1,5 @@
 namespace HPD.ML.Images;
 
-using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>Finds the photos in a folder.</summary>
@@ -10,11 +9,11 @@ internal static class ImageFolder
     private static readonly string[] Unreadable = [".heic", ".heif", ".avif", ".tif", ".tiff"];
 
     /// <summary>All photos in it and in the folders inside it.</summary>
-    public static IDataHandle Load(string folder)
+    public static Table Load(string folder)
     {
         string[] files = Photos(folder);
         return files.Length > 0
-            ? InMemoryDataHandle.FromColumns(("File", files))
+            ? Table.From(("File", (Array)files))
             : throw new InvalidOperationException($"There are no photos in '{folder}'.");
     }
 
@@ -34,7 +33,7 @@ internal static class ImageFolder
     private static string[] Folders(string folder)
         => [.. Directory.GetDirectories(Existing(folder)).Select(d => Path.GetFileName(d)!).Where(d => !d.StartsWith('.')).Order(StringComparer.Ordinal)];
 
-    public static IDataHandle Load(string folder, IReadOnlyList<string> classes)
+    public static Table Load(string folder, IReadOnlyList<string> classes)
     {
         if (classes.GroupBy(c => c).FirstOrDefault(c => c.Count() > 1) is { } twice)
             throw new ArgumentException($"The class '{twice.Key}' is given twice.", nameof(classes));
@@ -52,7 +51,7 @@ internal static class ImageFolder
         }
         if (files.Count == 0)
             throw new InvalidOperationException($"There are no photos in folders in '{folder}'. The classes are: {string.Join(", ", classes)}.");
-        return InMemoryDataHandle.FromColumns(("File", files.ToArray()), ("Class", labels.ToArray()));
+        return Table.From(("File", (Array)files.ToArray()), ("Class", labels.ToArray()));
     }
 
     // In a fixed order, because the order in which a disk gives them differs from one computer to the next.

@@ -109,7 +109,7 @@ internal static class RequestReader
     /// <c>{"id": "...", "rows": [{"Price": 5}], "which": [0]}</c>: the true answers to rows of an earlier call. A number
     /// becomes a <c>float</c>, as learners take it.
     /// </summary>
-    public static (string Id, IDataHandle Labels, List<int>? Places) Feedback(JsonElement request, int mostRows)
+    public static (string Id, Table Labels, List<int>? Places) Feedback(JsonElement request, int mostRows)
     {
         const string Shape = "Feedback is an object with the 'id' of a call, 'rows' with one value each, and 'which' rows they are if not all.";
         if (request.ValueKind != JsonValueKind.Object
@@ -157,10 +157,10 @@ internal static class RequestReader
             places = [.. which.EnumerateArray().Select(p => p.GetInt32())];
         }
 
-        return (id.GetString()!, InMemoryDataHandle.FromColumns(labels), places);
+        return (id.GetString()!, Table.From(labels), places);
     }
 
-    public static (IDataHandle Rows, Dictionary<string, object>? Settings, string? Key) Read(
+    public static (Table Rows, Dictionary<string, object>? Settings, string? Key) Read(
         JsonElement request, ModelOperation operation, Dictionary<string, byte[]> files, int mostRows)
     {
         if (request.ValueKind != JsonValueKind.Object)
@@ -186,20 +186,29 @@ internal static class RequestReader
         if (errors.Count > 0)
             throw new Problem(400, "The rows cannot be read.", errors);
 
-        var columns = new Dictionary<string, Array>(StringComparer.Ordinal);
-        var schema = new List<Column>();
-        foreach (var input in operation.Inputs.Columns)
+        var inputs = operation.Inputs.Fields;
+        var fields = new DataField[inputs.Count];
+        var values = new object?[inputs.Count][];
+        for (int c = 0; c < inputs.Count; c++)
         {
+            var input = inputs[c];
             bool file = operation.Details.Any(d => d.Column == input.Name && d.Kind == ValueKind.File);
-            var (values, type) = file ? Files(rows, input.Name, files, errors) : Values(rows, input, errors);
-            columns[input.Name] = values;
-            schema.Add(new Column(input.Name, type));
+            var type = file ? DataType.Bytes
+                : input.Type.Kind == DataKind.Large ? input.Type.Element! : input.Type;
+            var (wanted, parse) = file ? File(files) : Parser(input.Name, type);
+            fields[c] = new(input.Name, type);
+            values[c] = Each(rows, input.Name, wanted, errors, parse);
         }
 
         if (errors.Count > 0)
             throw new Problem(400, "The rows cannot be read.", errors);
+        var settings = Settings(request);
 
-        return (Materializer.Create(new Schema(schema), columns, rows.Length), Settings(request), key);
+        var schema = new DataSchema(fields);
+        var columns = new ColumnData[inputs.Count];
+        for (int c = 0; c < columns.Length; c++)
+            columns[c] = ColumnData.FromArray(values[c], fields[c].Type);
+        return (Table.From(schema, [new ColumnBatch(schema, columns, rows.Length)]), settings, key);
     }
 
     private static Dictionary<string, object>? Settings(JsonElement request)
@@ -222,11 +231,11 @@ internal static class RequestReader
         return values;
     }
 
-    /// <summary>The value of a column in every row. <paramref name="parse"/> says null for a value it cannot take.</summary>
-    private static T[] Each<T>(
-        JsonElement[] rows, string name, string wanted, List<string> errors, Func<JsonElement, (bool Read, T Value)> parse)
+    /// <summary>The value of a column in every row. <paramref name="parse"/> says no for a value it cannot take.</summary>
+    private static object?[] Each(
+        JsonElement[] rows, string name, string wanted, List<string> errors, Func<JsonElement, (bool Read, object? Value)> parse)
     {
-        var values = new T[rows.Length];
+        var values = new object?[rows.Length];
         for (int i = 0; i < rows.Length && errors.Count < MostErrors; i++)
         {
             if (!rows[i].TryGetProperty(name, out var value))
@@ -240,80 +249,68 @@ internal static class RequestReader
         return values;
     }
 
-    private static (Array, IFieldType) Files(
-        JsonElement[] rows, string name, Dictionary<string, byte[]> files, List<string> errors)
-    {
-        var values = Each(rows, name, "the name of a file part of a multipart request", errors, value =>
+    private static (string, Func<JsonElement, (bool, object?)>) File(Dictionary<string, byte[]> files)
+        => ("the name of a file part of a multipart request", value =>
             value.ValueKind == JsonValueKind.String && files.TryGetValue(value.GetString()!, out var bytes)
                 ? (true, bytes)
-                : (false, default(byte[])!));
-        return (values, FieldType.Scalar<byte[]>());
-    }
+                : (false, null));
 
-    private static (Array, IFieldType) Values(JsonElement[] rows, IColumn input, List<string> errors)
+    private static (string Wanted, Func<JsonElement, (bool, object?)> Parse) Parser(string name, DataType type)
     {
-        var type = input.Type;
-        var declared = Nullable.GetUnderlyingType(type.ClrType) ?? type.ClrType;
-        if (!type.IsVector && !declared.IsArray)
-            return (Scalars(rows, input.Name, declared, errors), new FieldType(declared));
-
-        var element = declared.IsArray ? declared.GetElementType()! : declared;
-        int? length = type.Dimensions is { Count: > 0 } dims && dims.All(d => d > 0)
-            ? dims.Aggregate(1, (a, b) => a * b)
-            : null;
-        Array values =
-            element == typeof(float) ? Lists(rows, input.Name, length, errors, Single)
-            : element == typeof(double) ? Lists(rows, input.Name, length, errors, Double)
-            : element == typeof(int) ? Lists(rows, input.Name, length, errors, Int32)
-            : element == typeof(long) ? Lists(rows, input.Name, length, errors, Int64)
-            : element == typeof(bool) ? Lists(rows, input.Name, length, errors, Boolean)
-            : element == typeof(string) ? Lists(rows, input.Name, length, errors, Text)
-            : throw Unsupported(input);
-        return (values, new FieldType(element, IsVector: true, type.Dimensions));
-    }
-
-    private static Array Scalars(JsonElement[] rows, string name, Type type, List<string> errors)
-        => type == typeof(float) ? Each(rows, name, "a number or null", errors, v => v.ValueKind == JsonValueKind.Null ? (true, float.NaN) : Single(v))
-        : type == typeof(double) ? Each(rows, name, "a number or null", errors, v => v.ValueKind == JsonValueKind.Null ? (true, double.NaN) : Double(v))
-        : type == typeof(string) ? Each(rows, name, "text or null", errors, v => v.ValueKind == JsonValueKind.Null ? (true, "") : Text(v))
-        : type == typeof(bool) ? Each(rows, name, "true or false", errors, Boolean)
-        : type == typeof(int) ? Each(rows, name, "a whole number", errors, Int32)
-        : type == typeof(long) ? Each(rows, name, "a whole number", errors, Int64)
-        : type == typeof(uint) ? Each(rows, name, "a whole number from 0", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt32(out var n) ? (true, n) : (false, default(uint)))
-        : type == typeof(ulong) ? Each(rows, name, "a whole number from 0", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt64(out var n) ? (true, n) : (false, default(ulong)))
-        : type == typeof(short) ? Each(rows, name, "a whole number", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetInt16(out var n) ? (true, n) : (false, default(short)))
-        : type == typeof(ushort) ? Each(rows, name, "a whole number from 0", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt16(out var n) ? (true, n) : (false, default(ushort)))
-        : type == typeof(byte) ? Each(rows, name, "a whole number from 0 to 255", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetByte(out var n) ? (true, n) : (false, default(byte)))
-        : type == typeof(sbyte) ? Each(rows, name, "a whole number", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetSByte(out var n) ? (true, n) : (false, default(sbyte)))
-        : type == typeof(decimal) ? Each(rows, name, "a number", errors, v => v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var n) ? (true, n) : (false, default(decimal)))
-        : type == typeof(DateTime) ? Each(rows, name, "a time such as 2026-01-31T12:00:00Z", errors, v =>
-            v.ValueKind == JsonValueKind.String && DateTime.TryParse(v.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var t)
-                ? (true, t) : (false, default(DateTime)))
-        : type == typeof(DateTimeOffset) ? Each(rows, name, "a time such as 2026-01-31T12:00:00Z", errors, v =>
-            v.ValueKind == JsonValueKind.String && v.TryGetDateTimeOffset(out var t) ? (true, t) : (false, default(DateTimeOffset)))
-        : throw new Problem(422, $"Column '{name}' holds {type.Name}, which cannot be sent over HTTP.");
-
-    private static T[][] Lists<T>(
-        JsonElement[] rows, string name, int? length, List<string> errors, Func<JsonElement, (bool Read, T Value)> parse)
-        => Each(rows, name, length is { } exact ? $"a list of {exact} values" : "a list", errors, value =>
+        if (type.Kind is DataKind.Vector or DataKind.List)
         {
-            if (value.ValueKind != JsonValueKind.Array || length is { } wanted && value.GetArrayLength() != wanted)
-                return (false, default(T[])!);
-            var list = new T[value.GetArrayLength()];
-            int i = 0;
-            foreach (var item in value.EnumerateArray())
+            var (_, item) = Parser(name, type.Element!);
+            int? length = type.Kind == DataKind.Vector ? type.Size : null;
+            return (length is { } exact ? $"a list of {exact} values" : "a list", value =>
             {
-                var (read, parsed) = parse(item);
-                if (!read)
-                    return (false, default(T[])!);
-                list[i++] = parsed;
-            }
+                if (value.ValueKind != JsonValueKind.Array || length is { } wanted && value.GetArrayLength() != wanted)
+                    return (false, null);
+                var list = new object?[value.GetArrayLength()];
+                int i = 0;
+                foreach (var each in value.EnumerateArray())
+                {
+                    var (read, parsed) = item(each);
+                    if (!read || parsed is null)
+                        return (false, null);
+                    list[i++] = parsed;
+                }
 
-            return (true, list);
-        });
+                return (true, list);
+            });
+        }
 
-    private static Problem Unsupported(IColumn input)
-        => new(422, $"Column '{input.Name}' holds a list of a type that cannot be sent over HTTP.");
+        // Numbers and text may be null, which is a missing value.
+        static Func<JsonElement, (bool, object?)> OrNull(Func<JsonElement, (bool, object?)> parse)
+            => v => v.ValueKind == JsonValueKind.Null ? (true, null) : parse(v);
+
+        static Func<JsonElement, (bool, object?)> Number<T>(Func<JsonElement, (bool, T)> parse)
+            => v => parse(v) is (true, var number) ? (true, number) : (false, null);
+
+        return type.Kind switch
+        {
+            DataKind.Float16 or DataKind.Float32 => ("a number or null", OrNull(Number(Single))),
+            DataKind.Float64 => ("a number or null", OrNull(Number(Double))),
+            DataKind.Text or DataKind.Categorical => ("text or null", OrNull(v => Text(v) is (true, var t)
+                && (type.Categories is null || type.Categories.TryGetCode(t, out _)) ? (true, t) : (false, null))),
+            DataKind.Bool => ("true or false", Number(Boolean)),
+            DataKind.Int32 => ("a whole number", Number(Int32)),
+            DataKind.Int64 => ("a whole number", Number(Int64)),
+            DataKind.UInt32 => ("a whole number from 0", v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt32(out var n) ? (true, n) : (false, null)),
+            DataKind.UInt64 => ("a whole number from 0", v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt64(out var n) ? (true, n) : (false, null)),
+            DataKind.Int16 => ("a whole number", v => v.ValueKind == JsonValueKind.Number && v.TryGetInt16(out var n) ? (true, n) : (false, null)),
+            DataKind.UInt16 => ("a whole number from 0", v => v.ValueKind == JsonValueKind.Number && v.TryGetUInt16(out var n) ? (true, n) : (false, null)),
+            DataKind.UInt8 => ("a whole number from 0 to 255", v => v.ValueKind == JsonValueKind.Number && v.TryGetByte(out var n) ? (true, n) : (false, null)),
+            DataKind.Int8 => ("a whole number", v => v.ValueKind == JsonValueKind.Number && v.TryGetSByte(out var n) ? (true, n) : (false, null)),
+            DataKind.Decimal => ("a number", v => v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var n) ? (true, n) : (false, null)),
+            DataKind.Timestamp => ("a time such as 2026-01-31T12:00:00Z", v =>
+                v.ValueKind == JsonValueKind.String && DateTime.TryParse(v.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var t)
+                    ? (true, type.TimeZone is null ? t : t.ToUniversalTime()) : (false, null)),
+            DataKind.Date => ("a date such as 2026-01-31", v =>
+                v.ValueKind == JsonValueKind.String && DateOnly.TryParse(v.GetString(), CultureInfo.InvariantCulture, out var d)
+                    ? (true, d) : (false, null)),
+            _ => throw new Problem(422, $"Column '{name}' holds {type}, which cannot be sent over HTTP.")
+        };
+    }
 
     // A number too large for its type is refused rather than read as infinity.
     private static (bool, float) Single(JsonElement v)

@@ -6,15 +6,11 @@ using HPD.ML.Serialization.Zip;
 
 public class WordsTests
 {
-    internal static IDataHandle Texts(params string?[] texts) => InMemoryDataHandle.FromColumns(("Review", texts));
+    internal static Table Texts(params string?[] texts) => Table.From(("Review", texts));
 
     internal static int[][] Lists(IDataHandle data, string column = "Words")
     {
-        var lists = new List<int[]>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            lists.Add(cursor.Current.GetValue<int[]>(column));
-        return [.. lists];
+        return [.. data.ReadValues(column).Select(list => (int[])list!)];
     }
 
     private static string[] WordsOf(string text)
@@ -55,11 +51,11 @@ public class WordsTests
         var learner = ILearner.Words("Review", max: 10, output: "Ids");
         var data = Texts("a b");
         foreach (var schema in new[] { learner.GetOutputSchema(data.Schema), learner.Fit(data).Apply(data).Schema })
-            Assert.Equal([("Review", typeof(string)), ("Ids", typeof(int[]))], schema.Columns.Select(c => (c.Name, c.Type.ClrType)));
+            Assert.Equal([("Review", DataType.Text), ("Ids", DataType.List(DataType.Int32))], schema.Fields.Select(c => (c.Name, c.Type)));
 
         // Also in the place of the texts.
         var same = ILearner.Words("Review", max: 10, output: "Review").Fit(data).Apply(data);
-        Assert.Equal("Review", Assert.Single(same.Schema.Columns).Name);
+        Assert.Equal("Review", Assert.Single(same.Schema.Fields).Name);
         Assert.Equal([[2, 3]], Lists(same, "Review"));
     }
 

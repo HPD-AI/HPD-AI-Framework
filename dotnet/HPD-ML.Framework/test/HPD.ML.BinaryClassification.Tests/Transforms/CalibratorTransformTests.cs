@@ -55,10 +55,8 @@ public class CalibratorTransformTests
             ("Name", new string[] { "test" }));
 
         var result = cal.Apply(data);
-        using var cursor = result.GetCursor(["Name", "Score"]);
-        cursor.MoveNext();
-        Assert.Equal("test", cursor.Current.GetValue<string>("Name"));
-        Assert.Equal(1f, cursor.Current.GetValue<float>("Score"), 0.01f);
+        Assert.Equal("test", result.ReadTexts("Name")[0]);
+        Assert.Equal(1f, result.ReadSingles("Score")[0], 0.01f);
     }
 
     [Fact]

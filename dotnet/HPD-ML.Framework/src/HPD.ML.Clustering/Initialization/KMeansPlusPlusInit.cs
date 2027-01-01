@@ -1,19 +1,21 @@
 namespace HPD.ML.Clustering;
 
+using HPD.ML.Core;
+
 /// <summary>
 /// K-Means++ initialization (Arthur and Vassilvitskii, 2007).
 /// Sequential: O(N·K) distance computations.
 /// </summary>
 internal static class KMeansPlusPlusInit
 {
-    internal static float[] Initialize(float[][] data, int k, int dim, Random rng, CancellationToken ct)
+    internal static float[] Initialize(FeatureMatrix data, int k, Random rng, CancellationToken ct)
     {
-        int n = data.Length;
+        int n = data.Rows, dim = data.Width;
         var centroids = new float[k * dim];
 
         // Pick first centroid uniformly at random
         int firstIdx = rng.Next(n);
-        Array.Copy(data[firstIdx], 0, centroids, 0, dim);
+        data[firstIdx].CopyTo(centroids);
 
         // D² weighting for subsequent centroids
         var minDistSq = new float[n];
@@ -47,7 +49,7 @@ internal static class KMeansPlusPlusInit
                 }
             }
 
-            Array.Copy(data[selected], 0, centroids, c * dim, dim);
+            data[selected].CopyTo(centroids.AsSpan(c * dim));
         }
 
         return centroids;

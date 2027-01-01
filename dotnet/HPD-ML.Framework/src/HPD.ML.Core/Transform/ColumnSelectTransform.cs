@@ -30,13 +30,12 @@ public sealed class ColumnSelectTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _keep ? _columns.Select(name => new ColumnRequirement(name)) : [];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var filtered = _keep
-            ? inputSchema.Columns.Where(c => _columns.Contains(c.Name)).ToList()
-            : inputSchema.Columns.Where(c => !_columns.Contains(c.Name)).ToList();
-        return new Schema(filtered, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => new(inputSchema.Fields.Where(Stays)) { Level = inputSchema.Level };
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
+    public IDataHandle Apply(IDataHandle input)
+        => new SelectNode(input, this.OutputSchemaFor(input.Schema),
+            [.. Enumerable.Range(0, input.Schema.Count).Where(i => Stays(input.Schema[i]))]);
+
+    private bool Stays(DataField field) => _columns.Contains(field.Name) == _keep;
 }
