@@ -31,39 +31,22 @@ jobs:
         with: { name: payload, path: payload.tgz, retention-days: 1, compression-level: 0 }
   vm:
     needs: payload
+    strategy: { fail-fast: false, matrix: { machine: [a, b] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: payload, path: www }
-      - name: Start Windows
+      - name: Windows
         run: |
           sudo apt-get update -q >/dev/null; sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf genisoimage socat imagemagick >/dev/null
           curl -sSL --retry 3 -o win.iso "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"; ls -l win.iso
           mkdir cd shots; cp dotnet/HPD-Environment.Framework/test/Probe/vm/{autounattend.xml,start.ps1,run.ps1,tests.ps1} cd/
           sed -i "s/@PASSWORD@/Aa1$(openssl rand -hex 10)/g" cd/autounattend.xml
           genisoimage -quiet -J -r -V SETUP -o setup.iso cd
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd; qemu-img create -q -f qcow2 disk.qcow2 90G
           (cd www && nohup python3 ../dotnet/HPD-Environment.Framework/test/Probe/vm/host.py > ../host.log 2>&1 &)
-          sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time -smp 4 -m 11G \
-            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd \
-            -drive id=d,if=none,file=disk.qcow2,cache=unsafe,discard=unmap -device nvme,drive=d,serial=1,bootindex=1 \
-            -drive id=c,if=none,media=cdrom,readonly=on,file=win.iso -device ide-cd,drive=c,bus=ide.0,bootindex=2 \
-            -drive id=s,if=none,media=cdrom,readonly=on,file=setup.iso -device ide-cd,drive=s,bus=ide.1 \
-            -netdev user,id=n -device e1000e,netdev=n -vga std -display none -usb -device usb-tablet \
-            -monitor unix:mon,server,nowait -daemonize
-          # "Press any key to boot from CD"
-          for i in $(seq 1 25); do echo "sendkey ret" | sudo socat - UNIX-CONNECT:mon >/dev/null; sleep 1; done
-      - name: Wait for it
-        run: |
-          for i in $(seq 1 125); do
-            [ -e /tmp/done ] && break
-            if [ $((i % 2)) = 1 ]; then echo "screendump $PWD/s.ppm" | sudo socat - UNIX-CONNECT:mon >/dev/null; sleep 1; sudo convert s.ppm -resize 50% "shots/$(printf %03d $i).png" 2>/dev/null || true; fi
-            [ $i = 20 ] && [ ! -s host.log ] && { echo "::error::nothing heard after 20 minutes"; break; }
-            sleep 59
-          done
-          cat host.log; df -h / | tail -1
+          bash dotnet/HPD-Environment.Framework/test/Probe/vm/vm.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: shots, retention-days: 3 }
+        with: { name: "shots-${{ matrix.machine }}", path: shots, retention-days: 3 }
