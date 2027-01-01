@@ -94,7 +94,11 @@ jobs:
           exit "$exit_code"
 
   macos:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 15
     defaults:
       run:
@@ -138,23 +142,3 @@ jobs:
         if: always()
         run: |
           eng/run-live-test.sh "A_Chrome_that_dies"
-      - name: Chrome's own words
-        if: failure()
-        run: |
-          sudo tee /opt/chrome-headless-shell/wrap > /dev/null <<'SH'
-          #!/bin/sh
-          real=/opt/chrome-headless-shell/chrome-headless-shell; out="${TMPDIR:-/tmp}/hpd-diag"
-          { echo "TMPDIR=$TMPDIR HOME=$HOME pwd=$(pwd)"; ls -ld "$HOME" "$TMPDIR" .; id; } > "$out" 2>&1
-          try() { echo "--- $*" >> "$out"; "$@" >> "$out" 2>&1 < /dev/null; echo "exit $?" >> "$out"; }
-          "$real" "$@" 2>> "$out"; code=$?; echo "as it is: exit $code" >> "$out"
-          try "$real" --version
-          try "$real" --no-sandbox --dump-dom about:blank
-          try "$real" --no-sandbox --user-data-dir="$HOME/p2" --dump-dom about:blank
-          try "$real" --no-sandbox --disable-gpu --user-data-dir="$HOME/p3" --dump-dom about:blank
-          try "$real" --no-sandbox --single-process --user-data-dir="$HOME/p4" --dump-dom about:blank
-          echo DONE >> "$out"; sleep 4; exit $code
-          SH
-          sudo chmod +x /opt/chrome-headless-shell/wrap
-          (for _ in $(seq 100); do for f in $(find /private/tmp /private/var/folders -name hpd-diag 2> /dev/null); do cp "$f" "$RUNNER_TEMP/diag" 2> /dev/null; done; sleep 0.5; done) &
-          HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/wrap eng/run-live-test.sh "Chrome_as_a_service(shell: True, limited: False)" > /dev/null 2>&1 || true
-          echo "=== DIAG"; cut -c1-400 "$RUNNER_TEMP/diag" | head -150
