@@ -89,8 +89,8 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 browser=$(command -v "$name") && break
             done
         fi
-        # macOS ends a program that it takes for an app with windows and that cannot register with its launch service, which the sandbox
-        # rightly refuses. One whose Info.plist says that it runs in the background needs not register. So it runs from a folder with one.
+        # A program without an Info.plist has to register with macOS's launch service, which the sandbox rightly refuses, and macOS then
+        # ends it. One that has an Info.plist beside it starts without. So it runs from a folder of links with one.
         if [ "$(uname)" = Darwin ] && [ "${browser##*/}" = chrome-headless-shell ]; then
             browser=$(realpath "$browser"); own="${TMPDIR:-/tmp}/hpd-browser-program"; mkdir -p "$own"
             for file in "${browser%/*}"/*; do ln -sf "$file" "$own/"; done
