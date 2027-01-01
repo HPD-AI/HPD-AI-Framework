@@ -299,6 +299,8 @@ internal sealed class PageHeader
     public int Values = -1, Nulls, Rows = -1, DefinitionBytes, RepetitionBytes;
     public ParquetEncoding Encoding, DefinitionEncoding = ParquetEncoding.Rle, RepetitionEncoding = ParquetEncoding.Rle;
     public bool IsCompressed = true;
+    /// <summary>CRC-32 of the page's bytes as the file holds them, or null where the writer gave none.</summary>
+    public uint? Crc;
 
     /// <summary>Reads a header from the start of <paramref name="bytes"/> and says how long it was.</summary>
     public static PageHeader Parse(ReadOnlySpan<byte> bytes, out int length)
@@ -308,13 +310,14 @@ internal sealed class PageHeader
         int id = t.Begin();
         while (t.Next(ref id, out byte type))
         {
-            if (id is 1 or 2 or 3)
+            if (id is 1 or 2 or 3 or 4)
                 t.Expect(type, Thrift.I32);
             switch (id)
             {
                 case 1: page.Type = t.Int(); break;
                 case 2: page.Uncompressed = t.Int(); break;
                 case 3: page.Compressed = t.Int(); break;
+                case 4: page.Crc = (uint)t.Int(); break;
                 case 5 or 7 or 8:
                     t.Expect(type, Thrift.Struct);
                     Inner(ref t, page, id);

@@ -25,6 +25,20 @@ public sealed record ParquetOptions
     /// </summary>
     public IReadOnlyDictionary<string, int>? Vectors { get; init; }
 
+    /// <summary>
+    /// What names this version of the files, such as a dataset's revision. Given, it takes the place of the sources' own
+    /// <see cref="IRandomAccessSource.Version"/> in deciding whether a saved position still holds: give another one
+    /// whenever the values change. Use it for files that were copied, which have new write times, and for sources that
+    /// cannot tell.
+    /// </summary>
+    public string? Version { get; init; }
+
+    /// <summary>
+    /// Compare each page that is read with its CRC-32, where the writer stored one; a page without one is read as it is.
+    /// Turn it off only to get what can be got out of a damaged file.
+    /// </summary>
+    public bool VerifyPageChecksums { get; init; } = true;
+
     public int MaxFooterBytes { get; init; } = 256 << 20;
     /// <summary>The most bytes of one page, before or after decompression.</summary>
     public int MaxPageBytes { get; init; } = 256 << 20;

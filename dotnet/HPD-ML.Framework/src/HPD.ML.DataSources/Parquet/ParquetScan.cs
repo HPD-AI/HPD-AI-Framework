@@ -20,11 +20,12 @@ internal sealed class ParquetScan : ScanNode
     private readonly long[] _starts;
     private readonly Dictionary<ParquetFile, Node?[]> _columns;     // for each column of the schema, its place in the file
     private readonly ulong _identity;
+    private readonly ulong? _version;
     private DataSchema _schema = new();
 
-    private ParquetScan(ParquetOptions options, Group[] groups, Dictionary<ParquetFile, Node?[]> columns, DataSchema schema, ulong identity)
+    private ParquetScan(ParquetOptions options, Group[] groups, Dictionary<ParquetFile, Node?[]> columns, DataSchema schema, ulong identity, ulong? version)
     {
-        (_options, _groups, _columns, _schema, _identity) = (options, groups, columns, schema, identity);
+        (_options, _groups, _columns, _schema, _identity, _version) = (options, groups, columns, schema, identity, version);
         _starts = new long[groups.Length + 1];
         for (int i = 0; i < groups.Length; i++)
             _starts[i + 1] = checked(_starts[i] + groups[i].Metadata.Rows);
@@ -33,7 +34,14 @@ internal sealed class ParquetScan : ScanNode
     public override DataSchema Schema => _schema;
     public override int BlockCount => _groups.Length;
     public override long BlockStart(int block) => _starts[block];
+    /// <summary>The footers, lengths and schema: the same for a copy of the files, which is shuffled alike.</summary>
     public override ulong Identity => _identity;
+
+    /// <summary>
+    /// The sources' versions, or the one given in the options. The footers do not tell every change of values, and
+    /// reading the values here would mean reading the files.
+    /// </summary>
+    public override ulong? Version => _version;
     public override FilterUse Uses(Expr<bool> condition) => FilterUse.Exact;
 
     public static ParquetScan Open(IReadOnlyList<IRandomAccessSource> sources, ParquetOptions options)
@@ -77,7 +85,9 @@ internal sealed class ParquetScan : ScanNode
         foreach (var field in schema.Fields)
             hashes.Add(StreamNodeHash($"{field.Name}\n{field.Type}"));
         hashes.AddRange((options.RowGroups ?? []).Select(g => (ulong)g));
-        return new(options, [.. groups], columns, schema, SeededRandom.Key([.. hashes]));
+        string?[] versions = options.Version is { } given ? [given] : [.. sources.Select(source => source.Version)];
+        ulong? version = versions.Contains(null) ? null : SeededRandom.Key([.. versions.Select(v => StreamNodeHash(v!))]);
+        return new(options, [.. groups], columns, schema, SeededRandom.Key([.. hashes]), version);
     }
 
     private static ulong StreamNodeHash(string text) => Hash(System.Text.Encoding.UTF8.GetBytes(text));
@@ -353,11 +363,13 @@ internal sealed class ParquetScan : ScanNode
             var decoder = chunks[leaf.Column] = new(leaf, chunk.Codec, _options, memory, keep);
             try
             {
-                decoder.Decode(buffers[places[i].Range].Slice(places[i].Start, ranges[i].Length), chunk.Values, rows, selection);
+                decoder.Decode(buffers[places[i].Range].Slice(places[i].Start, ranges[i].Length), chunk.Values, rows, selection, ranges[i].Start);
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException($"Column '{leaves[i].Name}': {error.Message}", error);
+                var column = _schema[missing.First(c => nodes[c]?.Leaves.Any(l => l.Leaf!.Column == leaf.Column) == true)].Name;
+                var within = column == leaves[i].Name ? "" : $" (its field '{leaves[i].Name}')";
+                throw new InvalidDataException($"Column '{column}'{within}: {error.Message}", error);
             }
             catch (NotSupportedException error)
             {

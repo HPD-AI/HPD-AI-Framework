@@ -1,6 +1,7 @@
 namespace HPD.ML.DataSources;
 
 using System.Buffers.Binary;
+using System.IO.Hashing;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
@@ -76,7 +77,8 @@ internal sealed class ChunkDecoder
     /// <param name="bytes">The chunk, from its first page.</param>
     /// <param name="values">The number of entries that the footer says the chunk has.</param>
     /// <param name="selection">The rows wanted, rising; null for all.</param>
-    public void Decode(ReadOnlyMemory<byte> bytes, long values, int rows, int[]? selection)
+    /// <param name="start">Where the chunk is in the file, for messages.</param>
+    public void Decode(ReadOnlyMemory<byte> bytes, long values, int rows, int[]? selection, long start)
     {
         if (values < rows || values > int.MaxValue || (_leaf.MaxRepetition == 0 && values != rows))
             throw Damaged($"it is said to have {values} values for {rows} rows");
@@ -96,7 +98,7 @@ internal sealed class ChunkDecoder
         int at = 0, next = 0, row = -1;       // next: the first of the selection not yet passed
         long seen = 0;
         bool chosen = false, first = true;
-        while (seen < values)
+        for (int number = 0; seen < values; number++)
         {
             if (selection is not null && (selection.Length == 0 || row > selection[^1]))
                 return;
@@ -116,6 +118,7 @@ internal sealed class ChunkDecoder
             if (header.Compressed > bytes.Length - at)
                 throw Damaged("a page is said to be longer than its column");
             var page = bytes.Slice(at, header.Compressed);
+            int headerAt = at - headerLength;
             at += header.Compressed;
             int limit = header.Type == PageHeader.DictionaryPage ? _options.MaxDictionaryBytes : _options.MaxPageBytes;
             if (header.Uncompressed > limit || header.Compressed > limit)
@@ -130,6 +133,7 @@ internal sealed class ChunkDecoder
                 if (!first)
                     throw Damaged("its dictionary is not its first page");
                 first = false;
+                Check(header, page.Span, number, start + headerAt);
                 Dictionary(header, page);
                 continue;
             }
@@ -153,10 +157,23 @@ internal sealed class ChunkDecoder
                     continue;
                 }
             }
+            Check(header, page.Span, number, start + headerAt);
             DataPage(header, page, selection, ref next, ref row, ref chosen);
         }
         if (row != rows - 1)
             throw Damaged($"it holds {row + 1} rows of {rows}");
+    }
+
+    /// <summary>
+    /// A page that is about to be used against its checksum, where it has one. Before anything reads its bytes, so that
+    /// damage is named as damage and not as whatever it makes the decoder trip over.
+    /// </summary>
+    private void Check(PageHeader header, ReadOnlySpan<byte> page, int number, long at)
+    {
+        if (header.Crc is { } expected && _options.VerifyPageChecksums && Crc32.HashToUInt32(page) is var found && found != expected)
+            throw Damaged(
+                $"page {number} (counting from 0; a {(header.Type == PageHeader.DictionaryPage ? "dictionary" : "data")} page at byte " +
+                $"{at} of the file) does not match its checksum: its bytes give {found:x8}, its header says {expected:x8}");
     }
 
     private void Dictionary(PageHeader header, ReadOnlyMemory<byte> page)

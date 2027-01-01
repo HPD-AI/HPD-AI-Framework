@@ -77,7 +77,9 @@ fetched; the columns of the conditions are decoded first, and the others only fo
   digits, 12-byte timestamps, levels that are bit-packed, and `INT96` times outside 1677 to 2262. A column that is not
   read can be left out with `ParquetOptions.Columns`.
 - An annotation that is unknown, or does not fit its column, is ignored: the column is read as it is stored.
-- Page checksums are not verified.
+- A page that is read is compared with its CRC-32 where the writer stored one (pyarrow does with
+  `write_page_checksum=True`), and damage is an error that names the file, row group, column and page.
+  `ParquetOptions.VerifyPageChecksums` turns this off.
 
 A list has no size in Parquet. To read one as a vector, say its size, and every row is checked:
 `new ParquetOptions { Vectors = new Dictionary<string, int> { ["embedding"] = 768 } }`.
@@ -85,8 +87,21 @@ A list has no size in Parquet. To read one as a vector, say its size, and every 
 Several files are one data. Columns match by name and types may only widen. A column that a file lacks is an error
 unless `ParquetOptions.Schema` allows missing columns.
 
-A saved read position is refused when a file's footer or length has changed. A change of values that leaves both as they
-were is not noticed.
+### What is noticed of damage and change
+
+| Case | What happens |
+|---|---|
+| Damaged bytes in a page that has a checksum | An error when the page is read. A page that is not read, because a filter or the choice of columns leaves it out, is not checked. |
+| A file without page checksums | Read as it is: damaged values can come out as values. |
+| Damage in a footer or page header | Neither has a checksum. Most of it fails to parse, but a changed number or statistic may go unnoticed. |
+| A local file written while open | Refused, by its length and write time. A write that leaves both is not seen. |
+| A saved read position, and files whose footers or lengths differ | Refused. |
+| A saved read position, and files with other write times | Refused, also if the values are the same, such as after a copy that did not keep the times. |
+| A source whose `Version` is null, such as one that knows only a length | A position is not taken up. |
+
+`ParquetOptions.Version` is your own name for a version of the files, such as a dataset's revision. Given when saving and
+when resuming, it takes the place of write times and `IRandomAccessSource.Version`, and then the files are the same
+because you say so. Neither a position nor these checks is proof of the values against someone who means to change them.
 
 A file is untrusted input. `ParquetOptions` bounds the footer, pages, dictionaries, nesting and the memory for one row
 group. Bytes in storage of your own are read through `IRandomAccessSource`.

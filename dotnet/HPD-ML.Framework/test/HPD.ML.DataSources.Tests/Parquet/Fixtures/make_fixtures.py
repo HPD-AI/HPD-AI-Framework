@@ -220,4 +220,9 @@ write("sorted.parquet", pa.table({
 
 # A codec that is not read, for the error.
 write("brotli.parquet", flat.select(["id"]), expected_flat, compression="brotli")
+# With a CRC-32 on every page, for checking them, in both kinds of data page.
+checked = flat.select(["id", "int64", "double", "string", "unique", "bool"])
+write("crc_v1.parquet", checked, expected_flat, compression="snappy", write_page_checksum=True, **common)
+write("crc_v2.parquet", checked, expected_flat, compression="zstd", data_page_version="2.0", write_page_checksum=True, **common)
+write("crc_nested.parquet", nested, expected_nested, compression="none", write_page_checksum=True, **common)
 write("clash.parquet", pa.table({"id": pa.array(["one"]), "x": pa.array([1.0]), "tag": pa.array(["a"])}), None)

@@ -1,4 +1,5 @@
 The .parquet files here are unchanged copies from https://github.com/apache/parquet-testing (data/, commit dd09f35),
 under the Apache License 2.0. They have shapes that pyarrow does not write: old list layouts, repeated fields without a
 list, empty pages, Hadoop's LZ4 framing, annotations that are unknown or do not fit, a wrong chunk size (PARQUET-816)
-and FINITE_VECTOR. Each .json holds what pyarrow 27.0.0 read from the file of the same name.
+and FINITE_VECTOR, and (the *checksum* files) pages with right and wrong CRC-32s. Each .json holds what pyarrow 27.0.0
+read from the file of the same name.

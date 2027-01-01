@@ -263,6 +263,7 @@ public class ParquetReadTests
         public int Reads;
         public string Name => _inner.Name;
         public long Length => _inner.Length;
+        public string? Version => _inner.Version;
 
         public ValueTask ReadAsync(IReadOnlyList<ByteRange> ranges, IReadOnlyList<Memory<byte>> into, CancellationToken ct)
         {
