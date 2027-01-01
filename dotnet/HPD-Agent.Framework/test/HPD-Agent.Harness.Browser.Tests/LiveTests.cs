@@ -135,6 +135,28 @@ public sealed class LiveTests(ITestOutputHelper output)
     }
 
     [SkippableFact]
+    public async Task A_site_that_is_allowed_loads_and_another_does_not()
+    {
+        Skip.If(Any is null, "no path of a Chrome is set");
+        // On Windows it is found where it is installed.
+        var (session, service) = await OpenAsync(new() { Path = OperatingSystem.IsWindows() ? null : Any });
+        await using var _ = session;
+        var hub = await BrowserHub.ForAsync((IBrowser)await service.OpenAsync());
+        await using var conversation = await hub.OpenConversationAsync();
+        foreach (var url in new[] { "https://example.com/", "http://example.com/" })
+        {
+            var page = new Clicking(hub, conversation, await conversation.OpenTabAsync(url));
+            (await UntilAsync(() => page.EvaluateAsync("document.title"), t => t == "Example Domain")).Should().Be("Example Domain", url);
+        }
+
+        var other = new Clicking(hub, conversation, await conversation.OpenTabAsync("https://www.iana.org/"));
+        (await UntilAsync(() => other.EvaluateAsync("document.readyState + ' ' + location.href"), at => at == "complete chrome-error://chromewebdata/")).Should().Be("complete chrome-error://chromewebdata/");
+        // A script of an allowed page reaches no other site either.
+        var from = new Clicking(hub, conversation, conversation.Tabs[0]);
+        (await from.EvaluateAsync("fetch('https://www.iana.org/', { mode: 'no-cors' }).then(() => 'reached', () => 'refused')")).Should().Be("refused");
+    }
+
+    [SkippableFact]
     public async Task Files_go_in_and_come_out()
     {
         Skip.If(Any is null, "no path of a Chrome is set");
