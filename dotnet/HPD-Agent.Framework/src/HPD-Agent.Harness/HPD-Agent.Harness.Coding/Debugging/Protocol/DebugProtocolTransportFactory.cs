@@ -33,7 +33,7 @@ public sealed class DebugProtocolTransportFactory
             throw new InvalidOperationException("The adapter start plan process provider does not match its captured binding.");
 
         var environment = new Dictionary<string, string?>(plan.FilteredEnvironment, StringComparer.Ordinal);
-        foreach (var (name, value) in await EnvironmentPrograms.GoCacheVariablesAsync(binding, plan.CanonicalWorkingDirectory, cancellationToken).ConfigureAwait(false))
+        foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(binding, plan.CanonicalWorkingDirectory, cancellationToken).ConfigureAwait(false))
             environment.TryAdd(name, value);
 
         var spec = new ProcessInvocationSpec

@@ -114,7 +114,7 @@ public sealed class PhpactorLanguageServer;
 [LanguageServerExtensions(".ex", ".exs", ".heex", ".eex")]
 [LanguageServerRootMarkers("mix.exs", "mix.lock")]
 [LanguageServerExecutable("elixir-ls")]
-[LanguageServerTraits(LanguageServerTraits.TellsOfItsBuilds)]
+[LanguageServerTraits(LanguageServerTraits.TellsOfItsBuilds | LanguageServerTraits.KeepsPartsInCache)]
 public sealed class ElixirLanguageServer;
 
 /// <summary>Provides alternative Elixir language intelligence through Expert.</summary>

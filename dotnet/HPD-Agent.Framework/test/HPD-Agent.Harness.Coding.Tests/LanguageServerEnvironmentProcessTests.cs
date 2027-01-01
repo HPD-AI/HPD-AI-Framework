@@ -47,8 +47,10 @@ public sealed class LanguageServerEnvironmentProcessTests
         parameters["processId"].Should().BeNull();
     }
 
-    [Fact]
-    public async Task AServer_GetsAPlaceForGosCache_WhenTheUsualOneCannotBeWritten()
+    [Theory]
+    [InlineData(LanguageServerTraits.None, true)]
+    [InlineData(LanguageServerTraits.KeepsPartsInCache, false)]
+    public async Task AServer_GetsAPlaceForItsCache_WhenTheUsualOneCannotBeWritten_UnlessItHasPartsThere(LanguageServerTraits traits, bool given)
     {
         if (OperatingSystem.IsWindows())
             return; // the harness asks a shell, which only the other systems have
@@ -56,13 +58,15 @@ public sealed class LanguageServerEnvironmentProcessTests
         {
             if (method is "initialize" or "shutdown")
                 server.Answer(message, method == "initialize" ? """{"capabilities":{}}""" : "null");
-        }) { Prints = "/tmp/hpd-go-build\n" };
-        await using var client = Client(Binding(servers));
+        }) { Prints = "/tmp/hpd-cache\n" };
+        await using var client = Client(Binding(servers), traits);
 
         await client.StartAsync(CancellationToken.None);
 
-        servers.Started.Single().Spec.Command.Environment.Should()
-            .Contain("GOCACHE", "/tmp/hpd-go-build").And.NotContainKey("XDG_CACHE_HOME");
+        var environment = servers.Started.Single().Spec.Command.Environment;
+        environment.ContainsKey("XDG_CACHE_HOME").Should().Be(given);
+        if (given)
+            environment.Should().Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build");
     }
 
     [Theory]
@@ -789,10 +793,10 @@ public sealed class LanguageServerEnvironmentProcessTests
         StartedAt = DateTimeOffset.UtcNow, Timeout = TimeSpan.FromSeconds(2),
     };
 
-    private static LanguageServerProtocolClient Client(RuntimeProcessExecutionBinding binding) => new(
+    private static LanguageServerProtocolClient Client(RuntimeProcessExecutionBinding binding, LanguageServerTraits traits = default) => new(
         "test-lsp",
         "/workspace",
-        new LanguageServerLaunchDescriptor { FileName = "/guest/bin/test-lsp", Arguments = ["--stdio"] },
+        new LanguageServerLaunchDescriptor { FileName = "/guest/bin/test-lsp", Arguments = ["--stdio"], Traits = traits },
         new LanguageServerOptions(),
         processExecution: binding);
 

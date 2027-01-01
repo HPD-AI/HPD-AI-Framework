@@ -177,8 +177,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             pair => pair.Key,
             pair => (string?)pair.Value,
             StringComparer.Ordinal);
-        foreach (var (name, value) in await EnvironmentPrograms.GoCacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
-            environment.TryAdd(name, value);
+        if (!_launchDescriptor.Traits.HasFlag(LanguageServerTraits.KeepsPartsInCache))
+            foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
+                environment.TryAdd(name, value);
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
                 new ProcessInvocationSpec

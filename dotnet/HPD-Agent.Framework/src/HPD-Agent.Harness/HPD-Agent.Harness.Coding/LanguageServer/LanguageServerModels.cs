@@ -209,6 +209,12 @@ public enum LanguageServerTraits
 
     /// <summary>It is silent for seconds before and between the steps of loading the project, and finds no errors until it has done all of them.</summary>
     PausesWhileItLoads = 64,
+
+    /// <summary>
+    /// It was installed with parts of its own in the user's cache folder. It is not sent to another one where that can only be read, because it can
+    /// do without writing there, and not without them.
+    /// </summary>
+    KeepsPartsInCache = 128,
 }
 
 public sealed record LanguageServerLaunchDescriptor
