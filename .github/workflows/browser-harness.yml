@@ -138,3 +138,16 @@ jobs:
         if: always()
         run: |
           eng/run-live-test.sh "A_Chrome_that_dies"
+      - name: What the system refused
+        if: failure()
+        run: |
+          log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny(" AND eventMessage CONTAINS "headless"' | sed -E 's/^.*(Sandbox|kernel)[^:]*: *//; s/\([0-9]+\)//' | sort | uniq -c | sort -rn | head -60
+          for report in $(ls -t ~/Library/Logs/DiagnosticReports/*headless* 2> /dev/null | head -1); do
+            python3 - "$report" <<'PY'
+          import json, sys
+          r = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+          print("crash:", r.get("exception"), r.get("termination"), r.get("asi"))
+          t = next((t for t in r["threads"] if t.get("triggered")), r["threads"][0])
+          for f in t["frames"][:25]: print("   ", r["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"))
+          PY
+          done
