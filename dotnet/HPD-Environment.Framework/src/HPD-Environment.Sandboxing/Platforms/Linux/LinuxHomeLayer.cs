@@ -101,13 +101,17 @@ internal sealed class LinuxHomeLayer
         var reasons = new List<string>();
         foreach (string storage in new[] { Storage, OtherStorage })
         {
-            try
+            // Ubuntu from 26.04 lets bubblewrap mount, and nothing it starts. An older bubblewrap (before 0.11) cannot make a layer.
+            foreach (bool byBubblewrap in new[] { true, false })
             {
-                return await StartAsync(host, init, home, storage).ConfigureAwait(false);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
-            {
-                reasons.Add($"{storage}: {error.Message}");
+                try
+                {
+                    return await StartAsync(host, init, home, storage, byBubblewrap).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+                {
+                    reasons.Add($"{storage}: {error.Message}");
+                }
             }
         }
 
@@ -119,13 +123,13 @@ internal sealed class LinuxHomeLayer
         return null;
     }
 
-    private static async Task<LinuxHomeLayer> StartAsync(LinuxSandboxHost host, string init, string home, string storage)
+    private static async Task<LinuxHomeLayer> StartAsync(LinuxSandboxHost host, string init, string home, string storage, bool byBubblewrap)
     {
         var (folder, @lock) = CreateFolder(home, storage);
         Process? holder = null;
         try
         {
-            holder = Process.Start(Holder(host, init, home, folder))!;
+            holder = Process.Start(Holder(host, init, home, folder, byBubblewrap))!;
             var errors = holder.StandardError.ReadToEndAsync();
             string? answer = await holder.StandardOutput.ReadLineAsync().WaitAsync(StartLimit).ConfigureAwait(false);
             if (answer?.Split(' ') is [var process, var device])
@@ -141,16 +145,18 @@ internal sealed class LinuxHomeLayer
         }
     }
 
-    private static ProcessStartInfo Holder(LinuxSandboxHost host, string init, string home, string folder)
+    private static ProcessStartInfo Holder(LinuxSandboxHost host, string init, string home, string folder, bool byBubblewrap)
     {
         // Root needs no user namespace, and in one it would lose its rights to the files of others. In a container it has no other way.
         string[] user = host.InContainer || !System.Environment.IsPrivilegedProcess ? ["--unshare-user"] : [];
         var start = host.StartBubblewrap(
         [
             // Not ended with the thread that starts it, which is anyone's, but with its input.
-            .. user, "--new-session", "--cap-drop", "ALL", "--cap-add", "CAP_SYS_ADMIN", "--cap-add", "CAP_DAC_OVERRIDE",
-            "--dev-bind", "/", "/", "--chdir", "/", "--",
-            init, "--hold-home", home, ChangesIn(folder), WorkIn(folder), LayerIn(folder),
+            .. user, "--new-session", "--cap-drop", "ALL", "--dev-bind", "/", "/", "--chdir", "/",
+            .. byBubblewrap
+                ? (string[])["--overlay-src", home, "--overlay", ChangesIn(folder), WorkIn(folder), LayerIn(folder), "--", init, "--hold-home", LayerIn(folder)]
+                : ["--cap-add", "CAP_SYS_ADMIN", "--cap-add", "CAP_DAC_OVERRIDE", "--",
+                    init, "--hold-home", home, ChangesIn(folder), WorkIn(folder), LayerIn(folder)],
         ]);
         return new ProcessStartInfo(start.FileName, start.ArgumentList)
         {
