@@ -1,5 +1,6 @@
 *.sh text eol=lf
-*.cs whitespace=cr-at-eol
+# A script in C# has the line ends of its file, and Linux runs none with those of Windows. So files stay as they are, also on Windows.
+*.cs -text whitespace=cr-at-eol
 *.ts whitespace=cr-at-eol
 *.svelte whitespace=cr-at-eol
 *.yml text eol=lf

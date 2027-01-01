@@ -18,6 +18,10 @@ public sealed class CsvSource : TextFileSource
 
     public override DataSchema Schema => _schema;
 
+    internal override string Settings
+        => FormattableString.Invariant(
+            $"{(int)_options.Separator} {_options.HasHeader} {(int)_options.Quote} {(int?)_options.CommentPrefix} {_options.Encoding.CodePage} {_options.ReplaceInvalidText} {_options.InferenceScanRows} {_options.MissingValuePolicy} {_options.SkipRows} {_options.MaxRows}");
+
     /// <summary>Opens a file and takes the columns' types from its rows (see <see cref="CsvOptions.InferenceScanRows"/>).</summary>
     public static CsvSource Open(string path, CsvOptions? options = null)
     {

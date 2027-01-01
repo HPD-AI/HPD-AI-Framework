@@ -3,7 +3,8 @@ name: Coding tools check
 # The language servers and debuggers of the coding harness, each with the real program and through the harness, on Windows and macOS.
 # The lists are test/HPD-Agent.Harness.Coding.Tests/RealTools/*.json: they say how a tool is installed on each system and what it has to find.
 #
-# Only by hand. Expected time, not measured yet: 10 minutes to build, then 1 to 3 minutes for each tool, most of it installing.
+# Only by hand. About 15 minutes for a few tools, and an hour for ten that bring a compiler. Some need a toolchain that is not installed here, such
+# as Scala's coursier, and fail then.
 # Name a few tools rather than all: a macOS minute costs as much as ten Linux minutes, a Windows minute as much as two.
 
 on:
@@ -42,8 +43,28 @@ jobs:
             11.0.x
       - uses: actions/setup-python@v5
         with: { python-version: "3.x" }
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      # Before version 27 Node hangs in a sandbox on Windows when it starts a program: those servers are refused there, and that is a failure here.
+      - name: Scoop (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          iex "& {$(irm get.scoop.sh)} -RunAsAdmin"
+          "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
       - name: Install the named tools
         run: python RealTools/install.py
+        # Without it GitHub's own limit for downloads is soon reached.
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: The debugger of Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: dirname "$(xcrun -f lldb-dap)" >> "$GITHUB_PATH"
+      - name: What an administrator does once (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tools = $env:HPD_REAL_TOOLS_FOLDERS -split ';' | Where-Object { $_ } | ForEach-Object { '--tools', $_ }
+          dotnet run --project ../../../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -- sandbox setup @tools --yes
       - name: Build
         run: dotnet build -f net11.0
       - name: Check them

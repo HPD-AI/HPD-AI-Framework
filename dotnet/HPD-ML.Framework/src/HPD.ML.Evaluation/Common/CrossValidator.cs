@@ -6,6 +6,9 @@ using HPD.ML.Core;
 /// <summary>
 /// Cross-validation as a composition: split → fit → evaluate → aggregate.
 /// Not a special API — just a helper that uses data.FoldsFor + ILearner + metrics transforms.
+/// It takes learners only: whatever is learned from data, such as a scaler or an encoding, is a step of the learner, as in
+/// <c>ILearner.MinMaxNormalize("Age") | learner</c>, and so is fitted inside each fold. A transform that you fitted
+/// on all rows yourself and put in front has seen the test rows, and the result is then too good.
 /// </summary>
 public static class CrossValidator
 {
@@ -24,25 +27,15 @@ public static class CrossValidator
         int folds = 5,
         SplitBy? by = null,
         int? seed = null,
-        ITransform? featurePipeline = null,
         CancellationToken ct = default)
     {
-        // The steps before the learner may rename the column of its groups.
-        var splits = data.FoldsFor(featurePipeline is null ? learner : featurePipeline | learner, folds, by, seed);
+        var splits = data.FoldsFor(learner, folds, by, seed);
         var foldResults = new List<CrossValidationFold>(folds);
         for (int f = 0; f < folds; f++)
         {
             ct.ThrowIfCancellationRequested();
-            IDataHandle trainFold = splits[f].Train, testFold = splits[f].Test;
-
-            if (featurePipeline is not null)
-            {
-                trainFold = featurePipeline.Apply(trainFold);
-                testFold = featurePipeline.Apply(testFold);
-            }
-
-            var model = learner.Fit(new LearnerInput(trainFold), ct);
-            var predictions = model.Transform.Apply(testFold);
+            var model = learner.Fit(new LearnerInput(splits[f].Train), ct);
+            var predictions = model.Transform.Apply(splits[f].Test);
             var metrics = metricsTransform.Apply(predictions);
 
             foldResults.Add(new CrossValidationFold(f, model, metrics as Table ?? metrics.ToTable(ct: ct)));
@@ -59,9 +52,8 @@ public static class CrossValidator
         int folds = 5,
         SplitBy? by = null,
         int? seed = null,
-        ITransform? featurePipeline = null,
         CancellationToken ct = default)
-        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, by, seed, featurePipeline, ct), ct);
+        => Task.Run(() => Evaluate(data, learner, metricsTransform, folds, by, seed, ct), ct);
 
     private static Table AggregateFoldMetrics(List<CrossValidationFold> folds)
     {

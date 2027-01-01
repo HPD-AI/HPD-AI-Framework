@@ -43,6 +43,8 @@ public sealed record DebugAdapterSelectionCandidate(
 {
     /// <summary>The programs the adapter is started with, one of which is needed.</summary>
     public IReadOnlyList<string> Commands { get; init; } = [];
+    /// <summary>Where one of them is, when it is only out of the sandbox's sight.</summary>
+    internal string? HiddenAt { get; init; }
 }
 
 public sealed record DebugAdapterSelectionResult
@@ -81,17 +83,24 @@ public sealed record DebugAdapterSelectionResult
         var commands = string.Join(" or ", candidate.Commands.Select(static command => $"'{command}'"));
         return candidate.AdapterId + ": " + candidate.Availability.SafeReasonCode switch
         {
-            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "debugpy" =>
+            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.HiddenAt is { } path => EnvironmentPrograms.Hidden(path),
+            "ADAPTER_COMMAND_NOT_AVAILABLE" or "ADAPTER_DOES_NOT_START" when candidate.AdapterId == "debugpy" =>
                 $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
-            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
+            "ADAPTER_COMMAND_NOT_AVAILABLE" or "ADAPTER_DOES_NOT_START" when candidate.AdapterId == "gdb" =>
                 $"{commands} was not found or was built without Python.",
             StandardDebugAdapterFactory.CannotSeeProcesses =>
                 $"{commands} cannot see the processes here. A sandbox in a container needs Linux 6.12 or later, with Landlock, for it.",
             StandardDebugAdapterFactory.OpenToOthers =>
                 $"{commands} listens on a port, and here other programs of this machine could use it to run code as the agent. " +
                 "It needs a container, or on Linux a sandbox without all of the internet.",
+            StandardDebugAdapterFactory.CannotMakePipes =>
+                $"{commands} makes named pipes, which programs may not do in a sandbox on Windows. It needs a container.",
+            StandardDebugAdapterFactory.CannotOpenPorts =>
+                $"{commands} needs a port for itself, which programs may not open here. It needs a container.",
             StandardDebugAdapterFactory.CannotUseSockets =>
                 $"{commands} needs Unix sockets, which programs may not use here.",
+            "ADAPTER_DOES_NOT_START" =>
+                $"{commands} does not start: its file is missing or broken.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_DID_NOT_ANSWER" =>
@@ -176,7 +185,14 @@ public sealed class DebugAdapterSelector(
             .ThenBy(candidate => candidate.Entry.Descriptor.Id, StringComparer.Ordinal).ToArray();
         var available = ordered.Where(candidate => candidate.Availability.Kind == DebugAdapterAvailabilityKind.Available).ToArray();
         if (available.Length == 0)
-            return Result(DebugAdapterSelectionKind.Unavailable, ordered, context.MaxReportedCandidates);
+            {
+            var result = Result(DebugAdapterSelectionKind.Unavailable, ordered, context.MaxReportedCandidates);
+            return result with
+            {
+                Candidates = [.. result.Candidates.Select(candidate =>
+                    candidate with { HiddenAt = EnvironmentPrograms.HiddenFrom(context.Resolution.ProcessExecution, candidate.Commands) })],
+            };
+        }
         if (explicitSelection)
             return Result(DebugAdapterSelectionKind.Available, available, context.MaxReportedCandidates, available[0]);
 

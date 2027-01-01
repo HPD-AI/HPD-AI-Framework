@@ -68,6 +68,8 @@ internal sealed class FileMetadata
     public List<RowGroupMetadata> RowGroups = [];
     public long Rows;
     public string CreatedBy = "";
+    /// <summary>The footer's own keys and values.</summary>
+    public Dictionary<string, string> Values = new(StringComparer.Ordinal);
     /// <summary>For each leaf column, the order of its statistics: 0 where the file does not say.</summary>
     public List<int> ColumnOrders = [];
 
@@ -95,6 +97,24 @@ internal sealed class FileMetadata
                     for (int i = 0, n = t.Count(Thrift.Struct); i < n; i++)
                         file.RowGroups.Add(RowGroup(ref t));
                     groups = true;
+                    break;
+                case 5:
+                    t.Expect(type, Thrift.List);
+                    for (int i = 0, n = t.Count(Thrift.Struct); i < n; i++)
+                    {
+                        string key = "", value = "";
+                        int field = t.Begin();
+                        while (t.Next(ref field, out byte kind))
+                            if (field == 1 && kind == Thrift.Binary)
+                                key = t.Text();
+                            else if (field == 2 && kind == Thrift.Binary && key.StartsWith("hpd.", StringComparison.Ordinal))
+                                value = t.Text();
+                            else
+                                t.Skip(kind);
+                        // Only our own keys are kept: other writers put whole schemas here.
+                        if (key.StartsWith("hpd.", StringComparison.Ordinal))
+                            file.Values[key] = value;
+                    }
                     break;
                 case 6:
                     t.Expect(type, Thrift.Binary);

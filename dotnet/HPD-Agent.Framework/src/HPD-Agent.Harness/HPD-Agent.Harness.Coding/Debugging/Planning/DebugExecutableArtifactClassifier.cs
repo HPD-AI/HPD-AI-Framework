@@ -51,7 +51,7 @@ internal sealed partial class DotNetDebugExecutableArtifactClassifier(
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Only the folders of its output say how it was built: those above the project may have any name.
-            var output = Path.GetRelativePath(Path.GetDirectoryName(project)!, context.CanonicalTargetPath);
+            var output = ExecutionPaths.Relative(ExecutionPaths.Directory(project)!, context.CanonicalTargetPath);
             var evaluation = await evaluator.EvaluateAsync(new()
             {
                 CanonicalProjectPath = project,
@@ -103,11 +103,5 @@ internal sealed partial class DotNetDebugExecutableArtifactClassifier(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
             StringSplitOptions.RemoveEmptyEntries);
 
-    private static bool SamePath(string left, string right)
-        => string.Equals(
-            Path.GetFullPath(left),
-            Path.GetFullPath(right),
-            OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal);
+    private static bool SamePath(string left, string right) => ExecutionPaths.Same(left, right);
 }

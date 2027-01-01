@@ -86,7 +86,7 @@ public sealed record DebugTreeAuthorization
             : EnvironmentRevision != plan.EnvironmentRevision ? "environment-revision"
             : WorkspaceContent != runtime.Workspace.Content ? "workspace-content"
             : PolicyRevision != plan.PolicyRevision ? "policy-revision"
-            : !IsWithinWorkingDirectoryScope(plan.CanonicalWorkingDirectory, WorkingDirectoryScope) ? "working-directory"
+            : !ExecutionPaths.IsWithin(plan.CanonicalWorkingDirectory, WorkingDirectoryScope) ? "working-directory"
             : !string.Equals(ToolLocationIdentity, plan.ToolProvenance?.LocationIdentity, StringComparison.Ordinal) ? "tool"
             : !string.Equals(ProcessProviderId, plan.ProcessProviderId, StringComparison.Ordinal) ? "process-provider"
             : !string.Equals(AuthorizationScope, plan.AuthorizationScope, StringComparison.Ordinal) ? "authorization-scope"
@@ -135,14 +135,5 @@ public sealed record DebugTreeAuthorization
             ExecutionPlannerId = executionPlannerId,
             Grants = options.Grants
         };
-    }
-
-    private static bool IsWithinWorkingDirectoryScope(string candidate, string scope)
-    {
-        static string Normalize(string value) => value.Replace('\\', '/').TrimEnd('/');
-        var normalizedCandidate = Normalize(candidate);
-        var normalizedScope = Normalize(scope);
-        return string.Equals(normalizedCandidate, normalizedScope, StringComparison.Ordinal) ||
-            normalizedCandidate.StartsWith(normalizedScope + "/", StringComparison.Ordinal);
     }
 }

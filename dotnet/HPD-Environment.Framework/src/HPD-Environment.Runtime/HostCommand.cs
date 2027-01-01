@@ -42,8 +42,9 @@ public static class HostCommand
                     nameof(command));
         }
 
-        // Without "call", cmd.exe takes the first and the last quote away when the path has a space.
-        return [$"{windowsSystem!.TrimEnd('\\')}\\cmd.exe", "/d", "/c", "call", program, .. command.Skip(1)];
+        // Without "call", cmd.exe takes the first and the last quote away when the path has a space. Where somebody has turned "!" into a sign for
+        // variables, it is an ordinary one here.
+        return [$"{windowsSystem!.TrimEnd('\\')}\\cmd.exe", "/d", "/v:off", "/c", "call", program, .. command.Skip(1)];
 
         string Find()
         {
