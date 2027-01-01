@@ -1,0 +1,1 @@
+const p=require('child_process');if(process.argv[2])process.send('hi',()=>process.exit(0));else{const c=p.fork(__filename,['x']);c.on('message',m=>{console.log(m);process.exit(0)});c.on('error',e=>{console.log(e.message);process.exit(1)})}
