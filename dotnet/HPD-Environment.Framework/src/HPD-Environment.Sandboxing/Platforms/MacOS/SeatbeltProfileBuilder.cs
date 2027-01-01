@@ -698,6 +698,7 @@ public sealed class SeatbeltProfileBuilder
     // The rules go by where a socket is when it is used, and the sandbox may write where others have theirs, such as /tmp. So no socket may be moved
     // there, alone or with its folder: one that arrives in a folder is not directly in this one, and cannot be moved up. And neither this folder nor
     // one above it may be exchanged for another. Nor may one of its own be moved out, where a program could take it for the one of somebody else.
+    // A hard link to a socket is refused by macOS itself: these rules would let one in, as its name is inside.
     private void AddSocketFolderRules(string folder)
     {
         string inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";

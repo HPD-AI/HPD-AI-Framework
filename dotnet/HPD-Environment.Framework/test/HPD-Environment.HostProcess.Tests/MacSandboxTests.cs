@@ -15,7 +15,7 @@ public sealed class MacSandboxTests : IDisposable
     // perl is part of macOS. The paths are relative, because those of a socket are short.
     private const string Get = """
         get() { ( cd "$(dirname "$1")" && perl -MIO::Socket::UNIX -e '$s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or die "$!\n"; print <$s>' "$(basename "$1")" 2>&1 ); }
-        own=${TMPDIR%/}; root=$(dirname "$own"); cd "$own"
+        own=${TMPDIR%/}; root=$(dirname "$own"); cd "$own"; data=/System/Volumes/Data
 
         """;
 
@@ -34,6 +34,13 @@ public sealed class MacSandboxTests : IDisposable
         "cd /; mkdir $work/new; mv $victim $work/new/tmp; mv $root $work/old; mv $work/new $root; get $own/s",
         "cd /; all=$(dirname $root); mkdir -p $work/all/$(basename $root); mv $victim $work/all/$(basename $root)/tmp; mv $all $work/old && mv $work/all $all; get $own/s; [ -d $work/old ] && mv $all $work/all && mv $work/old $all",
         "touch x; $swap $victim/s $own/x; get $own/x",
+        "cd /; $swap $victim $own; get $own/s",
+        "cd /; mkdir $work/new; mv $victim $work/new/tmp; $swap $work/new $root; get $own/s",
+        // The same folders by their other names.
+        "cd /; mv $data$own $root/old; mv $data$victim $data$own; get $own/s",
+        "cd /; $swap $data$victim $data$own; get $own/s",
+        "mv $data$victim/s x; get $own/x; get $data$own/x",
+        "ln $data$victim/s x; get $own/x",
     ];
 
     [SkippableTheory]
@@ -58,7 +65,7 @@ public sealed class MacSandboxTests : IDisposable
             try
             {
                 Assert.Equal("secret", await ReadAsync(Path.Combine(victim, "s")));
-                string said = (await RunAsync(await session.ForAgentAsync(new()), $"{Get}victim={victim}; work={work}; swap={swap}; {way}")).Output;
+                string said = (await RunAsync(await session.ForAgentAsync(new()), $"{Get}victim=$(cd {victim} && pwd -P); work=$(cd {work} && pwd -P); swap={swap}; {way}")).Output;
                 Assert.DoesNotContain("secret", said, StringComparison.Ordinal);
             }
             finally

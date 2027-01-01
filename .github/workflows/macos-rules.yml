@@ -1,0 +1,30 @@
+name: Rules of the macOS sandbox
+
+# For the development branch only: the tests of what a sandbox on macOS may do with sockets and debuggers, with its protection and without.
+
+on:
+  push:
+    branches: [hpd/coding-tools-check]
+    paths: ['.github/workflows/macos-rules.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { working-directory: dotnet/HPD-Environment.Framework } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - run: dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --logger "console;verbosity=normal"
+      - name: Without the protection the tests must fail
+        if: ${{ !cancelled() }}
+        run: |
+          f=src/HPD-Environment.Sandboxing/Platforms/MacOS/SeatbeltProfileBuilder.cs
+          sed -i '' -e '/deny file-write-create file-write-unlink (require-all/d' -e 's/(deny file-write-create file-write-unlink"/(allow file-write-create file-write-unlink"/' $f; git diff --stat
+          dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~MacSandboxTests" --logger "console;verbosity=normal" > out.txt || true
+          grep -E "^  (Passed|Failed) " out.txt; grep -qE "^  Failed .*ASocketOfSomebodyElse" out.txt
