@@ -125,7 +125,7 @@ internal sealed class WindowsProcessIsolationBackend(
     /// <summary>Once for the application, and not as a fault: the sandbox holds, and what needs none of it works.</summary>
     private void SayWhatIsMissing()
     {
-        if (!OperatingSystem.IsWindows() || logger is null || Interlocked.Exchange(ref s_looked, 1) != 0)
+        if (!OperatingSystem.IsWindows() || logger is null || WindowsContainer.IsAvailable || Interlocked.Exchange(ref s_looked, 1) != 0)
             return;
         var missing = WindowsSandboxReadiness.Missing();
         if (missing.Count > 0)

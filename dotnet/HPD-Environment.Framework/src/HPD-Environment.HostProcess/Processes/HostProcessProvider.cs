@@ -103,8 +103,8 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
                 : handle.OwnContainers = new WindowsUnitWorkspaces([]);
             try
             {
-                var (profile, home, wayOut) = await workspaces.EnterAsync(filterPort, cancellationToken).ConfigureAwait(false);
-                await handle.StartAppContainerAsync(appContainerPlan, profile, home, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
+                var (sandbox, home, wayOut) = await workspaces.EnterAsync(filterPort, handle.SharedDesktop is not null, cancellationToken).ConfigureAwait(false);
+                await handle.StartAppContainerAsync(appContainerPlan, sandbox, home, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -473,12 +473,12 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         string commandLine = string.Join(" ", _spec.Command.Arguments.Prepend(executable).Select(QuoteWindowsArgument));
         cancellationToken.ThrowIfCancellationRequested();
         var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
-            _spec.Io.MergeStandardError, appContainer: null, sharedDesktop: desktop);
+            _spec.Io.MergeStandardError, confinement: null, sharedDesktop: desktop);
         await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsAppContainerProfile profile, WindowsSandboxHome home, IReadOnlyList<string> paths,
+    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsConfinement sandbox, WindowsSandboxHome home, IReadOnlyList<string> paths,
         IReadOnlyList<string> programs, int? wayOut, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -556,9 +556,9 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             }
             string commandLine = string.Join(" ", arguments.Prepend(executable).Select(QuoteWindowsArgument));
             cancellationToken.ThrowIfCancellationRequested();
-            _inAppContainer = true;
+            _inAppContainer = sandbox is WindowsAppContainerProfile;
             var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workspacePath,
-                environment, _spec.Io.MergeStandardError, profile, SharedDesktop);
+                environment, _spec.Io.MergeStandardError, sandbox, SharedDesktop);
             await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
         }
         catch

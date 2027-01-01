@@ -79,7 +79,7 @@ public sealed class WindowsProcessIsolationBackendTests
         using var workspace = WindowsSandboxWorkspace.Create(profile.Sid);
         string command = FormattableString.Invariant($"\"{executable}\" udp {endpoint.Address} {endpoint.Port} {id:N}:sandbox");
         using var child = WindowsRestrictedProcess.Start(null, executable, command,
-            workspace.Path, AppContainerLaunchEnvironment(), appContainer: profile);
+            workspace.Path, AppContainerLaunchEnvironment(), confinement: profile);
         await child.WaitForExitAsync(deadline.Token);
         child.ReadExitCode().Should().BeOneOf(0, 10);
 
@@ -124,7 +124,7 @@ public sealed class WindowsProcessIsolationBackendTests
         using var profile = new WindowsAppContainerProfile();
         using var workspace = WindowsSandboxWorkspace.Create(profile.Sid);
         using var child = WindowsRestrictedProcess.Start(null, executable, $"\"{executable}\" {arguments}",
-            workspace.Path, AppContainerLaunchEnvironment(), appContainer: profile);
+            workspace.Path, AppContainerLaunchEnvironment(), confinement: profile);
         await child.WaitForExitAsync(deadline.Token);
         child.ReadExitCode().Should().BeOneOf(10, 11);
         await VerifyHostReplyAsync();
@@ -150,7 +150,7 @@ public sealed class WindowsProcessIsolationBackendTests
         using var workspace = WindowsSandboxWorkspace.Create(profile.Sid);
         using var child = WindowsRestrictedProcess.Start(null, executable,
             FormattableString.Invariant($"\"{executable}\" tcp {endpoint.Address} {endpoint.Port}"),
-            workspace.Path, AppContainerLaunchEnvironment(), appContainer: profile);
+            workspace.Path, AppContainerLaunchEnvironment(), confinement: profile);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try
         {
@@ -240,7 +240,7 @@ public sealed class WindowsProcessIsolationBackendTests
             string shell = Path.Combine(System.Environment.SystemDirectory, "cmd.exe");
             using var child = WindowsRestrictedProcess.Start(null, shell,
                 $"\"{shell}\" /d /c \"type project.txt && echo updated>project.txt\"",
-                checkout.FullName, AppContainerLaunchEnvironment(), appContainer: profile);
+                checkout.FullName, AppContainerLaunchEnvironment(), confinement: profile);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await child.WaitForExitAsync(deadline.Token);
             using var stdout = new StreamReader(child.StandardOutput);
@@ -261,7 +261,7 @@ public sealed class WindowsProcessIsolationBackendTests
             link.ExitCode.Should().Be(0);
             using var escape = WindowsRestrictedProcess.Start(null, shell,
                 $"\"{shell}\" /d /c \"echo escaped>outside\\protected.txt\"",
-                checkout.FullName, AppContainerLaunchEnvironment(), appContainer: profile);
+                checkout.FullName, AppContainerLaunchEnvironment(), confinement: profile);
             await escape.WaitForExitAsync(deadline.Token);
             File.ReadAllText(protectedFile).Should().Be("protected");
             Directory.Delete(junction);
@@ -275,7 +275,7 @@ public sealed class WindowsProcessIsolationBackendTests
             System.IO.FileSystemAclExtensions.SetAccessControl(checkout, acl);
             using var revoked = WindowsRestrictedProcess.Start(null, shell,
                 $"\"{shell}\" /d /c \"type project.txt && echo revoked>project.txt\"",
-                checkout.FullName, AppContainerLaunchEnvironment(), appContainer: profile);
+                checkout.FullName, AppContainerLaunchEnvironment(), confinement: profile);
             await revoked.WaitForExitAsync(deadline.Token);
             using var readOnlyOutput = new StreamReader(revoked.StandardOutput);
             (await readOnlyOutput.ReadToEndAsync(deadline.Token)).Should().Contain("updated");
@@ -286,7 +286,7 @@ public sealed class WindowsProcessIsolationBackendTests
             System.IO.FileSystemAclExtensions.SetAccessControl(checkout, acl);
             using var removed = WindowsRestrictedProcess.Start(null, shell,
                 $"\"{shell}\" /d /c type \"{file}\"",
-                System.Environment.SystemDirectory, AppContainerLaunchEnvironment(), appContainer: profile);
+                System.Environment.SystemDirectory, AppContainerLaunchEnvironment(), confinement: profile);
             await removed.WaitForExitAsync(deadline.Token);
             removed.ReadExitCode().Should().NotBe(0);
         }
@@ -341,7 +341,7 @@ public sealed class WindowsProcessIsolationBackendTests
         {
             using var child = WindowsRestrictedProcess.Start(null, executable,
                 FormattableString.Invariant($"\"{executable}\" {protocol} {ip} {endpoint.Port}"),
-                workspace.Path, environment, appContainer: profile);
+                workspace.Path, environment, confinement: profile);
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             attempt.CancelAfter(TimeSpan.FromSeconds(2));
             try
@@ -378,7 +378,7 @@ public sealed class WindowsProcessIsolationBackendTests
         string shell = Path.Combine(System.Environment.SystemDirectory, "cmd.exe");
         using var child = WindowsRestrictedProcess.Start(null, shell,
             $"\"{shell}\" /d /c \"del /q \"{protectedFile}\" >nul 2>&1 & echo inside>result.txt && type result.txt\"",
-            workspace.Path, AppContainerLaunchEnvironment(), appContainer: profile);
+            workspace.Path, AppContainerLaunchEnvironment(), confinement: profile);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await child.WaitForExitAsync(deadline.Token);
         child.ReadExitCode().Should().Be(0);
@@ -411,7 +411,7 @@ public sealed class WindowsProcessIsolationBackendTests
         using var profile = new WindowsAppContainerProfile();
         using var workspace = WindowsSandboxWorkspace.Create(profile.Sid);
         using var child = WindowsRestrictedProcess.Start(null, executable, $"\"{executable}\" {arguments}",
-            workspace.Path, AppContainerLaunchEnvironment(), appContainer: profile);
+            workspace.Path, AppContainerLaunchEnvironment(), confinement: profile);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var stdout = new StreamReader(child.StandardOutput);
         using var stderr = new StreamReader(child.StandardError!);

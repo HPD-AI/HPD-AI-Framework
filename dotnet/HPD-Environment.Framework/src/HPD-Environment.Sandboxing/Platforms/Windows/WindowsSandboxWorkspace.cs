@@ -40,6 +40,9 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
             throw new IOException($"Project inputs cannot include reparse points: {entry.FullName}");
     }
 
+    /// <summary>One that only this user can open, until a container is made with it.</summary>
+    public static WindowsSandboxWorkspace Create() => new(Directory.CreateTempSubdirectory("hpd-windows-workspace-"));
+
     public static WindowsSandboxWorkspace Create(SecurityIdentifier workspaceSid)
     {
         ArgumentNullException.ThrowIfNull(workspaceSid);

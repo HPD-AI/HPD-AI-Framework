@@ -277,7 +277,7 @@ internal sealed class WindowsAgentSession : IAsyncDisposable
             foreach (System.Collections.DictionaryEntry e in System.Environment.GetEnvironmentVariables())
                 environment[(string)e.Key] = (string?)e.Value ?? "";
             process = WindowsRestrictedProcess.Start(null, client, commandLine, Path.GetDirectoryName(client)!, environment,
-                mergeStandardError: true, appContainer: null, sharedDesktop: desktopName);
+                mergeStandardError: true, confinement: null, sharedDesktop: desktopName);
             process.StandardInput.Dispose();
             var output = process.StandardOutput;
             var logging = Task.Run(async () =>

@@ -6,9 +6,13 @@ using HPD.Environment.Contracts;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 
 /// <summary>
-/// The folders of one execution unit on Windows, and the AppContainers in which its processes use them: one for those without internet, and one
-/// for each filter. Programs of one AppContainer reach each other, so one that has no internet must not share it with one that has. All end
+/// The folders of one execution unit on Windows, and the sandboxes in which its processes use them: one for those without internet, and one
+/// for each filter. Programs of one sandbox reach each other, so one that has no internet must not share it with one that has. All end
 /// with the unit.
+/// <para>
+/// A sandbox is a container where Windows has them, and an AppContainer elsewhere, and always for programs on a desktop of their own: a container
+/// keeps them from windows outside of it, and it is not known yet what that means for who drives them from there.
+/// </para>
 /// </summary>
 internal sealed class WindowsUnitWorkspaces : IDisposable
 {
@@ -16,7 +20,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IReadOnlyList<(string Path, bool Writable)> _roots;
-    private readonly Dictionary<int, Container> _containers = [];
+    private readonly Dictionary<(int Filter, bool Container), Sandbox> _sandboxes = [];
     private readonly WindowsUnitPrograms _programs;
     private bool _disposed;
 
@@ -39,8 +43,12 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         }
 
         // Now, so that a folder that cannot be granted fails the unit and not its first process.
-        _containers[NoFilter] = new Container(_roots, _programs.Needed);
+        _sandboxes[(NoFilter, WindowsContainer.IsAvailable)] = Make(NoFilter, WindowsContainer.IsAvailable);
     }
+
+    [SupportedOSPlatform("windows")]
+    private Sandbox Make(int filter, bool container) =>
+        container ? new InContainer(_roots, _programs.Needed, filter != NoFilter) : new InAppContainer(_roots, _programs.Needed);
 
     private const int NoFilter = 0;
 
@@ -49,27 +57,30 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     /// <summary>The folders in which the unit's processes look for programs first.</summary>
     public IReadOnlyList<string> Programs => _programs.Searched;
 
-    /// <summary>The AppContainer for a process, its home folder, and the port in it that leads to the filter.</summary>
+    /// <summary>The sandbox for a process, its home folder, and the port in it that leads to the filter.</summary>
+    /// <param name="onDesktop">Whether it starts on a desktop of the unit's own.</param>
     [SupportedOSPlatform("windows")]
-    public async Task<(WindowsAppContainerProfile Profile, WindowsSandboxHome Home, int? WayOut)> EnterAsync(int? filterPort, CancellationToken cancellationToken)
+    public async Task<(WindowsConfinement Sandbox, WindowsSandboxHome Home, int? WayOut)> EnterAsync(
+        int? filterPort, bool onDesktop, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_containers.TryGetValue(filterPort ?? NoFilter, out var container))
-                _containers[filterPort ?? NoFilter] = container = new Container(_roots, _programs.Needed);
+            var kind = (filterPort ?? NoFilter, WindowsContainer.IsAvailable && !onDesktop);
+            if (!_sandboxes.TryGetValue(kind, out var sandbox))
+                _sandboxes[kind] = sandbox = Make(kind.Item1, kind.Item2);
             if (filterPort is not { } port)
-                return (container.Profile, container.Home, null);
+                return (sandbox.Confinement, sandbox.Home, null);
 
-            if (container.Relay is { Ended: true } ended)
+            if (sandbox.Relay is { Ended: true } ended)
             {
-                container.Relay = null;
+                sandbox.Relay = null;
                 ended.Dispose();
             }
 
-            container.Relay ??= await WindowsNetworkRelay.StartAsync(container.Profile, port, cancellationToken).ConfigureAwait(false);
-            return (container.Profile, container.Home, container.Relay.Port);
+            sandbox.Relay ??= await sandbox.StartRelayAsync(port, cancellationToken).ConfigureAwait(false);
+            return (sandbox.Confinement, sandbox.Home, sandbox.Relay.Port);
         }
         finally
         {
@@ -99,9 +110,9 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
                 return;
             _disposed = true;
             List<Exception> failures = [];
-            foreach (var container in _containers.Values)
+            foreach (var sandbox in _sandboxes.Values)
             {
-                try { container.Dispose(); }
+                try { sandbox.Dispose(); }
                 catch (Exception error) { failures.Add(error); }
             }
 
@@ -114,22 +125,110 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         }
     }
 
-    /// <summary>One AppContainer, its access to each folder, and its way out if it has one.</summary>
+    /// <summary>One sandbox, and its way out if it has one.</summary>
     [SupportedOSPlatform("windows")]
-    private sealed class Container : IDisposable
+    private abstract class Sandbox : IDisposable
+    {
+        public abstract WindowsConfinement Confinement { get; }
+
+        public abstract WindowsSandboxHome Home { get; }
+
+        public WindowsNetworkRelay? Relay { get; set; }
+
+        public abstract Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken);
+
+        public abstract void Dispose();
+    }
+
+    /// <summary>Every folder above these, and none that is in one of them.</summary>
+    private static IEnumerable<string> FoldersAbove(IReadOnlyList<string> granted, string home)
+    {
+        var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in granted.Append(home))
+        {
+            for (string? folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)); folder is not null; folder = Path.GetDirectoryName(folder))
+                above.Add(folder);
+        }
+
+        return above.Where(folder => !granted.Any(path => WindowsSandboxWorkspace.ContainsDirectory(path, folder)));
+    }
+
+    /// <summary>A container. Nothing of the folders themselves is changed for it, so nothing has to be taken back, also not after a crash.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class InContainer : Sandbox
+    {
+        private readonly WindowsContainer _container;
+        private readonly WindowsSandboxWorkspace? _wayOut;
+        private readonly string? _relay;
+
+        public InContainer(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs, bool internet)
+        {
+            foreach (var (path, _) in roots)
+            {
+                if (!Directory.Exists(path))
+                    throw new DirectoryNotFoundException($"The folder '{path}' does not exist.");
+            }
+
+            string[] read =
+            [
+                .. roots.Where(static root => !root.Writable).Select(static root => root.Path), .. programs,
+                // Every user can read these. Some programs are installed in a way that AppContainers cannot, and for them a container is one.
+                .. new[] { System.Environment.SpecialFolder.ProgramFiles, System.Environment.SpecialFolder.ProgramFilesX86 }
+                    .Select(System.Environment.GetFolderPath).Where(static folder => folder.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase),
+            ];
+            string[] write = [.. roots.Where(static root => root.Writable).Select(static root => root.Path)];
+            Home = WindowsSandboxHome.ForContainer(read);
+            try
+            {
+                if (internet)
+                {
+                    _wayOut = WindowsSandboxWorkspace.Create();
+                    _relay = WindowsNetworkRelay.PutProgram(Path.Combine(_wayOut.Path, "way-out"));
+                }
+
+                _container = WindowsContainer.Create([.. write, Home.Path], _relay is null ? read : [.. read, _relay],
+                    [.. FoldersAbove([.. write, .. read], Home.Path)]);
+                Home.Prepare(_container);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public override WindowsConfinement Confinement => _container;
+
+        public override WindowsSandboxHome Home { get; }
+
+        public override Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken) =>
+            WindowsNetworkRelay.StartAsync(_container, _relay!, Home.Temporary, filterPort, cancellationToken);
+
+        public override void Dispose()
+        {
+            Relay?.Dispose();
+            _container?.Dispose();
+            _wayOut?.Dispose();
+            Home.Dispose();
+        }
+    }
+
+    /// <summary>One AppContainer, and its access to each folder.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class InAppContainer : Sandbox
     {
         private readonly List<IDisposable> _grants = [];
 
-        public Container(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
+        public InAppContainer(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
         {
-            Profile = new WindowsAppContainerProfile();
+            _profile = new WindowsAppContainerProfile();
             try
             {
                 foreach (var (path, writable) in roots)
-                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable));
+                    _grants.Add(new WindowsWorkspaceGrant(path, _profile.Sid, writable));
                 foreach (string program in programs.Where(static program => !WindowsUnitPrograms.IsOpen(program)))
                 {
-                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, writable: false)); }
+                    try { _grants.Add(new WindowsWorkspaceGrant(program, _profile.Sid, writable: false)); }
                     catch (UnauthorizedAccessException error)
                     {
                         throw new SandboxRequestException(
@@ -152,14 +251,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         /// </summary>
         private void ShowFoldersAbove(IReadOnlyList<string> granted)
         {
-            var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string path in granted.Append(Path.Combine(Path.GetTempPath(), "x")))
-            {
-                for (string? folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)); folder is not null; folder = Path.GetDirectoryName(folder))
-                    above.Add(folder);
-            }
-
-            foreach (string folder in above.Where(folder => !granted.Any(path => WindowsSandboxWorkspace.ContainsDirectory(path, folder))))
+            foreach (string folder in FoldersAbove(granted, Path.Combine(Path.GetTempPath(), "x")))
             {
                 try
                 {
@@ -173,16 +265,19 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             }
         }
 
-        public WindowsAppContainerProfile Profile { get; }
+        private readonly WindowsAppContainerProfile _profile;
+
+        public override WindowsConfinement Confinement => _profile;
 
         private WindowsSandboxHome? _home;
 
         /// <summary>Made for the first process.</summary>
-        public WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(Profile);
+        public override WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(_profile);
 
-        public WindowsNetworkRelay? Relay { get; set; }
+        public override Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken) =>
+            WindowsNetworkRelay.StartAsync(_profile, filterPort, cancellationToken);
 
-        public void Dispose()
+        public override void Dispose()
         {
             Relay?.Dispose();
             List<Exception> failures = [];
@@ -195,7 +290,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             _grants.Clear();
             try { _home?.Dispose(); }
             catch (Exception error) { failures.Add(error); }
-            Profile.Dispose();
+            _profile.Dispose();
             if (failures.Count > 0)
                 throw new AggregateException(failures);
         }

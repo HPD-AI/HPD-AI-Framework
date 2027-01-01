@@ -37,7 +37,7 @@ internal sealed class WindowsSessionChild : ISessionChild
         var executable = Resolve(start.Arguments[0], workingDirectory, environment);
         var commandLine = string.Join(" ", start.Arguments.Skip(1).Prepend(executable).Select(HostProcessInvocationHandle.QuoteWindowsArgument));
         var process = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
-            start.MergeStandardError, appContainer: null, sharedDesktop: InteractiveDesktop);
+            start.MergeStandardError, confinement: null, sharedDesktop: InteractiveDesktop);
         return new WindowsSessionChild(process, start.RedirectStandardInput);
     }
 

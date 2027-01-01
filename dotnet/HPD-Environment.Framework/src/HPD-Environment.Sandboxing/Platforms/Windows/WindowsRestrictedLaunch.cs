@@ -29,17 +29,18 @@ internal static partial class WindowsLaunchSecurity
         string workingDirectory,
         IReadOnlyDictionary<string, string> environment,
         WindowsStandardHandles? standardHandles = null,
-        WindowsAppContainerProfile? appContainer = null,
+        WindowsConfinement? confinement = null,
         string? sharedDesktop = null,
-        WindowsContainer? container = null)
+        bool suspended = false)
     {
         // A restricted token, an AppContainer or a container confines the process. None is allowed only to place a trusted
         // process (the desktop unit's computer helper) on a unit's shared desktop.
-        int confined = (token is null ? 0 : 1) + (appContainer is null ? 0 : 1) + (container is null ? 0 : 1);
-        if (confined > 1)
-            throw new ArgumentException("Supply a restricted token, an AppContainer profile or a container, and only one of them.");
-        if (confined == 0 && sharedDesktop is null)
-            throw new ArgumentException("Supply a restricted token, an AppContainer profile, a container, or a shared desktop.");
+        if (token is not null && confinement is not null)
+            throw new ArgumentException("Supply a restricted token or a confinement, not both.");
+        if (token is null && confinement is null && sharedDesktop is null)
+            throw new ArgumentException("Supply a restricted token, a confinement, or a shared desktop.");
+        var appContainer = confinement as WindowsAppContainerProfile;
+        var container = (confinement as WindowsContainer)?.Handle;
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(workingDirectory))
             throw new ArgumentException("The executable and working directory must be absolute paths.");
         if (commandLine.Contains('\0'))
@@ -65,10 +66,11 @@ internal static partial class WindowsLaunchSecurity
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not create a private Windows desktop.");
                 desktopName = Marshal.StringToHGlobalUni(name);
             }
-            // Attach the job at creation so a host crash cannot strand a suspended child.
+            // Attach the job at creation so a host crash cannot strand a suspended child. Windows takes no notice of it for a container's, which
+            // gets its job below.
             nuint bytes = 0;
             int attributeCount = standardHandles is null ? 1 : 2;
-            if (appContainer is not null || container is not null)
+            if (confinement is not null)
                 attributeCount++;
             InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, 0, ref bytes);
             if (bytes == 0)
@@ -186,7 +188,9 @@ internal static partial class WindowsLaunchSecurity
             var process = new SafeProcessHandle(child.Process, ownsHandle: true);
             try
             {
-                if (ResumeThread(thread) == uint.MaxValue)
+                if (container is not null)
+                    AssignProcess(job, process);
+                if (!suspended && ResumeThread(thread) == uint.MaxValue)
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not resume the restricted Windows process.");
                 return (process, checked((int)child.ProcessId), desktop);
             }

@@ -5,7 +5,7 @@ using System.Runtime.Versioning;
 using System.Security.Principal;
 
 [SupportedOSPlatform("windows")]
-internal sealed partial class WindowsAppContainerProfile : IDisposable
+internal sealed partial class WindowsAppContainerProfile : WindowsConfinement
 {
     private readonly string _name = $"HPD.Sandbox.{Guid.NewGuid():N}";
     private readonly WindowsLaunchSecurity.SecurityIdentifierHandle _capability = new(WindowsSandboxCapability.Value);
@@ -16,8 +16,7 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
         Marshal.ThrowExceptionForHR(CreateAppContainerProfile(_name, _name, _name, IntPtr.Zero, 0, out _sid));
     }
 
-    /// <summary>By which Windows names its folders.</summary>
-    public string Name => _name;
+    public override string Name => _name;
 
     internal IntPtr SidPointer => _sid != IntPtr.Zero ? _sid : throw new ObjectDisposedException(nameof(WindowsAppContainerProfile));
     /// <summary><see cref="WindowsSandboxCapability"/>, as long as the profile.</summary>
@@ -25,7 +24,7 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
 
     public SecurityIdentifier Sid => new(SidPointer);
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (_sid == IntPtr.Zero)
             return;
