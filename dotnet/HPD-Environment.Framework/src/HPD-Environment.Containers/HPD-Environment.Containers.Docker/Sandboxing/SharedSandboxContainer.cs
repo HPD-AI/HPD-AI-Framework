@@ -91,6 +91,11 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             if (!internet || _connected)
                 return;
+            string engine = await DockerAsync(["version", "--format", "{{range .Server.Components}}{{.Name}} {{end}}"], Quick, CancellationToken.None).ConfigureAwait(false);
+            if (engine.Contains("Podman", StringComparison.OrdinalIgnoreCase))
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "Podman cannot give a running container a network, so its sandboxes have no internet. Use Docker, or keep the sandbox without internet.");
             // The engine lets a container without a network have one only after it has left "none", which counts as one.
             try { await DockerAsync(["network", "disconnect", "none", container], Quick, CancellationToken.None).ConfigureAwait(false); }
             catch (InvalidOperationException error) when (error.Message.Contains("not connected", StringComparison.OrdinalIgnoreCase))

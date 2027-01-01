@@ -42,6 +42,35 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         Assert.Equal(2, refused.Message.Split(none).Length);
     }
 
+    /// <summary>A made-up command line answers as Podman's engine does. Everything up to the network works with it.</summary>
+    [SkippableFact]
+    public async Task WithPodman_ASandboxWithInternet_IsRefusedInWords()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "The made-up command line is a shell script.");
+        string cli = Path.Combine(Docs, "docker"), socket = Path.Combine(Docs, "engine.sock");
+        await File.WriteAllTextAsync(socket, "");
+        await File.WriteAllTextAsync(cli, """
+            #!/bin/sh
+            case "$*" in
+              *" info "*) echo 'linux ["name=seccomp"]';;
+              *" image inspect "*) echo amd64;;
+              *" version "*) echo 'Podman Engine Conmon OCI Runtime (crun) Engine ';;
+              *" create "*) echo made-up;;
+              *" network "*) echo '"" is not supported: invalid network mode' >&2; exit 1;;
+            esac
+            """.ReplaceLineEndings("\n"));
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(cli, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        await using var session = await OpenAsync(new DockerEnvironment("any")
+        {
+            Internet = SandboxInternet.All, Engine = new() { DockerCliPath = cli, EngineSocketPath = socket },
+        });
+
+        var refused = await Assert.ThrowsAnyAsync<Exception>(async () => await RunAsync(await session.ForAgentAsync(new()), "true"));
+
+        Assert.Contains("Podman cannot give a running container a network", refused.Message);
+    }
+
     [SkippableFact]
     public async Task TheEngine_IsFoundWithoutNamingItsSocket()
     {
