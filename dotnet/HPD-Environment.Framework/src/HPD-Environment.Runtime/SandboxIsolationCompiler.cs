@@ -84,6 +84,8 @@ public static class SandboxIsolationCompiler
                 AllowLocalBinding = policy.Interactive.AllowLocalBinding,
                 AllowedMachLookups = policy.Interactive.AllowedMachLookups,
                 OwnMachNames = policy.Interactive.OwnMachNames,
+                Apps = policy.Interactive.Apps,
+                OwnPorts = policy.Interactive.OwnPorts,
                 PrivateDesktop = policy.Interactive.PrivateDesktop,
                 SessionAccount = policy.Interactive.SessionAccount,
             },

@@ -68,6 +68,8 @@ internal sealed class GrantedProcessProvider(
         asked.Interactive.AllowLocalBinding == granted.Interactive.AllowLocalBinding &&
         asked.Interactive.AllowedMachLookups == granted.Interactive.AllowedMachLookups &&
         asked.Interactive.OwnMachNames == granted.Interactive.OwnMachNames &&
+        asked.Interactive.Apps == granted.Interactive.Apps &&
+        asked.Interactive.OwnPorts == granted.Interactive.OwnPorts &&
         asked.Interactive.SessionAccount == granted.Interactive.SessionAccount &&
         asked.Interactive.PrivateDesktop == granted.Interactive.PrivateDesktop &&
         asked.Degradation == granted.Degradation;

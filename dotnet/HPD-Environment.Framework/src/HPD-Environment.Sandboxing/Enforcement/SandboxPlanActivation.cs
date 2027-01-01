@@ -22,7 +22,9 @@ internal static class SandboxPlanActivation
             plan.Interactive.AllowPty.ToString(),
             plan.Interactive.AllowLocalBinding.ToString(),
             string.Join('\u001e', plan.Interactive.AllowedMachLookups),
-            string.Join('\u001e', plan.Interactive.OwnMachNames)), plan.Network.RequestFilter, plan.Network.ParentProxy?.Credential);
+            string.Join('\u001e', plan.Interactive.OwnMachNames),
+            plan.Interactive.Apps.ToString(),
+            string.Join('\u001e', plan.Interactive.OwnPorts)), plan.Network.RequestFilter, plan.Network.ParentProxy?.Credential);
     }
 }
 

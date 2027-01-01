@@ -1,54 +1,16 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
-using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Browser.Connection;
 
 /// <summary>A Chromium browser at the other end of a pipe (<c>--remote-debugging-pipe</c>): messages with a zero byte after each.</summary>
 /// <param name="why">Asked once when the pipe has ended.</param>
-internal sealed class PipeBrowser(Stream pipe, IBrowserFiles? files, Func<Task<string>> why) : IBrowser
+internal sealed class PipeBrowser(Stream pipe, IBrowserFiles? files, Func<Task<string>> why) : StartedBrowser(BrowserProtocol.Cdp, files, why)
 {
-    private static readonly TimeSpan GreetingTime = TimeSpan.FromSeconds(30);
-
-    private readonly TaskCompletionSource<string> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly byte[] _buffer = new byte[1 << 16];
     private ReadOnlyMemory<byte> _unread;
-    private int _disposed;
 
-    public BrowserProtocol Protocol => BrowserProtocol.Cdp;
-    public BrowserOwner Owner => BrowserOwner.Agents;
-    public IBrowserFiles? Files => files;
-    public Task<string> Ended => _ended.Task;
-
-    /// <summary>Returns when the browser answers, so that one that does not start fails its service and not the first action.</summary>
-    public async Task GreetAsync(CancellationToken cancellationToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(GreetingTime);
-        try
-        {
-            // BrowserClient counts from 1.
-            try { await SendAsync("""{"id":0,"method":"Browser.getVersion"}"""u8.ToArray(), timeout.Token).ConfigureAwait(false); }
-            catch (IOException) { }                   // it is gone; the reading says why
-            await foreach (var message in ReadAsync(timeout.Token).ConfigureAwait(false))
-                if (Answers(message.Span)) return;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost, $"The browser did not answer within {GreetingTime.TotalSeconds:0} seconds.");
-        }
-
-        throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost, $"The browser did not start: {await Ended.ConfigureAwait(false)}");
-
-        static bool Answers(ReadOnlySpan<byte> message)
-        {
-            var reader = new Utf8JsonReader(message);
-            return JsonElement.ParseValue(ref reader).TryGetProperty("id", out var id) && id.GetInt64() == 0;
-        }
-    }
-
-    public async ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default)
+    public override async ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default)
     {
         var bytes = ArrayPool<byte>.Shared.Rent(message.Length + 1);
         try
@@ -61,7 +23,7 @@ internal sealed class PipeBrowser(Stream pipe, IBrowserFiles? files, Func<Task<s
         finally { ArrayPool<byte>.Shared.Return(bytes); }
     }
 
-    public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    protected override async IAsyncEnumerable<ReadOnlyMemory<byte>> ReceiveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var held = new ArrayBufferWriter<byte>();
         while (true)
@@ -90,14 +52,7 @@ internal sealed class PipeBrowser(Stream pipe, IBrowserFiles? files, Func<Task<s
             if (read == 0) break;
             _unread = _buffer.AsMemory(0, read);
         }
-
-        _ended.TrySetResult(Volatile.Read(ref _disposed) != 0 ? "it was closed." : await why().ConfigureAwait(false));
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _ended.TrySetResult("it was closed.");
-        await pipe.DisposeAsync().ConfigureAwait(false);
-    }
+    protected override ValueTask CloseAsync() => pipe.DisposeAsync();
 }

@@ -259,6 +259,36 @@ public class SeatbeltProfileBuilderTests
     }
 
     [Fact]
+    public void AllowApps_OpensWhatAppsEndWithout_AndSocketsOnlyInTheirOwnFolder()
+    {
+        string none = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.None, "/private/tmp/own").Build();
+        string app = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithoutWindows, "/private/tmp/own").Build();
+        string window = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithWindows, "/private/tmp/own").Build();
+
+        Assert.DoesNotContain("launchservicesd", none);
+        Assert.Contains("com.apple.coreservices.launchservicesd", app);
+        Assert.DoesNotContain("windowserver", app);
+        Assert.Contains("com.apple.windowserver.active", window);
+        foreach (string profile in new[] { app, window })
+        {
+            // Any other socket leads out of the sandbox, such as that of a container engine.
+            Assert.All(profile.Split('\n').Where(line => line.Contains("unix-socket")), line => Assert.Contains("(subpath \"/private/tmp/own\")", line));
+            Assert.DoesNotContain("(allow mach-lookup)", profile);
+            Assert.DoesNotContain("lsopen", profile);
+        }
+    }
+
+    [Fact]
+    public void AllowOwnPorts_OpensThoseOnThisMachineOnly()
+    {
+        string profile = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowOwnPorts([49222]).Build();
+
+        Assert.Contains("(allow network-bind network-inbound (local ip \"localhost:49222\"))", profile);
+        Assert.Contains("(allow network-outbound (remote ip \"localhost:49222\"))", profile);
+        Assert.DoesNotContain("*:", profile);
+    }
+
+    [Fact]
     public void Build_IncludesMoveBlockingRules()
     {
         var builder = new SeatbeltProfileBuilder("test");

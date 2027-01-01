@@ -1020,6 +1020,10 @@ public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, 
 public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>();
 /// <summary>The names under which the sandbox's programs may offer services to each other (macOS); one that ends in <c>.*</c> stands for all that start so.</summary>
 public IReadOnlyList<string> OwnMachNames { get; init; } = Array.Empty<string>();
+/// <summary>Whether the sandbox's programs are apps of the system (macOS); see <see cref="ServiceSandboxRequest.Apps"/>.</summary>
+public SandboxApps Apps { get; init; }
+/// <summary>The ports of 127.0.0.1 at which the sandbox's programs listen for each other (macOS); see <see cref="ServiceSandboxRequest.OwnPorts"/>.</summary>
+public IReadOnlyList<int> OwnPorts { get; init; } = Array.Empty<int>();
 /// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
 public bool PrivateDesktop { get; init; }
 /// <summary>

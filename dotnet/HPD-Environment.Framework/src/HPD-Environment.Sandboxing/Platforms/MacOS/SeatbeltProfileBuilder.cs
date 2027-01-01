@@ -105,6 +105,9 @@ public sealed class SeatbeltProfileBuilder
     private readonly HashSet<string> _allowedUnixSockets = [];
     private readonly HashSet<string> _allowedMachLookups = [];
     private readonly HashSet<string> _ownMachNames = [];
+    private readonly HashSet<int> _ownPorts = [];
+    private SandboxApps _apps;
+    private string? _appFolder;
     private bool _networkAllowed = true;
     private int? _httpProxyPort;
     private int? _socksProxyPort;
@@ -329,6 +332,25 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Lets programs that are apps run, with as little as they end without: the service every app registers with, and with windows the window
+    /// server and the graphics devices. Far less than <see cref="AllowGuiSession"/>, which is for a session that is not the user's.
+    /// Starting other apps stays denied (<c>lsopen</c>), and the system itself guards the screen and the keys.
+    /// </summary>
+    /// <param name="folder">The sandbox's own folder, the only place where they may have Unix sockets: others lead to what runs outside.</param>
+    public SeatbeltProfileBuilder AllowApps(SandboxApps apps, string? folder)
+    {
+        (_apps, _appFolder) = (apps, folder);
+        return this;
+    }
+
+    /// <summary>Allows listening at these ports of 127.0.0.1 and connecting to them.</summary>
+    public SeatbeltProfileBuilder AllowOwnPorts(IEnumerable<int> ports)
+    {
+        _ownPorts.UnionWith(ports);
+        return this;
+    }
+
+    /// <summary>
     /// Builds the complete sandbox profile.
     /// </summary>
     public string Build()
@@ -370,6 +392,8 @@ public sealed class SeatbeltProfileBuilder
             _profile.AppendLine("; Names of its own");
             AddMachNames("(allow mach-register mach-lookup", _ownMachNames);
         }
+
+        AddAppRules();
 
         if (_allowGuiSession)
             AddGuiSessionRules();
@@ -696,6 +720,38 @@ public sealed class SeatbeltProfileBuilder
         }
 
         AddMachNames("(allow mach-lookup", _allowedMachLookups);
+    }
+
+    private void AddAppRules()
+    {
+        if (_ownPorts.Count > 0)
+        {
+            _profile.AppendLine();
+            _profile.AppendLine("; Ports of its own");
+            foreach (int port in _ownPorts.Order())
+            {
+                _profile.AppendLine($"(allow network-bind network-inbound (local ip \"localhost:{port}\"))");
+                _profile.AppendLine($"(allow network-outbound (remote ip \"localhost:{port}\"))");
+            }
+        }
+
+        if (_apps == SandboxApps.None)
+            return;
+        _profile.AppendLine();
+        _profile.AppendLine("; Apps");
+        _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.coreservices.launchservicesd\"))");
+        _profile.AppendLine("(allow sysctl-read)");
+        if (_appFolder is not null)
+        {
+            string folder = EscapePath(PathNormalizer.Normalize(_appFolder));
+            _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket (subpath {folder})))");
+            _profile.AppendLine($"(allow network-outbound (remote unix-socket (subpath {folder})))");
+        }
+
+        if (_apps != SandboxApps.WithWindows)
+            return;
+        _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.windowserver.active\"))");
+        _profile.AppendLine("(allow iokit-open)");
     }
 
     private void AddMachNames(string rule, IEnumerable<string> names)

@@ -138,6 +138,8 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
 
         builder.AllowMachLookup(plan.Interactive.AllowedMachLookups);
         builder.AllowMachNames(plan.Interactive.OwnMachNames);
+        builder.AllowApps(plan.Interactive.Apps, privateTemp);
+        builder.AllowOwnPorts(plan.Interactive.OwnPorts);
 
         // 4b. Configure Unix socket access
         if (plan.UnixSockets.AllowAll)

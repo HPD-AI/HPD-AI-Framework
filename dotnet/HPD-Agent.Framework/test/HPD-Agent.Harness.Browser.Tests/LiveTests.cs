@@ -1,10 +1,6 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.WebSockets;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using HPD.Agent.ToolHarness.Browser.Connection;
 using HPD.Agent.ToolHarness.Browser.Vocabulary;
 using HPD.Environment.Contracts;
@@ -16,23 +12,36 @@ using Xunit.Abstractions;
 namespace HPD.Agent.ToolHarness.Browser.Tests;
 
 /// <summary>
-/// The same in a real browser. Chrome runs as an agent would have it, as a service of a <see cref="LocalEnvironment"/>; its paths are in
-/// HPD_TEST_CHROME and HPD_TEST_CHROME_HEADLESS_SHELL. Firefox has no service yet and is started here; its path is in HPD_TEST_FIREFOX.
-/// HPD_TEST_BROWSER_IMAGE is a container image with a Chrome. Without them the tests are skipped.
+/// The same in every browser, as an agent would have it: a service of a <see cref="LocalEnvironment"/>, headless and with a window. Their paths are
+/// in HPD_TEST_CHROME_HEADLESS_SHELL, HPD_TEST_CHROME, HPD_TEST_EDGE and HPD_TEST_FIREFOX; HPD_TEST_BROWSER_IMAGE is a container image with Chromium,
+/// Firefox and Xvfb. Without them the tests are skipped.
 /// </summary>
 public sealed class LiveTests(ITestOutputHelper output)
 {
     private const string Page = "data:text/html,<title>Trial</title><button id=b onclick=\"this.textContent='Pressed '%2Bevent.isTrusted%2Bevent.detail\">Go</button>";
-    private static string? Chrome => System.Environment.GetEnvironmentVariable("HPD_TEST_CHROME");
-    private static string? Shell => System.Environment.GetEnvironmentVariable("HPD_TEST_CHROME_HEADLESS_SHELL");
+    private static string? Chrome => Variable("HPD_TEST_CHROME");
+    private static string? Shell => Variable("HPD_TEST_CHROME_HEADLESS_SHELL");
+    private static string? Variable(string name) => System.Environment.GetEnvironmentVariable(name);
 
-    /// <summary>Whichever Chrome there is, for what both can do.</summary>
-    private static string? Any => Chrome ?? Shell;
+    /// <summary>Whichever Chrome there is that starts here, for what both can do.</summary>
+    private static string? Any => Shell ?? Chrome;
 
-    private static Task<(IEnvironmentSession Session, IAgentService Service)> OpenAsync(ChromeBrowser browser, SandboxInternet? internet = null) =>
+    private static BrowserService Named(string name, bool window)
+    {
+        BrowserService browser = name switch
+        {
+            "shell" => new ChromeBrowser { Path = Shell }, "chrome" => new ChromeBrowser { Path = Chrome, Window = window },
+            "edge" => new EdgeBrowser { Path = Variable("HPD_TEST_EDGE"), Window = window }, _ => new FirefoxBrowser { Path = Variable("HPD_TEST_FIREFOX"), Window = window },
+        };
+        Skip.If(browser.Path is null, $"the path of {name} is not set");
+        Skip.If(window && OperatingSystem.IsLinux() && !File.Exists("/usr/bin/Xvfb"), "there is no Xvfb");
+        return browser;
+    }
+
+    private static Task<(IEnvironmentSession Session, IAgentService Service)> OpenAsync(BrowserService browser, SandboxInternet? internet = null) =>
         OpenAsync(new LocalEnvironment { Internet = internet ?? SandboxInternet.Only("example.com") }, browser);
 
-    private static async Task<(IEnvironmentSession Session, IAgentService Service)> OpenAsync(ProvisionedEnvironment environment, ChromeBrowser browser)
+    private static async Task<(IEnvironmentSession Session, IAgentService Service)> OpenAsync(ProvisionedEnvironment environment, BrowserService browser)
     {
         environment.Services["browser"] = browser;
         var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "test" });
@@ -75,7 +84,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     }
 
     /// <summary>The same for both protocols: two conversations, a page, and a click by the vocabulary's own steps.</summary>
-    private async Task UseAsync(IBrowser browser)
+    private async Task UseAsync(IBrowser browser, bool window = false)
     {
         var clock = Stopwatch.StartNew();
         var hub = await BrowserHub.ForAsync(browser);
@@ -88,6 +97,8 @@ public sealed class LiveTests(ITestOutputHelper output)
 
         var page = new Clicking(hub, one, a);
         (await UntilAsync(() => page.EvaluateAsync("document.title"), t => t == "Trial")).Should().Be("Trial");
+        var frame = await page.EvaluateAsync("outerHeight - innerHeight");
+        if (window) int.Parse(frame!).Should().BePositive("a window has a frame around the page");
         clock.Restart();
         await page.RunAsync(BrowserAction.Click, new StepValues { ["button"] = browser.Protocol == BrowserProtocol.Cdp ? "left" : 0, ["count"] = 2 }, default);
         output.WriteLine($"double click: {clock.ElapsedMilliseconds} ms");
@@ -112,55 +123,78 @@ public sealed class LiveTests(ITestOutputHelper output)
     public async Task Full_Chrome_with_all_of_the_internet_here_says_what_to_do()
     {
         Skip.If(Chrome is null || !OperatingSystem.IsLinux(), "HPD_TEST_CHROME is not set");
-        var (session, service) = await OpenAsync(new() { Path = Chrome }, SandboxInternet.All);
+        var (session, service) = await OpenAsync(new ChromeBrowser { Path = Chrome }, SandboxInternet.All);
         await using var _ = session;
         (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<AgentEnvironmentException>()).WithMessage("*chrome-headless-shell*SandboxInternet.Only*");
     }
 
     [SkippableTheory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task Chrome_as_a_service(bool shell, bool limited)
+    [InlineData("shell", false)]
+    [InlineData("chrome", false)]
+    [InlineData("chrome", true)]
+    [InlineData("edge", false)]
+    [InlineData("edge", true)]
+    [InlineData("firefox", false)]
+    [InlineData("firefox", true)]
+    public async Task A_browser_as_a_service(string name, bool window)
     {
-        var path = shell ? Shell : Chrome;
-        Skip.If(path is null, "its path is not set");
-        Skip.If(OperatingSystem.IsWindows() && !limited, "a sandbox of Windows does not have all of the internet");
-        var (session, service) = await OpenAsync(new() { Path = path }, limited ? null : SandboxInternet.All);
+        var definition = Named(name, window);
+        Skip.If(OperatingSystem.IsWindows() && name == "chrome", "full Chrome does not start in a sandbox of Windows");
+        var (session, service) = await OpenAsync(definition);
         await using var _ = session;
         var clock = Stopwatch.StartNew();
         var browser = (IBrowser)await service.OpenAsync();
-        output.WriteLine($"started: {clock.ElapsedMilliseconds} ms");
-        await UseAsync(browser);
+        output.WriteLine($"{name}{(window ? " with a window" : "")} started: {clock.ElapsedMilliseconds} ms");
+        await UseAsync(browser, window);
+        await FilterAsync(browser);
     }
 
     [SkippableFact]
-    public async Task A_site_that_is_allowed_loads_and_another_does_not()
+    public async Task With_all_of_the_internet()
     {
-        Skip.If(Any is null, "no path of a Chrome is set");
-        // On Windows it is found where it is installed.
-        var (session, service) = await OpenAsync(new() { Path = OperatingSystem.IsWindows() ? null : Any });
+        Skip.If(Shell is null, "the path of chrome-headless-shell is not set");
+        Skip.If(OperatingSystem.IsWindows(), "a sandbox of Windows does not have all of the internet");
+        var (session, service) = await OpenAsync(new ChromeBrowser { Path = Shell }, SandboxInternet.All);
         await using var _ = session;
-        var hub = await BrowserHub.ForAsync((IBrowser)await service.OpenAsync());
+        await UseAsync((IBrowser)await service.OpenAsync());
+    }
+
+    [SkippableFact]
+    public async Task Full_Chrome_on_Windows_says_what_to_do()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "it starts elsewhere");
+        var (session, service) = await OpenAsync(Named("chrome", true));
+        await using var _ = session;
+        (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<AgentEnvironmentException>()).WithMessage("*EdgeBrowser*");
+    }
+
+    /// <summary>A site that is allowed loads, and another does not.</summary>
+    private static async Task FilterAsync(IBrowser browser)
+    {
+        var hub = await BrowserHub.ForAsync(browser);
         await using var conversation = await hub.OpenConversationAsync();
         foreach (var url in new[] { "https://example.com/", "http://example.com/" })
         {
-            var page = new Clicking(hub, conversation, await conversation.OpenTabAsync(url));
+            var tab = await conversation.OpenTabAsync();
+            var page = new Clicking(hub, conversation, tab);
+            try { await page.RunAsync(BrowserAction.Navigate, new() { ["url"] = url }, default); } catch (BrowserException) { }
             (await UntilAsync(() => page.EvaluateAsync("document.title"), t => t == "Example Domain")).Should().Be("Example Domain", url);
+            // A script of an allowed page reaches no other site either.
+            (await page.EvaluateAsync("fetch('https://www.iana.org/', { mode: 'no-cors' }).then(() => 'reached', () => 'refused')")).Should().Be("refused");
         }
 
-        var other = new Clicking(hub, conversation, await conversation.OpenTabAsync("https://www.iana.org/"));
-        (await UntilAsync(() => other.EvaluateAsync("document.readyState + ' ' + location.href"), at => at == "complete chrome-error://chromewebdata/")).Should().Be("complete chrome-error://chromewebdata/");
-        // A script of an allowed page reaches no other site either.
-        var from = new Clicking(hub, conversation, conversation.Tabs[0]);
-        (await from.EvaluateAsync("fetch('https://www.iana.org/', { mode: 'no-cors' }).then(() => 'reached', () => 'refused')")).Should().Be("refused");
+        var other = new Clicking(hub, conversation, await conversation.OpenTabAsync());
+        // Firefox answers that it failed; Chrome shows a page that says so.
+        try { await other.RunAsync(BrowserAction.Navigate, new() { ["url"] = "https://www.iana.org/" }, default); } catch (BrowserException) { }
+        await Task.Delay(1000);
+        (await other.EvaluateAsync("document.body ? document.body.innerText : ''")).Should().NotContain("Internet Assigned Numbers");
     }
 
     [SkippableFact]
     public async Task Files_go_in_and_come_out()
     {
         Skip.If(Any is null, "no path of a Chrome is set");
-        var (session, service) = await OpenAsync(new() { Path = Any });
+        var (session, service) = await OpenAsync(new ChromeBrowser { Path = Any });
         await using var _ = session;
         var browser = (IBrowser)await service.OpenAsync();
         var files = browser.Files!;
@@ -195,7 +229,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     public async Task A_Chrome_that_dies_is_told_and_the_next_run_gets_a_new_one()
     {
         Skip.If(Any is null, "no path of a Chrome is set");
-        var (session, service) = await OpenAsync(new() { Path = Any });
+        var (session, service) = await OpenAsync(new ChromeBrowser { Path = Any });
         await using var _ = session;
         var browser = (IBrowser)await service.OpenAsync();
         var hub = await BrowserHub.ForAsync(browser);
@@ -213,17 +247,21 @@ public sealed class LiveTests(ITestOutputHelper output)
         await again.OpenTabAsync(Page);
     }
 
-    [SkippableFact]
-    public async Task In_a_container_whose_image_has_one_nothing_has_to_be_said()
+    [SkippableTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task In_a_container_whose_image_has_one_nothing_has_to_be_said(bool firefox, bool window)
     {
-        var image = System.Environment.GetEnvironmentVariable("HPD_TEST_BROWSER_IMAGE");
+        var image = Variable("HPD_TEST_BROWSER_IMAGE");
         Skip.If(image is null, "HPD_TEST_BROWSER_IMAGE is not set");
-        var (session, service) = await OpenAsync(new DockerEnvironment(image!), new ChromeBrowser());
+        var (session, service) = await OpenAsync(new DockerEnvironment(image!), firefox ? new FirefoxBrowser { Window = window } : new ChromeBrowser { Window = window });
         await using var _ = session;
         var clock = Stopwatch.StartNew();
         var browser = (IBrowser)await service.OpenAsync();
         output.WriteLine($"started: {clock.ElapsedMilliseconds} ms");
-        await UseAsync(browser);
+        await UseAsync(browser, window);
         var folder = await browser.Files!.CreateFolderAsync();
         await browser.Files.WriteAsync(folder + "/a b.txt", new MemoryStream("hello"u8.ToArray()));
         using var back = new MemoryStream();
@@ -235,70 +273,10 @@ public sealed class LiveTests(ITestOutputHelper output)
     public async Task A_missing_browser_is_named()
     {
         Skip.If(OperatingSystem.IsMacOS(), "what it says does not come back there");
-        var (session, service) = await OpenAsync(new() { Path = OperatingSystem.IsWindows() ? @"C:\nowhere\chrome.exe" : "/nowhere/chrome" });
+        var (session, service) = await OpenAsync(new ChromeBrowser { Path = OperatingSystem.IsWindows() ? @"C:\nowhere\chrome.exe" : "/nowhere/chrome" });
         await using var _ = session;
         var failed = (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<Exception>()).Which;
         output.WriteLine(failed.Message);
         failed.Message.Should().Contain("nowhere");
-    }
-
-    [SkippableFact]
-    public async Task Firefox_through_the_same_interface()
-    {
-        var firefox = System.Environment.GetEnvironmentVariable("HPD_TEST_FIREFOX");
-        Skip.If(firefox is null, "HPD_TEST_FIREFOX is not set");
-        var profile = Directory.CreateTempSubdirectory("hpd-firefox-");
-        var start = new ProcessStartInfo(firefox!, ["--headless", "--remote-debugging-port=0", "--profile", profile.FullName, "--no-remote"]) { RedirectStandardError = true };
-        start.Environment["HOME"] = profile.FullName;
-        using var process = Process.Start(start)!;
-        try
-        {
-            string? address = null;
-            while (address is null && await process.StandardError.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)) is { } line)
-                address = Regex.Match(line, @"ws://\S+") is { Success: true } m ? m.Value.TrimEnd('/') + "/session" : null;
-            _ = process.StandardError.ReadToEndAsync();
-            await using var browser = new SocketBrowser();
-            await browser.ConnectAsync(new(address!));
-            await UseAsync(browser);
-        }
-        finally
-        {
-            process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
-            try { profile.Delete(true); } catch (IOException) { }
-        }
-    }
-
-    /// <summary>A developer's own browser, by address: all it takes.</summary>
-    private sealed class SocketBrowser : IBrowser
-    {
-        private readonly ClientWebSocket _socket = new();
-        private readonly TaskCompletionSource<string> _ended = new();
-        public BrowserProtocol Protocol => BrowserProtocol.Bidi;
-        public BrowserOwner Owner => BrowserOwner.Agents;
-        public IBrowserFiles? Files => null;
-        public Task<string> Ended => _ended.Task;
-        public Task ConnectAsync(Uri address) => _socket.ConnectAsync(address, default);
-        public ValueTask SendAsync(ReadOnlyMemory<byte> message, CancellationToken cancellationToken = default) => _socket.SendAsync(message, WebSocketMessageType.Text, true, cancellationToken);
-
-        public async IAsyncEnumerable<ReadOnlyMemory<byte>> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var buffer = new byte[1 << 16];
-            while (true)
-            {
-                using var message = new MemoryStream();
-                ValueWebSocketReceiveResult part;
-                do
-                {
-                    try { part = await _socket.ReceiveAsync(buffer.AsMemory(), cancellationToken); }
-                    catch (WebSocketException e) { _ended.TrySetResult(e.Message); yield break; }
-                    message.Write(buffer, 0, part.Count);
-                } while (!part.EndOfMessage);
-                if (part.MessageType == WebSocketMessageType.Close) { _ended.TrySetResult("it hung up."); yield break; }
-                yield return message.ToArray();
-            }
-        }
-
-        public ValueTask DisposeAsync() { _socket.Dispose(); _ended.TrySetResult("it was closed."); return default; }
     }
 }

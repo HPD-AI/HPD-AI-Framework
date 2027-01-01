@@ -223,6 +223,14 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                 };
             }
 
+            if (needs.OwnPorts.Any(static port => port is < 1024 or > ushort.MaxValue))
+                throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"Service '{name}': a port of its own is between 1024 and 65535.");
+            if (needs.Apps != SandboxApps.None || needs.OwnPorts.Count > 0)
+                request = request with
+                {
+                    Isolation = request.Isolation with { Interactive = request.Isolation.Interactive with { Apps = needs.Apps, OwnPorts = [.. needs.OwnPorts] } },
+                };
+
             if (needs.Processes.Any(static process => process.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.FeatureMissing, $"Service '{name}': its processes cannot offer ports: {refusal}");

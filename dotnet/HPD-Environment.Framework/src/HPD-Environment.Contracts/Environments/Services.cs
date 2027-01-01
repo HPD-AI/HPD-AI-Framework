@@ -70,6 +70,19 @@ public interface IServiceStart
     ValueTask<IServiceSandbox> OpenSandboxAsync(ServiceSandboxRequest? request = null, CancellationToken cancellationToken = default);
 }
 
+/// <summary>What the programs of a sandbox are to the system's graphical side.</summary>
+public enum SandboxApps
+{
+    /// <summary>Not apps.</summary>
+    None,
+
+    /// <summary>Apps that show no window, such as a browser that runs headless.</summary>
+    WithoutWindows,
+
+    /// <summary>Apps with windows.</summary>
+    WithWindows,
+}
+
 /// <summary>What a service needs of its sandbox, beside what <see cref="ServiceDefinition.Sandbox"/> allows it.</summary>
 public sealed record ServiceSandboxRequest
 {
@@ -91,6 +104,21 @@ public sealed record ServiceSandboxRequest
     /// virtual machine.
     /// </summary>
     public IReadOnlyList<string> OwnMachNames { get; init; } = [];
+
+    /// <summary>
+    /// Whether its programs are apps, which on macOS end when they cannot register with the system, and with windows when they cannot reach
+    /// its window server. They can then read the names of the running apps, and with windows the titles of the others' too, and use Unix
+    /// sockets in their own temporary folder. They still cannot start anything outside the sandbox, see the screen or press keys. Windows
+    /// appear on the user's screen there, as they do on Windows, where this changes nothing else. It has no effect on other systems, or in a
+    /// container or a virtual machine.
+    /// </summary>
+    public SandboxApps Apps { get; init; }
+
+    /// <summary>
+    /// macOS: the ports of 127.0.0.1 at which its programs listen for each other. A sandbox has no network of its own there, so everything on
+    /// the machine can connect to them too: only for programs that have no other way, and that refuse strangers. Elsewhere they need not be said.
+    /// </summary>
+    public IReadOnlyList<int> OwnPorts { get; init; } = [];
 }
 
 /// <summary>The sandbox of a service. Only the service gets it; what tools get is up to the service.</summary>

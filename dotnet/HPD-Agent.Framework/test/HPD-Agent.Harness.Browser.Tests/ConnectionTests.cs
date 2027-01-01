@@ -100,6 +100,48 @@ public class ConnectionTests
         (await FluentActions.Awaiting(() => browser.GreetAsync(default)).Should().ThrowAsync<AgentEnvironmentException>()).WithMessage("*did not start*libnss3.so is missing*");
     }
 
+    // ------------------------------------------------------------------ the port
+
+    /// <summary>A stream with a WebSocket at the other end, as a browser's port is.</summary>
+    private static async Task<(SocketBrowser Browser, System.Net.WebSockets.WebSocket There, string Asked)> ConnectAsync(string before, (int, string)? address)
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var client = new System.Net.Sockets.TcpClient();
+        var connecting = client.ConnectAsync((System.Net.IPEndPoint)listener.LocalEndpoint);
+        var server = (await listener.AcceptTcpClientAsync()).GetStream();
+        await connecting;
+        await server.WriteAsync(Encoding.ASCII.GetBytes(before));
+        var opening = SocketBrowser.OpenAsync(BrowserProtocol.Bidi, client.GetStream(), address, null, () => Task.FromResult("the end"), default);
+        var asked = "";
+        for (var one = new byte[1]; !asked.EndsWith("\r\n\r\n") && await server.ReadAsync(one) == 1;) asked += (char)one[0];
+        // The first message comes with the answer: nothing of it may be lost.
+        await server.WriteAsync("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n"u8.ToArray());
+        var there = System.Net.WebSockets.WebSocket.CreateFromStream(server, new System.Net.WebSockets.WebSocketCreationOptions { IsServer = true });
+        return (await opening, there, asked);
+    }
+
+    [Theory]
+    [InlineData("4711 /devtools/browser/abc\n", "GET /devtools/browser/abc HTTP/1.1", "Host: 127.0.0.1:4711")]
+    [InlineData("", "GET /session HTTP/1.1", "Host: 127.0.0.1:9222")]
+    public async Task A_browser_at_a_port_is_spoken_to_where_it_said(string before, string line, string host)
+    {
+        var (browser, there, asked) = await ConnectAsync(before, before == "" ? (9222, "/session") : null);
+        await using var _ = browser;
+        asked.Should().StartWith(line).And.Contain(host);
+        var large = "{\"long\":\"" + new string('x', 300_000) + "\"}";
+        foreach (var m in new[] { "{\"a\":1}", large })
+            await there.SendAsync(Encoding.UTF8.GetBytes(m), System.Net.WebSockets.WebSocketMessageType.Text, true, default);
+        await browser.SendAsync("{\"b\":2}"u8.ToArray());
+        var buffer = new byte[100];
+        Encoding.UTF8.GetString(buffer, 0, (await there.ReceiveAsync(buffer.AsMemory(), default)).Count).Should().Be("{\"b\":2}");
+        await there.CloseOutputAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, null, default);
+        var read = new List<string>();
+        await foreach (var m in browser.ReadAsync()) read.Add(Encoding.UTF8.GetString(m.Span));
+        read.Should().Equal("{\"a\":1}", large);
+        (await browser.Ended).Should().Be("the end");
+    }
+
     private sealed class ChunkedStream(byte[] content, int chunk) : MemoryStream
     {
         private int _at;
