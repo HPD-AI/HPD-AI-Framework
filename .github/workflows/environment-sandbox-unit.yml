@@ -140,6 +140,8 @@ jobs:
       # Alone and after the others: it opens the machine to our sandboxes, as an administrator, and closes it again.
       - name: git, Node.js, npm and Python in the sandbox once the machine is prepared
         if: ${{ !cancelled() }}
+        # Not in bash, which gives what it starts the right to change any file's access, and an administrator's window does not.
+        shell: pwsh
         env: { HPD_WINDOWS_SANDBOX_SETUP: "1" }
         run: >-
           dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0

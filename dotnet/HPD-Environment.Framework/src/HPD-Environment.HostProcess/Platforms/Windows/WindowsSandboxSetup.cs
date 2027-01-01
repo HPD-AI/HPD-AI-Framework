@@ -28,6 +28,7 @@ public static class WindowsSandboxSetup
         $entries = @'
         using System;
         using System.ComponentModel;
+        using System.IO;
         using System.Runtime.InteropServices;
         using System.Security.AccessControl;
         using System.Security.Principal;
@@ -39,6 +40,13 @@ public static class WindowsSandboxSetup
           static extern bool GetKernelObjectSecurity(SafeFileHandle handle, uint information, byte[] descriptor, uint size, out uint needed);
           [DllImport("advapi32.dll", SetLastError = true)]
           static extern bool SetKernelObjectSecurity(SafeFileHandle handle, uint information, byte[] descriptor);
+          // Whether every app that Windows confines may do this already, as in Program Files, whose entries not even an administrator can change.
+          public static bool IsOpen(string path, int access) {
+            foreach (FileSystemAccessRule rule in new DirectoryInfo(path).GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier)))
+              if (rule.IdentityReference.Value == "S-1-15-2-1" && rule.AccessControlType == AccessControlType.Allow &&
+                  (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0 && ((int)rule.FileSystemRights & access) == access) return true;
+            return false;
+          }
           // Replaces what the identity has on this one object. An access of 0 only takes it away.
           public static void Set(string path, string identity, int access) {
             using (SafeFileHandle handle = CreateFileW(path, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
@@ -124,17 +132,20 @@ public static class WindowsSandboxSetup
             {
                 string literal = Sessions.WindowsSessionAccountSetup.Q(Path.TrimEndingDirectorySeparator(tool.TrimEnd('\\')));
                 s.AppendLine($"if (-not (Test-Path -LiteralPath {literal} -PathType Container)) {{ throw ('There is no folder ' + {literal}) }}");
-                s.AppendLine($"icacls.exe {literal} /grant \"*${{capability}}:(OI)(CI)(RX)\" /Q | Out-Null");
-                s.AppendLine($"if ($LASTEXITCODE -ne 0) {{ throw ('Could not open ' + {literal}) }}");
-                s.AppendLine($"if (-not ((Test-Path $read) -and ((Get-Content -Encoding UTF8 $read) -contains {literal}))) {{ Add-Content -Encoding UTF8 -Path $read -Value {literal} }}");
+                s.AppendLine($"if (-not [HpdEntries]::IsOpen({literal}, {(int)System.Security.AccessControl.FileSystemRights.ReadAndExecute})) {{");
+                s.AppendLine($"  icacls.exe {literal} /grant \"*${{capability}}:(OI)(CI)(RX)\" /Q | Out-Null");
+                s.AppendLine($"  if ($LASTEXITCODE -ne 0) {{ throw ('Could not open ' + {literal}) }}");
+                s.AppendLine($"  if (-not ((Test-Path $read) -and ((Get-Content -Encoding UTF8 $read) -contains {literal}))) {{ Add-Content -Encoding UTF8 -Path $read -Value {literal} }}");
+                s.AppendLine("}");
             }
 
             s.AppendLine();
             s.AppendLine("# 4. That the folders above them are there, which Node.js asks for each.");
-            s.AppendLine("$opened = @(Get-Content -Encoding UTF8 $read)");
-            s.AppendLine("foreach ($tool in $opened) {");
+            s.AppendLine("$opened = @(if (Test-Path $read) { Get-Content -Encoding UTF8 $read })");
+            s.AppendLine($"foreach ($tool in $opened + @({string.Join(", ", tools.Select(static tool => Sessions.WindowsSessionAccountSetup.Q(tool.TrimEnd('\\'))))})) {{");
             s.AppendLine("  for ($folder = Split-Path -Parent $tool; $folder; $folder = Split-Path -Parent $folder) {");
             s.AppendLine("    if ($opened -contains $folder -or $seen -contains $folder -or -not (Test-Path -LiteralPath $folder)) { continue }");
+            s.AppendLine($"    if ([HpdEntries]::IsOpen($folder, {WindowsAccess.SeeAttributes})) {{ continue }}");
             s.AppendLine($"    [HpdEntries]::Set($folder, $capability, {WindowsAccess.SeeAttributesForGood})");
             s.AppendLine("    if (-not ((Test-Path $above) -and ((Get-Content -Encoding UTF8 $above) -contains $folder))) { Add-Content -Encoding UTF8 -Path $above -Value $folder }");
             s.AppendLine("  }");
