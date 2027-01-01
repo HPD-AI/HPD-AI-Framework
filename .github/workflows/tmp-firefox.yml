@@ -1,4 +1,4 @@
-# Temporary: how long Firefox takes to hear that a site is refused.
+# Temporary: how long Firefox takes to hear that a site is refused.  After the fix.
 name: tmp firefox
 on:
   push:
@@ -8,7 +8,7 @@ permissions: { contents: read }
 concurrency: { group: tmp-firefox, cancel-in-progress: true }
 jobs:
   firefox:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3], machine: [windows-11-arm, ubuntu-24.04] } }
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], machine: [windows-11-arm] } }
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 14
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
