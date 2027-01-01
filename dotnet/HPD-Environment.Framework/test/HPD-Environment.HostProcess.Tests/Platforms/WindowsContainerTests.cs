@@ -224,6 +224,8 @@ public sealed class WindowsContainerTests : IDisposable
             File.Delete(secret);
             using var end = new NamedPipeClientStream(".", pipeName, PipeDirection.In);
             await end.ConnectAsync(5000);
+            // The pipe holds nothing back, so whoever writes waits for this.
+            end.ReadByte();
             await serving;
         }
 
