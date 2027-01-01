@@ -9,12 +9,12 @@ internal static class ExecutionPaths
     /// <summary>Whether a full path is one of Linux or macOS while the application runs on Windows, where two slashes begin the name of another computer.</summary>
     private static bool IsForeign(string path) => OperatingSystem.IsWindows() && path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal);
 
-    /// <summary>The path without <c>.</c> and <c>..</c>.</summary>
+    /// <summary>The path without <c>.</c> and <c>..</c>, and without a slash at its end.</summary>
     /// <param name="path">A full path, or one in <paramref name="directory"/>.</param>
     /// <param name="directory">A full path.</param>
     public static string Full(string path, string? directory = null) =>
         IsForeign(directory ?? path) || IsForeign(path) ? Unix.Full(path, directory)
-        : WithDrive(directory is null ? Path.GetFullPath(path) : Path.GetFullPath(path, directory));
+        : WithDrive(Path.TrimEndingDirectorySeparator(directory is null ? Path.GetFullPath(path) : Path.GetFullPath(path, directory)));
 
     // Windows takes both, and programs write both. A path has to be known again by its text.
     private static string WithDrive(string path) =>

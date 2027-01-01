@@ -145,13 +145,13 @@ internal static class EnvironmentPrograms
         return said.StartsWith('d') ? none : new(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" };
     }
 
-    /// <summary>The folder for temporary files where the programs run; null when nothing there can tell.</summary>
+    /// <summary>The folder for temporary files of a program that starts with these variables; null when nothing there can tell.</summary>
     internal static async ValueTask<string?> FindTemporaryFolderAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+        RuntimeProcessExecutionBinding processes, string directory, IReadOnlyDictionary<string, string?> variables, CancellationToken cancellationToken)
     {
         string said = OnWindows(processes)
-            ? await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "echo %TEMP%"], directory, cancellationToken).ConfigureAwait(false)
-            : await RunAsync(processes, "sh", ["-c", "printf '%s\\n' \"${TMPDIR:-/tmp}\""], directory, cancellationToken).ConfigureAwait(false);
+            ? await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "echo %TEMP%"], directory, cancellationToken, variables: variables).ConfigureAwait(false)
+            : await RunAsync(processes, "sh", ["-c", "printf '%s\\n' \"${TMPDIR:-/tmp}\""], directory, cancellationToken, variables: variables).ConfigureAwait(false);
         return Lines(said) is [var folder, ..] ? folder.TrimEnd('/', '\\') : null;
     }
 
@@ -180,7 +180,7 @@ internal static class EnvironmentPrograms
                 : null;
 
         ValueTask<string> AskAsync(string expression) => RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
-            ["/d", "/c", $"node -p {expression}"], directory, cancellationToken, limited: false, variables);
+            ["/d", "/c", $"node -p {expression}"], directory, cancellationToken, limited: false, variables.ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value));
     }
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
@@ -311,7 +311,7 @@ internal static class EnvironmentPrograms
 
     private static async ValueTask<string> RunAsync(
         RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
-        bool limited = true, IReadOnlyDictionary<string, string>? variables = null)
+        bool limited = true, IReadOnlyDictionary<string, string?>? variables = null)
     {
         ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
             new ProcessInvocationSpec
@@ -323,7 +323,7 @@ internal static class EnvironmentPrograms
                     FileName = program,
                     Arguments = arguments,
                     WorkingDirectory = directory,
-                    Environment = (variables ?? new Dictionary<string, string>()).ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value),
+                    Environment = variables ?? new Dictionary<string, string?>(),
                 },
                 Limits = limited ? new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024) : null, // too little for Node
                 Io = new ProcessIoSpec

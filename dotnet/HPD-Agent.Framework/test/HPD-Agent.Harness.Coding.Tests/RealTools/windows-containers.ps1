@@ -62,7 +62,8 @@ if (-not (Test-Path "$programs\helpers\linux-$architecture\hpd-sandbox-helper"))
     Run 'What runs sandboxes in a container: source' { docker cp "$work\source.tar" "${builder}:/source.tar" }
     Run 'What runs sandboxes in a container: build' { docker start -a $builder }
     Run 'What runs sandboxes in a container: result' { docker cp "${builder}:/helpers.tar" "$work\helpers.tar" }
-    docker rm -f $builder 2>&1 | Out-Null
+    Run 'What runs sandboxes in a container: removal' { docker rm -f $builder }
+    $builder = ''
     Run 'What runs sandboxes in a container: unpack' { & "$env:SystemRoot\System32\tar.exe" -C $programs -xf "$work\helpers.tar" }
 }
 

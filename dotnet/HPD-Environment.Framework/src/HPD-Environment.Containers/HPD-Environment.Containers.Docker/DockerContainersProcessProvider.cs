@@ -631,19 +631,11 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         IReadOnlyList<string> arguments,
         string docker,
         string socket) =>
-        arguments.Select(argument =>
-            argument.Replace(
-                    "unix:///run/hpd/engine/docker.sock",
-                    EngineSocket.Address(socket),
-                    StringComparison.Ordinal)
-                .Replace(
-                    "/run/hpd/engine/docker.sock",
-                    socket,
-                    StringComparison.Ordinal)
-                .Replace(
-                    "/usr/bin/docker",
-                    docker,
-                    StringComparison.Ordinal))
+        // All at once, so that what is put in is not itself replaced.
+        arguments.Select(argument => System.Text.RegularExpressions.Regex.Replace(
+                argument,
+                "unix:///run/hpd/engine/docker\\.sock|/run/hpd/engine/docker\\.sock|/usr/bin/docker",
+                found => found.Value[0] == 'u' ? EngineSocket.Address(socket) : found.Value == "/usr/bin/docker" ? docker : socket))
             .ToArray();
 
     private string ResolveDockerCli() => DockerContainersCli.ResolvePath(state.Options);

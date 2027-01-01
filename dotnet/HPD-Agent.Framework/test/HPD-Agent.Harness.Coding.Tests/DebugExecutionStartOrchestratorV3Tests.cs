@@ -176,7 +176,7 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
         var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
         var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
 
-        await fixture.Starter.Transport!.FeedDiagnosticAsync("Couldn't find a valid ICU package."u8.ToArray());
+        await fixture.Starter.Transport!.FeedDiagnosticAsync(System.Text.Encoding.UTF8.GetBytes("Couldn't find a valid ICU package." + new string('\n', 1000)));
         await Task.Delay(100);
         fixture.Starter.Transport.Complete();
 

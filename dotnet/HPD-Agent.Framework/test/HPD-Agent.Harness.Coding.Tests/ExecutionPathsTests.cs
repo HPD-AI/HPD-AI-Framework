@@ -61,6 +61,8 @@ public sealed class ExecutionPathsTests
 
     [Theory]
     [InlineData("/workspace", "/workspace", true)]
+    [InlineData("/workspace", "/workspace/", true)]
+    [InlineData("/", "/", true)]
     [InlineData("/workspace/app/../lib", "/workspace/", true)]
     [InlineData("/workspace-other", "/workspace", false)]
     [InlineData("/workspace/../etc", "/workspace", false)]
@@ -90,5 +92,7 @@ public sealed class ExecutionPathsTests
         Assert.True(ExecutionPaths.Same("//server/share/app.py", @"\\server\share\app.py"));
         Assert.True(ExecutionPaths.IsWithin("c:/users/me/app/sub", @"C:\Users\me\App"));
         Assert.False(ExecutionPaths.IsWithin(@"C:\Users\me\App2", @"C:\Users\me\App"));
+        Assert.True(ExecutionPaths.IsWithin(@"C:\work", @"C:\work\"));
+        Assert.True(ExecutionPaths.IsWithin(@"C:\work", @"C:\"));
     }
 }

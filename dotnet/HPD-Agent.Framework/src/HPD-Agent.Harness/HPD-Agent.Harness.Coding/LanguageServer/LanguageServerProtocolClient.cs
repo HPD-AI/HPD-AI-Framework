@@ -184,7 +184,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         string[] arguments = [.. _launchDescriptor.Arguments];
         if (arguments.Any(static argument => argument.Contains("{temporary}", StringComparison.Ordinal)))
         {
-            var folder = await EnvironmentPrograms.FindTemporaryFolderAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false);
+            var folder = await EnvironmentPrograms.FindTemporaryFolderAsync(execution, workingDirectory, environment, cancellationToken).ConfigureAwait(false);
             arguments = [.. arguments.Where(argument => folder is not null || !argument.Contains("{temporary}", StringComparison.Ordinal))
                 .Select(argument => argument.Replace("{temporary}", folder, StringComparison.Ordinal))];
         }

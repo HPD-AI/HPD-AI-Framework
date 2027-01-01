@@ -184,6 +184,7 @@ public class SeatbeltProfileBuilderTests
         Assert.DoesNotContain(closed, new SeatbeltProfileBuilder("test").WithNetwork(true).AllowAllUnixSockets().Build());
         // What is named stays open.
         string named = new SeatbeltProfileBuilder("test").WithNetwork(true).AllowUnixSocket("/opt/x.sock").Build();
+        Assert.Contains(closed, named);
         Assert.True(named.IndexOf(closed, StringComparison.Ordinal) < named.IndexOf("(allow network-outbound (remote unix-socket \"/opt/x.sock\"))", StringComparison.Ordinal));
     }
 
