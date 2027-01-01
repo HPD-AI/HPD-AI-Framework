@@ -125,7 +125,7 @@
 
   const clip = (r, c) => { const x0 = Math.max(r.x0, c.x0), y0 = Math.max(r.y0, c.y0), x1 = Math.min(r.x1, c.x1), y1 = Math.min(r.y1, c.y1); return { x0, y0, x1, y1, empty: x1 - x0 < 1 || y1 - y0 < 1 }; };
   const boxOf = e => { const r = rectOf(e); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
-  const clickable = (e, style, above) => (style.cursor === 'pointer' && above !== 'pointer') || has(e, 'onclick') || (has(e, 'tabindex') && e.tabIndex >= 0);
+  const clickable = (e, style, above) => is(e, 'a:not([href], [name], [id])') || (style.cursor === 'pointer' && above !== 'pointer') || has(e, 'onclick') || (has(e, 'tabindex') && e.tabIndex >= 0);
 
   const hasControl = n => !!(n.e && n.role && (n.guessed || n.control || n.frame)) || (n.kids || []).some(hasControl);
   const at = (doc, x, y) => { let t = doc.elementFromPoint(x, y); while (t && shadow(t)) { const i = shadow(t).elementFromPoint(x, y); if (!i || i === t) break; t = i; } return t; };
@@ -137,6 +137,9 @@
    * be used behind it. A side bar beside the page has nothing behind it, and a low bar along the top, under which a page scrolls, is a part of every page.
    */
   function markFront(tree, layers, screen) {
+    // A page says "modal" of things that leave the rest of it usable. Then it is not.
+    const free = n => !layers.includes(n) && (n.control && n.sight && !!(free.top = at(document, (n.box.x0 + n.box.x1) / 2, (n.box.y0 + n.box.y1) / 2)) && inside(n.e, free.top) || (n.kids || []).some(free));
+    for (const node of layers) if (node.modal && !test(node.e, 'dialog:modal') && free(tree)) node.modal = false;
     for (const node of layers) {
       const r = clip(node.box, screen), high = r.y1 - r.y0, modal = node.modal;
       if (r.empty) continue;
@@ -186,10 +189,11 @@
       const isControl = is(e, CONTROL);
       const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) && !e.ownerSVGElement, pre: /^pre/.test(style.whiteSpace), kids: [] };
       if (role && !(faint && !isControl)) {
-        node.control = isControl || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
+        // A cell is for pressing when it is a button, can have the keyboard or can be chosen: the days of a calendar.
+        node.control = isControl || (NO_NAME.has(role) && (e.tabIndex >= 0 || has(e, 'aria-selected') || clickable(e, style, from.cursor))) || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
         node.states = statesOf(e);
         if (inert && node.control && !node.states.includes('disabled')) node.states.push('disabled');
-        node.name = NO_NAME.has(role) && !has(e, 'aria-label') && !has(e, 'aria-labelledby') ? '' : nameOf(e, role);
+        node.name = NO_NAME.has(role) && !node.control && !has(e, 'aria-label') && !has(e, 'aria-labelledby') ? '' : nameOf(e, role);
         if (scrolls) node.scroll = [Math.round(Math.abs(e.scrollTop) / e.clientHeight * 10) / 10 + 1, Math.round(e.scrollHeight / e.clientHeight * 10) / 10];
       } else node.role = null;
       if (!faint && !away && node.sight && (fixed || is(e, LAYER) || test(e, ':popover-open') || test(e, T.states.modal))) { node.modal = test(e, T.states.modal); layers.push(node); }
@@ -274,7 +278,7 @@
       if (n.text !== undefined) return n.pre && /\n\s*\S/.test(n.text.trim()) ? null : plain(n.text.replace(/\s+/g, ' '));
       if (!top && n.block && tag(n.e) !== 'br' && !n.role && n.kids.filter(k => !k.space).length > 1 && n.kids.some(k => k.block)) return null;
       if (n.role && !top && !fold.has(n.role)) {
-        if (!inLine.has(n.role)) return null;
+        if (!inLine.has(n.role) && !(n.control && NO_NAME.has(n.role))) return null;
         if (!wordsOnly.has(n.role)) {
           const inner = n.kids.some(k => hasControl(k));
           if (inner || valueOf(n.e, n.role) !== undefined) return null;
@@ -316,7 +320,7 @@
       }
       if (r === 'row') {               // its cells in one line, when each fits in one
         const cells = n.kids.filter(k => !k.space), parts = [];
-        for (const c of cells) { const p = c.e && /^(cell|columnheader|rowheader)$/.test(c.role) ? inline(c, { cell: true }) : inline(c, false); if (p === null) { parts.length = 0; break; } parts.push(words(p)); }
+        for (const c of cells) { const p = c.e && !c.control && /^(cell|columnheader|rowheader)$/.test(c.role) ? inline(c, { cell: true }) : inline(c, false); if (p === null) { parts.length = 0; break; } parts.push(words(p)); }
         if (parts.length && parts.some(Boolean)) return add(depth, (n.states.length ? `${refOf(n.e)} row [${n.states.join(', ')}]: ` : 'row: ') + parts.join(' | '), n);
         if (!parts.length) return run(n.kids, depth);
         return;
