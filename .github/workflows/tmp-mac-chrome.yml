@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26]
+        system: [macos-26]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 14
     steps:
@@ -38,7 +38,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/shim/sandbox-exec"
           dotnet restore src/HPD-Agent.EventPrecompiler > /dev/null
           PATH="$RUNNER_TEMP/shim:$PATH" HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/chrome-headless-shell dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 \
-            --filter "DisplayName~Chrome_as_a_service" < /dev/null > "$RUNNER_TEMP/log" 2>&1 || tail -3 "$RUNNER_TEMP/log"
+            --filter "DisplayName~LiveTests" --logger "console;verbosity=detailed" < /dev/null > "$RUNNER_TEMP/log" 2>&1 || true
+          echo "== 0. HPD's own tests"; grep -E "^ +(Passed|Failed|Skipped) |^ *(started|connected|double)|did not start|Total|Passed:|Failed:|Why:" "$RUNNER_TEMP/log" | cut -c1-400
           ls -la /private/tmp/recorded.json
       - name: Try
         timeout-minutes: 9

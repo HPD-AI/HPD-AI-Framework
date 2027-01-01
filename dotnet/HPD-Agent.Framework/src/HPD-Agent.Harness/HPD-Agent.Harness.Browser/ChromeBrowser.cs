@@ -12,7 +12,7 @@ namespace HPD.Agent.ToolHarness.Browser;
 /// <c>new ChromeBrowser { Sandbox = new() { Folders = [], Internet = SandboxInternet.Only("*.example.com") } }</c>.
 /// It holds for scripts, redirects and downloads too. An environment that says nothing of the internet has none, and then its browser has
 /// none either.
-/// <para>On macOS and Windows it needs an environment that is a container or a virtual machine. On the machine itself it does not start yet.</para>
+/// <para>On a Mac itself it has to be <c>chrome-headless-shell</c>. On Windows it needs an environment that is a container or a virtual machine.</para>
 /// </remarks>
 public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
 {
@@ -89,6 +89,16 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 browser=$(command -v "$name") && break
             done
         fi
+        # macOS ends a program that it takes for an app with windows and that cannot register with its launch service, which the sandbox
+        # rightly refuses. One whose Info.plist says that it runs in the background needs not register. So it runs from a folder with one.
+        if [ "$(uname)" = Darwin ] && [ "${browser##*/}" = chrome-headless-shell ]; then
+            browser=$(realpath "$browser"); own="${TMPDIR:-/tmp}/hpd-browser-program"; mkdir -p "$own"
+            for file in "${browser%/*}"/*; do ln -sf "$file" "$own/"; done
+            rm -f "$own/chrome-headless-shell" "$own/Info.plist"
+            cp -c "$browser" "$own/" 2>/dev/null || cp "$browser" "$own/"
+            echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>chrome-headless-shell</string><key>CFBundleIdentifier</key><string>org.hpd.browser</string><key>LSBackgroundOnly</key><true/></dict></plist>' > "$own/Info.plist"
+            browser="$own/chrome-headless-shell"
+        fi
         # It writes to its home also with a profile elsewhere, and does not start where it cannot.
         export HOME="${TMPDIR:-/tmp}/hpd-browser"; mkdir -p "$HOME"; unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
         exec "$browser" --user-data-dir="$HOME/profile" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
@@ -106,8 +116,8 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 return refused.Message.Contains("process_singleton", StringComparison.Ordinal) && refused.Message.Contains("Permission denied", StringComparison.Ordinal)
                     ? "full Chrome needs Unix sockets, which a sandbox on this machine does not have together with all of the internet. Install chrome-headless-shell, "
                         + "or name the domains the browser may reach: Sandbox = new() { Folders = [], Internet = SandboxInternet.Only(...) }."
-                    : OperatingSystem.IsLinux() ? refused.Message
-                    : $"{refused.Message} Chrome does not start in a sandbox on this system itself yet; use an environment that is a container or a virtual machine.";
+                    : OperatingSystem.IsMacOS() ? $"{refused.Message} On a Mac itself only chrome-headless-shell starts in a sandbox. Others need an environment that is a container or a virtual machine."
+                    : refused.Message;
             }
             catch (SandboxRequestException) { }
         }
