@@ -130,4 +130,44 @@ still filled up with 0, and in some of these lists 0 is a real piece. Only `Bert
 
 These are only the pieces. HPD ML cannot load the published networks themselves yet.
 
+## Learning pieces from your own texts
+
+A network that you train from nothing can have its own pieces, learned from the kind of text it will read:
+
+```csharp
+IEnumerable<string> texts = File.ReadLines("corpus.txt");    // read a part at a time, so it may be larger than memory
+var tokens = Tokenizer.Train(texts, new TokenizerOptions
+{
+    Size = 32_000,                                  // the number to give to Embedding
+    Markers = ["<|pad|>", "<|user|>", "<|end|>"],   // numbers 0, 1, 2
+    PhraseTokens = 8_000,                           // of Size: pieces that can span words; 0 for none
+});
+```
+
+This is byte pair encoding: any text can be read and written back. The same texts give the same tokenizer, on any number of
+cores and in any order. It is saved in the model like any other.
+
+A `TokenizerTrainer` can be stopped, saved, gone on with and grown, with the same result as one run:
+
+```csharp
+var trainer = new TokenizerTrainer(new TokenizerOptions { Size = 32_000 });
+trainer.Add(texts);
+try
+{
+    trainer.Train(cancellationToken: stop);
+}
+catch (OperationCanceledException)
+{
+    trainer.Save("tokenizer.training");             // the merges done so far are kept
+}
+
+var later = TokenizerTrainer.Load("tokenizer.training");
+var tokens = later.Train();
+var larger = later.Train(64_000, phraseTokens: 0);  // keeps every number of the smaller one
+```
+
+The saved file holds every different piece of the texts, so treat it as you treat the texts. Without phrase tokens the trainer
+needs memory for the different pieces only. With them it keeps the order of all pieces as well, and needs about 15 times the
+size of the texts at its busiest (0.8 GB was measured for 50 MB).
+
 For classical learners such as logistic regression, use `TextFeaturize` from `HPD-ML-Transforms` instead.
