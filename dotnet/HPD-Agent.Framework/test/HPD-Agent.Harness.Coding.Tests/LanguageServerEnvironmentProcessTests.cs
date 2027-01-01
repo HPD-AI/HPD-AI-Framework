@@ -652,6 +652,27 @@ public sealed class LanguageServerEnvironmentProcessTests
         notes.Explain().Should().Contain("'@vue/typescript-plugin'").And.Contain("'typescript'");
     }
 
+    [Fact]
+    public async Task AProgramThatTheSandboxCannotSee_IsNamedWithItsPlace_AndWhatToDo()
+    {
+        var folder = Directory.CreateTempSubdirectory("hpd-hidden-");
+        try
+        {
+            string program = Path.Combine(folder.FullName, "ruff.exe");
+            await System.IO.File.WriteAllTextAsync(program, "");
+            var notes = new MissingToolNotes(new NoTools(), name => EnvironmentPrograms.OnPath([name + ".exe"], ["relative", folder.FullName]));
+
+            await notes.FindExecutableAsync("ruff", Root);
+            await notes.FindExecutableAsync("gopls", Root);
+
+            notes.Explain().Should().Contain($"'{program}' is there").And.Contain("the environment's Programs").And.Contain("'gopls' is neither in the project");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     private sealed class NoTools : ILanguageServerToolResolver
     {
         public ValueTask<string?> FindExecutableAsync(string name, string root, CancellationToken cancellationToken = default) => new((string?)null);

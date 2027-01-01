@@ -43,6 +43,8 @@ public sealed record DebugAdapterSelectionCandidate(
 {
     /// <summary>The programs the adapter is started with, one of which is needed.</summary>
     public IReadOnlyList<string> Commands { get; init; } = [];
+    /// <summary>Where one of them is, when it is only out of the sandbox's sight.</summary>
+    internal string? HiddenAt { get; init; }
 }
 
 public sealed record DebugAdapterSelectionResult
@@ -81,6 +83,7 @@ public sealed record DebugAdapterSelectionResult
         var commands = string.Join(" or ", candidate.Commands.Select(static command => $"'{command}'"));
         return candidate.AdapterId + ": " + candidate.Availability.SafeReasonCode switch
         {
+            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.HiddenAt is { } path => EnvironmentPrograms.Hidden(path),
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "debugpy" =>
                 $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
@@ -176,7 +179,14 @@ public sealed class DebugAdapterSelector(
             .ThenBy(candidate => candidate.Entry.Descriptor.Id, StringComparer.Ordinal).ToArray();
         var available = ordered.Where(candidate => candidate.Availability.Kind == DebugAdapterAvailabilityKind.Available).ToArray();
         if (available.Length == 0)
-            return Result(DebugAdapterSelectionKind.Unavailable, ordered, context.MaxReportedCandidates);
+            {
+            var result = Result(DebugAdapterSelectionKind.Unavailable, ordered, context.MaxReportedCandidates);
+            return result with
+            {
+                Candidates = [.. result.Candidates.Select(candidate =>
+                    candidate with { HiddenAt = EnvironmentPrograms.HiddenFrom(context.Resolution.ProcessExecution, candidate.Commands) })],
+            };
+        }
         if (explicitSelection)
             return Result(DebugAdapterSelectionKind.Available, available, context.MaxReportedCandidates, available[0]);
 

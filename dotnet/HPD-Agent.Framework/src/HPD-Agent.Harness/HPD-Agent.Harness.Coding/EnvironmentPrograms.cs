@@ -162,6 +162,25 @@ internal static class EnvironmentPrograms
         OnWindows(processes) ||
         !Lines(await RunAsync(processes, "sh", ["-c", ProcessScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/unseen");
 
+    /// <summary>
+    /// Where the application's own <c>PATH</c> has one of these programs that the agent's programs did not find. On Windows a sandbox can read only
+    /// Windows, Program Files and what the environment names; most tools are installed for one user, elsewhere. Null on other systems, where a
+    /// sandbox reads what the application does.
+    /// </summary>
+    internal static string? HiddenFrom(RuntimeProcessExecutionBinding? processes, IReadOnlyList<string> names) =>
+        processes is not null && OnWindows(processes)
+            ? OnPath(names.SelectMany(WindowsNames), System.Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [])
+            : null;
+
+    internal static string? OnPath(IEnumerable<string> files, IEnumerable<string> folders) => files
+        .SelectMany(file => folders.Where(static folder => Path.IsPathFullyQualified(folder)).Select(folder => Path.Combine(folder, file)))
+        .FirstOrDefault(File.Exists);
+
+    /// <summary>What to do about a program from <see cref="HiddenFrom"/>, for the agent to pass on.</summary>
+    internal static string Hidden(string path) =>
+        $"'{path}' is there, but a sandbox on Windows can read only Windows, Program Files and what the environment names. " +
+        "The application has to name its folder in the environment's Programs.";
+
     private static IEnumerable<string> WindowsNames(string name) =>
         WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
             ? [name]

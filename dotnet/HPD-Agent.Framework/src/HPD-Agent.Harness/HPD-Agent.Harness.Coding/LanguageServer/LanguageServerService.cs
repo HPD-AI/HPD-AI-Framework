@@ -396,7 +396,8 @@ public sealed class LanguageServerService : ILanguageServerService
         try
         {
             var tools = new MissingToolNotes(_toolResolver ?? _environmentToolResolver ??
-                throw new InvalidOperationException("Language services require a process execution binding."));
+                throw new InvalidOperationException("Language services require a process execution binding."),
+                name => EnvironmentPrograms.HiddenFrom(_processExecution, [name]));
             var launch = await candidate.Definition.Provider.ResolveLaunchAsync(
                 new LanguageServerLaunchContext
                 {

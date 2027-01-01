@@ -1,0 +1,43 @@
+name: Windows grant cost
+
+# For the development branch only: what it costs to let an AppContainer read a folder, and to take that back, by the number of files in it.
+
+on:
+  push:
+    branches: [hpd/coding-tools-check]
+    paths: ['.github/workflows/windows-grant-cost.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - shell: pwsh
+        run: |
+          function Measure-Grant($path, $name) {
+            $files = [System.IO.Directory]::EnumerateFiles($path, '*', [System.IO.SearchOption]::AllDirectories).GetEnumerator(); $n = 0; while ($files.MoveNext()) { $n++ }
+            foreach ($round in 1..3) {
+              # As WindowsWorkspaceGrant does it, with the identity of a container that does not exist.
+              $sid = [System.Security.Principal.SecurityIdentifier]::new("S-1-15-2-1-2-3-4-5-6-$round")
+              $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'ReadAndExecute', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+              $root = [System.IO.DirectoryInfo]::new($path)
+              $t = [System.Diagnostics.Stopwatch]::StartNew()
+              $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl($root, 'Access'); $acl.AddAccessRule($rule); [System.IO.FileSystemAclExtensions]::SetAccessControl($root, $acl)
+              $grant = $t.Elapsed.TotalSeconds; $t.Restart()
+              $acl = [System.IO.FileSystemAclExtensions]::GetAccessControl($root, 'Access'); $acl.PurgeAccessRules($sid); [System.IO.FileSystemAclExtensions]::SetAccessControl($root, $acl)
+              "{0,-28} {1,7} files  round {2}: give {3,6:n2} s, take back {4,6:n2} s" -f $name, $n, $round, $grant, $t.Elapsed.TotalSeconds
+            }
+          }
+          foreach ($count in 1000, 10000, 50000) {
+            $path = "$env:RUNNER_TEMP\made-$count"; [void][System.IO.Directory]::CreateDirectory($path)
+            for ($d = 0; $d -lt $count / 100; $d++) { [void][System.IO.Directory]::CreateDirectory("$path\$d"); for ($f = 0; $f -lt 100; $f++) { [System.IO.File]::WriteAllText("$path\$d\$f.txt", 'x') } }
+            Measure-Grant $path "made"
+          }
+          Measure-Grant (Split-Path (Get-Command python).Source) "Python"
+          Measure-Grant (npm prefix -g) "npm's global folder"
+          Measure-Grant "$env:USERPROFILE\.rustup" ".rustup"
+          Measure-Grant "$env:USERPROFILE\.cargo" ".cargo"
+          exit 0
