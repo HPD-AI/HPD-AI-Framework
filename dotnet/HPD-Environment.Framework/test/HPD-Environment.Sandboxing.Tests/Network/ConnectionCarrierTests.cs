@@ -211,6 +211,51 @@ public sealed class ConnectionCarrierTests : IDisposable
         catch (IOException) { }
     }
 
+    /// <summary>As the page of a browser asks for many things at once: none of them may wait for ever.</summary>
+    [Fact]
+    public async Task ConnectionsThatStartTogether_AllGetAnAnswer()
+    {
+        var inside = new ConnectionCarrier(_toInside, _fromInside);
+        _ = Run(inside);
+        _ = Run(new ConnectionCarrier(_toOutside, _fromOutside, ToServerAsync));
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var client = await _server.AcceptSocketAsync();
+                _ = Task.Run(async () => { using (client) { byte[] one = new byte[1]; await client.ReceiveAsync(one); await client.SendAsync(one); } });
+            }
+        });
+
+        for (int round = 0; round < 40; round++)
+        {
+            var clients = Enumerable.Range(0, 32).Select(_ => new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)).ToArray();
+            try
+            {
+                foreach (var client in clients)
+                {
+                    await client.ConnectAsync(_entrance.LocalEndpoint);
+                    // What it sends is there before it is carried.
+                    await client.SendAsync("x"u8.ToArray());
+                }
+
+                foreach (var _ in clients)
+                    inside.Add(await _entrance.AcceptSocketAsync());
+                byte[][] answers = await Task.WhenAll(clients.Select(static async client =>
+                {
+                    byte[] one = new byte[1];
+                    return await client.ReceiveAsync(one) == 1 ? one : [];
+                })).WaitAsync(Limit);
+                Assert.All(answers, static answer => Assert.Equal("x"u8.ToArray(), answer));
+            }
+            finally
+            {
+                foreach (var client in clients)
+                    client.Dispose();
+            }
+        }
+    }
+
     [Fact]
     public void TheProgramForTheInside_ComesWithTheLibrary()
     {
