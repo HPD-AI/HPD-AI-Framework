@@ -32,6 +32,8 @@ public abstract record ChromiumBrowser : BrowserService
             "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
             // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
             "--disable-breakpad", "--use-mock-keychain",
+            // Each conversation has its tabs, and with a window only one can be in front. One that is covered would be slowed down and leave clicks unanswered.
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion",
             // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
             "--enable-logging=stderr", "--disable-in-process-stack-traces",
             .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
