@@ -3,7 +3,7 @@ name: Browser harness
 #   vocabulary  the generated browser vocabulary is up to date, and the tests that need no browser pass
 #   linux       every browser, headless and with a window, in a sandbox on the machine, and Chromium and Firefox in a container
 #   windows     chrome-headless-shell, and Edge headless and with a window. Full Chrome and Firefox do not work there, and say so
-#   macos       every browser on the machine
+#   macos       every browser on the machine, and that what they are given there is no way out of the sandbox
 #
 # The push trigger is limited to the development branch, because workflow_dispatch cannot start a workflow until its file is on the
 # default branch; remove it when this lands on main.
@@ -158,5 +158,5 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 10 ] || { echo "::error::not the 10 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 11 ] || { echo "::error::not the 11 tests that run here"; exit 1; }
           exit "$exit_code"

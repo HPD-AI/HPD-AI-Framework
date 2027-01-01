@@ -25,7 +25,9 @@ public abstract record ChromiumBrowser : BrowserService
         [
             // Its pipe and not a port: nothing else in the sandbox or on the machine can use it. Edge on Windows does not answer there.
             port ? "--remote-debugging-port=0" : "--remote-debugging-pipe",
-            .. Window ? Array.Empty<string>() : ["--headless=new", "--disable-gpu"],
+            .. Window ? Array.Empty<string>() : ["--headless=new"],
+            // Most sandboxes have no graphics card. Left to find that out, one with a window on macOS can stand still for 20 seconds.
+            .. Window && place == Place.Windows ? Array.Empty<string>() : ["--disable-gpu"],
             "--no-first-run", "--no-default-browser-check",
             "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
             // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.

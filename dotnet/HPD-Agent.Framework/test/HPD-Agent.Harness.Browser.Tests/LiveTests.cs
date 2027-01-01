@@ -192,6 +192,72 @@ public sealed class LiveTests(ITestOutputHelper output)
         (await other.EvaluateAsync("document.body ? document.body.innerText : ''")).Should().NotContain("Internet Assigned Numbers");
     }
 
+    private sealed record AppService : ServiceDefinition<IServiceSandbox>
+    {
+        public required string Script { get; init; }
+        public override ValueTask<IServiceSandbox> StartAsync(IServiceStart start, CancellationToken cancellationToken = default) =>
+            start.OpenSandboxAsync(new() { Apps = SandboxApps.WithWindows, Processes = [new() { Name = "app", Pipe = true, Command = ["/bin/sh", "-c", Script], Restart = SandboxProcessRestart.Never }] }, cancellationToken);
+    }
+
+    /// <summary>What a browser with a window is given on macOS may not be a way out of its sandbox. Each attempt is first made outside, where it must work.</summary>
+    [SkippableFact]
+    public async Task On_macOS_an_app_gets_nothing_out_of_its_sandbox()
+    {
+        Skip.IfNot(OperatingSystem.IsMacOS(), "apps are told apart on macOS only");
+        var outside = Directory.CreateTempSubdirectory("hpd-outside-").FullName;
+        var marks = Directory.CreateDirectory(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), "hpd-marks-" + Guid.NewGuid().ToString("N"))).FullName;
+        using var door = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+        var socket = $"/private/tmp/hpd-{Guid.NewGuid():N}.sock";
+        door.Bind(new System.Net.Sockets.UnixDomainSocketEndPoint(socket));
+        door.Listen(8);
+        string[] ways = ["app", "script", "applescript", "launchctl", "socket", "write"];
+        string Tries(string where)
+        {
+            foreach (var way in ways)
+            {
+                var app = Directory.CreateDirectory($"{outside}/{where}-{way}.app/Contents/MacOS").FullName;
+                File.WriteAllText($"{app}/../Info.plist", $"""<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>run</string><key>CFBundleIdentifier</key><string>org.hpd.{where}.{way}</string><key>CFBundlePackageType</key><string>APPL</string><key>LSBackgroundOnly</key><true/></dict></plist>""");
+                foreach (var file in new[] { $"{app}/run", $"{outside}/{where}-{way}.command" })
+                {
+                    File.WriteAllText(file, $"#!/bin/sh\ntouch {marks}/{where}-{way}\n");
+                    File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
+
+            return $"""
+                open -n {outside}/{where}-app.app; open {outside}/{where}-script.command
+                osascript -e 'do shell script "true"' -e 'tell application "Finder" to open POSIX file "{outside}/{where}-applescript.app"'
+                launchctl submit -l org.hpd.{where} -- /usr/bin/touch {marks}/{where}-launchctl
+                echo hi | nc -w 2 -U {socket} && echo through
+                touch {marks}/{where}-write
+                echo done
+                """;
+        }
+
+        try
+        {
+            using (var free = Process.Start(new ProcessStartInfo("/bin/sh", ["-c", Tries("free")]) { RedirectStandardOutput = true })!) await free.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            var environment = new LocalEnvironment { Internet = SandboxInternet.Only("example.com") };
+            environment.Services["app"] = new AppService { Script = Tries("boxed"), Sandbox = new() { Folders = [], Programs = [] } };
+            await using var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "test" });
+            var sandbox = (IServiceSandbox)await Assert.Single((await session.ForAgentAsync(new() { Files = AgentFileAccess.None, Services = ["app"] })).Services).OpenAsync();
+            var said = await new StreamReader(sandbox.OpenPipe("app")).ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(90));
+            said.Should().Contain("done").And.NotContain("through");
+            await Task.Delay(TimeSpan.FromSeconds(12));
+            var got = Directory.GetFiles(marks).Select(Path.GetFileName).ToArray();
+            output.WriteLine($"marks: {string.Join(", ", got)}");
+            got.Where(static mark => mark!.StartsWith("boxed")).Should().BeEmpty();
+            got.Count(static mark => mark!.StartsWith("free")).Should().BeGreaterThanOrEqualTo(4, "the attempts themselves must work");
+        }
+        finally
+        {
+            Process.Start("/bin/launchctl", ["remove", "org.hpd.free"])?.WaitForExit();
+            Directory.Delete(outside, true);
+            Directory.Delete(marks, true);
+            File.Delete(socket);
+        }
+    }
+
     [SkippableFact]
     public async Task Files_go_in_and_come_out()
     {

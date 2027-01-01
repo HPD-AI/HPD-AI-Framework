@@ -76,6 +76,8 @@ public abstract record BrowserService : ServiceDefinition<IBrowser>
             for name in $names; do browser=$(command -v "$name") && break; done
             [ -n "$browser" ] || { echo "there is no $called in its sandbox. Install it, or name it in Path" >&2; exit 127; }
         fi
+        # macOS: each line for the system's log asks for a service that the sandbox refuses, tens of thousands of times.
+        [ "$(uname)" != Darwin ] || export OS_ACTIVITY_MODE=disable
         # It writes to its home also with a profile elsewhere, and does not start where it cannot.
         temporary="${TMPDIR:-/tmp}"; export HOME="${temporary%/}/hpd-browser"; mkdir -p "$HOME"; unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
         if [ -n "$window" ] && [ "$(uname)" = Linux ]; then
