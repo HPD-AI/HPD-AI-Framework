@@ -286,7 +286,7 @@ public sealed class TypeScriptSdkGenerator
         $$"""
         # {{manifest.PackageName}}
 
-        Browser client for HPD realtime media calls: voice, camera and screen. It talks to a
+        Browser client for HPD realtime media calls: voice, camera, and a screen with its sound. It talks to a
         `WebRtcCallEndpoint` (mapped in ASP.NET Core with `AddWebRtc` and `MapCalls`) and handles
         everything after the first offer: the call id, trickled candidates, renegotiation, ICE restart with
         the same call, recovery of lost devices and lost networks, capture, playback, statistics, DTMF, and
@@ -301,7 +301,7 @@ public sealed class TypeScriptSdkGenerator
             camera: true,                  // false by default
             receiveVideo: true,            // false by default
             videoElement,                  // plays the server's voice and camera or avatar
-            screenElement,                 // plays the server's screen
+            screenElement,                 // shows the server's screen, muted
             on: {
               error: error => console.warn(error.reason),
               local: ({ kind, stream }) => { if (kind === 'video') selfView.srcObject = stream; },
@@ -328,11 +328,11 @@ public sealed class TypeScriptSdkGenerator
         |---|---|---|
         | `microphone` | `true` | `true`, `getUserMedia` constraints, a `MediaStream`, or `false` |
         | `camera` | `false` | the same |
-        | `receiveAudio` | `true` | `false`: no audio section unless there is a microphone, and elements play muted |
-        | `receiveVideo` | `false` | receive the server's camera or avatar, and its screen |
+        | `receiveAudio` | `true` | the voice; `false`: no section for it unless there is a microphone, and elements play it muted |
+        | `receiveVideo` | `false` | receive the server's camera or avatar, and its screen with its sound |
         | `videoElement` | | plays the voice and the camera; no audio element is made, and a `playback` element is not used |
-        | `screenElement` | | plays the server's screen |
-        | `playback` | `true` | a hidden audio element, or your own; `false`: the client plays nothing, in no element |
+        | `screenElement` | | shows the server's screen; it stays muted |
+        | `playback` | `true` | a hidden audio element, or your own, for the voice; `false`: the client plays nothing, in no element |
         | `pauseWhenHidden` | `true` | ask for no pictures while the page is hidden |
         | `reconnect` | | `{ limitMs: 120000, delayMs: 500, disconnectedGraceMs: 2000 }`, or `false` |
         | `on` | | handlers subscribed before `connect` does anything |
@@ -345,6 +345,7 @@ public sealed class TypeScriptSdkGenerator
 
         `setCamera(value)` and `setMicrophone(value)` take what the option takes. `shareScreen()` must be
         called from a click; `stopScreenShare()` ends it, as does the browser's own "Stop sharing".
+        [The screen's sound](#the-screens-sound) says what is shared with the picture.
 
         - Capture starts in the call that asks for it. Negotiations run one after another, and each promise
           resolves when the server has the newest state.
@@ -352,13 +353,39 @@ public sealed class TypeScriptSdkGenerator
         - `true` opens what was used last, on the device the page had.
         - If turning something on fails, its track is stopped and the promise rejects.
         - `localCamera` and `localScreen` are for a self view; `local` events (`{ kind, stream | null, interrupted }`,
-          kind `audio`, `video` or `screen`) report every change, also a camera that was unplugged.
+          kind `audio`, `video`, `screen` or `screenAudio`) report every change, also a camera that was unplugged.
         - A `RealtimeMediaError` from a device or screen that could not be opened keeps the browser's own name for
           the reason in `browserError`, such as `NotReadableError`.
 
         `setReceiveVideo(true)` and `setReceiveAudio(false)` change during the call what `receiveVideo` and
         `receiveAudio` set at `connect`. Sections are added or change direction and are offered; ICE is not
         restarted and the voice goes on.
+
+        ## The screen's sound
+
+        ```ts
+        await call.shareScreen();                  // the picture, and the sound if the browser gives one
+        await call.shareScreen({ audio: false });  // the picture alone
+        await call.shareScreen(stream);            // a stream of your own: its picture, and its sound if it has one
+        ```
+
+        The sound is sent in a section of its own, in stereo, at most 128 kbit/s, and never mixed with the voice: a page needs
+        no microphone for it. The client asks `getDisplayMedia` for two channels without noise suppression or gain control.
+        Where the browser supports `restrictOwnAudio`, the capture leaves out what this page itself plays and echo cancellation
+        is off; elsewhere echo cancellation is on. A stream of your own is sent as it is and never stopped.
+
+        A browser may give no sound: none for a screen or a window on some systems, none at all in some browsers, or the user
+        chose not to share it. The share is then the picture alone, with no error. A server that does not take the sound
+        (it has none enabled) has the capture of it stopped and `local` say `screenAudio` is off; the picture goes on, and
+        `videoRefused` stays false.
+
+        The picture and its sound are one share: the end of either track, the browser's "Stop sharing" and
+        `stopScreenShare()` end both. `setCamera` and `setMicrophone` do not touch it.
+
+        The server's screen sound arrives where the client receives video. It plays in a hidden audio element of its own,
+        never in `screenElement`, so that the picture can start where a browser blocks sound; a blocked sound raises
+        `playback` with `blocked`, and `startPlayback()` starts it. With `playback: false` nothing is played and
+        `remoteScreenAudio` is there for the page to play.
 
         ## A lost or interrupted device
 
@@ -386,7 +413,8 @@ public sealed class TypeScriptSdkGenerator
 
         ## A page in the background
 
-        The voice goes on both ways, and so do the camera and the screen share, as far as the system lets them.
+        The voice goes on both ways, and so do the screen's sound, the camera and the screen share, as far as the system lets
+        them. Only pictures are paused.
         After the page has been hidden for 5 s the client asks the server for no pictures, and as soon as it is
         visible for what was wanted before. Your own `setVideoRequest` is kept beside it, and the smaller wish wins.
         This applies only to pictures the client plays in `videoElement` or `screenElement`, not to one in
@@ -415,11 +443,11 @@ public sealed class TypeScriptSdkGenerator
 
         ## The server's media
 
-        `track` events are `{ kind, stream | null }`: `audio`, `video` or `screen`. They fire when media of
+        `track` events are `{ kind, stream | null }`: `audio`, `video`, `screen` or `screenAudio`. They fire when media of
         that kind first arrives, and with `null` when the server stops sending on it. A server that only
         stops writing changes nothing: the last picture stays. `remoteAudio`, `remoteVideo` and
-        `remoteScreen` hold the same streams. The voice and the camera are in step because the server sends
-        them as one stream; the screen is its own.
+        `remoteScreen` and `remoteScreenAudio` hold the same streams. The voice and the camera are in step because the server
+        sends them as one stream; the screen and its sound are another.
 
         A server can also say that a picture is over (`call.Video.EndPicture()` in .NET), so that none is
         shown rather than the last one standing still. `track` then gives `null` for `video` or `screen`, and
@@ -433,7 +461,7 @@ public sealed class TypeScriptSdkGenerator
 
         When the server rejects video, the call goes on as audio: the camera or screen is stopped,
         `videoRefused` is true, `error` raises `media_not_supported`, and `setCamera(true)` and
-        `shareScreen()` reject with it. `audioRefused` is the same for audio, and `setMicrophone(true)` offers
+        `shareScreen()` reject with it. A server that refuses only the screen's sound refuses no video. `audioRefused` is the same for audio, and `setMicrophone(true)` offers
         a new section. When the answer rejects everything, `connect` rejects with `media_not_supported`; a
         server that can take nothing in an offer refuses it with its own reason, such as `no_common_codec`
         for a video-only page at a server without video.
@@ -447,12 +475,12 @@ public sealed class TypeScriptSdkGenerator
         If the server no longer has the call, the client starts over under the same id with the same sections and
         live tracks, and raises `restarted`: the server ended the first call, and its handler runs anew. To find
         the earlier conversation, send a key of your own with every request (`headers`) and let the application
-        look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen is
-        not, since sharing needs a click.
+        look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
+        not, since sharing needs a click: if either ended meanwhile, neither is sent.
 
         ## Statistics, DTMF, closing
 
-        `stats()` returns `{ roundTripTime, audio, video, screen }`. `audio` has `receivedPackets`,
+        `stats()` returns `{ roundTripTime, audio, video, screen, screenAudio }`. `audio` and `screenAudio` have `receivedPackets`,
         `lostPackets`, `droppedPackets`, `sentPackets`, `jitter` and `codec`. `video` and `screen` each have
         `inbound` (frames, dropped frames, keyframes, freezes, size, frame rate, bitrate, codec) and
         `outbound`, with the captured `source` and an `encodings` list of one. Times are in seconds, counters
@@ -499,9 +527,12 @@ public sealed class TypeScriptSdkGenerator
 
         ## Breaking changes from 0.2.2
 
+        - `shareScreen` takes `{ audio }` and shares the screen's sound unless told not to. `MediaKind` has `screenAudio`, so
+          a `track` or `local` handler that takes every kind but `audio` for a picture must say which it means.
+
         - `track` gives `{ kind, stream }` instead of a `MediaStream`, fires when media arrives rather than
           when the offer is answered, and also reports the end.
-        - `stats()` returns `{ roundTripTime, audio, video, screen }`; `packetsLost`, `jitter`,
+        - `stats()` returns `{ roundTripTime, audio, video, screen, screenAudio }`; `packetsLost`, `jitter`,
           `packetsReceived`, `packetsSent` and `codec` are now in `audio` (`lostPackets`, `jitter`,
           `receivedPackets`, `sentPackets`, `codec`).
         - `remoteAudio` is a stream of the voice's track alone, not the server's stream.

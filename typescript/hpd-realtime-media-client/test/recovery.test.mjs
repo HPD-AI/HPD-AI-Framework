@@ -581,6 +581,22 @@ test('only pictures the client plays are paused, and pauseWhenHidden false pause
   }
 });
 
+test('a hidden page pauses pictures, and never the screen\'s sound, sent or received', async () => {
+  devices.screenSound = true;
+  const { call, messages } = await watching({ screenElement: new FakeElement() });
+  await call.shareScreen();
+  const sound = () => transceivers().filter(t => t.kind === 'audio')[1];
+  const track = sound().sender.track;
+  document.hide();
+  await pass(6000);
+  assert.deepEqual(messages().map(message => message.source).sort(), ['camera', 'screen']);
+  assert.equal(sound().sender.track, track);
+  assert.equal(track.stopped, false);
+  assert.equal(sound().direction, 'sendrecv');
+  assert.ok(call.remoteScreenAudio);
+  document.show();
+});
+
 // --- without a network -------------------------------------------------------------------------------------------
 
 /** A server whose offers after the first do what `mode` says: 'answer', 'silent', or a reply. */

@@ -4,14 +4,26 @@ import type { RealtimeMediaError, SignalingOptions } from './http.js';
 /** The call's state; the same names as the server's `CallState`. */
 export type RealtimeCallState = 'new' | 'connecting' | 'connected' | 'disconnected' | 'failed' | 'closed';
 
-/** What a section carries: the voice (`audio`), the camera or avatar (`video`), or the screen share (`screen`). */
-export type MediaKind = 'audio' | 'video' | 'screen';
+/**
+ * What a section carries: the voice (`audio`), the camera or avatar (`video`), the screen share (`screen`), or the sound of
+ * what is shared (`screenAudio`).
+ */
+export type MediaKind = 'audio' | 'video' | 'screen' | 'screenAudio';
 
 /**
  * What to send for a microphone or camera: `false` nothing; `true` the default device; constraints for
  * `getUserMedia`; or a stream of your own, whose first track of the kind is sent and never stopped by the call.
  */
 export type MediaRequest = boolean | MediaTrackConstraints | MediaStream;
+
+/** How to share the screen. */
+export interface ScreenShareOptions {
+  /**
+   * `true` (default) asks for the sound of what is shared too; the user decides in the browser's dialog. A browser that
+   * gives none, or a server that takes none, leaves the share with its picture alone.
+   */
+  audio?: boolean;
+}
 
 /** A picture that can be asked for: the server's camera or avatar, or its screen. */
 export type VideoRequestSource = 'camera' | 'screen';
@@ -110,13 +122,17 @@ export interface RealtimeCallOptions extends SignalingOptions {
    * element is not used.
    */
   videoElement?: HTMLVideoElement;
-  /** Plays the server's screen. */
+  /**
+   * Plays the server's screen, muted. The screen's sound plays in an audio element of the client's own, so that a browser
+   * that blocks sound does not block the picture too.
+   */
   screenElement?: HTMLVideoElement;
   /** STUN and TURN servers for the browser side. */
   iceServers?: RTCIceServer[];
   /**
    * `true` (default) plays the remote voice through a hidden audio element (or `videoElement`); or pass your own audio
-   * element; `false` means the client plays nothing, in no element.
+   * element; `false` means the client plays nothing, in no element. It says nothing of the element the screen's sound
+   * plays in, which the client always makes, except with `false`.
    */
   playback?: boolean | HTMLAudioElement;
   /** Handlers subscribed before anything happens, so events raised during `connect` arrive. */
@@ -154,7 +170,7 @@ export interface RealtimeCallOptions extends SignalingOptions {
   closeOnPageHide?: boolean;
 }
 
-/** The voice, both directions. Counters are totals for the call and never go back. */
+/** One sound, both directions: the voice or the screen's sound. Counters are totals for the call and never go back. */
 export interface RealtimeAudioStats {
   receivedPackets: number;
   lostPackets: number;
@@ -228,4 +244,5 @@ export interface RealtimeCallStats {
   audio: RealtimeAudioStats;
   video: RealtimeVideoStats;
   screen: RealtimeVideoStats;
+  screenAudio: RealtimeAudioStats;
 }

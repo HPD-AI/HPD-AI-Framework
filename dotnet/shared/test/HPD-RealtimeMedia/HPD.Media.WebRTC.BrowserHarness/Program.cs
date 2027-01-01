@@ -17,7 +17,7 @@
 // of SRTP and SRTCP in both directions; POST /loss?rate=0.05&seed=7 changes it while that call runs) and the bandwidth/feedback
 // fields of /status.
 // Video: ci/browser-video.mjs runs the acceptance paths on /video, in Chrome, Firefox and Safari. Its calls use /video/offer, or /video/sharp/offer where
-// HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
+// HPD must keep the size (maintain-resolution); /video/shared-tab is the tab that its screen-sound path shares; the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
 // network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it, and POST /net/cut?media=&signaling= (true
 // or false, each) cuts or mends while they run. --shaper-test measures the relay and exits.
 // LiveKit: ci/livekit-chrome.mjs adds --livekit <url> --livekit-client <dist of the npm package> (LiveKitHarness.cs), which serves
@@ -165,13 +165,14 @@ app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifest
 app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
 app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/shared-tab", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("shared-tab.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/size.js", () => Results.Text($"export const WIDTH = {Source.Width}, HEIGHT = {Source.Height};\n", "text/javascript; charset=utf-8"));
 app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
 app.MapGet("/browser", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("browser.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));
 var videoJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
-app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps) => await videoCalls.FindAsync(id) is { } probe
-    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0), videoJson)
+app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps, int? sides, int? sideBeeps) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0, sides ?? 0, sideBeeps ?? 0), videoJson)
     : Results.NotFound());
 app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
     ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)

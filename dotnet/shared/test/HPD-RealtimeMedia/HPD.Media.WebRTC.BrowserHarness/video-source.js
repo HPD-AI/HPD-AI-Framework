@@ -46,6 +46,31 @@ export function render(luma, source, number) {
   for (let y = FIELD_TOP; y < FIELD_TOP + FLASH_HEIGHT; y++) luma.fill(flash, y * WIDTH + FLASH_X, y * WIDTH + FLASH_X + FLASH_WIDTH);
 }
 
+// The tones of a shared screen's sound, left and right, as the page sends it and as HPD plays it (VideoProbe.cs: a change
+// here is a change there). Apart from each other and from the voices (440 and 600 Hz).
+export const PAGE_SOUND = [700, 1100], SERVER_SOUND = [800, 1300];
+
+/**
+ * The two tones, one on each side, into `to`, at 0.15 of full; `beep()` has them at 0.45 for the next 100 ms, which is what a
+ * flash of the picture is measured against.
+ */
+export function sides(context, [left, right], to) {
+  const merger = new ChannelMergerNode(context, { numberOfInputs: 2 });
+  const volume = new GainNode(context, { gain: 0.15 });
+  [left, right].forEach((frequency, side) => {
+    const oscillator = new OscillatorNode(context, { frequency });
+    oscillator.connect(merger, 0, side);
+    oscillator.start();
+  });
+  merger.connect(volume).connect(to);
+  return {
+    beep() {
+      volume.gain.setValueAtTime(0.45, context.currentTime);
+      volume.gain.setValueAtTime(0.15, context.currentTime + 0.1);
+    },
+  };
+}
+
 // A source that is stopped and made again goes on counting, so that a number going back is a fault.
 const numbers = {};
 
@@ -113,7 +138,7 @@ export function pattern(source, drawn = () => {}) {
     if (running) timer = setTimeout(draw, Math.max(0, start + count * 1000 / 30 - performance.now()));
   };
   draw();
-  return { stream, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
+  return { stream, canvas, written: () => numbers[source], stop: () => { running = false; clearTimeout(timer); } };
 }
 
 /** The SNR (dB) of the samples against their best sine at `frequency` plus DC, and its amplitude (as SipBridge.SineSnr). */

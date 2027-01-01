@@ -11,6 +11,7 @@
   <ItemGroup>
     <EmbeddedResource Include="index.html" LogicalName="index.html" />
     <EmbeddedResource Include="video.html" LogicalName="video.html" />
+    <EmbeddedResource Include="shared-tab.html" LogicalName="shared-tab.html" />
     <EmbeddedResource Include="browser.html" LogicalName="browser.html" />
     <EmbeddedResource Include="livekit.html" LogicalName="livekit.html" />
     <EmbeddedResource Include="video-source.js" LogicalName="video-source.js" />

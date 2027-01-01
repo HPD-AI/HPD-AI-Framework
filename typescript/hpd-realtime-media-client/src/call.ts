@@ -9,8 +9,8 @@ import { RealtimeMediaError } from './http.js';
 import { Playback } from './playback.js';
 import { NegotiationQueue, REQUEST_LIMIT_MS, Reconnection, Requests } from './queue.js';
 import {
-  LocalSource, capture, captureAgain, constraintsFor, isGone, isRefusal, isStream, listDevices, openDevices, readPermission,
-  recoverable, stopCaptured, trackOf,
+  LocalSource, capture, captureAgain, constraintsFor, isGone, isRefusal, isSound, isStream, listDevices, openDevices,
+  readPermission, recoverable, stopCaptured, trackOf,
 } from './sources.js';
 import type { Captured } from './sources.js';
 import { CallStats } from './stats.js';
@@ -22,6 +22,7 @@ import type {
   RealtimeCallState,
   RealtimeCallStats,
   ReconnectPolicy,
+  ScreenShareOptions,
   VideoRequest,
   VideoRequestSource,
 } from './types.js';
@@ -50,10 +51,21 @@ const encryptionFailed = (pc: RTCPeerConnection): boolean =>
 const hidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
 
 /** The order sections are first offered in. It says nothing to the server, which goes by their names. */
-const Roles: readonly MediaKind[] = ['audio', 'video', 'screen'];
+const Roles: readonly MediaKind[] = ['audio', 'video', 'screen', 'screenAudio'];
 
 /** What an offer names each section (`sections`, by its `mid`). */
-const SectionNames: Record<MediaKind, WebRtcSectionKind> = { audio: 'voice', video: 'camera', screen: 'screen' };
+const SectionNames: Record<MediaKind, WebRtcSectionKind> = { audio: 'voice', video: 'camera', screen: 'screen', screenAudio: 'screenAudio' };
+
+/**
+ * How each section is sent. As the server ranks them: when the network is narrow, the voice first, then the screen and its
+ * sound, then the camera. The screen's sound takes at most 128 kbit/s, whatever a server allows.
+ */
+const Encodings: Record<MediaKind, RTCRtpEncodingParameters> = {
+  audio: { priority: 'high' },
+  video: { priority: 'low' },
+  screen: { priority: 'medium' },
+  screenAudio: { priority: 'medium', maxBitrate: 128_000 },
+};
 
 /** The sections that send a picture, by the name requests use. */
 const RequestSources: Record<VideoRequestSource, MediaKind> = { camera: 'video', screen: 'screen' };
@@ -71,8 +83,8 @@ const ignore = (): void => undefined;
 
 /**
  * One call to a `WebRtcCallEndpoint`. It keeps the call id the server returns, trickles late candidates, restarts ICE
- * with the same id when the connection drops, opens a lost microphone or camera again, sends the microphone, camera and screen, and plays what the server
- * sends. Errors are {@link RealtimeMediaError}s carrying the server's reason.
+ * with the same id when the connection drops, opens a lost microphone or camera again, sends the microphone, camera, screen
+ * and its sound, and plays what the server sends. Errors are {@link RealtimeMediaError}s carrying the server's reason.
  *
  * ```ts
  * const call = await RealtimeCall.connect({ endpoint: '/offer', camera: true, receiveVideo: true, videoElement });
@@ -89,11 +101,13 @@ export class RealtimeCall {
     audio: new LocalSource('audio'),
     video: new LocalSource('video'),
     screen: new LocalSource('screen'),
+    screenAudio: new LocalSource('screenAudio'),
   };
   private readonly remote: Record<MediaKind, { track: MediaStreamTrack; stream: MediaStream } | null> = {
     audio: null,
     video: null,
     screen: null,
+    screenAudio: null,
   };
   private readonly playback: Playback;
   private readonly statistics = new CallStats();
@@ -228,6 +242,11 @@ export class RealtimeCall {
     return this.remote.screen?.stream ?? null;
   }
 
+  /** The sound of the server's screen, while it arrives. */
+  get remoteScreenAudio(): MediaStream | null {
+    return this.remote.screenAudio?.stream ?? null;
+  }
+
   /** The camera being sent, for a self view. */
   get localCamera(): MediaStream | null {
     return this.sources.video.stream;
@@ -285,23 +304,29 @@ export class RealtimeCall {
   }
 
   /**
-   * Shares the screen, beside the camera. Call it from a click: the browser asks what to share at once. The share ends
-   * with {@link stopScreenShare} or the browser's own control, which raises `local` with a null stream.
+   * Shares the screen, beside the camera, with the sound of what is shared. Call it from a click: the browser asks what to
+   * share at once. The share ends with {@link stopScreenShare} or the browser's own control, and when either of its two
+   * tracks ends; both raise `local` with a null stream. While a share is on, another call without a stream changes nothing.
+   *
+   * A browser may give no sound, and a server may take none: the picture is shared all the same, without an error.
+   *
+   * A stream of your own is shared instead of a capture: its first video track, and its first live audio track if it has
+   * one. The call never stops them.
    *
    * @throws {RealtimeMediaError} `media_unavailable` when nothing was shared, `media_not_supported` when the server
    * refuses video, `invalid_state` when the call is closed.
    */
-  shareScreen(): Promise<void> {
-    return this.set('screen', true);
+  shareScreen(share: ScreenShareOptions | MediaStream = {}): Promise<void> {
+    return isStream(share) ? this.set('screen', share) : this.set('screen', true, share.audio !== false);
   }
 
-  /** Stops sharing the screen. */
+  /** Stops sharing the screen and its sound. */
   stopScreenShare(): Promise<void> {
     return this.set('screen', false);
   }
 
   /**
-   * Starts or stops receiving the server's camera or avatar and its screen. The missing sections are added, or their
+   * Starts or stops receiving the server's camera or avatar, its screen and the screen's sound. The missing sections are added, or their
    * direction changed, and offered: ICE is not restarted and the voice goes on.
    *
    * @throws {RealtimeMediaError} `media_not_supported` when the server refuses video, `invalid_state` when the call is closed.
@@ -314,7 +339,8 @@ export class RealtimeCall {
       return Promise.reject(refusal('video'));
     }
     this.receiveVideo = receive;
-    return this.receiving(receive ? ['video', 'screen'] : [], ['video', 'screen']);
+    const pictures: MediaKind[] = ['video', 'screen', 'screenAudio'];
+    return this.receiving(receive ? pictures : [], pictures);
   }
 
   /**
@@ -388,7 +414,7 @@ export class RealtimeCall {
   }
 
   /**
-   * Reads round-trip time and, for the voice, the camera and the screen, what was sent and received. Sections are told
+   * Reads round-trip time and, for the voice, the camera, the screen and its sound, what was sent and received. Sections are told
    * apart by the transceivers this client holds. Counters are totals for the call, also across restarts.
    */
   stats(): Promise<RealtimeCallStats> {
@@ -518,7 +544,8 @@ export class RealtimeCall {
     }
   }
 
-  private set(kind: MediaKind, request: MediaRequest): Promise<void> {
+  /** `sound`: a screen is captured with its sound. */
+  private set(kind: MediaKind, request: MediaRequest, sound = false): Promise<void> {
     if (this.closed) {
       return Promise.reject(new RealtimeMediaError('invalid_state', 'The call is closed.'));
     }
@@ -536,7 +563,7 @@ export class RealtimeCall {
       && !this.sections[kind]?.refused) {
       return source.latest.then(() => this.negotiations.settled());
     }
-    return this.operate(source, generation => this.turnOn(source, request, generation));
+    return this.operate(source, generation => this.turnOn(source, request, generation, sound));
   }
 
   private operate(source: LocalSource, operation: (generation: number) => Promise<void>): Promise<void> {
@@ -549,15 +576,23 @@ export class RealtimeCall {
     return result;
   }
 
-  private async turnOn(source: LocalSource, request: true | MediaTrackConstraints | MediaStream, generation: number): Promise<void> {
+  /** A screen and its sound are one share: whatever changes the picture's source changes both. */
+  private partsOf(source: LocalSource): LocalSource[] {
+    return source.kind === 'screen' ? [source, this.sources.screenAudio] : [source];
+  }
+
+  private async turnOn(
+    source: LocalSource, request: true | MediaTrackConstraints | MediaStream, generation: number, sound: boolean,
+  ): Promise<void> {
     const wasOn = source.track !== null;
     source.wanted = true;
     source.opening = true;
-    const asked = request === true ? source.last : request;
+    // A screen is asked for anew each time: a stream shared before is not what `shareScreen()` means.
+    const asked = request === true && source.kind !== 'screen' ? source.last : request;
     let captured: Captured;
     try {
       // Not awaited before this call: the capture must start inside the caller's click.
-      captured = await capture(this.options, source, asked);
+      captured = await capture(this.options, source, asked, sound);
     } catch (error) {
       if (source.generation !== generation) {
         return this.overtaken(source, generation);
@@ -586,14 +621,19 @@ export class RealtimeCall {
       source.chosen = undefined;
     }
     this.adopt(source, captured);
-    this.apply(source.kind);
+    if (source.kind === 'screen') {
+      this.adoptShared(captured.sound);
+    }
+    for (const part of this.partsOf(source)) {
+      this.apply(part.kind);
+    }
     try {
       await this.negotiations.negotiate();
     } catch (error) {
       if (source.generation === generation && !wasOn) {
-        source.wanted = false;
-        this.release(source);
-        this.apply(source.kind);
+        for (const part of this.partsOf(source)) {
+          this.drop(part);
+        }
       }
       throw error;
     }
@@ -603,12 +643,30 @@ export class RealtimeCall {
   }
 
   private turnOff(source: LocalSource): Promise<void> {
+    for (const part of this.partsOf(source)) {
+      this.drop(part);
+    }
+    return this.negotiations.negotiate();
+  }
+
+  /** The sound that came with a new picture of the screen, or none: what an earlier share sent goes then. */
+  private adoptShared(sound: Captured | undefined): void {
+    const source = this.sources.screenAudio;
+    source.wanted = sound !== undefined;
+    if (sound) {
+      this.adopt(source, sound);
+    } else {
+      this.release(source);
+    }
+  }
+
+  /** The source sends nothing from now on. */
+  private drop(source: LocalSource): void {
     source.wanted = false;
     source.opening = false;
     this.forget(source);
     this.release(source);
     this.apply(source.kind);
-    return this.negotiations.negotiate();
   }
 
   /** A newer operation took over: the promise resolves when that one does. */
@@ -667,12 +725,15 @@ export class RealtimeCall {
       void this.reacquire(source);
       return;
     }
-    // A screen needs a click. A stream of the page's stays wanted, to be sent again if the call has to start over.
-    if (source.kind === 'screen') {
-      source.wanted = false;
+    if (source.kind === 'screen' || source.kind === 'screenAudio') {
+      // A screen needs a click, so the share is over: the end of either track ends both.
+      this.drop(this.sources.screen);
+      this.drop(this.sources.screenAudio);
+    } else {
+      // A stream of the page's stays wanted, to be sent again if the call has to start over.
+      this.release(source);
+      this.apply(source.kind);
     }
-    this.release(source);
-    this.apply(source.kind);
     void this.negotiations.negotiate().catch(error => this.emitError(error));
   }
 
@@ -921,6 +982,10 @@ export class RealtimeCall {
   private async reopen(): Promise<void> {
     for (const kind of Roles) {
       const source = this.sources[kind];
+      // A share ends as a whole, also one that ended without saying so.
+      if (kind === 'screen' && this.partsOf(source).some(part => part.track?.readyState === 'ended')) {
+        this.partsOf(source).forEach(part => this.drop(part));
+      }
       if (source.track?.readyState === 'ended') {
         source.lost = recoverable(source);
         source.failure = null;
@@ -947,17 +1012,17 @@ export class RealtimeCall {
   // Always addTransceiver, and the reference is kept: addTrack would put a screen into the unused camera section.
   private addSection(kind: MediaKind): Section {
     const source = this.sources[kind];
-    const stream = kind === 'screen' ? (this.screenStream ??= new MediaStream()) : (this.callStream ??= new MediaStream());
-    const transceiver = this.pc!.addTransceiver(source.track ?? (kind === 'audio' ? 'audio' : 'video'), {
+    const shared = kind === 'screen' || kind === 'screenAudio';
+    const stream = shared ? (this.screenStream ??= new MediaStream()) : (this.callStream ??= new MediaStream());
+    const transceiver = this.pc!.addTransceiver(source.track ?? (isSound(kind) ? 'audio' : 'video'), {
       direction: this.directionOf(kind),
       streams: [stream],
-      // As the server ranks them: when the network is narrow, the voice first, then the screen, then the camera.
-      sendEncodings: [{ priority: kind === 'audio' ? 'high' : kind === 'screen' ? 'medium' : 'low' }],
+      sendEncodings: [{ ...Encodings[kind] }],
     });
     transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
     const section = (this.sections[kind] = { transceiver, offered: null, refused: false });
     // Whoever offers video offers the control channel with it; a call that is only audio has none.
-    if (kind !== 'audio') {
+    if (!isSound(kind)) {
       this.control ??= this.createControl();
       this.request(kind);
     }
@@ -972,7 +1037,7 @@ export class RealtimeCall {
       for (const kind of needed) {
         const section = this.sections[kind];
         // A refused audio section cannot be revived, so another is added.
-        if (!section || (section.refused && kind === 'audio')) {
+        if (!section || (section.refused && isSound(kind))) {
           this.addSection(kind);
         }
       }
@@ -984,7 +1049,8 @@ export class RealtimeCall {
       }
     }
     await this.negotiations.negotiate();
-    const refused = needed.find(kind => this.sections[kind]?.refused);
+    // A server without screen sound does not refuse video.
+    const refused = needed.find(kind => kind !== 'screenAudio' && this.sections[kind]?.refused);
     if (refused) {
       throw refusal(refused);
     }
@@ -1078,7 +1144,7 @@ export class RealtimeCall {
     }
     const source = this.sources[kind];
     let section = this.sections[kind];
-    if (!section || (section.refused && kind === 'audio')) {
+    if (!section || (section.refused && isSound(kind))) {
       if (!source.track) {
         return;
       }
@@ -1111,7 +1177,16 @@ export class RealtimeCall {
       if (!section || section.offered === null) {
         continue;
       }
-      if (section.transceiver.currentDirection !== 'stopped') {
+      const current = section.transceiver.currentDirection;
+      if (kind === 'screenAudio') {
+        // Answered inactive, or refused: this server takes no screen sound. The picture goes on, and nothing is said.
+        section.refused ||= current === 'stopped';
+        if (sends(section.offered) && !sends(current)) {
+          this.drop(this.sources.screenAudio);
+        }
+        continue;
+      }
+      if (current !== 'stopped') {
         accepted = true;
         if (kind === 'audio') this.noAudio = false;
         continue;
@@ -1128,9 +1203,11 @@ export class RealtimeCall {
       this.noAudio ||= audio;
       this.noVideo ||= video;
       for (const kind of refused) {
-        this.sources[kind].wanted = false;
-        this.forget(this.sources[kind]);
-        this.release(this.sources[kind]);
+        for (const source of this.partsOf(this.sources[kind])) {
+          source.wanted = false;
+          this.forget(source);
+          this.release(source);
+        }
       }
       if (audio) this.emitError(refusal('audio'));
       if (video) this.emitError(refusal('video'));
@@ -1167,6 +1244,7 @@ export class RealtimeCall {
       audio: this.remote.audio?.track ?? null,
       video: this.remote.video?.track ?? null,
       screen: this.remote.screen?.track ?? null,
+      screenAudio: this.remote.screenAudio?.track ?? null,
     });
     for (const kind of changed) {
       this.emit('track', { kind, stream: this.remote[kind]?.stream ?? null });
@@ -1244,7 +1322,10 @@ export class RealtimeCall {
       const section = this.sections[kind];
       return section ? [[section, section.transceiver.direction]] : [];
     });
-    await pc.setLocalDescription(await pc.createOffer());
+    const offer = await pc.createOffer();
+    // The offer is changed before it is set, since a browser refuses a change afterwards.
+    const sound = this.sections.screenAudio;
+    await pc.setLocalDescription(sound && !sound.refused ? inStereo(offer, pc, sound.transceiver) : offer);
     if (gather) {
       await this.gathered(pc);
     }
@@ -1267,12 +1348,12 @@ export class RealtimeCall {
         sections[mid] = SectionNames[kind];
       }
     }
-    const offer = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...how };
+    const request = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...how };
     try {
       // The offer that makes the call may take its time; one for a call there is may vanish on a dead network.
       const response = this.id === null
-        ? await sendOffer(this.options, offer)
-        : await this.requests.run(gather, signal => sendOffer(this.options, offer, signal), how.restart_pc ? this.requests.newCallLimit() : REQUEST_LIMIT_MS);
+        ? await sendOffer(this.options, request)
+        : await this.requests.run(gather, signal => sendOffer(this.options, request, signal), how.restart_pc ? this.requests.newCallLimit() : REQUEST_LIMIT_MS);
       return pc !== this.pc || this.closed ? null : { pc, response, offered };
     } catch (error) {
       if (this.closed && this.id !== null) {
@@ -1312,11 +1393,12 @@ export class RealtimeCall {
     // The same sections as before, or those of the options at the start. The audio section comes first.
     const receiveVideo = this.receiveVideo;
     const present: Record<MediaKind, boolean> = previous
-      ? { audio: !!old.audio, video: !!old.video, screen: !!old.screen }
+      ? { audio: !!old.audio, video: !!old.video, screen: !!old.screen, screenAudio: !!old.screenAudio }
       : {
           audio: this.sends('audio') || this.receiveAudio,
           video: this.sends('video') || receiveVideo,
           screen: receiveVideo,
+          screenAudio: receiveVideo,
         };
     for (const kind of Roles) {
       if (present[kind]) {
@@ -1413,6 +1495,42 @@ export class RealtimeCall {
       }
     }
   }
+}
+
+const sends = (direction: RTCRtpTransceiverDirection | null): boolean => direction === 'sendrecv' || direction === 'sendonly';
+
+/**
+ * The offer with `stereo=1` (RFC 7587 section 6.1) in the section of the screen's sound, and in no other: a browser plays in
+ * stereo what it receives only when its own description says so, and the server sends stereo only then. The section has its
+ * `mid` here once it was offered before. A new one has none yet: the offer's new audio sections are then in the order their
+ * transceivers were made.
+ */
+function inStereo(offer: RTCSessionDescriptionInit, pc: RTCPeerConnection, transceiver: RTCRtpTransceiver): RTCSessionDescriptionInit {
+  const parts = (offer.sdp ?? '').split(/(?=^m=)/m);
+  const midOf = (part: string): string | undefined => /^a=mid:([^\r\n]+)/m.exec(part)?.[1];
+  let at: number;
+  if (transceiver.mid !== null) {
+    at = parts.findIndex(part => midOf(part) === transceiver.mid);
+  } else {
+    const transceivers = pc.getTransceivers();
+    const taken = new Set(transceivers.map(other => other.mid));
+    const unplaced = transceivers.filter(other => other.mid === null && other.currentDirection !== 'stopped' && other.receiver.track.kind === 'audio');
+    const open = parts.flatMap((part, index) => part.startsWith('m=audio ') && !taken.has(midOf(part) ?? '')
+      // A rejected section has port 0; so does one that is only in the bundle, which lives.
+      && (!part.startsWith('m=audio 0 ') || /^a=bundle-only/m.test(part)) ? [index] : []);
+    at = open[unplaced.indexOf(transceiver)] ?? -1;
+  }
+  const part = parts[at];
+  const opus = part === undefined ? null : /^a=rtpmap:(\d+) opus\/[^\r\n]*/im.exec(part);
+  if (part === undefined || !opus) {
+    return offer;
+  }
+  const fmtp = new RegExp(`^a=fmtp:${opus[1]} ([^\r\n]*)`, 'm');
+  const stated = fmtp.exec(part)?.[1];
+  parts[at] = stated === undefined
+    ? part.replace(opus[0], `${opus[0]}\r\na=fmtp:${opus[1]} stereo=1`)
+    : part.replace(fmtp, `a=fmtp:${opus[1]} ${[...stated.split(';').filter(value => !value.trim().startsWith('stereo=')), 'stereo=1'].join(';')}`);
+  return { type: offer.type, sdp: parts.join('') };
 }
 
 /** Whether a picture plays in a small window of its own, which is seen while the page is not. */

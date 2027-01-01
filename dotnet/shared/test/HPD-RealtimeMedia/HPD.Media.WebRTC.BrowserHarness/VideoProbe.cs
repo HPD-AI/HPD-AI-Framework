@@ -1,6 +1,6 @@
 // The video call of the harness: it plays a 600 Hz tone, writes a numbered camera and screen when told to, reads what the
-// browser sends on call.Video, call.Screen and call.Audio, and reports every picture and every window of sound at
-// /video/status. ci/browser-video.mjs drives it through /video/control.
+// browser sends on call.Video, call.Screen, call.Audio and call.ScreenAudio, and reports every picture and every window of
+// sound at /video/status. Told to, it plays a shared screen of its own: a picture and, on each side, a tone. ci/browser-video.mjs drives it through /video/control.
 
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
@@ -66,7 +66,10 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     private readonly Received camera = new(Source.PageCamera);
     private readonly Received screen = new(Source.PageScreen);
     private readonly Heard voice = new();
+    private readonly HeardSides screenSound = new();
     private readonly Tone tone = new();
+    private Task sharing = Task.CompletedTask;
+    private readonly TaskCompletionSource<CancellationToken> running = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool writeCamera;
     private volatile int writeScreen;
     private readonly TaskCompletionSource readCamera = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -93,12 +96,15 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 ReadCameraAsync(ended.Token),
                 ReadVideoAsync(call.Screen, screen, ended.Token),
                 ReadAudioAsync(ended.Token),
+                ReadScreenAudioAsync(ended.Token),
                 Task.Run(() => WriteVideoAsync(ended.Token), CancellationToken.None),
                 PlayToneAsync(ended.Token)
             ];
+            running.TrySetResult(ended.Token);
             await call.WaitForEndAsync(cancellationToken);
             await ended.CancelAsync();
             await Task.WhenAll(work);
+            await sharing;
         }
         catch (OperationCanceledException)
         {
@@ -135,6 +141,8 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 await call.Audio.ClearAsync();
                 break;
             case "underrun": tone.Stall(TimeSpan.FromMilliseconds(value)); break;
+            // So many seconds of a shared screen with its sound, call.PlayScreenAsync(audio, video).
+            case "screenPlay": sharing = PlayScreenAsync(value, await running.Task); break;
             default: throw new ArgumentException($"Unknown command {command}.");
         }
 
@@ -142,7 +150,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     }
 
     /// <summary>The counters, and every picture, window of sound and beep after the ones already read.</summary>
-    public object Status(int cameraSince, int screenSince, int windowSince, int beepSince)
+    public object Status(int cameraSince, int screenSince, int windowSince, int beepSince, int sidesSince, int sideBeepSince)
     {
         lock (gate)
         {
@@ -160,6 +168,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 camera = camera.Status(call.Video, cameraSince),
                 screen = screen.Status(call.Screen, screenSince),
                 audio = voice.Status(call.Audio.State, windowSince, beepSince),
+                screenAudio = screenSound.Status(call.ScreenAudio, sidesSince, sideBeepSince),
                 audioLost = call.Audio.Statistics.LostPackets,
                 roundTripMs = call.Statistics.RoundTripTime?.TotalMilliseconds,
                 bandwidth = browser?.PeerConnection.Transport.Bandwidth,
@@ -230,6 +239,51 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
         }
     }
 
+    private async Task ReadScreenAudioAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (AudioFrame frame in call.ScreenAudio.ReadAsync(cancellationToken))
+            {
+                lock (gate)
+                {
+                    screenSound.Add(frame, Now);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // A shared screen of HPD's: the server's numbered screen with a flash each second, and a tone on each side that is louder
+    // with each flash. Played once the page takes both.
+    private async Task PlayScreenAsync(int seconds, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (CallAudioState state in call.ScreenAudio.ReadStatesAsync(cancellationToken))
+            {
+                if (state.CanSend)
+                {
+                    break;
+                }
+            }
+
+            await call.PlayScreenAsync(new Sides(seconds), new Avatar(seconds, Source.ServerScreen), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (CallException) when (call.State is CallState.Closed or CallState.Failed)
+        {
+        }
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+        }
+    }
+
     // Both pictures at 30 frames a second of the source's own clock, whether or not the browser takes them.
     private async Task WriteVideoAsync(CancellationToken cancellationToken)
     {
@@ -289,7 +343,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 int avatar = Interlocked.Exchange(ref avatarSeconds, 0);
                 if (avatar > 0)
                 {
-                    await call.PlayAsync(new Beeps(avatar), new Avatar(avatar), cancellationToken);
+                    await call.PlayAsync(new Beeps(avatar), new Avatar(avatar, Source.ServerCamera), cancellationToken);
                 }
                 else
                 {
@@ -392,8 +446,54 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// The sound of HPD's shared screen, 20 ms at a read: 800 Hz on the left and 1300 Hz on the right, three times as loud for
+    /// the 100 ms that begin with each flash of <see cref="Avatar"/>'s pictures.
+    /// </summary>
+    private sealed class Sides(int seconds) : IAudioSource
+    {
+        private int position;
+
+        public AudioFormat Format { get; } = new()
+        {
+            SampleRate = SoundRate,
+            ChannelCount = 2,
+            SampleFormat = AudioSampleFormat.Pcm16
+        };
+
+        public bool CanChangeFormat => false;
+
+        public AudioSourceState State => position < seconds * SoundRate ? AudioSourceState.Open : AudioSourceState.Completed;
+
+        public ValueTask<AudioReadResult> ReadAsync(CancellationToken cancellationToken = default) =>
+            new(TryRead(out AudioFrame frame) ? new AudioReadResult { HasFrame = true, Frame = frame } : default);
+
+        public bool TryRead(out AudioFrame frame)
+        {
+            frame = default;
+            if (position >= seconds * SoundRate)
+            {
+                return false;
+            }
+
+            byte[] pcm = new byte[SoundRate / 50 * 4];
+            for (int i = 0; i < SoundRate / 50; i++, position++)
+            {
+                bool beep = position >= SoundRate * 29 / 30 && (position + (SoundRate / 30)) % SoundRate < SoundRate / 10;
+                double level = (beep ? 0.45 : 0.15) * short.MaxValue;
+                BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i * 4), (short)(Math.Sin(2 * Math.PI * HeardSides.ServerLeft * position / SoundRate) * level));
+                BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan((i * 4) + 2), (short)(Math.Sin(2 * Math.PI * HeardSides.ServerRight * position / SoundRate) * level));
+            }
+
+            frame = new AudioFrame { Data = pcm, Format = Format, SamplesPerChannel = SoundRate / 50 };
+            return true;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     /// <summary>The avatar's pictures, as fast as they are read: <c>call.PlayAsync</c> gives each its time.</summary>
-    private sealed class Avatar(int seconds) : IVideoSource
+    private sealed class Avatar(int seconds, int source) : IVideoSource
     {
         private readonly VideoFrameFormat format = new() { PixelFormat = VideoPixelFormat.I420, Width = Source.Width, Height = Source.Height };
         private readonly RecyclingVideoFramePool pool = new();
@@ -410,7 +510,7 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
 
             OwnedVideoFrame picture = pool.Rent(format);
             VideoFrame frame = picture.Frame;
-            Source.Render(frame.Y.Data.Span, Source.ServerCamera, ++number);
+            Source.Render(frame.Y.Data.Span, source, ++number);
             frame.U.Data.Span.Fill(128);
             frame.V.Data.Span.Fill(128);
             return new OwnedVideoFrame { Frame = frame with { CaptureTime = TimeSpan.FromSeconds((number - 1) / 30.0) }, Lease = picture.Lease };
@@ -459,6 +559,102 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     }
 
     /// <summary>
+    /// What arrives on call.ScreenAudio, side by side, from the page's 700 Hz on the left and 1100 Hz on the right: of 200 ms
+    /// windows (100 ms apart), how clean each side's own tone is, how large it is, and how much of the other side's is in it;
+    /// and the start of each louder stretch on the call's timeline.
+    /// </summary>
+    private sealed class HeardSides
+    {
+        // The tones of video-source.js: a change here is a change there.
+        public const int PageLeft = 700, PageRight = 1100, ServerLeft = 800, ServerRight = 1300;
+
+        private readonly List<short> left = [], right = [];
+        // [arrival (Unix ms), SNR left, amplitude left, amplitude of the right's tone in the left, and the same of the right]
+        private readonly List<double[]> windows = [];
+        // [CaptureTime (ms), arrival (Unix ms)]
+        private readonly List<double[]> beeps = [];
+        private int frames;
+        private int channels;
+        private int quiet;
+
+        public void Add(in AudioFrame frame, double now)
+        {
+            frames++;
+            channels = frame.Format.ChannelCount;
+            int rate = frame.Format.SampleRate;
+            double? captureMs = frame.CaptureTime?.TotalMilliseconds;
+            ReadOnlySpan<byte> data = frame.Data.Span;
+            int stride = channels * 2;
+            for (int offset = 0, index = 0; offset < data.Length; offset += stride, index++)
+            {
+                short first = BinaryPrimitives.ReadInt16LittleEndian(data[offset..]);
+                short second = channels > 1 ? BinaryPrimitives.ReadInt16LittleEndian(data[(offset + 2)..]) : first;
+                left.Add(first);
+                right.Add(second);
+                // Between the page's two levels, 0.15 and 0.45 of full.
+                if (Math.Max(Math.Abs((int)first), Math.Abs((int)second)) > 9830)
+                {
+                    if (quiet > rate * 3 / 10 && captureMs is { } start)
+                    {
+                        beeps.Add([start + (index * 1000.0 / rate), now]);
+                    }
+
+                    quiet = 0;
+                }
+                else
+                {
+                    quiet++;
+                }
+            }
+
+            while (left.Count >= rate / 5)
+            {
+                short[] l = [.. left.Take(rate / 5)], r = [.. right.Take(rate / 5)];
+                left.RemoveRange(0, rate / 10);
+                right.RemoveRange(0, rate / 10);
+                (double leftSnr, double leftOwn) = OwnTone(l, rate, PageLeft);
+                (double rightSnr, double rightOwn) = OwnTone(r, rate, PageRight);
+                windows.Add(
+                [
+                    now, leftSnr, Math.Round(leftOwn), Math.Round(SipBridge.SineSnr(l, rate, PageRight).Amplitude),
+                    rightSnr, Math.Round(rightOwn), Math.Round(SipBridge.SineSnr(r, rate, PageLeft).Amplitude)
+                ]);
+            }
+        }
+
+        // A browser may play a tone a little faster or slower than it was made, which against the exact frequency would count as
+        // noise (video-watch.js, tone): it is looked for within 0.5 %, to 0.05 Hz.
+        private static (double Snr, double Amplitude) OwnTone(short[] samples, int rate, double frequency)
+        {
+            double low = frequency * 0.995, high = frequency * 1.005;
+            while (high - low > 0.05)
+            {
+                double third = (high - low) / 3;
+                if (SipBridge.SineSnr(samples, rate, low + third).Snr < SipBridge.SineSnr(samples, rate, high - third).Snr)
+                {
+                    low += third;
+                }
+                else
+                {
+                    high -= third;
+                }
+            }
+
+            (double snr, double amplitude) = SipBridge.SineSnr(samples, rate, (low + high) / 2);
+            return (double.IsFinite(snr) ? Math.Round(snr, 2) : -99, amplitude);
+        }
+
+        public object Status(CallAudio audio, int windowSince, int beepSince) => new
+        {
+            state = audio.State,
+            frames,
+            channels,
+            windows = windows.Skip(windowSince).ToArray(),
+            beeps = beeps.Skip(beepSince).ToArray()
+        };
+    }
+
+    /// <summary>
     /// What arrives on call.Audio: the SNR of the page's 440 Hz tone over 200 ms windows (100 ms apart), how much of 1500 Hz is
     /// in each (the tone of a second audio section, which must never be there), the start of each beep on the call's timeline,
     /// and how much of that timeline no frame covers.
@@ -466,7 +662,8 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
     private sealed class Heard
     {
         private readonly List<short> window = [];
-        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz, loudness (RMS) of everything]
+        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz, loudness (RMS) of everything,
+        //  the larger amplitude of the two tones of the page's shared screen]
         private readonly List<double[]> windows = [];
         // [CaptureTime (ms), arrival (Unix ms)]
         private readonly List<double[]> beeps = [];
@@ -530,7 +727,9 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 (_, double other) = SipBridge.SineSnr(samples, rate, 1500);
                 // A window of digital silence has no ratio; JSON has no infinity.
                 double loudness = Math.Sqrt(samples.Average(static sample => (double)sample * sample));
-                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other), Math.Round(loudness)]);
+                double shared = Math.Max(SipBridge.SineSnr(samples, rate, HeardSides.PageLeft).Amplitude,
+                    SipBridge.SineSnr(samples, rate, HeardSides.PageRight).Amplitude);
+                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other), Math.Round(loudness), Math.Round(shared)]);
             }
         }
 

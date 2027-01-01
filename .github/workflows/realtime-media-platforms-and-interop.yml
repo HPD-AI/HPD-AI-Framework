@@ -260,7 +260,7 @@ jobs:
 
   # Every browser path of video and recovery, in each browser, through the runners' own browsers and WebDrivers (V-S5 design 8,
   # V-S8 designs 6 and 7). Nothing is downloaded for them, and a browser that does not start fails the job. What a browser cannot
-  # do is reported as not run. About eighteen minutes of paths; the recovery paths' cuts of 25 and 60 s are more than half.
+  # do is reported as not run. About twenty minutes of paths; the recovery paths' cuts of 25 and 60 s are more than half.
   browser-video:
     name: ${{ matrix.browser }} video and recovery (${{ matrix.os }})
     if: ${{ !inputs.pbx_probe }}
