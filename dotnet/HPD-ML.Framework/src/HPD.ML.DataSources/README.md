@@ -114,7 +114,8 @@ var cached = data.Where(House.Size > 0).CacheTo("sized.parquet");
 ```
 
 Rows are gathered into row groups of `RowGroupBytes` and written column by column, so one row group is held in memory,
-however large the data is. Each chunk gets a dictionary if that makes it smaller. Statistics, the page index and page
+however large the data is. Columns are encoded at once, on as many threads as `Threads` says (one per processor unless
+given), and the file is the same whatever that is. Each chunk gets a dictionary if that makes it smaller. Statistics, the page index and page
 checksums are written. The file is written beside the one named and renamed when it is whole.
 
 Every type that is read is written and read back as it was, missing values included; vectors keep their shape and

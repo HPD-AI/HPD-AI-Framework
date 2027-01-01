@@ -97,16 +97,16 @@ internal sealed class WriteNode
     private static LeafBuffer MakeLeaf(string column, DataType type, int definition, int repetition)
     {
         // "Unchanged": the value is stored as the column holds it, so a run of values is copied.
-        LeafBuffer Fixed<TFrom, T>(PhysicalType physical, Func<TFrom, T> convert, Comparison<T> compare, int length = 0, bool unchanged = false)
-            where TFrom : unmanaged where T : unmanaged
-            => new FixedLeaf<TFrom, T>(convert, compare, unchanged)
+        LeafBuffer Fixed<TFrom, T, TOrder>(PhysicalType physical, Func<TFrom, T> convert, int length = 0, bool unchanged = false)
+            where TFrom : unmanaged where T : unmanaged where TOrder : struct, ILeafOrder<T>
+            => new FixedLeaf<TFrom, T, TOrder>(convert, unchanged)
             {
                 MaxDefinition = definition, MaxRepetition = repetition, Physical = physical, TypeLength = length
             };
         LeafBuffer Same<T>(PhysicalType physical) where T : unmanaged, IComparable<T>
-            => Fixed<T, T>(physical, v => v, (a, b) => a.CompareTo(b), unchanged: true);
+            => Fixed<T, T, Natural<T>>(physical, v => v, unchanged: true);
         LeafBuffer Int<TFrom>(Func<TFrom, int> convert) where TFrom : unmanaged
-            => Fixed<TFrom, int>(PhysicalType.Int32, convert, (a, b) => a.CompareTo(b));
+            => Fixed<TFrom, int, Natural<int>>(PhysicalType.Int32, convert);
 
         switch (type.Kind)
         {
@@ -117,10 +117,10 @@ internal sealed class WriteNode
             case DataKind.UInt8: return Int<byte>(v => v);
             case DataKind.UInt16: return Int<ushort>(v => v);
             // Unsigned numbers are stored with the same bits, and ordered as unsigned.
-            case DataKind.UInt32: return Fixed<uint, int>(PhysicalType.Int32, v => unchecked((int)v), (a, b) => ((uint)a).CompareTo((uint)b));
+            case DataKind.UInt32: return Fixed<uint, int, Unsigned32>(PhysicalType.Int32, v => unchecked((int)v));
             case DataKind.Int64: return Same<long>(PhysicalType.Int64);
-            case DataKind.UInt64: return Fixed<ulong, long>(PhysicalType.Int64, v => unchecked((long)v), (a, b) => ((ulong)a).CompareTo((ulong)b));
-            case DataKind.Float16: return Fixed<Half, Half>(PhysicalType.FixedLenByteArray, v => v, (a, b) => a.CompareTo(b), 2, unchanged: true);
+            case DataKind.UInt64: return Fixed<ulong, long, Unsigned64>(PhysicalType.Int64, v => unchecked((long)v));
+            case DataKind.Float16: return Fixed<Half, Half, Natural<Half>>(PhysicalType.FixedLenByteArray, v => v, 2, unchanged: true);
             case DataKind.Float32: return Same<float>(PhysicalType.Float);
             case DataKind.Float64: return Same<double>(PhysicalType.Double);
             case DataKind.Time or DataKind.Timestamp when type.Unit == TimeUnit.Second:
@@ -136,17 +136,15 @@ internal sealed class WriteNode
                 Int128 Checked(Int128 v) => v > -most && v < most ? v
                     : throw new InvalidOperationException($"Column '{column}' holds {v}, which has more than its {type.Precision} digits.");
                 if (type.Precision <= 9)
-                    return Fixed<Int128, int>(PhysicalType.Int32, v => (int)Checked(v), (a, b) => a.CompareTo(b));
+                    return Fixed<Int128, int, Natural<int>>(PhysicalType.Int32, v => (int)Checked(v));
                 if (type.Precision <= 18)
-                    return Fixed<Int128, long>(PhysicalType.Int64, v => (long)Checked(v), (a, b) => a.CompareTo(b));
+                    return Fixed<Int128, long, Natural<long>>(PhysicalType.Int64, v => (long)Checked(v));
                 // Big-endian, and no longer than the digits need.
-                return Fixed<Int128, Int128>(PhysicalType.FixedLenByteArray, v => BinaryPrimitives.ReverseEndianness(Checked(v)),
-                    (a, b) => BinaryPrimitives.ReverseEndianness(a).CompareTo(BinaryPrimitives.ReverseEndianness(b)),
+                return Fixed<Int128, Int128, ReversedDecimal>(PhysicalType.FixedLenByteArray, v => BinaryPrimitives.ReverseEndianness(Checked(v)),
                     DecimalBytes(type.Precision));
             }
             case DataKind.Uuid:
-                return Fixed<UInt128, UInt128>(PhysicalType.FixedLenByteArray, BinaryPrimitives.ReverseEndianness,
-                    (a, b) => BinaryPrimitives.ReverseEndianness(a).CompareTo(BinaryPrimitives.ReverseEndianness(b)), 16);
+                return Fixed<UInt128, UInt128, ReversedUuid>(PhysicalType.FixedLenByteArray, BinaryPrimitives.ReverseEndianness, 16);
             case DataKind.Text or DataKind.Bytes or DataKind.Categorical:
                 return new BytesLeaf { MaxDefinition = definition, MaxRepetition = repetition, Physical = PhysicalType.ByteArray };
             case DataKind.Sparse:
@@ -161,20 +159,12 @@ internal sealed class WriteNode
     /// <summary>Some rows of a top-level column.</summary>
     public void AddRows(ColumnData column, int start, int count)
     {
-        // Numbers without a gap are copied as a block.
-        if (Leaf is not (null or BytesLeaf) && AllThere(column.Validity, start, count))
-            Leaf.AddRun(column, start, count, 0, 0);
+        // A column that is one leaf takes its rows as a block.
+        if (Leaf is not null)
+            Leaf.AddRows(column, start, count);
         else
             for (int row = start; row < start + count; row++)
                 Add(column, row, 0);
-
-        static bool AllThere(Validity validity, int start, int count)
-        {
-            for (int row = start; row < start + count; row++)
-                if (!validity[row])
-                    return false;
-            return true;
-        }
     }
 
     /// <summary>The value at a row, or no value, with what is below it.</summary>
@@ -274,6 +264,29 @@ internal sealed class WriteNode
         PhysicalType.FixedLenByteArray => leaf.TypeLength,
         _ => 8
     };
+
+    /// <summary>The sum of <see cref="RowBytes"/> over some rows.</summary>
+    public long RangeBytes(ColumnData column, int start, int count)
+    {
+        // Numbers and vectors take the same for every row that is there, and 2 for one that is not.
+        int each = Kind == NodeKind.Leaf && Leaf is not BytesLeaf ? 2 + ValueBytes(Leaf!)
+            : Type.Kind == DataKind.Vector ? Type.Size * (2 + ValueBytes(Children[0].Leaf!))
+            : 0;
+        if (each > 0)
+            return (long)count * each - (long)LeafBuffer.Missing(column.Validity, start, count) * (each - 2);
+        long sum = 0;
+        if (Leaf is BytesLeaf)
+        {
+            var text = column.Text();
+            var validity = column.Validity;
+            for (int row = start; row < start + count; row++)
+                sum += validity[row] ? 6 + text[row].Length : 2;
+            return sum;
+        }
+        for (int row = start; row < start + count; row++)
+            sum += RowBytes(column, row);
+        return sum;
+    }
 
     /// <summary>About the bytes that a row adds to the buffers: its values plain and two bytes of levels each.</summary>
     public long RowBytes(ColumnData column, int row)

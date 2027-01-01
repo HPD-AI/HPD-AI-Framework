@@ -1,5 +1,6 @@
 namespace HPD.ML.DataSources;
 
+using System.Runtime.ExceptionServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -76,7 +77,10 @@ public static class ParquetWriter
         private readonly Stream _file;
         private readonly WriteNode[] _columns;
         private readonly ParquetWriteOptions _options;
-        private readonly ChunkWriter _chunks;
+        // One for each thread that encodes, and with more than one, a place for each leaf's chunk until it is written.
+        private readonly ChunkWriter[] _chunks;
+        private readonly MemoryStream[] _held;
+        private readonly (LeafBuffer Leaf, string[] Path, DataType Type)[] _leaves;
         private readonly MemoryReservation _reservation;
         private readonly List<(List<WrittenChunk> Chunks, int Rows)> _groups = [];
         private int _rows;
@@ -85,7 +89,13 @@ public static class ParquetWriter
         public Writing(Stream file, WriteNode[] columns, ParquetWriteOptions options)
         {
             (_file, _columns, _options) = (file, columns, options);
-            _chunks = new(options, file);
+            _leaves = [.. columns.SelectMany(LeavesOf)];
+            _chunks = new ChunkWriter[Math.Min(options.Threads ?? Environment.ProcessorCount, _leaves.Length)];
+            for (int i = 0; i < _chunks.Length; i++)
+                _chunks[i] = new(options);
+            _held = new MemoryStream[_chunks.Length > 1 ? _leaves.Length : 0];
+            for (int i = 0; i < _held.Length; i++)
+                _held[i] = new();
             _reservation = (options.Pool ?? BatchPool.Shared).Reserve();
             _file.Write("PAR1"u8);
         }
@@ -93,7 +103,7 @@ public static class ParquetWriter
         public void Data(IDataHandle data, DataField[] fields, CancellationToken ct)
         {
             // Names are unique, so asking for them gives the visible columns in their order.
-            var read = new ReadOptions { Columns = [.. fields.Select(f => f.Name)], Pool = _options.Pool };
+            var read = new ReadOptions { Columns = [.. fields.Select(f => f.Name)], Pool = _options.Pool, Threads = _options.Threads };
             foreach (var batch in data.Batches(read, ct))
                 using (batch)
                 {
@@ -102,7 +112,18 @@ public static class ParquetWriter
                     {
                         ct.ThrowIfCancellationRequested();
                         // The rows that still go into this row group, and at least one into an empty one.
+                        // Mostly all the rest do, which is found column by column rather than row by row.
                         int end = start;
+                        int most = Math.Min(batch.Rows - start, _options.RowGroupRows - _rows);
+                        long all = 0;
+                        for (int c = 0; c < _columns.Length; c++)
+                            all += _columns[c].RangeBytes(batch[c], start, most);
+                        if (_bytes + all <= _options.RowGroupBytes)
+                        {
+                            _bytes += all;
+                            end += most;
+                        }
+                        else
                         while (end < batch.Rows && _rows + (end - start) < _options.RowGroupRows)
                         {
                             long bytes = 0;
@@ -122,18 +143,22 @@ public static class ParquetWriter
                         _rows += end - start;
                         Reserve();
                         if (end < batch.Rows || _rows >= _options.RowGroupRows)
-                            Group();
+                            Group(ct);
                         start = end;
                     }
                 }
             if (_rows > 0)
-                Group();
+                Group(ct);
         }
 
         // What the buffers hold counts against the pool's budget.
         private void Reserve()
         {
-            long held = _chunks.Memory;
+            long held = 0;
+            foreach (var chunks in _chunks)
+                held += chunks.Memory;
+            foreach (var chunk in _held)
+                held += chunk.Capacity;
             foreach (var column in _columns)
                 foreach (var leaf in column.Leaves)
                     held += leaf.Memory;
@@ -141,11 +166,9 @@ public static class ParquetWriter
                 _reservation.Grow(held - _reservation.Bytes);
         }
 
-        private void Group()
+        private void Group(CancellationToken ct)
         {
-            var chunks = new List<WrittenChunk>();
-            foreach (var column in _columns)
-                Chunks(column, chunks);
+            var chunks = Chunks(ct);
             _groups.Add((chunks, _rows));
             _total += _rows;
             Reserve();
@@ -155,13 +178,56 @@ public static class ParquetWriter
             (_rows, _bytes) = (0, 0);
         }
 
-        private void Chunks(WriteNode node, List<WrittenChunk> into)
+        private static IEnumerable<(LeafBuffer, string[], DataType)> LeavesOf(WriteNode node)
+            => node.Leaf is { } leaf ? [(leaf, node.LeafPath, node.Type)] : node.Children.SelectMany(LeavesOf);
+
+        // Writes the row group's chunks in the columns' order, whichever way they are encoded.
+        private List<WrittenChunk> Chunks(CancellationToken ct)
         {
-            if (node.Leaf is { } leaf)
-                into.Add(_chunks.Write(leaf, node.LeafPath, node.Type, _rows));
-            else
-                foreach (var child in node.Children)
-                    Chunks(child, into);
+            var chunks = new WrittenChunk[_leaves.Length];
+            // What encoding at once takes beside the gathered rows, at most: each chunk held compressed, and buffers for
+            // each thread. Where the pool's budget has no room for it, one column is done after another, which needs less.
+            using var extra = (_options.Pool ?? BatchPool.Shared).Reserve();
+            bool together = _chunks.Length > 1 && extra.TryGrow(2 * _bytes + _chunks.Length
+                * (8L * _rows + 4 * Math.Min(_options.PageBytes, _bytes) + 6 * Math.Min(_options.DictionaryBytes, _bytes)));
+            // A row that is over the limit on its own may give chunks that only a file holds.
+            if (!together || _bytes > _options.RowGroupBytes)
+            {
+                for (int i = 0; i < chunks.Length; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var (leaf, path, type) = _leaves[i];
+                    chunks[i] = _chunks[0].Write(leaf, path, type, _rows, _file);
+                }
+                return [.. chunks];
+            }
+            int next = -1;
+            try
+            {
+                Parallel.For(0, _chunks.Length, new ParallelOptions { MaxDegreeOfParallelism = _chunks.Length, CancellationToken = ct }, worker =>
+                {
+                    for (int i; (i = Interlocked.Increment(ref next)) < _leaves.Length;)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var (leaf, path, type) = _leaves[i];
+                        _held[i].SetLength(0);
+                        chunks[i] = _chunks[worker].Write(leaf, path, type, _rows, _held[i]);
+                    }
+                });
+            }
+            catch (AggregateException errors)
+            {
+                ExceptionDispatchInfo.Throw(errors.InnerExceptions[0]);
+            }
+            // What is held now is counted as it is, in place of the estimate.
+            extra.Dispose();
+            Reserve();
+            for (int i = 0; i < chunks.Length; i++)
+            {
+                chunks[i].Move(_file.Position);
+                _file.Write(_held[i].GetBuffer(), 0, (int)_held[i].Length);
+            }
+            return [.. chunks];
         }
 
         public void Finish(IReadOnlyDictionary<string, string> values)
@@ -202,6 +268,11 @@ public static class ParquetWriter
             return places;
         }
 
-        public void Dispose() => _reservation.Dispose();
+        public void Dispose()
+        {
+            foreach (var chunks in _chunks)
+                chunks.Dispose();
+            _reservation.Dispose();
+        }
     }
 }

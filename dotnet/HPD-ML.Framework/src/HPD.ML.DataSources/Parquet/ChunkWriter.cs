@@ -3,6 +3,7 @@ namespace HPD.ML.DataSources;
 using System.Buffers.Binary;
 using System.IO.Hashing;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using HPD.ML.Abstractions;
 
@@ -29,13 +30,24 @@ internal sealed class WrittenChunk
     public List<(long Offset, int Size, long FirstRow)> Pages = [];
     /// <summary>For the column index, or null where a page has values that no minimum covers.</summary>
     public List<(bool Empty, byte[] Min, byte[] Max, long Nulls, long Nans)>? Index = [];
+
+    /// <summary>Moves the offsets by where a chunk that was written on its own comes to be.</summary>
+    public void Move(long by)
+    {
+        if (Dictionary)
+            DictionaryPage += by;
+        DataPage += by;
+        var pages = CollectionsMarshal.AsSpan(Pages);
+        for (int i = 0; i < pages.Length; i++)
+            pages[i].Offset += by;
+    }
 }
 
 /// <summary>
 /// Writes the buffered values of one leaf as a column chunk. The whole chunk is at hand, so whether it gets a
 /// dictionary is decided once and no chunk changes its encoding on the way.
 /// </summary>
-internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
+internal sealed class ChunkWriter(ParquetWriteOptions options) : IDisposable
 {
     private const int StatisticsBytes = 64;
 
@@ -45,11 +57,19 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
     private readonly Appending<int> _codes = new();
     private readonly Appending<int> _entries = new();       // for each code, the number of the value that is its first
     private readonly ThriftWriter _header = new();
+    private readonly DictionaryTable _table = new();
+    private readonly PageCompressor _compressor = new(options.Compression);
 
-    public long Memory => _page.Capacity + _packed.Capacity + _levels.Capacity + _codes.Capacity + _entries.Capacity;
+    public long Memory => _page.Capacity + _packed.Capacity + _levels.Capacity + _codes.Capacity + _entries.Capacity + _table.Memory;
 
-    public WrittenChunk Write(LeafBuffer leaf, string[] path, DataType type, int rows)
+    public void Dispose() => _compressor.Dispose();
+
+    private Stream _file = Stream.Null;
+
+    /// <summary>Writes a chunk at the place where <paramref name="file"/> is, which its offsets are in.</summary>
+    public WrittenChunk Write(LeafBuffer leaf, string[] path, DataType type, int rows, Stream file)
     {
+        _file = file;
         var chunk = new WrittenChunk { Leaf = leaf, Path = path, Values = leaf.Definitions.Count };
         bool dictionary = Dictionary(leaf);
         chunk.Dictionary = dictionary;
@@ -70,25 +90,23 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
         var whole = new Bounds();
         int entry = 0, value0 = 0;
         long row = 0;
+        // What a value adds to a page: the same for each, or -1 where it has to be asked.
+        int size = dictionary ? (width + 7) / 8 : leaf.FixedPlain;
         while (entry < definitions.Length)
         {
             // A page ends where it is full, and only where a row ends.
             int first = entry, value = value0;
             long firstRow = row, bytes = 0;
             int pageRows = 0;
-            var bounds = new Bounds();
             do
             {
                 do
                 {
                     if (definitions[entry] == leaf.MaxDefinition)
                     {
-                        Take(leaf, value, ref bounds);
-                        bytes += dictionary ? (width + 7) / 8 : leaf.PlainBytes(value, value + 1);
+                        bytes += size >= 0 ? size : leaf.LengthPlain(value);
                         value++;
                     }
-                    else
-                        bounds.Nulls++;
                     entry++;
                 }
                 while (entry < definitions.Length && leaf.MaxRepetition > 0 && repetitions[entry] != 0);
@@ -97,6 +115,8 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
             }
             while (entry < definitions.Length && pageRows < options.PageRows
                 && bytes + (entry - first) * (leaf.MaxRepetition > 0 ? 2 : 1) / 4 < options.PageBytes);
+            var bounds = new Bounds { Nulls = entry - first - (value - value0) };
+            leaf.Scan(value0, value, ref bounds);
 
             _page.Clear();
             if (leaf.MaxRepetition > 0)
@@ -138,19 +158,6 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
         return chunk;
     }
 
-    private static void Take(LeafBuffer leaf, int value, ref Bounds bounds)
-    {
-        if (leaf.Floating && leaf.IsNaN(value))
-        {
-            bounds.Nans++;
-            return;
-        }
-        if (bounds.Min < 0 || leaf.Compare(value, bounds.Min) < 0)
-            bounds.Min = value;
-        if (bounds.Max < 0 || leaf.Compare(value, bounds.Max) > 0)
-            bounds.Max = value;
-    }
-
     // V1 data pages: each kind of level after its length.
     private void Levels(ReadOnlySpan<byte> levels, int most)
     {
@@ -168,7 +175,7 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
         {
             _packed.Clear();
             var to = _packed.Extend(Compression.Bound(options.Compression, body.Length));
-            body = to[..Compression.Compress(options.Compression, body, to)];
+            body = to[.._compressor.Compress(body, to)];
         }
 
         _header.Clear();
@@ -188,8 +195,8 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
         _header.End();
         _header.Stop();
 
-        file.Write(_header.Written);
-        file.Write(body);
+        _file.Write(_header.Written);
+        _file.Write(body);
         chunk.Uncompressed += _header.Written.Length + (long)_page.Count;
         chunk.Compressed += _header.Written.Length + (long)body.Length;
     }
@@ -263,36 +270,12 @@ internal sealed class ChunkWriter(ParquetWriteOptions options, Stream file)
         int values = leaf.Values;
         if (options.DictionaryBytes == 0 || values == 0 || leaf.Physical == PhysicalType.Boolean)
             return false;
-        // Values are the same if their bytes are, so that -0 and NaNs of several kinds stay as they were.
-        var codes = new Dictionary<int, int>(new SameBytes(leaf));
+        if (!leaf.Encode(_table, options.DictionaryBytes, _codes.Extend(values), _entries))
+            return false;
         long bytes = 0;
-        var to = _codes.Extend(values);
-        for (int i = 0; i < values; i++)
-        {
-            if (!codes.TryGetValue(i, out int code))
-            {
-                bytes += leaf.PlainBytes(i, i + 1);
-                if (bytes > options.DictionaryBytes)
-                    return false;
-                codes.Add(i, code = _entries.Count);
-                _entries.Add(i);
-            }
-            to[i] = code;
-        }
+        foreach (int value in _entries.Written)
+            bytes += leaf.LengthPlain(value);
         int width = Math.Max(1, 32 - BitOperations.LeadingZeroCount((uint)Math.Max(_entries.Count - 1, 0)));
         return bytes + ((long)values * width + 7) / 8 < leaf.PlainBytes(0, values);
-    }
-
-    /// <summary>Values of the buffer by their number, equal where their bytes are.</summary>
-    private sealed class SameBytes(LeafBuffer leaf) : IEqualityComparer<int>
-    {
-        public bool Equals(int a, int b) => leaf.Bytes(a).SequenceEqual(leaf.Bytes(b));
-
-        public int GetHashCode(int value)
-        {
-            var hash = new HashCode();
-            hash.AddBytes(leaf.Bytes(value));
-            return hash.ToHashCode();
-        }
     }
 }

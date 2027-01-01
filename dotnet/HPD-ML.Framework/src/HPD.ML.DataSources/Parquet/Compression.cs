@@ -29,35 +29,6 @@ internal static class Compression
         _ => Codec.Uncompressed
     };
 
-    /// <summary>Compresses into <paramref name="to"/>, of at least <see cref="Bound"/> bytes, and says how many it took.</summary>
-    public static int Compress(ParquetCompression compression, ReadOnlySpan<byte> from, Span<byte> to)
-    {
-        switch (compression)
-        {
-            case ParquetCompression.Snappy:
-                return Snappy.Compress(from, to);
-            case ParquetCompression.Lz4:
-                return from.IsEmpty ? 0 : LZ4Codec.Encode(from, to) is > 0 and var size ? size : throw new InvalidOperationException("LZ4 could not compress a page.");
-            case ParquetCompression.Zstd:
-#if NET11_0_OR_GREATER
-                return ZstandardEncoder.TryCompress(from, to, out int written) ? written : throw new InvalidOperationException("Zstandard could not compress a page.");
-#else
-                using (var compressor = new ZstdSharp.Compressor())
-                    return compressor.Wrap(from, to);
-#endif
-            case ParquetCompression.Gzip:
-            {
-                var buffer = new MemoryStream();
-                using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
-                    gzip.Write(from);
-                buffer.GetBuffer().AsSpan(0, (int)buffer.Length).CopyTo(to);
-                return (int)buffer.Length;
-            }
-            default:
-                throw new NotSupportedException($"There is no compression {compression}.");
-        }
-    }
-
     /// <summary>Fills <paramref name="to"/>, which has the size that the page says, with exactly that many bytes.</summary>
     public static void Decompress(Codec codec, ReadOnlyMemory<byte> from, Span<byte> to)
     {
@@ -116,4 +87,53 @@ internal static class Compression
         return decompressor.TryUnwrap(from, to, out int written) && written == to.Length;
     }
 #endif
+}
+
+/// <summary>
+/// Compresses the pages that one thread writes, and keeps what that takes from page to page. Each page is compressed on
+/// its own, so its bytes are the same whichever instance compresses it.
+/// </summary>
+internal sealed class PageCompressor(ParquetCompression compression) : IDisposable
+{
+#if !NET11_0_OR_GREATER
+    private ZstdSharp.Compressor? _zstd;
+#endif
+
+    /// <summary>
+    /// Compresses into <paramref name="to"/>, of at least <see cref="Compression.Bound"/> bytes, and says how many it
+    /// took.
+    /// </summary>
+    public int Compress(ReadOnlySpan<byte> from, Span<byte> to)
+    {
+        switch (compression)
+        {
+            case ParquetCompression.Snappy:
+                return Snappy.Compress(from, to);
+            case ParquetCompression.Lz4:
+                return from.IsEmpty ? 0 : LZ4Codec.Encode(from, to) is > 0 and var size ? size : throw new InvalidOperationException("LZ4 could not compress a page.");
+            case ParquetCompression.Zstd:
+#if NET11_0_OR_GREATER
+                return ZstandardEncoder.TryCompress(from, to, out int written) ? written : throw new InvalidOperationException("Zstandard could not compress a page.");
+#else
+                return (_zstd ??= new()).Wrap(from, to);
+#endif
+            case ParquetCompression.Gzip:
+            {
+                var buffer = new MemoryStream();
+                using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
+                    gzip.Write(from);
+                buffer.GetBuffer().AsSpan(0, (int)buffer.Length).CopyTo(to);
+                return (int)buffer.Length;
+            }
+            default:
+                throw new NotSupportedException($"There is no compression {compression}.");
+        }
+    }
+
+    public void Dispose()
+    {
+#if !NET11_0_OR_GREATER
+        _zstd?.Dispose();
+#endif
+    }
 }

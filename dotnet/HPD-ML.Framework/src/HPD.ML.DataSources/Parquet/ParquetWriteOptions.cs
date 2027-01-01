@@ -38,6 +38,14 @@ public sealed record ParquetWriteOptions
     /// <summary>Write each page's CRC-32.</summary>
     public bool PageChecksums { get; init; } = true;
 
+    /// <summary>
+    /// How many columns of a row group may be encoded and compressed at once; by default one per processor. It never
+    /// changes what is written. With more than one, each column chunk is held compressed until it is its turn to be
+    /// written, and each thread has buffers of its own; a row group for which the pool's budget has no room for that is
+    /// encoded one column at a time. It is also how many blocks of the data may be read at once.
+    /// </summary>
+    public int? Threads { get; init; }
+
     /// <summary>The pool to read the data with, against whose budget the writer's memory counts.</summary>
     public BatchPool? Pool { get; init; }
 
@@ -51,6 +59,8 @@ public sealed record ParquetWriteOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(PageRows);
         ArgumentOutOfRangeException.ThrowIfNegative(DictionaryBytes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(DictionaryBytes, 128 << 20);
+        if (Threads is { } threads)
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(threads, nameof(Threads));
         if (!Enum.IsDefined(Compression))
             throw new ArgumentOutOfRangeException(nameof(Compression), Compression, "There is no such compression.");
     }

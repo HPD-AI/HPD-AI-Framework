@@ -165,6 +165,60 @@ public sealed class ParquetWriteTests : IDisposable
         Assert.Equal(10_000, read.BlockStart(1));
     }
 
+    // Columns are encoded at once, which must not show in the file.
+    [Fact]
+    public void TheNumberOfThreadsDoesNotChangeTheFile()
+    {
+        byte[] Written(IDataHandle data, ParquetWriteOptions options)
+        {
+            data.SaveParquet(File(), options);
+            return System.IO.File.ReadAllBytes(File());
+        }
+
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var data = RandomTables.Make(seed, 700, batchRows: 97);
+            var options = new ParquetWriteOptions
+            {
+                Compression = (ParquetCompression)(seed % 5), RowGroupRows = seed % 2 == 0 ? 150 : 1 << 20, PageRows = 40
+            };
+            var one = Written(data, options with { Threads = 1 });
+            foreach (int threads in new[] { 2, 8 })
+                Assert.True(one.AsSpan().SequenceEqual(Written(data, options with { Threads = threads })), $"seed {seed}, {threads} threads");
+        }
+    }
+
+    [Fact]
+    public void MoreThreadsNeedNoLargerBudget()
+    {
+        var table = Table.From(
+            ("a", Enumerable.Range(0, 200_000).Select(i => (long)i).ToArray()),
+            ("b", Enumerable.Range(0, 200_000).Select(i => (double)(i % 100)).ToArray()),
+            ("c", Enumerable.Range(0, 200_000).Select(i => "row " + i).ToArray()));
+        foreach (long budget in new long[] { 12 << 20, 24 << 20, 48 << 20, 1L << 30 })
+        {
+            bool Fits(int threads)
+            {
+                var pool = new BatchPool(budget);
+                try
+                {
+                    table.SaveParquet(File(), new() { RowGroupBytes = 2 << 20, Threads = threads, Pool = pool });
+                    return true;
+                }
+                catch (MemoryBudgetException)
+                {
+                    return false;
+                }
+                finally
+                {
+                    Assert.Equal(0, pool.Used);
+                }
+            }
+            if (Fits(1))
+                Assert.True(Fits(8), $"a budget of {budget}");
+        }
+    }
+
     [Fact]
     public void DataLargerThanTheMemoryBudgetIsWritten()
     {
