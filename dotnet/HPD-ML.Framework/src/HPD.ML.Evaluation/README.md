@@ -32,9 +32,12 @@ var result = CrossValidator.Evaluate(data, learner, ITransform.RegressionMetrics
 IModel best = result.BestModel("RMSE");
 ```
 
+`CrossValidator` takes a learner only. Whatever is learned from data, such as a scaler or a vocabulary, is a step of the
+learner (`ILearner.MinMaxNormalize("Rooms") | learner`), so that it is fitted on the training rows of each fold.
+
 `BestModel` knows that a low `RMSE` and a high `Accuracy` are good. For a metric of your own, say it:
 `result.BestModel("Cost", MetricGoal.Minimize)`. The model has seen only the training rows of its fold, so `Fit` once more on all
-rows for the final one.
+rows for the final one. The best fold was chosen by its test rows, so its score is higher than what to expect on new rows.
 
 The folds are random, except that a ranker is split by its searches. `by: SplitBy.Group("CustomerId")` keeps a customer
 on one side, and `by: SplitBy.Time("Date")` trains each fold on the past only (see HPD-ML-Core).

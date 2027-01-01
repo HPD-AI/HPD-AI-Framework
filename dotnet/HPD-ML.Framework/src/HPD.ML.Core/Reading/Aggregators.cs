@@ -1,11 +1,15 @@
 namespace HPD.ML.Core;
 
+using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 
 /// <summary>What <see cref="NumberStatistics"/> finds of the values that are there. NaN is a value.</summary>
 public readonly record struct NumberSummary(long Count, long Missing, double Mean, double Variance, double Min, double Max);
 
-/// <summary>Count, mean, variance (of the values seen), minimum and maximum of a numeric column.</summary>
+/// <summary>
+/// Count, mean, variance (of the values seen), minimum and maximum of a numeric column. A group without values has a
+/// missing mean, variance, minimum and maximum; in a <see cref="NumberSummary"/> they are NaN.
+/// </summary>
 public sealed class NumberStatistics(string column) : IAggregator<NumberSummary>
 {
     private record struct State(long Count, long Missing, double Mean, double Squares, double Min, double Max)
@@ -13,9 +17,20 @@ public sealed class NumberStatistics(string column) : IAggregator<NumberSummary>
         public static State Empty => new(0, 0, 0, 0, double.PositiveInfinity, double.NegativeInfinity);
     }
 
-    private readonly List<State> _groups = [State.Empty];
+    private const string Saved = "NumberStatistics/1";
+    private readonly List<State> _groups = [];
 
     public IReadOnlyList<string> Columns => [column];
+
+    public IReadOnlyList<DataField> Outputs =>
+    [
+        new("Count", DataType.Int64), new("Missing", DataType.Int64), new("Mean", DataType.Float64),
+        new("Variance", DataType.Float64), new("Min", DataType.Float64), new("Max", DataType.Float64)
+    ];
+
+    public int Groups => _groups.Count;
+
+    public long Bytes => _groups.Capacity * 48L;
 
     public void Update(ColumnBatch batch, ReadOnlySpan<int> groups = default)
     {
@@ -80,24 +95,99 @@ public sealed class NumberStatistics(string column) : IAggregator<NumberSummary>
         }
     }
 
-    public IReadOnlyList<NumberSummary> Finish() => [.. _groups.Select(s => s.Count == 0
-        ? new NumberSummary(0, s.Missing, double.NaN, double.NaN, double.NaN, double.NaN)
-        : new NumberSummary(s.Count, s.Missing, s.Mean, s.Squares / s.Count, s.Min, s.Max))];
+    public NumberSummary Result(int group = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(group);
+        var s = group < _groups.Count ? _groups[group] : State.Empty;
+        return s.Count == 0
+            ? new(0, s.Missing, double.NaN, double.NaN, double.NaN, double.NaN)
+            : new(s.Count, s.Missing, s.Mean, s.Squares / s.Count, s.Min, s.Max);
+    }
+
+    public ColumnData[] Finish(int groups, BatchPool? pool = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(groups, Groups);
+        using var count = new ColumnWriter<long>(pool: pool);
+        using var missing = new ColumnWriter<long>(pool: pool);
+        using var mean = new ColumnWriter<double>(pool: pool);
+        using var variance = new ColumnWriter<double>(pool: pool);
+        using var min = new ColumnWriter<double>(pool: pool);
+        using var max = new ColumnWriter<double>(pool: pool);
+        for (int g = 0; g < groups; g++)
+        {
+            var result = Result(g);
+            count.Append(result.Count);
+            missing.Append(result.Missing);
+            Write(mean, result.Mean);
+            Write(variance, result.Variance);
+            Write(min, result.Min);
+            Write(max, result.Max);
+
+            void Write(ColumnWriter<double> to, double value)
+            {
+                if (result.Count == 0)
+                    to.AppendMissing();
+                else
+                    to.Append(value);
+            }
+        }
+        return [count.Finish(), missing.Finish(), mean.Finish(), variance.Finish(), min.Finish(), max.Finish()];
+    }
+
+    public void Save(BinaryWriter to)
+    {
+        to.Write(Saved);
+        to.Write(_groups.Count);
+        foreach (var s in _groups)
+        {
+            to.Write(s.Count);
+            to.Write(s.Missing);
+            to.Write(s.Mean);
+            to.Write(s.Squares);
+            to.Write(s.Min);
+            to.Write(s.Max);
+        }
+    }
+
+    public void Load(BinaryReader from)
+    {
+        AggregatorFiles.Check(from, Saved);
+        int count = AggregatorFiles.Count(from);
+        var loaded = new List<State>();
+        for (int g = 0; g < count; g++)
+            loaded.Add(new(from.ReadInt64(), from.ReadInt64(), from.ReadDouble(), from.ReadDouble(), from.ReadDouble(), from.ReadDouble()));
+        _groups.Clear();
+        _groups.AddRange(loaded);
+    }
 
     private ref State Group(int group)
     {
         while (_groups.Count <= group)
             _groups.Add(State.Empty);
-        return ref System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_groups)[group];
+        return ref CollectionsMarshal.AsSpan(_groups)[group];
     }
 }
 
-/// <summary>The different texts of a column, in the order in which they first appear, as categories.</summary>
+/// <summary>
+/// The different texts of a column, in the order in which they first appear. As a column, a list of texts for each
+/// group; as a .NET value, categories.
+/// </summary>
 public sealed class Vocabulary(string column) : IAggregator<CategoryMap>
 {
-    private readonly List<(List<string> Values, HashSet<string> Seen)> _groups = [([], [])];
+    private const string Saved = "Vocabulary/1";
+    // What a string and its two entries take beside its characters, roughly.
+    private const int EntryBytes = 80;
+
+    private readonly List<(List<string> Values, HashSet<string> Seen)> _groups = [];
+    private long _bytes;
 
     public IReadOnlyList<string> Columns => [column];
+
+    public IReadOnlyList<DataField> Outputs => [new("Values", DataType.List(DataType.Text))];
+
+    public int Groups => _groups.Count;
+
+    public long Bytes => _bytes + _groups.Count * 128L;
 
     public void Update(ColumnBatch batch, ReadOnlySpan<int> groups = default)
     {
@@ -115,13 +205,89 @@ public sealed class Vocabulary(string column) : IAggregator<CategoryMap>
                 Add(groups.IsEmpty ? g : groups[g], value);
     }
 
-    public IReadOnlyList<CategoryMap> Finish() => [.. _groups.Select(g => new CategoryMap(g.Values))];
+    public CategoryMap Result(int group = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(group);
+        return new(group < _groups.Count ? _groups[group].Values : []);
+    }
 
-    private void Add(int group, string value)
+    public ColumnData[] Finish(int groups, BatchPool? pool = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(groups, Groups);
+        using var lists = new ListBuilder(pool);
+        using var values = new TextBuilder(pool: pool);
+        for (int g = 0; g < groups; g++)
+        {
+            var group = g < _groups.Count ? _groups[g].Values : [];
+            foreach (string value in group)
+                values.Append(value);
+            lists.Append(group.Count);
+        }
+        return [lists.Finish(values.Finish())];
+    }
+
+    public void Save(BinaryWriter to)
+    {
+        to.Write(Saved);
+        to.Write(_groups.Count);
+        foreach (var (values, _) in _groups)
+        {
+            to.Write(values.Count);
+            foreach (string value in values)
+                to.Write(value);
+        }
+    }
+
+    public void Load(BinaryReader from)
+    {
+        AggregatorFiles.Check(from, Saved);
+        int groups = AggregatorFiles.Count(from);
+        var loaded = new List<List<string>>();
+        for (int g = 0; g < groups; g++)
+        {
+            int count = AggregatorFiles.Count(from);
+            var values = new List<string>();
+            for (int i = 0; i < count; i++)
+                values.Add(from.ReadString());
+            loaded.Add(values);
+        }
+        _groups.Clear();
+        _bytes = 0;
+        for (int g = 0; g < loaded.Count; g++)
+        {
+            Ensure(g);
+            foreach (string value in loaded[g])
+                Add(g, value);
+        }
+    }
+
+    private void Ensure(int group)
     {
         while (_groups.Count <= group)
             _groups.Add(([], []));
-        if (_groups[group].Seen.Add(value))
-            _groups[group].Values.Add(value);
     }
+
+    private void Add(int group, string value)
+    {
+        Ensure(group);
+        if (_groups[group].Seen.Add(value))
+        {
+            _groups[group].Values.Add(value);
+            _bytes += EntryBytes + 2L * value.Length;
+        }
+    }
+}
+
+internal static class AggregatorFiles
+{
+    public static void Check(BinaryReader from, string kind)
+    {
+        // The length first, so that other content is not read as a long string.
+        int length = from.ReadByte();
+        if (length != kind.Length || !from.ReadBytes(length).AsSpan().SequenceEqual(System.Text.Encoding.UTF8.GetBytes(kind)))
+            throw new InvalidDataException($"This is not what {kind} saved.");
+    }
+
+    public static int Count(BinaryReader from)
+        => from.ReadInt32() is >= 0 and var count ? count : throw new InvalidDataException("A saved count is negative.");
 }

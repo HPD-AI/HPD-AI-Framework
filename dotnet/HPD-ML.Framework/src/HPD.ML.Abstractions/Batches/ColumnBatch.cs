@@ -1,7 +1,12 @@
 namespace HPD.ML.Abstractions;
 
 /// <summary>Where a row came from: which source, such as a file, and its number there. (-1, -1) for a row from nowhere.</summary>
-public readonly record struct SourceRow(int Source, long Row);
+/// <param name="Output">
+/// Which of the rows made from that source row this is, from 0, where a step makes several, such as one for each value of
+/// a list; 0 otherwise.
+/// </param>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+public readonly record struct SourceRow(int Source, long Row, int Output = 0);
 
 /// <summary>Where each row of a batch came from.</summary>
 public sealed class RowPositions

@@ -73,14 +73,15 @@ public class GroupedTuningTests
     }
 
     [Fact]
-    public void ARenameBeforeTheRanker_OrInTheFeaturePipeline_IsFollowed()
+    public void ARenameBeforeTheRanker_IsFollowed()
     {
         var data = new ColumnRenameTransform("Query", "Search").Apply(Searches());
         var rename = new ColumnRenameTransform("Search", "Query");
 
         var piped = CrossValidator.Evaluate(data, rename | Ranker(), Metrics, folds: 4, seed: 1);
-        var apart = CrossValidator.Evaluate(data, Ranker(), Metrics, folds: 4, seed: 1, featurePipeline: rename);
-        Assert.Equal(Scores(piped.Folds), Scores(apart.Folds));
+        // The folds keep the searches together, which are named otherwise before the rename.
+        var bySearch = CrossValidator.Evaluate(data, rename | Ranker(), Metrics, folds: 4, by: SplitBy.Group("Search"), seed: 1);
+        Assert.Equal(Scores(piped.Folds), Scores(bySearch.Folds));
 
         var result = Tuning.FindBest(data, _ => rename | Ranker(), Metrics, "NDCG@3", new() { MaxTrials = 1, Folds = 4, Seed = 1 });
         Assert.Equal(Scores(piped.Folds), result.Best.FoldScores);

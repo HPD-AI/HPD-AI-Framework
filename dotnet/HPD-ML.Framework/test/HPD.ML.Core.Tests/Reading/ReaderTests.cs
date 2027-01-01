@@ -377,7 +377,7 @@ public class ReaderTests
             using (batch)
                 (batch.Sequence < 2 ? first : second).Update(batch);
         first.Merge(second);
-        var merged = first.Finish()[0];
+        var merged = first.Result();
 
         double[] values = [.. Enumerable.Range(0, 1000).Where(i => i % 11 != 0).Select(i => (double)(i % 13))];
         Assert.Equal((values.Length, 1000 - values.Length), (merged.Count, merged.Missing));
@@ -389,7 +389,7 @@ public class ReaderTests
         var words = new Vocabulary("w");
         using var batchOfWords = Make.Batch(("w", Make.Text(BatchPool.Shared, "b", "a", null, "b", "c")));
         words.Update(batchOfWords, [0, 1, 0, 1, 0]);
-        var groups = words.Finish();
+        var groups = new[] { words.Result(0), words.Result(1) };
         Assert.Equal(["b", "c"], new[] { groups[0][0], groups[0][1] });
         Assert.Equal(["a", "b"], new[] { groups[1][0], groups[1][1] });
     }
