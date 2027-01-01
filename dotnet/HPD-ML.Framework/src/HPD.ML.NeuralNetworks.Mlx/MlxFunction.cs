@@ -246,11 +246,12 @@ internal sealed unsafe class MlxSegment
         (_engine, _arguments) = (engine, taken.Length);
         // Each check has its code from here, whenever and however often the function is built.
         var codes = new Dictionary<Tensor, int>();
-        foreach (var step in steps.Where(s => s.Op is Op.Take or Op.AddAt or Op.Put))
+        foreach (var step in steps.Where(s => s.Op is Op.Take or Op.AddAt or Op.Put or Op.ClassLoss or Op.ClassLossBack))
         {
             checks.Add(step.Op == Op.Put
                 ? $"{step.Inputs[1].Sizes[step.Args[0]]} places do not fit into the {step.Sizes[step.Args[0]]} of {step} from there on. " +
                   $"Start at a whole number from 0 to {step.Sizes[step.Args[0]] - step.Inputs[1].Sizes[step.Args[0]]}."
+                : step.Op is Op.ClassLoss or Op.ClassLossBack ? Tensor.NotAClass(step.Inputs[0].Sizes[^1])
                 : Table(step.Op == Op.Take ? step.Inputs[0].Sizes[0] : step.Sizes[0]));
             codes[step] = checks.Count;
         }
@@ -281,6 +282,7 @@ internal sealed unsafe class MlxSegment
                     continue;
                 Failed(step.Op == Op.Put
                     ? ops.Flag(inputs[2], step.Sizes[step.Args[0]] - step.Inputs[1].Sizes[step.Args[0]] + 1, code)
+                    : step.Op is Op.ClassLoss or Op.ClassLossBack ? ops.ClassFlag(inputs[1], step.Inputs[0].Sizes[^1], code)
                     : ops.Flag(inputs[1], step.Op == Op.Take ? step.Inputs[0].Sizes[0] : step.Sizes[0], code));
             }
             for (int i = 0; i < rows.Count; i++)

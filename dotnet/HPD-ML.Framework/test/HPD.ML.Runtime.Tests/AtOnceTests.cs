@@ -105,5 +105,5 @@ internal sealed partial class SmallNet : Module
 {
     private readonly Weight weights = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x) => MatMul(x, weights.Of(x.Shape[^1], 1));
+    protected override Tensor Compute(Tensor x) => MatMul(x, weights.Of(x.Shape[^1], 1));
 }

@@ -134,7 +134,7 @@ internal sealed class RowTable
         {
             batch = new(
                 _signature.Features.Select((f, i) => (f.Name, f.Empty(rows.Count, widths[i]))).ToDictionary(),
-                new(new float[rows.Count * _signature.Outputs], rows.Count, _signature.Outputs));
+                new(new float[Tensor.Count(_signature.TargetShape(rows.Count))], _signature.TargetShape(rows.Count)));
             if (reuse)
                 _used.Add(batch);
         }

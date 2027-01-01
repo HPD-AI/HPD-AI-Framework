@@ -270,6 +270,11 @@ public sealed partial class Tensor
         return new(Op.Take, [.. ids.Sizes, table.Sizes[1]], [table, ids]);
     }
 
+    /// <summary>What an engine says about a class number of <see cref="Losses.Classes"/> that names no class.</summary>
+    internal static string NotAClass(int classes)
+        => $"A class number is not a whole number from 0 to {classes - 1}, which name the {classes} classes, or -1 for a place " +
+           "without an answer. Check the numbers.";
+
     /// <summary>Whether a table with this many lines has this one.</summary>
     internal static bool IsLine(float id, int lines) => id >= 0 && id < lines && float.IsInteger(id);
 

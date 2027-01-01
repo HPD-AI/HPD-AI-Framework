@@ -11,5 +11,15 @@ public sealed partial class Embedding(int words, int size) : Module
 {
     private readonly Weight table = new() { LookedUp = true };
 
-    public override Tensor Forward(Tensor x) => Tensor.Take(table.Of(words, size), x);
+    /// <summary>The learned numbers: words by size.</summary>
+    public Weight Table => table;
+
+    /// <summary>By <see cref="Shard.Outputs"/>: each device holds some of the learned numbers of every word.</summary>
+    protected override void Splits(SplitRules splits)
+    {
+        splits.Along(Shard.Outputs, table, 1);
+        splits.Refuse(Shard.Inputs, "A word table is split by Shard.Outputs or not at all.");
+    }
+
+    protected override Tensor Compute(Tensor x) => Tensor.Take(table.Of(words, size), x);
 }

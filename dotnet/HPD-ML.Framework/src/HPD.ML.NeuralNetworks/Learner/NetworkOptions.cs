@@ -31,11 +31,32 @@ public sealed record NetworkOptions
     public int BatchParts { get; init; } = 1;
 
     /// <summary>
+    /// Which of the engine's devices train together, and where the weights go: see <see cref="NeuralNetworks.Placement"/>.
+    /// Without one, all devices share each batch and each holds all weights, so use a BatchSize that their number
+    /// divides. An engine for the processor or for a Mac has one. Your own training loop gives its steps a placement
+    /// itself. It does not change the model.
+    /// </summary>
+    public Placement? Placement { get; init; }
+
+    /// <summary>
+    /// Told before the first batch is trained on what a training step takes on each device, such as
+    /// <c>Console.WriteLine</c>. Throwing from it stops the fit before anything has been trained.
+    /// </summary>
+    public Action<PlacementReport>? OnPlacement { get; init; }
+
+    /// <summary>
     /// In how many bits an engine may compute matrix products while training. With <see cref="NeuralNetworks.Precision.Float16"/>,
     /// an engine that has hardware for it, such as one for NVIDIA cards, computes them in 16 bits, which is faster for large
     /// layers and less exact. Weights and sums stay in 32 bits. The processor engine computes in 32 bits either way.
     /// </summary>
     public Precision Precision { get; init; } = Precision.Float32;
+
+    /// <summary>
+    /// Whether two fits of the same rows with the same seed must give the same model to the last bit, as they do unless
+    /// you say false. False lets an engine train faster: on a GPU, the PJRT engine then lets XLA add up in any order, see
+    /// <see cref="Step"/>. What the fitted model predicts is computed repeatably either way.
+    /// </summary>
+    public bool Repeatable { get; init; } = true;
 
     /// <summary>
     /// After how many updates the progress tells the loss, the size of the gradient, the rate and the rows a second.

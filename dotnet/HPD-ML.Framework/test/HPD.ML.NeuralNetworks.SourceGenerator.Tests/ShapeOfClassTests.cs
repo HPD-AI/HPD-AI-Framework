@@ -3,7 +3,7 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator.Tests;
 /// <summary>Where and how a network class can be written.</summary>
 public class ShapeOfClassTests
 {
-    private const string Pass = "public override Tensor Forward(Tensor x) => x;";
+    private const string Pass = "protected override Tensor Compute(Tensor x) => x;";
 
     [Theory]
     [InlineData("public partial class Net : Module { ... }", "Net")]
@@ -38,12 +38,12 @@ public class ShapeOfClassTests
     [InlineData("readonly Dense hidden = new(3);")]
     [InlineData("static int Twice(int x) => 2 * x;")]
     public void ANetworkWithoutForwardIsAnError(string body) => Assert.Equal(
-        "'Net' needs 'public override Tensor Forward(Tensor x)', or 'public Tensor Forward(Tensor photo, Tensor facts)' to read several columns",
+        "'Net' needs 'protected override Tensor Compute(Tensor x)', or 'private Tensor Compute(Tensor photo, Tensor facts)' to read several columns",
         Build.Bad("HPDNN005", $"public partial class [|Net|] : Module {{ {body} }}"));
 
     [Fact]
     public void AForwardWithoutOverrideIsAnError()
-        => Assert.Equal(["HPDNN005", "CS0114"], Build.Of("public partial class Net : Module { public Tensor Forward(Tensor x) => x; }").Messages.Select(m => m.Id));
+        => Assert.Equal(["HPDNN005", "CS0114"], Build.Of("public partial class Net : Module { private Tensor Compute(Tensor x) => x; }").Messages.Select(m => m.Id));
 
     [Fact]
     public void AnAbstractClassNeedsNoForward() => Build.Good("public abstract partial class Common : Module { protected readonly Dense hidden = new(3); }");

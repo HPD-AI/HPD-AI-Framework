@@ -21,5 +21,5 @@ public sealed class Columns
             ? _columns.Values.First()
             : throw new InvalidOperationException(
                 $"The network takes one column, but was given {_columns.Count}: {string.Join(", ", _columns.Keys)}. " +
-                "Give Forward one parameter for each, or override Forward(Columns columns).");
+                "Give Compute one parameter for each, or override Compute(Columns columns).");
 }

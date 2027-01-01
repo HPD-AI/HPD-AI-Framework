@@ -68,4 +68,33 @@ public class CachedDataHandleTests
             where T : unmanaged, System.Numerics.INumber<T>
             => inner.TryGetColumnBatch(columnName, startRow, rowCount, out batch);
     }
+
+    [Fact]
+    public void AReadThatFailed_IsTriedAgain()
+    {
+        int tries = 0;
+        var cached = new CachedDataHandle(new TrackingDataHandle(TestHelpers.CreateSimpleHandle(3), () =>
+        {
+            if (tries++ == 0)
+                throw new IOException("Once.");
+        }));
+
+        Assert.Throws<IOException>(() => cached.Materialize());
+        Assert.Equal(3, cached.Materialize().RowCount);
+        Assert.Equal(2, tries);
+    }
+
+    [Fact]
+    public void AShuffleThatFailed_IsTriedAgain()
+    {
+        int tries = 0;
+        var shuffled = new ShuffledDataHandle(new TrackingDataHandle(TestHelpers.CreateSimpleHandle(3), () =>
+        {
+            if (tries++ == 0)
+                throw new IOException("Once.");
+        }), seed: 1);
+
+        Assert.Throws<IOException>(() => shuffled.Materialize());
+        Assert.Equal(3, shuffled.Materialize().RowCount);
+    }
 }

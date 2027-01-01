@@ -11,6 +11,8 @@ using System.Globalization;
 /// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
 /// and how often it has run in it.
 /// A <see cref="Cache"/> keeps what it holds from run to run, except inside a fit: there every run starts with empty ones.
+/// A run that fails changes no weight and no state, and if it was to write into a cache, empties all caches of the step.
+/// With several devices, each holds its part of it, such as the heads of an attention that is split.
 /// A run whose gradients are not finite is not applied: the weights, states and what optimizers remember stay what they
 /// were, though the rest of that run already saw the new ones. After 10 such updates in a row, <see cref="Run(Values[])"/> throws.
 /// </remarks>
@@ -21,18 +23,38 @@ using System.Globalization;
 /// start with equal weights. To train several and combine them, give each its own seed.
 /// </param>
 /// <param name="precision">In how many bits an engine may compute matrix products.</param>
-public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32)
+/// <param name="placement">
+/// Which devices run it together, and where the weights of its network go. A placement that names parts of a network is
+/// given as <c>placement.Of(network)</c>. If not given: all devices share the rows to train, and one predicts, or writes
+/// with caches.
+/// </param>
+/// <param name="repeatable">
+/// Whether every run of the same numbers must give the same bits, which it does unless you say false. On a GPU, the PJRT
+/// engine is then slower: XLA adds up in a fixed order. With false, the last bits of a result may differ from one run to
+/// the next, and so, over many updates, the weights: of two fits with one seed, of steps that are computed again, and of
+/// runs on one device and on several. The other engines give the same bits either way.
+/// </param>
+public sealed class Step(
+    Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
+    Placement? placement = null, bool repeatable = true)
 {
+    private readonly PlacementMap? _placement = Bound(placement);
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
     private static readonly Lock OneRecording = new();
 
     private readonly List<Recorded> _recorded = [];
     private readonly Random _random = new(seed); // for first weights only
     private readonly Dictionary<Cache, (Tensor Shape, IHeldValue Value)> _caches = []; // this step's own
+    // Where each cache is, as the last recording that has it placed it, and the programs that reorder them.
+    private readonly Dictionary<Cache, (Mesh Mesh, int[] Devices, int Rows, Placed Placed)> _where = [];
+    private readonly Dictionary<string, IPrepared> _reorders = [];
     private object? _scope; // the epoch of a fit whose runs are counted
     private long _runs;
     private int _running;
     private int _skippedInARow;
+    /// <summary>Told once, before anything of the step runs, what it takes. Inside a fit.</summary>
+    internal Action<PlacementReport>? Planned { get; set; }
+
     /// <summary>How many times an update of this step was not applied, because a gradient was not finite.</summary>
     public int Skipped { get; private set; }
 
@@ -56,19 +78,82 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         "applied, and the weights are as they were before them. Look for numbers in the data that are not finite or far too " +
         "large, or lower the Rate.");
 
+    private static PlacementMap? Bound(Placement? placement) => placement switch
+    {
+        null => null,
+        PlacementMap map when map.Rules.Count == 0 || map.Bound is not null => map,
+        _ => throw new ArgumentException(
+            "This placement names parts of a network, and a step does not know which network it runs. Give placement.Of(network).",
+            nameof(placement))
+    };
+
+    /// <summary>
+    /// What the step would take on each device with inputs of these shapes, without running it, compiling anything or
+    /// changing anything. It refuses, as <see cref="Run(Values[])"/> would, a placement that cannot be carried out.
+    /// </summary>
+    public PlacementReport Report(params Values[] inputs)
+    {
+        Enter();
+        try
+        {
+            lock (OneRecording)
+            {
+                using var recording = new Recording(training) { Precision = precision };
+                return Build(inputs, recording).Report;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
+    /// <summary>
+    /// The report, after making the program ready on the engine as a first run would, without running it or changing
+    /// anything: what an engine refuses only then, it refuses here.
+    /// </summary>
+    internal PlacementReport Ready(Values[] inputs)
+    {
+        Enter();
+        try
+        {
+            lock (OneRecording)
+            {
+                using var recording = new Recording(training) { Precision = precision };
+                var built = Build(inputs, recording);
+                var report = built.Report;
+                if (report.Problem is null)
+                    Engine.Current.Compile(PlanOf(built.Laid)).Prepare(built.Frozen).Dispose();
+                return report;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
+    /// <summary>What its caches hold, as the engine has it: for the tests.</summary>
+    internal IEnumerable<IHeldValue> CacheValues => _caches.Values.Select(c => c.Value);
+
     /// <summary>Forgets what its caches hold, such as to start a new text. All their numbers are 0 again.</summary>
     public void ClearCaches()
     {
         Enter();
         try
         {
-            foreach (var (_, value) in _caches.Values)
-                value.Clear();
+            Empty();
         }
         finally
         {
             Volatile.Write(ref _running, 0);
         }
+    }
+
+    private void Empty()
+    {
+        foreach (var (_, value) in _caches.Values)
+            value.Clear();
     }
 
     private void Enter()
@@ -144,10 +229,22 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         // What is only looked at here stays from run to run, so that looking costs no new arrays.
         step.Watched.CopyTo(step.Outputs, step.Shapes.Length);
 
-        step.Program.Run(step.Inputs, step.Held, step.Outputs);
+        try
+        {
+            step.Program.Run(step.Inputs, step.Held, step.Outputs);
+        }
+        catch when (step.Program.Graph.Updates.Any(u => u.Weight >= step.Used.Length))
+        {
+            // What it wrote into a cache may be lost, and what counts what is in it may not: all start again together.
+            Empty();
+            throw;
+        }
         _runs++;
         foreach (var (waiting, at) in step.Waiting)
-            waiting.Memory.Ran(step.Outputs[at + 2][0] > 0, step.Outputs[at], step.Outputs[at + 1]);
+        {
+            bool used = waiting.NewLines is not null;
+            waiting.Memory.Ran(step.Outputs[at][0] > 0, used ? step.Outputs[at + 1] : null, used ? step.Outputs[at + 2] : null);
+        }
         LastNotFinite = false;
         if (step.Watched.Length > 0)
             Watch(step.Watched, run);
@@ -204,9 +301,81 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
                 $"A cache of this step holds {held.Shape}, and now would be {leaf}. Give it the same shape in every run.");
     }
 
-    private Recorded Record(Values[] inputs)
+    /// <summary>
+    /// Gives each row of every cache what another row held: row i holds afterwards what row <c>rows[i]</c> held before.
+    /// So a search that goes on from the best of several texts, such as beam search, takes their memory with it. Caches
+    /// with <see cref="Cache.PerRow"/> false, such as counts of what was read, stay. Each device keeps its part.
+    /// </summary>
+    /// <param name="rows">For each row, which row it takes, from 0. As many as the batch has.</param>
+    public void ReorderCaches(params int[] rows)
     {
-        using var recording = new Recording(training) { Precision = precision };
+        ArgumentNullException.ThrowIfNull(rows);
+        Enter();
+        try
+        {
+            var moved = _caches.Where(c => c.Key.PerRow && c.Value.Shape.Sizes.Length > 0).ToArray();
+            if (moved.Length == 0)
+                return;
+            foreach (var (_, (shape, _)) in moved)
+                if (shape.Sizes[0] != rows.Length)
+                    throw new ArgumentException(
+                        $"A cache holds {shape}, which has {shape.Sizes[0]} rows, and {rows.Length} were given. Give one for each " +
+                        "row, or say PerRow = false for a cache whose first axis is not the rows.", nameof(rows));
+            if (rows.Any(r => r < 0 || r >= rows.Length))
+                throw new ArgumentException($"A row is a number from 0 to {rows.Length - 1}.", nameof(rows));
+
+            // One program for the caches that are on the same devices: all of them, unless the engine was changed.
+            foreach (var on in moved.GroupBy(c => (c.Value.Value.GetType(), _where[c.Key].Mesh, string.Join(',', _where[c.Key].Devices))))
+            {
+                var caches = on.ToArray();
+                var (mesh, devices, along, _) = _where[caches[0].Key];
+                string key = $"{on.Key}|{along}|{rows.Length}|{string.Join(';', caches.Select(c => $"{c.Value.Shape}{_where[c.Key].Placed.Stored}"))}";
+                if (!_reorders.TryGetValue(key, out var program))
+                    lock (OneRecording)
+                    {
+                        using var recording = new Recording(training: false);
+                        var ids = new Tensor(Op.Input, [rows.Length]);
+                        Tensor[] held = [.. caches.Select(c => c.Value.Shape)];
+                        // A table of one line for each row, so that a part of an axis after the first stays where it is.
+                        var moving = held.Select(cache => Tensor.Reshape(
+                            Tensor.Take(Tensor.Reshape(cache, rows.Length, cache.Length / rows.Length), ids), cache.Sizes));
+                        var graph = new Graph([ids], [], held, [.. moving.Select((value, i) => new Update(i, value))]);
+                        _reorders[key] = program = Engine.Current
+                            .Compile(Plan.On(
+                                graph, mesh, [Role.Rows], [.. caches.Select(c => _where[c.Key].Placed)], devices, along))
+                            .Prepare(Weights.None);
+                    }
+                var values = program.Hold();
+                for (int i = 0; i < caches.Length; i++)
+                    values[i] = caches[i].Value.Value;
+                try
+                {
+                    program.Run([Array.ConvertAll(rows, r => (float)r)], values, []);
+                }
+                catch
+                {
+                    // Some rows may have moved and others not.
+                    Empty();
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
+    /// <summary>A step as recorded, with where everything of it goes, before an engine has seen it.</summary>
+    private sealed record Built(
+        Laid Laid, Weights Frozen, KeyValuePair<Cache, (Tensor Leaf, Tensor Now)>[] Caches, int[] Changed, Tensor[] Earlier,
+        int Shown, List<(Waiting, int)> Waiting, List<Tensor> Outputs, Tensor[] Inputs, Func<PlacementReport> Describe)
+    {
+        public PlacementReport Report => Describe();
+    }
+
+    private Built Build(Values[] inputs, Recording recording)
+    {
         Tensor[] x = [.. inputs.Select(v => new Tensor(Op.Input, [.. v.Shape]))];
         List<Tensor> outputs = [.. Body(x), .. recording.Prints.Select(p => p.Value)];
         int shown = outputs.Count;
@@ -216,7 +385,9 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         foreach (var one in recording.Waiting)
         {
             waiting.Add((one, outputs.Count));
-            outputs.AddRange([one.NewLines, one.NewNumbers, one.Apply]);
+            outputs.Add(one.Apply);
+            if (one.NewLines is not null)
+                outputs.AddRange([one.NewLines, one.NewNumbers!]);
         }
         Stored[] used = [.. recording.Now.Keys];
         var caches = recording.Caches.ToArray();
@@ -234,20 +405,63 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
                 .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
         ];
         Tensor[] earlier = [.. recording.Waiting.Where(w => w.Room > 0).SelectMany(w => new[] { w.Lines!, w.Numbers! })];
-        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates);
+        var graph = new Graph([.. x, .. recording.Randoms.Select(r => r.Numbers), .. earlier], [.. outputs], weights, updates)
+        {
+            Summed =
+            [
+                .. recording.Updates.SelectMany(
+                    u => u.Gradients.Select(g => new Summed(g.Gradient, Array.IndexOf(used, g.Weight), u.Apply)))
+            ]
+        };
         // Small forms do not change, so the program is given them once, and the step holds nothing for them.
         var frozen = Weights.None;
         foreach (var stored in used)
             if (stored.Small is { } small)
                 frozen.Add(stored.Leaf!, small);
-        var program = Engine.Current.Compile(graph).Prepare(frozen);
-        var tableSizes = graph.TableSizes();
+
+        // Random numbers are drawn for rows; the rows of an optimizer that wait are rows of a table, not of the batch.
+        Role[] roles =
+        [
+            .. inputs.Select(v => v.PerRow ? Role.Rows : Role.Same), .. recording.Randoms.Select(_ => Role.Rows),
+            .. earlier.Select(_ => Role.Same)
+        ];
+        var engine = Engine.Current;
+        // Sharing the rows to learn changes no number and needs no choice.
+        var laid = Laid.Out(
+            graph, _placement, engine, used, roles, Laid.NameCaches(recording), shareRows: training && caches.Length == 0);
+
+        return new(laid, frozen, caches, changed, earlier, shown, waiting, outputs, x, () => laid.Report(engine));
 
         // A weight or what is remembered about it, a state of the network, or gradients that are being added up.
         int GuardOf(Stored stored)
             => guards.TryGetValue(stored, out int guard) ? guard
                 : recording.Updates.Count == 0 || stored.IsMemory ? -1
                 : shown;
+    }
+
+    private Plan PlanOf(Laid laid)
+        => Plan.On(laid.Graph, laid.Mesh, laid.Roles, laid.Placed, laid.Devices, laid.Rows, repeatable);
+
+    private Recorded Record(Values[] inputs)
+    {
+        using var recording = new Recording(training) { Precision = precision };
+        var built = Build(inputs, recording);
+        // Refused before anything is made or run.
+        if (_placement is not null || Planned is not null)
+        {
+            var report = built.Report;
+            var told = Planned;
+            Planned = null;
+            told?.Invoke(report);
+            if (report.Problem is { } problem)
+                throw new InvalidOperationException(problem);
+        }
+        var laid = built.Laid;
+        var (graph, used, caches, outputs, shown) = (laid.Graph, laid.Used, built.Caches, built.Outputs, built.Shown);
+        var program = Engine.Current.Compile(PlanOf(laid)).Prepare(built.Frozen);
+        for (int i = 0; i < caches.Length; i++)
+            _where[caches[i].Key] = (laid.Mesh, laid.Devices, laid.Rows, laid.Placed[used.Length + i]);
+        var tableSizes = graph.TableSizes();
 
         foreach (var stored in used.Where(s => !s.HasNumbers))
             stored.Initialize(_random);
@@ -256,11 +470,12 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         Forgets |= recording.Forgets;
         return new(
             [.. inputs.Select(v => v.Shape.ToArray())],
+            [.. inputs.Select(v => v.PerRow)],
             program,
             program.Hold(),
             [
-                .. x.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]),
-                .. earlier.Select(e => new float[e.Length])
+                .. built.Inputs.Select(_ => Array.Empty<float>()), .. recording.Randoms.Select(r => new float[r.Numbers.Length]),
+                .. built.Earlier.Select(e => new float[e.Length])
             ],
             new float[outputs.Count][],
             [.. outputs.Skip(shown).Select(o => new float[o.Length])],
@@ -268,11 +483,12 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             used,
             [.. caches.Select(c => (c.Key, c.Value.Leaf))],
             new IHeldValue?[caches.Length],
-            [.. changed.Select(i => used[i])],
+            [.. built.Changed.Select(i => used[i])],
             [.. recording.Prints.Select(p => p.Name)],
             [.. outputs.Take(shown).Select(o => o.Sizes)],
-            [.. x.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
-            [.. waiting]);
+            [.. built.Inputs.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
+            [.. built.Waiting],
+            [.. recording.Updates.Where(u => u.Apply is not null).Select(u => (u.By, u.By.AddingWeights))]);
     }
 
     /// <summary>
@@ -305,6 +521,13 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             }
             foreach (var stored in update.Written)
                 guards[stored] = guard;
+            foreach (var (written, due) in update.Late)
+            {
+                int late = outputs.Count;
+                outputs.Add(given + Tensor.Where(due, update.Used, float.NaN));
+                foreach (var stored in written)
+                    guards[stored] = late;
+            }
         }
         return guards;
     }
@@ -345,6 +568,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     }
 
     /// <param name="For">The shapes of the inputs that it was recorded for.</param>
+    /// <param name="PerRow">And which of them had rows.</param>
     /// <param name="Program">What was recorded.</param>
     /// <param name="Held">What lasts from run to run: the weights and states in the order of Used, then the caches.</param>
     /// <param name="Inputs">Its arrays: what Run gets, and the random numbers.</param>
@@ -359,8 +583,10 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
     /// <param name="Shapes">The shapes of what it gives and prints, without what is watched.</param>
     /// <param name="TableSizes">The inputs that pick lines of a table, and how many lines that has.</param>
     /// <param name="Waiting">The optimizer rows that wait, and where the outputs of what to add to them start.</param>
+    /// <param name="Adding">The optimizers that add up batches in it, and for how many weights each did when it was made.</param>
     private sealed record Recorded(
         int[][] For,
+        bool[] PerRow,
         IPrepared Program,
         Held Held,
         float[][] Inputs,
@@ -374,7 +600,8 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
         string[] Prints,
         int[][] Shapes,
         (int Input, int Lines)[] TableSizes,
-        (Waiting Rows, int At)[] Waiting)
+        (Waiting Rows, int At)[] Waiting,
+        (Optimizer By, int Weights)[] Adding)
     {
         public bool Outdated
         {
@@ -382,6 +609,10 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             {
                 for (int i = 0; i < Used.Length; i++)
                     if (Used[i].Leaf != Program.Graph.Weights[i])
+                        return true;
+                // An optimizer adds up the gradients of a weight that this step does not know of, and could not change.
+                foreach (var (by, weights) in Adding)
+                    if (by.AddingWeights != weights)
                         return true;
                 return false;
             }
@@ -392,7 +623,7 @@ public sealed class Step(Func<Tensor[], Tensor[]> body, bool training = true, in
             if (inputs.Length != For.Length)
                 return false;
             for (int i = 0; i < inputs.Length; i++)
-                if (!inputs[i].Shape.AsSpan().SequenceEqual(For[i]))
+                if (!inputs[i].Shape.AsSpan().SequenceEqual(For[i]) || inputs[i].PerRow != PerRow[i])
                     return false;
             // And there is room for just as many rows that wait as there are now.
             foreach (var (rows, _) in Waiting)

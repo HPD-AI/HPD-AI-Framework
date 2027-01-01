@@ -16,23 +16,32 @@ internal sealed unsafe class MlxEngine(string? library = null) : IEngine
 {
     // Frozen weights as arrays, so that the programs for several shapes of a network share them.
     private readonly ConditionalWeakTable<StoredWeight, Frozen> _frozen = [];
-    private readonly ConcurrentDictionary<(string Table, int Rows), Lazy<MlxSegment>> _writers = new();
+    private readonly ConcurrentDictionary<(string Table, int Rows), Once<MlxSegment>> _writers = new();
     private MlxLibrary? _library;
 
     internal MlxLibrary Library => _library ??= MlxLibrary.Load(library);
 
-    public ICompiled Compile(Graph graph) => new Compiled(this, graph);
+    // A Mac has one graphics processor.
+    public int Devices => 1;
+
+    public ICompiled Compile(Plan plan) => new Compiled(this, plan.Alone());
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32
             ? new MlxHeld(Library, length)
             : throw new NotSupportedException($"The MLX engine does not hold {type} numbers yet.");
 
+    /// <summary>
+    /// Called before what may fail on the device: "rows", a write of rows of a table. What it throws is that failure, for
+    /// the tests.
+    /// </summary>
+    internal Action<string>? Before { get; set; }
+
     /// <summary>How many times a function was built: for the tests.</summary>
     internal int Builds;
 
     private MlxSegment RowWriter(int[] table, int rows)
-        => _writers.GetOrAdd((string.Join('x', table), rows), _ => new(() => MlxSegment.Writer(this, table, rows))).Value;
+        => _writers.GetOrAdd((string.Join('x', table), rows), _ => new()).Get(() => MlxSegment.Writer(this, table, rows));
 
     /// <summary>A frozen weight: its numbers, and for a ternary one, its scale.</summary>
     private sealed class Frozen(MlxLibrary library, mlx_array_ numbers, mlx_array_ scale)
@@ -270,42 +279,95 @@ internal sealed unsafe class MlxEngine(string? library = null) : IEngine
             }
         }
 
-        /// <summary>All has succeeded, so the held values change.</summary>
+        /// <summary>
+        /// All has run, so the held values change: first what each will hold is made, and only when all of it is there are
+        /// they given it.
+        /// </summary>
         private void Commit(Held held, float[][] outputs)
+        {
+            var made = new mlx_array_[_updates.Length]; // the tables with their new rows in them
+            try
+            {
+                for (int u = 0; u < _updates.Length; u++)
+                {
+                    var (update, value, rows, _, writer) = _updates[u];
+                    if (writer is not null && Applied(update, outputs))
+                        made[u] = WriteRows((MlxHeld)held[update.Weight]!, writer, Graph.Weights[update.Weight].Sizes, _results[rows], _results[value]);
+                }
+                for (int u = 0; u < _updates.Length; u++)
+                {
+                    var (update, value, rows, _, writer) = _updates[u];
+                    if (!Applied(update, outputs))
+                        continue;
+                    var target = (MlxHeld)held[update.Weight]!;
+                    if (writer is null)
+                    {
+                        // The result becomes what is held, without a copy.
+                        target.Take(_results[value]);
+                        _results[value] = default;
+                        continue;
+                    }
+                    // What was held is kept, with these rows that it lacks, to be written into the next time.
+                    target.TakeRows(made[u], _results[rows], _results[value], update.Rows!.Length);
+                    made[u] = _results[rows] = _results[value] = default;
+                }
+            }
+            finally
+            {
+                for (int u = 0; u < made.Length; u++)
+                    Free(ref made[u]);
+            }
+
+            static bool Applied(Update update, float[][] outputs) => update.Guard < 0 || float.IsFinite(outputs[update.Guard][0]);
+        }
+
+        /// <summary>
+        /// The table with the rows in it, in another array: what holds it now is not written over, so that nothing is lost
+        /// if this or anything after it fails. MLX writes into an array that nothing else refers to, which the one that
+        /// held the table before the last write is, once it is brought up to date: so this costs as many rows as were
+        /// written, and not as many as the table has.
+        /// </summary>
+        private mlx_array_ WriteRows(MlxHeld target, MlxSegment writer, int[] table, mlx_array_ lines, mlx_array_ values)
         {
             var arguments = stackalloc mlx_array_[3];
             var written = stackalloc mlx_array_[1];
-            foreach (var (update, value, rows, _, writer) in _updates)
+            var start = default(mlx_array_);
+            var behind = target.TakeBehind();
+            try
             {
-                if (update.Guard >= 0 && !float.IsFinite(outputs[update.Guard][0]))
-                    continue;
-                var target = (MlxHeld)held[update.Weight]!;
-                if (writer is null)
+                if (behind is { } last)
                 {
-                    // The result becomes what is held, without a copy.
-                    target.Take(_results[value]);
-                    _results[value] = default;
-                    continue;
+                    arguments[0] = last.Table;
+                    arguments[1] = last.Lines;
+                    arguments[2] = last.Values;
+                    written[0] = default;
+                    _engine.RowWriter(table, last.Rows)
+                        .Apply(new ReadOnlySpan<mlx_array_>(arguments, 3), new Span<mlx_array_>(written, 1));
+                    start = written[0];
+                    Free(ref last.Table);
                 }
-                arguments[0] = Copy(target.Array);
-                arguments[1] = _results[rows];
-                arguments[2] = _results[value];
+                else
+                    // A second reference to what is held, so that MLX copies it before it writes.
+                    start = Copy(target.Array);
+                arguments[0] = start;
+                arguments[1] = lines;
+                arguments[2] = values;
                 written[0] = default;
-                try
+                _engine.Before?.Invoke("rows");
+                writer.Apply(new ReadOnlySpan<mlx_array_>(arguments, 3), new Span<mlx_array_>(written, 1));
+                Free(ref start);
+                if (mlx_array_eval(written[0]) != 0)
                 {
-                    writer.Apply(new ReadOnlySpan<mlx_array_>(arguments, 3), new Span<mlx_array_>(written, 1));
-                    Free(ref arguments[0]);
-                    target.Release();
-                    MlxLibrary.Check(mlx_array_eval(written[0]), "write rows");
+                    var failed = written[0];
+                    Free(ref failed);
+                    MlxLibrary.Check(1, "write rows");
                 }
-                catch
-                {
-                    Free(ref arguments[0]);
-                    Free(ref written[0]);
-                    target.Zero();
-                    throw;
-                }
-                target.Take(written[0]);
+                return written[0];
+            }
+            finally
+            {
+                Free(ref start);
+                behind?.Free();
             }
         }
     }
@@ -346,11 +408,49 @@ internal sealed unsafe class MlxHeld(MlxLibrary library, int length) : IHeldValu
     private float[]? _read;  // what it holds, if that is known here
     private float[]? _spare; // an array that nobody keeps, to read into again
     private StoredWeight? _stored; // of _read
+    private Behind? _behind; // what held the numbers before the last write of rows
 
     public ElementType Type => ElementType.Float32;
     public int Length => length;
 
     public mlx_array_ Array => _array.ctx != null ? _array : throw new InvalidOperationException("Nothing was written into this held value yet.");
+
+    /// <summary>
+    /// The array that held the numbers before rows were written into them, and those rows, which it lacks. So the next
+    /// write of rows can write into it, and leaves what is held untouched.
+    /// </summary>
+    public sealed class Behind(mlx_array_ table, mlx_array_ lines, mlx_array_ values, int rows)
+    {
+        public mlx_array_ Table = table, Lines = lines, Values = values;
+        public readonly int Rows = rows;
+
+        public void Free()
+        {
+            MlxEngine.Free(ref Table);
+            MlxEngine.Free(ref Lines);
+            MlxEngine.Free(ref Values);
+        }
+    }
+
+    /// <summary>Gives away what lags behind, or null. The caller frees it.</summary>
+    public Behind? TakeBehind()
+    {
+        var behind = _behind;
+        _behind = null;
+        return behind;
+    }
+
+    /// <summary>
+    /// New numbers that differ from the old ones in these rows. The old array stays, with them. It owns all three from
+    /// here on. On the thread of MLX.
+    /// </summary>
+    public void TakeRows(mlx_array_ array, mlx_array_ lines, mlx_array_ values, int rows)
+    {
+        var old = _array;
+        _array = default;
+        Take(array);
+        _behind = new(old, lines, values, rows);
+    }
 
     /// <summary>New numbers. It owns the array from here on. On the thread of MLX.</summary>
     public void Take(mlx_array_ array)
@@ -362,6 +462,7 @@ internal sealed unsafe class MlxHeld(MlxLibrary library, int length) : IHeldValu
             _written = true;
         }
         Release();
+        TakeBehind()?.Free();
         _array = array;
         (_read, _stored) = (null, null);
     }
@@ -384,6 +485,12 @@ internal sealed unsafe class MlxHeld(MlxLibrary library, int length) : IHeldValu
         if (!_written)
             return;
         library.Discard(_array);
+        if (_behind is { } behind)
+        {
+            library.Discard(behind.Table);
+            library.Discard(behind.Lines);
+            library.Discard(behind.Values);
+        }
         GC.RemoveMemoryPressure((long)length * sizeof(float));
     }
 

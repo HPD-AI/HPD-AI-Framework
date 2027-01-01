@@ -23,8 +23,14 @@ internal static class NetworkWriter
         foreach (var c in network.Calls)
             code.Append($"    private {c.Returns} {c.Method}({c.Parameters}) => {c.Target}.Forward({c.Arguments});\n");
         if (network.Columns.Count > 0)
-            code.Append($"    public override {Library}Tensor Forward({Library}Columns columns) => Forward({string.Join(", ", network.Columns.Select(c => $"columns[\"{c}\"]"))});\n");
-        if (network.Calls.Count + network.Columns.Count > 0) code.Append('\n');
+            code.Append($"    protected override {Library}Tensor Compute({Library}Columns columns) => Compute({string.Join(", ", network.Columns.Select(c => $"columns[\"{c}\"]"))});\n");
+        foreach (var d in network.Doors)
+        {
+            string call = $"{(d.Returns.StartsWith("ref ") ? "ref " : "")}Compute{d.Generic}({d.Arguments})";
+            code.Append($"    {d.Access} {d.Returns} Forward{d.Generic}({d.Parameters}){d.Constraints}\n    {{\n");
+            code.Append($"        using ({Library}ScopeExit.Enter(this))\n            {(d.Returns == "void" ? "" : "return ")}{call};\n    }}\n");
+        }
+        if (network.Calls.Count + network.Columns.Count + network.Doors.Count > 0) code.Append('\n');
 
         code.Append($"    public override void Describe({Library}ModuleParts parts)\n    {{\n");
         if (network.HasBase) code.Append("        base.Describe(parts);\n");

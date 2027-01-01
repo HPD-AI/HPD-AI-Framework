@@ -299,7 +299,7 @@ internal sealed partial class Evened : Module
     private readonly Dense hidden = new(8), output = new(1);
     private readonly BatchNorm even = new();
 
-    public override Tensor Forward(Tensor x) => x | hidden | even | Tensor.Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | even | Tensor.Tanh | output;
 }
 
 internal sealed partial class Dropping : Module
@@ -307,7 +307,7 @@ internal sealed partial class Dropping : Module
     private readonly Dense hidden = new(8), output = new(1);
     private readonly Dropout forget = new(0.5f);
 
-    public override Tensor Forward(Tensor x) => x | hidden | forget | Tensor.Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | forget | Tensor.Tanh | output;
 }
 
 internal sealed partial class ByItself : Module
@@ -315,7 +315,7 @@ internal sealed partial class ByItself : Module
     private readonly Dense output = new(1);
     private readonly Adam own = new();
 
-    public override Tensor Forward(Tensor x) => x | output;
+    protected override Tensor Compute(Tensor x) => x | output;
 
     protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
     {

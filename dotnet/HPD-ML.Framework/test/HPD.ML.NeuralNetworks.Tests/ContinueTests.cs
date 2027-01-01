@@ -146,5 +146,5 @@ internal sealed partial class Forgetful(float rate) : Module
     private readonly Dropout forget = new(rate);
     private readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | forget | output;
+    protected override Tensor Compute(Tensor x) => x | forget | output;
 }
