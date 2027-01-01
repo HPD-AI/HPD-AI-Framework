@@ -366,6 +366,44 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         Assert.Equal("changed\n", File.ReadAllText(file));
     }
 
+    /// <summary>On an ordinary engine the container's root is the machine's, and what it made in a project only root could delete.</summary>
+    [SkippableFact]
+    public async Task WhatACommandMakes_BelongsToTheOwnerOfTheProject()
+    {
+        RequireProvider();
+        Skip.IfNot(System.Environment.IsPrivilegedProcess && OperatingSystem.IsLinux(), "Only root can give a folder away.");
+        string closed = Directory.CreateDirectory(Path.Combine(Project, "of-root")).FullName;
+        File.WriteAllText(Path.Combine(closed, "note.txt"), "seen");
+        File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string other = Path.Combine(Project, "of-another.txt");
+        File.WriteAllText(other, "");
+        await HostAsync($"chown 1234:2345 '{Project}' '{Project}/code.txt' && chown 4321:4321 '{other}' && chmod 600 '{other}'");
+        await using (var session = await OpenAsync(Create(Project)))
+        {
+            var agent = await session.ForAgentAsync(new AgentEnvironmentSettings());
+            var (exit, output) = await RunAsync(agent,
+                "set -e; id -u; id -g; mkdir -p deep/er; echo x > deep/er/made.txt; echo more >> code.txt; echo more >> of-another.txt; cat of-root/note.txt; echo; " +
+                "stat -c %u:%g . deep/er/made.txt of-root of-another.txt; ls /root > /dev/null; echo x > ~/mine; cat ~/mine; echo x > /tmp/t; chown 77 deep/er");
+            Assert.True(exit == 0, output);
+            Assert.Equal("0 0 seen 0:0 0:0 1234:2345 4321:4321 x", string.Join(' ', output.Split('\n', StringSplitOptions.RemoveEmptyEntries)));
+            // The next command has the home folder of the one before it, and its rights.
+            (exit, output) = await RunAsync(agent, "cat ~/mine && echo again >> ~/mine && echo y >> deep/er/made.txt");
+            Assert.True(exit == 0, output);
+        }
+
+        Assert.Equal("1234:2345 77:2345 1234:2345 1234:2345 0:0 4321:4321",
+            await HostAsync($"cd '{Project}' && stat -c %u:%g deep deep/er deep/er/made.txt code.txt of-root of-another.txt | tr '\\n' ' '"));
+
+        static async Task<string> HostAsync(string line)
+        {
+            using var shell = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/sh", ["-c", line]) { RedirectStandardOutput = true })!;
+            string said = (await shell.StandardOutput.ReadToEndAsync()).Trim();
+            await shell.WaitForExitAsync();
+            Assert.Equal(0, shell.ExitCode);
+            return said;
+        }
+    }
+
     [SkippableTheory]
     [InlineData("kill", false)]
     [InlineData("rm -f", false)]

@@ -16,6 +16,12 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Docs = Directory.CreateDirectory(Path.Combine(Root, "docs")).FullName;
         File.WriteAllText(Path.Combine(Project, "code.txt"), "project-content");
         File.WriteAllText(Path.Combine(Docs, "guide.txt"), "docs-content");
+        // As root, where the tests' folders would be root's: the folders of an ordinary user, such as 1234:1234.
+        if (System.Environment.GetEnvironmentVariable("HPD_TEST_PROJECT_OWNER") is { Length: > 0 } owner)
+        {
+            using var chown = System.Diagnostics.Process.Start("chown", ["-R", owner, Root]);
+            chown.WaitForExit();
+        }
     }
 
     protected string Root { get; }
