@@ -2,12 +2,13 @@ namespace HPD.Agent;
 
 internal static class ThreadDescriptorProjection
 {
+    /// <summary>The descriptor after an event. <paramref name="addsMessage"/> says that it is the first of its message.</summary>
     public static ThreadDescriptor Apply(
         ThreadKey key,
         ThreadDescriptor? current,
-        ISet<string> messageIds,
         AgentEvent evt,
-        long head)
+        long head,
+        bool addsMessage)
     {
         var createdAt = current?.CreatedAt ?? evt.Timestamp;
         var name = current?.Name;
@@ -43,7 +44,6 @@ internal static class ThreadDescriptorProjection
 
         }
 
-        TrackMessage(messageIds, evt);
         return new ThreadDescriptor(
             key,
             name,
@@ -52,7 +52,7 @@ internal static class ThreadDescriptorProjection
             createdAt,
             evt.Timestamp,
             head,
-            messageIds.Count,
+            (current?.MessageCount ?? 0) + (addsMessage ? 1 : 0),
             fork,
             parent,
             metadata)
@@ -66,31 +66,20 @@ internal static class ThreadDescriptorProjection
             ? new Dictionary<string, object>(StringComparer.Ordinal)
             : new Dictionary<string, object>(metadata, StringComparer.Ordinal);
 
-    private static void TrackMessage(ISet<string> messageIds, AgentEvent evt)
+    /// <summary>The message an event is counted for, or null. A message counts once, whatever number of events it has.</summary>
+    public static string? MessageId(AgentEvent evt)
     {
-        switch (evt)
+        var id = evt switch
         {
-            case SubAgentContextReceivedEvent context:
-                messageIds.Add(context.MessageId);
-                break;
-            case ContentAddedEvent content when !string.IsNullOrWhiteSpace(content.MessageId):
-                messageIds.Add(content.MessageId);
-                break;
-            case TextMessageStartEvent text when !string.IsNullOrWhiteSpace(text.MessageId):
-                messageIds.Add(text.MessageId);
-                break;
-            case ReasoningMessageStartEvent reasoning when !string.IsNullOrWhiteSpace(reasoning.MessageId):
-                messageIds.Add(reasoning.MessageId);
-                break;
-            case ToolCallStartEvent tool when !string.IsNullOrWhiteSpace(tool.MessageId):
-                messageIds.Add(tool.MessageId);
-                break;
-            case ToolCallResultEvent result when !string.IsNullOrWhiteSpace(result.MessageId):
-                messageIds.Add(result.MessageId);
-                break;
-            case ThreadHistoryCompactionCheckpointEvent compaction:
-                break;
-        }
+            SubAgentContextReceivedEvent context => context.MessageId,
+            ContentAddedEvent content => content.MessageId,
+            TextMessageStartEvent text => text.MessageId,
+            ReasoningMessageStartEvent reasoning => reasoning.MessageId,
+            ToolCallStartEvent tool => tool.MessageId,
+            ToolCallResultEvent result => result.MessageId,
+            _ => null
+        };
+        return string.IsNullOrWhiteSpace(id) ? null : id;
     }
 
     private static ThreadForkDescriptor? CreateFork(string? source, string? messageId, int? messageIndex)

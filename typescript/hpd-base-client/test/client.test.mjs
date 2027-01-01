@@ -442,6 +442,21 @@ test("mutation DTOs enforce authoritative required, nullable, and extra-member r
   const nullable = await base.documents.patch("d1", { title: null }); assert.equal(nullable.ok, true); assert.match(body, /"stored_title":null/u); assert.equal(calls, 1);
 });
 
+test("an upsert without an update carries its value once", async () => {
+  const bodies = [];
+  const base = createBaseClient({ schema: { ...schema, collections: { documents: collection({ ...schema.collections.documents, operations: ["upsert", "batch"] }) } }, url: "https://base.test/base/", fetch: async (_url, init) => { bodies.push(JSON.parse(new TextDecoder().decode(init.body))); return Response.json({ outcome: "committed", items: [] }); } });
+  await base.documents.upsert("d1", { create: { title: "same" }, updateMode: "replace" });
+  await base.batch.execute("atomic", [{ itemId: "one", collection: "documents", kind: "upsert", id: "d1", value: { create: { title: "same" }, updateMode: "replace" } }]);
+  await base.documents.upsert("d1", { create: { title: "new" }, update: { title: "old" }, updateMode: "patch" });
+  const [single, batched, both] = bodies.map(body => body.operations[0].upsert);
+  for (const upsert of [single, batched]) {
+    assert.deepEqual(upsert.createPayload.json, { stored_title: "same" });
+    assert.equal("updatePayload" in upsert, false);
+  }
+  assert.deepEqual(both.updatePayload.json, { stored_title: "old" });
+  await assert.rejects(() => base.documents.upsert("d1", { create: { title: "x" }, updateMode: "patch" }), /base\.client\.requestInvalid/u);
+});
+
 test("HTTP graph decoding preserves raw negative-zero tokens until binary32 normalization", async () => {
   const graph = { ...basicGraph, score: { kind: "floating", precision: "binary32", finiteOnly: true }, record: { kind: "object", additionalProperties: false, properties: [{ name: "title", wireName: "stored_title", typeId: "title", required: true, nullable: false, disclosureShape: "none" }, { name: "score", wireName: "score", typeId: "score", required: true, nullable: false, disclosureShape: "none" }] } };
   const floatingSchema = { ...schema, typeGraph: graph, collections: { documents: collection({ ...schema.collections.documents, fields: { ...schema.collections.documents.fields, score: field("score", "score", ["equal"], "score") } }) } };

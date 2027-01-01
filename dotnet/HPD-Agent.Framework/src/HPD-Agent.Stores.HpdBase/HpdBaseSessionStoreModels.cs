@@ -9,7 +9,8 @@ namespace HPD.Agent.Stores.HpdBase;
 [BaseCollection(
     "hpd.agent.sessions",
     typeof(HpdAgentStoreJsonContext),
-    Name = "HPD Agent sessions")]
+    Name = "HPD Agent sessions",
+    MaximumPayloadBytes = 16_777_216)]
 public sealed partial record HpdBaseSessionRecord
 {
     [BaseField(
@@ -74,15 +75,47 @@ public sealed partial record HpdBaseThreadRecord
 
     [BaseField("thread.descriptor")]
     public required string DescriptorPayload { get; init; }
+}
 
-    [BaseField("thread.message-ids")]
-    public required string MessageIdsPayload { get; init; }
+/// <summary>A message a thread has. Its descriptor counts them, and this tells a new message from one it counted.</summary>
+[BaseCollection(
+    "hpd.agent.thread-messages",
+    typeof(HpdAgentStoreJsonContext),
+    Name = "HPD Agent thread messages")]
+public sealed partial record HpdBaseThreadMessage
+{
+    [BaseField(
+        "thread-message.session-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 512)]
+    public required string SessionId { get; init; }
+
+    [BaseField(
+        "thread-message.thread-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1,
+        MaximumUtf8Bytes = 1024)]
+    public required string ThreadId { get; init; }
+
+    [BaseField(
+        "thread-message.message-id",
+        Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order,
+        Presence = BaseFieldPresence.Required,
+        Nullability = BaseFieldNullability.NonNullable,
+        MinimumUtf8Bytes = 1)]
+    public required string MessageId { get; init; }
 }
 
 [BaseCollection(
     "hpd.agent.thread-event-blocks",
     typeof(HpdAgentStoreJsonContext),
-    Name = "HPD Agent thread event blocks")]
+    Name = "HPD Agent thread event blocks",
+    MaximumPayloadBytes = 16_777_216)]
 public sealed partial record HpdBaseThreadEventBlock
 {
     [BaseField(

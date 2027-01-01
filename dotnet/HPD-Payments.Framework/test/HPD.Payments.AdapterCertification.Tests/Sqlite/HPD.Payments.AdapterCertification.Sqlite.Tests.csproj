@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><IsTestProject>false</IsTestProject><OutputType>Exe</OutputType><NoWarn>$(NoWarn);CA2007;CA1303</NoWarn><RuntimeIdentifier>osx-arm64</RuntimeIdentifier></PropertyGroup>
+  <PropertyGroup><IsTestProject>false</IsTestProject><OutputType>Exe</OutputType><NoWarn>$(NoWarn);CA2007;CA1303</NoWarn></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/HPD.Payments.Adapters.Sqlite/HPD.Payments.Adapters.Sqlite.csproj" />
     <ProjectReference Include="../../../src/HPD.Payments.Runtime/HPD.Payments.Runtime.csproj" />

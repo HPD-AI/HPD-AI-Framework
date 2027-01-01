@@ -15,6 +15,18 @@ internal static class BaseSubjectFailureContract
         };
     }
 
+    /// <summary>
+    /// The error of a request in which no subject takes part. Providers measure every request with the subject budgets.
+    /// </summary>
+    internal static BaseError? WithoutSubjects(BaseError? error) => error?.Code == BaseSubjectErrorCodes.BudgetExceeded
+        ? new BaseError
+        {
+            Code = BaseMutationErrorCodes.BatchPayloadLimitExceeded,
+            Message = "The request works on more record content than one request may.",
+            Category = ErrorCategory.Validation,
+        }
+        : error;
+
     internal static OperationStatus NormalizeProviderStatus(OperationStatus status, BaseError? error) =>
         error is not null && TryDescribe(status, error.Code, error.Category, out _) ? status : OperationStatus.StoreError;
 

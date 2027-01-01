@@ -33,7 +33,7 @@ public sealed class InMemoryGraphJournalStore : IGraphJournalStore
             var length = journal?.Count ?? 0;
             if (length != expectedSequence)
                 throw new GraphJournalConflictException(executionId, expectedSequence, length);
-            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, journal);
+            GraphJournalEntries.ValidateAppend(executionId, expectedSequence, frozen, journal is [.., ExecutionEndedEntry]);
             if (journal is null)
                 _journals[executionId] = journal = new List<GraphJournalEntry>();
             journal.AddRange(frozen);

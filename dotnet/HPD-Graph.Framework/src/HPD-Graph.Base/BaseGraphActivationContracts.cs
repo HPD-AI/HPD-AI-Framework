@@ -419,7 +419,7 @@ internal sealed class BaseGraphActivationHandler(
 
         // A scheduled occurrence is its own execution; a continuation carries the execution id it continues.
         string executionId = continuation ? input.ExecutionId : context.OccurrenceId ?? input.ExecutionId;
-        var journal = new BaseGraphJournalStore(context.Collection(BaseGraphJournalRecord.Collection));
+        var journal = new BaseGraphJournalStore(context);
         IReadOnlyList<GraphJournalEntry> recorded = await journal.ReadAsync(executionId, 0, cancellationToken)
             .ConfigureAwait(false);
         if (input.JournalLength is long expected && recorded.Count < expected)
@@ -626,6 +626,7 @@ internal sealed class BaseGraphActivationHandler(
 [JsonSerializable(typeof(BaseGraphActivationInput))]
 [JsonSerializable(typeof(BaseGraphActivationResult))]
 [JsonSerializable(typeof(BaseGraphJournalRecord))]
+[JsonSerializable(typeof(BaseGraphJournalBlockRecord))]
 [JsonSerializable(typeof(BaseNodeResultRecord))]
 [JsonSerializable(typeof(BaseArtifactRecord))]
 [JsonSerializable(typeof(BaseArtifactVersionRecord))]

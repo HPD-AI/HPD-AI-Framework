@@ -1957,17 +1957,14 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
     {
         foreach (CollectionDefinition source in _options.Collections ?? [])
         {
-            InMemoryCollectionState? sourceState = GetCollectionOrNull(state, source.Id);
-            if (sourceState is null) continue;
             foreach (FieldDefinition field in source.Fields ?? [])
             {
                 if (field.Relation is not { OwningSide: BaseRelationOwningSide.Source, DeleteBehavior: BaseRelationDeleteBehavior.Restrict } relation ||
                     !string.Equals(relation.TargetCollectionId, targetCollectionId, StringComparison.Ordinal)) continue;
-                foreach (StoredRecord record in sourceState.RecordsById.Values)
-                {
-                    checkedRelation?.Invoke();
-                    if (RelationContains(record.Payload, field.WireName, targetRecordId)) return true;
-                }
+                // One check for each relation, as on SQLite, however many records are looked through.
+                checkedRelation?.Invoke();
+                if (GetCollectionOrNull(state, source.Id)?.RecordsById.Values.Any(record => RelationContains(record.Payload, field.WireName, targetRecordId)) == true)
+                    return true;
             }
         }
         return false;
@@ -3085,8 +3082,11 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
                 || intent.Items.IsDefaultOrEmpty || intent.Items.Length > limits.MaximumItems ||
                 !string.Equals(intent.Authority.StoreInstanceId, _owner._options.StoreId, StringComparison.Ordinal) ||
                 intent.Authority.RestoreEpoch != 0 || intent.Authority.SchemaGeneration != 1
-                || !AuthorityCollectionsMatch(intent.Authority.Collections, intent.Items, _owner._generation))
+                || !AuthorityCollectionsMatch(intent.Authority.Collections, intent.Items))
                 return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(BaseSubjectErrorCodes.ProviderContractInvalid));
+            if (Superseded(intent.Authority.Collections))
+                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(
+                    BaseMutationErrorCodes.TransactionConflict, OperationStatus.Conflict, ErrorCategory.Conflict));
             var items = ImmutableArray.CreateBuilder<BaseCapturedMutationItem>(intent.Items.Length);
             var intervals = ImmutableArray.CreateBuilder<BaseAtomicReadIntervalEvidence>(intent.Items.Length);
             long selectedBytes = 0;
@@ -3213,7 +3213,8 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
             long transient = retainedBytes;
             if (selectedBytes > limits.MaximumSelectedBytes || evidenceBytes > limits.MaximumEvidenceBytes ||
                 transient > limits.MaximumTransientBytes || intervals.Count > limits.MaximumReadIntervals)
-                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(BaseSubjectErrorCodes.BudgetExceeded));
+                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(
+                    BaseSubjectErrorCodes.BudgetExceeded, OperationStatus.ValidationFailed, ErrorCategory.Validation));
             _capturedMutation = new BaseCapturedAtomicExecution
             {
                 Kind = request.Kind,
@@ -3464,8 +3465,11 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
                 || module.Records.Length > limits.MaximumRecordCaptures
                 || module.RelationTargets.Length > limits.MaximumRelationTargetCaptures
                 || module.Generations.Length > limits.MaximumGenerationReads
-                || !AuthorityCollectionsMatch(intent.Authority.Collections, module, _owner._generation))
+                || !AuthorityCollectionsMatch(intent.Authority.Collections, module))
                 return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(BaseSubjectErrorCodes.ProviderContractInvalid));
+            if (Superseded(intent.Authority.Collections))
+                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(
+                    BaseMutationErrorCodes.TransactionConflict, OperationStatus.Conflict, ErrorCategory.Conflict));
             _capturedModuleExtension = module;
 
             var records = ImmutableArray.CreateBuilder<BaseCapturedModuleRecord>(module.Records.Length);
@@ -3620,7 +3624,8 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
             if (selectedBytes > limits.MaximumSelectedBytes || generationBytes > limits.MaximumGenerationBytes
                 || evidenceBytes > limits.MaximumEvidenceBytes || transient > limits.MaximumTransientBytes
                 || intervals.Count > limits.MaximumReadIntervals)
-                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(BaseSubjectErrorCodes.BudgetExceeded));
+                return ValueTask.FromResult(SubjectFailure<BaseCapturedAtomicExecution>(
+                    BaseSubjectErrorCodes.BudgetExceeded, OperationStatus.ValidationFailed, ErrorCategory.Validation));
             int readIntervalCount = intervals.Count;
             _capturedMutation = new BaseCapturedAtomicExecution
             {
@@ -4739,10 +4744,13 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
             return true;
         }
 
+        // Another request committed after this one's authority was read; trying again reads it anew.
+        private bool Superseded(ImmutableArray<BaseCollectionGenerationRequirement> requirements) =>
+            requirements.Any(value => value.CollectionGeneration != _owner._generation);
+
         private static bool AuthorityCollectionsMatch(
             ImmutableArray<BaseCollectionGenerationRequirement> requirements,
-            ImmutableArray<BaseAtomicMutationIntentItem> items,
-            long generation)
+            ImmutableArray<BaseAtomicMutationIntentItem> items)
         {
             string[] expected = items
                 .Select(static item => item.Collection.Id)
@@ -4751,21 +4759,18 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             return requirements.Length == expected.Length
-                && requirements.Select(static value => value.CollectionId).SequenceEqual(expected, StringComparer.Ordinal)
-                && requirements.All(value => value.CollectionGeneration == generation);
+                && requirements.Select(static value => value.CollectionId).SequenceEqual(expected, StringComparer.Ordinal);
         }
 
         private static bool AuthorityCollectionsMatch(
             ImmutableArray<BaseCollectionGenerationRequirement> requirements,
-            BaseModuleMutationCaptureExtension module,
-            long generation)
+            BaseModuleMutationCaptureExtension module)
         {
             string[] expected = module.Records.Select(static value => value.Collection.Id)
                 .Concat(module.RelationTargets.Select(static value => value.TargetCollection.Id))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             return requirements.Length == expected.Length
-                && requirements.Select(static value => value.CollectionId).SequenceEqual(expected, StringComparer.Ordinal)
-                && requirements.All(value => value.CollectionGeneration == generation);
+                && requirements.Select(static value => value.CollectionId).SequenceEqual(expected, StringComparer.Ordinal);
         }
 
         private static bool ValidGenerationScope(BaseModuleGenerationCaptureRequest capture)
@@ -4838,8 +4843,8 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
                 BaseRecordMutationKind.Replace => item.Replace?.Payload,
                 BaseRecordMutationKind.Patch => MergeCapturePatch(current?.Payload, item.Patch?.Patch),
                 BaseRecordMutationKind.Upsert when current is null => item.Upsert?.CreatePayload,
-                BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdatePayload,
-                BaseRecordMutationKind.Upsert => MergeCapturePatch(current?.Payload, item.Upsert?.UpdatePayload),
+                BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdateBranchPayload,
+                BaseRecordMutationKind.Upsert => MergeCapturePatch(current?.Payload, item.Upsert?.UpdateBranchPayload),
                 _ => null,
             };
             if (payload is null) return current;
@@ -5360,7 +5365,9 @@ internal sealed partial class InMemoryRecordStore : IAtomicRecordStore, IStreami
             }
             long journalBytes = materialized.Sum(static fact =>
                 (long)JsonSerializer.SerializeToUtf8Bytes(fact, HPDBaseJsonSerializerContext.Default.BaseRecordMutationFact).LongLength);
-            _relationChecks = _capturedMutation?.Items.Sum(static item => item.RelationTargets.Length) ?? 0;
+            // A plan names the targets it captured. A selection names none, and reports each check that it made.
+            if (_capturedMutation?.Selection is null)
+                _relationChecks = _capturedMutation?.Items.Sum(static item => item.RelationTargets.Length) ?? 0;
             long transient = checked(prepared.Accounting.TransientBytes + writtenBytes + factBytes + journalBytes);
             ImmutableArray<BaseModuleCommittedGeneration> generations = CommittedGenerations(prepared);
             var applied = new BaseProvisionalAtomicExecution

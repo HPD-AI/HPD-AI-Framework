@@ -16,6 +16,7 @@ public static class HPDBaseGraphBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         return builder
             .AddCollection(BaseGraphJournalRecord.Collection)
+            .AddCollection(BaseGraphJournalBlockRecord.Collection)
             .AddCollection(BaseNodeResultRecord.Collection)
             .AddCollection(BaseArtifactRecord.Collection)
             .AddCollection(BaseArtifactVersionRecord.Collection)

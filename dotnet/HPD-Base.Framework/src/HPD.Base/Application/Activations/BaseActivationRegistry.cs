@@ -292,7 +292,10 @@ public interface IBaseActivationHandler<TInput, TResult>
         CancellationToken cancellationToken);
 }
 
-/// <summary>Exposes only fenced, installed capabilities to one activation handler.</summary>
+/// <summary>
+/// Exposes installed capabilities to one activation handler, as its principal. Children and results are fenced by the
+/// activation's claim; writes through <see cref="Collection"/> and <see cref="Atomic"/> are not, and use revisions.
+/// </summary>
 public sealed class BaseActivationContext
 {
     private readonly int _maximumChildren;
@@ -353,6 +356,16 @@ public sealed class BaseActivationContext
     /// <param name="collection">The generated collection contract.</param>
     /// <returns>A collection session that cannot escape this activation's principal and application graph.</returns>
     public BaseCollectionSession<T> Collection<T>(BaseCollection<T> collection) => _session.Collection(collection);
+
+    /// <summary>
+    /// Begins an atomic batch over any of the collections <see cref="Collection{T}"/> opens, through this activation's
+    /// principal-bound session. Like their writes, it is not fenced to the claim; guarded mutations are.
+    /// </summary>
+    /// <returns>An atomic batch that cannot escape this activation's principal and application graph.</returns>
+    public BaseBatchBuilder Atomic() => _session.Atomic();
+
+    /// <summary>Gets how many operations one atomic batch may have.</summary>
+    public int MaxAtomicOperations => _session.MaxAtomicOperations;
 
     /// <summary>Gets installed lifecycle consumers through this activation's principal-bound session.</summary>
     public BaseSubjectLifecycleSession SubjectLifecycle => _session.SubjectLifecycle;

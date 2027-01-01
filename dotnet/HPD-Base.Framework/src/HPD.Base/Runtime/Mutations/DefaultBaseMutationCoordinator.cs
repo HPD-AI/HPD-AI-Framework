@@ -326,7 +326,10 @@ internal sealed class DefaultBaseMutationCoordinator(
             Identity = requestIdentity,
             StructuralDigest = BaseAtomicStructureDigest.Compute(commands),
             ExpiresAt = timeProvider.GetUtcNow() + _limits.ReceiptLifetime,
-            MaxReceiptBytes = _limits.MaxReceiptBytes,
+            // A subject's receipt holds its record before and after, and retirement has to be open to every record there is.
+            MaxReceiptBytes = commands.Any(static command => command.SubjectLifecycleTransition is not null)
+                ? BaseMutationRecordCapacity.LifecycleReceiptBytes
+                : _limits.MaxReceiptBytes,
         };
 
         var execution = await ExecuteBoundaryAsync(first, commands, principal, atomicGroup: true, cancellationToken, atomicRequest, activationGuard, receiptProjection)
@@ -702,7 +705,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             return Validation<BaseMutationCommand[]>(BaseMutationErrorCodes.BatchInvalid, "The batch payload is not canonically serializable.");
         }
 
-        if (payloadBytes > _limits.MaxCanonicalPayloadBytes)
+        if (payloadBytes > Math.Max(_limits.MaxCanonicalPayloadBytes, _limits.MaxCollectionPayloadBytes))
             return Validation<BaseMutationCommand[]>(BaseMutationErrorCodes.BatchPayloadLimitExceeded, "The canonical batch payload limit was exceeded.");
 
         var timestamp = aggregateOperation.Now == default ? DateTimeOffset.UtcNow : aggregateOperation.Now;
@@ -772,6 +775,9 @@ internal sealed class DefaultBaseMutationCoordinator(
             contexts[index] = context;
         }
 
+        if (!PayloadFits(request.Operations, collections, payloadBytes))
+            return Validation<BaseMutationCommand[]>(BaseMutationErrorCodes.BatchPayloadLimitExceeded, "The canonical batch payload limit was exceeded.");
+
         OperationResult<bool> subjectAuthorization = await AuthorizeSubjectDefinitionsAsync(
             request.Operations, collections, contexts, principal, cancellationToken).ConfigureAwait(false);
         if (!subjectAuthorization.IsSuccess())
@@ -827,14 +833,18 @@ internal sealed class DefaultBaseMutationCoordinator(
             if (isPublicBatch
                 && request.Mode == BaseRecordBatchExecutionMode.Atomic
                 && providerBatch is not null
-                && (request.Operations.Length > providerBatch.MaxOperations
-                    || payloadBytes > providerBatch.MaxCanonicalPayloadBytes))
+                && request.Operations.Length > providerBatch.MaxOperations)
             {
                 return Validation<BaseMutationCommand[]>(
-                    request.Operations.Length > providerBatch.MaxOperations
-                        ? BaseMutationErrorCodes.BatchOperationLimitExceeded
-                        : BaseMutationErrorCodes.BatchPayloadLimitExceeded,
-                    "A provider batch limit was exceeded.");
+                    BaseMutationErrorCodes.BatchOperationLimitExceeded, "A provider batch limit was exceeded.");
+            }
+
+            // One operation outside a batch is still one atomic execution of the provider's.
+            if ((!isPublicBatch || request.Mode == BaseRecordBatchExecutionMode.Atomic)
+                && payloadBytes > providerBatch?.MaxCanonicalPayloadBytes)
+            {
+                return Validation<BaseMutationCommand[]>(
+                    BaseMutationErrorCodes.BatchPayloadLimitExceeded, "A provider batch limit was exceeded.");
             }
 
             var commandResult = await PrepareCommandAsync(
@@ -851,6 +861,28 @@ internal sealed class DefaultBaseMutationCoordinator(
         }
 
         return OperationResults.Ok(commands);
+    }
+
+    // Collections with a limit of n bytes or less carry together at most n, so a collection that allows large payloads
+    // does not widen the others it shares a request with.
+    private bool PayloadFits(BaseRecordBatchItem[] items, CollectionDefinition[] collections, long payloadBytes)
+    {
+        long[] limits = [.. collections.Select(collection => BaseMutationRecordCapacity.PayloadBytes(collection, _limits))];
+        if (payloadBytes <= limits.Min())
+            return true;
+        if (payloadBytes > limits.Max())
+            return false;
+        long total = 0;
+        foreach (IGrouping<long, int> group in Enumerable.Range(0, items.Length).GroupBy(index => limits[index]).OrderBy(static group => group.Key))
+        {
+            if (group.Key == limits.Max())
+                break;
+            total += group.Sum(index => JsonSerializer.SerializeToUtf8Bytes(
+                items[index], HPDBaseJsonSerializerContext.Default.BaseRecordBatchItem).LongLength);
+            if (total > group.Key)
+                return false;
+        }
+        return true;
     }
 
     private async ValueTask<OperationResult<bool>> AuthorizeSubjectDefinitionsAsync(
@@ -1016,7 +1048,7 @@ internal sealed class DefaultBaseMutationCoordinator(
                     Collection = collection,
                     Principal = principal,
                     Operation = context,
-                    Patch = upsertRequest.UpdatePayload,
+                    Patch = upsertRequest.UpdateBranchPayload,
                     RemovedFieldIds = []
                 }, cancellationToken).ConfigureAwait(false)
                 : await schemaValidator.ValidateReplaceAsync(new BasePayloadValidationRequest
@@ -1024,7 +1056,7 @@ internal sealed class DefaultBaseMutationCoordinator(
                     Collection = collection,
                     Principal = principal,
                     Operation = context,
-                    Payload = upsertRequest.UpdatePayload
+                    Payload = upsertRequest.UpdateBranchPayload
                 }, cancellationToken).ConfigureAwait(false);
             if (!updateValidation.IsSuccess() || updateValidation.Value is null)
                 return Failure<BaseMutationCommand, BaseValidatedPayload>(updateValidation);
@@ -1042,6 +1074,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             Context = context,
             EventId = Guid.NewGuid().ToString("N"),
             Store = store,
+            MaximumPayloadBytes = BaseMutationRecordCapacity.PayloadBytes(collection, _limits),
             Create = preparedUpsert is null
                 ? item.Create
                 : new RecordCreateRequest
@@ -1053,7 +1086,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             Patch = preparedUpsert?.UpdateMode == RecordUpsertUpdateMode.Patch
                 ? new RecordPatchRequest
                 {
-                    Patch = preparedUpsert.UpdatePayload,
+                    Patch = preparedUpsert.UpdateBranchPayload,
                     RemovedFieldIds = [],
                     ExpectedRevision = preparedUpsert.ExpectedRevision
                 }
@@ -1061,7 +1094,7 @@ internal sealed class DefaultBaseMutationCoordinator(
             Replace = preparedUpsert?.UpdateMode == RecordUpsertUpdateMode.Replace
                 ? new RecordReplaceRequest
                 {
-                    Payload = preparedUpsert.UpdatePayload,
+                    Payload = preparedUpsert.UpdateBranchPayload,
                     ExpectedRevision = preparedUpsert.ExpectedRevision
                 }
                 : item.Replace,
@@ -1107,8 +1140,8 @@ internal sealed class DefaultBaseMutationCoordinator(
             Upsert = item.Upsert is null ? null : item.Upsert with
             {
                 CreatePayload = AddInitialSequence(item.Upsert.CreatePayload),
-                UpdatePayload = item.Upsert.UpdateMode == RecordUpsertUpdateMode.Replace
-                    ? AddInitialSequence(item.Upsert.UpdatePayload) : item.Upsert.UpdatePayload,
+                UpdatePayload = item.Upsert is { UpdateMode: RecordUpsertUpdateMode.Replace, UpdatePayload: { } replacement }
+                    ? AddInitialSequence(replacement) : item.Upsert.UpdatePayload,
             },
         });
     }
@@ -1166,7 +1199,8 @@ internal sealed class DefaultBaseMutationCoordinator(
             BaseRecordMutationKind.Patch => item.Patch is not null && item.RecordId is not null,
             BaseRecordMutationKind.Replace => item.Replace is not null && item.RecordId is not null,
             BaseRecordMutationKind.Delete => item.Delete is not null && item.RecordId is not null,
-            BaseRecordMutationKind.Upsert => item.Upsert is not null && item.RecordId is null,
+            BaseRecordMutationKind.Upsert => item.Upsert is not null && item.RecordId is null
+                && (item.Upsert.UpdatePayload is not null || item.Upsert.UpdateMode == RecordUpsertUpdateMode.Replace),
             _ => false
         };
     }

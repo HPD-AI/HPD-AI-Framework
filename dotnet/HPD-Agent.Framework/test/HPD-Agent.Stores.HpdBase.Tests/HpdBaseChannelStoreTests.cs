@@ -420,6 +420,37 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListCheckpoints_ReturnsMoreKeysThanOnePage()
+    {
+        var store = _store!;
+        var keys = Enumerable.Range(0, 45).Select(index => new ChannelKey("web", $"visitor-{index}")).ToArray();
+        foreach (var key in keys)
+        {
+            await store.SetAsync(key, new ChannelScope.Session("session-" + key.Value));
+            await store.SetCheckpointAsync(key, new ChannelCheckpoint(Cursor(1)));
+        }
+
+        Assert.Equal(keys.ToHashSet(), (await ListAsync(store)).Keys.ToHashSet());
+    }
+
+    [Fact]
+    public async Task Remove_Key_RemovesMoreAliasesThanOnePage()
+    {
+        var store = _store!;
+        await store.SetAsync(Slack, new ChannelScope.Session("session-1"));
+        var aliases = Enumerable.Range(0, 45).Select(index => new ChannelKey("slack", $"alias-{index}")).ToArray();
+        foreach (var alias in aliases)
+            await store.AddAliasAsync(alias, Slack);
+
+        await store.RemoveAsync(Slack);
+
+        // An alias left behind would find the key again as soon as somebody sets it.
+        await store.SetAsync(Slack, new ChannelScope.Session("session-2"));
+        foreach (var alias in aliases)
+            Assert.Null(await store.GetAsync(alias));
+    }
+
+    [Fact]
     public async Task Keys_WithAnyCharacters_AreKeptApart()
     {
         var store = _store!;
@@ -644,6 +675,8 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                // Small, so that a test needs few records for more than one page.
+                options.Limits.MaxPageSize = 20;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })

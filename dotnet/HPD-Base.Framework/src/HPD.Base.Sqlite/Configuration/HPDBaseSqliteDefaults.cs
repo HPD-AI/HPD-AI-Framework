@@ -20,5 +20,5 @@ public static class HPDBaseSqliteDefaults
     /// <summary>Gets the maximum operations accepted by one atomic execution.</summary>
     public const int MaximumBatchOperations = 100;
     /// <summary>Gets the maximum canonical payload bytes accepted by one atomic execution.</summary>
-    public const long MaximumBatchCanonicalPayloadBytes = 1_048_576;
+    public const long MaximumBatchCanonicalPayloadBytes = 16_777_216;
 }

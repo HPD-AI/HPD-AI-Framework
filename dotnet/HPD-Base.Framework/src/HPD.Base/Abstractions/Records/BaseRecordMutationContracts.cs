@@ -106,8 +106,11 @@ public sealed record RecordUpsertRequest
     /// <summary>Gets the complete payload used by the create branch.</summary>
     public required RecordPayload CreatePayload { get; init; }
 
-    /// <summary>Gets the payload used by the update branch.</summary>
-    public required RecordPayload UpdatePayload { get; init; }
+    /// <summary>
+    /// Gets the payload used by the update branch, or null when both branches write <see cref="CreatePayload"/>. The request
+    /// then carries that payload once and <see cref="UpdateMode"/> is <see cref="RecordUpsertUpdateMode.Replace"/>.
+    /// </summary>
+    public RecordPayload? UpdatePayload { get; init; }
 
     /// <summary>Gets whether the update branch patches or replaces the existing payload.</summary>
     public required RecordUpsertUpdateMode UpdateMode { get; init; }
@@ -117,6 +120,8 @@ public sealed record RecordUpsertRequest
 
     /// <summary>Gets the optional expected revision for the update branch.</summary>
     public RevisionToken? ExpectedRevision { get; init; }
+
+    internal RecordPayload UpdateBranchPayload => UpdatePayload ?? CreatePayload;
 }
 
 /// <summary>Returns the committed branch and record from an atomic upsert.</summary>

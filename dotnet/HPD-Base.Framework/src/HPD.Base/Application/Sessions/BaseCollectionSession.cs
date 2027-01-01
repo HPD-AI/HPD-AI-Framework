@@ -235,16 +235,41 @@ public sealed class BaseCollectionSession<T>
         return BaseResultMapper.Map(result, value => value);
     }
 
+    /// <summary>Atomically writes one value, whether the record exists or not.</summary>
+    public ValueTask<BaseResult<BaseUpsertResult<T>>> UpsertAsync(
+        RecordId id,
+        T value,
+        RecordUpsertExistenceCondition condition = RecordUpsertExistenceCondition.Any,
+        RevisionToken? expectedRevision = null,
+        CancellationToken cancellationToken = default) =>
+        SendUpsertAsync(id, BaseRecordCodec.Encode(value, _session.Serializer(_collection)), null, condition, expectedRevision, cancellationToken);
+
     /// <summary>
-    /// Atomically creates or updates a record by its stable identifier.
+    /// Atomically creates a record with one value or replaces it with another. The request carries both, so together they
+    /// have to fit what the collection takes.
     /// </summary>
-    public async ValueTask<BaseResult<BaseUpsertResult<T>>> UpsertAsync(
+    public ValueTask<BaseResult<BaseUpsertResult<T>>> UpsertAsync(
         RecordId id,
         T createValue,
         T updateValue,
         RecordUpsertExistenceCondition condition = RecordUpsertExistenceCondition.Any,
         RevisionToken? expectedRevision = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SendUpsertAsync(
+            id,
+            BaseRecordCodec.Encode(createValue, _session.Serializer(_collection)),
+            BaseRecordCodec.Encode(updateValue, _session.Serializer(_collection)),
+            condition,
+            expectedRevision,
+            cancellationToken);
+
+    private async ValueTask<BaseResult<BaseUpsertResult<T>>> SendUpsertAsync(
+        RecordId id,
+        RecordPayload create,
+        RecordPayload? update,
+        RecordUpsertExistenceCondition condition,
+        RevisionToken? expectedRevision,
+        CancellationToken cancellationToken)
     {
         if (MutationFailure<BaseUpsertResult<T>>(BaseRecordMutationKind.Upsert, condition) is { } failure)
             return failure;
@@ -252,8 +277,8 @@ public sealed class BaseCollectionSession<T>
         var request = new RecordUpsertRequest
         {
             Id = id,
-            CreatePayload = BaseRecordCodec.Encode(createValue, _session.Serializer(_collection)),
-            UpdatePayload = BaseRecordCodec.Encode(updateValue, _session.Serializer(_collection)),
+            CreatePayload = create,
+            UpdatePayload = update,
             UpdateMode = RecordUpsertUpdateMode.Replace,
             Condition = condition,
             ExpectedRevision = expectedRevision,
@@ -322,7 +347,6 @@ public sealed class BaseCollectionSession<T>
     {
         var attempted = await UpsertAsync(
             id,
-            createValue,
             createValue,
             RecordUpsertExistenceCondition.CreateOnly,
             cancellationToken: cancellationToken).ConfigureAwait(false);

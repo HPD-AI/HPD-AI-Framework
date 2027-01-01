@@ -23,7 +23,8 @@ internal sealed class DefaultBaseSelectionMutationRuntime(
     IBaseMutationPostCommitDispatcher postCommit,
     TimeProvider timeProvider,
     BaseSubjectContractRegistry subjects,
-    BaseSubjectLifecycleRegistry lifecycleConsumers) : IBaseSelectionMutationRuntime
+    BaseSubjectLifecycleRegistry lifecycleConsumers,
+    Microsoft.Extensions.Options.IOptions<HPDBaseRuntimeOptions> runtimeOptions) : IBaseSelectionMutationRuntime
 {
     public ValueTask<BaseResult<BaseSelectionMutationResult>> ExecuteAsync(
         BaseSession session,
@@ -135,7 +136,7 @@ internal sealed class DefaultBaseSelectionMutationRuntime(
         var processor = new BaseSelectionMutationProcessor(
             session.Principal, operation, collection, profile, providerQuery, logicalIndexPoint, patch, normalizedPreviousState, policy,
             authorization.Value, resolved.Value, authority.Value, subjects, lifecycleConsumers,
-            transactionalActivation, options?.ActivationGuard);
+            BaseMutationRecordCapacity.PayloadBytes(collection, runtimeOptions.Value.Mutations), transactionalActivation, options?.ActivationGuard);
         var executionRequest = new RecordMutationExecutionRequest
         {
             AcquisitionTimeout = profile.Limits.AcquisitionTimeout,
@@ -488,6 +489,7 @@ internal sealed class BaseSelectionMutationProcessor(
     BaseAtomicMutationAuthorityRequirement authority,
     BaseSubjectContractRegistry subjects,
     BaseSubjectLifecycleRegistry lifecycleConsumers,
+    long maximumRecordBytes,
     BaseTransactionalActivationCandidate? transactionalActivation = null,
     BaseActivationGuard? activationGuard = null) : IAtomicMutationProcessor
 {
@@ -632,6 +634,9 @@ internal sealed class BaseSelectionMutationProcessor(
             RecordPayload? proposed = profile.MutationKind == BaseSelectionMutationKind.MergePatch
                 ? BasePolicyRuntimeSimulation.MergePatchPayload(record.Payload, patch!.Patch)
                 : null;
+            if (proposed is not null && DefaultBaseMutationProcessor.RecordLimitError(
+                    collection, subjects, record, proposed, maximumRecordBytes) is { } tooLarge)
+                return Failed(tooLarge);
             planItems.Add(new BaseAtomicMutationPlanItem
             {
                 Ordinal = planItems.Count,
@@ -763,7 +768,7 @@ internal sealed class BaseSelectionMutationProcessor(
         BaseFinalizedTextMutationExtension? textPlan = BaseTextAtomicMutationContract.Finalize(finalized);
         BaseAtomicSchemaFinalizedExtension? schemaPlan;
         try { schemaPlan = BaseAtomicSchemaContract.Finalize(captured.Schema, finalized); }
-        catch (InvalidOperationException exception) { return Failed(exception.Message, exception.Message == BaseSchemaErrorCodes.ScalarConstraintViolated ? ErrorCategory.Validation : ErrorCategory.Store); }
+        catch (InvalidOperationException exception) { return Failed(exception.Message, exception.Message is BaseSchemaErrorCodes.ScalarConstraintViolated or BaseSchemaErrorCodes.BudgetExceeded ? ErrorCategory.Validation : ErrorCategory.Store); }
         string selectionPlanDigest = BaseAtomicPolicyAuthority.BindPlanDigest(
             SelectionPlanDigest(captured, finalized, subjectPlan.Value.Validations), policyDigest);
         if (textPlan is not null)
@@ -798,7 +803,7 @@ internal sealed class BaseSelectionMutationProcessor(
             return !prepared.IsSuccess() || prepared.Value is null
                 ? HasSubjectWork(retainedPlan)
                     ? Failed(BaseSubjectFailureContract.NormalizeProviderError(prepared.Status, prepared.Error))
-                    : Failed(prepared.Error ?? Error("base.runtime.store.error", ErrorCategory.Store))
+                    : Failed(BaseSubjectFailureContract.WithoutSubjects(prepared.Error) ?? Error("base.runtime.store.error", ErrorCategory.Store))
                 : Failed(BaseSubjectFailureContract.Error(BaseSubjectErrorCodes.ProviderContractInvalid));
         if (prepared.Value.SubjectValidations.Any(static validation => validation.State == BaseSubjectValidationState.Invalid))
             return Failed(BaseSubjectErrorCodes.ReferenceInvalid, ErrorCategory.Validation);
@@ -807,7 +812,7 @@ internal sealed class BaseSelectionMutationProcessor(
             return !applied.IsSuccess() || applied.Value is null
                 ? HasSubjectWork(retainedPlan)
                     ? Failed(BaseSubjectFailureContract.NormalizeProviderError(applied.Status, applied.Error))
-                    : Failed(applied.Error ?? Error("base.runtime.store.error", ErrorCategory.Store))
+                    : Failed(BaseSubjectFailureContract.WithoutSubjects(applied.Error) ?? Error("base.runtime.store.error", ErrorCategory.Store))
                 : Failed(BaseSubjectFailureContract.Error(BaseSubjectErrorCodes.ProviderContractInvalid));
         BaseRecordMutationFact[] facts;
         try { facts = applied.Value.Facts.Select(static fact => fact.MaterializeOwned()).ToArray(); }
@@ -1594,6 +1599,8 @@ internal sealed class BaseSelectionMutationProcessor(
         (OperationStatus.StoreError, BaseSchemaErrorCodes.ProviderEvidenceInvalid, ErrorCategory.Store) =>
             Error(BaseSchemaErrorCodes.ProviderEvidenceInvalid, ErrorCategory.Store),
         (OperationStatus.ValidationFailed, "base.provider.selection.authorityInvalid", ErrorCategory.Validation) => Error(BaseSelectionErrorCodes.ContractInvalid, ErrorCategory.Validation),
+        (OperationStatus.ValidationFailed, BaseSubjectErrorCodes.BudgetExceeded or BaseSchemaErrorCodes.BudgetExceeded, _) =>
+            Error(BaseSelectionErrorCodes.LimitExceeded, ErrorCategory.Validation),
         _ => Error("base.runtime.store.error", ErrorCategory.Store),
     };
     private static bool HasSubjectWork(BaseFinalizedAtomicExecutionPlan plan) =>

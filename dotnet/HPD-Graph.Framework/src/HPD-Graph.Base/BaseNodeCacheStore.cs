@@ -5,7 +5,7 @@ using HPD.Graph.Abstractions.Caching;
 namespace HPD.Graph.Base;
 
 /// <summary>One cached node result.</summary>
-[BaseCollection("hpd.graph.node-results", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph cached node results")]
+[BaseCollection("hpd.graph.node-results", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph cached node results", MaximumPayloadBytes = 16_777_216)]
 public sealed partial record BaseNodeResultRecord
 {
     /// <summary>Gets the fingerprint of the work the result is of.</summary>

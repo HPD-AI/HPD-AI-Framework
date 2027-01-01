@@ -15,7 +15,6 @@ namespace HPD.Agent.Evaluations.HpdBase;
 /// <summary>Durable HPD Base implementation of evaluation score and run storage.</summary>
 public sealed class HpdBaseScoreStore : IScoreStore
 {
-    private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
     {
         AuthenticationState = PrincipalAuthenticationState.System,
@@ -67,7 +66,6 @@ public sealed class HpdBaseScoreStore : IScoreStore
             .UpsertAsync(
                 RecordId.Create(RecordKey("score", record.Id)),
                 stored,
-                stored,
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -92,7 +90,6 @@ public sealed class HpdBaseScoreStore : IScoreStore
         await _session.Collection(HpdBaseEvaluationRun.Collection)
             .UpsertAsync(
                 RecordId.Create(RecordKey("run", record.Id)),
-                stored,
                 stored,
                 cancellationToken: ct)
             .ConfigureAwait(false);
@@ -409,72 +406,35 @@ public sealed class HpdBaseScoreStore : IScoreStore
         Func<HpdBaseEvaluationScore, bool> predicate,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        BaseQuery<HpdBaseEvaluationScore> query = _session
-            .Collection(HpdBaseEvaluationScore.Collection)
-            .Query()
-            .OrderBy(HpdBaseEvaluationScore.Fields.CreatedAt)
-            .Take(PageSize);
-
-        while (true)
-        {
-            BasePage<BaseRecord<HpdBaseEvaluationScore>> page =
-                (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            foreach (BaseRecord<HpdBaseEvaluationScore> item in page.Items)
-                if (predicate(item.Value))
-                    yield return item.Value;
-
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                yield break;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (BaseRecord<HpdBaseEvaluationScore> item in _session
+                           .Collection(HpdBaseEvaluationScore.Collection)
+                           .Query()
+                           .OrderBy(HpdBaseEvaluationScore.Fields.CreatedAt)
+                           .StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            if (predicate(item.Value))
+                yield return item.Value;
     }
 
     private async IAsyncEnumerable<HpdBaseEvaluationRun> QueryRunItemsAsync(
         Func<HpdBaseEvaluationRun, bool> predicate,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        BaseQuery<HpdBaseEvaluationRun> query = _session
-            .Collection(HpdBaseEvaluationRun.Collection)
-            .Query()
-            .OrderBy(HpdBaseEvaluationRun.Fields.CreatedAt)
-            .Take(PageSize);
-
-        while (true)
-        {
-            BasePage<BaseRecord<HpdBaseEvaluationRun>> page =
-                (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            foreach (BaseRecord<HpdBaseEvaluationRun> item in page.Items)
-                if (predicate(item.Value))
-                    yield return item.Value;
-
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                yield break;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (BaseRecord<HpdBaseEvaluationRun> item in QueryRunRecordsAsync(predicate, ct)
+                           .ConfigureAwait(false))
+            yield return item.Value;
     }
 
     private async IAsyncEnumerable<BaseRecord<HpdBaseEvaluationRun>> QueryRunRecordsAsync(
         Func<HpdBaseEvaluationRun, bool> predicate,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        BaseQuery<HpdBaseEvaluationRun> query = _session
-            .Collection(HpdBaseEvaluationRun.Collection)
-            .Query()
-            .OrderBy(HpdBaseEvaluationRun.Fields.CreatedAt)
-            .Take(PageSize);
-
-        while (true)
-        {
-            BasePage<BaseRecord<HpdBaseEvaluationRun>> page =
-                (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            foreach (BaseRecord<HpdBaseEvaluationRun> item in page.Items)
-                if (predicate(item.Value))
-                    yield return item;
-
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                yield break;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (BaseRecord<HpdBaseEvaluationRun> item in _session
+                           .Collection(HpdBaseEvaluationRun.Collection)
+                           .Query()
+                           .OrderBy(HpdBaseEvaluationRun.Fields.CreatedAt)
+                           .StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            if (predicate(item.Value))
+                yield return item;
     }
 
     private async IAsyncEnumerable<string> QueryRunScenarioNamesAsync(

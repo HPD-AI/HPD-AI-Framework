@@ -1536,7 +1536,7 @@
       "version": 1
     }
   ],
-  "applicationGraphChecksum": "d7bdd683015a8328424f5a9f6557c0bbcb93ceb36ebbc967969d0ae3de4f6621",
+  "applicationGraphChecksum": "7e5e61080eb3c2312a0f63ae477abf785e79d055d261cb479eba34e0d52cf778",
   "applicationId": "hpd.auth.identity.v1",
   "artifactVersion": 2,
   "coordinatedRetirementCapabilities": [
@@ -4973,7 +4973,7 @@
   ],
   "logicalSchema": {
     "applicationId": "hpd.auth.identity.v1",
-    "canonicalChecksum": "5aa39996236f4fa68f340c0812cdd52f392c727a40e94c9f6c23050aed1a1054",
+    "canonicalChecksum": "3c56177d54dd33ceacfeb040b68a3ef324758c5ebe1af3dd437ebb594b6f46b7",
     "collections": [
       {
         "id": "auth.cleanupWork",
@@ -14697,27 +14697,6 @@
       {
         "deleteBehavior": "restrict",
         "existenceEnforcement": "runtime",
-        "id": "auth.rel.refreshToken.replacement",
-        "include": {
-          "allowed": false,
-          "default": false,
-          "filterAllowed": false,
-          "sortAllowed": false
-        },
-        "inverseMultiplicity": "many",
-        "localMultiplicity": "zeroOrOne",
-        "ordered": true,
-        "owningSide": "source",
-        "physicalEnforcement": "advisory",
-        "required": false,
-        "sourceCollectionId": "auth.refreshTokens",
-        "sourceFieldId": "auth.refreshTokens.replacementId",
-        "targetCollectionId": "auth.refreshTokens",
-        "targetFieldId": "base.recordId"
-      },
-      {
-        "deleteBehavior": "restrict",
-        "existenceEnforcement": "runtime",
         "id": "auth.rel.refreshToken.user",
         "include": {
           "allowed": false,
@@ -14908,7 +14887,7 @@
     "textIndexes": [],
     "vectorIndexes": []
   },
-  "logicalSchemaChecksum": "5aa39996236f4fa68f340c0812cdd52f392c727a40e94c9f6c23050aed1a1054",
+  "logicalSchemaChecksum": "3c56177d54dd33ceacfeb040b68a3ef324758c5ebe1af3dd437ebb594b6f46b7",
   "moduleMutations": [
     {
       "audience": 0,

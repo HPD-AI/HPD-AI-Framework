@@ -82,6 +82,37 @@ public sealed class HpdBaseScoreStoreTests
         }
     }
 
+    [Fact]
+    public async Task ScoreStore_ReadsAndDeletesMoreThanOnePage()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            IScoreStore store = provider.GetRequiredService<IScoreStore>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            string[] ids = Enumerable.Range(0, 45).Select(static index => $"id-{index:D3}").ToArray();
+            for (var index = 0; index < ids.Length; index++)
+            {
+                // Only the newest fail, which a store that reads the oldest page alone does not see.
+                await store.WriteScoreAsync(Score(ids[index], index < 27, "s1", createdAt: now.AddSeconds(index)));
+                await store.WriteRunAsync(MakeRun("nightly", ids[index], "1"));
+            }
+
+            (await store.GetScoresAsync(sessionId: "s1").Select(static score => score.Id).ToArrayAsync()).Should().Equal(ids);
+            (await store.GetPassRateAsync("Quality")).Should().BeApproximately(0.6, 1e-9);
+            (await store.GetRunsAsync("nightly").Select(static run => run.ScenarioName).ToArrayAsync())
+                .Should().BeEquivalentTo(ids);
+
+            await store.DeleteRunsAsync("nightly");
+            (await store.GetRunsAsync().ToArrayAsync()).Should().BeEmpty();
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static ScoreRecord Score(
         string id,
         bool passed,
@@ -159,6 +190,8 @@ public sealed class HpdBaseScoreStoreTests
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                // Small, so that a test needs few records for more than one page.
+                options.Limits.MaxPageSize = 20;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })

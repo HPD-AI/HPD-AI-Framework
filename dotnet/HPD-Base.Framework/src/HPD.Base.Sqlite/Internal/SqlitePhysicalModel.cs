@@ -12,6 +12,7 @@ internal sealed class SqlitePhysicalModel
 {
     private readonly Dictionary<string, CollectionModel> _collections;
     private readonly RelationModel[] _relations;
+    private readonly ReferenceModel[] _references;
 
     internal SqlitePhysicalModel(HPDBaseSqliteOptions options)
     {
@@ -64,6 +65,15 @@ internal sealed class SqlitePhysicalModel
                 Claim(nativeNames, table, relation.Id);
                 return new RelationModel(relation, table, field.WireName);
             }).OrderBy(static relation => relation.Definition.Id, StringComparer.Ordinal).ToArray();
+        _references = _collections.Values.SelectMany(static collection => collection.Fields, static (collection, field) => (collection, field))
+            .Where(static item => item.field.Definition.Relation is { OwningSide: BaseRelationOwningSide.Source, LocalMultiplicity: not BaseRelationMultiplicity.Many })
+            .Select(item =>
+            {
+                RelationDefinition relation = item.field.Definition.Relation!;
+                string index = ReferenceIndex(relation.Id);
+                Claim(nativeNames, index, relation.Id);
+                return new ReferenceModel(relation, item.collection.Table, item.field.Column, index);
+            }).OrderBy(static reference => reference.Definition.Id, StringComparer.Ordinal).ToArray();
     }
 
     internal CollectionModel Collection(string id) => _collections.TryGetValue(id, out CollectionModel? model)
@@ -72,8 +82,10 @@ internal sealed class SqlitePhysicalModel
 
     internal CollectionModel[] Collections => _collections.Values.OrderBy(static model => model.Definition.Id, StringComparer.Ordinal).ToArray();
     internal RelationModel[] Relations => _relations;
+    /// <summary>Gets the relations with one target, which are kept in a column of their source.</summary>
+    internal ReferenceModel[] References => _references;
+    internal static string ReferenceIndex(string relationId) => "ix_" + Native("b_r_", relationId) + "_reference";
     internal RelationModel[] RelationsFrom(string collectionId) => _relations.Where(relation => relation.Definition.SourceCollectionId == collectionId).ToArray();
-    internal RelationModel[] RelationsTo(string collectionId) => _relations.Where(relation => relation.Definition.TargetCollectionId == collectionId).ToArray();
 
     private static string Native(string prefix, string id) => prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id))).Substring(0, 32);
     private static void Claim(Dictionary<string, string> names, string name, string id)
@@ -322,6 +334,11 @@ CREATE TABLE IF NOT EXISTS {Table} (
 """;
         internal string SourceIndex => "ix_" + Table + "_source";
         internal string TargetIndex => "ix_" + Table + "_target";
+    }
+
+internal sealed record ReferenceModel(RelationDefinition Definition, string Table, string Column, string Index)
+    {
+        internal string CreateIndexSql() => $"CREATE INDEX IF NOT EXISTS {Index} ON {Table}({Column}, record_id);";
     }
 
 internal sealed class OrderingPartModel

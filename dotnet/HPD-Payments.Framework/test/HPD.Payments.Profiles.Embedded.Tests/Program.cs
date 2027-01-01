@@ -29,6 +29,7 @@ try
             options.DataSource = databasePath;
             options.AdministrationEnabled = true;
         }));
+        builder.ConfigureTokenProtection(options => options.ActiveKey = new BaseOpaqueTokenKey { Id = 1, Key = Enumerable.Repeat((byte)0x72, 32).ToArray(), IssueNotBefore = DateTimeOffset.UnixEpoch });
         RegisterPayments(builder);
     });
     Require(sqliteHost.Features.Provider == "sqlite", "SQLite graph did not retain provider authority.");

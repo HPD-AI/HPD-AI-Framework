@@ -28,6 +28,7 @@ internal sealed class BaseModuleMutationProcessor<TRequest, TResult>(
     BaseSubjectLifecycleRegistry lifecycleConsumers,
     BaseSubjectRetirementRegistry retirement,
     BaseSemanticActivationMigrationRegistry semanticMigrations,
+    HPDBaseRuntimeMutationOptions hostLimits,
     BaseTransactionalActivationCandidate? transactionalActivation = null) : IAtomicSemanticActivationProcessor
 {
     public bool ContainsSemanticActivation => semanticActivation is not null;
@@ -177,7 +178,7 @@ internal sealed class BaseModuleMutationProcessor<TRequest, TResult>(
         BaseFinalizedTextMutationExtension? textPlan = BaseTextAtomicMutationContract.Finalize(recordPlan.Value.Items);
         BaseAtomicSchemaFinalizedExtension? schemaPlan;
         try { schemaPlan = BaseAtomicSchemaContract.Finalize(evidence.Schema, recordPlan.Value.Items); }
-        catch (InvalidOperationException exception) { return Failed(Error(exception.Message, exception.Message == BaseSchemaErrorCodes.ScalarConstraintViolated ? ErrorCategory.Validation : ErrorCategory.Store)); }
+        catch (InvalidOperationException exception) { return Failed(Error(exception.Message, exception.Message is BaseSchemaErrorCodes.ScalarConstraintViolated or BaseSchemaErrorCodes.BudgetExceeded ? ErrorCategory.Validation : ErrorCategory.Store)); }
         string planDigest = Digest(recordPlanDigest, extension.RequestDigest, evidence.CaptureDigest,
             string.Join(';', evaluator.Decisions.Select(static value => $"{value.EvaluationOrdinal}:{value.Kind}:{value.DecisionId}:{value.SelectedTrue}")),
             string.Join(';', orderedIncrements.Select(static value => $"{value.CaptureOrdinal}:{value.CreateIfAbsent}")),
@@ -584,6 +585,7 @@ internal sealed class BaseModuleMutationProcessor<TRequest, TResult>(
                     BaseRecordMutationKind.Upsert => BaseOperationKind.Upsert,
                     _ => throw new InvalidOperationException("The module mutation kind is invalid."),
                 } }, EventId = Guid.NewGuid().ToString("N"), Store = null!,
+                MaximumPayloadBytes = BaseMutationRecordCapacity.PayloadBytes(collection, hostLimits),
                 Create = createPayload is null ? null : new RecordCreateRequest { Payload = createPayload, RequestedId = recordId },
                 RecordId = recordId,
                 Patch = kind == BaseRecordMutationKind.Patch ? new RecordPatchRequest

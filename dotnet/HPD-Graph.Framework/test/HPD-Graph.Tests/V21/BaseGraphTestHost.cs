@@ -24,7 +24,8 @@ internal static class BaseGraphTestHost
         Action<IServiceCollection>? services = null,
         Action<HPDBaseBuilder>? configure = null,
         TimeProvider? time = null,
-        string? sqlite = null)
+        string? sqlite = null,
+        Action<IServiceCollection>? decorate = null)
     {
         var collection = new ServiceCollection();
         collection.AddLogging();
@@ -67,6 +68,7 @@ internal static class BaseGraphTestHost
                 }));
             }
         });
+        decorate?.Invoke(collection);
         ServiceProvider provider = collection.BuildServiceProvider();
         if (sqlite is not null)
         {

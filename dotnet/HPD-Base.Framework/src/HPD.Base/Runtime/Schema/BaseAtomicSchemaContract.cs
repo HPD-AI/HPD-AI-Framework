@@ -439,10 +439,11 @@ internal static class BaseAtomicSchemaContract
         catch { return false; }
     }
 
+    // The bytes are those of the records a request works on, before and after, on whatever path it changes them.
     internal static readonly BaseSchemaExecutionLimits PlatformLimits = new()
     {
         MaximumRecords = 4_096,
-        MaximumCanonicalBytes = 16_777_216,
+        MaximumCanonicalBytes = BaseMutationRecordCapacity.SelectedBytes + BaseMutationRecordCapacity.WrittenBytes,
         MaximumJsonNodes = 1_048_576,
         MaximumConstraintEvaluations = 131_072,
         MaximumPredicateEvaluations = 131_072,
@@ -452,8 +453,8 @@ internal static class BaseAtomicSchemaContract
         MaximumUniqueChecks = 131_072,
         MaximumIntervals = 131_072,
         MaximumIntervalBytes = 16_777_216,
-        MaximumEvidenceBytes = 33_554_432,
-        MaximumTransientBytes = 67_108_864,
+        MaximumEvidenceBytes = BaseMutationRecordCapacity.SelectedBytes + 33_554_432,
+        MaximumTransientBytes = BaseMutationRecordCapacity.TransientBytes,
     };
 
     private static void ValidateLimits(BaseSchemaExecutionLimits value)

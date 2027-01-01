@@ -823,6 +823,12 @@ INSERT OR IGNORE INTO {_names.ProviderState}(key,value) VALUES('subject_scope_pr
         return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
     }
 
+    // The configured store ID stands in for the database's own identity until that has been read.
+    private async ValueTask<string> LoadStoreInstanceIdAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref _storeInstanceIdentityLoaded) == 1
+            ? Volatile.Read(ref _currentStoreInstanceId)
+            : await GetOrCreateStoreInstanceIdAsync(cancellationToken).ConfigureAwait(false);
+
     private async ValueTask<string> GetOrCreateStoreInstanceIdAsync(CancellationToken cancellationToken)
     {
         await EnsureKeepAliveAsync(cancellationToken).ConfigureAwait(false);
@@ -1070,16 +1076,19 @@ INSERT OR IGNORE INTO {_names.ProviderState}(key,value) VALUES('subject_scope_pr
                 {
                     SqlitePhysicalModel.RelationModel? relation = _physical.Relations.SingleOrDefault(item => item.Definition.Id == parts[1]);
                     if (relation is not null) { statements.Add(relation.CreateSql()); statements.Add($"CREATE INDEX IF NOT EXISTS {relation.SourceIndex} ON {relation.Table}(source_record_id, ordinal);"); statements.Add($"CREATE INDEX IF NOT EXISTS {relation.TargetIndex} ON {relation.Table}(target_record_id, source_record_id);"); }
+                    statements.AddRange(_physical.References.Where(item => item.Definition.Id == parts[1]).Select(static item => item.CreateIndexSql()));
                     break;
                 }
                 case BaseSchemaOperationKind.AlterRelation:
                 {
                     statements.Add($"DROP TABLE IF EXISTS {NativeSchemaName("b_r_", parts[1])};");
+                    statements.Add($"DROP INDEX IF EXISTS {SqlitePhysicalModel.ReferenceIndex(parts[1])};");
                     SqlitePhysicalModel.RelationModel? relation = _physical.Relations.SingleOrDefault(item => item.Definition.Id == parts[1]);
                     if (relation is not null) { statements.Add(relation.CreateSql()); statements.Add($"CREATE INDEX IF NOT EXISTS {relation.SourceIndex} ON {relation.Table}(source_record_id, ordinal);"); statements.Add($"CREATE INDEX IF NOT EXISTS {relation.TargetIndex} ON {relation.Table}(target_record_id, source_record_id);"); }
+                    statements.AddRange(_physical.References.Where(item => item.Definition.Id == parts[1]).Select(static item => item.CreateIndexSql()));
                     break;
                 }
-                case BaseSchemaOperationKind.RemoveRelation: statements.Add($"DROP TABLE IF EXISTS {NativeSchemaName("b_r_", parts[1])};"); break;
+                case BaseSchemaOperationKind.RemoveRelation: statements.Add($"DROP TABLE IF EXISTS {NativeSchemaName("b_r_", parts[1])};"); statements.Add($"DROP INDEX IF EXISTS {SqlitePhysicalModel.ReferenceIndex(parts[1])};"); break;
                 case BaseSchemaOperationKind.RemoveCollection: statements.Add($"DROP TABLE IF EXISTS {NativeSchemaName("b_c_", parts[1])};"); break;
                 case BaseSchemaOperationKind.RenameCollection or BaseSchemaOperationKind.RenameField or BaseSchemaOperationKind.AddRead or BaseSchemaOperationKind.AlterRead or BaseSchemaOperationKind.RemoveRead or BaseSchemaOperationKind.VerifyAsset:
                 case BaseSchemaOperationKind.AdoptExternalBaseline:
@@ -1148,6 +1157,8 @@ INSERT OR IGNORE INTO {_names.ProviderState}(key,value) VALUES('subject_scope_pr
         yield return $"DROP TABLE {collection.Table};";
         yield return $"ALTER TABLE {replacement} RENAME TO {collection.Table};";
         yield return $"CREATE INDEX IF NOT EXISTS ix_{collection.Table}_updated ON {collection.Table}(updated_at, record_id);";
+        foreach (SqlitePhysicalModel.ReferenceModel reference in _physical.References.Where(item => item.Table == collection.Table))
+            yield return reference.CreateIndexSql();
         foreach (SqlitePhysicalModel.IndexModel index in collection.Indexes)
             yield return index.CreateSql(collection);
     }

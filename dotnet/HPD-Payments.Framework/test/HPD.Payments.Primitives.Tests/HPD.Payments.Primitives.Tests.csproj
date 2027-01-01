@@ -5,6 +5,6 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/HPD.Payments.Primitives/HPD.Payments.Primitives.csproj" /></ItemGroup>
   <Target Name="RunPrimitiveProofs" AfterTargets="Build">
-    <Exec Command="/usr/local/share/dotnet/dotnet &quot;$(TargetPath)&quot;" />
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(TargetPath)&quot;" />
   </Target>
 </Project>

@@ -22,7 +22,16 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         new(StringComparer.Ordinal);
     private const int AppendAttempts = 25;
     private const int ReceiptAttempts = 5;
-    private const int MaximumAtomicAppendEvents = 98;
+    // An HPD Base batch also changes the append's block and the thread's own record.
+    private int MaximumAppendRecords => Math.Max(1, _session.MaxAtomicOperations - 2);
+
+    // Blocks may take 16 MiB. Smaller ones let other writers have their turn.
+    private const int PartitionPayloadBytes = 4 * 1024 * 1024;
+    private const int EventIdentityBytes = 1024;
+
+    // A read of few events gets at most this many blocks by ID, one call for each, before it queries for the rest.
+    private const int MaximumEventsReadById = 64;
+    private const int MaximumBlocksReadById = 4;
     private static readonly TimeSpan ObservationPollInterval = TimeSpan.FromMilliseconds(200);
     private static readonly PrincipalContext StorePrincipal = new()
     {
@@ -151,13 +160,12 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ValidateThreadKey(thread);
         var groups = new Dictionary<(string MessageId, string Kind),
             List<BaseRecord<HpdBaseThreadDelta>>>();
-        await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordsAsync(
                            HpdBaseThreadDelta.Collection,
                            query => query
                                .Where(HpdBaseThreadDelta.Fields.SessionId, thread.SessionId)
                                .Where(HpdBaseThreadDelta.Fields.ThreadId, thread.ThreadId)
-                               .OrderBy(HpdBaseThreadDelta.Fields.Ordinal)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseThreadDelta.Fields.Ordinal),
                            cancellationToken).ConfigureAwait(false))
         {
             var key = (record.Value.MessageId, record.Value.Kind);
@@ -176,10 +184,10 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 .OrderBy(static value => value.Value.Ordinal)
                 .Select(record => DeserializeDelta(record.Value))
                 .ToArray();
-            if (await JournalContainsAnyEventIdAsync(
+            if (await FindCommittedEventIdAsync(
                     thread,
                     deltas.Select(static value => value.EventId),
-                    cancellationToken).ConfigureAwait(false))
+                    cancellationToken).ConfigureAwait(false) is not null)
             {
                 await DeleteDeltaRecordsAsync(records, cancellationToken)
                     .ConfigureAwait(false);
@@ -224,13 +232,11 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(session.Id);
         HpdBaseSessionRecord stored = ToRecord(session);
-        await _session.Collection(HpdBaseSessionRecord.Collection)
+        (await RetryAsync(() => _session.Collection(HpdBaseSessionRecord.Collection)
             .UpsertAsync(
                 SessionRecordId(session.Id),
                 stored,
-                stored,
-                cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
+                cancellationToken: cancellationToken)).ConfigureAwait(false)).RequireValue();
     }
 
     /// <inheritdoc />
@@ -263,14 +269,13 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     public async Task<List<string>> ListSessionIdsAsync(CancellationToken cancellationToken = default)
     {
         var ids = new List<string>();
-        await foreach (HpdBaseSessionRecord record in QueryRecordsAsync(
+        await foreach (BaseRecord<HpdBaseSessionRecord> record in QueryRecordsAsync(
                            HpdBaseSessionRecord.Collection,
                            static query => query
-                               .OrderBy(HpdBaseSessionRecord.Fields.SessionId)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseSessionRecord.Fields.SessionId),
                            cancellationToken).ConfigureAwait(false))
         {
-            ids.Add(record.SessionId);
+            ids.Add(record.Value.SessionId);
         }
         return ids;
     }
@@ -281,17 +286,15 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        await _session.Collection(HpdBaseSessionRecord.Collection)
-            .DeleteAsync(SessionRecordId(sessionId), cancellationToken: cancellationToken)
+        await RemoveAsync(_session.Collection(HpdBaseSessionRecord.Collection), SessionRecordId(sessionId), cancellationToken)
             .ConfigureAwait(false);
 
         var threads = new List<ThreadKey>();
-        await foreach (BaseRecord<HpdBaseThreadRecord> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseThreadRecord> record in QueryRecordsAsync(
                            HpdBaseThreadRecord.Collection,
                            query => query
                                .Where(HpdBaseThreadRecord.Fields.SessionId, sessionId)
-                               .OrderBy(HpdBaseThreadRecord.Fields.ThreadId)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseThreadRecord.Fields.ThreadId),
                            cancellationToken).ConfigureAwait(false))
         {
             threads.Add(new ThreadKey(record.Value.SessionId, record.Value.ThreadId));
@@ -302,12 +305,11 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 .ConfigureAwait(false);
 
         var receipts = new List<RecordId>();
-        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordsAsync(
                            HpdBaseInputReceipt.Collection,
                            query => query
                                .Where(HpdBaseInputReceipt.Fields.SessionId, sessionId)
-                               .OrderBy(HpdBaseInputReceipt.Fields.ReceivedAt)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseInputReceipt.Fields.ReceivedAt),
                            cancellationToken).ConfigureAwait(false))
         {
             receipts.Add(record.Id);
@@ -412,12 +414,11 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         _receiptsSinceCapSweep[sessionId] = 0;
         var kept = 0;
         var beyondCap = new List<RecordId>();
-        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseInputReceipt> record in QueryRecordsAsync(
                            HpdBaseInputReceipt.Collection,
                            query => query
                                .Where(HpdBaseInputReceipt.Fields.SessionId, sessionId)
-                               .OrderByDescending(HpdBaseInputReceipt.Fields.ReceivedAt)
-                               .Take(PageSize),
+                               .OrderByDescending(HpdBaseInputReceipt.Fields.ReceivedAt),
                            cancellationToken).ConfigureAwait(false))
         {
             if (++kept > retention.MaxPerSession)
@@ -444,13 +445,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentNullException.ThrowIfNull(events);
         if (events.Count == 0)
             throw new ArgumentException("At least one event is required.", nameof(events));
-        if (events.Count > MaximumAtomicAppendEvents)
-        {
-            throw new ArgumentException(
-                $"HPD Base atomic thread appends support at most {MaximumAtomicAppendEvents} events per batch.",
-                nameof(events));
-        }
-
         AgentEvent[] proposed = events
             .Select(evt => ThreadEventValidation.PrepareForAppend(
                 thread.SessionId, thread.ThreadId, evt))
@@ -478,25 +472,25 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             if (condition.ExpectedCursor is ThreadJournalCursor expected && expected != current)
                 throw new ThreadAppendConflictException(thread, expected, current);
 
-            await EnsureEventIdsAvailableAsync(
-                thread, proposed, cancellationToken).ConfigureAwait(false);
-
             AgentEvent[] committed = proposed.Select((evt, index) => evt with
             {
                 ThreadSequenceNumber = state.Head + index + 1
             }).ToArray();
             ThreadDescriptor descriptor = state.Descriptor;
+            HashSet<string> newMessages = await FindNewMessagesAsync(
+                thread, existing is null, committed, cancellationToken).ConfigureAwait(false);
+            var counted = new HashSet<string>(StringComparer.Ordinal);
             foreach (AgentEvent evt in committed)
             {
                 descriptor = ThreadDescriptorProjection.Apply(
                     thread,
                     descriptor,
-                    state.MessageIds,
                     evt,
-                    evt.ThreadSequenceNumber);
+                    evt.ThreadSequenceNumber,
+                    ThreadDescriptorProjection.MessageId(evt) is { } id && newMessages.Contains(id) && counted.Add(id));
             }
 
-            HpdBaseThreadRecord threadRecord = ToRecord(thread, descriptor, state.MessageIds);
+            HpdBaseThreadRecord threadRecord = ToRecord(thread, descriptor);
             HpdBaseThreadEventBlock block = ToBlock(
                 thread,
                 committed[0].ThreadSequenceNumber,
@@ -505,6 +499,15 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             RecordId blockId = BlockRecordId(
                 thread,
                 committed[0].ThreadSequenceNumber);
+
+            int records = committed.Length + newMessages.Count +
+                committed.Count(evt => ThreadExecutionStart.From(thread, evt) is not null);
+            if (records > MaximumAppendRecords)
+            {
+                throw new ArgumentException(
+                    $"An atomic thread append writes one record for each event, new message and execution start, and at most {MaximumAppendRecords}; this one needs {records}. {nameof(PartitionForAppend)} divides events into appends that fit.",
+                    nameof(events));
+            }
 
             BaseBatchBuilder batch = _session.Atomic();
             batch.Create(HpdBaseThreadEventBlock.Collection, blockId, block);
@@ -538,25 +541,22 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                         });
                 }
             }
+            foreach (string messageId in newMessages)
+            {
+                batch.Create(
+                    HpdBaseThreadMessage.Collection,
+                    MessageRecordId(thread, messageId),
+                    new HpdBaseThreadMessage
+                    {
+                        SessionId = thread.SessionId,
+                        ThreadId = thread.ThreadId,
+                        MessageId = messageId,
+                    });
+            }
             if (existing is null)
-            {
-                batch.Upsert(
-                    HpdBaseThreadRecord.Collection,
-                    ThreadRecordId(thread),
-                    threadRecord,
-                    threadRecord,
-                    RecordUpsertExistenceCondition.CreateOnly);
-            }
+                batch.Create(HpdBaseThreadRecord.Collection, ThreadRecordId(thread), threadRecord);
             else
-            {
-                batch.Upsert(
-                    HpdBaseThreadRecord.Collection,
-                    ThreadRecordId(thread),
-                    threadRecord,
-                    threadRecord,
-                    RecordUpsertExistenceCondition.UpdateOnly,
-                    existing.Revision);
-            }
+                batch.Replace(HpdBaseThreadRecord.Collection, ThreadRecordId(thread), threadRecord, existing.Revision);
 
             try
             {
@@ -568,30 +568,70 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                     current,
                     new ThreadJournalCursor(descriptor.Head));
             }
-            catch (Exception exception)
-                when (IsConcurrencyFailure(exception) && condition.ExpectedCursor is null)
-            {
-                if (attempt + 1 == AppendAttempts)
-                    throw;
-            }
-            catch (Exception exception)
-                when (IsConcurrencyFailure(exception) &&
-                      condition.ExpectedCursor is ThreadJournalCursor committedExpected)
+            catch (Exception exception) when (IsRolledBack(exception))
             {
                 BaseRecord<HpdBaseThreadRecord>? latest = await GetRecordAsync(
                     HpdBaseThreadRecord.Collection,
                     ThreadRecordId(thread),
                     cancellationToken).ConfigureAwait(false);
-                ThreadJournalCursor actual = latest is null
-                    ? ThreadJournalCursor.Start
-                    : new ThreadJournalCursor(latest.Value.Head);
-                throw new ThreadAppendConflictException(
-                    thread, committedExpected, actual);
+                ThreadJournalCursor actual = new(latest?.Value.Head ?? 0);
+                // The head tells another writer's append from an event ID that is taken, and from any other failure.
+                if (!IsConcurrencyFailure(exception) && actual == current)
+                {
+                    if (await FindCommittedEventIdAsync(
+                            thread, proposed.Select(static evt => evt.EventId), cancellationToken)
+                            .ConfigureAwait(false) is { } eventId)
+                    {
+                        throw new InvalidOperationException(
+                            $"Event '{eventId}' is already committed to thread '{thread.ThreadId}'.", exception);
+                    }
+                    throw;
+                }
+                if (condition.ExpectedCursor is ThreadJournalCursor committedExpected)
+                    throw new ThreadAppendConflictException(thread, committedExpected, actual);
+                if (attempt + 1 == AppendAttempts)
+                    throw;
             }
         }
 
         throw new InvalidOperationException(
             $"Thread '{thread.ThreadId}' could not be appended after {AppendAttempts} attempts.");
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<IReadOnlyList<AgentEvent>> PartitionForAppend(
+        ThreadKey thread,
+        IReadOnlyList<AgentEvent> events)
+    {
+        ValidateThreadKey(thread);
+        ArgumentNullException.ThrowIfNull(events);
+        var parts = new List<IReadOnlyList<AgentEvent>>();
+        var part = new List<AgentEvent>();
+        var records = 0;
+        long bytes = 0;
+        foreach (AgentEvent evt in events)
+        {
+            // An event has an identity record, and an execution's start or a message one more.
+            int eventRecords = ThreadExecutionStart.From(thread, evt) is null &&
+                               ThreadDescriptorProjection.MessageId(evt) is null ? 1 : 2;
+            // A block stores its events as JSON strings inside a JSON string, so each is escaped twice.
+            long eventBytes = EventIdentityBytes * eventRecords + JsonEncodedText.Encode(
+                JsonEncodedText.Encode(EventCodec.Serialize(evt)).Value).EncodedUtf8Bytes.Length;
+            if (part.Count > 0 &&
+                (records + eventRecords > MaximumAppendRecords || bytes + eventBytes > PartitionPayloadBytes))
+            {
+                parts.Add(part);
+                part = [];
+                records = 0;
+                bytes = 0;
+            }
+            part.Add(evt);
+            records += eventRecords;
+            bytes += eventBytes;
+        }
+        if (part.Count > 0)
+            parts.Add(part);
+        return parts;
     }
 
     /// <inheritdoc />
@@ -627,12 +667,11 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                 nameof(request), "MaxCount must be positive.");
 
         var count = 0;
-        await foreach (BaseRecord<HpdBaseThreadRecord> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseThreadRecord> record in QueryRecordsAsync(
                            HpdBaseThreadRecord.Collection,
                            query => query
                                .Where(HpdBaseThreadRecord.Fields.SessionId, sessionId)
-                               .OrderBy(HpdBaseThreadRecord.Fields.UpdatedAt)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseThreadRecord.Fields.UpdatedAt),
                            cancellationToken).ConfigureAwait(false))
         {
             ThreadKey thread = new(record.Value.SessionId, record.Value.ThreadId);
@@ -696,22 +735,9 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         var pending = new List<AgentEvent>(request.MaxBatchEventCount);
         long expectedSequence = request.After.SequenceNumber + 1;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordPagesAsync(
-                           HpdBaseThreadEventBlock.Collection,
-                           query => query
-                               .Where(HpdBaseThreadEventBlock.Fields.SessionId, thread.SessionId)
-                               .Where(HpdBaseThreadEventBlock.Fields.ThreadId, thread.ThreadId)
-                               .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence)
-                               .Take(PageSize),
-                           cancellationToken).ConfigureAwait(false))
+        await foreach (HpdBaseThreadEventBlock block in ReadBlocksAsync(
+                           thread, expectedSequence, through, cancellationToken).ConfigureAwait(false))
         {
-            HpdBaseThreadEventBlock block = record.Value;
-            if (block.LastSequence <= request.After.SequenceNumber ||
-                block.FirstSequence > through)
-            {
-                continue;
-            }
-
             foreach (AgentEvent evt in DeserializeEvents(block, thread))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -744,6 +770,49 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         }
         if (pending.Count > 0)
             yield return ToBatch(pending);
+    }
+
+    /// <summary>
+    /// The blocks that hold the events from one sequence number through another, in order. HPD Base has no index an
+    /// ordinary query uses, so a query visits every block in the store. A block's ID names its first event, and a
+    /// reader that follows a thread continues where a block starts: a short read gets its blocks by ID instead.
+    /// </summary>
+    private async IAsyncEnumerable<HpdBaseThreadEventBlock> ReadBlocksAsync(
+        ThreadKey thread,
+        long first,
+        long through,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (first > 1 && through - first < MaximumEventsReadById)
+        {
+            for (var read = 0; read < MaximumBlocksReadById && first <= through; read++)
+            {
+                if (await GetRecordAsync(
+                        HpdBaseThreadEventBlock.Collection,
+                        BlockRecordId(thread, first),
+                        cancellationToken).ConfigureAwait(false) is not { } found)
+                {
+                    break;
+                }
+                yield return found.Value;
+                first = found.Value.LastSequence + 1;
+            }
+            if (first > through)
+                yield break;
+        }
+
+        await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordsAsync(
+                           HpdBaseThreadEventBlock.Collection,
+                           query => query
+                               .Where(HpdBaseThreadEventBlock.Fields.SessionId, thread.SessionId)
+                               .Where(HpdBaseThreadEventBlock.Fields.ThreadId, thread.ThreadId)
+                               .Where(HpdBaseThreadEventBlock.Fields.LastSequence.GreaterThanOrEqual(first))
+                               .Where(HpdBaseThreadEventBlock.Fields.FirstSequence.LessThanOrEqual(through))
+                               .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            yield return record.Value;
+        }
     }
 
     /// <inheritdoc />
@@ -808,15 +877,14 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     {
         var thread = new ThreadKey(sessionId, threadId);
         ValidateThreadKey(thread);
-        await _session.Collection(HpdBaseThreadRecord.Collection)
-            .DeleteAsync(
-                ThreadRecordId(thread),
-                cancellationToken: cancellationToken)
+        await RemoveAsync(_session.Collection(HpdBaseThreadRecord.Collection), ThreadRecordId(thread), cancellationToken)
             .ConfigureAwait(false);
         await DeleteEventIdentitiesAsync(thread, cancellationToken)
             .ConfigureAwait(false);
         await DeleteExecutionStartsAsync(thread, cancellationToken).ConfigureAwait(false);
+        await DeleteMessagesAsync(thread, cancellationToken).ConfigureAwait(false);
         await DeleteEventBlocksAsync(thread, cancellationToken).ConfigureAwait(false);
+        await DeleteThreadDeltasAsync(thread, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -828,15 +896,14 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         ArgumentException.ThrowIfNullOrWhiteSpace(query.AgentId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(query.MaxCount);
         var starts = new List<ThreadExecutionStart>();
-        await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordsAsync(
                            HpdBaseThreadExecutionStart.Collection,
                            builder => (query.SessionId is { } sessionId
                                    ? builder
                                        .Where(HpdBaseThreadExecutionStart.Fields.AgentId, query.AgentId)
                                        .Where(HpdBaseThreadExecutionStart.Fields.SessionId, sessionId)
                                    : builder.Where(HpdBaseThreadExecutionStart.Fields.AgentId, query.AgentId))
-                               .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt),
                            cancellationToken).ConfigureAwait(false))
         {
             HpdBaseThreadExecutionStart value = record.Value;
@@ -861,17 +928,16 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
 
         DateTimeOffset cutoff = DateTimeOffset.UtcNow - inactivityThreshold;
         var ids = new List<string>();
-        await foreach (HpdBaseSessionRecord record in QueryRecordsAsync(
+        await foreach (BaseRecord<HpdBaseSessionRecord> record in QueryRecordsAsync(
                            HpdBaseSessionRecord.Collection,
                            query => query
                                .WhereLessThanOrEqual(
                                    HpdBaseSessionRecord.Fields.LastActivity,
                                    cutoff)
-                               .OrderBy(HpdBaseSessionRecord.Fields.LastActivity)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseSessionRecord.Fields.LastActivity),
                            cancellationToken).ConfigureAwait(false))
         {
-            ids.Add(record.SessionId);
+            ids.Add(record.Value.SessionId);
         }
 
         if (!dryRun)
@@ -882,40 +948,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         return ids.Count;
     }
 
-    private async ValueTask EnsureEventIdsAvailableAsync(
-        ThreadKey thread,
-        IReadOnlyList<AgentEvent> proposed,
-        CancellationToken cancellationToken)
-    {
-        BaseRecord<HpdBaseThreadRecord>? state = await GetRecordAsync(
-            HpdBaseThreadRecord.Collection,
-            ThreadRecordId(thread),
-            cancellationToken).ConfigureAwait(false);
-        if (state is null || state.Value.Head == 0)
-            return;
-
-        var requested = proposed.Select(static evt => evt.EventId)
-            .ToHashSet(StringComparer.Ordinal);
-        await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordPagesAsync(
-                           HpdBaseThreadEventBlock.Collection,
-                           query => query
-                               .Where(HpdBaseThreadEventBlock.Fields.SessionId, thread.SessionId)
-                               .Where(HpdBaseThreadEventBlock.Fields.ThreadId, thread.ThreadId)
-                               .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence)
-                               .Take(PageSize),
-                           cancellationToken).ConfigureAwait(false))
-        {
-            foreach (AgentEvent evt in DeserializeEvents(record.Value, thread))
-            {
-                if (requested.Contains(evt.EventId))
-                {
-                    throw new InvalidOperationException(
-                        $"Event '{evt.EventId}' is already committed to thread '{thread.ThreadId}'.");
-                }
-            }
-        }
-    }
-
     private async Task<List<BaseRecord<HpdBaseThreadDelta>>> ReadPendingDeltasAsync(
         ThreadKey thread,
         string messageId,
@@ -923,15 +955,14 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         CancellationToken cancellationToken)
     {
         var records = new List<BaseRecord<HpdBaseThreadDelta>>();
-        await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordPagesAsync(
+        await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordsAsync(
                            HpdBaseThreadDelta.Collection,
                            query => query
                                .Where(HpdBaseThreadDelta.Fields.SessionId, thread.SessionId)
                                .Where(HpdBaseThreadDelta.Fields.ThreadId, thread.ThreadId)
                                .Where(HpdBaseThreadDelta.Fields.MessageId, messageId)
                                .Where(HpdBaseThreadDelta.Fields.Kind, kind)
-                               .OrderBy(HpdBaseThreadDelta.Fields.Ordinal)
-                               .Take(PageSize),
+                               .OrderBy(HpdBaseThreadDelta.Fields.Ordinal),
                            cancellationToken).ConfigureAwait(false))
         {
             records.Add(record);
@@ -946,44 +977,49 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         BaseCollectionSession<HpdBaseThreadDelta> collection =
             _session.Collection(HpdBaseThreadDelta.Collection);
         foreach (BaseRecord<HpdBaseThreadDelta> record in records)
-        {
-            await collection.DeleteAsync(
-                record.Id,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
+            await RemoveAsync(collection, record.Id, cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> JournalContainsAnyEventIdAsync(
+    /// <summary>The messages the events are the first of. The append is refused if the thread has changed since.</summary>
+    private async ValueTask<HashSet<string>> FindNewMessagesAsync(
+        ThreadKey thread,
+        bool threadIsNew,
+        IEnumerable<AgentEvent> events,
+        CancellationToken cancellationToken)
+    {
+        var messages = events.Select(ThreadDescriptorProjection.MessageId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (threadIsNew)
+            return messages;
+        foreach (string messageId in messages.ToArray())
+        {
+            if (await GetRecordAsync(
+                    HpdBaseThreadMessage.Collection,
+                    MessageRecordId(thread, messageId),
+                    cancellationToken).ConfigureAwait(false) is not null)
+            {
+                messages.Remove(messageId);
+            }
+        }
+        return messages;
+    }
+
+    /// <summary>The first of the event IDs that the thread's journal has, or null.</summary>
+    private async ValueTask<string?> FindCommittedEventIdAsync(
         ThreadKey thread,
         IEnumerable<string> eventIds,
         CancellationToken cancellationToken)
     {
-        HashSet<string> requested = eventIds.ToHashSet(StringComparer.Ordinal);
-        if (requested.Count == 0)
-            return false;
-        BaseRecord<HpdBaseThreadRecord>? state = await GetRecordAsync(
-            HpdBaseThreadRecord.Collection,
-            ThreadRecordId(thread),
-            cancellationToken).ConfigureAwait(false);
-        if (state is null || state.Value.Head == 0)
-            return false;
-
-        await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordPagesAsync(
-                           HpdBaseThreadEventBlock.Collection,
-                           query => query
-                               .Where(HpdBaseThreadEventBlock.Fields.SessionId, thread.SessionId)
-                               .Where(HpdBaseThreadEventBlock.Fields.ThreadId, thread.ThreadId)
-                               .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence)
-                               .Take(PageSize),
-                           cancellationToken).ConfigureAwait(false))
+        foreach (string eventId in eventIds)
         {
-            if (DeserializeEvents(record.Value, thread)
-                .Any(evt => requested.Contains(evt.EventId)))
+            if (await GetRecordAsync(
+                    HpdBaseThreadEventIdentity.Collection,
+                    EventIdentityRecordId(thread, eventId),
+                    cancellationToken).ConfigureAwait(false) is not null)
             {
-                return true;
+                return eventId;
             }
         }
-        return false;
+        return null;
     }
 
     private AgentEvent DeserializeDelta(HpdBaseThreadDelta delta) =>
@@ -1058,13 +1094,12 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         while (true)
         {
             var ids = new List<RecordId>();
-            await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordPagesAsync(
+            await foreach (BaseRecord<HpdBaseThreadEventBlock> record in QueryRecordsAsync(
                                HpdBaseThreadEventBlock.Collection,
                                query => query
                                    .Where(HpdBaseThreadEventBlock.Fields.SessionId, thread.SessionId)
                                    .Where(HpdBaseThreadEventBlock.Fields.ThreadId, thread.ThreadId)
-                                   .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence)
-                                   .Take(PageSize),
+                                   .OrderBy(HpdBaseThreadEventBlock.Fields.FirstSequence),
                                cancellationToken).ConfigureAwait(false))
             {
                 ids.Add(record.Id);
@@ -1075,8 +1110,30 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadEventBlock> collection =
                 _session.Collection(HpdBaseThreadEventBlock.Collection);
             foreach (RecordId id in ids)
-                await collection.DeleteAsync(id, cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeleteThreadDeltasAsync(
+        ThreadKey thread,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var records = new List<BaseRecord<HpdBaseThreadDelta>>();
+            await foreach (BaseRecord<HpdBaseThreadDelta> record in QueryRecordsAsync(
+                               HpdBaseThreadDelta.Collection,
+                               query => query
+                                   .Where(HpdBaseThreadDelta.Fields.SessionId, thread.SessionId)
+                                   .Where(HpdBaseThreadDelta.Fields.ThreadId, thread.ThreadId)
+                                   .OrderBy(HpdBaseThreadDelta.Fields.Ordinal),
+                               cancellationToken).ConfigureAwait(false))
+            {
+                records.Add(record);
+            }
+            if (records.Count == 0)
+                return;
+            await DeleteDeltaRecordsAsync(records, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1087,13 +1144,12 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         while (true)
         {
             var ids = new List<RecordId>();
-            await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordPagesAsync(
+            await foreach (BaseRecord<HpdBaseThreadExecutionStart> record in QueryRecordsAsync(
                                HpdBaseThreadExecutionStart.Collection,
                                query => query
                                    .Where(HpdBaseThreadExecutionStart.Fields.SessionId, thread.SessionId)
                                    .Where(HpdBaseThreadExecutionStart.Fields.ThreadId, thread.ThreadId)
-                                   .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt)
-                                   .Take(PageSize),
+                                   .OrderBy(HpdBaseThreadExecutionStart.Fields.StartedAt),
                                cancellationToken).ConfigureAwait(false))
             {
                 ids.Add(record.Id);
@@ -1104,8 +1160,45 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadExecutionStart> collection =
                 _session.Collection(HpdBaseThreadExecutionStart.Collection);
             foreach (RecordId id in ids)
-                await collection.DeleteAsync(id, cancellationToken: cancellationToken).ConfigureAwait(false);
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task DeleteMessagesAsync(ThreadKey thread, CancellationToken cancellationToken)
+    {
+        var ids = new List<RecordId>();
+        await foreach (BaseRecord<HpdBaseThreadMessage> record in QueryRecordsAsync(
+                           HpdBaseThreadMessage.Collection,
+                           query => query
+                               .Where(HpdBaseThreadMessage.Fields.SessionId, thread.SessionId)
+                               .Where(HpdBaseThreadMessage.Fields.ThreadId, thread.ThreadId)
+                               .OrderBy(HpdBaseThreadMessage.Fields.MessageId),
+                           cancellationToken).ConfigureAwait(false))
+        {
+            ids.Add(record.Id);
+        }
+
+        BaseCollectionSession<HpdBaseThreadMessage> collection = _session.Collection(HpdBaseThreadMessage.Collection);
+        foreach (RecordId id in ids)
+            await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A record that stayed would be part of a thread that is created again under its ID.
+    private static async Task RemoveAsync<T>(BaseCollectionSession<T> collection, RecordId id, CancellationToken cancellationToken)
+    {
+        BaseResult<DeleteResult> deleted = await RetryAsync(
+            () => collection.DeleteAsync(id, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        if (deleted is not BaseFailure<DeleteResult> { Status: OperationStatus.NotFound })
+            deleted.RequireValue();
+    }
+
+    // A write that asks for no revision conflicts only with one that ran at the same moment, of whatever record.
+    private static async Task<BaseResult<T>> RetryAsync<T>(Func<ValueTask<BaseResult<T>>> write)
+    {
+        BaseResult<T> result = await write().ConfigureAwait(false);
+        for (var attempt = 1; attempt < AppendAttempts && result is BaseFailure<T> { Status: OperationStatus.Conflict }; attempt++)
+            result = await write().ConfigureAwait(false);
+        return result;
     }
 
     private async Task DeleteEventIdentitiesAsync(
@@ -1116,7 +1209,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         {
             var ids = new List<RecordId>();
             await foreach (BaseRecord<HpdBaseThreadEventIdentity> record in
-                           QueryRecordPagesAsync(
+                           QueryRecordsAsync(
                                HpdBaseThreadEventIdentity.Collection,
                                query => query
                                    .Where(
@@ -1126,8 +1219,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                                        HpdBaseThreadEventIdentity.Fields.ThreadId,
                                        thread.ThreadId)
                                    .OrderBy(
-                                       HpdBaseThreadEventIdentity.Fields.Sequence)
-                                   .Take(PageSize),
+                                       HpdBaseThreadEventIdentity.Fields.Sequence),
                                cancellationToken).ConfigureAwait(false))
             {
                 ids.Add(record.Id);
@@ -1138,11 +1230,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             BaseCollectionSession<HpdBaseThreadEventIdentity> collection =
                 _session.Collection(HpdBaseThreadEventIdentity.Collection);
             foreach (RecordId id in ids)
-            {
-                await collection.DeleteAsync(
-                    id,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
+                await RemoveAsync(collection, id, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -1186,8 +1274,7 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
 
     private static HpdBaseThreadRecord ToRecord(
         ThreadKey thread,
-        ThreadDescriptor descriptor,
-        IEnumerable<string> messageIds)
+        ThreadDescriptor descriptor)
     {
         return new HpdBaseThreadRecord
         {
@@ -1198,9 +1285,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             DescriptorPayload = JsonSerializer.Serialize(
                 descriptor,
                 SessionJsonContext.Combined.ThreadDescriptor),
-            MessageIdsPayload = JsonSerializer.Serialize(
-                messageIds.Order(StringComparer.Ordinal).ToArray(),
-                HpdAgentStoreJsonContext.Default.StringArray),
         };
     }
 
@@ -1210,20 +1294,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     {
         ThreadKey thread = new(record.SessionId, record.ThreadId);
         ThreadDescriptor descriptor = DeserializeDescriptor(record, thread);
-        string[] messageIds;
-        try
-        {
-            messageIds = JsonSerializer.Deserialize(
-                    record.MessageIdsPayload,
-                    HpdAgentStoreJsonContext.Default.StringArray)
-                ?? throw new JsonException("Thread message IDs were JSON null.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidDataException(
-                $"Thread '{thread.ThreadId}' contains invalid message-ID metadata.",
-                exception);
-        }
         if (descriptor.Head != record.Head)
         {
             throw new InvalidDataException(
@@ -1233,7 +1303,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
         return new ThreadJournalState(
             descriptor.Head,
             descriptor,
-            messageIds.ToHashSet(StringComparer.Ordinal),
             revision);
     }
 
@@ -1366,51 +1435,15 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             : DeserializeSession(record.Value.Payload, sessionId);
     }
 
-    private async IAsyncEnumerable<T> QueryRecordsAsync<T>(
+    /// <summary>
+    /// Every record the query matches. HPD Base pages it: SQLite gives a page a cursor only when the host configured
+    /// token protection, so a loop of our own over cursors would end after one page without it.
+    /// </summary>
+    private IAsyncEnumerable<BaseRecord<T>> QueryRecordsAsync<T>(
         BaseCollection<T> collection,
         Func<BaseQuery<T>, BaseQuery<T>> configure,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        BaseQuery<T> query = configure(_session.Collection(collection).Query());
-        while (true)
-        {
-            BasePage<BaseRecord<T>> page = (await query.PageAsync(
-                    cancellationToken).ConfigureAwait(false))
-                .RequireValue();
-            foreach (BaseRecord<T> item in page.Items)
-                yield return item.Value;
-
-            if (!page.Page.HasMore ||
-                string.IsNullOrWhiteSpace(page.Page.NextCursor))
-            {
-                yield break;
-            }
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
-    }
-
-    private async IAsyncEnumerable<BaseRecord<T>> QueryRecordPagesAsync<T>(
-        BaseCollection<T> collection,
-        Func<BaseQuery<T>, BaseQuery<T>> configure,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        BaseQuery<T> query = configure(_session.Collection(collection).Query());
-        while (true)
-        {
-            BasePage<BaseRecord<T>> page = (await query.PageAsync(
-                    cancellationToken).ConfigureAwait(false))
-                .RequireValue();
-            foreach (BaseRecord<T> item in page.Items)
-                yield return item;
-
-            if (!page.Page.HasMore ||
-                string.IsNullOrWhiteSpace(page.Page.NextCursor))
-            {
-                yield break;
-            }
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        configure(_session.Collection(collection).Query()).StreamAsync(int.MaxValue, cancellationToken);
 
     private static ThreadEventBatch ToBatch(
         IReadOnlyList<AgentEvent> events) =>
@@ -1418,6 +1451,13 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             events,
             events[0].ThreadSequenceNumber,
             events[^1].ThreadSequenceNumber);
+
+    /// <summary>
+    /// Whether nothing of a batch was written. Its error is the first record's, which may not be the one that failed.
+    /// </summary>
+    private static bool IsRolledBack(Exception exception) =>
+        IsConcurrencyFailure(exception) ||
+        exception is BaseBatchOutcomeException { Outcome: BaseRecordBatchOutcome.RolledBack };
 
     private static bool IsConcurrencyFailure(Exception exception) =>
         exception switch
@@ -1462,6 +1502,13 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
             "thread-event-identity",
             $"{thread.SessionId}\0{thread.ThreadId}\0{eventId}"));
 
+    private static RecordId MessageRecordId(
+        ThreadKey thread,
+        string messageId) =>
+        RecordId.Create(HashKey(
+            "thread-message",
+            $"{thread.SessionId}\0{thread.ThreadId}\0{messageId}"));
+
     private static RecordId ExecutionStartRecordId(
         ThreadKey thread,
         string threadExecutionId) =>
@@ -1498,7 +1545,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
     private sealed record ThreadJournalState(
         long Head,
         ThreadDescriptor Descriptor,
-        HashSet<string> MessageIds,
         RevisionToken? Revision)
     {
         public static ThreadJournalState Empty(ThreadKey thread) =>
@@ -1516,7 +1562,6 @@ public sealed class HpdBaseSessionStore : ISessionStore, IThreadDeltaStore
                     null,
                     null,
                     new Dictionary<string, object>(StringComparer.Ordinal)),
-                new HashSet<string>(StringComparer.Ordinal),
                 null);
     }
 }

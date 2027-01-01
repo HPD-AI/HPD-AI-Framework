@@ -7,7 +7,8 @@ internal static class BaseApplicationGraphValidator
         IEnumerable<IBaseReadRegistration> readRegistrations,
         BaseSubjectContractRegistry subjects,
         HPDBaseRelationalOptions relational,
-        HPDBaseSchemaOptions schema)
+        HPDBaseSchemaOptions schema,
+        HPDBaseRuntimeMutationOptions mutations)
     {
         IBaseReadRegistration[] reads = readRegistrations.OrderBy(static read => read.Id, StringComparer.Ordinal).ToArray();
         if (collections.Length > schema.MaxCollections || reads.Length > schema.MaxReadDefinitions)
@@ -26,6 +27,9 @@ internal static class BaseApplicationGraphValidator
                 throw new InvalidOperationException(BaseConfidentialityErrorCodes.ContractInvalid);
             if (collection.SystemOwnerModuleId is not null)
                 BaseApplicationId.Validate(collection.SystemOwnerModuleId, nameof(collection.SystemOwnerModuleId));
+            if (collection.MaximumPayloadBytes is { } payload
+                && (payload < 1_024 || payload > mutations.MaxCollectionPayloadBytes))
+                throw Invalid($"Collection '{collection.Id}' declares a maximum payload of {payload} bytes; this host allows from 1,024 to {mutations.MaxCollectionPayloadBytes}.");
             FieldDefinition[] fields = collection.Fields ?? [];
             if (fields.Length > schema.MaxFieldsPerCollection)
                 throw Invalid($"Collection '{collection.Id}' exceeds the configured field limit.");

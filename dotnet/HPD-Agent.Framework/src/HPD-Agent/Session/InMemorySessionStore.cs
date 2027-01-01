@@ -395,7 +395,8 @@ public sealed class InMemorySessionStore : ISessionStore, IThreadDeltaStore
                     committed[index] = evt;
                     AppendToSegment(evt);
                     _eventIds.Add(evt.EventId);
-                    _descriptor = ThreadDescriptorProjection.Apply(_key, _descriptor, _messageIds, evt, _head);
+                    _descriptor = ThreadDescriptorProjection.Apply(
+                        _key, _descriptor, evt, _head, ThreadDescriptorProjection.MessageId(evt) is { } id && _messageIds.Add(id));
                     if (ThreadExecutionStart.From(_key, evt) is { } start)
                         _executionStarts.Add(start);
                 }

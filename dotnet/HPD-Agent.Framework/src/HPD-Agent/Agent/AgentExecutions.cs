@@ -267,6 +267,12 @@ public sealed class AgentExecutions
             if (interrupted.Length == 0)
                 return 0;
 
+            // What a lost execution had streamed belongs before its finish. Text it adds moves the head: read again.
+            await controller.RecoverLostDeltasAsync(thread, cancellationToken).ConfigureAwait(false);
+            verifiedHead = await store.GetThreadEventHeadAsync(thread, cancellationToken).ConfigureAwait(false);
+            if (verifiedHead?.Cursor != head.Cursor)
+                continue;
+
             var terminalEvents = new List<AgentEvent>();
             foreach (var execution in interrupted)
             {

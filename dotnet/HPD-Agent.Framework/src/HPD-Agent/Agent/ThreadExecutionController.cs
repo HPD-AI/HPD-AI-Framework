@@ -117,6 +117,11 @@ internal interface IThreadExecutionController
     /// yet. Dispose it when the input has ended.
     /// </summary>
     ThreadInterruption Interrupt(ThreadKey thread);
+    /// <summary>
+    /// Writes the streamed text that a lost process left staged on the thread to its journal, once per thread. Every
+    /// execution does this before it starts, so what a live execution of this process streams is never taken for lost.
+    /// </summary>
+    ValueTask RecoverLostDeltasAsync(ThreadKey thread, CancellationToken cancellationToken = default);
     /// <summary>Idempotently releases an acquired execution.</summary>
     ValueTask ReleaseAsync(
         ThreadExecutionLease lease,
@@ -163,6 +168,9 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     private readonly Dictionary<ThreadKey, LinkedList<LeaseWaiter>> _waiters = new();
     // The newest input that interrupts each thread, while it waits or runs.
     private readonly Dictionary<ThreadKey, ThreadInterruption> _interruptions = new();
+    // The threads whose deltas of a lost process are written, and the one recovery each has.
+    private readonly ConcurrentDictionary<ThreadKey, SemaphoreSlim> _deltaRecoveries = new();
+    private readonly ConcurrentDictionary<ThreadKey, byte> _deltasRecovered = new();
     private readonly object _gate = new();
     private long _fence;
 
@@ -317,6 +325,25 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
             result.Disposition));
     }
 
+    public async ValueTask RecoverLostDeltasAsync(ThreadKey thread, CancellationToken cancellationToken = default)
+    {
+        if (_store is not IThreadDeltaStore deltas || _deltasRecovered.ContainsKey(thread))
+            return;
+        var recovery = _deltaRecoveries.GetOrAdd(thread, static _ => new SemaphoreSlim(1, 1));
+        await recovery.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_deltasRecovered.ContainsKey(thread))
+                return;
+            await deltas.RecoverThreadDeltasAsync(thread, cancellationToken).ConfigureAwait(false);
+            _deltasRecovered.TryAdd(thread, 0);
+        }
+        finally
+        {
+            recovery.Release();
+        }
+    }
+
     public async ValueTask ReleaseAsync(
         ThreadExecutionLease lease,
         ThreadExecutionTerminalResult terminal,
@@ -346,6 +373,7 @@ internal sealed class InProcessThreadExecutionController(ISessionStore store) : 
     {
         try
         {
+            await RecoverLostDeltasAsync(request.Thread, cancellationToken).ConfigureAwait(false);
             await EnsureStartedAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch

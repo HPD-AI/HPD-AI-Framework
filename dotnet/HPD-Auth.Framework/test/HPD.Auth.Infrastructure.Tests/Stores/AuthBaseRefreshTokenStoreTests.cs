@@ -3128,6 +3128,77 @@ public sealed class AuthBaseRefreshTokenStoreTests
 
     }
 
+    // Each token points at the one that replaced it, and Base refuses to delete a record that another refers to.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task User_cleanup_deletes_refresh_tokens_that_replaced_each_other(bool inMemory)
+    {
+        await using ServiceProvider provider = CreateProvider(inMemory);
+        await InitializeAsync(provider, inMemory ? "hpd.base.inmemory.default" : "auth-refresh-tests", applySchema: !inMemory);
+        using IServiceScope scope = provider.CreateScope();
+        Guid userId = await CreateUserAsync(scope.ServiceProvider, "rotated-user@example.invalid");
+        await RotateAsync(scope.ServiceProvider, userId, 8);
+        IUserStore<ApplicationUser> store = scope.ServiceProvider.GetRequiredService<IUserStore<ApplicationUser>>();
+        ApplicationUser user = (await store.FindByIdAsync(userId.ToString("D"), CancellationToken.None))!;
+        (await store.DeleteAsync(user, CancellationToken.None)).Succeeded.Should().BeTrue();
+        BaseSession system = CleanupSession(provider);
+        (await system.Activations.GetWorker(AuthLifecycleActivationDeclarations.BootstrapUser.Identity)
+            .RunOneAsync()).Value!.State.Should().Be(BaseActivationState.Succeeded);
+        BaseInstalledActivationWorkerHandle<AuthUserCleanupInputV1, AuthCleanupResultV1> cleanup =
+            system.Activations.GetWorker(AuthCleanupActivationDeclarations.User.Identity);
+
+        await DrainAsync(cleanup);
+        provider.GetRequiredService<MutableTimeProvider>().Advance(TimeSpan.FromDays(31));
+        await DrainAsync(cleanup);
+
+        (await system.Activations.GetWorker(AuthLifecycleActivationDeclarations.RetireUser.Identity)
+            .RunOneAsync()).Value!.State.Should().Be(BaseActivationState.Succeeded);
+
+        // The user's own record can only be deleted when no token refers to it any more.
+        (await system.Collection(AuthUserRecordV1.Collection).GetAsync(RecordId.Create(userId.ToString("D"))))
+            .Status.Should().Be(OperationStatus.NotFound);
+    }
+
+    private static BaseSession CleanupSession(IServiceProvider provider) =>
+        provider.GetRequiredService<IBaseSessionFactory>().For(new PrincipalContext
+        {
+            AuthenticationState = PrincipalAuthenticationState.System,
+            SubjectKind = AccessSubjectKind.System,
+            SubjectId = "hpd.auth",
+            CurrentTenantId = TenantId.ToString("D"),
+            AuthSource = "hpd.auth.cleanup.rotated.test.v1",
+        });
+
+    private static async Task RotateAsync(IServiceProvider services, Guid userId, int times)
+    {
+        IRefreshTokenStore tokens = services.GetRequiredService<IRefreshTokenStore>();
+        RefreshTokenPersistenceResult token = await tokens.IssueAsync(new RefreshTokenIssueRequest
+        {
+            UserId = userId, SecurityStamp = "stamp-v1", ExpiresAt = Now.AddDays(14),
+            RequestScope = "auth.test.issue", IdempotencyKey = "rotated",
+        });
+        for (int index = 0; index < times; index++)
+            token = (await tokens.RotateAsync(new RefreshTokenRotateRequest
+            {
+                PredecessorToken = token.Token, SecurityStamp = "stamp-v1", ExpiresAt = Now.AddDays(14),
+            }))!;
+    }
+
+    private static async Task DrainAsync(
+        BaseInstalledActivationWorkerHandle<AuthUserCleanupInputV1, AuthCleanupResultV1> cleanup)
+    {
+        BaseActivationState? state;
+        do
+        {
+            OperationResult<BaseActivationDispatchResult> dispatched = await cleanup.RunOneAsync();
+            dispatched.IsSuccess().Should().BeTrue(dispatched.Error?.Code);
+            state = dispatched.Value!.State;
+        }
+        while (state == BaseActivationState.YieldPending);
+        state.Should().Be(BaseActivationState.Succeeded);
+    }
+
     [Fact]
     public async Task User_cleanup_retires_private_subject_and_semantic_slot_after_retention()
     {

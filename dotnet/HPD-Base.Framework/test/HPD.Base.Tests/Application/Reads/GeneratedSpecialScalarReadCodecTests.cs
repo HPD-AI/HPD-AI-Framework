@@ -324,7 +324,8 @@ public sealed class GeneratedSpecialScalarReadCodecTests
     private static void ValidateGraph(CollectionDefinition collection, IBaseReadRegistration read) =>
         BaseApplicationGraphValidator.Validate(
             [collection], [read], new BaseSubjectContractRegistry([]),
-            new HPDBaseRelationalOptions(), new HPDBaseSchemaOptions());
+            new HPDBaseRelationalOptions(), new HPDBaseSchemaOptions(),
+            new HPDBaseRuntimeMutationOptions());
 
     private static ServiceProvider CanonicalJsonProvider(HostileCanonicalJsonReadStore store)
     {

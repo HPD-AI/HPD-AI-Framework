@@ -60,6 +60,66 @@ public sealed class SqliteRelationStorageTests
     }
 
     [Fact]
+    public async Task ARelationWithOneTargetRestrictsItsDelete_UntilItPointsElsewhereOrIsGone()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "hpd-base-sqlite-reference-" + Guid.NewGuid().ToString("N") + ".db");
+        CollectionDefinition target = Collection("users") with
+        {
+            Fields = [new FieldDefinition { Id = "user.name", ApplicationName = "name", WireName = "name", Type = BaseFieldTypes.String, Presence = BaseFieldPresence.Required, Nullability = BaseFieldNullability.NonNullable }],
+        };
+        CollectionDefinition source = Collection("projects") with
+        {
+            Fields = [new FieldDefinition
+            {
+                Id = "project.owner", ApplicationName = "owner", WireName = "owner", Type = BaseFieldTypes.String,
+                Presence = BaseFieldPresence.Optional, Nullability = BaseFieldNullability.Nullable,
+                Relation = new RelationDefinition
+                {
+                    Id = "project-owner", SourceCollectionId = "projects", SourceFieldId = "project.owner",
+                    TargetCollectionId = "users", LocalMultiplicity = BaseRelationMultiplicity.ZeroOrOne,
+                    InverseMultiplicity = BaseRelationMultiplicity.Many, DeleteBehavior = BaseRelationDeleteBehavior.Restrict,
+                },
+            }],
+        };
+        var options = new HPDBaseSqliteOptions { DataSource = path, Collections = [source, target] };
+        static RecordPayload Owner(string? id) => new() { Kind = RecordPayloadKind.Json, Json = JsonSerializer.SerializeToElement(new { owner = id }) };
+        try
+        {
+            await using SqliteRecordStore store = SqliteTestFactory.Create(options);
+            async Task<string?> DeleteUserAsync(string id) => (await store.DeleteAsync(target, RecordId.Create(id), new RecordDeleteRequest(), Operation(BaseOperationKind.Delete, "users", id))).Error?.Code;
+            async Task PointAsync(string? id) => (await store.PatchAsync(source, RecordId.Create("p1"), new RecordPatchRequest { Patch = Owner(id), RemovedFieldIds = [] }, Operation(BaseOperationKind.Patch, "projects", "p1"))).Status.Should().Be(OperationStatus.Updated);
+            foreach (string id in new[] { "u1", "u2", "u3" })
+                (await store.CreateAsync(target, new RecordCreateRequest { RequestedId = RecordId.Create(id), Payload = EmptyPayload() }, Operation(BaseOperationKind.Create, "users", id))).Status.Should().Be(OperationStatus.Created);
+            (await store.CreateAsync(source, new RecordCreateRequest { RequestedId = RecordId.Create("p1"), Payload = Owner("u1") }, Operation(BaseOperationKind.Create, "projects", "p1"))).Status.Should().Be(OperationStatus.Created);
+
+            (await DeleteUserAsync("u1")).Should().Be("base.relation.deleteRestricted");
+            await PointAsync("u2");
+            (await DeleteUserAsync("u1")).Should().BeNull();
+            (await DeleteUserAsync("u2")).Should().Be("base.relation.deleteRestricted");
+            await PointAsync(null);
+            (await DeleteUserAsync("u2")).Should().BeNull();
+            await PointAsync("u3");
+            (await DeleteUserAsync("u3")).Should().Be("base.relation.deleteRestricted");
+            (await store.DeleteAsync(source, RecordId.Create("p1"), new RecordDeleteRequest(), Operation(BaseOperationKind.Delete, "projects", "p1"))).Status.Should().Be(OperationStatus.Deleted);
+            (await DeleteUserAsync("u3")).Should().BeNull();
+
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+            await connection.OpenAsync();
+            string index = SqlitePhysicalModel.ReferenceIndex("project-owner");
+            (await new SqliteSchemaInitializer(options).GetMissingSchemaPartsAsync(connection, CancellationToken.None)).Should().BeEmpty();
+            await using SqliteCommand corrupt = connection.CreateCommand();
+            corrupt.CommandText = $"DROP INDEX {index};";
+            await corrupt.ExecuteNonQueryAsync();
+            (await new SqliteSchemaInitializer(options).GetMissingSchemaPartsAsync(connection, CancellationToken.None)).Should().Contain("index:" + index);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (string candidate in new[] { path, path + "-wal", path + "-shm" }) if (File.Exists(candidate)) TestFiles.Delete(candidate);
+        }
+    }
+
+    [Fact]
     public async Task FailedAtomicRelationWorkLeavesNoRecordsLinksOrJournalEntries()
     {
         string path = Path.Combine(Path.GetTempPath(), "hpd-base-sqlite-relation-rollback-" + Guid.NewGuid().ToString("N") + ".db");

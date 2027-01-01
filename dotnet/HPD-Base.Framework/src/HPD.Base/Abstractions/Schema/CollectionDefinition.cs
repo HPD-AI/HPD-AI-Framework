@@ -25,6 +25,11 @@ public sealed record CollectionDefinition
     public BaseCollectionMutationMode MutationMode { get; init; } = BaseCollectionMutationMode.Mutable;
     /// <summary>Gets the operation projection derived from <see cref="MutationMode"/>.</summary>
     public CollectionOperationMatrix Operations => CollectionOperationMatrix.From(MutationMode);
+    /// <summary>
+    /// Gets or sets how many canonical payload bytes one mutation request may carry in this collection, or null for the
+    /// host's ordinary limit. It bounds execution; it is not part of the stored schema.
+    /// </summary>
+    public long? MaximumPayloadBytes { get; init; }
     /// <summary>Gets or sets the schema mode.</summary>
     public required SchemaMode SchemaMode { get; init; }
     /// <summary>Gets or sets the unknown fields.</summary>

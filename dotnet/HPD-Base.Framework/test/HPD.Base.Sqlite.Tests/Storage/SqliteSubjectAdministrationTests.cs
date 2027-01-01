@@ -564,7 +564,7 @@ SELECT 'consumer.remove',1,$checksum,'example.subject',1,1,0,0,$digest,X'',value
         receipt.PlanId.Should().Be(definition.ValidationPlan.Id);
         receipt.PlanVersion.Should().Be(definition.ValidationPlan.Version);
         receipt.PlanChecksum.Should().Be(BaseSubjectContractNormalizer.NormalizePlan(definition.ValidationPlan).Checksum);
-        receipt.StoreInstanceId.Should().Be("sqlite-subject-receipts");
+        receipt.StoreInstanceId.Should().Be(store.CurrentStoreInstanceId).And.NotBe("sqlite-subject-receipts", "it is the database's own");
         receipt.SchemaGeneration.Should().Be(store.VectorSchemaGeneration);
         receipt.Access.Should().Be(BaseSubjectValidationAccessShape.ContractAndSubjectPrimaryKeys);
         receipt.LoweringFormatVersion.Should().Be(1);

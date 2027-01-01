@@ -76,7 +76,7 @@ public sealed class AuthPolicyAuthorityTests
         if (!string.IsNullOrWhiteSpace(explicitOutput))
             File.WriteAllBytes(explicitOutput, artifact);
         Assert.Equal(
-            "29ad6ef7df31b5469116d13a6b490c1f28d7c73df8c9537f4cff302d636f23ee",
+            "541a29a42f6e9a5733d11810101102d9f4987bd4b55387971094f029a972e91f",
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(artifact)));
         byte[] committed = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "auth-base-graph-v2.json"));
         AuthBaseGraphArtifact.Verify(committed,

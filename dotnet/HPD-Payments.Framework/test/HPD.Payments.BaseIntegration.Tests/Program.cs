@@ -57,7 +57,6 @@ services.AddHPDBase(builder =>
     {
         options.StoreId = "hpd.payments.sqlite";
         options.DataSource = sqlitePath;
-        options.AdministrationEnabled = true;
     }));
 #endif
     builder.AddPolicyAuthority(new BasePolicyAuthorityDefinition

@@ -7,7 +7,6 @@ namespace HPD.Graph.Base;
 /// <summary>What Graph's stores do with their records: find, list, and change one only as it was when it was read.</summary>
 internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, string what)
 {
-    private const int PageSize = 250;
     private const int MaximumAttempts = 20;
 
     /// <summary>The record id for a name made of <paramref name="parts"/>, which may be of any length and content.</summary>
@@ -40,20 +39,14 @@ internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, stri
     internal async Task<List<BaseRecord<T>>> ListAsync(Func<BaseQuery<T>, BaseQuery<T>> shape, CancellationToken ct)
     {
         var records = new List<BaseRecord<T>>();
-        var query = shape(session.Query()).Take(PageSize);
-        while (true)
-        {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            records.AddRange(page.Items);
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return records;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (var record in shape(session.Query()).StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            records.Add(record);
+        return records;
     }
 
     /// <summary>Writes the record, whatever was there.</summary>
     internal async Task PutAsync(RecordId id, T value, CancellationToken ct) =>
-        (await session.UpsertAsync(id, value, value, cancellationToken: ct).ConfigureAwait(false)).RequireValue();
+        (await session.UpsertAsync(id, value, cancellationToken: ct).ConfigureAwait(false)).RequireValue();
 
     /// <summary>
     /// Deletes the record; false when it was gone, or changed since <paramref name="revision"/> was read.
@@ -79,10 +72,10 @@ internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, stri
             if (change(existing is null ? default : existing.Value) is not { } next)
                 return false;
             var saved = existing is null
-                ? await session.UpsertAsync(id, next, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
+                ? await session.UpsertAsync(id, next, RecordUpsertExistenceCondition.CreateOnly, cancellationToken: ct)
                     .ConfigureAwait(false)
                 : await session.UpsertAsync(
-                    id, next, next, RecordUpsertExistenceCondition.UpdateOnly,
+                    id, next, RecordUpsertExistenceCondition.UpdateOnly,
                     existing.Revision ?? throw new InvalidOperationException($"{what} has no Base revision."), ct)
                     .ConfigureAwait(false);
             if (saved is BaseFailure<BaseUpsertResult<T>> failure &&

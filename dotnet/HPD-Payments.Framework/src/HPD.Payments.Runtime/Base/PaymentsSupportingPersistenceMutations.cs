@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using HPD.Base;
+using Node = HPD.Base.BaseModuleMutationTemplateBuilder;
 using HPD.Payments.Supporting.Custody;
 using HPD.Payments.Supporting.Relations;
 using HPD.Payments.Persistence.Ports;
@@ -31,9 +32,9 @@ public sealed partial record PaymentsContinuationRecord
 public sealed partial record PaymentsCustodyRecord
 {
     /// <summary>Gets the canonical represented owner key.</summary>
-    [BaseField("hpd.payments.custody.owner-key", Operators = BaseFieldOperator.Equal)] public required string OwnerKey { get; init; }
+    [BaseField("hpd.payments.custody.owner-key", Operators = BaseFieldOperator.Equal, MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string OwnerKey { get; init; }
     /// <summary>Gets the canonical custody-instance key.</summary>
-    [BaseField("hpd.payments.custody.instance-key", Operators = BaseFieldOperator.Equal)] public required string InstanceKey { get; init; }
+    [BaseField("hpd.payments.custody.instance-key", Operators = BaseFieldOperator.Equal, MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string InstanceKey { get; init; }
     /// <summary>Gets the fixed-width inventory generation.</summary>
     [BaseField("hpd.payments.custody.inventory-generation", Operators = BaseFieldOperator.Equal | BaseFieldOperator.Order)] public required string InventoryGeneration { get; init; }
     /// <summary>Gets the exact AOT-safe custody payload.</summary>
@@ -48,11 +49,11 @@ public sealed record PersistRelationRequest
     /// <summary>Gets the canonical relation scope.</summary>
     [BaseField("hpd.payments.relation.persist.scope")] public required string Scope { get; init; }
     /// <summary>Gets the source owner generation-cell key.</summary>
-    [BaseField("hpd.payments.relation.persist.source-owner-key")] public required string SourceOwnerKey { get; init; }
+    [BaseField("hpd.payments.relation.persist.source-owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string SourceOwnerKey { get; init; }
     /// <summary>Gets the expected source Base generation.</summary>
     [BaseField("hpd.payments.relation.persist.source-generation")] public required BaseModuleGeneration SourceGeneration { get; init; }
     /// <summary>Gets the target owner generation-cell key.</summary>
-    [BaseField("hpd.payments.relation.persist.target-owner-key")] public required string TargetOwnerKey { get; init; }
+    [BaseField("hpd.payments.relation.persist.target-owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string TargetOwnerKey { get; init; }
     /// <summary>Gets the expected target Base generation.</summary>
     [BaseField("hpd.payments.relation.persist.target-generation")] public required BaseModuleGeneration TargetGeneration { get; init; }
     /// <summary>Gets the exact encoded relation.</summary>
@@ -67,7 +68,7 @@ public sealed record PersistContinuationRequest
     /// <summary>Gets the canonical discovery scope.</summary>
     [BaseField("hpd.payments.continuation.persist.scope")] public required string Scope { get; init; }
     /// <summary>Gets the owner generation-cell key.</summary>
-    [BaseField("hpd.payments.continuation.persist.owner-key")] public required string OwnerKey { get; init; }
+    [BaseField("hpd.payments.continuation.persist.owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string OwnerKey { get; init; }
     /// <summary>Gets the expected owner Base generation.</summary>
     [BaseField("hpd.payments.continuation.persist.owner-generation")] public required BaseModuleGeneration OwnerGeneration { get; init; }
     /// <summary>Gets the exact encoded continuation.</summary>
@@ -80,11 +81,11 @@ public sealed record PersistCustodyRequest
     /// <summary>Gets the immutable custody-event identity.</summary>
     [BaseField("hpd.payments.custody.persist.record-id")] public required string RecordId { get; init; }
     /// <summary>Gets the represented owner generation-cell key.</summary>
-    [BaseField("hpd.payments.custody.persist.owner-key")] public required string OwnerKey { get; init; }
+    [BaseField("hpd.payments.custody.persist.owner-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string OwnerKey { get; init; }
     /// <summary>Gets the expected represented owner Base generation.</summary>
     [BaseField("hpd.payments.custody.persist.owner-generation")] public required BaseModuleGeneration OwnerGeneration { get; init; }
     /// <summary>Gets the custody-instance generation-cell key.</summary>
-    [BaseField("hpd.payments.custody.persist.instance-key")] public required string InstanceKey { get; init; }
+    [BaseField("hpd.payments.custody.persist.instance-key", MinimumUtf8Bytes = 1, MaximumUtf8Bytes = 128)] public required string InstanceKey { get; init; }
     /// <summary>Gets the prior custody-instance generation, or null for its first observation.</summary>
     [BaseField("hpd.payments.custody.persist.expected-instance-generation")] public BaseModuleGeneration? ExpectedInstanceGeneration { get; init; }
     /// <summary>Gets the fixed-width Payments inventory generation.</summary>
@@ -171,75 +172,96 @@ public static class PaymentsSupportingPersistenceMutations
         Checksum = BaseModuleMutationChecksum.Create(new byte[BaseModuleMutationChecksum.Length]),
     });
 
-    private static BaseModuleMutationTemplate RelationTemplate()
+    private static BaseModuleMutationTemplate RelationTemplate() => new()
     {
-        return new()
-        {
-            Preconditions = [],
-            Captures =
-            [
-                new BaseModuleRecordCapture { Id = "relation", CollectionId = PaymentsRelationRecord.Collection.Id, RecordId = Request("relation.capture-record-id", "hpd.payments.relation.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },
-                Generation("source", "hpd.payments.relation.persist.source-owner-key"), Generation("target", "hpd.payments.relation.persist.target-owner-key"),
-            ],
-            Guards =
-            [
-                Equal("source-equal", "source", "hpd.payments.relation.persist.source-generation"),
-                Equal("target-equal", "target", "hpd.payments.relation.persist.target-generation"),
-            ],
-            Body = new() { Statements = [Require("source", "source-equal"), Require("target", "target-equal"), CreateRelation(Request("relation.write-record-id", "hpd.payments.relation.persist.record-id", "string"))] },
-            Result = Result(Request("relation.result-record-id", "hpd.payments.relation.persist.record-id", "string")),
-        };
-    }
+        Preconditions = [],
+        Captures =
+        [
+            Node.CaptureRecord("relation", RecordId<PaymentsRelationRecord, PersistRelationRequest>("relation.capture-record-id", PaymentsRelationMutation.RequestProperties.RecordId), BaseModuleCapturePresence.RequireMissing),
+            Owner("source", PaymentsRelationMutation.RequestProperties.SourceOwnerKey),
+            Owner("target", PaymentsRelationMutation.RequestProperties.TargetOwnerKey),
+        ],
+        Guards =
+        [
+            Equal("source-equal", "source", PaymentsRelationMutation.RequestProperties.SourceGeneration),
+            Equal("target-equal", "target", PaymentsRelationMutation.RequestProperties.TargetGeneration),
+        ],
+        Body = Node.Block(
+            Require("source", "source-equal"),
+            Require("target", "target-equal"),
+            Node.Create("create-relation", RecordId<PaymentsRelationRecord, PersistRelationRequest>("relation.write-record-id", PaymentsRelationMutation.RequestProperties.RecordId),
+                Node.Object("relation-payload",
+                    Node.Field(PaymentsRelationRecord.Fields.Payload, Node.Request("relation.payload", PaymentsRelationMutation.RequestProperties.Payload)),
+                    Node.Field(PaymentsRelationRecord.Fields.Scope, Node.Request("relation.scope", PaymentsRelationMutation.RequestProperties.Scope))))),
+        Result = Node.Result(Node.ResultObject("result",
+            Node.Property(PaymentsRelationMutation.ResultProperties.RecordId, Node.Request("relation.result-record-id", PaymentsRelationMutation.RequestProperties.RecordId)))),
+    };
 
-    private static BaseModuleMutationTemplate ContinuationTemplate()
+    private static BaseModuleMutationTemplate ContinuationTemplate() => new()
     {
-        return new()
-        {
-            Preconditions = [],
-            Captures = [new BaseModuleRecordCapture { Id = "continuation", CollectionId = PaymentsContinuationRecord.Collection.Id, RecordId = Request("continuation.capture-record-id", "hpd.payments.continuation.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing }, Generation("owner", "hpd.payments.continuation.persist.owner-key")],
-            Guards = [Equal("owner-equal", "owner", "hpd.payments.continuation.persist.owner-generation")],
-            Body = new() { Statements = [Require("owner", "owner-equal"), CreateContinuation(Request("continuation.write-record-id", "hpd.payments.continuation.persist.record-id", "string"))] }, Result = Result(Request("continuation.result-record-id", "hpd.payments.continuation.persist.record-id", "string")),
-        };
-    }
+        Preconditions = [],
+        Captures =
+        [
+            Node.CaptureRecord("continuation", RecordId<PaymentsContinuationRecord, PersistContinuationRequest>("continuation.capture-record-id", PaymentsContinuationMutation.RequestProperties.RecordId), BaseModuleCapturePresence.RequireMissing),
+            Owner("owner", PaymentsContinuationMutation.RequestProperties.OwnerKey),
+        ],
+        Guards = [Equal("owner-equal", "owner", PaymentsContinuationMutation.RequestProperties.OwnerGeneration)],
+        Body = Node.Block(
+            Require("owner", "owner-equal"),
+            Node.Create("create-continuation", RecordId<PaymentsContinuationRecord, PersistContinuationRequest>("continuation.write-record-id", PaymentsContinuationMutation.RequestProperties.RecordId),
+                Node.Object("continuation-payload",
+                    Node.Field(PaymentsContinuationRecord.Fields.Payload, Node.Request("continuation.payload", PaymentsContinuationMutation.RequestProperties.Payload)),
+                    Node.Field(PaymentsContinuationRecord.Fields.Scope, Node.Request("continuation.scope", PaymentsContinuationMutation.RequestProperties.Scope))))),
+        Result = Node.Result(Node.ResultObject("result",
+            Node.Property(PaymentsContinuationMutation.ResultProperties.RecordId, Node.Request("continuation.result-record-id", PaymentsContinuationMutation.RequestProperties.RecordId)))),
+    };
 
-    private static BaseModuleMutationTemplate CustodyTemplate()
+    private static BaseModuleMutationTemplate CustodyTemplate() => new()
     {
-        return new()
-        {
-            Preconditions = [],
-            Captures =
-            [
-                new BaseModuleRecordCapture { Id = "custody", CollectionId = PaymentsCustodyRecord.Collection.Id, RecordId = Request("custody.capture-record-id", "hpd.payments.custody.persist.record-id", "string"), Presence = BaseModuleCapturePresence.RequireMissing },
-                new BaseModuleGenerationCapture { Id = "instance", CellId = CustodyCellId, Key = Request("custody.instance-key", "hpd.payments.custody.persist.instance-key", "string"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither },
-                Generation("owner", "hpd.payments.custody.persist.owner-key"),
-            ],
-            Guards =
-            [
-                new BaseModuleLogicalGuard { Id = "instance-admitted", Kind = BaseModuleLogicalGuardKind.Or, ChildGuardIds = ["instance-equal", "instance-missing"] },
-                Equal("instance-equal", "instance", "hpd.payments.custody.persist.expected-instance-generation", "base.moduleGeneration?"),
-                new BaseModuleGenerationGuard { Id = "instance-missing", CaptureId = "instance", Comparison = BaseModuleGenerationComparisonKind.MustBeMissing },
-                Equal("owner-equal", "owner", "hpd.payments.custody.persist.owner-generation"),
-            ],
-            Body = new() { Statements = [Require("owner", "owner-equal"), Require("instance", "instance-admitted"), CreateCustody(Request("custody.write-record-id", "hpd.payments.custody.persist.record-id", "string")), new BaseModuleIncrementGenerationStatement { Id = "advance-instance", CaptureId = "instance", CreateIfAbsent = true }] },
-            Result = Result(Request("custody.result-record-id", "hpd.payments.custody.persist.record-id", "string")),
-        };
-    }
+        Preconditions = [],
+        Captures =
+        [
+            Node.CaptureRecord("custody", RecordId<PaymentsCustodyRecord, PersistCustodyRequest>("custody.capture-record-id", PaymentsCustodyMutation.RequestProperties.RecordId), BaseModuleCapturePresence.RequireMissing),
+            Node.CaptureGeneration("instance", CustodyCellId, Node.Request("custody.instance-key", PaymentsCustodyMutation.RequestProperties.InstanceKey), BaseModuleGenerationAbsenceBehavior.AllowEither),
+            Owner("owner", PaymentsCustodyMutation.RequestProperties.OwnerKey),
+        ],
+        Guards =
+        [
+            Node.Or("instance-admitted", "instance-equal", "instance-missing"),
+            Equal("instance-equal", "instance", PaymentsCustodyMutation.RequestProperties.ExpectedInstanceGeneration!),
+            Node.Generation("instance-missing", "instance", BaseModuleGenerationComparisonKind.MustBeMissing),
+            Equal("owner-equal", "owner", PaymentsCustodyMutation.RequestProperties.OwnerGeneration),
+        ],
+        Body = Node.Block(
+            Require("owner", "owner-equal"),
+            Require("instance", "instance-admitted"),
+            Node.Create("create-custody", RecordId<PaymentsCustodyRecord, PersistCustodyRequest>("custody.write-record-id", PaymentsCustodyMutation.RequestProperties.RecordId),
+                Node.Object("custody-payload",
+                    Node.Field(PaymentsCustodyRecord.Fields.InstanceKey, Node.Request("custody.instance", PaymentsCustodyMutation.RequestProperties.InstanceKey)),
+                    Node.Field(PaymentsCustodyRecord.Fields.InventoryGeneration, Node.Request("custody.generation", PaymentsCustodyMutation.RequestProperties.InventoryGeneration)),
+                    Node.Field(PaymentsCustodyRecord.Fields.OwnerKey, Node.Request("custody.owner", PaymentsCustodyMutation.RequestProperties.OwnerKey)),
+                    Node.Field(PaymentsCustodyRecord.Fields.Payload, Node.Request("custody.payload", PaymentsCustodyMutation.RequestProperties.Payload)))),
+            Node.IncrementGeneration("advance-instance", "instance", createIfAbsent: true)),
+        Result = Node.Result(Node.ResultObject("result",
+            Node.Property(PaymentsCustodyMutation.ResultProperties.RecordId, Node.Request("custody.result-record-id", PaymentsCustodyMutation.RequestProperties.RecordId)))),
+    };
 
-    private static BaseModuleGenerationCapture Generation(string id, string keyPath) => new() { Id = id, CellId = OwnerCellId, Key = Request(id + ".key", keyPath, "string"), Absence = BaseModuleGenerationAbsenceBehavior.AllowEither };
-    private static BaseModuleGenerationGuard Equal(string id, string capture, string path, string type = "base.moduleGeneration") => new() { Id = id, CaptureId = capture, Comparison = BaseModuleGenerationComparisonKind.MustEqual, Expected = Request(id + ".expected", path, type) };
-    private static BaseModuleRequireStatement Require(string id, string guard) => new() { Id = "require-" + id, GuardId = guard, RequirementId = "hpd.payments." + id + ".generation-conflict" };
-    private static BaseModuleRequestPropertyExpression Request(string id, string path, string type) => new() { Id = id, ResultTypeId = type, Property = new() { StablePropertyPath = [path], DeclaredTypeId = type } };
-    private static BaseModuleObjectPropertyExpression Property(string id, BaseModuleValueExpression value) => new() { StablePropertyId = id, Value = value };
-    private static BaseModuleCreateStatement CreateRelation(BaseModuleValueExpression id) => new() { Id = "create-relation", CollectionId = PaymentsRelationRecord.Collection.Id, RecordId = id, Payload = new BaseModuleObjectExpression { Id = "relation-payload", ResultTypeId = "hpd.payments.relation", Properties = [Property("hpd.payments.relation.payload", Request("relation.payload", "hpd.payments.relation.persist.payload", "string")), Property("hpd.payments.relation.scope", Request("relation.scope", "hpd.payments.relation.persist.scope", "string"))] } };
-    private static BaseModuleCreateStatement CreateContinuation(BaseModuleValueExpression id) => new() { Id = "create-continuation", CollectionId = PaymentsContinuationRecord.Collection.Id, RecordId = id, Payload = new BaseModuleObjectExpression { Id = "continuation-payload", ResultTypeId = "hpd.payments.continuation", Properties = [Property("hpd.payments.continuation.payload", Request("continuation.payload", "hpd.payments.continuation.persist.payload", "string")), Property("hpd.payments.continuation.scope", Request("continuation.scope", "hpd.payments.continuation.persist.scope", "string"))] } };
-    private static BaseModuleCreateStatement CreateCustody(BaseModuleValueExpression id) => new() { Id = "create-custody", CollectionId = PaymentsCustodyRecord.Collection.Id, RecordId = id, Payload = new BaseModuleObjectExpression { Id = "custody-payload", ResultTypeId = "hpd.payments.custody", Properties = [Property("hpd.payments.custody.instance-key", Request("custody.instance", "hpd.payments.custody.persist.instance-key", "string")), Property("hpd.payments.custody.inventory-generation", Request("custody.generation", "hpd.payments.custody.persist.inventory-generation", "string")), Property("hpd.payments.custody.owner-key", Request("custody.owner", "hpd.payments.custody.persist.owner-key", "string")), Property("hpd.payments.custody.payload", Request("custody.payload", "hpd.payments.custody.persist.payload", "string"))] } };
-    private static BaseModuleResultProjection Result(BaseModuleValueExpression recordId) => new() { Value = new BaseModuleObjectExpression { Id = "result", ResultTypeId = "hpd.payments.persistence.result", Properties = [Property("hpd.payments.persistence.result.record-id", recordId)] } };
+    private static BaseModuleValue<BaseRecordId<TRecord>> RecordId<TRecord, TRequest>(string id, BaseModuleRequestProperty<TRequest, string> property) =>
+        Node.RecordIdFromString<TRecord>(id, Node.Request(id + ".source", property));
+    private static BaseModuleGenerationCapture Owner<TRequest>(string id, BaseModuleRequestProperty<TRequest, string> key) =>
+        Node.CaptureGeneration(id, OwnerCellId, Node.Request(id + ".key", key), BaseModuleGenerationAbsenceBehavior.AllowEither);
+    private static BaseModuleGenerationGuard Equal<TRequest>(string id, string capture, BaseModuleRequestProperty<TRequest, BaseModuleGeneration> expected) =>
+        Node.Generation(id, capture, BaseModuleGenerationComparisonKind.MustEqual, Node.Request(id + ".expected", expected));
+    private static BaseModuleRequireStatement Require(string id, string guard) =>
+        Node.Require("require-" + id, guard, "hpd.payments." + id + ".generation-conflict");
     private static BaseModuleMutationReceiptPolicy Receipts() => new() { FormatVersion = 1, Lifetime = TimeSpan.FromDays(30) };
     private static BaseModuleMutationLimits Limits(int captures, int generations, int increments = 0) => new()
     {
         MaximumCaptures = captures, MaximumRecordCaptures = 1, MaximumRelationTargetCaptures = 1, MaximumGenerationCaptures = generations,
         MaximumRecordMutations = 1, MaximumGenerationReads = generations, MaximumGenerationComparisons = generations + 1, MaximumGenerationIncrements = Math.Max(1, increments),
         MaximumGuardNodes = generations + 2, MaximumGuardDepth = 2, MaximumStatements = generations + 2, MaximumBranches = 1, MaximumExpressionNodes = 48,
+        MaximumPreconditions = 0, MaximumRequestGuardEvaluations = 0, MaximumStaticSetMembers = 0, MaximumStaticSetComparisons = 0,
+        MaximumDisabledCaptures = 0, MaximumRemovedFields = 0,
         MaximumReadIntervals = 4, MaximumSubjectValidations = 1, MaximumAuthorityReads = 8, MaximumRelationChecks = 1, MaximumUniqueConstraintChecks = 1,
         MaximumRequestBytes = 65_536, MaximumSelectedBytes = 65_536, MaximumGenerationBytes = 4096, MaximumEvidenceBytes = 65_536,
         MaximumWrittenBytes = 65_536, MaximumFactBytes = 65_536, MaximumJournalBytes = 65_536, MaximumReceiptBytes = 65_536,

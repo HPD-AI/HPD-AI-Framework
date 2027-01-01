@@ -57,8 +57,17 @@ public sealed class HPDBaseRuntimeMutationOptions
     /// <summary>Gets or sets the maximum number of operations in one batch.</summary>
     public int MaxOperations { get; set; } = 100;
 
-    /// <summary>Gets or sets the maximum canonical source-generated JSON payload size.</summary>
+    /// <summary>
+    /// Gets or sets the maximum canonical source-generated JSON payload size of one mutation request, except in
+    /// collections that declare their own <see cref="CollectionDefinition.MaximumPayloadBytes"/>.
+    /// </summary>
     public long MaxCanonicalPayloadBytes { get; set; } = 1_048_576;
+
+    /// <summary>
+    /// Gets or sets the most that a collection may declare as its <see cref="CollectionDefinition.MaximumPayloadBytes"/>.
+    /// It grants nothing by itself.
+    /// </summary>
+    public long MaxCollectionPayloadBytes { get; set; } = 16_777_216;
 
     /// <summary>Gets or sets the maximum control-free batch item identifier length.</summary>
     public int MaxItemIdLength { get; set; } = 128;

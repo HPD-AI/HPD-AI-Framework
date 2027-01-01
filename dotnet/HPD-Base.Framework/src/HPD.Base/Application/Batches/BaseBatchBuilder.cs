@@ -84,14 +84,40 @@ public sealed class BaseBatchBuilder
             BaseRecordMutationKind.Replace);
     }
 
-    /// <summary>Adds a typed upsert command.</summary>
+    /// <summary>Adds a command that writes one value, whether the record exists or not.</summary>
+    public BaseBatchItem<T> Upsert<T>(
+        BaseCollection<T> collection,
+        RecordId id,
+        T value,
+        RecordUpsertExistenceCondition condition = RecordUpsertExistenceCondition.Any,
+        RevisionToken? expectedRevision = null) =>
+        AddUpsert(collection, id, BaseRecordCodec.Encode(value, _session.Serializer(collection)), null, condition, expectedRevision);
+
+    /// <summary>
+    /// Adds a command that creates a record with one value or replaces it with another. The batch carries both.
+    /// </summary>
     public BaseBatchItem<T> Upsert<T>(
         BaseCollection<T> collection,
         RecordId id,
         T createValue,
         T updateValue,
         RecordUpsertExistenceCondition condition = RecordUpsertExistenceCondition.Any,
-        RevisionToken? expectedRevision = null)
+        RevisionToken? expectedRevision = null) =>
+        AddUpsert(
+            collection,
+            id,
+            BaseRecordCodec.Encode(createValue, _session.Serializer(collection)),
+            BaseRecordCodec.Encode(updateValue, _session.Serializer(collection)),
+            condition,
+            expectedRevision);
+
+    private BaseBatchItem<T> AddUpsert<T>(
+        BaseCollection<T> collection,
+        RecordId id,
+        RecordPayload create,
+        RecordPayload? update,
+        RecordUpsertExistenceCondition condition,
+        RevisionToken? expectedRevision)
     {
         EnsureMutable();
         EnsureCollectionAllows(collection.Definition, BaseRecordMutationKind.Upsert, condition);
@@ -104,8 +130,8 @@ public sealed class BaseBatchBuilder
             Upsert = new RecordUpsertRequest
             {
                 Id = id,
-                CreatePayload = BaseRecordCodec.Encode(createValue, _session.Serializer(collection)),
-                UpdatePayload = BaseRecordCodec.Encode(updateValue, _session.Serializer(collection)),
+                CreatePayload = create,
+                UpdatePayload = update,
                 UpdateMode = RecordUpsertUpdateMode.Replace,
                 Condition = condition,
                 ExpectedRevision = expectedRevision,

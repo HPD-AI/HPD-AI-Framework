@@ -11,7 +11,6 @@ namespace HPD.Agent.Workflows.HpdBase;
 /// <summary>Keeps saved workflows, and the journals of their runs, in HPD Base collections.</summary>
 public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 {
-    private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
     {
         AuthenticationState = PrincipalAuthenticationState.System,
@@ -43,7 +42,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     public async Task SaveAsync(StoredGraph graph, CancellationToken ct = default)
     {
         var definition = ToDefinition(graph);
-        (await Collection.UpsertAsync(Key(graph.GraphId), definition, definition, cancellationToken: ct)
+        (await Collection.UpsertAsync(Key(graph.GraphId), definition, cancellationToken: ct)
             .ConfigureAwait(false)).RequireValue();
     }
 
@@ -51,7 +50,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     {
         var definition = ToDefinition(graph);
         var saved = await Collection.UpsertAsync(
-            Key(graph.GraphId), definition, definition, RecordUpsertExistenceCondition.CreateOnly,
+            Key(graph.GraphId), definition, RecordUpsertExistenceCondition.CreateOnly,
             cancellationToken: ct).ConfigureAwait(false);
         if (saved is BaseFailure<BaseUpsertResult<HpdBaseWorkflowDefinition>> failure &&
             failure.Status == OperationStatus.Conflict)
@@ -75,7 +74,7 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
 
         // The record's revision makes the check and the write one step.
         var saved = await Collection.UpsertAsync(
-            Key(graph.GraphId), definition, definition, RecordUpsertExistenceCondition.UpdateOnly, revision, ct)
+            Key(graph.GraphId), definition, RecordUpsertExistenceCondition.UpdateOnly, revision, ct)
             .ConfigureAwait(false);
         if (saved is BaseFailure<BaseUpsertResult<HpdBaseWorkflowDefinition>> failure &&
             failure.Status is OperationStatus.Conflict or OperationStatus.NotFound)
@@ -95,28 +94,21 @@ public sealed partial class HpdBaseWorkflowStore : IGraphDefinitionStore
     public async Task<IReadOnlyList<StoredGraphSummary>> ListAsync(CancellationToken ct = default)
     {
         var summaries = new List<StoredGraphSummary>();
-        var query = Collection.Query().OrderBy(HpdBaseWorkflowDefinition.Fields.WorkflowId).Take(PageSize);
-        while (true)
+        await foreach (var item in Collection.Query().OrderBy(HpdBaseWorkflowDefinition.Fields.WorkflowId)
+                           .StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
         {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            foreach (var item in page.Items)
+            var graph = Read(item.Value.Payload, item.Value.WorkflowId);
+            summaries.Add(new StoredGraphSummary
             {
-                var graph = Read(item.Value.Payload, item.Value.WorkflowId);
-                summaries.Add(new StoredGraphSummary
-                {
-                    GraphId = graph.GraphId,
-                    Name = graph.Name,
-                    GraphVersion = graph.GraphVersion,
-                    CreatedAt = graph.CreatedAt,
-                    UpdatedAt = graph.UpdatedAt,
-                    Description = graph.Description
-                });
-            }
-
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return summaries;
-            query = query.ContinueFrom(page.Page.NextCursor);
+                GraphId = graph.GraphId,
+                Name = graph.Name,
+                GraphVersion = graph.GraphVersion,
+                CreatedAt = graph.CreatedAt,
+                UpdatedAt = graph.UpdatedAt,
+                Description = graph.Description
+            });
         }
+        return summaries;
     }
 
     private async Task<BaseRecord<HpdBaseWorkflowDefinition>?> FindAsync(string graphId, CancellationToken ct)
@@ -162,6 +154,7 @@ public static class HpdBaseWorkflowStoreExtensions
         return builder
             .AddCollection(HpdBaseWorkflowDefinition.Collection)
             .AddCollection(HpdBaseWorkflowRun.Collection)
+            .AddCollection(HpdBaseWorkflowRunBlock.Collection)
             .AddCollection(HpdBaseWorkflowJob.Collection);
     }
 

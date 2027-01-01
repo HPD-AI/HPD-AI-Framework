@@ -187,6 +187,23 @@ public sealed class RecordEndpointTests
     }
 
     [Fact]
+    public async Task UpsertRouteTakesOneValueForBothBranches()
+    {
+        await using var app = await TestBaseApp.CreateAsync();
+        foreach (var (title, status) in new[] { ("first", HttpStatusCode.Created), ("second", HttpStatusCode.OK) })
+        {
+            var response = await app.GetTestClient().PutAsync(
+                "/base/collections/items/records/one:upsert",
+                new StringContent(
+                    $$$"""{"id":"one","createPayload":{"kind":"json","json":{"title":"{{{title}}}"}},"updateMode":"replace","condition":"any"}""",
+                    System.Text.Encoding.UTF8, "application/json"));
+
+            response.StatusCode.Should().Be(status);
+            (await response.Content.ReadAsStringAsync()).Should().Contain(title);
+        }
+    }
+
+    [Fact]
     public async Task UpsertRouteRejectsBodyIdMismatch()
     {
         await using var app = await TestBaseApp.CreateAsync();

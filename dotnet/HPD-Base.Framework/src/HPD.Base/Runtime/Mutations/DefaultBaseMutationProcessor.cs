@@ -252,7 +252,7 @@ internal sealed class DefaultBaseMutationProcessor(
         if (!capture.IsSuccess() || capture.Value is null)
             return HasPotentialSubjectWork()
                 ? FailedProvider(capture.Status, capture.Error)
-                : Failed(capture.Error ?? Error("base.runtime.store.error", "The provider authority capture failed.", ErrorCategory.Store));
+                : Failed(BaseSubjectFailureContract.WithoutSubjects(capture.Error) ?? Error("base.runtime.store.error", "The provider authority capture failed.", ErrorCategory.Store));
         BaseCapturedAtomicExecution capturedEvidence;
         try { capturedEvidence = FreezeCapturedAuthority(capture.Value); }
         catch
@@ -277,9 +277,11 @@ internal sealed class DefaultBaseMutationProcessor(
         try { schemaPlan = BaseAtomicSchemaContract.Finalize(capturedEvidence.Schema, finalizedItems); }
         catch (InvalidOperationException exception)
         {
-            bool validation = exception.Message is BaseSchemaErrorCodes.ScalarConstraintViolated or BaseSchemaErrorCodes.UniqueConstraintViolated;
+            bool validation = exception.Message is BaseSchemaErrorCodes.ScalarConstraintViolated
+                or BaseSchemaErrorCodes.UniqueConstraintViolated or BaseSchemaErrorCodes.BudgetExceeded;
             return Failed(Error(validation ? exception.Message : BaseSchemaErrorCodes.ProviderEvidenceInvalid,
-                "The finalized schema overlay is invalid.", validation ? ErrorCategory.Validation : ErrorCategory.Store));
+                exception.Message == BaseSchemaErrorCodes.BudgetExceeded
+                    ? "The records the batch changes exceed the schema work limit." : "The finalized schema overlay is invalid.", validation ? ErrorCategory.Validation : ErrorCategory.Store));
         }
         BaseFinalizedTextMutationExtension? textPlan = BaseTextAtomicMutationContract.Finalize(finalizedItems);
         BaseAtomicPolicyAuthorityDigest policyDigest = BaseAtomicPolicyAuthority.Compute(
@@ -317,7 +319,7 @@ internal sealed class DefaultBaseMutationProcessor(
         {
             return HasSubjectWork(retainedPlan)
                 ? FailedProvider(prepared.Status, prepared.Error)
-                : Failed(prepared.Error ?? Error("base.runtime.store.error", "The mutation preparation failed.", ErrorCategory.Store));
+                : Failed(BaseSubjectFailureContract.WithoutSubjects(prepared.Error) ?? Error("base.runtime.store.error", "The mutation preparation failed.", ErrorCategory.Store));
         }
         if (!ValidatePrepared(retainedPlan, capturedEvidence, prepared.Value))
         {
@@ -334,7 +336,7 @@ internal sealed class DefaultBaseMutationProcessor(
             return !applied.IsSuccess() || applied.Value is null
                 ? HasSubjectWork(retainedPlan)
                     ? FailedProvider(applied.Status, applied.Error)
-                    : Failed(applied.Error ?? Error("base.runtime.store.error", "The mutation application failed.", ErrorCategory.Store))
+                    : Failed(BaseSubjectFailureContract.WithoutSubjects(applied.Error) ?? Error("base.runtime.store.error", "The mutation application failed.", ErrorCategory.Store))
                 : Failed(Error(BaseSubjectErrorCodes.ProviderContractInvalid, "The applied mutation evidence was invalid.", ErrorCategory.Store));
         }
 
@@ -620,6 +622,11 @@ internal sealed class DefaultBaseMutationProcessor(
         changedPayload = metadata.Value.ChangedPayload;
         changed = metadata.Value.Changed;
 
+        // Retirement adds only the fields that say so, and has to be open to every record there is.
+        if (proposed is not null && command.SubjectLifecycleTransition is null
+            && RecordLimitError(command, current, proposed) is { } tooLarge)
+            return OperationResults.ValidationFailed<BaseAtomicMutationPlanItem>(tooLarge);
+
         RecordEnvelope? proposedRecord = current is null || proposed is null ? null : current with { Payload = proposed };
         OperationResult<BasePolicyEvaluation> evaluated = await EvaluateAsync(
             command, resourceKind, proposed, current, proposedRecord, cancellationToken).ConfigureAwait(false);
@@ -644,7 +651,8 @@ internal sealed class DefaultBaseMutationProcessor(
         if (EnforceWritePolicy<RecordEnvelope>(predicate, changedPayload, evaluated.Value, policyChangedFields) is { } denied)
             return new OperationResult<BaseAtomicMutationPlanItem> { Status = denied.Status, Error = denied.Error };
         if (proposed is not null && await EnforceCapturedRelationsAsync(
-                command, proposed, _captured[ordinal].RelationTargets, earlierItems, cancellationToken).ConfigureAwait(false) is { } relationError)
+                command, proposed, RelationsLeftAsTheyWere(command, committed, changedPayload, removedWireNames),
+                _captured[ordinal].RelationTargets, earlierItems, cancellationToken).ConfigureAwait(false) is { } relationError)
             return new OperationResult<BaseAtomicMutationPlanItem>
             {
                 Status = RelationStatus(relationError),
@@ -682,6 +690,49 @@ internal sealed class DefaultBaseMutationProcessor(
             Operation = command.Context with { },
         });
     }
+
+    // A record may not become larger than a later request could read back to change or delete. One that already is may still
+    // be made smaller.
+    private BaseError? RecordLimitError(BaseMutationCommand command, RecordEnvelope? current, RecordPayload proposed) =>
+        RecordLimitError(
+            command.Collection,
+            subjects,
+            current,
+            proposed,
+            command.MaximumPayloadBytes);
+
+    internal static BaseError? RecordLimitError(
+        CollectionDefinition collection,
+        BaseSubjectContractRegistry subjects,
+        RecordEnvelope? current,
+        RecordPayload proposed,
+        long collectionLimit)
+    {
+        long contractLimit = Participating(collection, subjects).Select(BaseMutationRecordCapacity.RecordBytes)
+            .DefaultIfEmpty(long.MaxValue).Min();
+        long limit = Math.Min(collectionLimit, contractLimit);
+        long size = PayloadBytes(proposed);
+        if (size <= limit || current is not null && size <= PayloadBytes(current.Payload))
+            return null;
+        return size > contractLimit
+            ? Error(BaseSubjectErrorCodes.BudgetExceeded, "The record is larger than its subject contract can validate.", ErrorCategory.Validation)
+            : Error(BaseMutationErrorCodes.BatchPayloadLimitExceeded, "The record would exceed its collection's payload limit.", ErrorCategory.Validation);
+
+        static long PayloadBytes(RecordPayload payload) =>
+            JsonSerializer.SerializeToUtf8Bytes(payload, HPDBaseJsonSerializerContext.Default.RecordPayload).LongLength;
+    }
+
+    // The limits of the subject contracts whose records a collection keeps, or refers to.
+    private static IEnumerable<BaseSubjectValidationLimits> Participating(
+        CollectionDefinition collection,
+        BaseSubjectContractRegistry subjects) =>
+        (collection.Fields ?? [])
+            .Where(static field => field.SubjectReference is not null)
+            .Select(field => subjects.Find(field.SubjectReference!.ContractId, field.SubjectReference.ContractVersion))
+            .Concat(subjects.All.Where(subject =>
+                string.Equals(subject.Definition.ValidationPlan.PrivateCollectionId, collection.Id, StringComparison.Ordinal)))
+            .Where(static registration => registration is not null)
+            .Select(static registration => registration!.Definition.ValidationPlan.Limits);
 
     private OperationResult<(RecordPayload? Proposed, RecordPayload? ChangedPayload, ImmutableArray<string> Changed)>
         FinalizeSubjectLifecycleMetadata(
@@ -814,16 +865,32 @@ internal sealed class DefaultBaseMutationProcessor(
     private static bool RevisionMatches(RecordEnvelope current, RevisionToken? expected) =>
         expected is null || current.Metadata.Revision == expected.Value;
 
+    // A patch names the relations it changes, and the capture has the targets of those. The others were checked when written.
+    private static HashSet<string> RelationsLeftAsTheyWere(
+        BaseMutationCommand command,
+        BaseCommittedRecordMutationKind committed,
+        RecordPayload? changedPayload,
+        ImmutableArray<string> removedWireNames)
+    {
+        if (committed != BaseCommittedRecordMutationKind.Patch)
+            return [];
+        var changed = BasePolicyRuntimeSimulation.PayloadFields(changedPayload!).Concat(removedWireNames)
+            .ToHashSet(StringComparer.Ordinal);
+        return (command.Collection.Fields ?? []).Select(static field => field.WireName)
+            .Where(name => !changed.Contains(name)).ToHashSet(StringComparer.Ordinal);
+    }
+
     private async ValueTask<BaseError?> EnforceCapturedRelationsAsync(
         BaseMutationCommand command,
         RecordPayload payload,
+        HashSet<string> unchanged,
         ImmutableArray<BaseCapturedRelationTarget> capturedTargets,
         ImmutableArray<BaseAtomicMutationPlanItem> earlierItems,
         CancellationToken cancellationToken)
     {
         foreach (FieldDefinition field in command.Collection.Fields ?? [])
         {
-            if (field.Relation is not { OwningSide: BaseRelationOwningSide.Source } relation) continue;
+            if (field.Relation is not { OwningSide: BaseRelationOwningSide.Source } relation || unchanged.Contains(field.WireName)) continue;
             if (relation.DeleteBehavior is not BaseRelationDeleteBehavior.Restrict || relation.ExistenceEnforcement is not EnforcementOwner.Runtime)
                 return RelationError("base.relation.enforcementUnsupported", "The declared relation enforcement mode is unavailable.", ErrorCategory.Unsupported);
             if (!_collections.TryGetValue(relation.TargetCollectionId, out CollectionDefinition? targetCollection))
@@ -1340,9 +1407,9 @@ internal sealed class DefaultBaseMutationProcessor(
             BaseRecordMutationKind.Patch when current is not null && item.Patch is not null =>
                 BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Patch.Patch),
             BaseRecordMutationKind.Upsert when current is null => item.Upsert?.CreatePayload,
-            BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdatePayload,
+            BaseRecordMutationKind.Upsert when item.Upsert?.UpdateMode == RecordUpsertUpdateMode.Replace => item.Upsert.UpdateBranchPayload,
             BaseRecordMutationKind.Upsert when current is not null && item.Upsert is not null =>
-                BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Upsert.UpdatePayload),
+                BasePolicyRuntimeSimulation.MergePatchPayload(current.Payload, item.Upsert.UpdateBranchPayload),
             _ => null,
         };
         if (payload is null) return current;
@@ -2304,7 +2371,7 @@ internal sealed class DefaultBaseMutationProcessor(
             RecordUpsertRequest? upsert = command.Upsert is null ? null : command.Upsert with
             {
                 CreatePayload = RecordCloneHelpers.ClonePayload(command.Upsert.CreatePayload),
-                UpdatePayload = RecordCloneHelpers.ClonePayload(command.Upsert.UpdatePayload),
+                UpdatePayload = command.Upsert.UpdatePayload is { } update ? RecordCloneHelpers.ClonePayload(update) : null,
             };
             items.Add(new BaseAtomicMutationIntentItem
             {
@@ -2339,13 +2406,7 @@ internal sealed class DefaultBaseMutationProcessor(
         BaseSubjectContractRegistry subjects)
     {
         BaseSubjectValidationLimits[] participating = source
-            .SelectMany(command => (command.Collection.Fields ?? [])
-                .Where(static field => field.SubjectReference is not null)
-                .Select(field => subjects.Find(field.SubjectReference!.ContractId, field.SubjectReference.ContractVersion)))
-            .Concat(source.SelectMany(command => subjects.All.Where(subject =>
-                string.Equals(subject.Definition.ValidationPlan.PrivateCollectionId, command.CollectionId, StringComparison.Ordinal))))
-            .Where(static registration => registration is not null)
-            .Select(static registration => registration!.Definition.ValidationPlan.Limits)
+            .SelectMany(command => Participating(command.Collection, subjects))
             .Distinct()
             .ToArray();
 
@@ -2377,9 +2438,9 @@ internal sealed class DefaultBaseMutationProcessor(
             MaximumStatements = 1_024,
             MaximumBranches = 1,
             MaximumExpressionNodes = 1,
-            MaximumSelectedBytes = MinLong(static value => value.MaximumSelectedBytes, 8_388_608),
+            MaximumSelectedBytes = MinLong(static value => value.MaximumSelectedBytes, BaseMutationRecordCapacity.SelectedBytes),
             MaximumEvidenceBytes = MinLong(static value => value.MaximumEvidenceBytes, 8_388_608),
-            MaximumTransientBytes = MinLong(static value => value.MaximumTransientBytes, 67_108_864),
+            MaximumTransientBytes = MinLong(static value => value.MaximumTransientBytes, BaseMutationRecordCapacity.TransientBytes),
             MaximumReadIntervals = MinInt(static value => value.MaximumReadIntervals, 1_024),
             MaximumSubjectValidations = MinInt(static value => value.MaximumReferencesPerMutation, 1_024),
             MaximumAuthorityReads = MinInt(static value => value.MaximumAuthorityReads, 1_024),
@@ -2391,9 +2452,9 @@ internal sealed class DefaultBaseMutationProcessor(
             MaximumRetirementPublications = 1_024,
             MaximumRequestBytes = 8_388_608,
             MaximumGenerationBytes = 1,
-            MaximumWrittenBytes = 67_108_864,
-            MaximumFactBytes = 67_108_864,
-            MaximumJournalBytes = 67_108_864,
+            MaximumWrittenBytes = BaseMutationRecordCapacity.WrittenBytes,
+            MaximumFactBytes = BaseMutationRecordCapacity.WrittenBytes,
+            MaximumJournalBytes = BaseMutationRecordCapacity.WrittenBytes,
             MaximumReceiptBytes = 8_388_608,
             MaximumResultBytes = 8_388_608,
             MaximumRetirementEvidenceBytes = 8_388_608,

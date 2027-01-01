@@ -110,6 +110,61 @@ public sealed class ThreadJournalStoreContractTests
     }
 
     [Fact]
+    public async Task FileStore_AFailedFirstLoad_IsTriedAgain()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-journal-{Guid.NewGuid():N}");
+        try
+        {
+            var key = new ThreadKey("session-1", "main");
+            var first = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            await first.AppendThreadEventsAsync(key,
+                [Scoped(key, new TextMessageStartEvent("m1", "assistant")), Scoped(key, new TextMessageEndEvent("m1"))]);
+            var index = Directory.GetFiles(directory, "journal.index", SearchOption.AllDirectories).Single();
+            var content = await File.ReadAllTextAsync(index);
+
+            // The load fails after it has read the descriptor.
+            var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            await File.WriteAllTextAsync(index, "unreadable\n");
+            await Assert.ThrowsAsync<InvalidDataException>(async () => await reopened.GetThreadEventHeadAsync(key));
+            await Assert.ThrowsAsync<InvalidDataException>(async () => await reopened.GetThreadEventHeadAsync(key));
+
+            await File.WriteAllTextAsync(index, content);
+            Assert.Equal(2, (await reopened.GetThreadEventHeadAsync(key))!.ThreadSequenceNumber);
+            await reopened.AppendThreadEventsAsync(key, [Scoped(key, new TextMessageStartEvent("m2", "assistant"))]);
+            Assert.Equal(3, (await reopened.CollectThreadEventsAsync(key))!.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
+    public async Task FileStore_AFailedFirstReadOfTheDescriptor_DoesNotMakeTheThreadEmpty()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-journal-{Guid.NewGuid():N}");
+        try
+        {
+            var key = new ThreadKey("session-1", "main");
+            var first = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            await first.AppendThreadEventsAsync(key, [Scoped(key, new TextMessageStartEvent("m1", "assistant"))]);
+            var descriptor = Directory.GetFiles(directory, "thread.descriptor.json", SearchOption.AllDirectories).Single();
+
+            var reopened = new FileSessionStore(directory, HPD.Agent.Tests.TestEventApplication.Codec);
+            await using (new FileStream(descriptor, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                await Assert.ThrowsAsync<IOException>(async () => await reopened.GetThreadEventHeadAsync(key));
+
+            Assert.Equal(1, (await reopened.GetThreadEventHeadAsync(key))!.ThreadSequenceNumber);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public async Task FileStore_ReopenRecoversAnUnfinishedPendingDeltaExactlyOnce()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"hpd-file-journal-{Guid.NewGuid():N}");

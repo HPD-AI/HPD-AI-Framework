@@ -460,7 +460,7 @@ internal sealed class GatewayManagementCommandCoordinator(
             };
             string selectedDesiredToken = ProtectDesiredToken(nextDesired);
             BaseBatchItem<GatewayDesiredState> desiredItem = batch.Upsert(
-                GatewayDesiredState.Collection, desiredId, nextDesired, nextDesired,
+                GatewayDesiredState.Collection, desiredId, nextDesired,
                 desired is null ? RecordUpsertExistenceCondition.CreateOnly : RecordUpsertExistenceCondition.UpdateOnly,
                 desired?.Revision);
 
@@ -606,7 +606,7 @@ internal sealed class GatewayManagementCommandCoordinator(
                 AttemptCount = 0,
             });
             BaseBatchItem<GatewayDesiredState> desiredItem = batch.Upsert(
-                GatewayDesiredState.Collection, desiredId, nextDesired, nextDesired,
+                GatewayDesiredState.Collection, desiredId, nextDesired,
                 desired is null ? RecordUpsertExistenceCondition.CreateOnly : RecordUpsertExistenceCondition.UpdateOnly,
                 desired?.Revision);
             RecordId auditId = GatewayAuthorityRecordIds.CommandFact(

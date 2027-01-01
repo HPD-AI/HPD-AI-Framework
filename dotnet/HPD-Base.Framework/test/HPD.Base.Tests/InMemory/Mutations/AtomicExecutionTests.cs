@@ -1540,7 +1540,7 @@ public sealed class AtomicExecutionTests
         capabilities.Revision.Delete.Should().BeTrue();
         capabilities.Batch!.Modes.Should().Equal(BaseRecordBatchExecutionMode.Atomic);
         capabilities.Batch.MaxOperations.Should().Be(100);
-        capabilities.Batch.MaxCanonicalPayloadBytes.Should().Be(1_048_576);
+        capabilities.Batch.MaxCanonicalPayloadBytes.Should().Be(16_777_216);
         capabilities.Batch.Ordered.Should().BeTrue();
         capabilities.Batch.CrossCollectionAtomic.Should().BeTrue();
         capabilities.Batch.ReadYourWrites.Should().BeTrue();

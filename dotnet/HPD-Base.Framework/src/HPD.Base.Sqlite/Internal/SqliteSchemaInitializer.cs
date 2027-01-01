@@ -587,6 +587,7 @@ CREATE INDEX IF NOT EXISTS "{_names.OperationReceipts}_module_retirement" ON {_n
             statements.Add($"CREATE INDEX IF NOT EXISTS {relation.SourceIndex} ON {relation.Table}(source_record_id, ordinal);");
             statements.Add($"CREATE INDEX IF NOT EXISTS {relation.TargetIndex} ON {relation.Table}(target_record_id, source_record_id);");
         }
+        statements.AddRange(_physical.References.Select(static reference => reference.CreateIndexSql()));
         statements.Add($"CREATE INDEX IF NOT EXISTS {_names.MutationJournalScopeIndex} ON {_names.MutationJournal}(tenant_id, collection_id, record_id, position);");
         statements.Add($"""
 CREATE TABLE IF NOT EXISTS {_names.StudioInfrastructureInventory} (
@@ -1218,6 +1219,8 @@ ON {_names.StudioInfrastructureInventory}(kind, sequence);
             await ExecuteAsync(connection, $"CREATE INDEX IF NOT EXISTS {relation.SourceIndex} ON {relation.Table}(source_record_id, ordinal);", cancellationToken).ConfigureAwait(false);
             await ExecuteAsync(connection, $"CREATE INDEX IF NOT EXISTS {relation.TargetIndex} ON {relation.Table}(target_record_id, source_record_id);", cancellationToken).ConfigureAwait(false);
         }
+        foreach (SqlitePhysicalModel.ReferenceModel reference in _physical.References)
+            await ExecuteAsync(connection, reference.CreateIndexSql(), cancellationToken).ConfigureAwait(false);
 
         await ExecuteAsync(connection, $"""
 CREATE INDEX IF NOT EXISTS {_names.MutationJournalScopeIndex}
@@ -1406,6 +1409,11 @@ VALUES ($id,$version,$checksum,$epoch,$restore,1,0,0,$position,$digest);
                 else if (!await IndexMatchesAsync(connection, relation.SourceIndex, false, ["source_record_id", "ordinal"], [false, false], cancellationToken).ConfigureAwait(false)) missing.Add("index-shape:" + relation.SourceIndex);
                 if (!await ObjectExistsAsync(connection, "index", relation.TargetIndex, cancellationToken).ConfigureAwait(false)) missing.Add("index:" + relation.TargetIndex);
                 else if (!await IndexMatchesAsync(connection, relation.TargetIndex, false, ["target_record_id", "source_record_id"], [false, false], cancellationToken).ConfigureAwait(false)) missing.Add("index-shape:" + relation.TargetIndex);
+            }
+            foreach (SqlitePhysicalModel.ReferenceModel reference in _physical.References)
+            {
+                if (!await ObjectExistsAsync(connection, "index", reference.Index, cancellationToken).ConfigureAwait(false)) missing.Add("index:" + reference.Index);
+                else if (!await IndexMatchesAsync(connection, reference.Index, false, [reference.Column, "record_id"], [false, false], cancellationToken).ConfigureAwait(false)) missing.Add("index-shape:" + reference.Index);
             }
 
             if (!await ObjectExistsAsync(connection, "index", _names.MutationJournalScopeIndex, cancellationToken).ConfigureAwait(false))

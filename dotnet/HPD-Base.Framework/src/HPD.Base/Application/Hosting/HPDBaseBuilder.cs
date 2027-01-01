@@ -832,7 +832,10 @@ public sealed class HPDBaseBuilder
         BaseLogicalSchema provisionalLogicalSchema = BaseLogicalSchemaFactory.Create(
             schemaOptions, collections, _reads.Values, storageProtection, subjectRegistry);
         BaseCompoundReadAuthority.Bind(_reads.Values, provisionalLogicalSchema);
-        BaseApplicationGraphValidator.Validate(collections, _reads.Values, subjectRegistry, relationalOptions, schemaOptions);
+        var runtimeOptions = HPDBaseRuntimeOptions.CreateDefault();
+        _runtime?.Invoke(runtimeOptions);
+        BaseApplicationGraphValidator.Validate(
+            collections, _reads.Values, subjectRegistry, relationalOptions, schemaOptions, runtimeOptions.Mutations);
         int requiredBinaryMaximum = _collections.Values.SelectMany(static collection => collection.Fields ?? [])
             .Where(static field => string.Equals(field.Format, "base64", StringComparison.Ordinal))
             .Select(static field => field.MaximumBytes ?? 0).DefaultIfEmpty().Max();

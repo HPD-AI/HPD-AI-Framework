@@ -43,7 +43,7 @@ internal sealed partial class AuthBaseUserStore : IUserAuthenticationTokenStore<
             "hpd.auth.user-token.set.v1", runtime.TenantId, id, user.Id.ToString("D"),
             loginProvider, name, value, now.ToString("O"));
         BaseBatchBuilder batch = runtime.OpenServiceSession().Atomic(identity);
-        batch.Upsert(AuthUserTokenRecordV1.Collection, RecordId.Create(id), record, record);
+        batch.Upsert(AuthUserTokenRecordV1.Collection, RecordId.Create(id), record);
         RequireBatch(await batch.CommitAsync(cancellationToken).ConfigureAwait(false));
     }
 

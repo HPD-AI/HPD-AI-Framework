@@ -8,7 +8,7 @@ using HPD.Graph.Abstractions.Caching;
 namespace HPD.Graph.Base;
 
 /// <summary>What one run of a graph left behind, for the next run to compare with.</summary>
-[BaseCollection("hpd.graph.snapshots", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph snapshots")]
+[BaseCollection("hpd.graph.snapshots", typeof(BaseGraphActivationJsonContext), Name = "HPD Graph snapshots", MaximumPayloadBytes = 16_777_216)]
 public sealed partial record BaseGraphSnapshotRecord
 {
     /// <summary>Gets a hash of the graph's id.</summary>

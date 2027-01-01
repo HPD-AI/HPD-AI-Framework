@@ -38,6 +38,26 @@ public sealed class HpdBaseAgentStoreTests
     }
 
     [Fact]
+    public async Task AgentStore_ListsMoreAgentsThanOnePage()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            IAgentStore store = provider.GetRequiredService<IAgentStore>();
+            string[] ids = Enumerable.Range(0, 45).Select(static index => $"agent-{index:D3}").ToArray();
+            foreach (string id in ids)
+                await store.SaveAsync(MakeAgent(id));
+
+            (await store.ListIdsAsync()).Should().Equal(ids);
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
+    [Fact]
     public async Task AgentStore_SurvivesProviderRestart()
     {
         string database = TemporaryDatabase();
@@ -185,6 +205,8 @@ public sealed class HpdBaseAgentStoreTests
             // finish, and the other writers wait that long for their turn.
             .ConfigureRuntime(options =>
             {
+                // Small, so that a test needs few records for more than one page.
+                options.Limits.MaxPageSize = 20;
                 options.Mutations.CommitCompletionTimeout = TimeSpan.FromSeconds(60);
                 options.Mutations.StoreAcquisitionTimeout = TimeSpan.FromSeconds(30);
             })
