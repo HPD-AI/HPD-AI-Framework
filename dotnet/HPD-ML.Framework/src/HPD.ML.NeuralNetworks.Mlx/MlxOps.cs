@@ -706,6 +706,9 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
         // A ternary matrix is given as -1, 0 and 1, so that its scale comes last, as in the built-in engine.
         if (t.Inputs[1].Type == ElementType.Ternary)
             result = Two(&mlx_multiply, result, scale);
+        // -0, which changes no number, added so that a compiled graph cannot make one operation of the product above and
+        // of an addition that follows, as in Weight.Multiply while it trains.
+        result = Two(&mlx_add, result, Two(&mlx_multiply, largest, Number(-0f)));
         return Where(finite, result, Number(float.NaN));
     }
 }

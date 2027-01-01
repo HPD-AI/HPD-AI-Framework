@@ -18,11 +18,12 @@ internal sealed partial class StableHlo
 {
     /// <summary>One parameter of the program.</summary>
     /// <param name="Alias">The result that may take its memory, or -1.</param>
+    /// <param name="Keep">That result is the parameter as it was, if a check of the program fails.</param>
     /// <remarks>
     /// Every parameter is given with one axis, as held and frozen values are, which belong to no shape. So a program is
     /// the same whether a number comes from a run or from a weight, and so are the bits it gives.
     /// </remarks>
-    internal sealed record Parameter(Tensor Tensor, int Alias = -1);
+    internal sealed record Parameter(Tensor Tensor, int Alias = -1, bool Keep = false);
 
     /// <param name="Checks">What each code in the flag means, from 1 on. With none, there is no flag among the results.</param>
     /// <param name="Calls">The users' operations that it calls.</param>
@@ -88,6 +89,16 @@ internal sealed partial class StableHlo
         foreach (var (numbers, lines) in rows)
             writer.CheckLines(scope, scope[numbers], numbers.Sizes, lines);
 
+        string? flag = null;
+        if (writer._checks.Count > 0)
+        {
+            flag = scope.Flag ?? writer.Let("stablehlo.constant dense<0> : tensor<i32>");
+            // A device checks its share of the rows, so all have to hear what any of them found.
+            var all = writer._mesh;
+            if (all.Devices > 1)
+                flag = writer.AmongDevices(flag, [], "maximum", all.Groups([.. Enumerable.Range(0, all.Rank)]), "i32");
+        }
+
         var names = new List<string>();
         var types = new List<string>();
         foreach (var (tensor, flat) in results)
@@ -96,14 +107,20 @@ internal sealed partial class StableHlo
             names.Add(writer.Reshape(scope[tensor], tensor.Sizes, sizes));
             types.Add(Type(sizes));
         }
-        if (writer._checks.Count > 0)
+        if (flag is not null)
         {
-            string flag = scope.Flag ?? writer.Let("stablehlo.constant dense<0> : tensor<i32>");
-            // A device checks its share of the rows, so all have to hear what any of them found.
-            var all = writer._mesh;
-            names.Add(all.Devices > 1
-                ? writer.AmongDevices(flag, [], "maximum", all.Groups([.. Enumerable.Range(0, all.Rank)]), "i32")
-                : flag);
+            // What takes the memory of a weight holds the weight as it was if a check failed, on every device alike.
+            if (parameters.Any(p => p.Keep))
+            {
+                string good = writer.Compare("EQ", flag, writer.Int(0), [], "i32");
+                foreach (var (parameter, i) in parameters.Index().Where(p => p.Item.Keep).Select(p => (p.Item, p.Index)))
+                {
+                    // One flag for all of it.
+                    string type = Type([parameter.Tensor.Length]);
+                    names[parameter.Alias] = writer.Let($"stablehlo.select {good}, {names[parameter.Alias]}, %arg{i} : tensor<i1>, {type}");
+                }
+            }
+            names.Add(flag);
             types.Add("tensor<i32>");
         }
         return writer.Finish(head.ToString(), names, types);
@@ -768,15 +785,21 @@ internal sealed partial class StableHlo
         bytes = Two("minimum", Two("maximum", bytes, Number(-127, x), x), Number(127, x), x);
         // Of the bytes of a row, those that go with the rows of the matrix that this device has.
         int[] bytesOf = x;
+        var shared = new List<int>(); // the directions along which the rows of the matrix are split
         if (t.Moving is { } cut)
             for (int d = 0; d < cut.To.Rank; d++)
                 if (cut.To[d].On(0))
                 {
                     bytes = Mine(bytes, bytesOf, d, Entry.Split(1, cut.To[d].Cut!));
                     bytesOf = With(bytesOf, 1, cut.To[d].Cut!.Longest);
+                    shared.Add(d);
                 }
         string sums = Let(
             $"stablehlo.dot_general {bytes}, {scope[t.Inputs[1]]}, contracting_dims = [1]x[0] : ({Type(bytesOf)}, {Type(t.Inputs[1].Sizes)}) -> {Type(sizes)}");
+        // Each device has a part of every sum. Added up here, while they are whole numbers and so exact, the result has
+        // the bits of one device: rounded parts would not.
+        if (shared.Count > 0)
+            sums = AmongDevices(sums, sizes, "add", _mesh.Groups([.. shared]));
         string result = Two("multiply", sums, Spread(step, one, sizes, [0]), sizes);
         // A ternary matrix is given as -1, 0 and 1, so that its scale comes last, as in the built-in engine.
         if (t.Inputs[1].Type == ElementType.Ternary)
@@ -786,6 +809,9 @@ internal sealed partial class StableHlo
                 leaf = leaf.Inputs[0];
             result = Two("multiply", result, Spread(scope[_scales[leaf]], [], sizes, []), sizes);
         }
+        // -0, which changes no number, added so that XLA cannot make one operation of the product above and of an addition
+        // that follows, as in Weight.Multiply while it trains.
+        result = Two("add", result, Spread(Two("multiply", largest, Number(-0f, one), one), one, sizes, [0]), sizes);
         string bad = Spread(finite, one, sizes, [0], "i1");
         return Select(bad, result, Number(float.NaN, sizes), sizes);
     }

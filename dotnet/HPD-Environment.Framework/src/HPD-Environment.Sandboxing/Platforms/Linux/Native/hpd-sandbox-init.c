@@ -10,6 +10,7 @@
  *
  *        hpd-sandbox-init --check, which only succeeds
  *        hpd-sandbox-init --hold-home HOME CHANGES WORK LAYER, outside the sandboxes, for one of them
+ *        hpd-sandbox-init --hold-home LAYER, when bubblewrap has made the layer
  *        hpd-sandbox-init --with-home PROCESS DEVICE LAYER PROGRAM [ARGUMENT]..., which becomes the program that starts a sandbox
  *
  * As process 1 of the sandbox's process namespace (bwrap --as-pid-1) it takes everything else with it when it ends. It cannot be traced,
@@ -1002,17 +1003,23 @@ static int open_folder(const char *path) {
  *
  * Every command of the sandbox enters this namespace. A layer of its own for each, over the same two folders, is not defined.
  */
+static _Noreturn void hold_layer(const char *path);
+
 static _Noreturn void hold_home(char *folders[]) {
     /* By number, because a path may have characters that separate the options. */
     char options[200];
     snprintf(options, sizeof options, "userxattr,lowerdir=/proc/self/fd/%d,upperdir=/proc/self/fd/%d,workdir=/proc/self/fd/%d",
         open_folder(folders[0]), open_folder(folders[1]), open_folder(folders[2]));
-    struct statvfs layer;
-    struct stat root;
     if (mount("overlay", folders[3], "overlay", MS_NOSUID | MS_NODEV, options) != 0)
         fail("cannot make a layer over the home folder");
-    if (statvfs(folders[3], &layer) != 0 || stat(folders[3], &root) != 0)
-        fail(folders[3]);
+    hold_layer(folders[3]);
+}
+
+static _Noreturn void hold_layer(const char *path) {
+    struct statvfs layer;
+    struct stat root;
+    if (statvfs(path, &layer) != 0 || stat(path, &root) != 0)
+        fail(path);
     if (layer.f_flag & ST_RDONLY) {
         errno = EROFS;
         fail("cannot make a layer over the home folder");
@@ -1057,6 +1064,8 @@ int main(int argc, char *argv[]) {
         return 0;
     if (argc == 6 && strcmp(argv[1], "--hold-home") == 0)
         hold_home(&argv[2]);
+    if (argc == 3 && strcmp(argv[1], "--hold-home") == 0)
+        hold_layer(argv[2]);
     if (argc > 5 && strcmp(argv[1], "--with-home") == 0)
         with_home(argv[2], argv[3], argv[4], &argv[5]);
 

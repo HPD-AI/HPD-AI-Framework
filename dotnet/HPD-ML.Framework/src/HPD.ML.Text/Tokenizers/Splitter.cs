@@ -49,16 +49,16 @@ internal static class Splitter
             throw new ArgumentOutOfRangeException(nameof(rule));
 
         for (int start = 0, end; start < text.Length; start = end)
-        {
-            end = rule switch
-            {
-                Split.Gpt2 => Gpt2(text, start),
-                Split.O200k => O200k(text, start),
-                _ => Cl100k(text, start, rule)
-            };
-            pieces.Add(start..end);
-        }
+            pieces.Add(start..(end = End(text, start, rule)));
     }
+
+    /// <summary>Where the piece that starts here ends. The rule must be one of <see cref="Split"/>.</summary>
+    public static int End(ReadOnlySpan<char> text, int start, Split rule) => rule switch
+    {
+        Split.Gpt2 => Gpt2(text, start),
+        Split.O200k => O200k(text, start),
+        _ => Cl100k(text, start, rule)
+    };
 
     // '(?:[sdmt]|ll|ve|re)| ?\p{L}++| ?\p{N}++| ?[^\s\p{L}\p{N}]++|\s++$|\s+(?!\S)|\s
     private static int Gpt2(ReadOnlySpan<char> text, int start)

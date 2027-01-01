@@ -29,7 +29,7 @@ public sealed class FailureTests
 
     /// <summary>
     /// A word table of which only the used rows change, with what Adam remembers of it: three writes of rows. The one
-    /// that fails may be any of them, and the step is then as if it had not run.
+    /// that fails may be any of them, and a step that keeps its weights on failure is then as if it had not run.
     /// </summary>
     [Theory]
     [InlineData(1, Table.OnTheDevices)]
@@ -70,7 +70,7 @@ public sealed class FailureTests
                     var loss = Mean(difference * difference);
                     adam.Update(Gradients.Of(loss));
                     return [loss];
-                }, seed: 3, placement: placement);
+                }, seed: 3, placement: placement, keepOnFailure: true);
                 var all = new List<float>();
                 void Run(int first) => all.AddRange(step.Run(new Values([.. Enumerable.Range(first, 8).Select(i => (float)(i % 12))], 4, 2))[0].Data);
                 Run(0);

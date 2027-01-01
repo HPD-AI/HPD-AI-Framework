@@ -6,7 +6,7 @@ namespace HPD.ML.NeuralNetworks;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It works on matrices and on the filters of convolutions that started with random numbers, filters seen as one row per
+/// It works on matrices and on the filters of convolutions that the layer says start with random numbers, filters seen as one row per
 /// filter. Every other weight gets <see cref="Adam"/>: biases, normalizations and the tables of <see cref="Embedding"/>.
 /// The output layer is a matrix like the others here, so it gets Muon too.
 /// </para>

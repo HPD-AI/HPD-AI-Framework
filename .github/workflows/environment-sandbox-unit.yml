@@ -42,13 +42,15 @@ env:
 
 jobs:
   linux-docker:
-    name: Sandbox unit (Linux ${{ matrix.architecture }}, Docker engine)
+    name: Sandbox unit (${{ matrix.runner }}, Docker engine)
     strategy:
       fail-fast: false
       matrix:
         include:
           - { architecture: x64, runner: ubuntu-24.04 }
           - { architecture: arm64, runner: ubuntu-24.04-arm }
+          # Has a rule of its own for bubblewrap, which the setting below does not turn off.
+          - { architecture: x64, runner: ubuntu-26.04 }
     runs-on: ${{ matrix.runner }}
     defaults: { run: { working-directory: dotnet } }
     env:
@@ -101,9 +103,12 @@ jobs:
         if: ${{ !cancelled() && matrix.architecture == 'x64' }}
         continue-on-error: true
         run: |
-          sudo apt-get install -y -q apparmor-profiles
-          sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
-          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          if [ ! -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apt-get install -y -q apparmor-profiles
+            sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --version
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           bwrap --ro-bind / / --dev /dev true && echo "bubblewrap starts"
           dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0 --no-build --filter FullyQualifiedName~LinuxHomeLayer || true
