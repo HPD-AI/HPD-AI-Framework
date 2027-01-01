@@ -342,24 +342,38 @@ public sealed class BitrateAllocator
     /// itself: the caller allocates again then.
     /// </returns>
     /// <exception cref="ArgumentException">The buffer is too small.</exception>
-    public long? Allocate(long target, Span<EncodingAllocation> result)
+    public long? Allocate(long target, Span<EncodingAllocation> result) =>
+        TryAllocate(target, result, out int encodingCount, out long? next)
+            ? next
+            : throw new ArgumentException($"The result needs {encodingCount} entries.", nameof(result));
+
+    /// <summary>
+    /// Divides <paramref name="target"/> as <see cref="Allocate"/> does, for a caller beside which senders come and go: the count and
+    /// the entries are of one moment.
+    /// </summary>
+    /// <param name="target">The target rate in bit/s.</param>
+    /// <param name="result">The caller's buffer.</param>
+    /// <param name="encodingCount">The entries written, or those the buffer needs when it is too small.</param>
+    /// <param name="next">The clock's timestamp at which the same target turns a further encoding on, or null.</param>
+    /// <returns>False when the buffer is too small; nothing was divided then.</returns>
+    public bool TryAllocate(long target, Span<EncodingAllocation> result, out int encodingCount, out long? next)
     {
         int paused;
         int senderCount;
-        long? next = null;
+        next = null;
         lock (gate)
         {
-            int encodingCount = CountEncodings();
+            encodingCount = CountEncodings();
             if (result.Length < encodingCount)
             {
-                throw new ArgumentException($"The result needs {encodingCount} entries.", nameof(result));
+                return false;
             }
 
             int count = senders.Count;
             senderCount = count;
             if (count == 0)
             {
-                return null;
+                return true;
             }
 
             long now = time.GetTimestamp();
@@ -415,7 +429,7 @@ public sealed class BitrateAllocator
             CongestionLog.PausedChanged(logger, paused, senderCount, target);
         }
 
-        return next;
+        return true;
     }
 
     private static void Validate(in AllocationConfig config)

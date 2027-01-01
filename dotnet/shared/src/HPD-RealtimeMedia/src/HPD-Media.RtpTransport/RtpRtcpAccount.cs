@@ -231,7 +231,7 @@ internal sealed class RtpRtcpAccount
         }
     }
 
-    /// <summary>A further datagram of the same early slot: it adds to the average size and moves no timer.</summary>
+    /// <summary>A further datagram of the same early slot, or a report a sender asked for between two regular ones: it adds to the average size and moves no timer.</summary>
     public void OnEarlyContinued(int size)
     {
         lock (gate)

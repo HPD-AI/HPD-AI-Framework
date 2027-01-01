@@ -525,12 +525,6 @@ public sealed partial class RtpTransport
             return;
         }
 
-        int count = allocator.EncodingCount;
-        if (allocationScratch.Length < count)
-        {
-            allocationScratch = new EncodingAllocation[Math.Max(count, allocationScratch.Length * 2)];
-        }
-
         long now = time.GetTimestamp();
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))
         {
@@ -542,8 +536,14 @@ public sealed partial class RtpTransport
             }
         }
 
-        Span<EncodingAllocation> result = allocationScratch.AsSpan(0, count);
-        allocator.Allocate(target, result);
+        // A sender may be added or removed at any time: the allocator says how many entries it wrote, or needs.
+        int count;
+        while (!allocator.TryAllocate(target, allocationScratch, out count, out _))
+        {
+            allocationScratch = new EncodingAllocation[Math.Max(count, allocationScratch.Length * 2)];
+        }
+
+        ReadOnlySpan<EncodingAllocation> result = allocationScratch.AsSpan(0, count);
         PublishLimits();
         bool deliver = false;
         foreach (RtpSender sender in Volatile.Read(ref senderSnapshot))

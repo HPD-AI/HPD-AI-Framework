@@ -402,6 +402,21 @@ public sealed class BitrateAllocatorTests
     }
 
     [Fact]
+    public void TryAllocate_SaysHowManyEntriesItNeedsOrWrote()
+    {
+        var allocator = new BitrateAllocator(TimeProvider.System);
+        AllocationHandle audio = allocator.Register(Audio());
+        allocator.Register(Video());
+        var result = new EncodingAllocation[5];
+        Assert.False(allocator.TryAllocate(1_000_000, result.AsSpan(0, 1), out int count, out _));
+        Assert.Equal(2, count);
+        Assert.Equal(default, result[0]);
+        Assert.True(allocator.TryAllocate(1_000_000, result, out count, out _));
+        Assert.Equal(2, count);
+        Assert.Equal(audio, result[0].Handle);
+    }
+
+    [Fact]
     public void Allocate_WithNoSenders_DoesNothing()
     {
         new BitrateAllocator(TimeProvider.System).Allocate(1_000_000, []);

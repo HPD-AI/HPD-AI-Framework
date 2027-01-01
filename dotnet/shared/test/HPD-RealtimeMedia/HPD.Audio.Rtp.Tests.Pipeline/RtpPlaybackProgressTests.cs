@@ -78,6 +78,28 @@ public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
         Assert.Equal(TimeSpan.FromMilliseconds(30), played);
     }
 
+    /// <summary>
+    /// After a stall too long to catch up, the sound goes on later than before with no gap in its timestamps: the peer is told at once, as by the
+    /// report before the stall it would play a picture out of step by the stall, for seconds.
+    /// </summary>
+    [Fact]
+    public async Task AStallTheScheduleMovesFor_IsReportedToThePeerAtOnce()
+    {
+        var clock = new JumpingClock();
+        await using var pair = await Pair.StartAsync(paced: true, senderClock: clock, rtcpInterval: TimeSpan.FromMinutes(5));
+        for (int i = 0; i < 100; i++)
+        {
+            Assert.True(pair.Sender.OutboundAudio!.TryWrite(Tone(i)));
+        }
+
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets >= 10);
+        Assert.Equal(0, pair.Peer.ReceivedRtcpPackets);
+
+        clock.Jump(TimeSpan.FromMilliseconds(200));
+        await WaitUntilAsync(() => pair.Peer.ReceivedRtcpPackets == 1);
+        Assert.True(pair.Peer.ReceivedRtpPackets < 100, "The report came only after the sound.");
+    }
+
     /// <summary>A browser's sound comes in unevenly. Idle fill closes the first hole, and that gives the time the next late frame needs.</summary>
     [Fact]
     public async Task IdleFill_LeavesOneHoleInUnevenAudio_NotOneForEveryLateFrame()
@@ -449,6 +471,16 @@ public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
     }
 
     /// <summary>Two plain-RTP sessions over loopback UDP: the sender under test and the peer that counts what arrives.</summary>
+    // The machine's clock, which jumps when told: to the sender, the time in between is one in which it did not run.
+    private sealed class JumpingClock : TimeProvider
+    {
+        private long jumped;
+
+        public override long GetTimestamp() => TimeProvider.System.GetTimestamp() + Interlocked.Read(ref jumped);
+
+        public void Jump(TimeSpan by) => Interlocked.Add(ref jumped, (long)(by.TotalSeconds * TimestampFrequency));
+    }
+
     private sealed class QuietCounter : IAudioFrameViewSink
     {
         private int quiet;
@@ -496,7 +528,7 @@ public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
 
         public IAudioPlaybackTracker Tracker => Assert.IsAssignableFrom<IAudioPlaybackTracker>(Sender.OutboundAudio);
 
-        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null, IAudioFrameViewSink? peerHears = null)
+        public static async Task<Pair> StartAsync(bool paced, RtpIdleFill idleFill = RtpIdleFill.None, RtpAudioCodec? codec = null, IAudioFrameViewSink? peerHears = null, TimeProvider? senderClock = null, TimeSpan? rtcpInterval = null)
         {
             codec ??= RtpAudioCodec.Pcmu();
             var left = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -519,7 +551,8 @@ public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
                 Keying = RtpKeying.None,
                 MediaMap = map!,
                 Codecs = RtpAudioCodec.Combine([codec]),
-                RtcpInterval = TimeSpan.FromMilliseconds(500),
+                RtcpInterval = rtcpInterval ?? TimeSpan.FromMilliseconds(500),
+                TimeProvider = sender && senderClock is not null ? senderClock : TimeProvider.System,
                 Scheduling = sender && paced ? new AudioSendScheduling() : null,
                 IdleFill = sender ? idleFill : RtpIdleFill.None,
                 SendPacketTime = TimeSpan.FromMilliseconds(20),

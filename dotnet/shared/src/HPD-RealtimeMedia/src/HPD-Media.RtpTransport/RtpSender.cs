@@ -310,6 +310,13 @@ public sealed class RtpSender
     public void SetClock(IRtpSenderClock? timeline) => Volatile.Write(ref clock, timeline);
 
     /// <summary>
+    /// Sends a sender report soon, for a timeline that has moved against the clock without a gap in its timestamps, as after a stall: until the
+    /// peer has it, it places the sender's media by the report before. At most four such reports go out a second. It takes no lock,
+    /// so a timeline (<see cref="SetClock"/>) may call it while it holds its own.
+    /// </summary>
+    public void RequestSenderReport() => transport.Rtcp.RequestReport();
+
+    /// <summary>
     /// Sets who hears that <see cref="RtpTransport.Apply"/> is about to stop the sender, that a peer asked it for a key frame, and what the bitrate
     /// allocator gave it (<see cref="IRtpSenderObserver.BitrateAllocated"/>, delivered at once when the sender has an allocation), or null for nobody.
     /// </summary>

@@ -837,8 +837,11 @@ public sealed partial class AudioPipeline
                 }
                 else if (now - nextDue > catchUpTicks)
                 {
-                    // Too far behind to catch up without a burst: move the schedule up instead.
+                    // Too far behind to catch up without a burst: move the schedule up instead. The timestamps go on without a
+                    // gap, as no sound is missing, so the peer needs a report to know when this sound was sent: by the old one
+                    // it would play the picture out of step.
                     nextDue = now;
+                    RateSender?.RequestSenderReport();
                 }
 
                 QueuedUnit unit = queue[queueHead];
