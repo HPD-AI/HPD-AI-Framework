@@ -13,7 +13,6 @@ internal static partial class WindowsLaunchSecurity
     private const uint TokenLaunchAccess = 0x008B; // AssignPrimary, Duplicate, Query, AdjustDefault.
     private const uint DisableMaxPrivilege = 0x0001;
     private const uint LuaToken = 0x0004;
-    internal static bool s_medium;
     private const uint WriteRestricted = 0x0008;
     private const uint KillOnJobClose = 0x2000;
     private const int JobObjectExtendedLimitInformation = 9;
@@ -43,9 +42,7 @@ internal static partial class WindowsLaunchSecurity
         {
             workspaceSid.DangerousAddRef(ref workspaceRetained);
             networkAccountSid?.DangerousAddRef(ref accountRetained);
-            SidAndAttributes[] restrictions = new SidAndAttributes[(networkAccountSid is null ? 2 : 3) + (s_medium ? 1 : 0)];
-            using var everyone = new SecurityIdentifierHandle("S-1-1-0");
-            if (s_medium) restrictions[^1].Sid = everyone.DangerousGetHandle();
+            SidAndAttributes[] restrictions = new SidAndAttributes[networkAccountSid is null ? 2 : 3];
             restrictions[0].Sid = workspaceSid.DangerousGetHandle();
             restrictions[1].Sid = logon.DangerousGetHandle();
             if (networkAccountSid is not null)
@@ -60,7 +57,7 @@ internal static partial class WindowsLaunchSecurity
 
             try
             {
-                if (!s_medium) SetLowIntegrity(restrictedToken);
+                SetLowIntegrity(restrictedToken);
                 return restrictedToken;
             }
             catch
