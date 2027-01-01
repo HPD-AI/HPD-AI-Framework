@@ -16,7 +16,9 @@ using HPD.ML.Abstractions;
 /// </code></example>
 /// <para>Steps collected in code are joined with <c>steps.Aggregate((a, b) => a | b)</c>. In a list of
 /// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
-/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied.
+/// <para>Each learner is fitted on the output of the steps before it; transforms are only applied. A step whose output
+/// depends on the labels (<see cref="IFitTransform"/>) gives the output of its own training rows, and the steps after
+/// it learn from that, so that no row sees its own answer.
 /// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
 /// step is fitted on it. The execution environment and cancellation reach every learner.</para>
 /// <para>Before anything is trained, the steps' input columns are checked. An
