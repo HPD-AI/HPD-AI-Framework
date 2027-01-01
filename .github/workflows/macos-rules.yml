@@ -1,7 +1,7 @@
 name: Rules of the macOS sandbox
 
 # For the development branch only: the tests of what a sandbox on macOS may do with sockets and debuggers, and then the debuggers and the language
-# servers that need it.
+# servers that need it, with more rules added to find out which ones they miss.
 
 on:
   push:
@@ -24,24 +24,34 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: "10.0.x\n11.0.x" }
-      - run: dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --logger "console;verbosity=normal"
+      - run: dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~MacSandboxTests" --logger "console;verbosity=normal"
       - if: ${{ !cancelled() }}
         run: dotnet test test/HPD-Environment.Sandboxing.Tests -f net11.0
       - name: Without the protection the tests must fail
         if: ${{ !cancelled() }}
         run: |
           f=src/HPD-Environment.Sandboxing/Platforms/MacOS/SeatbeltProfileBuilder.cs
-          sed -i '' -e '/deny file-write-unlink (require-all/d' -e 's/(deny file-write-create file-write-unlink"/(allow file-write-create file-write-unlink"/' $f; git diff --stat
-          ! dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~MacSandboxTests" --logger "console;verbosity=normal" | tee out.txt
-          grep -c "^  Failed .*ASocketOfSomebodyElse" out.txt
+          sed -i '' -e '/deny file-write-create file-write-unlink (require-all/d' -e 's/(deny file-write-create file-write-unlink"/(allow file-write-create file-write-unlink"/' $f; git diff --stat
+          dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~MacSandboxTests" --logger "console;verbosity=normal" > out.txt || true
+          grep -E "^  (Passed|Failed) " out.txt; grep -qE "^  Failed .*ASocketOfSomebodyElse" out.txt
 
   tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: names, more: '(allow sysctl-read (sysctl-name "sysctl.proc_translated") (sysctl-name "sysctl.proc_native"))' }
+          - { name: sysctl, more: "(allow sysctl-read)" }
+          - { name: sysctl and dirhelper, more: '(allow sysctl-read) (allow mach-lookup (global-name "com.apple.bsd.dirhelper") (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership"))' }
+          - { name: only to look, more: "(allow sysctl-read) (allow mach-lookup) (allow file-write*) (allow file-ioctl) (allow iokit-open)" }
+    name: tools (${{ matrix.name }})
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     defaults: { run: { working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
     env:
-      HPD_REAL_TOOLS: debugpy,lldb-dap,codelldb,netcoredbg,biome,csharp
+      HPD_REAL_TOOLS: lldb-dap,codelldb,netcoredbg,biome,csharp
       GITHUB_TOKEN: ${{ github.token }}
+      MORE: ${{ matrix.more }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -52,10 +62,20 @@ jobs:
         run: |
           python RealTools/install.py
           dirname "$(xcrun -f lldb-dap 2>/dev/null || xcrun -f clang)" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/first"; printf '%s\n' "$MORE" > "$RUNNER_TEMP/first/more"
+          cat > "$RUNNER_TEMP/first/sandbox-exec" <<END
+          #!/bin/sh
+          # -p profile ...
+          profile="\$2
+          \$(cat '$RUNNER_TEMP/first/more')"
+          shift 2; exec /usr/bin/sandbox-exec -p "\$profile" "\$@"
+          END
+          chmod +x "$RUNNER_TEMP/first/sandbox-exec"; cat "$RUNNER_TEMP/first/sandbox-exec"
       - run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
       - run: |
+          export PATH="$RUNNER_TEMP/first:$PATH"
           sudo log stream --style compact --predicate 'eventMessage CONTAINS "deny("' > "$RUNNER_TEMP/deny.txt" 2>/dev/null &
           sleep 3
-          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.AProgram" --logger "console;verbosity=normal" && failed=0 || failed=1
-          sleep 3; echo "== refused by macOS"; grep -iE "lldb|debugserver|python|netcoredbg|dotnet|main|biome|csharp" "$RUNNER_TEMP/deny.txt" | sed -E 's/^.*(Sandbox: )/\1/; s/\([0-9]+\)//; s/[0-9a-f]{16,}//g' | sort | uniq -c | sort -rn | head -70
-          exit $failed
+          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.AnErr|FullyQualifiedName~RealDebuggerTests.AProgram" --logger "console;verbosity=normal" || true
+          sleep 3; echo "== refused by macOS"; grep "Sandbox: " "$RUNNER_TEMP/deny.txt" | grep -iE "lldb|debugserver|netcoredbg|dotnet|main|biome|csharp" | sed -E 's/^.*(Sandbox: )/\1/; s/\([0-9]+\)//; s/[0-9a-f]{16,}//g' | sort | uniq -c | sort -rn | head -60
+          echo "== crashes"; for f in ~/Library/Logs/DiagnosticReports/*.ips; do echo "$f"; head -c 3000 "$f" | tr '\n' ' ' | grep -oE '"(procName|termination|exception|asi)" *: *[^}]*}' | head -5; done

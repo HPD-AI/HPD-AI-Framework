@@ -686,7 +686,7 @@ public sealed class SeatbeltProfileBuilder
 
     // The rules go by where a socket is when it is used, and the sandbox may write where others have theirs, such as /tmp. So no socket may be moved
     // there, alone or with its folder: one that arrives in a folder is not directly in this one, and cannot be moved up. And neither this folder nor
-    // one above it may be exchanged for another.
+    // one above it may be exchanged for another. Nor may one of its own be moved out, where a program could take it for the one of somebody else.
     private void AddSocketFolderRules(string folder)
     {
         string inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";
@@ -695,7 +695,7 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine("(allow system-socket (socket-domain AF_UNIX))");
         _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket {inside}))");
         _profile.AppendLine($"(allow network-outbound (remote unix-socket {inside}))");
-        _profile.AppendLine($"(deny file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))");
+        _profile.AppendLine($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))");
         _profile.AppendLine("(deny file-write-create file-write-unlink");
         for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
             _profile.AppendLine($"  (literal {EscapePath(place)})");

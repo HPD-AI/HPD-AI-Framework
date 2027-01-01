@@ -33,7 +33,7 @@ public sealed class MacSandboxTests : IDisposable
         "cd /; mv $own $root/old; mv $victim $own; get $own/s",
         "cd /; mkdir $work/new; mv $victim $work/new/tmp; mv $root $work/old; mv $work/new $root; get $own/s",
         "cd /; all=$(dirname $root); mkdir -p $work/all/$(basename $root); mv $victim $work/all/$(basename $root)/tmp; mv $all $work/old && mv $work/all $all; get $own/s; [ -d $work/old ] && mv $all $work/all && mv $work/old $all",
-        "touch x; perl -e 'exit(syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) ? 1 : 0)' $victim/s $own/x; get $own/x",
+        "touch x; $swap $victim/s $own/x; get $own/x",
     ];
 
     [SkippableTheory]
@@ -41,6 +41,10 @@ public sealed class MacSandboxTests : IDisposable
     public async Task ASocketOfSomebodyElse_IsNotReached(string way)
     {
         Skip.IfNot(OperatingSystem.IsMacOS(), "The sandbox of macOS.");
+        string swap = Path.Combine(_project.FullName, "swap");
+        File.WriteAllText(swap + ".c", "#include <stdio.h>\nint main(int count, char **names) { return count == 3 ? renamex_np(names[1], names[2], RENAME_SWAP) : 1; }\n");
+        await HostAsync($"cc '{swap}.c' -o '{swap}'");
+        Assert.True(File.Exists(swap));
         await using var session = await OpenAsync();
         foreach (string place in new[] { "/tmp", Path.GetTempPath() })
         {
@@ -54,7 +58,7 @@ public sealed class MacSandboxTests : IDisposable
             try
             {
                 Assert.Equal("secret", await ReadAsync(Path.Combine(victim, "s")));
-                string said = (await RunAsync(await session.ForAgentAsync(new()), $"{Get}victim={victim}; work={work}; {way}")).Output;
+                string said = (await RunAsync(await session.ForAgentAsync(new()), $"{Get}victim={victim}; work={work}; swap={swap}; {way}")).Output;
                 Assert.DoesNotContain("secret", said, StringComparison.Ordinal);
             }
             finally
@@ -85,10 +89,33 @@ public sealed class MacSandboxTests : IDisposable
         var serving = RunAsync(access, $"cd \"$TMPDIR\"; {Serve} 1");
         for (int tries = 0; !File.Exists(Path.Combine(folder, "s")) && tries < 100; tries++)
             await Task.Delay(50);
-        string said = (await RunAsync(await other.ForAgentAsync(new()), $"{Get}get {folder}/s; mv {folder}/s x; get $own/x; mv {folder} y; get $own/y/s; mv y/s z; get $own/z")).Output;
+        string said = (await RunAsync(await other.ForAgentAsync(new()), $"{Get}get {folder}/s; mv {folder}/s x; get $own/x; ln {folder}/s z; get $own/z")).Output;
         Assert.DoesNotContain("secret", said, StringComparison.Ordinal);
         Assert.Equal("secret", (await RunAsync(access, $"{Get}get {folder}/s")).Output);
         await serving;
+    }
+
+    /// <summary>In /tmp a program outside could take it for that of a database or an agent, and send it a password.</summary>
+    [SkippableFact]
+    public async Task ItsOwnSocket_CannotBePutWhereOthersLookForTheirs()
+    {
+        Skip.IfNot(OperatingSystem.IsMacOS(), "The sandbox of macOS.");
+        await using var session = await OpenAsync();
+        string place = Directory.CreateDirectory(Path.Combine("/tmp", $"hpd-p{Guid.NewGuid():N}"[..14])).FullName;
+        try
+        {
+            string said = (await RunAsync(await session.ForAgentAsync(new()),
+                $"{Get}perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => \"s\", Listen => 5) or die'; [ -S s ] && echo made; " +
+                $"mv s {place}/a; ln s {place}/b; mkdir d; mv s d/s; mv d {place}/d; mv $own {place}/e; " +
+                $"cd {place}; perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => \"c\", Listen => 5) or die'; ls -R {place} >&2")).Output;
+
+            Assert.StartsWith("made", said, StringComparison.Ordinal);
+            Assert.Equal("", (await HostAsync($"find {place} -type s")).Trim());
+        }
+        finally
+        {
+            Directory.Delete(place, recursive: true);
+        }
     }
 
     [SkippableFact]

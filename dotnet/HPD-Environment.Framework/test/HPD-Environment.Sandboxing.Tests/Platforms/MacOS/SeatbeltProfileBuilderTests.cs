@@ -57,13 +57,15 @@ public class SeatbeltProfileBuilderTests
             var folder = root.CreateSubdirectory("real").FullName;
             Directory.CreateSymbolicLink(link, folder);
 
+            // On macOS the folder for temporary files is behind a link.
+            var real = OperatingSystem.IsMacOS() && !folder.StartsWith("/private", StringComparison.Ordinal) ? "/private" + folder : folder;
             var closed = new SeatbeltProfileBuilder("t").WithNetwork(false).AllowWrite("/tmp").AllowUnixSocketsIn(link).Build();
 
-            var inside = $"(regex #\"^{folder.Replace(".", "\\.")}/[^/]+$\")";
+            var inside = $"(regex #\"^{real.Replace(".", "\\.")}/[^/]+$\")";
             Assert.Contains($"(allow network-outbound (remote unix-socket {inside}))", closed);
-            var guard = closed.IndexOf($"(deny file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))", StringComparison.Ordinal);
+            var guard = closed.IndexOf($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))", StringComparison.Ordinal);
             Assert.True(guard > closed.LastIndexOf("(allow file-write", StringComparison.Ordinal), "the last rule that fits is the one that counts");
-            Assert.Contains($"  (literal \"{folder}\")\n  (literal \"{root.FullName}\")", closed);
+            Assert.Contains($"  (literal \"{real}\")\n  (literal \"{Path.GetDirectoryName(real)}\")", closed);
             Assert.DoesNotContain("unix-socket", new SeatbeltProfileBuilder("t").WithNetwork(true).AllowUnixSocketsIn(link).Build());
         }
         finally
