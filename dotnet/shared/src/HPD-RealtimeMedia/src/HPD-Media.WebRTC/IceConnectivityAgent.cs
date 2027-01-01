@@ -1960,7 +1960,12 @@ internal sealed class IceControlledDatagramPath : IDatagramPath
             while (!cancellationToken.IsCancellationRequested)
             {
                 bool late = consent.LateCheckInterval is not null && State == PathState.Degraded;
-                await Task.Delay(late && consent.LateCheckInterval!.Value < tick ? consent.LateCheckInterval.Value : tick, cancellationToken).ConfigureAwait(false);
+                TimeSpan wait = late && consent.LateCheckInterval!.Value < tick ? consent.LateCheckInterval.Value : tick;
+
+                // The path fails when its time is over, not at the tick after that.
+                TimeSpan left = consent.FailedTimeout - (clock.Elapsed - TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks)));
+                wait = left >= wait ? wait : left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1);
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
                 TimeSpan sinceConsent = clock.Elapsed - TimeSpan.FromTicks(Interlocked.Read(ref lastConsentTicks));
                 if (sinceConsent >= consent.FailedTimeout)
                 {
