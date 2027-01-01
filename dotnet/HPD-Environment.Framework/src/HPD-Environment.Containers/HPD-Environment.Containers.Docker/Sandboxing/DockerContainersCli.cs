@@ -15,6 +15,8 @@ internal static class DockerContainersCli
             ? OperatingSystem.IsWindows()
                 ? [
                     InProgramFiles(@"Docker\Docker\resources\bin\docker.exe"),
+                    // Installed for this user only.
+                    Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), @"Programs\DockerDesktop\resources\bin\docker.exe"),
                     InProgramFiles(@"Docker\docker.exe"),
                     Path.Combine(System.Environment.SystemDirectory, "docker.exe"),
                 ]
@@ -22,7 +24,7 @@ internal static class DockerContainersCli
             : [Path.GetFullPath(options.DockerCliPath)];
         return candidates.FirstOrDefault(File.Exists) ??
             throw new InvalidOperationException(
-                "DockerContainers.DockerCliUnavailable: configure DockerCliPath or install the Docker CLI in a supported location.");
+                $"DockerContainers.DockerCliUnavailable: the Docker command line was not found at {string.Join(", ", candidates)}. Install it there, or set DockerCliPath.");
     }
 
     public static string InProgramFiles(string path) =>

@@ -652,6 +652,9 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             ?
             [
                 DockerContainersCli.InProgramFiles(@"Docker\Docker\resources\cli-plugins\docker-compose.exe"),
+                Path.Combine(
+                    System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+                    @"Programs\DockerDesktop\resources\cli-plugins\docker-compose.exe"),
                 DockerContainersCli.InProgramFiles(@"Docker\cli-plugins\docker-compose.exe"),
             ]
             :
