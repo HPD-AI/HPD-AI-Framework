@@ -76,14 +76,11 @@ The longest text decides how much work a batch is. Cut very long texts off first
 A network that writes, such as `Gpt2`, is given a text and answers bit by bit:
 
 ```csharp
-using HPD.ML.NeuralNetworks;
-using HPD.ML.Text;
-
-var tokens = Tokenizer.HuggingFace("gpt2/tokenizer.json");
+var cuts = Tokenizer.HuggingFace("gpt2/tokenizer.json");
 var network = Gpt2.FromFolder("gpt2", WeightFormat.Int8);    // or Int4 for less memory, or leave it out for floats
 
 var options = new GenerationOptions { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200 };
-foreach (string part in network.Write("Once upon a time", tokens, options, stop: ["\n\n"]))
+foreach (string part in network.Write("Once upon a time", cuts, options, stop: ["\n\n"]))
     Console.Write(part);
 ```
 
@@ -117,7 +114,8 @@ A network that writes gives one number at a time. `Writer` turns them into text,
 
 ```csharp
 var writing = tokens.Writer();
-Console.Write(writing.Add(id));      // for each number
+foreach (int id in ids)
+    Console.Write(writing.Add(id));  // for each number
 Console.Write(writing.Finish());     // at the end
 ```
 
@@ -136,7 +134,7 @@ A network that you train from nothing can have its own pieces, learned from the 
 
 ```csharp
 IEnumerable<string> texts = File.ReadLines("corpus.txt");    // read a part at a time, so it may be larger than memory
-var tokens = Tokenizer.Train(texts, new TokenizerOptions
+var learned = Tokenizer.Train(texts, new TokenizerOptions
 {
     Size = 32_000,                                  // the number to give to Embedding
     Markers = ["<|pad|>", "<|user|>", "<|end|>"],   // numbers 0, 1, 2
@@ -152,17 +150,18 @@ A `TokenizerTrainer` can be stopped, saved, gone on with and grown, with the sam
 ```csharp
 var trainer = new TokenizerTrainer(new TokenizerOptions { Size = 32_000 });
 trainer.Add(texts);
+var stop = new CancellationTokenSource();           // stop.Cancel(), for example on Ctrl+C, ends the training
 try
 {
-    trainer.Train(cancellationToken: stop);
+    trainer.Train(cancellationToken: stop.Token);
 }
 catch (OperationCanceledException)
 {
-    trainer.Save("tokenizer.training");             // the merges done so far are kept
 }
+trainer.Save("tokenizer.training");                 // the merges done so far are kept
 
 var later = TokenizerTrainer.Load("tokenizer.training");
-var tokens = later.Train();
+var resumed = later.Train();
 var larger = later.Train(64_000, phraseTokens: 0);  // keeps every number of the smaller one
 ```
 

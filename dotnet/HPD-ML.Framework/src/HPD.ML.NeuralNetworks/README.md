@@ -275,7 +275,11 @@ A long training can be stopped: the computer restarts, or you press Ctrl+C. Name
 
 ```csharp
 var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
-var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+var resumable = (ILearner.MinMaxNormalize("Age")
+    | ILearner.OneHotEncode("City")
+    | ITransform.Concatenate("Features", "Age", "City")
+    | ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved))
+    .Fit(train);
 ```
 
 Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run

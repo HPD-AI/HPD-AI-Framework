@@ -309,12 +309,60 @@ EOF
     echo "OK: $framework: the README of HPD-ML-$name runs"
   }
 
+  # gpt2 <folder> <words> <positions>: a GPT-2 as published, made tiny and with all weights 0, so that nothing is downloaded.
+  gpt2() {
+    mkdir -p "$1"
+    echo "{\"vocab_size\":$2,\"n_positions\":$3,\"n_embd\":2,\"n_layer\":1,\"n_head\":1}" > "$1/config.json"
+    awk -v words="$2" -v positions="$3" '
+      function tensor(name, rows, columns,   size) {
+        size = 4 * rows * (columns ? columns : 1)
+        header = header (header == "" ? "{" : ",") "\"" name "\":{\"dtype\":\"F32\",\"shape\":[" rows (columns ? "," columns : "") "],\"data_offsets\":[" at "," at + size "]}"
+        at += size
+      }
+      BEGIN {
+        at = 0
+        tensor("wte.weight", words, 2); tensor("wpe.weight", positions, 2)
+        tensor("h.0.ln_1.weight", 2); tensor("h.0.ln_1.bias", 2); tensor("h.0.ln_2.weight", 2); tensor("h.0.ln_2.bias", 2)
+        tensor("h.0.attn.c_attn.weight", 2, 6); tensor("h.0.attn.c_attn.bias", 6)
+        tensor("h.0.attn.c_proj.weight", 2, 2); tensor("h.0.attn.c_proj.bias", 2)
+        tensor("h.0.mlp.c_fc.weight", 2, 8); tensor("h.0.mlp.c_fc.bias", 8)
+        tensor("h.0.mlp.c_proj.weight", 8, 2); tensor("h.0.mlp.c_proj.bias", 2)
+        tensor("ln_f.weight", 2); tensor("ln_f.bias", 2)
+        header = header "}"
+        print header
+        print at
+      }' > "$1/layout"
+    local header size
+    { read -r header; read -r size; } < "$1/layout"
+    # The length of the header in 8 bytes, the lowest first, then the header and the numbers.
+    { for shift in 0 8 16 24 32 40 48 56; do printf "\\$(printf '%03o' $(( (${#header} >> shift) & 255 )))"; done
+      printf '%s' "$header"; head -c "$size" /dev/zero; } > "$1/model.safetensors"
+    rm "$1/layout"
+  }
+
+  # The pieces of GPT-2 without any merges: each of the 256 bytes, written as the letter that GPT-2 gives it.
+  pieces() {
+    LC_ALL=C awk 'BEGIN {
+      for (byte = 0; byte < 256; byte++) {
+        letter = (byte >= 33 && byte <= 126) || (byte >= 161 && byte <= 172) || byte >= 174 ? byte : 256 + others++
+        written = letter < 128 ? sprintf("%c", letter) : sprintf("%c%c", 192 + int(letter / 64), 128 + letter % 64)
+        if (written == "\"" || written == "\\") written = "\\" written
+        printf "%s\"%s\":%d", byte ? "," : "{", written, byte
+      }
+      print "}" }'
+  }
+
   if [[ "${README:-true}" == "true" ]]; then
     mkdir -p ReadmeNeuralNetworks ReadmeText ReadmeImages/photos/{cats,dogs}
     awk 'BEGIN { srand(1); split("Paris Rome Oslo", city, " "); print "Age,City,Left"
       for (i = 0; i < 200; i++) { age = 20 + int(rand() * 50); c = city[1 + int(rand() * 3)]; print age "," c "," (age > 45 && c != "Oslo" ? "true" : "false") } }' > ReadmeNeuralNetworks/customers.csv
     awk 'BEGIN { print "Review,Liked"; for (i = 0; i < 100; i++) print (i % 2 ? "A lovely film,true" : "Not my film,false") }' > ReadmeText/reviews.csv
-    printf '[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nfilm\n' > ReadmeText/vocab.txt
+    gpt2 ReadmeNeuralNetworks/gpt2 50257 1024
+    gpt2 ReadmeText/gpt2 256 256
+    pieces > ReadmeText/vocab.json
+    echo "#version: 0.2" > ReadmeText/merges.txt
+    echo "{\"version\":\"1.0\",\"pre_tokenizer\":{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"use_regex\":true},\"model\":{\"type\":\"BPE\",\"vocab\":$(cat ReadmeText/vocab.json),\"merges\":[]}}" > ReadmeText/gpt2/tokenizer.json
+    awk 'BEGIN { for (i = 0; i < 100; i++) print (i % 2 ? "A lovely film that I would watch again." : "Not my film, and not my evening.") }' > ReadmeText/corpus.txt
     # Photos of one pixel, red or blue. What is in a file decides how it is read, and not its name.
     pixel() { printf "BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0$1\0"; }
     for i in 1 2 3 4 5 6 7 8 9; do
