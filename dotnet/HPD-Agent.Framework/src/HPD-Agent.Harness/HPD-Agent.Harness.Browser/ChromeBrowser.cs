@@ -83,7 +83,9 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 browser=$(command -v "$name") && break
             done
         fi
-        exec "$browser" --user-data-dir="${TMPDIR:-/tmp}/hpd-browser" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
+        # It writes to its home also with a profile elsewhere, and does not start where it cannot.
+        export HOME="${TMPDIR:-/tmp}/hpd-browser"; mkdir -p "$HOME"; unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
+        exec "$browser" --user-data-dir="$HOME/profile" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
         """;
 
     /// <summary>Why the process is gone. The pipe ends a moment before the sandbox knows.</summary>

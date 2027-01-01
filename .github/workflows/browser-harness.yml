@@ -117,4 +117,15 @@ jobs:
           export HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/chrome-headless-shell
           [ ! -x /Applications/Firefox.app/Contents/MacOS/firefox ] || export HPD_TEST_FIREFOX=/Applications/Firefox.app/Contents/MacOS/firefox
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --blame-hang-timeout 2m --logger "console;verbosity=detailed"
+          dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 2>&1 | tail -3
+          # A step that hangs here is not ended by its time limit, and then has no log. So it is ended, and says what was running.
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" > "$RUNNER_TEMP/log" 2>&1 < /dev/null &
+          tests=$!
+          for _ in $(seq 180); do kill -0 $tests 2> /dev/null || break; sleep 1; done
+          if kill -0 $tests 2> /dev/null; then
+            cat "$RUNNER_TEMP/log"; ps -axo pid,ppid,stat,etime,command | grep -iE "testhost|chrome|firefox|sandbox" | cut -c1-260
+            sample "$(pgrep -f testhost | head -1)" 1 2> /dev/null | head -80 || true
+            pkill -9 -f testhost; pkill -9 -f chrome-headless; pkill -9 -i firefox; kill -9 $tests
+            echo "::error::the tests did not end"; exit 1
+          fi
+          cat "$RUNNER_TEMP/log"; wait $tests
