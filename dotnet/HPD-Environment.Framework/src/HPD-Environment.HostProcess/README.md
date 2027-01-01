@@ -46,8 +46,8 @@ desktops and MCP servers. Behind a company's proxy, `HTTPS_PROXY` and
   | Access lists of the granted folders | unchanged | an entry for the sandbox, taken back at its end |
 
   Both have no network but among their own programs, and one way out, to the
-  filter. Git Bash works in neither. Programs on a desktop of their own always get
-  an AppContainer.
+  filter. Git Bash works in neither. Apps with windows, such as
+  a full browser or the programs of a desktop, always get an AppContainer.
 - For either of them network egress must be blocked or filtered, filesystem rules
   and authority bindings must be empty, TLS interception and interactive features
   must be disabled, and the process violation action must be `ObserveOnly`.

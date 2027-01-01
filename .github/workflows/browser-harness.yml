@@ -97,7 +97,11 @@ jobs:
           exit "$exit_code"
 
   windows:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      # The first has containers, in which the small headless browser runs, and the other only AppContainers.
+      matrix: { machine: [windows-11-arm, windows-latest] }
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
     defaults:
       run:
@@ -113,7 +117,7 @@ jobs:
       - name: Browser
         shell: pwsh
         run: |
-          $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --path "$env:RUNNER_TEMP\b") | Select-Object -Last 1) -replace '^\S+ ', ''
+          $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --platform win64 --path "$env:RUNNER_TEMP\b") | Select-Object -Last 1) -replace '^\S+ ', ''
           # Copied, so that it gets the rights of Program Files, which a sandbox can read.
           Copy-Item -Recurse (Split-Path $shell) "$env:ProgramFiles\chrome-headless-shell"
       - name: Live tests

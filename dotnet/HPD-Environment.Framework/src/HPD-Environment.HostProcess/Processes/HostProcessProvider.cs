@@ -103,7 +103,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
                 : handle.OwnContainers = new WindowsUnitWorkspaces([]);
             try
             {
-                var (sandbox, home, wayOut) = await workspaces.EnterAsync(filterPort, handle.SharedDesktop is not null, spec.Ports, cancellationToken).ConfigureAwait(false);
+                var (sandbox, home, wayOut) = await workspaces.EnterAsync(filterPort, handle.SharedDesktop is not null || spec.Isolation.Interactive.Apps != SandboxApps.None, spec.Ports, cancellationToken).ConfigureAwait(false);
                 await handle.StartAppContainerAsync(appContainerPlan, sandbox, home, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
             }
             catch

@@ -119,10 +119,14 @@ jobs:
         run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"
 
   windows-host-process:
-    name: Host Process sandbox (Windows, AppContainer)
+    name: Host Process sandbox (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      # Windows 11 has containers, and Windows Server only AppContainers.
+      matrix: { machine: [windows-11-arm, windows-latest] }
     # Only by hand or for a push whose commit message contains [windows].
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
-    runs-on: windows-latest
+    runs-on: ${{ matrix.machine }}
     defaults: { run: { working-directory: dotnet, shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -135,11 +139,11 @@ jobs:
         run: >-
           dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
-      - name: Host Process provider, its AppContainer sandbox and the service supervisor
+      - name: Host Process provider, its sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       # Alone and after the others: it opens the machine to our sandboxes, as an administrator, and closes it again.
       - name: git, Node.js, npm and Python in the sandbox once the machine is prepared
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.machine == 'windows-latest' }}
         # Not in bash, which gives what it starts the right to change any file's access, and an administrator's window does not.
         shell: pwsh
         env: { HPD_WINDOWS_SANDBOX_SETUP: "1" }

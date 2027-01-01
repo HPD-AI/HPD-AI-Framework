@@ -11,8 +11,8 @@ using HPD.Environment.Sandboxing.Platforms.Windows;
 /// for each filter. Programs of one sandbox reach each other, so one that has no internet must not share it with one that has. All end
 /// with the unit.
 /// <para>
-/// A sandbox is a container where Windows has them, and an AppContainer elsewhere, and always for programs on a desktop of their own: a container
-/// keeps them from windows outside of it, and it is not known yet what that means for who drives them from there.
+/// A sandbox is a container where Windows has them, and an AppContainer elsewhere, and always for apps with windows. In a container Edge starts but
+/// refuses to be controlled, and it keeps apps on a desktop of their own from windows outside of it, such as those of who drives them.
 /// </para>
 /// </summary>
 internal sealed class WindowsUnitWorkspaces : IDisposable
@@ -60,17 +60,17 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     public IReadOnlyList<string> Programs => _programs.Searched;
 
     /// <summary>The sandbox for a process, its home folder, and the port in it that leads to the filter.</summary>
-    /// <param name="onDesktop">Whether it starts on a desktop of the unit's own.</param>
+    /// <param name="app">Whether it is an app with windows.</param>
     /// <param name="ports">The ports it offers outside of the sandbox.</param>
     [SupportedOSPlatform("windows")]
     public async Task<(WindowsConfinement Sandbox, WindowsSandboxHome Home, int? WayOut)> EnterAsync(
-        int? filterPort, bool onDesktop, IReadOnlyList<int> ports, CancellationToken cancellationToken)
+        int? filterPort, bool app, IReadOnlyList<int> ports, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var kind = (filterPort ?? NoFilter, WindowsContainer.IsAvailable && !onDesktop);
+            var kind = (filterPort ?? NoFilter, WindowsContainer.IsAvailable && !app);
             if (!_sandboxes.TryGetValue(kind, out var sandbox))
                 _sandboxes[kind] = sandbox = Make(kind.Item2);
             foreach (int offered in ports)
