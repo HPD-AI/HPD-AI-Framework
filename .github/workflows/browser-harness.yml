@@ -133,7 +133,9 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 8 ] || { echo "::error::not the 8 tests that run here"; exit 1; }
+          # With containers Firefox starts, headless and with a window, in place of saying why it does not.
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 9 || echo 8)
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
   macos:
