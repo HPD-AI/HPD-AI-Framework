@@ -33,6 +33,7 @@ except the ones that need a provider account.
 | --- | --- | --- |
 | [`two-calls.cs`](two-calls.cs) | HPD places a call to itself over loopback; no browser. | none |
 | [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and connect them with `CallBridge`: voice, camera, and shared screen. | 5206 |
+| [`listen-to-tab.cs`](listen-to-tab.cs) | An agent that hears what a shared browser tab plays, in stereo and apart from the person's voice. Needs libvpx. | 5228 |
 | [`own-signaling.cs`](own-signaling.cs) | Serve signaling from `HttpListener` instead of ASP.NET Core. | 5207 |
 | [`dtmf-ivr.cs`](dtmf-ivr.cs) | Read the keys a browser caller presses (RFC 4733) and answer with DTMF of your own. | 5212 |
 
@@ -88,7 +89,7 @@ npm install @hpd/realtime-media-client
 ```
 
 Both hosting packages bring in `HPD-RealtimeMedia`, which holds every call kind and route.
-`browser-client.cs` and `bridge-call.cs` load the client's built ES modules from `typescript/hpd-realtime-media-client`;
+`browser-client.cs`, `bridge-call.cs` and `listen-to-tab.cs` load the client's built ES modules from `typescript/hpd-realtime-media-client`;
 build them once with `npm install && npm run build` in that folder.
 
 ## Tests

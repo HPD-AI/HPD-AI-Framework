@@ -44,8 +44,16 @@ await CallBridge.RunAsync(browser, room, new CallBridgeOptions
 ## Cost
 
 Each picture is decoded and encoded again, so a bridge costs processor time in proportion to the
-pictures it passes. Sound is dropped rather than let the receiving call's queue grow past
-`CallBridgeOptions.MaxQueuedLatency`.
+pictures it passes. Measured on a 4-processor x64 server, with the test's own sending side included:
+
+| bridged | of one processor |
+|---|---|
+| a browser's 1280 x 720 camera to a LiveKit room, in one size | 0.5 |
+| the same, in three sizes | 0.6 |
+| two browsers, camera, screen and sound both ways, at 640 x 360 | 0.7 |
+
+The bridge adds about 0.2 s to a picture, which waits for its sound. Sound is dropped rather than let
+the receiving call's queue grow past `CallBridgeOptions.MaxQueuedLatency`.
 
 Each picture of each direction has a queue of its own, of 16 pictures or 500 ms, whichever is less.
 It holds decoded pictures. A 1920 x 1080 picture takes about 3.1 MB, so a full queue takes about
