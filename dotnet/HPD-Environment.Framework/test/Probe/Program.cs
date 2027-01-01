@@ -36,35 +36,39 @@ switch (args[0])
 const string Base = @"C:\Users\runneradmin\box";
 string me = System.Environment.ProcessPath!, home = Path.GetDirectoryName(me)!;
 Console.WriteLine($"RESULT features 0x{WindowsContainer.Supported():X}, enough: {WindowsContainer.IsAvailable}");
-string one = Make("one"), two = Make("two"), read = Make("read");
-var clock = Stopwatch.StartNew();
-using var a = New(one); Console.WriteLine($"RESULT made in {clock.ElapsedMilliseconds} ms"); using var b = New(two);
-for (int i = 0; i < 4; i++) { clock.Restart(); Console.WriteLine($"RESULT start {i} in the same: {Run(a, one, "cmd.exe", "/d /c echo hi")} {clock.ElapsedMilliseconds} ms"); }
-Console.WriteLine($"RESULT variables: {Run(a, one, "cmd.exe", "/d /c echo %TEMP% - %LOCALAPPDATA% - %USERPROFILE% & if exist %TEMP% (echo there) else echo not there")}");
-var (first, second, other) = (Start(a, one, me, "listen one"), Start(a, one, me, "listen two"), Start(b, two, me, "connect 1 x"));
-Console.WriteLine($"RESULT identity: two in one container the same: {Sid(first) == Sid(second)}, another container the same: {Sid(first) == Sid(other)}, {Sid(first)}");
-Console.WriteLine($"RESULT moniker: {Moniker(Sid(first))}");
-string port = new StreamReader(first.StandardOutput).ReadLine()!;
-Console.WriteLine($"RESULT from the same container: {Run(a, one, me, $"connect {port} probe-one")}");
-Console.WriteLine($"RESULT from another container: {Run(b, two, me, $"connect {port} probe-one")}");
-Console.WriteLine($"RESULT from outside: port {Port(int.Parse(port))}, pipe {Pipe("probe-one")}");
-Console.WriteLine($"RESULT own folder, other's, read only, home, drive: {Run(a, one, me, $@"file {one} {two} {read} C:\Users\runneradmin C:\")}");
-try { using var p = Process.GetProcessById(first.ProcessId); Console.WriteLine($"RESULT found by number: {p.ProcessName}, ended: {p.HasExited}"); } catch (Exception e) { Console.WriteLine("RESULT found by number: " + e.Message); }
-// The container is closed while a program runs in it, and another is asked for.
-a.Dispose();
-Console.WriteLine($"RESULT closed: the running one still listens: {first.ReadExitCode() is null}");
-first.StopProcessTree(); first.WaitForExitAsync(default).Wait(5000); Console.WriteLine($"RESULT stopped: ended with {first.ReadExitCode()}");
-string desktop = "probe-" + Guid.NewGuid().ToString("N");
-using (WindowsLaunchSecurity.CreateSharedDesktop(desktop)) Console.WriteLine($"RESULT on a desktop of its own: {Run(b, two, "cmd.exe", "/d /c echo hi", desktop)}");
-Console.WriteLine($"RESULT access lists of its folder: {Cmd("icacls " + one)}");
-foreach (var (name, file, line) in new[] {
-    ("bash", @"C:\Program Files\Git\bin\bash.exe", "-c \"echo hi\""),
-    ("powershell", @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile -NonInteractive -Command \"cmd /c echo hi | Select-String hi\""),
-    ("node", @"C:\Program Files\nodejs\node.exe", "-e \"console.log(require('child_process').execFileSync('cmd.exe',['/c','echo hi'])+'')\""),
-    ("npm", "cmd.exe", "/d /c \"\"C:\\Program Files\\nodejs\\npm.cmd\" --version\""),
-    ("git", @"C:\Program Files\Git\cmd\git.exe", "init x") })
-{ clock.Restart(); string said; try { said = Run(b, two, file, line); } catch (Exception e) { said = e.Message; } Console.WriteLine($"RESULT {name}: {said} {clock.ElapsedMilliseconds} ms"); }
+
+if (args[0] == "owner") // starts one, says its number, and is ended without a chance to clean up
+{
+    string f = Make("owner"); var mine = New(f); var child = Start(mine, f, me, "listen owner");
+    Console.WriteLine(child.ProcessId); Console.Out.Flush(); Thread.Sleep(60000); return;
+}
+string one = Make("one");
+foreach (string how in new[] { "close the job", "terminate the job", "close the container", "kill the process", "close the container, then the job" })
+{
+    var c = New(one); var p = Start(c, one, me, "listen " + Guid.NewGuid().ToString("N")); new StreamReader(p.StandardOutput).ReadLine();
+    var job = (SafeFileHandle)typeof(WindowsRestrictedProcess).GetField("_job", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
+    bool asked = N.IsProcessInJob(p.Process, job, out bool inside); string extra = "";
+    byte[] info = new byte[48]; if (N.QueryInformationJobObject(job, 1, info, 48, out _)) extra = $"total {BitConverter.ToInt32(info, 36)} active {BitConverter.ToInt32(info, 40)}";
+    if (N.QueryInformationJobObject2(job, 9, info = new byte[200], 144, out _)) extra += $" flags 0x{BitConverter.ToInt32(info, 16):X}";
+    var clock = Stopwatch.StartNew(); bool ok = true;
+    if (how.Contains("close the container")) c.Dispose();
+    if (how.Contains("close the job") || how.EndsWith("then the job")) p.StopProcessTree();
+    if (how.StartsWith("terminate")) ok = N.TerminateJobObject(job, 1);
+    if (how.StartsWith("kill")) Process.GetProcessById(p.ProcessId).Kill(true);
+    bool ended = Ended(p.Process, 5000);
+    Console.WriteLine($"RESULT {how}: in the job {asked} {inside}, {extra}; done {ok}; ended {ended} after {clock.ElapsedMilliseconds} ms, code {(ended ? p.ReadExitCode()?.ToString() : "")}");
+    if (!ended) Process.GetProcessById(p.ProcessId).Kill();
+    p.Dispose(); c.Dispose();
+}
+for (int i = 0; i < 2; i++)
+{
+    using var owner = Process.Start(new ProcessStartInfo(me, "owner") { RedirectStandardOutput = true })!;
+    string said; int pid; do { said = owner.StandardOutput.ReadLine()!; } while (!int.TryParse(said, out pid));
+    using var child = Process.GetProcessById(pid); _ = child.Handle; owner.Kill(); var clock = Stopwatch.StartNew();
+    bool ended = child.WaitForExit(8000); Console.WriteLine($"RESULT its owner was killed: ended {ended} after {clock.ElapsedMilliseconds} ms"); if (!ended) child.Kill();
+}
 return;
+static bool Ended(SafeProcessHandle p, int ms) => N.WaitForSingleObject(p, (uint)ms) == 0;
 
 string Make(string name) { string f = Path.Combine(Base, name); Directory.CreateDirectory(f); File.WriteAllText(Path.Combine(f, "r.txt"), "r"); return f; }
 WindowsContainer New(string folder) => WindowsContainer.Create([folder], [home, read], [Base, @"C:\Users\runneradmin", @"C:\Users", @"C:\"]);
@@ -101,6 +105,11 @@ static string Moniker(string sid)
 }
 static class N
 {
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool result);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(SafeFileHandle job, uint code);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool QueryInformationJobObject(SafeFileHandle job, int what, byte[] buffer, int size, out int needed);
+    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "QueryInformationJobObject")] public static extern bool QueryInformationJobObject2(SafeFileHandle job, int what, byte[] buffer, int size, out int needed);
+    [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
     [DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
     [DllImport("advapi32.dll", SetLastError = true)] public static extern bool GetTokenInformation(SafeAccessTokenHandle token, int what, byte[] buffer, int size, out int needed);
 }

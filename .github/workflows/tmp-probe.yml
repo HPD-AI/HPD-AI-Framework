@@ -1,4 +1,4 @@
-# Temporary: several programs in one container of Windows, started by our own code.
+# Temporary, how they end: several programs in one container of Windows, started by our own code.
 name: tmp windows probe
 on:
   push:
