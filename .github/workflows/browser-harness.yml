@@ -91,7 +91,7 @@ jobs:
           HPD_TEST_BROWSER_IMAGE: hpd-test-browser
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests' --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 16 ] || { echo "::error::not the 16 tests that run here"; exit 1; }
@@ -130,7 +130,7 @@ jobs:
           HPD_TEST_FIREFOX: C:\Program Files\Mozilla Firefox\firefox.exe
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests' --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
@@ -163,7 +163,7 @@ jobs:
           HPD_TEST_FIREFOX: /Applications/Firefox.app/Contents/MacOS/firefox
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests' --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 11 ] || { echo "::error::not the 11 tests that run here"; exit 1; }

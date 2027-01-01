@@ -4,6 +4,7 @@
     The browser harness, so far without its tool:
       IBrowser, ChromeBrowser: a browser as a service of an environment.
       Connection/: speaking to one, the contexts and tabs of each conversation, and running the vocabulary's steps.
+      Page/: what a page shows, read by a script of ours in the page.
       Vocabulary/: HPD's own actions mapped to CDP (Chrome, Edge) and WebDriver BiDi (Firefox), and the check of raw commands.
         Vocabulary/Generated is produced by eng/HPD-Agent.Browser.CodeGen from the pinned specs: plain C#, no YAML or reflection at runtime.
     Not packed until there is a harness in it.
@@ -17,6 +18,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../../HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Page/page.js" LogicalName="HPD.Agent.ToolHarness.Browser.page.js" />
   </ItemGroup>
 
   <ItemGroup>

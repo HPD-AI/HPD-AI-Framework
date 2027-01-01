@@ -134,6 +134,17 @@ page_script:
       steps:
         - { send: script.callFunction, params: { functionDeclaration: $function, target: { context: $frame, sandbox: hpd }, arguments: $arguments, awaitPromise: false, resultOwnership: none } }
       gives: sharedId
+  frame_of:   # which frame an iframe element holds, so that what is in it is shown in its place
+    cdp:
+      steps:
+        - { send: Runtime.callFunctionOn, to: frame, params: { functionDeclaration: $function, executionContextId: $world, arguments: $arguments, returnByValue: false } }
+        - { send: DOM.describeNode, to: frame, params: { objectId: $object } }
+      gives: node.frameId
+    bidi:
+      steps:
+        - { send: script.callFunction, params: { functionDeclaration: $function, target: { context: $frame, sandbox: hpd }, arguments: $arguments, awaitPromise: false, resultOwnership: none } }
+      gives: context
+      note: "The function gives the element's contentWindow, which BiDi answers with as a context."
   closed_shadow_roots:   # a script in the page cannot open these
     cdp:
       steps:
@@ -792,9 +803,18 @@ reading:
       - "A name taken from contents is left out where those contents are shown below it: a row, a cell, a heading with links in it. Otherwise all text comes twice."
       - "Everything left out is counted and says how to see it. Nothing is cut without a word."
       - "Between texts, a field's value is shown apart from its name. The value of a secure field is not shown."
+      - "Text with links in it stays one line, with the links in it: 'A [web browser e12] is ...'. So does a table's row whose cells fit in one."
+      - "A page that fits in max_chars is shown whole. Of a longer one what is in sight is shown in full, and of the rest the headings and areas, with how much is under each."
+      - "What lies over the page comes first, whatever its place in the document: until a cookie banner is gone, what is behind it cannot be used. It is over the page when it is fixed and something that can be read or used is behind it."
+      - "An empty page is told with its HTTP status. A site that turns visitors away can answer with a page that looks empty."
+      - "What only looks clickable and holds what really is, is a frame around it and not a button."
     fold: [group, paragraph, list, listitem]   # without a name or a state: only what they hold is shown
     max_chars: 12000
     max_name_chars: 200
+    areas: [banner, main, navigation, complementary, contentinfo, search, form, region, dialog, alertdialog, article]   # kept in the outline of what is out of sight
+    in_line: [link, button, image, text, checkbox, radio, switch, status, math, term, note, tab, menuitem, option]      # may stand within a line of text
+    front_percent: 4      # of the screen, for a fixed box to count as over the page
+    frame_depth: 4        # frames in frames that are read
 
 # ---------------------------------------------------------------------------
 # Raw commands: the extra. Every domain and module has a class; the validator insists on it

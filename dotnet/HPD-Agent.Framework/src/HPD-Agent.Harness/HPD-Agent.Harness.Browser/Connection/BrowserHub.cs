@@ -195,6 +195,9 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public string Id => id;
     public BrowserHub Hub => hub;
 
+    /// <summary>The next number for an element. Each is given once, whichever tab, frame or page it is of.</summary>
+    public int NextRef { get; set; } = 1;
+
     /// <summary>The open ones, those a page opened among them.</summary>
     public IReadOnlyList<BrowserTab> Tabs => [.. _tabs.Values.Where(static t => !t.Closed)];
 

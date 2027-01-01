@@ -115,6 +115,7 @@ internal sealed class Generator(string schema, string computer)
         foreach (var n in new[] { "denied", "allowed" }) yield return ("downloads_" + n, session.Map("downloads")!.Map(n)!);
         yield return ("call_page", _v.Map("page_script")!.Map("call")!);
         yield return ("find_element", _v.Map("page_script")!.Map("element")!);
+        yield return ("frame_of", _v.Map("page_script")!.Map("frame_of")!);
         yield return ("closed_shadow_roots", _v.Map("page_script")!.Map("closed_shadow_roots")!);
         yield return ("browsers_own_tree", _v.Map("reading")!.Map("compare")!);
     }
@@ -281,6 +282,9 @@ internal sealed class Generator(string schema, string computer)
             if (row.Str("if") is { } when) Ref("StepCondition", when);
         }
         foreach (var (s, _) in reading.Map("states")!.Entries()) Ref("State", s);
+        var view = reading.Map("view")!;
+        foreach (var list in new[] { "areas", "in_line", "fold" })
+            foreach (var item in view.Get(list).Items()) Ref("Role", Word(item)!);
 
         var tables = new JsonObject
         {
@@ -290,13 +294,17 @@ internal sealed class Generator(string schema, string computer)
             ["html"] = new JsonArray([.. reading.Map("roles")!.Get("html").Items().Select(row => Json(row, "css", "role", "if", "property"))]),
             ["states"] = new JsonObject(reading.Map("states")!.Entries().Where(s => s.Value.Str("css") is not null).Select(s => KeyValuePair.Create<string, JsonNode?>(s.Key, s.Value.Str("css")))),
             ["contents"] = Json(reading.Map("name")!.Get("contents")!),
-            ["fold"] = Json(reading.Map("view")!.Get("fold")!),
+            ["fold"] = Json(view.Get("fold")!),
+            ["areas"] = Json(view.Get("areas")!),
+            ["inLine"] = Json(view.Get("in_line")!),
+            ["nameChars"] = int.Parse(view.Str("max_name_chars")!, CultureInfo.InvariantCulture),
+            ["frontPercent"] = int.Parse(view.Str("front_percent")!, CultureInfo.InvariantCulture),
         };
         var b = new StringBuilder("/// <summary>What the page script reads with.</summary>\ninternal static class PageTables\n{\n");
         b.AppendLine("    /// <summary>Roles of elements and of ARIA, states, and what has its name from its contents, for the script as JSON.</summary>\n    public const string Json = \"\"\"\n        {");
         b.AppendLine(string.Join(",\n", tables.SelectMany(t => t.Key is "html" or "states" ? Lines(t.Key, t.Value!) : [$"        {Q(t.Key)}:{t.Value!.ToJsonString(Relaxed)}"])));
         b.AppendLine("        }\n        \"\"\";\n");
-        b.AppendLine($"    public const int MaxCharacters = {reading.Map("view")!.Str("max_chars")};\n    public const int MaxNameCharacters = {reading.Map("view")!.Str("max_name_chars")};\n}}");
+        b.AppendLine($"    public const int MaxCharacters = {view.Str("max_chars")};\n    public const int FrameDepth = {view.Str("frame_depth")};\n}}");
         return b.ToString();
 
         static IEnumerable<string> Lines(string key, JsonNode value)
