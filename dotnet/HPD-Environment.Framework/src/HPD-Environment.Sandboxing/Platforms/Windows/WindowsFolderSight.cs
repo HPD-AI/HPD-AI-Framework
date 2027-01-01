@@ -1,0 +1,58 @@
+namespace HPD.Environment.Sandboxing.Platforms.Windows;
+
+using System.Runtime.Versioning;
+
+/// <summary>
+/// Lets our AppContainers see that a folder is there, and nothing in it, as long as one of them needs it: programs, Node.js first of all, ask of
+/// each folder above the one they work in whether it is a link.
+/// <para>
+/// It names the capability that all of ours have, and not the one AppContainer: Windows keeps programs of low integrity, as browsers start them,
+/// out of whatever names a single AppContainer, and these are the folders of the user. So the folder has one entry for all, which goes with the last.
+/// </para>
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal sealed class WindowsFolderSight : IDisposable
+{
+    private const string Uses = "*.see";
+
+    private readonly string _folder;
+    private readonly string _journal;
+    private FileStream? _use;
+
+    private WindowsFolderSight(string folder, string journal, FileStream use) => (_folder, _journal, _use) = (folder, journal, use);
+
+    /// <summary>Null when the folder can be seen without this, as one that an administrator opened.</summary>
+    /// <exception cref="System.ComponentModel.Win32Exception">This user may not change who can use the folder.</exception>
+    public static WindowsFolderSight? Open(string folder)
+    {
+        folder = Path.GetFullPath(folder); // Also writes a short name, such as RUNNER~1, out, so that one folder has one journal.
+        if (WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.EveryAppContainer))
+            return null;
+        string journal = WindowsWorkspaceGrant.JournalOf(folder);
+        using var gate = WindowsWorkspaceGrant.OpenGate(journal);
+        if (!WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid))
+            WindowsObjectAccess.Add(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+        else if (!Directory.EnumerateFiles(journal, Uses).Any())
+            return null;
+        // Held open while it is in use, so one that can be opened belongs to a process that has ended.
+        var use = new FileStream(Path.Combine(journal, $"{Guid.NewGuid():N}.see"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        return new WindowsFolderSight(folder, journal, use);
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _use, null) is not { } use)
+            return;
+        using var gate = WindowsWorkspaceGrant.OpenGate(_journal);
+        use.Dispose();
+        bool inUse = false;
+        foreach (string other in Directory.EnumerateFiles(_journal, Uses))
+        {
+            try { File.Delete(other); }
+            catch (IOException) { inUse = true; }
+        }
+
+        if (!inUse && Directory.Exists(_folder))
+            WindowsObjectAccess.Remove(_folder, WindowsSandboxCapability.Sid);
+    }
+}

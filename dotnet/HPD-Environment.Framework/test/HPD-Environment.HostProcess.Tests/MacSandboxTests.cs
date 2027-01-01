@@ -52,8 +52,9 @@ public sealed class MacSandboxTests : IDisposable
         File.WriteAllText(swap + ".c", "#include <stdio.h>\nint main(int count, char **names) { return count == 3 ? renamex_np(names[1], names[2], RENAME_SWAP) : 1; }\n");
         await HostAsync($"cc '{swap}.c' -o '{swap}'");
         Assert.True(File.Exists(swap));
-        await using var session = await OpenAsync();
-        foreach (string place in new[] { "/tmp", Path.GetTempPath() })
+        await using var blocked = await OpenAsync();
+        await using var online = await OpenAsync(SandboxInternet.All);
+        foreach (var (session, place) in new[] { (blocked, "/tmp"), (blocked, Path.GetTempPath()), (online, "/tmp"), (online, Path.GetTempPath()) })
         {
             string victim = Directory.CreateDirectory(Path.Combine(place, $"hpd-v{Guid.NewGuid():N}"[..14])).FullName;
             string work = Directory.CreateDirectory(Path.Combine("/tmp", $"hpd-w{Guid.NewGuid():N}"[..14])).FullName;
@@ -79,12 +80,15 @@ public sealed class MacSandboxTests : IDisposable
         }
     }
 
-    [SkippableFact]
-    public async Task ItsOwnSockets_Work_AndThoseOfAnotherSandboxDoNot()
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItsOwnSockets_Work_AndThoseOfAnotherSandboxDoNot(bool online)
     {
         Skip.IfNot(OperatingSystem.IsMacOS(), "The sandbox of macOS.");
-        await using var session = await OpenAsync();
-        await using var other = await OpenAsync();
+        var internet = online ? SandboxInternet.All : SandboxInternet.Blocked;
+        await using var session = await OpenAsync(internet);
+        await using var other = await OpenAsync(internet);
         var access = await session.ForAgentAsync(new());
         const string Serve = "perl -MIO::Socket::UNIX -e '$l = IO::Socket::UNIX->new(Local => \"s\", Listen => 5) or die \"$!\\n\"; for (1..$ARGV[0]) { $c = $l->accept; print $c \"secret\"; close $c }' ";
 
@@ -165,8 +169,8 @@ public sealed class MacSandboxTests : IDisposable
         }
     }
 
-    private ValueTask<IEnvironmentSession> OpenAsync() =>
-        new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.Blocked }.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
+    private ValueTask<IEnvironmentSession> OpenAsync(SandboxInternet? internet = null) =>
+        new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = internet ?? SandboxInternet.Blocked }.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
 
     private static async Task ServeAsync(Socket listener, CancellationToken stop)
     {

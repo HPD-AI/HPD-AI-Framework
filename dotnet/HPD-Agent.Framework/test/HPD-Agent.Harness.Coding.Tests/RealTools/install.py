@@ -86,6 +86,10 @@ def tell_folders():
     node = shutil.which("node")
     folders = [downloads, pathlib.Path(sys.prefix), pathlib.Path(node).parent if node else None, ask("npm", "prefix", "-g"), ask("go", "env", "GOROOT"), home / "go" / "bin", home / ".dotnet" / "tools",
                home / ".cargo", home / ".rustup", home / "scoop", ask("ruby", "-e", '"puts RbConfig::CONFIG[%q(prefix)]"')]
+    if "haskell-language-server" in names:
+        folders.append(pathlib.Path("C:/ghcup"))
+    if os.environ.get("JAVA_HOME"):
+        folders.append(pathlib.Path(os.environ["JAVA_HOME"]))
     closed = [folder for folder in folders if folder and folder.is_dir() and ("Program Files" not in str(folder) or folder.name == "nodejs")]
     with open(os.environ.get("GITHUB_ENV", os.devnull), "a", encoding="utf-8") as variables:
         variables.write("HPD_REAL_TOOLS_FOLDERS=" + ";".join(map(str, closed)) + "\n")

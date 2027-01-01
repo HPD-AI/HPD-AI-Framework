@@ -25,8 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is next once programs of its sandbox may use NUL.
-        system: [macos-latest]
+        # macos-latest ran on e916a7576.
+        system: [windows-latest]
         group: [web, more web, compiled, apps, debuggers]
         include:
           - { group: web, tools: "pyright,ruff,pylsp,typescript,typescript 7,html,css,json,yaml,eslint,biome,tailwindcss" }
@@ -83,6 +83,12 @@ jobs:
         run: |
           [ -d "$(brew --prefix)/opt/llvm/bin" ] && echo "$(brew --prefix)/opt/llvm/bin" >> "$GITHUB_PATH"
           dirname "$(xcrun -f lldb-dap 2>/dev/null || xcrun -f clang)" >> "$GITHUB_PATH"
+      - name: What an administrator does once (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tools = $env:HPD_REAL_TOOLS_FOLDERS -split ';' | Where-Object { $_ } | ForEach-Object { '--tools', $_ }
+          dotnet run --project ../../../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -- sandbox setup @tools --yes
       - name: Build
         run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
       - name: Check them

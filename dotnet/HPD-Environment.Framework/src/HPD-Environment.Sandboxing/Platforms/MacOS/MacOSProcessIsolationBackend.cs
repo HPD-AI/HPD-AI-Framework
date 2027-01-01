@@ -107,7 +107,7 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         }
         builder.AllowWrite(SandboxDefaults.DefaultWritePaths);
         if (privateTemp is not null)
-            builder.AllowWrite(privateTemp);
+            builder.AllowWrite(privateTemp).KeepOutOfOtherUnits(privateTemp);
         builder.WithFilesystemPlan(
             plan.Filesystem,
             dangerousPaths.Concat(plan.Filesystem.DangerousPaths.AdditionalDeniedWrites.Select(path => path.Value)));

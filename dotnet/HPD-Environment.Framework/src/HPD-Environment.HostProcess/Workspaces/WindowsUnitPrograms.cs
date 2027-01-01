@@ -5,6 +5,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 
 /// <summary>
 /// The programs of a unit on Windows. A folder stays where it is, and the unit's AppContainers are let read it. A file is copied into a folder
@@ -40,14 +41,13 @@ internal sealed class WindowsUnitPrograms
     /// <summary>Where they look for programs first.</summary>
     public IReadOnlyList<string> Searched { get; }
 
-    /// <summary>Whether every AppContainer can read a folder already, as those in Program Files. Its access need not and often cannot be changed.</summary>
+    /// <summary>Whether our AppContainers can read a folder already, as those in Program Files or those an administrator opened (<see cref="WindowsSandboxSetup"/>). Its access need not and often cannot be changed.</summary>
     [SupportedOSPlatform("windows")]
     public static bool IsOpen(string folder)
     {
-        var everyContainer = new SecurityIdentifier("S-1-15-2-1");
         return new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Access)
             .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
-            .Any(rule => rule.IdentityReference.Equals(everyContainer) && rule.AccessControlType == AccessControlType.Allow &&
+            .Any(rule => (rule.IdentityReference.Equals(WindowsSandboxCapability.EveryAppContainer) || rule.IdentityReference.Equals(WindowsSandboxCapability.Sid)) && rule.AccessControlType == AccessControlType.Allow &&
                 (rule.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute &&
                 (rule.PropagationFlags & PropagationFlags.InheritOnly) == 0);
     }

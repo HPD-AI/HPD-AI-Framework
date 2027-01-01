@@ -184,6 +184,10 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
             return new(false, SafeReasonCode: "PROCESS_EXECUTION_BINDING_UNAVAILABLE");
 
         bool late = false, there = false;
+        IReadOnlyDictionary<string, string> variables = EnvironmentPrograms.OnWindows(context.ProcessExecution)
+            ? await EnvironmentPrograms.WindowsVariablesAsync(
+                context.ProcessExecution with { Isolation = context.ProcessSandbox }, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
+            : new Dictionary<string, string>();
         foreach (var candidate in await _searchPolicy.GetApprovedCandidatesAsync(descriptor, context, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -194,7 +198,8 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
             {
                 var result = await context.ProcessExecution.ProcessProvider.RunAsync(
                     CreateProbeSpec(
-                        context.ProcessExecution,
+                        context.ProcessExecution.ExecutionTarget,
+                        variables,
                         candidate,
                         context.WorkspaceRoot,
                         context.ProcessSandbox),
@@ -229,20 +234,19 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
     }
 
     private static ProcessInvocationSpec CreateProbeSpec(
-        RuntimeProcessExecutionBinding processes,
+        TargetHandle<ExecutionUnit> target,
+        IReadOnlyDictionary<string, string> variables,
         DebugAdapterToolCandidate candidate,
         string workspaceRoot,
         ProcessIsolationPolicy processSandbox) => new()
     {
-        Target = processes.ExecutionTarget,
+        Target = target,
         Command = new ProcessCommandSpec
         {
             FileName = candidate.Command,
             Arguments = candidate.ProbeArguments,
             WorkingDirectory = workspaceRoot,
-            Environment = EnvironmentPrograms.OnWindows(processes)
-                ? EnvironmentPrograms.WindowsVariables(processSandbox).ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value)
-                : new Dictionary<string, string?>(),
+            Environment = variables.ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value),
         },
         Io = new ProcessIoSpec
         {

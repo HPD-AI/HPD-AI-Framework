@@ -117,20 +117,28 @@ internal static class EnvironmentPrograms
     /// </summary>
     internal static async ValueTask<IReadOnlyDictionary<string, string>> VariablesAsync(
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
-        OnWindows(processes) ? WindowsVariables(processes.Isolation) :
+        OnWindows(processes) ? await WindowsVariablesAsync(processes, directory, cancellationToken).ConfigureAwait(false) :
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
             // Go asks for its own on macOS.
             ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// Node looks for links in every folder above a script, and ends when a sandbox does not let it look at the drive. With these it takes the path
-    /// as it is.
+    /// Node looks for links in every folder above a script, and ends when a sandbox does not let it look at the drive. Then it gets options to take
+    /// the path as it is. Not otherwise: projects of pnpm, and those with workspaces, rest on links that are followed.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string> WindowsVariables(ProcessIsolationPolicy isolation) =>
-        isolation.Mode is ProcessIsolationMode.Isolated
-            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" }
-            : new Dictionary<string, string>(StringComparer.Ordinal);
+    internal static async ValueTask<IReadOnlyDictionary<string, string>> WindowsVariablesAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+    {
+        var none = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (processes.Isolation.Mode is not ProcessIsolationMode.Isolated)
+            return none;
+        // Its attributes, which begin with a d for a folder, and nothing when they cannot be read.
+        string drive = Path.GetPathRoot(System.Environment.SystemDirectory)!;
+        string said = await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
+            ["/d", "/c", $"for %i in ({drive}) do @echo(%~ai"], directory, cancellationToken).ConfigureAwait(false);
+        return said.StartsWith('d') ? none : new(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" };
+    }
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
     // reached: Linux refuses the one, macOS the other.

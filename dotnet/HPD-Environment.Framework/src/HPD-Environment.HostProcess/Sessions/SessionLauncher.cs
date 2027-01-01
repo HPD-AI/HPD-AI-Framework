@@ -49,13 +49,14 @@ public static class SessionLauncher
     }
 
     /// <summary>
-    /// The launcher's main: <c>setup</c>, <c>check</c> and <c>remove</c> for the user (<see cref="SessionLauncherCli"/>);
+    /// The launcher's main: <c>setup</c>, <c>check</c> and <c>remove</c> for the user (<see cref="SessionLauncherCli"/>); <c>sandbox</c>, which prepares Windows for developer tools (<see cref="WindowsSandboxCli"/>);
     /// on Windows <c>serve</c>, as the account's logon task runs it (<see cref="WindowsSessionLauncher"/>); otherwise, as launchd runs it, <c>--allow-uid &lt;uid&gt;</c> (repeatable) and <c>--log &lt;file&gt;</c>. Standard input
     /// is the connection (launchd's inetd mode); standard output and error, which launchd may also point at it, are
     /// moved to the log before anything can write to them.
     /// </summary>
     public static async Task<int> RunAsync(string[] args)
     {
+        if (args is ["sandbox", ..]) return await WindowsSandboxCli.RunAsync(args[1..], Console.Out).ConfigureAwait(false);
         if (SessionLauncherCli.Handles(args)) return await SessionLauncherCli.RunAsync(args).ConfigureAwait(false);
         if (OperatingSystem.IsWindows()) return await WindowsSessionLauncher.ServeAsync(args).ConfigureAwait(false);
         var allowed = new HashSet<uint>();

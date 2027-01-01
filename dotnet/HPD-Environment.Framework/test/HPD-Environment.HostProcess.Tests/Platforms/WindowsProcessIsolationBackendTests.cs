@@ -615,6 +615,55 @@ public sealed class WindowsProcessIsolationBackendTests
         }
     }
 
+    /// <summary>Browsers and others start programs of low integrity, which Windows keeps out of what names a single AppContainer.</summary>
+    [Fact]
+    public async Task What_is_opened_to_sandboxes_stays_open_to_programs_of_low_integrity()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var folder = Directory.CreateTempSubdirectory("hpd-seen-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "note.txt"), "seen");
+            (await TypeAsync()).Should().Be(0);
+            var first = WindowsFolderSight.Open(folder.FullName)!;
+            var second = WindowsFolderSight.Open(folder.FullName)!;
+            Sees().Should().BeTrue();
+            (await TypeAsync()).Should().Be(0);
+            first.Dispose();
+            Sees().Should().BeTrue("the other still needs it");
+            second.Dispose();
+            Sees().Should().BeFalse();
+
+            // What an administrator opened stays, as nobody here uses it.
+            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            WindowsFolderSight.Open(folder.FullName).Should().BeNull();
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        bool Sees() => OperatingSystem.IsWindows() && WindowsObjectAccess.Has(folder.FullName, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid);
+
+        Task<int?> TypeAsync() => OperatingSystem.IsWindows()
+            ? RunWithLowIntegrityAsync($"type \"{Path.Combine(folder.FullName, "note.txt")}\" && dir /b \"{folder.FullName}\"")
+            : Task.FromResult<int?>(null);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task<int?> RunWithLowIntegrityAsync(string line)
+    {
+        using var sid = new WindowsLaunchSecurity.SecurityIdentifierHandle($"S-1-5-21-{Random.Shared.Next(1, int.MaxValue)}-1-2-1001");
+        using var token = WindowsLaunchSecurity.CreateWriteRestrictedToken(sid);
+        string shell = Path.Combine(System.Environment.SystemDirectory, "cmd.exe");
+        using var child = WindowsRestrictedProcess.Start(token, shell, $"\"{shell}\" /d /s /c \"{line}\"", System.Environment.SystemDirectory, LaunchEnvironment());
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await child.WaitForExitAsync(deadline.Token);
+        return child.ReadExitCode();
+    }
+
     [Fact]
     public void Restricted_child_writes_only_to_the_workspace()
     {
@@ -638,7 +687,8 @@ public sealed class WindowsProcessIsolationBackendTests
             string existing = Path.Combine(root, "existing.txt");
             File.WriteAllText(existing, "original");
             string renamed = Path.Combine(workspace, "renamed.txt");
-            string commandLine = $"\"{shell}\" /d /c \"echo %HPD_TEST_VALUE% > \"{allowed}\" & echo appended >> \"{allowed}\" & move /y \"{allowed}\" \"{renamed}\" & echo denied > \"{denied}\" & echo changed > \"{existing}\"\"";
+            string said = Path.Combine(workspace, "said.txt");
+            string commandLine = $"\"{shell}\" /d /c \"echo %HPD_TEST_VALUE% > \"{allowed}\" & echo appended >> \"{allowed}\" & move /y \"{allowed}\" \"{renamed}\" > \"{said}\" 2>&1 & echo denied > \"{denied}\" & echo changed > \"{existing}\"\"";
             var environment = LaunchEnvironment();
             environment["HPD_TEST_VALUE"] = "ok";
             var child = WindowsLaunchSecurity.StartRestrictedProcess(token, job, shell, commandLine, workspace,
@@ -649,7 +699,7 @@ public sealed class WindowsProcessIsolationBackendTests
             WaitForSingleObject(process, 10_000).Should().Be(0);
             GetExitCodeProcess(process, out uint exitCode).Should().BeTrue();
             exitCode.Should().BeLessThan(0x80000000);
-            File.Exists(allowed).Should().BeFalse();
+            File.Exists(allowed).Should().BeFalse("moving it said: {0}", File.ReadAllText(said).Replace('{', '(').Trim());
             File.ReadAllLines(renamed).Select(line => line.Trim()).Should().Equal("ok", "appended");
             File.Exists(denied).Should().BeFalse();
             File.ReadAllText(existing).Should().Be("original");
@@ -822,12 +872,17 @@ public sealed class WindowsProcessIsolationBackendTests
         WindowsNetworkFence.Install(account, sublayer, ipv4, ipv6);
         try
         {
-            using (new WindowsNullDeviceGrant(identity.User!))
+            WindowsObjectAccess.Add(WindowsAccess.NullDevice, identity.User!, WindowsAccess.ReadAndWrite);
+            try
             {
                 (await CheckNullDeviceAsync(executable, token)).Should().Be(0);
                 string? git = System.Environment.GetEnvironmentVariable("HPD_WINDOWS_FENCE_TEST_GIT");
                 if (!string.IsNullOrWhiteSpace(git))
                     await CheckProvisionedGitAsync(git, token, identity.User!);
+            }
+            finally
+            {
+                WindowsObjectAccess.Remove(WindowsAccess.NullDevice, identity.User!);
             }
             (await CheckNullDeviceAsync(executable, token)).Should().Be(originalNullAccess);
             await CheckNativeProbeAsync(executable, token, "127.0.0.1", blocked: true);

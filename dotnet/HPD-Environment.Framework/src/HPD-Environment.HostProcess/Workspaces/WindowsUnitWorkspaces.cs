@@ -118,7 +118,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     [SupportedOSPlatform("windows")]
     private sealed class Container : IDisposable
     {
-        private readonly List<WindowsWorkspaceGrant> _grants = [];
+        private readonly List<IDisposable> _grants = [];
 
         public Container(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
         {
@@ -137,11 +137,39 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
                             $"This user may not let sandboxes read '{program}', where a program is ({error.Message}). Copy it to a folder of the user's own.");
                     }
                 }
+
+                ShowFoldersAbove([.. roots.Select(static root => root.Path), .. programs]);
             }
             catch
             {
                 Dispose();
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// What this user may not open, the top folders, an administrator opens once (<see cref="WindowsSandboxSetup"/>).
+        /// </summary>
+        private void ShowFoldersAbove(IReadOnlyList<string> granted)
+        {
+            var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in granted.Append(Path.Combine(Path.GetTempPath(), "x")))
+            {
+                for (string? folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)); folder is not null; folder = Path.GetDirectoryName(folder))
+                    above.Add(folder);
+            }
+
+            foreach (string folder in above.Where(folder => !granted.Any(path => WindowsSandboxWorkspace.ContainsDirectory(path, folder))))
+            {
+                try
+                {
+                    if (WindowsFolderSight.Open(folder) is { } sight)
+                        _grants.Add(sight);
+                }
+                catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+                {
+                    // Not this user's folder, or one on a drive without access entries.
+                }
             }
         }
 
