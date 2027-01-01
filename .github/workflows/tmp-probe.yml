@@ -1,4 +1,4 @@
-# Temporary: can Windows 11 on x64 run in a virtual machine here, and how recent is Microsoft's trial version?
+# Temporary: Microsoft's MXC on Windows 11 on x64, in a virtual machine, with Microsoft's trial version.
 name: tmp windows probe
 on:
   push:
@@ -8,12 +8,61 @@ permissions:
   contents: read
 concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
 jobs:
-  look:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  payload:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
       - run: |
-          ls -l /dev/kvm; grep -m1 "model name" /proc/cpuinfo; grep -cE "vmx|svm" /proc/cpuinfo; nproc; free -g | head -2; df -h / /mnt
-          page=$(curl -sL -m 30 "https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise")
-          echo "$page" | grep -oE 'https://go.microsoft.com/fwlink[^"]*' | sed 's/&amp;/\&/g' | sort -u > links; wc -l links
-          while read -r l; do f=$(curl -sIL -m 20 -o /dev/null -w '%{url_effective}' "$l"); case "$f" in *.iso*) echo "ISO $l -> $f $(curl -sI -m 20 "$f" | grep -i content-length)";; esac; done < links | grep -iE "en-us" | head
+          mkdir C:\p | Out-Null; $test = "dotnet/HPD-Environment.Framework/test/Probe"
+          dotnet publish $test -c Release -r win-x64 --self-contained -o C:\p\probe
+          Copy-Item $test/tools/* C:\p\probe; Copy-Item $test/*.mjs C:\p\probe
+          Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") C:\p\pyprobe
+          Copy-Item -Recurse (Split-Path (Get-Command node).Source) C:\p\probenode
+          Copy-Item -Recurse "$env:ProgramFiles\Git" C:\p\Git
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile i.ps1; ./i.ps1 -Channel 10.0 -InstallDir C:\p\dotnet
+          $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --path C:\sh) | Select-Object -Last 1) -replace '^\S+ ', ''; Copy-Item -Recurse (Split-Path $shell) C:\p\shell
+          node --version; tar.exe -czf payload.tgz -C C:\p .; (Get-Item payload.tgz).Length / 1MB
+      - uses: actions/upload-artifact@v4
+        with: { name: payload, path: payload.tgz, retention-days: 1, compression-level: 0 }
+  vm:
+    needs: payload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: payload, path: www }
+      - name: Start Windows
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf genisoimage socat imagemagick >/dev/null
+          curl -sSL --retry 3 -o win.iso "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"; ls -l win.iso
+          mkdir cd shots; cp dotnet/HPD-Environment.Framework/test/Probe/vm/{autounattend.xml,start.ps1,run.ps1,tests.ps1} cd/
+          sed -i "s/@PASSWORD@/Aa1$(openssl rand -hex 10)/g" cd/autounattend.xml
+          genisoimage -quiet -J -r -V SETUP -o setup.iso cd
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd; qemu-img create -q -f qcow2 disk.qcow2 90G
+          (cd www && nohup python3 ../dotnet/HPD-Environment.Framework/test/Probe/vm/host.py > ../host.log 2>&1 &)
+          sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time -smp 4 -m 11G \
+            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd \
+            -drive id=d,if=none,file=disk.qcow2,cache=unsafe,discard=unmap -device nvme,drive=d,serial=1,bootindex=1 \
+            -drive id=c,if=none,media=cdrom,readonly=on,file=win.iso -device ide-cd,drive=c,bus=ide.0,bootindex=2 \
+            -drive id=s,if=none,media=cdrom,readonly=on,file=setup.iso -device ide-cd,drive=s,bus=ide.1 \
+            -netdev user,id=n -device e1000e,netdev=n -vga std -display none -usb -device usb-tablet \
+            -monitor unix:mon,server,nowait -daemonize
+          # "Press any key to boot from CD"
+          for i in $(seq 1 25); do echo "sendkey ret" | sudo socat - UNIX-CONNECT:mon >/dev/null; sleep 1; done
+      - name: Wait for it
+        run: |
+          for i in $(seq 1 125); do
+            [ -e /tmp/done ] && break
+            if [ $((i % 2)) = 1 ]; then echo "screendump $PWD/s.ppm" | sudo socat - UNIX-CONNECT:mon >/dev/null; sleep 1; sudo convert s.ppm -resize 50% "shots/$(printf %03d $i).png" 2>/dev/null || true; fi
+            [ $i = 20 ] && [ ! -s host.log ] && { echo "::error::nothing heard after 20 minutes"; break; }
+            sleep 59
+          done
+          cat host.log; df -h / | tail -1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, retention-days: 3 }
