@@ -85,7 +85,8 @@ public sealed class SourceKitLanguageServer;
 [LanguageServerLanguageIds(".dart", "dart")]
 [LanguageServerRootMarkers("pubspec.yaml", "pubspec.lock")]
 [LanguageServerExecutable("dart")]
-[LanguageServerArguments("language-server", "--protocol=lsp")]
+// Otherwise it does not start where it cannot write into the home folder what it keeps for that.
+[LanguageServerArguments("--suppress-analytics", "language-server", "--protocol=lsp")]
 public sealed class DartLanguageServer;
 
 /// <summary>Provides Vim script language intelligence.</summary>

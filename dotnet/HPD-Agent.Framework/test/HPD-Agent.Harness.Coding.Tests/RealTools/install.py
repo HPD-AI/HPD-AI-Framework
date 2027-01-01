@@ -115,4 +115,7 @@ for name in names:
             break
 
 if system == "windows":
+    # Scoop changes the PATH of the user, which is not read again before the next login.
+    for place in (pathlib.Path.home() / "scoop" / "apps").glob("*/current/bin"):
+        add_to_path(place)
     tell_folders()
