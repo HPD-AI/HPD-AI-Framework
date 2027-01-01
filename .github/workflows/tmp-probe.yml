@@ -1,0 +1,40 @@
+# Temporary: Microsoft's MXC from C#, for a proposal.
+name: tmp windows probe
+on:
+  push:
+    branches: [hpd/loving-pasteur-78m725]
+    paths: [".github/workflows/tmp-probe.yml"]
+permissions:
+  contents: read
+concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [info, "tools drive", "tools home", "tools narrow", "browsers drive"]
+    runs-on: windows-11-arm
+    timeout-minutes: 13
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - name: Prepare
+        run: |
+          $to = "$env:ProgramFiles\probe"
+          dotnet publish dotnet/HPD-Environment.Framework/test/Probe -c Release -r win-arm64 --self-contained -o "$to"
+          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/tools/* $to
+          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/drive.mjs $to
+          Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
+          Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
+          Set-Content "$env:USERPROFILE\probe-secret.txt" secret
+          $v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"; "RESULT Windows $($v.DisplayVersion) $($v.CurrentBuild).$($v.UBR) home $env:USERPROFILE"
+      - name: Info
+        if: matrix.what == 'info'
+        run: '& "$env:ProgramFiles\probe\probe.exe" info'
+      - name: Try
+        if: matrix.what != 'info'
+        run: |
+          $what, $part = '${{ matrix.what }}' -split ' ', 2
+          node "$env:ProgramFiles\probe\drive.mjs" $what $part
