@@ -50,7 +50,7 @@ jobs:
       - name: Tests
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -c Release
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -c Release --filter FullyQualifiedName!~LiveTests
 
   linux:
     runs-on: ubuntu-24.04
@@ -67,9 +67,13 @@ jobs:
             11.0.x
       - name: Browsers
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap clang lld
           # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the sandbox on the machine (bubblewrap) needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          # What runs sandboxes inside a container, and its AppArmor profile.
+          ../HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
+          sudo install -m 644 ../HPD-Environment.Framework/src/HPD-Environment.Containers/HPD-Environment.Containers.Docker/Sandboxing/AppArmor/hpd-sandbox /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
           # Where a sandbox sees it: not in a home.
           shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
           sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
@@ -83,7 +87,7 @@ jobs:
           HPD_TEST_BROWSER_IMAGE: hpd-test-browser
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --blame-hang-timeout 2m --logger "console;verbosity=detailed" | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           ! grep -q "^ *Skipped " "$RUNNER_TEMP/log" || { echo "::error::a live test was skipped"; exit 1; }
           exit "$exit_code"
@@ -101,11 +105,16 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Live tests
+      - name: Browsers
+        timeout-minutes: 3
         run: |
           shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
           sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
+          /opt/chrome-headless-shell/chrome-headless-shell --version; ls -d /Applications/Firefox.app || true
+      - name: Live tests
+        timeout-minutes: 12
+        run: |
           export HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/chrome-headless-shell
           [ ! -x /Applications/Firefox.app/Contents/MacOS/firefox ] || export HPD_TEST_FIREFOX=/Applications/Firefox.app/Contents/MacOS/firefox
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --blame-hang-timeout 2m --logger "console;verbosity=detailed"
