@@ -10,10 +10,18 @@ using HPD.Environment.Sandboxing.Network;
 if (args.Length == 1)
 {
     var inside = new TcpClient { NoDelay = true };
-    try { inside.Connect(IPAddress.Loopback, int.Parse(args[0])); }
-    catch (SocketException error)
+    try
     {
-        Console.Error.WriteLine(error.Message);
+        // Who listens answers at once. Where nobody does, Windows refuses in an AppContainer, but in a container it goes on trying for 21 seconds.
+        if (!inside.ConnectAsync(IPAddress.Loopback, int.Parse(args[0])).Wait(1000))
+        {
+            Console.Error.WriteLine("Nobody listens there.");
+            return 1;
+        }
+    }
+    catch (AggregateException error)
+    {
+        Console.Error.WriteLine(error.InnerException?.Message);
         return 1;
     }
 

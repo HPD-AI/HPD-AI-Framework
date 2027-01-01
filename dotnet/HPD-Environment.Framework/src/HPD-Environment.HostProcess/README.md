@@ -45,6 +45,9 @@ desktops and MCP servers. Behind a company's proxy, `HTTPS_PROXY` and
   | The folders above a project | the names in them can be seen | only that they are there |
   | Access lists of the granted folders | unchanged | an entry for the sandbox, taken back at its end |
 
+  In a container a program that connects to a port of `127.0.0.1` where nobody
+  listens is not refused at once: Windows tries for 21 seconds.
+
   Both have no network but among their own programs, and one way out, to the
   filter. Git Bash works in neither. Apps with windows, such as
   a full browser or the programs of a desktop, always get an AppContainer.

@@ -103,7 +103,8 @@ public sealed class LiveTests(ITestOutputHelper output)
         await page.RunAsync(BrowserAction.Click, new StepValues { ["button"] = browser.Protocol == BrowserProtocol.Cdp ? "left" : 0, ["count"] = 2 }, default);
         output.WriteLine($"double click: {clock.ElapsedMilliseconds} ms");
         (await UntilAsync(() => page.EvaluateAsync("b.textContent"), t => t!.StartsWith("Pressed"))).Should().Be("Pressed true2", "a real click, and the second of two");
-        (await new Clicking(hub, two, b).EvaluateAsync("b.textContent")).Should().Be("Go", "the other conversation has a page of its own");
+        // It may still be loading.
+        (await UntilAsync(() => new Clicking(hub, two, b).EvaluateAsync("globalThis.b?.textContent"), t => t is not null)).Should().Be("Go", "the other conversation has a page of its own");
 
         // A tab its page opens is the conversation's, and can be used.
         await page.EvaluateAsync("void window.open('about:blank')");
