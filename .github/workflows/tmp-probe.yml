@@ -24,7 +24,7 @@ jobs:
           dotnet publish dotnet/HPD-Environment.Framework/test/Probe -c Release -r win-arm64 --self-contained -o "$to"
           if ('${{ matrix.library }}' -eq 'ours') { foreach ($f in 'mxc_ffi.dll', 'Microsoft.Mxc.Sdk.dll') { Copy-Item -Force (Get-ChildItem -Recurse ours -Filter $f)[0].FullName $to } }
           Copy-Item dotnet/HPD-Environment.Framework/test/Probe/*.mjs $to; "RESULT ${{ matrix.library }}: $((Get-Item $to\mxc_ffi.dll).Length)"
-          $env:QUIET = '1'; $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          $env:QUIET = '1'; $env:PROBE_FILES = 'parents'; $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
           foreach ($n in 1..3) {
             Remove-Item Env:PROBE_MODULES -ErrorAction Ignore
             node $to\refused.mjs "plain$n" $ps -NoProfile -NonInteractive -Command "cmd /c echo hi | Select-String hi"
