@@ -49,6 +49,29 @@ public class MlxRecomputeTests
     }
 
     [MlxFact]
+    public void Diagnose()
+    {
+        void Say(string line) => File.AppendAllText(Environment.GetEnvironmentVariable("HPD_DIAG")!, line + "\n");
+        for (int round = 0; round < 3; round++)
+            foreach (bool limited in new[] { false, true })
+            {
+                long before = limited ? MlxLibrary.MemoryLimit(0) : 0;
+                try
+                {
+                    var kept = Train(recompute: false);
+                    var again = Train(recompute: true);
+                    Say($"round {round} limit0={limited} kept={kept.Peak} recomputed={again.Peak} saved={kept.Peak - again.Peak} " +
+                        $"losses {string.Join(' ', kept.Numbers)} | {string.Join(' ', again.Numbers)}");
+                }
+                finally
+                {
+                    if (limited)
+                        MlxLibrary.MemoryLimit(before);
+                }
+            }
+    }
+
+    [MlxFact]
     public void WhatIsRecomputed_IsNotKept_AndTheNumbersAreTheSame()
     {
         var kept = Train(recompute: false);

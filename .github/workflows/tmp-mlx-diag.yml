@@ -1,0 +1,28 @@
+name: tmp MLX diag
+on:
+  push:
+    branches: [hpd/quirky-bell-pgksp4]
+    paths: ['.github/workflows/tmp-mlx-diag.yml']
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dotnet/HPD-ML.Framework
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: ./dotnet/HPD-ML.Framework/eng/mlx
+      - name: Measure
+        run: |
+          export HPD_ML_MLX="$PWD/artifacts/mlx/osx-arm64" HPD_ML_MLX_GPU=1 HPD_DIAG="$RUNNER_TEMP/diag.txt"
+          dotnet test test/HPD.ML.NeuralNetworks.Mlx.Tests -c Release -f net10.0 --filter "FullyQualifiedName~MlxRecomputeTests.Diagnose" || true
+          sysctl -n machdep.cpu.brand_string hw.memsize
+          cat "$HPD_DIAG"
