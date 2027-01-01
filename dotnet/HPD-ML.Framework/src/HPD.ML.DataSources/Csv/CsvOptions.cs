@@ -25,6 +25,9 @@ public sealed record CsvOptions
     /// <summary>File encoding. Default: UTF-8.</summary>
     public System.Text.Encoding Encoding { get; init; } = System.Text.Encoding.UTF8;
 
+    /// <summary>For <see cref="CsvSource"/>: replace bytes that are not UTF-8 rather than refuse the file.</summary>
+    public bool ReplaceInvalidText { get; init; }
+
     /// <summary>
     /// Explicit type hints per column name. Overrides inference.
     /// </summary>

@@ -61,7 +61,7 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
     }
 
     /// <summary>The place of the quote that ends the field, or the length if there is none.</summary>
-    public static int Closing(ReadOnlySpan<char> text, char quote, out bool hasQuotes)
+    public static int Closing<T>(ReadOnlySpan<T> text, T quote, out bool hasQuotes) where T : unmanaged, IEquatable<T>
     {
         hasQuotes = false;
         for (int at = 0; ; at += 2)
@@ -70,7 +70,7 @@ internal ref struct CsvFields(ReadOnlySpan<char> line, char separator, char quot
             if (found < 0)
                 return text.Length;
             at += found;
-            if (at + 1 >= text.Length || text[at + 1] != quote)
+            if (at + 1 >= text.Length || !text[at + 1].Equals(quote))
                 return at;
             hasQuotes = true;
         }

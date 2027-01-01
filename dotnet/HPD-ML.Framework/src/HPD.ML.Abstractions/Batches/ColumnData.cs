@@ -161,6 +161,54 @@ public sealed partial class ColumnData : IDisposable
         return view.IsInline ? TextView.Inline(in view) : _data[view.Buffer].Span<byte>().Slice(view.Offset, view.Length);
     }
 
+    /// <summary>About how much memory a row adds to a batch.</summary>
+    internal long RowBytes(int row)
+    {
+        switch (Type.Kind)
+        {
+            case DataKind.Text or DataKind.Bytes:
+                return 16 + Utf8(row).Length;
+            case DataKind.Vector:
+                return (long)Type.Element!.ByteWidth * Type.Size;
+            case DataKind.Sparse:
+                var offsets = Offsets;
+                return 4 + (offsets[row + 1] - offsets[row]) * (4L + Type.Element!.ByteWidth);
+            case DataKind.List or DataKind.Map:
+                long bytes = 4;
+                for (int k = Offsets[row]; k < Offsets[row + 1]; k++)
+                    bytes += Children[0].RowBytes(k);
+                return bytes;
+            case DataKind.Struct:
+                long sum = 0;
+                foreach (var child in Children)
+                    sum += child.RowBytes(row);
+                return sum;
+            case DataKind.Large:
+                return 8;
+            default:
+                return Type.ByteWidth;
+        }
+    }
+
+    /// <summary>What <see cref="RowBytes"/> gives for every row, or null where it differs from row to row.</summary>
+    internal static long? FixedRowBytes(DataType type)
+    {
+        if (type.Kind == DataKind.Vector)
+            return (long)type.Element!.ByteWidth * type.Size;
+        if (type.Kind == DataKind.Large)
+            return 8;
+        if (type.Kind != DataKind.Struct)
+            return type.ByteWidth > 0 ? type.ByteWidth : null;
+        long sum = 0;
+        foreach (var field in type.Fields)
+        {
+            if (FixedRowBytes(field.Type) is not { } bytes)
+                return null;
+            sum += bytes;
+        }
+        return sum;
+    }
+
     /// <summary>The value of a row as a .NET date, time, decimal or UUID, converted from what is stored.</summary>
     internal T Read<T>(int row) where T : unmanaged
     {

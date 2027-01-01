@@ -173,31 +173,3 @@ public sealed class DataType : IEquatable<DataType>
         _ => Kind.ToString()
     };
 }
-
-/// <summary>A column's name, type and annotations.</summary>
-public sealed record DataField(string Name, DataType Type, IAnnotationSet? Annotations = null);
-
-/// <summary>The columns of data, in order. Where two have the same name, the name means the later one.</summary>
-public sealed class DataSchema
-{
-    private readonly DataField[] _fields;
-    private readonly Dictionary<string, int> _index;
-
-    public DataSchema(params IEnumerable<DataField> fields)
-    {
-        _fields = [.. fields];
-        _index = new(_fields.Length, StringComparer.Ordinal);
-        for (int i = 0; i < _fields.Length; i++)
-            _index[_fields[i].Name] = i;
-    }
-
-    public IReadOnlyList<DataField> Fields => _fields;
-    public int Count => _fields.Length;
-    public DataField this[int index] => _fields[index];
-    public DataField this[string name] => _fields[IndexOf(name)];
-    public bool TryGetIndex(string name, out int index) => _index.TryGetValue(name, out index);
-
-    /// <exception cref="KeyNotFoundException">There is no such column.</exception>
-    public int IndexOf(string name) => _index.TryGetValue(name, out int index) ? index
-        : throw new KeyNotFoundException($"There is no column '{name}'. The columns are: {string.Join(", ", _fields.Select(f => f.Name))}.");
-}

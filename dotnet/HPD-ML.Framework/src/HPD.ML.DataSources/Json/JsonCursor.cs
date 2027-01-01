@@ -136,7 +136,7 @@ internal sealed class JsonRow : IRow
     /// Finds the value at a flattened path. False if it is null or absent. A dot may separate two levels or be
     /// part of a property's own name.
     /// </summary>
-    private static bool TryFind(JsonElement parent, string path, out JsonElement element)
+    internal static bool TryFind(JsonElement parent, string path, out JsonElement element)
     {
         element = default;
         if (parent.ValueKind != JsonValueKind.Object)

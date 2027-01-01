@@ -169,7 +169,7 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
                     var field = exists ? fields.Current.Trim() : default;
                     if (field.IsEmpty)
                         found.HasMissing[i] = true;
-                    else if ((found.Types[i] = WidenType(found.Types[i], field)) == typeof(string))
+                    else if ((found.Types[i] = CsvSource.WidenType(found.Types[i], field)) == typeof(string))
                         Volatile.Write(ref isOpen[i], false); // whatever the other rows hold
                 }
             }
@@ -181,7 +181,7 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
         {
             int at = i;
             var type = options.TypeHints?.GetValueOrDefault(names[i])
-                ?? pieces.Select(p => p.Types[at]).Aggregate((Type?)null, WiderType);
+                ?? pieces.Select(p => p.Types[at]).Aggregate((Type?)null, CsvSource.WiderType);
             builder.AddColumn(names[i], new FieldType(MissingValue.ColumnType(
                 options.MissingValuePolicy, type, pieces.Any(p => p.HasMissing[at]))));
         }
@@ -192,49 +192,10 @@ public sealed class CsvDataHandle : IDataHandle, IColumnSource
     {
         using var reader = new CsvReader(path, options);
         if (options.HasHeader)
-            return ParseLine(reader.Header ?? throw new InvalidOperationException("CSV file is empty."), options.Separator, options.Quote);
+            return CsvSource.ParseLine(reader.Header ?? throw new InvalidOperationException("CSV file is empty."), options.Separator, options.Quote);
 
         if (options.MaxRows <= 0 || reader.ReadRow() is not { } line)
             throw new InvalidOperationException("The CSV file has no row to take its columns from.");
-        return [.. ParseLine(line, options.Separator, options.Quote).Select((_, i) => $"Column{i}")];
-    }
-
-    /// <summary>
-    /// The narrowest type that can read the text and everything read before it. Numbers widen from int to
-    /// long to double; any other mix is text.
-    /// </summary>
-    private static Type WidenType(Type? current, ReadOnlySpan<char> text)
-    {
-        if ((current is null || current == typeof(int)) && CsvValue.Numbers.TryParse(text, out int _))
-            return typeof(int);
-        if ((current is null || current == typeof(int) || current == typeof(long)) && CsvValue.Numbers.TryParse(text, out long _))
-            return typeof(long);
-        if (current != typeof(bool) && double.TryParse(text, System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out _))
-            return typeof(double);
-        if ((current is null || current == typeof(bool)) && bool.TryParse(text, out _))
-            return typeof(bool);
-        return typeof(string);
-    }
-
-    /// <summary>The type that can read what each of two types can, where null is what no field has decided yet.</summary>
-    private static Type? WiderType(Type? a, Type? b)
-    {
-        if (a is null || b is null || a == b)
-            return a ?? b;
-        int size = Math.Max(Size(a), Size(b));
-        return Size(a) < 0 || Size(b) < 0 ? typeof(string) : size == 2 ? typeof(double) : typeof(long);
-
-        static int Size(Type type) => type == typeof(int) ? 0 : type == typeof(long) ? 1 : type == typeof(double) ? 2 : -1;
-    }
-
-    /// <summary>Parse a single CSV record respecting quotes.</summary>
-    internal static string[] ParseLine(string line, char separator, char quote)
-    {
-        var texts = new List<string>();
-        var fields = new CsvFields(line, separator, quote);
-        while (fields.MoveNext())
-            texts.Add(fields.Current.ToString());
-        return [.. texts];
+        return [.. CsvSource.ParseLine(line, options.Separator, options.Quote).Select((_, i) => $"Column{i}")];
     }
 }

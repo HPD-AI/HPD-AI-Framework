@@ -12,6 +12,15 @@ public sealed partial class ColumnData
         return writer.Finish();
     }
 
+    /// <summary>A text column; null is missing.</summary>
+    public static ColumnData FromText(ReadOnlySpan<string?> values, BatchPool? pool = null)
+    {
+        using var builder = new TextBuilder(pool: pool);
+        foreach (var value in values)
+            builder.Append(value);
+        return builder.Finish();
+    }
+
     /// <summary>
     /// A column over your own memory, without a copy. It is not aligned to 64 bytes unless yours is. Do not change the
     /// memory while anything holds it; writing to the column copies it first.

@@ -484,6 +484,9 @@ public sealed class SparseBuilder<T> : IDisposable where T : unmanaged
         for (int i = 0, before = -1; i < indices.Length; before = indices[i++])
             if (indices[i] <= before || indices[i] >= Type.Size)
                 throw new ArgumentException($"Row {Count} has index {indices[i]} after {before}. Indices rise and are below {Type.Size}.");
+        foreach (int position in missing)
+            if ((uint)position >= (uint)values.Length)
+                throw new ArgumentOutOfRangeException(nameof(missing), position, $"Row {Count} has {values.Length} values.");
         int start = _values.Count;
         indices.CopyTo(_indices.Extend(indices.Length));
         values.CopyTo(_values.Extend(values.Length));
