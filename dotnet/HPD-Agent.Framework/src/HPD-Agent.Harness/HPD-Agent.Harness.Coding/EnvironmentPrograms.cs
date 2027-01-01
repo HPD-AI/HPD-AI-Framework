@@ -245,6 +245,7 @@ internal static class EnvironmentPrograms
                 ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics,
             },
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        Console.WriteLine($"TEMPORARY {program} {string.Join(" ", arguments.Take(2)).Split((char)10)[0]}: {result.CompletionKind} {result.ExitCode} {result.Duration} out={System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span)} err={System.Text.Encoding.UTF8.GetString(result.Output.Stderr.CapturedBytes.Span)}");
         return result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Completed or ProcessCompletionKind.Exited
             ? Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span)
             : string.Empty;

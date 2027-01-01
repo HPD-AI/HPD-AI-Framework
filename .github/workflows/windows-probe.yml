@@ -25,4 +25,10 @@ jobs:
         with: { go-version: stable, cache: false }
       - run: python RealTools/install.py
       - run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
-      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~TmpWindowsProbe" --logger "console;verbosity=detailed"
+      - shell: pwsh
+        run: |
+          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+          Add-Type -Namespace N -Name P -MemberDefinition '[DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] public static extern IntPtr CreateFileW(string n,uint a,uint s,IntPtr p,uint d,uint f,IntPtr t); [DllImport("advapi32.dll")] public static extern uint GetSecurityInfo(IntPtr h,int o,uint i,IntPtr a,IntPtr b,IntPtr c,IntPtr d,out IntPtr sd); [DllImport("advapi32.dll",CharSet=CharSet.Unicode)] public static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr sd,uint r,uint i,out IntPtr s,out uint l);'
+          $h = [N.P]::CreateFileW('\\.\NUL', 0x20000, 3, 0, 3, 0, 0); $sd = [IntPtr]::Zero; $e = [N.P]::GetSecurityInfo($h, 6, 4, 0, 0, 0, 0, [ref]$sd); $p = [IntPtr]::Zero; $l = 0
+          [void][N.P]::ConvertSecurityDescriptorToStringSecurityDescriptorW($sd, 1, 4, [ref]$p, [ref]$l); "NUL: $e " + [Runtime.InteropServices.Marshal]::PtrToStringUni($p)
+      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~TmpWindowsProbe|FullyQualifiedName~RealLanguageServerTests.A" --logger "console;verbosity=detailed"
