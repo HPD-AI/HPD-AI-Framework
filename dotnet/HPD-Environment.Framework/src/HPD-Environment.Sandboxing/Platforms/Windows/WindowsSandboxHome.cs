@@ -2,16 +2,15 @@ namespace HPD.Environment.Sandboxing.Platforms.Windows;
 
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
-using System.Security.Principal;
 
 /// <summary>
 /// The home folder of an AppContainer, deleted with it. It can read nothing of the user's own, so programs that keep settings, caches or temporary
 /// files there find an empty one and not a closed one, at which many end.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsSandboxHome(SecurityIdentifier sid) : IDisposable
+internal sealed class WindowsSandboxHome(WindowsAppContainerProfile profile) : IDisposable
 {
-    private readonly WindowsSandboxWorkspace _folder = WindowsSandboxWorkspace.Create(sid);
+    private readonly WindowsSandboxWorkspace _folder = WindowsSandboxWorkspace.Create(profile.Sid);
 
     public string Path => _folder.Path;
 
@@ -22,6 +21,9 @@ internal sealed class WindowsSandboxHome(SecurityIdentifier sid) : IDisposable
     {
         string drive = System.IO.Path.GetPathRoot(Path)!.TrimEnd('\\');
         string temporary = Temporary;
+        // Windows itself gives a process of an AppContainer other values for LOCALAPPDATA, TEMP and TMP: these folders in the LOCALAPPDATA it gets.
+        // It makes them only in the user's.
+        In("AppData", "Local", "Packages", profile.Name, "AC", "Temp");
         var variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["USERPROFILE"] = Path,
@@ -35,6 +37,7 @@ internal sealed class WindowsSandboxHome(SecurityIdentifier sid) : IDisposable
             ["DOTNET_CLI_HOME"] = Path,
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
             ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
+            ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
             ["NUGET_PACKAGES"] = In(".nuget", "packages"),
             ["NUGET_HTTP_CACHE_PATH"] = In(".nuget", "http"),
         };

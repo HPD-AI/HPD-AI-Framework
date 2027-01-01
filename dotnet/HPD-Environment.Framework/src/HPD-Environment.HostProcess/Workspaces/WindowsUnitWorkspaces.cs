@@ -178,7 +178,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         private WindowsSandboxHome? _home;
 
         /// <summary>Made for the first process.</summary>
-        public WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(Profile.Sid);
+        public WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(Profile);
 
         public WindowsNetworkRelay? Relay { get; set; }
 

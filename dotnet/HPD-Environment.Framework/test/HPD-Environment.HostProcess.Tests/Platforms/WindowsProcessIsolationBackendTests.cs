@@ -538,7 +538,7 @@ public sealed class WindowsProcessIsolationBackendTests
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var profile = new WindowsAppContainerProfile();
-        using var home = new WindowsSandboxHome(profile.Sid);
+        using var home = new WindowsSandboxHome(profile);
         await invocation.StartAppContainerAsync(plan, profile, home, [], programs: [], wayOut: null, timeout.Token);
         var result = await invocation.WaitAsync(timeout.Token);
         result.ExitCode.Should().Be(0);
