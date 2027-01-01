@@ -7,6 +7,7 @@ import os
 import pathlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -82,7 +83,8 @@ def tell_folders():
         answer = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True)
         return pathlib.Path(answer.stdout.strip().splitlines()[-1]) if answer.returncode == 0 and answer.stdout.strip() else None
 
-    folders = [downloads, pathlib.Path(sys.prefix), ask("npm", "prefix", "-g"), ask("go", "env", "GOROOT"), home / "go" / "bin", home / ".dotnet" / "tools",
+    node = shutil.which("node")
+    folders = [downloads, pathlib.Path(sys.prefix), pathlib.Path(node).parent if node else None, ask("npm", "prefix", "-g"), ask("go", "env", "GOROOT"), home / "go" / "bin", home / ".dotnet" / "tools",
                home / ".cargo", home / ".rustup", home / "scoop", ask("ruby", "-e", '"puts RbConfig::CONFIG[%q(prefix)]"')]
     closed = [folder for folder in folders if folder and folder.is_dir() and "Program Files" not in str(folder)]
     with open(os.environ.get("GITHUB_ENV", os.devnull), "a", encoding="utf-8") as variables:

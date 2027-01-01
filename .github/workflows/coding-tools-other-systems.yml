@@ -6,7 +6,8 @@ name: Coding tools on other systems
 on:
   push:
     branches: [hpd/coding-tools-check]
-    paths: ['dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests/RealTools/**', '.github/workflows/coding-tools-other-systems.yml']
+    # Starts when this file changes, not with every change of the tests.
+    paths: ['.github/coding-tools-run']
 
 permissions:
   contents: read
