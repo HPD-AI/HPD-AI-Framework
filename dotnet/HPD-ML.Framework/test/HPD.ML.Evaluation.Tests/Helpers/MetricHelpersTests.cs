@@ -1,63 +1,37 @@
 namespace HPD.ML.Evaluation.Tests;
 
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 public class MetricHelpersTests
 {
-    private static HPD.ML.Abstractions.IRow MakeRow(string column, object value)
+    private static T Read<T>(Array values, Func<HPD.ML.Abstractions.ColumnBatch, T[]> read)
     {
-        var schema = new SchemaBuilder()
-            .AddColumn(column, new FieldType(value.GetType()))
-            .Build();
-        return new DictionaryRow(schema, new Dictionary<string, object> { [column] = value });
+        using var data = Table.From((ReadOnlySpan<(string, Array)>)[("x", values)]);
+        return Assert.Single(read(data.Batches[0]));
+    }
+
+    private static double Number(Array values) => Read(values, batch => batch.ReadDoubles("x"));
+
+    private static int Class(Array values) => Read(values, batch => MetricHelpers.ReadClasses(batch, "x"));
+
+    [Fact]
+    public void ToDouble_FromFloat_Converts() => Assert.Equal(-1.5, Number(new[] { -1.5f }));
+
+    [Fact]
+    public void ToDouble_FromInt_Converts() => Assert.Equal(42.0, Number(new[] { 42 }));
+
+    [Fact]
+    public void AClass_IsAWholeNumberOfAnyType()
+    {
+        Assert.Equal(7, Class(new[] { 7u }));
+        Assert.Equal(3, Class(new[] { 3f }));
+        Assert.Equal(3, Class(new[] { 3.0 }));
+        Assert.Equal(3, Class(new[] { 3L }));
+        Assert.Equal(1, Class(new[] { true }));
     }
 
     [Fact]
-    public void ToDouble_FromFloat_Converts()
-    {
-        double result = MakeRow("x", 3.14f).GetValue<double>("x");
-        Assert.Equal(3.14, result, 0.01);
-    }
-
-    [Fact]
-    public void ToDouble_FromInt_Converts()
-    {
-        double result = MakeRow("x", 42).GetValue<double>("x");
-        Assert.Equal(42.0, result, 1e-10);
-    }
-
-    [Fact]
-    public void ToDouble_FromInMemoryFloatColumn_Converts()
-    {
-        using var cursor = TestHelper.Data(("x", new[] { -1.5f })).GetCursor(["x"]);
-        cursor.MoveNext();
-        Assert.Equal(-1.5, cursor.Current.GetValue<double>("x"));
-    }
-
-    [Fact]
-    public void ToInt_FromUint_Converts()
-    {
-        int result = MakeRow("x", 7u).GetValue<int>("x");
-        Assert.Equal(7, result);
-    }
-
-    [Fact]
-    public void ToInt_FromInMemoryColumn_ConvertsWholeNumbers()
-    {
-        Assert.Equal(3, InMemoryRow(new[] { 3f }).GetValue<int>("x"));
-        Assert.Equal(3, InMemoryRow(new[] { 3.0 }).GetValue<int>("x"));
-        Assert.Equal(3, InMemoryRow(new[] { 3L }).GetValue<int>("x"));
-        Assert.Equal(1, InMemoryRow(new[] { true }).GetValue<int>("x"));
-    }
-
-    [Fact]
-    public void ToInt_FromAFraction_Throws()
-        => Assert.Throws<InvalidCastException>(() => InMemoryRow(new[] { 2.7 }).GetValue<int>("x"));
-
-    private static HPD.ML.Abstractions.IRow InMemoryRow(Array values)
-    {
-        using var cursor = TestHelper.Data(("x", values)).GetCursor(["x"]);
-        cursor.MoveNext();
-        return cursor.Current;
-    }
+    public void AFraction_IsNoClass()
+        => Assert.Contains("2.7", Assert.Throws<InvalidOperationException>(() => Class(new[] { 2.7 })).Message);
 }

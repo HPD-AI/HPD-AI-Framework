@@ -1,6 +1,7 @@
 namespace HPD.ML.TimeSeries.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class SsaChangePointDetectorTests
 {
@@ -44,23 +45,16 @@ public class SsaChangePointDetectorTests
             alerting: AlertingMode.RawScore, threshold: 5);
 
         var state = detector.InitializeState();
-        var schema = new HPD.ML.Core.Schema([
-            new HPD.ML.Core.Column("Value", HPD.ML.Core.FieldType.Scalar<float>())
-        ]);
-
         // Fill buffer + stable data
-        for (int i = 0; i < 10; i++)
-        {
-            var row = new HPD.ML.Core.DictionaryRow(schema,
-                new Dictionary<string, object> { ["Value"] = 0f });
-            (state, _) = detector.ProcessRow(state, row);
-        }
+        using var stable = Table.From(("Value", new float[10]));
+        (state, var answers) = detector.Process(state, stable.Batches[0]);
+        answers.Dispose();
 
         // Push spike to trigger alert
         state.LogMartingale = 100; // fake high martingale
-        var spikeRow = new HPD.ML.Core.DictionaryRow(schema,
-            new Dictionary<string, object> { ["Value"] = 500f });
-        (state, _) = detector.ProcessRow(state, spikeRow);
+        using var spike = Table.From(("Value", new[] { 500f }));
+        (state, answers) = detector.Process(state, spike.Batches[0]);
+        answers.Dispose();
 
         Assert.Equal(0, state.LogMartingale);
     }
@@ -72,7 +66,7 @@ public class SsaChangePointDetectorTests
         var detector = new SsaChangePointDetector(p, "Value");
         var data = TestHelper.ConstantData(3);
         var schema = detector.GetOutputSchema(data.Schema);
-        Assert.NotNull(schema.FindByName("MartingaleScore"));
+        Assert.NotNull(schema.Find("MartingaleScore"));
     }
 
     [Fact]

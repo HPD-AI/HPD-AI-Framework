@@ -1,5 +1,9 @@
 namespace HPD.ML.Evaluation.Tests;
 
+using HPD.ML.Core;
+
+using HPD.ML.Abstractions;
+
 public class RegressionMetricsTransformTests
 {
     [Fact]
@@ -93,10 +97,10 @@ public class RegressionMetricsTransformTests
     {
         var transform = new RegressionMetricsTransform();
         var schema = transform.GetOutputSchema(
-            new HPD.ML.Core.SchemaBuilder().AddColumn<float>("dummy").Build());
+            new DataSchema(new DataField("dummy", DataType.Float32)));
 
         foreach (var name in new[] { "MAE", "MSE", "RMSE", "RSquared", "AdjustedRSquared" })
-            Assert.NotNull(schema.FindByName(name));
+            Assert.NotNull(schema.Find(name));
     }
 
     [Fact]
@@ -110,5 +114,16 @@ public class RegressionMetricsTransformTests
         Assert.True(double.IsFinite(TestHelper.ReadMetric(metrics, "MAE")));
         Assert.True(double.IsFinite(TestHelper.ReadMetric(metrics, "MSE")));
         Assert.True(double.IsFinite(TestHelper.ReadMetric(metrics, "RMSE")));
+    }
+
+    [Fact]
+    public void AMissingScore_IsRefused_AndItsRowIsNamed_InALaterBatchToo()
+    {
+        var scores = Enumerable.Range(0, 5000).Select(i => i == 4500 ? (double?)null : i).ToArray();
+        using var data = Table.From(("Label", new double[5000]), ("Score", scores));
+
+        var error = Assert.Throws<InvalidOperationException>(() => new RegressionMetricsTransform().Apply(data));
+
+        Assert.Contains("Row 4500 of 'Score' has no value", error.Message);
     }
 }

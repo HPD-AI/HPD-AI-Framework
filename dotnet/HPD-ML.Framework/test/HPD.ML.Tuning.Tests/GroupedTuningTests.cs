@@ -8,11 +8,11 @@ using HPD.ML.Tuning;
 
 public class GroupedTuningTests
 {
-    private static InMemoryDataHandle Searches()
+    private static Table Searches()
     {
         var random = new Random(1);
         var x = Enumerable.Range(0, 400).Select(_ => new[] { (float)random.NextDouble(), (float)random.NextDouble() }).ToArray();
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Features", x),
             ("Label", x.Select(v => MathF.Round(v[0] * 3)).ToArray()),
             ("Query", Enumerable.Range(0, 400).Select(i => $"q{i / 8}").ToArray()));
@@ -23,18 +23,14 @@ public class GroupedTuningTests
     private static ILearner Ranker(int leaves = 4)
         => ILearner.LightGbmRanking(options: new() { GroupColumn = "Query", NumberOfIterations = 10, NumberOfLeaves = leaves, Seed = 1 });
 
-    private static double[] Scores(IEnumerable<CrossValidationFold> folds) => [.. folds.Select(f =>
-    {
-        using var cursor = f.Metrics.GetCursor(["NDCG@3"]);
-        Assert.True(cursor.MoveNext());
-        return cursor.Current.GetValue<double>("NDCG@3");
-    })];
+    private static double[] Scores(IEnumerable<CrossValidationFold> folds)
+        => [.. folds.Select(f => Assert.Single(f.Metrics.ReadDoubles("NDCG@3")))];
 
     /// <summary>Records which searches it was trained on and applied to.</summary>
     private sealed class Watched(ILearner inner, List<(HashSet<string> Train, HashSet<string> Test)> seen) : ILearner, IHasGroups
     {
         public IReadOnlyList<string> GroupColumns => ((IHasGroups)inner).GroupColumns;
-        public ISchema GetOutputSchema(ISchema inputSchema) => inner.GetOutputSchema(inputSchema);
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IObservable<ProgressEvent> Progress => inner.Progress;
 
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
@@ -44,20 +40,13 @@ public class GroupedTuningTests
             return new Model(new LambdaWatch(model.Transform, data => seen.Add((trained, Queries(data)))), model.Parameters, Contract: null);
         }
 
-        private static HashSet<string> Queries(IDataHandle data)
-        {
-            var queries = new HashSet<string>();
-            using var cursor = data.GetCursor(["Query"]);
-            while (cursor.MoveNext())
-                queries.Add(cursor.Current.GetValue<string>("Query"));
-            return queries;
-        }
+        private static HashSet<string> Queries(IDataHandle data) => [.. data.ReadTexts("Query").Select(query => query!)];
     }
 
     private sealed class LambdaWatch(ITransform inner, Action<IDataHandle> onApply) : ITransform
     {
         public TransformProperties Properties => inner.Properties;
-        public ISchema GetOutputSchema(ISchema inputSchema) => inner.GetOutputSchema(inputSchema);
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IDataHandle Apply(IDataHandle input)
         {
             onApply(input);

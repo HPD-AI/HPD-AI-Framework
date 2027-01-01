@@ -40,8 +40,8 @@ public class TypedMetricsTests
     {
         var (transform, data, typed) = Assert.Single(Pairs, p => p.Transform.GetType() == transformType);
         var metrics = transform.Apply(data);
-        var columns = metrics.Schema.Columns.Select(c => c.Name).ToList();
-        Assert.Equal(transform.GetOutputSchema(data.Schema).Columns.Select(c => c.Name), columns);
+        var columns = metrics.Schema.Fields.Select(c => c.Name).ToList();
+        Assert.Equal(transform.GetOutputSchema(data.Schema).Fields.Select(c => c.Name), columns);
 
         foreach (var column in columns)
         {

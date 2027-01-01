@@ -44,16 +44,15 @@ public sealed class SsaAnomalyLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var extra = new Schema([
-            new Column("Alert", FieldType.Scalar<bool>()),
-            new Column("RawScore", FieldType.Scalar<float>()),
-            new Column("PValue", FieldType.Scalar<float>()),
-            new Column("MartingaleScore", FieldType.Scalar<float>())
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
-    }
+    private static readonly DataField[] Added =
+    [
+        new("Alert", DataType.Bool),
+        new("RawScore", DataType.Float32),
+        new("PValue", DataType.Float32),
+        new("MartingaleScore", DataType.Float32)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {

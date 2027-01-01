@@ -2,6 +2,7 @@ namespace HPD.ML.TimeSeries.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 public static class TestHelper
 {
@@ -12,7 +13,7 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = (float)(amplitude * Math.Sin(2 * Math.PI * i / period) + noise * (rng.NextDouble() - 0.5));
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate constant data with a spike at a given index.</summary>
@@ -21,7 +22,7 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = i == spikeIndex ? spikeValue : baseline;
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate data with a mean shift at the given index.</summary>
@@ -31,7 +32,7 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = (i < shiftIndex ? meanBefore : meanAfter) + (float)(noise * (rng.NextDouble() - 0.5));
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate constant data.</summary>
@@ -39,7 +40,7 @@ public static class TestHelper
     {
         var values = new float[n];
         Array.Fill(values, value);
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate random noise data.</summary>
@@ -49,7 +50,7 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = (float)(rng.NextDouble() * 2 - 1);
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate linear trend data.</summary>
@@ -58,7 +59,7 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = (float)(slope * i + intercept);
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
     /// <summary>Generate repeating seasonal pattern + optional trend.</summary>
@@ -67,27 +68,12 @@ public static class TestHelper
         var values = new float[n];
         for (int i = 0; i < n; i++)
             values[i] = (float)(pattern[i % period] + trendSlope * i);
-        return InMemoryDataHandle.FromColumns(("Value", values));
+        return Table.From(("Value", values));
     }
 
-    public static int CountRows(IDataHandle data)
-    {
-        int count = 0;
-        var allCols = data.Schema.Columns.Select(c => c.Name);
-        using var cursor = data.GetCursor(allCols);
-        while (cursor.MoveNext()) count++;
-        return count;
-    }
+    public static int CountRows(IDataHandle data) => data.ReadValues(data.Schema[0].Name).Length;
 
-    public static List<T> CollectColumn<T>(IDataHandle data, string columnName)
-    {
-        var result = new List<T>();
-        var allCols = data.Schema.Columns.Select(c => c.Name);
-        using var cursor = data.GetCursor(allCols);
-        while (cursor.MoveNext())
-            result.Add(cursor.Current.GetValue<T>(columnName));
-        return result;
-    }
+    public static List<T> CollectColumn<T>(IDataHandle data, string columnName) => data.Values<T>(columnName);
 
     public static List<float> CollectFloat(IDataHandle data, string columnName)
         => CollectColumn<float>(data, columnName);

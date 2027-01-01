@@ -1,6 +1,5 @@
 namespace HPD.ML.Evaluation;
 
-using System.Numerics.Tensors;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -10,7 +9,7 @@ using HPD.ML.Core;
 public static class PermutationFeatureImportance
 {
     /// <summary>
-    /// One row for each column, with "FeatureName", "Importance" and "ImportanceStdDev". The importance is how much worse
+    /// One row for each column, to dispose, with "FeatureName", "Importance" and "ImportanceStdDev". The importance is how much worse
     /// the metric gets on average, in its own units. So higher is more important, for an error such as "RMSE" too. It is
     /// about 0 for a column that the model does not need, and can be a little below. It is NaN if the metric is.
     /// </summary>
@@ -26,7 +25,7 @@ public static class PermutationFeatureImportance
     /// <exception cref="ArgumentException">
     /// There is no such metric or column, or it is not known which way the metric is better.
     /// </exception>
-    public static IDataHandle Compute(
+    public static Table Compute(
         IModel model,
         IDataHandle data,
         ITransform metricsTransform,
@@ -39,23 +38,19 @@ public static class PermutationFeatureImportance
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(permutations, 1);
         foreach (var column in featureColumns)
-            if (data.Schema.FindByName(column) is null)
+            if (data.Schema.Find(column) is null)
                 throw new ArgumentException(
-                    $"There is no column '{column}' to shuffle. The data has: {string.Join(", ", data.Schema.Columns.Select(c => c.Name))}.",
+                    $"There is no column '{column}' to shuffle. The data has: {string.Join(", ", data.Schema.Fields.Select(c => c.Name))}.",
                     nameof(featureColumns));
 
-        // Baseline metric
-        var baselinePredictions = model.Transform.Apply(data);
-        var baselineMetrics = metricsTransform.Apply(baselinePredictions);
-        double baselineScore = MetricHelpers.ReadMetric(baselineMetrics, metricName);
+        ct.ThrowIfCancellationRequested();
+        using var rows = data.ToTable(ct: ct);
+        double baselineScore = MetricHelpers.Measure(metricsTransform, model.Transform.Apply(rows), metricName);
         double worse = MetricGoals.Of(metricName, goal) == MetricGoal.Minimize ? 1 : -1;
 
         var featureNames = new List<string>();
         var importances = new List<double>();
         var stdDevs = new List<double>();
-
-        // Materialize data once for efficient column access
-        var materialized = data.Materialize();
 
         foreach (var featureCol in featureColumns)
         {
@@ -66,10 +61,8 @@ public static class PermutationFeatureImportance
                 ct.ThrowIfCancellationRequested();
                 int permSeed = seed.HasValue ? seed.Value + p : Random.Shared.Next();
 
-                var shuffled = new ShuffledColumnDataHandle(materialized, featureCol, permSeed);
-                var predictions = model.Transform.Apply(shuffled);
-                var metrics = metricsTransform.Apply(predictions);
-                double score = MetricHelpers.ReadMetric(metrics, metricName);
+                using var shuffled = Shuffled(rows, featureCol, permSeed);
+                double score = MetricHelpers.Measure(metricsTransform, model.Transform.Apply(shuffled), metricName);
                 losses.Add(worse * (score - baselineScore));
             }
 
@@ -81,142 +74,34 @@ public static class PermutationFeatureImportance
                 : 0);
         }
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("FeatureName", featureNames.ToArray()),
             ("Importance", importances.ToArray()),
             ("ImportanceStdDev", stdDevs.ToArray()));
     }
-}
 
-/// <summary>
-/// A DataHandle wrapper that lazily shuffles a single column via cursor remapping.
-/// Avoids materializing and copying the entire dataset.
-/// </summary>
-internal sealed class ShuffledColumnDataHandle : IDataHandle
-{
-    private readonly IDataHandle _source;
-    private readonly string _shuffleColumn;
-    private readonly int[] _permutation;
-
-    public ShuffledColumnDataHandle(IDataHandle source, string shuffleColumn, int seed)
+    /// <summary>The rows with the values of one column moved among them; the other columns are shared.</summary>
+    internal static Table Shuffled(Table data, string column, int seed)
     {
-        _source = source;
-        _shuffleColumn = shuffleColumn;
+        var order = new long[data.RowCount!.Value];
+        for (int i = 0; i < order.Length; i++)
+            order[i] = i;
+        new Random(seed).Shuffle(order);
 
-        // Build shuffle permutation
-        int n = (int)(source.RowCount ?? 0);
-        _permutation = Enumerable.Range(0, n).ToArray();
-        var rng = new Random(seed);
-        rng.Shuffle(_permutation);
-    }
-
-    public ISchema Schema => _source.Schema;
-    public long? RowCount => _source.RowCount;
-    public OrderingPolicy Ordering => _source.Ordering;
-    public MaterializationCapabilities Capabilities => _source.Capabilities;
-
-    public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
-    {
-        var cols = columnsNeeded.ToArray();
-        bool needsShuffle = cols.Contains(_shuffleColumn);
-        if (!needsShuffle)
-            return _source.GetCursor(cols);
-
-        return new ShuffledCursor(_source, cols, _shuffleColumn, _permutation);
-    }
-
-    public IDataHandle Materialize() => this;
-
-    public async IAsyncEnumerable<IRow> StreamRows(
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
-    {
-        using var cursor = GetCursor(Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext())
+        int shuffled = data.Schema.IndexOf(column);
+        using var alone = data.Select(column).ToTable();
+        using var moved = order.Length == 0 ? null : alone.Gather(order);
+        var batches = new ColumnBatch[data.Batches.Count];
+        int start = 0;
+        for (int b = 0; b < batches.Length; b++)
         {
-            ct.ThrowIfCancellationRequested();
-            yield return cursor.Current;
+            var source = data.Batches[b];
+            var columns = new ColumnData[data.Schema.Count];
+            for (int c = 0; c < columns.Length; c++)
+                columns[c] = c == shuffled ? moved![0].Slice(start, source.Rows) : source[c].Retain();
+            batches[b] = new(data.Schema, columns, source.Rows, b, source.Sources);
+            start += source.Rows;
         }
+        return Table.From(data.Schema, batches);
     }
-
-    public bool TryGetColumnBatch<T>(string columnName, int startRow, int rowCount,
-        out ReadOnlyTensorSpan<T> batch) where T : unmanaged, System.Numerics.INumber<T>
-    {
-        batch = default;
-        return false;
-    }
-}
-
-internal sealed class ShuffledCursor : IRowCursor
-{
-    private readonly IRowCursor _sourceCursor;
-    private readonly string _shuffleColumn;
-    private int _position = -1;
-
-    public ShuffledCursor(IDataHandle source, string[] columns, string shuffleColumn, int[] permutation)
-    {
-        _shuffleColumn = shuffleColumn;
-        _sourceCursor = source.GetCursor(columns);
-        _shuffledValues = ReadShuffledValues(source, shuffleColumn, permutation);
-    }
-
-    private readonly object[] _shuffledValues;
-
-    private static object[] ReadShuffledValues(IDataHandle source, string column, int[] permutation)
-    {
-        var values = new object[permutation.Length];
-        using var cursor = source.GetCursor([column]);
-        int idx = 0;
-        while (cursor.MoveNext() && idx < values.Length)
-        {
-            values[idx] = LateValue.Of(cursor.Current, column)!;
-            idx++;
-        }
-
-        // Apply permutation
-        var result = new object[values.Length];
-        for (int i = 0; i < permutation.Length; i++)
-            result[i] = values[permutation[i]];
-        return result;
-    }
-
-    public IRow Current => new ShuffledRow(_sourceCursor.Current, _shuffleColumn, _shuffledValues, _position);
-
-    public bool MoveNext()
-    {
-        _position++;
-        return _sourceCursor.MoveNext();
-    }
-
-    public void Dispose()
-    {
-        _sourceCursor.Dispose();
-    }
-}
-
-internal sealed class ShuffledRow : IRow
-{
-    private readonly IRow _inner;
-    private readonly string _shuffleColumn;
-    private readonly object[] _shuffledValues;
-    private readonly int _position;
-
-    public ShuffledRow(IRow inner, string shuffleColumn, object[] shuffledValues, int position)
-    {
-        _inner = inner;
-        _shuffleColumn = shuffleColumn;
-        _shuffledValues = shuffledValues;
-        _position = position;
-    }
-
-    public ISchema Schema => _inner.Schema;
-
-    public T GetValue<T>(string columnName) where T : allows ref struct
-        => columnName == _shuffleColumn
-            ? RowValue.Convert<T>(_shuffledValues[_position], columnName)
-            : _inner.GetValue<T>(columnName);
-
-    public bool TryGetValue<T>(string columnName, out T value) where T : allows ref struct
-        => columnName == _shuffleColumn
-            ? RowValue.TryConvert(_shuffledValues[_position], out value)
-            : _inner.TryGetValue(columnName, out value);
 }

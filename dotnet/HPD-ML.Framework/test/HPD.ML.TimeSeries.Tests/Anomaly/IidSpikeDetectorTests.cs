@@ -34,9 +34,9 @@ public class IidSpikeDetectorTests
         var detector = new IidSpikeDetector();
         var output = detector.Apply(data);
         var schema = output.Schema;
-        Assert.NotNull(schema.FindByName("Alert"));
-        Assert.NotNull(schema.FindByName("RawScore"));
-        Assert.NotNull(schema.FindByName("PValue"));
+        Assert.NotNull(schema.Find("Alert"));
+        Assert.NotNull(schema.Find("RawScore"));
+        Assert.NotNull(schema.Find("PValue"));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class IidSpikeDetectorTests
         var detector = new IidSpikeDetector();
         var outputSchema = detector.GetOutputSchema(data.Schema);
         // Input has "Value", output adds Alert, RawScore, PValue = 4 total
-        Assert.Equal(4, outputSchema.Columns.Count);
+        Assert.Equal(4, outputSchema.Count);
     }
 
     [Fact]

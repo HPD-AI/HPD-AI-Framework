@@ -1,6 +1,3 @@
-using System.Numerics;
-using System.Numerics.Tensors;
-using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -8,7 +5,7 @@ namespace HPD.ML.TimeSeries;
 
 /// <summary>
 /// Adapts an IScanTransform&lt;TState&gt; into an ITransform by managing state internally.
-/// The DataHandle returned by Apply() processes rows sequentially, maintaining state.
+/// The data that Apply() gives passes the rows in their stored order through one state.
 /// </summary>
 public sealed class ScanTransformAdapter<TState> : IScanning, IRequiresColumns, IProvidesSessions
 {
@@ -23,11 +20,11 @@ public sealed class ScanTransformAdapter<TState> : IScanning, IRequiresColumns, 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => (_scan as IRequiresColumns)?.RequiredColumns ?? [];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => _scan.GetOutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => _scan.GetOutputSchema(inputSchema);
 
     public IReadOnlyList<string> OperationNames => (_scan as IProvidesOperations)?.OperationNames ?? [];
 
-    public IReadOnlyList<ModelOperation> Operations(ISchema trainedOn)
+    public IReadOnlyList<ModelOperation> Operations(DataSchema trainedOn)
         => (_scan as IProvidesOperations)?.Operations(trainedOn) ?? [];
 
     public IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings)
@@ -36,82 +33,12 @@ public sealed class ScanTransformAdapter<TState> : IScanning, IRequiresColumns, 
     public IScanning Scanning(string operation, IReadOnlyDictionary<string, object> settings)
         => ((IProvidesSessions)_scan).Scanning(operation, settings);
 
-    public IDataHandle Answer(string operation, IRow? last, long rows)
+    public IDataHandle Answer(string operation, ColumnBatch? last, long rows)
         => ((IProvidesSessions)_scan).Answer(operation, last, rows);
 
     public IScanState Start() => _scan.Start();
 
     public IScanState Resume(System.Buffers.ReadOnlySequence<byte> saved) => _scan.Resume(saved);
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ScanDataHandle<TState>(_scan, input);
-}
-
-internal sealed class ScanDataHandle<TState> : IDataHandle
-{
-    private readonly IScanTransform<TState> _scan;
-    private readonly IDataHandle _input;
-
-    public ScanDataHandle(IScanTransform<TState> scan, IDataHandle input)
-    {
-        _scan = scan;
-        _input = input;
-    }
-
-    public ISchema Schema => _scan.GetOutputSchema(_input.Schema);
-    public long? RowCount => _input.RowCount;
-    public OrderingPolicy Ordering => OrderingPolicy.StrictlyOrdered;
-    public MaterializationCapabilities Capabilities => MaterializationCapabilities.CursorOnly;
-
-    public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
-        => new ScanCursor<TState>(_scan, _input.GetCursor(columnsNeeded));
-
-    public IDataHandle Materialize()
-        => new CursorDataHandle(Schema, GetCursor, RowCount, Ordering).Materialize();
-
-    public async IAsyncEnumerable<IRow> StreamRows(
-        [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        var allColumns = Schema.Columns.Select(c => c.Name);
-        using var cursor = GetCursor(allColumns);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return cursor.Current;
-        }
-    }
-
-    public bool TryGetColumnBatch<T>(
-        string columnName, int startRow, int rowCount,
-        out ReadOnlyTensorSpan<T> batch) where T : unmanaged, INumber<T>
-    {
-        batch = default;
-        return false;
-    }
-}
-
-internal sealed class ScanCursor<TState> : IRowCursor
-{
-    private readonly IScanTransform<TState> _scan;
-    private readonly IRowCursor _inner;
-    private TState _state;
-    private IRow? _current;
-
-    public ScanCursor(IScanTransform<TState> scan, IRowCursor inner)
-    {
-        _scan = scan;
-        _inner = inner;
-        _state = scan.InitializeState();
-    }
-
-    public IRow Current => _current ?? throw new InvalidOperationException("Call MoveNext first.");
-
-    public bool MoveNext()
-    {
-        if (!_inner.MoveNext()) return false;
-        (_state, _current) = _scan.ProcessRow(_state, _inner.Current);
-        return true;
-    }
-
-    public void Dispose() => _inner.Dispose();
+    public IDataHandle Apply(IDataHandle input) => input.Scan(this);
 }

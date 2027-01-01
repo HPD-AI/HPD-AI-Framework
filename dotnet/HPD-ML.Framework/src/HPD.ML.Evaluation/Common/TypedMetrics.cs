@@ -104,27 +104,16 @@ public sealed record RankingMetrics
     public IReadOnlyDictionary<int, double> DCG { get; }
 }
 
-/// <summary>Reads the single row of a metric transform's output.</summary>
-internal readonly struct MetricReader : IDisposable
+/// <summary>Reads the single row of a metric transform's output, which it disposes.</summary>
+internal readonly struct MetricReader(IDataHandle metrics) : IDisposable
 {
-    private readonly ISchema _schema;
-    private readonly IRowCursor _cursor;
-
-    public MetricReader(IDataHandle metrics)
-    {
-        _schema = metrics.Schema;
-        _cursor = metrics.GetCursor(_schema.Columns.Select(c => c.Name));
-        if (!_cursor.MoveNext())
-            throw new InvalidOperationException("The metric transform returned no row.");
-    }
-
-    public double Read(string metric) => _cursor.Current.GetValue<double>(metric);
+    public double Read(string metric) => MetricHelpers.ReadMetric(metrics, metric);
 
     /// <summary>The columns named <c>metric@level</c>, by level.</summary>
     public IReadOnlyDictionary<int, double> ReadLevels(string metric)
     {
         var levels = new SortedDictionary<int, double>();
-        foreach (var column in _schema.Columns)
+        foreach (var column in metrics.Schema.Fields)
         {
             if (column.Name.StartsWith(metric + "@", StringComparison.Ordinal))
                 levels[int.Parse(column.Name.AsSpan(metric.Length + 1), System.Globalization.CultureInfo.InvariantCulture)] = Read(column.Name);
@@ -132,5 +121,5 @@ internal readonly struct MetricReader : IDisposable
         return levels.AsReadOnly();
     }
 
-    public void Dispose() => _cursor.Dispose();
+    public void Dispose() => (metrics as IDisposable)?.Dispose();
 }
