@@ -489,7 +489,7 @@ internal sealed class CallBridgeLane
 
     /// <summary>
     /// Gives pictures that leave the spacing they were captured with. Several may leave at once, because they arrived so or waited
-    /// for the same sound; stamped with the time now, the sender would take them for a source that is too fast and skip some.
+    /// for the same sound; stamped with the time now, the viewer would show them at once too.
     /// </summary>
     internal sealed class PictureSpacing
     {

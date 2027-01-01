@@ -22,6 +22,8 @@ internal sealed class BridgeHarness : ICallBridgeTap
     private readonly List<WebRtcCall> pages = [];
     private readonly List<object?[]> handed = [];
     private readonly List<double[]> phoneHeard = [];
+    private readonly Flow pageVoice = new();
+    private readonly Flow phoneVoice = new();
     private bool armed;
     private bool phoneNext;
     private CallBridge? bridge;
@@ -56,6 +58,8 @@ internal sealed class BridgeHarness : ICallBridgeTap
                 (bridge, first, second, error) = (null, null, null, null);
                 handed.Clear();
                 phoneHeard.Clear();
+                pageVoice.Clear();
+                phoneVoice.Clear();
             }
         }
 
@@ -184,6 +188,17 @@ internal sealed class BridgeHarness : ICallBridgeTap
         }
     }
 
+    public void OnAudio(Call from, CallBridgeMedia medium, in AudioFrameView frame)
+    {
+        lock (gate)
+        {
+            if (medium == CallBridgeMedia.Voice && ReferenceEquals(from, first))
+            {
+                pageVoice.Add(Now(), frame.Data, frame.SamplesPerChannel * 1000.0 / frame.Format.SampleRate, frame.RecoveryKind);
+            }
+        }
+    }
+
     public object Status(int handedFrom, int heardFrom)
     {
         lock (gate)
@@ -201,6 +216,8 @@ internal sealed class BridgeHarness : ICallBridgeTap
                 second = Leg(second),
                 handed = handed.Skip(handedFrom).ToArray(),
                 phoneHeard = phoneHeard.Skip(heardFrom).ToArray(),
+                pageVoice = pageVoice.Last(4000),
+                phoneVoice = phoneVoice.Last(4000),
                 processorSeconds = process.TotalProcessorTime.TotalSeconds,
                 at = Now()
             };
@@ -236,6 +253,40 @@ internal sealed class BridgeHarness : ICallBridgeTap
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    // How a sound came in: when each piece did, how long it is, whether it is quiet, and whether it was made up for a loss.
+    private sealed class Flow
+    {
+        private readonly List<(long At, double Ms, bool Quiet, bool Recovered)> pieces = [];
+
+        public void Clear() => pieces.Clear();
+
+        public void Add(long at, ReadOnlySpan<byte> pcm, double milliseconds, AudioRecoveryKind recovery)
+        {
+            int loudest = 0;
+            for (int i = 0; i + 1 < pcm.Length; i += 2)
+            {
+                loudest = Math.Max(loudest, Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(pcm[i..])));
+            }
+
+            pieces.Add((at, milliseconds, loudest < 500, recovery != AudioRecoveryKind.None));
+        }
+
+        /// <summary>The last <paramref name="span"/> ms: a source that keeps up gives as many ms of sound.</summary>
+        public object Last(int span)
+        {
+            long from = Now() - span;
+            var last = pieces.Where(piece => piece.At >= from).ToList();
+            return new
+            {
+                ofMs = span,
+                soundMs = Math.Round(last.Sum(piece => piece.Ms)),
+                quietMs = Math.Round(last.Where(piece => piece.Quiet).Sum(piece => piece.Ms)),
+                recoveredMs = Math.Round(last.Where(piece => piece.Recovered).Sum(piece => piece.Ms)),
+                longestWaitMs = last.Zip(last.Skip(1), (one, next) => next.At - one.At).DefaultIfEmpty().Max()
+            };
+        }
+    }
 
     // A phone on loopback with its own call host: it sends a 600 Hz tone and measures the browser's 440 Hz tone.
     private sealed class Phone
@@ -298,6 +349,11 @@ internal sealed class BridgeHarness : ICallBridgeTap
         await foreach (AudioFrame frame in call.Audio.ReadAsync(cancellationToken))
         {
             ReadOnlySpan<byte> data = frame.Data.Span;
+            lock (gate)
+            {
+                phoneVoice.Add(Now(), data, frame.Duration.TotalMilliseconds, frame.RecoveryKind);
+            }
+
             for (int offset = 0; offset + 1 < data.Length; offset += 2 * frame.Format.ChannelCount)
             {
                 held.Add(BinaryPrimitives.ReadInt16LittleEndian(data[offset..]));

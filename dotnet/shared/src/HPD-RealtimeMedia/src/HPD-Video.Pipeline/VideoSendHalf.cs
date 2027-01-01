@@ -316,7 +316,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             kept = null;
             fresh = false;
             admitted = false;
-            frameDue = null;
+            frameRateLimit.Reset();
             picture++;
             startsPicture = true;
         }

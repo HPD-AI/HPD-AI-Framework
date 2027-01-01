@@ -503,9 +503,10 @@ public sealed class TypeScriptSdkGenerator
           with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
         - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
           and Safari 27.2, measured between two connections in one page.
-        - Firefox: after a network was gone for some seconds, the call may come back as a new one (`restarted`)
-          where Chrome continues the old one. Firefox 161 fails a connection's encryption for good when its data
-          channel sends its 30 s heartbeat while an ICE restart has no path yet.
+        - Firefox: after the network was gone, the call may come back as a new one (`restarted`) where Chrome
+          continues the old one. Its data channel sends a heartbeat about every 30 s, and Firefox 161 fails the
+          connection's encryption for good when one falls in the time an ICE restart has no path. So a short
+          outage mostly keeps the call, and one of half a minute or more does not.
         - Firefox 161 gathers no candidates in the second and later pages opened at `localhost`, so a call does not
           connect there. Open the page at `127.0.0.1` while developing.
 
@@ -521,9 +522,9 @@ public sealed class TypeScriptSdkGenerator
         `mid` first appears and holds while the section lives. An audio section that is not named is the voice if
         no living section is, a video section the camera; any other unnamed section is answered inactive. So a
         page with a microphone and a camera sends no names, and one that shares a screen or its sound must. The
-        order of the sections says nothing. The answer names its sections in the same way. Lip sync, and turning video off
-        and on, are verified in Chromium only. Without the data channel `hpd` such a page is asked nothing and
-        sends as it decides; the server still drops what it does not want.
+        order of the sections says nothing. The answer names its sections in the same way. Without the data
+        channel `hpd` such a page is asked nothing and sends as it decides; the server still drops what it does
+        not want.
 
         ## Breaking changes from 0.2.2
 

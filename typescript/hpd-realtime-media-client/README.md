@@ -236,8 +236,9 @@ Each offer says what its sections are, by their `mid`, beside `sdp`:
 `mid` first appears and holds while the section lives. An audio section that is not named is the voice if
 no living section is, a video section the camera; any other unnamed section is answered inactive. So a
 page with a microphone and a camera sends no names, and one that shares a screen or its sound must. The
-order of the sections says nothing. The answer names its sections in the same way. Without the data channel `hpd` such a page is asked nothing and
-sends as it decides; the server still drops what it does not want.
+order of the sections says nothing. The answer names its sections in the same way. Without the data
+channel `hpd` such a page is asked nothing and sends as it decides; the server still drops what it does
+not want.
 
 ## Breaking changes from 0.2.2
 

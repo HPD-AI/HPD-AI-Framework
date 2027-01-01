@@ -296,6 +296,45 @@ public sealed class SendCaptureTests
 
     // Design section 6.2, first row: the allocation is paused, or CanSend is false.
     [Fact]
+    public void ASourceThatWasLate_CatchesUpToItsAverage_WithoutLosingAFrame()
+    {
+        // 30 a second, but every tenth frame comes 60 ms late and the ones after it with it or on time.
+        var limit = new FrameRateLimit();
+        for (int i = 0; i < 300; i++)
+        {
+            double late = (i % 10) switch { 7 => 60, 8 => 28, _ => 0 };
+            Assert.True(limit.Take(Ms((i * 1000 / 30d) + late), 30), $"frame {i}");
+        }
+    }
+
+    [Theory]
+    [InlineData(30.0, 60.0, 38)] // what the credit of 250 ms gives beside the 30 of the second
+    [InlineData(5.0, 30.0, 7)] // below 4 a second and a little above, one interval or 250 ms
+    public void AfterAPause_TheSourceMaySpendTheCreditOnly(double wanted, double source, int most)
+    {
+        var limit = new FrameRateLimit();
+        Assert.True(limit.Take(TimeSpan.Zero, wanted));
+        int taken = 0;
+        for (int i = 0; i < source; i++)
+        {
+            taken += limit.Take(Ms(10_000 + (i * 1000 / source)), wanted) ? 1 : 0;
+        }
+
+        Assert.InRange(taken, (int)wanted, most);
+    }
+
+    [Fact]
+    public void AClockThatJumpsBack_OrARateThatRises_StartsThePaceAnew()
+    {
+        var limit = new FrameRateLimit();
+        Assert.True(limit.Take(TimeSpan.FromSeconds(50), 30));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(1), 30));
+        Assert.False(limit.Take(TimeSpan.FromSeconds(1) + Ms(16), 30));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(2), 1));
+        Assert.True(limit.Take(TimeSpan.FromSeconds(2) + Ms(34), 30));
+    }
+
+    [Fact]
     public async Task WhileTheSenderCannotSend_TheNewestFrameIsKept_AndSentOnResumeWithoutAKeyFrame()
     {
         await using SendRig rig = await SendRig.CreateAsync();

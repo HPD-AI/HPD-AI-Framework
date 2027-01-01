@@ -246,6 +246,7 @@ export function bridgePaths(tools) {
       const heard = now.phoneHeard.slice(-20);
       bar('the voice passes, browser to phone', '440 Hz at >= 15 dB', { medianSnrDb: round(median(heard.map(h => h[1])), 1), amplitude: round(median(heard.map(h => h[2])), 0) },
         heard.length >= 10 && median(heard.map(h => h[1])) >= 15);
+      note('the voice of the last 4 s, from the page and at the phone', { page: now.pageVoice, phone: now.phoneVoice });
       note('the bridge', now.statistics);
       const page = await a.heard('remote', Date.now() - 3000);
       bar('the voice passes, phone to browser', '600 Hz, louder than 300', { amplitude: loud(page, PHONE) }, loud(page, PHONE) > 300);
