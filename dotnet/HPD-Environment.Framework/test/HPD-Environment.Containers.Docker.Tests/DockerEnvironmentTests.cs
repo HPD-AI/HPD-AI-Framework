@@ -7,13 +7,14 @@ using HPD.Environment.Runtime;
 /// <summary>Needs a real engine and HPD_CONTAINER_IMAGE: any image with a POSIX shell.</summary>
 public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 {
-    private const string Socket = "/var/run/docker.sock";
+    /// <summary>On Windows <c>HPD_CONTAINER_ENGINE_SOCKET</c> names the engine's pipe.</summary>
+    private static readonly string Socket = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_ENGINE_SOCKET") is { Length: > 0 } named ? named : "/var/run/docker.sock";
     private static readonly string? Image = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_IMAGE");
 
     protected override void RequireProvider()
     {
         Skip.If(string.IsNullOrWhiteSpace(Image), "Set HPD_CONTAINER_IMAGE to an image with a POSIX shell.");
-        Skip.IfNot(File.Exists(Socket), "Needs a Docker engine at " + Socket);
+        Skip.IfNot(EngineSocket.Exists(Socket), "Needs a Docker engine at " + Socket);
     }
 
     protected override ProvisionedEnvironment Create(string? folder = null, SandboxInternet? internet = null) =>
@@ -313,6 +314,29 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
         Assert.NotEqual(writer.Commands!.Target, reader.Commands!.Target);
         Assert.Equal((await RunAsync(writer, "cat /etc/hostname")).Output, (await RunAsync(reader, "cat /etc/hostname")).Output);
+    }
+
+    /// <summary>A path of Windows has a drive, and its text files other line ends.</summary>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFolderWithASpaceInItsPath_HasTheSameBytesOnBothSides(bool copied)
+    {
+        RequireProvider();
+        string folder = Directory.CreateDirectory(Path.Combine(Docs, "my project")).FullName;
+        byte[] mixed = "one\r\ntwo\n"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(folder, "mixed.txt"), mixed);
+        var environment = Create();
+        environment.Folders["work"] = new(folder) { Copy = copied };
+        await using (var session = await OpenAsync(environment))
+        {
+            var agent = await session.ForAgentAsync(new());
+            Assert.Equal((0, "9\n"), await RunAsync(agent, "cd /workspaces/work && wc -c < mixed.txt | tr -d ' ' && cp mixed.txt back.txt && mkdir -p deep/er && printf 'x' > deep/er/f"));
+        }
+
+        Assert.Equal(mixed, await File.ReadAllBytesAsync(Path.Combine(folder, "mixed.txt")));
+        Assert.Equal(mixed, await File.ReadAllBytesAsync(Path.Combine(folder, "back.txt")));
+        Assert.Equal("x", await File.ReadAllTextAsync(Path.Combine(folder, "deep", "er", "f")));
     }
 
     [SkippableFact]

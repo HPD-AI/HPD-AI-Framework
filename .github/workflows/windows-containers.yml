@@ -86,10 +86,13 @@ jobs:
           podman pull -q "$HPD_CONTAINER_IMAGE"
       - name: The environment's own tests
         working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
-        run: dotnet test -f net11.0 --logger "console;verbosity=normal"
+        timeout-minutes: 20
+        # The others are written for Unix paths, and for an engine that is made up.
+        run: dotnet test -f net11.0 --filter "FullyQualifiedName~DockerEnvironmentTests|FullyQualifiedName~EngineSocketTests" --blame-hang-timeout 3m --logger "console;verbosity=normal"
       - name: Language servers and debuggers in a container
         if: ${{ !cancelled() }}
         working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests
+        timeout-minutes: 40
         run: |
           dotnet build -f net11.0 -v q -clp:ErrorsOnly
           dotnet test -f net11.0 --no-build --filter "(FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.A)&DisplayName~container" --logger "console;verbosity=normal"

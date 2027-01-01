@@ -40,9 +40,9 @@ public sealed class EngineSocketTests
 
         await using var connection = await EngineSocket.ConnectAsync(path, new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
         await engine.WaitForConnectionAsync();
-        await connection.WriteAsync("ask"u8.ToArray());
         var asked = new byte[3];
-        await engine.ReadExactlyAsync(asked);
+        // A write to a pipe without a buffer ends when it is read.
+        await Task.WhenAll(connection.WriteAsync("ask"u8.ToArray()).AsTask(), engine.ReadExactlyAsync(asked).AsTask());
 
         Assert.Equal("ask", Encoding.ASCII.GetString(asked));
     }
