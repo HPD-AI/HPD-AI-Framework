@@ -4,13 +4,6 @@ name: Containers on Windows
 
 on:
   workflow_dispatch:
-  push:
-    branches: [hpd/coding-tools-check]
-    paths:
-      - .github/workflows/windows-containers.yml
-      - dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/**
-      - dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/ExecutionPaths.cs
-      - dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests/RealTools/windows-containers.ps1
 
 permissions:
   contents: read

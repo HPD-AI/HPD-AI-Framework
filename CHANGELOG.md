@@ -235,7 +235,10 @@ All notable changes to the HPD AI Framework are documented in this file.
 - On macOS debuggers work in a sandbox without a container: they may debug what they started, and nothing outside or in another sandbox. Programs of a sandbox can use Unix sockets directly in its folder for temporary files, and no socket can be moved there or from there.
 - A language server gets up to 15 seconds for its first answer, such as ESLint in a folder that a container has mounted from Windows.
 - The answers of many language servers were lost on Windows, among them pyright, ESLint and bash: they write the drive of a file in another way.
-- Debuggers start in the sandbox on Windows: the folder they work in was refused because it was written in two ways.
+- Debuggers start in the sandbox on Windows: the folder they work in was refused because it was written in two ways. `debugpy` and `codelldb` work there. `codelldb` speaks over a connection of its own, because the program writes into its output on Windows. `netcoredbg` is refused in words, as it makes named pipes.
+- A language server that cannot work in a sandbox on Windows is refused at once, and the agent is told why: `csharp` and `biome` make named pipes, and `pyright`, `basedpyright`, `eslint`, `typescript`, `vue`, `bash-language-server` and `vim-language-server` hang there with Node before version 27, which has the repair. In a container all of them work.
+- What a debugger or a language server said before it ended reaches the agent with its beginning and its end, and a debugger whose protocol breaks off is quoted with what came instead.
+- `lua-language-server` keeps its log in the folder for temporary files, and no longer where it is installed. `dart` starts where it cannot write into the home folder.
 - While a broken `go.mod`, or a `go` that does not run, keeps gopls from checking a Go project, the agent is told so, and not that its files have no errors.
 - Language servers and the .NET debugger work in a container on Windows. The container's paths were taken for paths of the current drive, and the agent was told nothing.
 - A copied folder on Windows can have files that are read-only or not marked for a backup.
