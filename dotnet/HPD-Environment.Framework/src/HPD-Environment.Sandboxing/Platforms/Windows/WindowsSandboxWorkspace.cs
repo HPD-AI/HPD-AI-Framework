@@ -99,6 +99,7 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
     public void Dispose()
     {
         // Windows lets go of an ended process's program file and working directory a moment after the process itself.
+        // A browser with a window is many processes, and on a busy machine that took more than two seconds.
         for (var waited = Stopwatch.StartNew(); Directory.Exists(Path);)
         {
             try
@@ -110,7 +111,7 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
             {
                 // Git's objects and Go's modules, files and folders, are read-only, and Windows deletes neither.
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException && waited.Elapsed < TimeSpan.FromSeconds(2))
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && waited.Elapsed < TimeSpan.FromSeconds(10))
             {
                 Thread.Sleep(20);
             }
