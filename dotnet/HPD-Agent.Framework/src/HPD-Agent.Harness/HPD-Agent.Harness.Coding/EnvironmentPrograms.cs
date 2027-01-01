@@ -78,11 +78,10 @@ internal static class EnvironmentPrograms
                         if (await FileAsync(workspace, place, project + "/" + file, cancellationToken).ConfigureAwait(false) is { } path)
                             found.Add(path);
         if (onPath)
-            foreach (var name in names)
-                // It also lists the shell script of the same name that npm puts beside the program.
-                found.AddRange(Lines(await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "where.exe"), [name],
-                        workspace.Paths.ToExecutionPath(start).Value, cancellationToken).ConfigureAwait(false))
-                    .Where(static path => WindowsProgramExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)));
+            // Not where.exe, which lists folders and so finds nothing in those a sandbox was only let into.
+            found.AddRange(Lines(await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
+                ["/d", "/c", $"for %i in ({string.Join(' ', names.SelectMany(WindowsNames))}) do @echo(%~$PATH:i"],
+                workspace.Paths.ToExecutionPath(start).Value, cancellationToken).ConfigureAwait(false)));
         return found;
     }
 

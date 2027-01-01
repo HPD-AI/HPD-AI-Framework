@@ -6,7 +6,6 @@ name: Coding tools on other systems
 on:
   push:
     branches: [hpd/coding-tools-check]
-    # Starts when this file changes, not with every change of the tests.
     paths: ['.github/coding-tools-run']
 
 permissions:
