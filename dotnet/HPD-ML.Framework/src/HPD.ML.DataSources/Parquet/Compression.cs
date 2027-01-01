@@ -10,6 +10,54 @@ internal static class Compression
 {
     public static bool Reads(Codec codec) => codec is Codec.Uncompressed or Codec.Snappy or Codec.Gzip or Codec.Zstd or Codec.Lz4 or Codec.Lz4Raw;
 
+    /// <summary>The most bytes that <see cref="Compress"/> can give for this many.</summary>
+    public static int Bound(ParquetCompression compression, int length) => compression switch
+    {
+        ParquetCompression.Snappy => Snappy.GetMaxCompressedLength(length),
+        ParquetCompression.Lz4 => LZ4Codec.MaximumOutputSize(length),
+        // Zstandard's and gzip's bounds are a little over the input; this is over both.
+        _ => checked(length + (length >> 7) + 1024)
+    };
+
+    /// <summary>The codec that a file names for this compression. LZ4 is the bare block, LZ4_RAW.</summary>
+    public static Codec CodecOf(ParquetCompression compression) => compression switch
+    {
+        ParquetCompression.Snappy => Codec.Snappy,
+        ParquetCompression.Gzip => Codec.Gzip,
+        ParquetCompression.Zstd => Codec.Zstd,
+        ParquetCompression.Lz4 => Codec.Lz4Raw,
+        _ => Codec.Uncompressed
+    };
+
+    /// <summary>Compresses into <paramref name="to"/>, of at least <see cref="Bound"/> bytes, and says how many it took.</summary>
+    public static int Compress(ParquetCompression compression, ReadOnlySpan<byte> from, Span<byte> to)
+    {
+        switch (compression)
+        {
+            case ParquetCompression.Snappy:
+                return Snappy.Compress(from, to);
+            case ParquetCompression.Lz4:
+                return from.IsEmpty ? 0 : LZ4Codec.Encode(from, to) is > 0 and var size ? size : throw new InvalidOperationException("LZ4 could not compress a page.");
+            case ParquetCompression.Zstd:
+#if NET11_0_OR_GREATER
+                return ZstandardEncoder.TryCompress(from, to, out int written) ? written : throw new InvalidOperationException("Zstandard could not compress a page.");
+#else
+                using (var compressor = new ZstdSharp.Compressor())
+                    return compressor.Wrap(from, to);
+#endif
+            case ParquetCompression.Gzip:
+            {
+                var buffer = new MemoryStream();
+                using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
+                    gzip.Write(from);
+                buffer.GetBuffer().AsSpan(0, (int)buffer.Length).CopyTo(to);
+                return (int)buffer.Length;
+            }
+            default:
+                throw new NotSupportedException($"There is no compression {compression}.");
+        }
+    }
+
     /// <summary>Fills <paramref name="to"/>, which has the size that the page says, with exactly that many bytes.</summary>
     public static void Decompress(Codec codec, ReadOnlyMemory<byte> from, Span<byte> to)
     {

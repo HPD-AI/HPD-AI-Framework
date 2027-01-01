@@ -106,6 +106,29 @@ because you say so. Neither a position nor these checks is proof of the values a
 A file is untrusted input. `ParquetOptions` bounds the footer, pages, dictionaries, nesting and the memory for one row
 group. Bytes in storage of your own are read through `IRandomAccessSource`.
 
+### Writing and caching
+
+```csharp
+data.SaveParquet("clean.parquet", new() { Compression = ParquetCompression.Zstd, RowGroupBytes = 64 << 20 });
+var cached = data.Where(House.Size > 0).CacheTo("sized.parquet");
+```
+
+Rows are gathered into row groups of `RowGroupBytes` and written column by column, so one row group is held in memory,
+however large the data is. Each chunk gets a dictionary if that makes it smaller. Statistics, the page index and page
+checksums are written. The file is written beside the one named and renamed when it is whole.
+
+Every type that is read is written and read back as it was, missing values included; vectors keep their shape and
+timestamps their time zone (other readers see a list, and UTC). Categorical columns are written as text. Refused: sparse
+columns, large values, times and timestamps in seconds, structs without fields, missing map keys, and data without
+columns. Annotations, such as roles, and hidden columns are not written. Vectors are written as lists, not as
+`FINITE_VECTOR`, which released readers do not open.
+
+`CacheTo(path)` reads the file at `path` if it was made of the same source files, expressions, selected columns and
+`key`, and otherwise writes it. A delegate step, which every transform's is, and data that is not from files need a
+`key` that you give. It cannot see that what a delegate does or holds has changed, such as a model fitted anew, nor
+files that a delegate reads itself: change the key then. A shuffled order over a cache is not the one over the data,
+and a row's position is its place in the cache.
+
 ## Missing values
 
 A blank field in a CSV file, and a property that is null or absent in a JSON file, is a missing value. NaN is a number

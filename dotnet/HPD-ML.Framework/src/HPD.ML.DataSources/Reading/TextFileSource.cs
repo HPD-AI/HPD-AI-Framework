@@ -46,6 +46,9 @@ public abstract class TextFileSource : ScanNode
 
     private protected string Path => _path;
 
+    /// <summary>The options that change what the file's bytes are read as, as text.</summary>
+    internal abstract string Settings { get; }
+
     private protected Stream Open() => _content is null ? File.OpenRead(_path) : new MemoryStream(_content, writable: false);
 
     private (long, DateTime) Stamp()

@@ -23,6 +23,12 @@ public sealed class JsonSource : TextFileSource
 
     public override DataSchema Schema => _schema;
 
+    internal override string Settings
+        => FormattableString.Invariant(
+            $"{_lines} {_options.InferenceScanRows} {_options.MissingValuePolicy} {_options.MaxFlattenDepth} {_options.Encoding.CodePage} ")
+        + string.Concat((_options.PropertyMapping ?? new Dictionary<string, string>()).OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => $"{p.Key.Length}:{p.Key}{p.Value.Length}:{p.Value}"));
+
     public static JsonSource Open(string path, JsonOptions? options = null)
     {
         options ??= new();
