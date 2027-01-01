@@ -1,5 +1,6 @@
 namespace HPD.ML.BinaryClassification.Tests;
 
+using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 public class LinearScoringTransformTests
@@ -114,11 +115,11 @@ public class LinearScoringTransformTests
 
         var result = transform.Apply(data);
         var schema = result.Schema;
-        Assert.NotNull(schema.FindByName("Name"));
-        Assert.NotNull(schema.FindByName("Features"));
-        Assert.NotNull(schema.FindByName("Score"));
-        Assert.NotNull(schema.FindByName("Probability"));
-        Assert.NotNull(schema.FindByName("PredictedLabel"));
+        Assert.NotNull(schema.Find("Name"));
+        Assert.NotNull(schema.Find("Features"));
+        Assert.NotNull(schema.Find("Score"));
+        Assert.NotNull(schema.Find("Probability"));
+        Assert.NotNull(schema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -141,10 +142,10 @@ public class LinearScoringTransformTests
     {
         var p = new LinearModelParameters([1], 0);
         var transform = new LinearScoringTransform(p, "Features");
-        var inputSchema = new SchemaBuilder().AddColumn<float>("Features").AddColumn<int>("Name").Build();
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Float32), new DataField("Name", DataType.Int32));
 
         var outputSchema = transform.GetOutputSchema(inputSchema);
-        Assert.Equal(5, outputSchema.Columns.Count); // Features, Name, Score, Probability, PredictedLabel
+        Assert.Equal(5, outputSchema.Count); // Features, Name, Score, Probability, PredictedLabel
     }
 
     [Fact]

@@ -46,12 +46,8 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column("Score", FieldType.Scalar<float>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => inputSchema.With(new DataField("Score", DataType.Float32));
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
@@ -60,10 +56,10 @@ public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
 
         var (features, labels, featureCount) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Count;
+        int n = features.Rows;
         int d = featureCount;
 
-        var loss = new LinearLoss(features, d, (row, score) =>
+        var loss = new LinearLoss(features, (row, score) =>
         {
             var diff = score - labels[row];
             return (0.5 * diff * diff, diff);

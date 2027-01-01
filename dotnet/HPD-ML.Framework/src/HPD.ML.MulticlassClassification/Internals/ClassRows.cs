@@ -9,12 +9,12 @@ using HPD.ML.Core;
 /// </summary>
 internal sealed class ClassRows
 {
-    // One of the two is used. The vectors are those of the data, not copies.
-    private float[][]? _vectors;
-    private float[]? _numbers;
+    private readonly FeatureMatrix _features;
+
+    private ClassRows(FeatureMatrix features) => _features = features;
 
     public required int Count { get; init; }
-    public int FeatureCount { get; private set; }
+    public int FeatureCount => _features.Width;
 
     /// <summary>How many classes the model has, with those that have no rows.</summary>
     public int ClassCount { get; private set; }
@@ -26,82 +26,64 @@ internal sealed class ClassRows
     public required int[] ClassOf { get; init; }
 
     /// <summary>The features of a row.</summary>
-    public ReadOnlySpan<float> this[int row] => _vectors is not null ? _vectors[row] : _numbers.AsSpan(row, 1);
+    public ReadOnlySpan<float> this[int row] => _features[row];
 
     /// <param name="classCount">How many classes there are, or null to take the largest label.</param>
-    /// <param name="checkCancelled">Throws if the training was cancelled. Several threads call it.</param>
-    public static ClassRows Load(IDataHandle data, string featureColumn, string labelColumn, int? classCount, Action checkCancelled)
+    public static ClassRows Load(IDataHandle data, string featureColumn, string labelColumn, int? classCount, CancellationToken ct)
     {
-        var source = Materializer.Read(data, [.. new[] { featureColumn, labelColumn }.Distinct()], checkCancelled);
-        int count = checked((int)source.RowCount!.Value);
+        using var table = data.ToTable(new() { Columns = [.. new[] { featureColumn, labelColumn }.Distinct()] }, ct);
+        int count = checked((int)table.RowCount!.Value);
         if (count == 0)
             throw new InvalidOperationException("The training data has no rows, so there is nothing to learn from.");
 
-        var rows = new ClassRows { Count = count, ClassOf = new int[count] };
-        rows.Read(source, featureColumn, labelColumn, classCount, checkCancelled);
+        var classes = ReadClasses(table, labelColumn, classCount);
+        var features = table.ReadFeatures(featureColumn, ct: ct);
+        if (features.Width == 0)
+            throw new InvalidOperationException($"Row 0 of '{featureColumn}' has no values, so there is nothing to learn from.");
+
+        const int size = 4096;
+        Parallelism.InBlocks((count + size - 1) / size, block =>
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int i = block * size; i < Math.Min(count, (block + 1) * size); i++)
+                if (Features.FindUnusable(features[i]) is >= 0 and var place)
+                    throw new InvalidOperationException(
+                        $"Row {i} of '{featureColumn}' has {Features.Describe(features[i], place)}. {Features.Advice}");
+        });
+
+        var rows = new ClassRows(features) { Count = count, ClassOf = classes };
         rows.NumberClasses(labelColumn, classCount);
         return rows;
     }
 
-    private void Read(InMemoryDataHandle source, string featureColumn, string labelColumn, int? classCount, Action checkCancelled)
+    private static int[] ReadClasses(Table table, string labelColumn, int? classCount)
     {
-        if (source.Row(0).TryGetValue<float[]>(featureColumn, out var vector))
+        var classes = new int[checked((int)table.RowCount!.Value)];
+        int at = 0;
+        foreach (var batch in table.Batches)
         {
-            _vectors = new float[Count][];
-            FeatureCount = vector.Length;
-            if (FeatureCount == 0)
-                throw new InvalidOperationException($"Row 0 of '{featureColumn}' has no values, so there is nothing to learn from.");
-        }
-        else
-        {
-            _numbers = new float[Count];
-            FeatureCount = 1;
-        }
-
-        const int size = 4096;
-        ComputedColumns.InBlocks((Count + size - 1) / size, block =>
-        {
-            checkCancelled();
-            var row = source.Row(0);
-            for (int i = block * size; i < Math.Min(Count, (block + 1) * size); i++)
+            var data = batch[labelColumn];
+            var numbers = data.Type.IsNumber ? batch.ReadDoubles(labelColumn, MissingNumbers.NaN) : null;
+            for (int i = 0; i < batch.Rows; i++)
             {
-                row.MoveTo(i);
-                ClassOf[i] = ReadClass(row, i, labelColumn, classCount);
-
-                if (!row.TryGetValue<float[]>(featureColumn, out var features))
-                    features = _vectors is null ? null : [row.GetValue<float>(featureColumn)];
-                if (features is null)
-                    _numbers![i] = row.GetValue<float>(featureColumn);
-                else if (features.Length != FeatureCount)
+                long row = batch.Sources[i].Row;
+                if (numbers is null || data.IsMissing(i) || !double.IsInteger(numbers[i]) || Math.Abs(numbers[i]) > int.MaxValue)
                     throw new InvalidOperationException(
-                        $"Row {i} of '{featureColumn}' has {features.Length} values, but the first row has {FeatureCount}. Every row must have as many.");
-                else if (_vectors is null)
-                    _numbers![i] = features[0];
-                else
-                    _vectors[i] = features;
-
-                if (Features.FindUnusable(this[i]) is >= 0 and var place)
+                        $"Row {row} of the label '{labelColumn}' is {Describe(data.GetValue(i))}, but a class is a whole number from 0. " +
+                        "Use ValueToKey to number the classes, or a regression if the label is an amount.");
+                int label = (int)numbers[i];
+                if (label < 0)
                     throw new InvalidOperationException(
-                        $"Row {i} of '{featureColumn}' has {Features.Describe(this[i], place)}. {Features.Advice}");
+                        $"Row {row} of the label '{labelColumn}' is {label}, but classes are numbered from 0. " +
+                        "ValueToKey gives -1 for a value that it does not know. Add the value there, or drop such rows.");
+                if (label >= classCount)
+                    throw new InvalidOperationException(
+                        $"Row {row} of the label '{labelColumn}' is {label}, but with NumberOfClasses = {classCount} they go from 0 to {classCount - 1}. " +
+                        "Set NumberOfClasses to the largest class plus 1, or leave it out.");
+                classes[at++] = label;
             }
-        });
-    }
-
-    private static int ReadClass(IRow row, int i, string labelColumn, int? classCount)
-    {
-        if (!row.TryGetValue<int>(labelColumn, out int label))
-            throw new InvalidOperationException(
-                $"Row {i} of the label '{labelColumn}' is {Describe(row.GetValue<object?>(labelColumn))}, but a class is a whole number from 0. " +
-                "Use ValueToKey to number the classes, or a regression if the label is an amount.");
-        if (label < 0)
-            throw new InvalidOperationException(
-                $"Row {i} of the label '{labelColumn}' is {label}, but classes are numbered from 0. " +
-                "ValueToKey gives -1 for a value that it does not know. Add the value there, or drop such rows.");
-        if (label >= classCount)
-            throw new InvalidOperationException(
-                $"Row {i} of the label '{labelColumn}' is {label}, but with NumberOfClasses = {classCount} they go from 0 to {classCount - 1}. " +
-                "Set NumberOfClasses to the largest class plus 1, or leave it out.");
-        return label;
+        }
+        return classes;
 
         static string Describe(object? value) => value switch
         {

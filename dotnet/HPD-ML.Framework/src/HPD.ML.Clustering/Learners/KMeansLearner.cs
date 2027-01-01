@@ -44,7 +44,7 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new ClusteringScoringTransform(
                 new ClusteringModelParameters(_options.NumberOfClusters, 1, new float[_options.NumberOfClusters]),
                 _featureColumn)
@@ -55,8 +55,8 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
 
         var rng = SeededRandom.Create(_options.Seed);
-        var (data, dim) = ClusteringDataLoader.Load(input.TrainData, _featureColumn, ct);
-        int n = data.Length;
+        var data = input.TrainData.ReadFeatures(_featureColumn, ct: ct);
+        int n = data.Rows, dim = data.Width;
         int k = _options.NumberOfClusters;
 
         if (n < k)
@@ -65,9 +65,9 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
         // Initialize centroids
         float[] centroids = _options.Initialization switch
         {
-            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, dim, rng, ct),
-            KMeansInitialization.Random => RandomInit.Initialize(data, k, dim, rng),
-            _ => KMeansParallelInit.Initialize(data, k, dim, rng, ct)
+            KMeansInitialization.KMeansPlusPlus => KMeansPlusPlusInit.Initialize(data, k, rng, ct),
+            KMeansInitialization.Random => RandomInit.Initialize(data, k, rng),
+            _ => KMeansParallelInit.Initialize(data, k, rng, ct)
         };
 
         // Lloyd's iterations
@@ -85,9 +85,10 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
                 ct.ThrowIfCancellationRequested();
                 int bestK = 0;
                 float bestDist = float.MaxValue;
+                var point = data[i];
                 for (int c = 0; c < k; c++)
                 {
-                    float dist = DistanceHelper.DistanceSquared(data[i], centroids, c * dim, dim);
+                    float dist = DistanceHelper.DistanceSquared(point, centroids, c * dim, dim);
                     if (dist < bestDist)
                     {
                         bestDist = dist;
@@ -126,8 +127,9 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
                 int c = assignments[i];
                 counts[c]++;
                 int offset = c * dim;
+                var point = data[i];
                 for (int d = 0; d < dim; d++)
-                    sums[offset + d] += data[i][d];
+                    sums[offset + d] += point[d];
             }
 
             for (int c = 0; c < k; c++)

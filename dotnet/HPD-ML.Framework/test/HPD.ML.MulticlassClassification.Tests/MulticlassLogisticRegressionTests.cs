@@ -103,7 +103,7 @@ public class MulticlassLogisticRegressionTests
             }
         }
 
-        var found = new SoftmaxLoss(ClassRows.Load(data, "Features", "Label", null, () => { }), () => { }).At(parameters);
+        var found = new SoftmaxLoss(ClassRows.Load(data, "Features", "Label", null, default), () => { }).At(parameters);
 
         Assert.Equal(loss, found.Loss, 1e-10);
         Near(gradient, found.Gradient, 1e-10);
@@ -143,7 +143,7 @@ public class MulticlassLogisticRegressionTests
         var y = Enumerable.Range(0, 30).Select(i => i % 3).ToArray();
         var scored = Fit(Rows(x, y), new() { L2Regularization = 0 }).Apply(Rows(x, y));
 
-        Assert.Equal(y, Column<int>(scored, "PredictedLabel"));
+        Assert.Equal(y, Column<uint>(scored, "PredictedLabel").Select(c => (int)c));
         Assert.All(Column<float[]>(scored, "Score"), p => Assert.Equal(1, p.Sum(), 1e-6));
     }
 

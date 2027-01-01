@@ -43,7 +43,7 @@ public sealed class DbscanLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => DbscanScoringTransform.OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => DbscanScoringTransform.OutputSchema(inputSchema);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {

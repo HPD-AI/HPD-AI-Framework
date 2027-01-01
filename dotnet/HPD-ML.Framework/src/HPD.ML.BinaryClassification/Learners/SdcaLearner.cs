@@ -37,7 +37,7 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
@@ -50,7 +50,7 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Count;
+        int n = features.Rows;
         double lambda = _options.L2Regularization;
         // The primal weights are α/(λn): without regularization there is no dual to ascend.
         if (!(lambda > 0))
@@ -66,9 +66,9 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
         // Curvature of the quadratic term in each coordinate: ‖(xᵢ, 1)‖² / (λn)
         var curvature = new double[n];
         for (int i = 0; i < n; i++)
-            curvature[i] = scaling * (1.0 + features[i].Sum(v => v * v));
+            curvature[i] = scaling * (1.0 + LinearLoss.SquaredLength(features[i]));
 
-        double Score(double[] x)
+        double Score(ReadOnlySpan<float> x)
         {
             double score = bias;
             for (int j = 0; j < featureCount; j++)

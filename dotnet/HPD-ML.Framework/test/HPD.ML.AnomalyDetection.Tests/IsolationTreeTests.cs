@@ -63,7 +63,7 @@ public class IsolationTreeTests
     {
         var rows = TestHelper.Cloud(400, 3, seed: 1);
         var grown = Enumerable.Range(0, trees)
-            .Select(i => IsolationTreeGrower.Grow(new(rows, "X"), 10 + 30 * i, new Random(i))).ToList();
+            .Select(i => IsolationTreeGrower.Grow(TestHelper.Rows(rows), 10 + 30 * i, new Random(i))).ToList();
         var together = new FlatIsolationTrees(grown);
         foreach (var row in rows)
             Assert.Equal(grown.Sum(tree => tree.PathLength(Leaf(tree, row))), together.TotalPathLength(row), 1e-10);
@@ -95,7 +95,7 @@ public class IsolationTreeTests
     public void AGrownTree_IsFullUpToItsHeight()
     {
         var rows = TestHelper.Cloud(1000, 4, seed: 2);
-        var tree = IsolationTreeGrower.Grow(new(rows, "X"), 256, new Random(1));
+        var tree = IsolationTreeGrower.Grow(TestHelper.Rows(rows), 256, new Random(1));
 
         Assert.Equal(256, tree.RowCounts[0]);
         Assert.Equal(8, tree.Height); // log2(256)

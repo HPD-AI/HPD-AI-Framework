@@ -13,7 +13,7 @@ dotnet add package HPD-ML-Recommendation
 ## If people gave ratings
 
 ```csharp
-var ratings = InMemoryDataHandle.FromColumns(
+var ratings = Table.From(
     ("User", new[] { "Anna", "Anna", "Anna", "Anna", "Ben", "Ben", "Ben", "Ben", "Cleo", "Cleo", "Dan", "Dan" }),
     ("Movie", new[] { "Alien", "Dune", "Matrix", "Titanic", "Alien", "Dune", "Titanic", "Notebook", "Titanic", "Notebook", "Alien", "Dune" }),
     ("Stars", new[] { 5f, 5f, 5f, 1f, 1f, 2f, 5f, 5f, 5f, 4f, 4f, 5f }));
@@ -22,8 +22,8 @@ var model = ILearner.MatrixFactorization("User", "Movie", "Stars").Fit(ratings);
 
 var best = model.Recommend("Dan", count: 10);          // items with scores, best first
 var alike = model.Similar("Alien", count: 10);         // items like this one
-var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic"));
-float stars = one.GetValue<float>("Score");            // the stars that Dan would give
+using var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic"));
+float stars = one.Column<float>("Score")[0];           // the stars that Dan would give
 ```
 
 Dan and Anna agree about two films, so the best for Dan is "Matrix", which Anna likes.
@@ -107,11 +107,11 @@ var (train, test) = purchases.Split(0.2, seed: 1);
 var model = ILearner.ImplicitMatrixFactorization("User", "Product").Fit(train);
 
 int hits = 0, count = 0;
-using var rows = test.GetCursor(["User", "Product"]);
-while (rows.MoveNext())
+ColumnName<string> user = new("User"), product = new("Product");
+foreach (var row in test.Rows(user, product))
 {
-    var best = model.Recommend(rows.Current.GetValue<string>("User"), count: 10);
-    if (best.Any(b => b.Item.Equals(rows.Current.GetValue<string>("Product"))))
+    var best = model.Recommend(row.Get(user)!, count: 10);
+    if (best.Any(b => b.Item.Equals(row.Get(product))))
         hits++;
     count++;
 }

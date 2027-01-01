@@ -32,7 +32,7 @@ internal sealed class SoftmaxLoss
 
     public (double Loss, double[] Gradient) At(double[] parameters)
     {
-        ComputedColumns.InBlocks(_losses.Length, b =>
+        Parallelism.InBlocks(_losses.Length, b =>
         {
             _checkCancelled();
             var gradient = _gradients[b] ??= new double[ParameterCount];

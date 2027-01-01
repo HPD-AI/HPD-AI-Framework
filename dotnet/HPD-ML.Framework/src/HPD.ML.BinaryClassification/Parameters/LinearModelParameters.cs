@@ -28,11 +28,9 @@ public sealed class LinearModelParameters : ILearnedParameters
     /// <summary>Number of features.</summary>
     public int FeatureCount => _weights.Length;
 
-    /// <summary>w·x + b, where the column holds a float[] or one number.</summary>
-    internal double Score(IRow row, string featureColumn)
+    /// <summary>w·x + b.</summary>
+    internal double Score(ReadOnlySpan<float> features)
     {
-        if (!row.TryGetValue<float[]>(featureColumn, out var features))
-            features = [row.GetValue<float>(featureColumn)];
         double score = Bias;
         for (int i = 0; i < _weights.Length; i++)
             score += _weights[i] * features[i];

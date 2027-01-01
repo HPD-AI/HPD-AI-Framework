@@ -35,14 +35,37 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_scoreColumn, ColumnKind.Number) { UsesUp = false }];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, input.Schema,
-            new ComputedColumns<float>([_scoreColumn], () => row =>
-                (float)(1.0 / (1.0 + Math.Exp(_a * row.GetValue<float>(_scoreColumn) + _b))))
-            .Give("Probability", calibrated => calibrated)
-            .Give("PredictedLabel", calibrated => calibrated >= _threshold));
+    {
+        bool gives = input.Schema.Find("Probability") is not null, decides = input.Schema.Find("PredictedLabel") is not null;
+        DataField[] changed =
+        [
+            .. gives ? [new DataField("Probability", DataType.Float32)] : Array.Empty<DataField>(),
+            .. decides ? [new DataField("PredictedLabel", DataType.Bool)] : Array.Empty<DataField>()
+        ];
+        if (changed.Length == 0)
+            return input;
+
+        return input.Compute(changed, [_scoreColumn], batch =>
+        {
+            var scores = batch.ReadSingles(_scoreColumn);
+            var probabilities = new float[scores.Length];
+            var labels = new bool[scores.Length];
+            for (int row = 0; row < scores.Length; row++)
+            {
+                probabilities[row] = (float)(1.0 / (1.0 + Math.Exp(_a * scores[row] + _b)));
+                labels[row] = probabilities[row] >= _threshold;
+            }
+            var columns = new List<ColumnData>(2);
+            if (gives)
+                columns.Add(ColumnData.From<float>(probabilities));
+            if (decides)
+                columns.Add(ColumnData.From<bool>(labels));
+            return [.. columns];
+        });
+    }
 
     /// <summary>
     /// Fit Platt scaling parameters from scores and labels, using Newton's method with backtracking
@@ -51,17 +74,11 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     /// </summary>
     public static CalibratorTransform Fit(IDataHandle scoredData, string labelColumn = "Label")
     {
-        var scores = new List<double>();
-        var labels = new List<bool>();
+        using var table = scoredData.ToTable(new() { Columns = [.. new[] { "Score", labelColumn }.Distinct()] });
+        double[] scores = Array.ConvertAll(table.ReadSingles("Score"), score => (double)score);
+        var labels = table.ReadYesNo(labelColumn);
 
-        using var cursor = scoredData.GetCursor(["Score", labelColumn]);
-        while (cursor.MoveNext())
-        {
-            scores.Add(cursor.Current.GetValue<float>("Score"));
-            labels.Add(YesNo.Read(cursor.Current, labels.Count, labelColumn));
-        }
-
-        int n = scores.Count;
+        int n = scores.Length;
         if (n == 0)
             return new CalibratorTransform(-1, 0);
 

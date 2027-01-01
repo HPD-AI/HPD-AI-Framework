@@ -11,10 +11,7 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
 {
     private const int MostItems = 1000;
 
-    internal static readonly Schema Added = new([
-        new Column("Score", FieldType.Scalar<float>()),
-        new Column("Known", FieldType.Scalar<bool>())
-    ]);
+    internal static readonly DataField[] Added = [new("Score", DataType.Float32), new("Known", DataType.Bool)];
 
     public RecommendationParameters Parameters { get; }
     public string UserColumn { get; }
@@ -28,27 +25,27 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(UserColumn, ColumnKind.Id), new(ItemColumn, ColumnKind.Id)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => OutputSchema(inputSchema);
 
-    internal static ISchema OutputSchema(ISchema inputSchema)
-        => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
+    internal static DataSchema OutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            new ComputedColumns<(float Score, bool Known)>([UserColumn, ItemColumn], () => Score)
-                .Give("Score", result => result.Score)
-                .Give("Known", result => result.Known));
+        => input.Compute(Added, [UserColumn, ItemColumn], batch =>
+        {
+            int[] users = Parameters.Users.Find(batch, UserColumn), items = Parameters.Items.Find(batch, ItemColumn);
+            var scores = new float[batch.Rows];
+            var known = new bool[batch.Rows];
+            for (int row = 0; row < scores.Length; row++)
+                (scores[row], known[row]) = (Parameters.Score(users[row], items[row]), users[row] >= 0 && items[row] >= 0);
+            return [ColumnData.From<float>(scores), ColumnData.From<bool>(known)];
+        });
 
     public IReadOnlyList<string> OperationNames => ["recommend", "similar"];
 
-    public IReadOnlyList<ModelOperation> Operations(ISchema trainedOn)
+    public IReadOnlyList<ModelOperation> Operations(DataSchema trainedOn)
     {
         var count = new OperationSetting("count", SettingType.WholeNumber, 10, Min: 1, Max: MostItems);
-        var answer = new Schema([
-            new Column("Items", new FieldType(Parameters.Items.ItemsOf([]).GetType())),
-            new Column("Scores", FieldType.Scalar<float[]>()),
-            new Column("Known", FieldType.Scalar<bool>())
-        ]);
+        var answer = new DataSchema(Answer());
         return
         [
             new("recommend", Taking(UserColumn, trainedOn), answer,
@@ -56,8 +53,15 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
             new("similar", Taking(ItemColumn, trainedOn), answer, [count])
         ];
 
-        static Schema Taking(string column, ISchema schema) => new([schema.FindByName(column)!]);
+        static DataSchema Taking(string column, DataSchema schema) => new(schema[column]);
     }
+
+    private DataField[] Answer() =>
+    [
+        new("Items", DataType.List(Parameters.Items.DataType)),
+        new("Scores", DataType.List(DataType.Float32)),
+        new("Known", DataType.Bool)
+    ];
 
     /// <summary>A row of answers for each row: the items, the best first, with their scores.</summary>
     public IDataHandle Invoke(string operation, IDataHandle rows, IReadOnlyDictionary<string, object> settings)
@@ -69,26 +73,23 @@ public sealed class RecommendationScoringTransform : ITransform, IRequiresColumn
         var scores = new List<float[]>();
         var known = new List<bool>();
 
-        using (var cursor = rows.GetCursor([column]))
-            while (cursor.MoveNext())
-            {
-                int place = ids.Find(cursor.Current, column);
-                // A new user is no mistake and gets what most people like. Of an unknown item, nothing is like it.
-                RecommendedItem[] best = !similar
-                    ? Parameters.RecommendAt(place, count, (bool)settings["includeSeen"])
-                    : place < 0 ? [] : Parameters.SimilarAt(place, count);
-                items.Add(Parameters.Items.ItemsOf(best));
-                scores.Add([.. best.Select(b => b.Score)]);
-                known.Add(place >= 0);
-            }
+        foreach (var batch in rows.Batches(new() { Columns = [column] }))
+            using (batch)
+                foreach (int place in ids.Find(batch, column))
+                {
+                    // A new user is no mistake and gets what most people like. Of an unknown item, nothing is like it.
+                    RecommendedItem[] best = !similar
+                        ? Parameters.RecommendAt(place, count, (bool)settings["includeSeen"])
+                        : place < 0 ? [] : Parameters.SimilarAt(place, count);
+                    items.Add(Parameters.Items.ItemsOf(best));
+                    scores.Add([.. best.Select(b => b.Score)]);
+                    known.Add(place >= 0);
+                }
 
-        return InMemoryDataHandle.FromColumns(
-            ("Items", Parameters.Items.ColumnOf(items)), ("Scores", scores.ToArray()), ("Known", known.ToArray()));
-    }
-
-    private (float, bool) Score(IRow row)
-    {
-        int user = Parameters.Users.Find(row, UserColumn), item = Parameters.Items.Find(row, ItemColumn);
-        return (Parameters.Score(user, item), user >= 0 && item >= 0);
+        var answer = Answer();
+        return Table.From(
+            ("Items", Parameters.Items.ColumnOf([.. items])),
+            ("Scores", ColumnData.FromArray(scores.ToArray(), answer[1].Type)),
+            ("Known", ColumnData.From<bool>(known.ToArray())));
     }
 }

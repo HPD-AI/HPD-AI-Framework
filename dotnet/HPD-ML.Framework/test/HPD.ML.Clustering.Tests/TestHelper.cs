@@ -5,9 +5,9 @@ using HPD.ML.Core;
 
 public static class TestHelper
 {
-    /// <summary>Creates an InMemoryDataHandle from column tuples.</summary>
+    /// <summary>Creates an Table from column tuples.</summary>
     public static IDataHandle Data(params (string Name, Array Values)[] columns)
-        => InMemoryDataHandle.FromColumns(columns);
+        => Table.From(columns);
 
     /// <summary>
     /// Creates K Gaussian blobs in 2D. Each blob centered at angle k*(2π/K) on a circle of given radius.
@@ -61,8 +61,8 @@ public static class TestHelper
         return Data(("Features", features));
     }
 
-    /// <summary>Materializes raw float[][] from test data for init tests.</summary>
-    public static float[][] MaterializeFeatures(int pointsPerCluster, int k = 3, float radius = 10f, float spread = 1f, int seed = 42)
+    /// <summary>Points around k centers, for init tests.</summary>
+    public static FeatureMatrix MaterializeFeatures(int pointsPerCluster, int k = 3, float radius = 10f, float spread = 1f, int seed = 42)
     {
         var rng = new Random(seed);
         int n = pointsPerCluster * k;
@@ -83,24 +83,17 @@ public static class TestHelper
                 ];
             }
         }
-        return data;
+        return new([.. data.SelectMany(p => p)], n, 2);
     }
 
     public static int CountRows(IDataHandle data)
     {
-        int count = 0;
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext()) count++;
-        return count;
+        return data.AllRows().Count;
     }
 
     public static List<T> CollectColumn<T>(IDataHandle data, string columnName)
     {
-        var result = new List<T>();
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext())
-            result.Add(cursor.Current.GetValue<T>(columnName));
-        return result;
+        return data.Values<T>(columnName);
     }
 
     public static List<uint> CollectUInt(IDataHandle data, string columnName)
