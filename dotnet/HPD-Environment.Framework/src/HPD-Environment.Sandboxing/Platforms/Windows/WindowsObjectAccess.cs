@@ -66,15 +66,13 @@ internal static partial class WindowsObjectAccess
         return Read(handle).DiscretionaryAcl is { } entries && entries.Cast<GenericAce>().Any(entry => Is(entry, identity, access));
     }
 
-    /// <summary>
-    /// Adds one entry, also where there is an equal one: another account's may go at any time, and <see cref="Remove"/> takes back only one.
-    /// </summary>
     public static void Add(string path, SecurityIdentifier identity, int access)
     {
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
         if (security.DiscretionaryAcl is not { } entries)
             return;
+        Purge(entries, identity, access);
         int index = 0;
         while (index < entries.Count && (entries[index].AceFlags & AceFlags.Inherited) == 0)
             index++;
@@ -82,12 +80,12 @@ internal static partial class WindowsObjectAccess
         Write(handle, security);
     }
 
-    /// <summary>Takes back one entry that <see cref="Add"/> gave, and nothing else that the identity has.</summary>
+    /// <summary>Takes back what <see cref="Add"/> gave, and nothing else that the identity has.</summary>
     public static void Remove(string path, SecurityIdentifier identity, int access)
     {
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
-        if (security.DiscretionaryAcl is { } entries && TakeOne(entries, identity, access))
+        if (security.DiscretionaryAcl is { } entries && Purge(entries, identity, access))
             Write(handle, security);
     }
 
@@ -95,17 +93,18 @@ internal static partial class WindowsObjectAccess
         entry is CommonAce { AceQualifier: AceQualifier.AccessAllowed } allowed && allowed.AceFlags == AceFlags.None && allowed.AccessMask == access &&
         allowed.SecurityIdentifier.Equals(identity);
 
-    private static bool TakeOne(RawAcl entries, SecurityIdentifier identity, int access)
+    private static bool Purge(RawAcl entries, SecurityIdentifier identity, int access)
     {
-        for (int i = 0; i < entries.Count; i++)
+        bool found = false;
+        for (int i = entries.Count - 1; i >= 0; i--)
         {
             if (!Is(entries[i], identity, access))
                 continue;
             entries.RemoveAce(i);
-            return true;
+            found = true;
         }
 
-        return false;
+        return found;
     }
 
     private static SafeFileHandle Open(string path, uint access)

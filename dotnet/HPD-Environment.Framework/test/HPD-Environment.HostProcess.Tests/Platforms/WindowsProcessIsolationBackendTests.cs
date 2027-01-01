@@ -638,21 +638,17 @@ public sealed class WindowsProcessIsolationBackendTests
             Sees().Should().BeFalse();
 
             // One that an ended process left behind goes with the next use.
-            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
-            File.WriteAllText(Path.Combine(WindowsWorkspaceGrant.JournalOf(folder.FullName), "ended.see"), "");
+            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.OfThisUser, WindowsAccess.SeeAttributes);
             WindowsFolderSight.Open(folder.FullName)!.Dispose();
             Sees().Should().BeFalse();
 
             // Another account's is none of ours, whoever comes and goes first.
-            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
-            var ours = WindowsFolderSight.Open(folder.FullName)!;
-            WindowsObjectAccess.Remove(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
-            Sees().Should().BeTrue("the other account has ended, and we have not");
-            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
-            ours.Dispose();
-            Sees().Should().BeTrue("the other account still needs it");
-            WindowsObjectAccess.Remove(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            var another = new SecurityIdentifier(WindowsSandboxCapability.Derive("hpdSandbox-S-1-5-21-1-2-3-1001"));
+            WindowsObjectAccess.Add(folder.FullName, another, WindowsAccess.SeeAttributes);
+            WindowsFolderSight.Open(folder.FullName)!.Dispose();
+            WindowsObjectAccess.HasExactly(folder.FullName, another, WindowsAccess.SeeAttributes).Should().BeTrue("the other account still needs it");
             Sees().Should().BeFalse();
+            WindowsObjectAccess.Remove(folder.FullName, another, WindowsAccess.SeeAttributes);
 
             // What an administrator opens stays, also when it is during a use.
             using (WindowsFolderSight.Open(folder.FullName))
@@ -665,7 +661,7 @@ public sealed class WindowsProcessIsolationBackendTests
             folder.Delete(recursive: true);
         }
 
-        bool Sees() => OperatingSystem.IsWindows() && WindowsObjectAccess.Has(folder.FullName, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid);
+        bool Sees() => OperatingSystem.IsWindows() && WindowsObjectAccess.Has(folder.FullName, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid, WindowsSandboxCapability.OfThisUser);
 
         Task<int?> TypeAsync() => OperatingSystem.IsWindows()
             ? RunWithLowIntegrityAsync($"type \"{Path.Combine(folder.FullName, "note.txt")}\" && dir /b \"{folder.FullName}\"")

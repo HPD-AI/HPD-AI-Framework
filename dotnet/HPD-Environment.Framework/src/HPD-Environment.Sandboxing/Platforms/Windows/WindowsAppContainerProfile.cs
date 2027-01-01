@@ -9,6 +9,7 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
 {
     private readonly string _name = $"HPD.Sandbox.{Guid.NewGuid():N}";
     private readonly WindowsLaunchSecurity.SecurityIdentifierHandle _capability = new(WindowsSandboxCapability.Value);
+    private readonly WindowsLaunchSecurity.SecurityIdentifierHandle _userCapability = new(WindowsSandboxCapability.ValueOfThisUser);
     private IntPtr _sid;
 
     public WindowsAppContainerProfile()
@@ -23,6 +24,9 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
     /// <summary><see cref="WindowsSandboxCapability"/>, as long as the profile.</summary>
     internal IntPtr CapabilityPointer => _sid != IntPtr.Zero ? _capability.DangerousGetHandle() : throw new ObjectDisposedException(nameof(WindowsAppContainerProfile));
 
+    /// <summary><see cref="WindowsSandboxCapability.OfThisUser"/>, as long as the profile.</summary>
+    internal IntPtr UserCapabilityPointer => _sid != IntPtr.Zero ? _userCapability.DangerousGetHandle() : throw new ObjectDisposedException(nameof(WindowsAppContainerProfile));
+
     public SecurityIdentifier Sid => new(SidPointer);
 
     public void Dispose()
@@ -34,6 +38,7 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
         FreeSid(_sid);
         _sid = IntPtr.Zero;
         _capability.Dispose();
+        _userCapability.Dispose();
     }
 
     [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
