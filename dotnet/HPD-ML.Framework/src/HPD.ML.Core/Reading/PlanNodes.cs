@@ -193,6 +193,9 @@ public sealed class SelectNode : StepNode
 
     public override DataSchema Schema { get; }
 
+    /// <summary>For each column, its place in the input.</summary>
+    internal IReadOnlyList<int> From => _from;
+
     /// <summary>Whether every column keeps its name, so that a condition means the same before and after.</summary>
     internal bool KeepsNames => _from.Select((from, i) => Input.Schema[from].Name == Schema[i].Name).All(same => same);
 

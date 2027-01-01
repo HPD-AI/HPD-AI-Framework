@@ -90,6 +90,10 @@ internal sealed class ParquetScan : ScanNode
         return new(options, [.. groups], columns, schema, SeededRandom.Key([.. hashes]), version);
     }
 
+    /// <summary>What a file's footer has under a key of ours, or null.</summary>
+    public static string? FooterValue(IRandomAccessSource source, string key)
+        => Footer(source, new(), []).Metadata.Values.GetValueOrDefault(key);
+
     private static ulong StreamNodeHash(string text) => Hash(System.Text.Encoding.UTF8.GetBytes(text));
 
     private static ulong Hash(ReadOnlySpan<byte> bytes)
@@ -131,6 +135,8 @@ internal sealed class ParquetScan : ScanNode
         Fetch(source, [new(start, (int)size)], [footer]);
         var metadata = FileMetadata.Parse(footer);
         var tree = new SchemaTree(metadata.Schema, options.MaxDepth);
+        if (metadata.Values.TryGetValue(Note.Key, out var note))
+            Note.Apply(note, tree.Columns);
         hashes.Add(Hash(footer));
         hashes.Add((ulong)length);
         return new(source, metadata, tree, start);
