@@ -3,6 +3,7 @@ namespace HPD.Environment.HostProcess;
 using System.Runtime.Versioning;
 using System.Text;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 
 /// <summary>
@@ -21,6 +22,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IReadOnlyList<(string Path, bool Writable)> _roots;
     private readonly Dictionary<(int Filter, bool Container), Sandbox> _sandboxes = [];
+    private readonly Dictionary<int, Sandbox> _offered = [];
     private readonly WindowsUnitPrograms _programs;
     private bool _disposed;
 
@@ -43,12 +45,12 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         }
 
         // Now, so that a folder that cannot be granted fails the unit and not its first process.
-        _sandboxes[(NoFilter, WindowsContainer.IsAvailable)] = Make(NoFilter, WindowsContainer.IsAvailable);
+        _sandboxes[(NoFilter, WindowsContainer.IsAvailable)] = Make(WindowsContainer.IsAvailable);
     }
 
     [SupportedOSPlatform("windows")]
-    private Sandbox Make(int filter, bool container) =>
-        container ? new InContainer(_roots, _programs.Needed, filter != NoFilter) : new InAppContainer(_roots, _programs.Needed);
+    private Sandbox Make(bool container) =>
+        container ? new InContainer(_roots, _programs.Needed) : new InAppContainer(_roots, _programs.Needed);
 
     private const int NoFilter = 0;
 
@@ -59,9 +61,10 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
 
     /// <summary>The sandbox for a process, its home folder, and the port in it that leads to the filter.</summary>
     /// <param name="onDesktop">Whether it starts on a desktop of the unit's own.</param>
+    /// <param name="ports">The ports it offers outside of the sandbox.</param>
     [SupportedOSPlatform("windows")]
     public async Task<(WindowsConfinement Sandbox, WindowsSandboxHome Home, int? WayOut)> EnterAsync(
-        int? filterPort, bool onDesktop, CancellationToken cancellationToken)
+        int? filterPort, bool onDesktop, IReadOnlyList<int> ports, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -69,7 +72,9 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             var kind = (filterPort ?? NoFilter, WindowsContainer.IsAvailable && !onDesktop);
             if (!_sandboxes.TryGetValue(kind, out var sandbox))
-                _sandboxes[kind] = sandbox = Make(kind.Item1, kind.Item2);
+                _sandboxes[kind] = sandbox = Make(kind.Item2);
+            foreach (int offered in ports)
+                _offered[offered] = sandbox;
             if (filterPort is not { } port)
                 return (sandbox.Confinement, sandbox.Home, null);
 
@@ -79,13 +84,37 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
                 ended.Dispose();
             }
 
-            sandbox.Relay ??= await sandbox.StartRelayAsync(port, cancellationToken).ConfigureAwait(false);
+            sandbox.Relay ??= await WindowsNetworkRelay.StartAsync(
+                sandbox.Confinement, sandbox.RelayProgram, sandbox.Home.Temporary, port, cancellationToken).ConfigureAwait(false);
             return (sandbox.Confinement, sandbox.Home, sandbox.Relay.Port);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Connects to a port that one of the unit's processes offers.</summary>
+    /// <exception cref="IOException">Nothing answers there.</exception>
+    [SupportedOSPlatform("windows")]
+    public async Task<Stream> ConnectAsync(int port, CancellationToken cancellationToken)
+    {
+        Sandbox? sandbox;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_offered.TryGetValue(port, out sandbox))
+                throw SandboxPorts.NothingAnswers(port);
+            _ = sandbox.RelayProgram;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return await WindowsSandboxConnection.OpenAsync(
+            sandbox.Confinement, sandbox.RelayProgram, sandbox.Home.Temporary, port, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>What a unit's specification carries for one folder.</summary>
@@ -135,7 +164,8 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
 
         public WindowsNetworkRelay? Relay { get; set; }
 
-        public abstract Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken);
+        /// <summary>The folder with the program that carries connections.</summary>
+        public abstract string RelayProgram { get; }
 
         public abstract void Dispose();
     }
@@ -158,10 +188,9 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     private sealed class InContainer : Sandbox
     {
         private readonly WindowsContainer _container;
-        private readonly WindowsSandboxWorkspace? _wayOut;
-        private readonly string? _relay;
+        private readonly WindowsSandboxWorkspace? _relay;
 
-        public InContainer(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs, bool internet)
+        public InContainer(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
         {
             foreach (var (path, _) in roots)
             {
@@ -180,13 +209,9 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             Home = WindowsSandboxHome.ForContainer(read);
             try
             {
-                if (internet)
-                {
-                    _wayOut = WindowsSandboxWorkspace.Create();
-                    _relay = WindowsNetworkRelay.PutProgram(Path.Combine(_wayOut.Path, "way-out"));
-                }
-
-                _container = WindowsContainer.Create([.. write, Home.Path], _relay is null ? read : [.. read, _relay],
+                _relay = WindowsSandboxWorkspace.Create();
+                RelayProgram = WindowsNetworkRelay.PutProgram(Path.Combine(_relay.Path, "relay"));
+                _container = WindowsContainer.Create([.. write, Home.Path], [.. read, RelayProgram],
                     [.. FoldersAbove([.. write, .. read], Home.Path)]);
                 Home.Prepare(_container);
             }
@@ -201,14 +226,13 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
 
         public override WindowsSandboxHome Home { get; }
 
-        public override Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken) =>
-            WindowsNetworkRelay.StartAsync(_container, _relay!, Home.Temporary, filterPort, cancellationToken);
+        public override string RelayProgram { get; } = "";
 
         public override void Dispose()
         {
             Relay?.Dispose();
             _container?.Dispose();
-            _wayOut?.Dispose();
+            _relay?.Dispose();
             Home.Dispose();
         }
     }
@@ -274,8 +298,11 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         /// <summary>Made for the first process.</summary>
         public override WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(_profile);
 
-        public override Task<WindowsNetworkRelay> StartRelayAsync(int filterPort, CancellationToken cancellationToken) =>
-            WindowsNetworkRelay.StartAsync(_profile, filterPort, cancellationToken);
+        private WindowsSandboxWorkspace? _relay;
+        private string? _relayProgram;
+
+        public override string RelayProgram => _relayProgram ??= WindowsNetworkRelay.PutProgram(
+            Path.Combine((_relay ??= WindowsSandboxWorkspace.Create(_profile.Sid)).Path, "relay"));
 
         public override void Dispose()
         {
@@ -288,6 +315,8 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             }
 
             _grants.Clear();
+            try { _relay?.Dispose(); }
+            catch (Exception error) { failures.Add(error); }
             try { _home?.Dispose(); }
             catch (Exception error) { failures.Add(error); }
             _profile.Dispose();

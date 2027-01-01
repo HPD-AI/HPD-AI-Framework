@@ -67,7 +67,7 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
     };
 
     protected override string? RejectPorts(SandboxInternet internet) =>
-        OperatingSystem.IsLinux() ? base.RejectPorts(internet)
+        !OperatingSystem.IsMacOS() ? base.RejectPorts(internet)
         : "on this system a sandbox has no network of its own that can be reached. Use " + nameof(SandboxProcessRequest.Pipe) +
             ", or an environment that is a container or a virtual machine.";
 

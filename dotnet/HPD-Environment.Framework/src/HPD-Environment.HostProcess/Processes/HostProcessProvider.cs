@@ -103,7 +103,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
                 : handle.OwnContainers = new WindowsUnitWorkspaces([]);
             try
             {
-                var (sandbox, home, wayOut) = await workspaces.EnterAsync(filterPort, handle.SharedDesktop is not null, cancellationToken).ConfigureAwait(false);
+                var (sandbox, home, wayOut) = await workspaces.EnterAsync(filterPort, handle.SharedDesktop is not null, spec.Ports, cancellationToken).ConfigureAwait(false);
                 await handle.StartAppContainerAsync(appContainerPlan, sandbox, home, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
             }
             catch
@@ -258,14 +258,17 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
 
     private static void RequirePorts(ProcessIsolationPolicy isolation)
     {
-        if (!OperatingSystem.IsLinux() || isolation.Mode is not ProcessIsolationMode.Isolated)
+        if (!(OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) || isolation.Mode is not ProcessIsolationMode.Isolated)
             throw new SandboxRequestException(
-                SandboxErrorCodes.CapabilityUnsupported, "Only a process in a sandbox with a network of its own can offer ports, which this machine has on Linux.");
+                SandboxErrorCodes.CapabilityUnsupported, "Only a process in a sandbox with a network of its own can offer ports, which macOS does not have.");
     }
 
     public async ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default)
     {
         RequireReadyUnit(unit);
+        if (OperatingSystem.IsWindows())
+            return await _state.Workspaces(HostProcessExecutionUnitProvider.Lookup(_state, unit).Entry!.Resource.Id.Value)
+                .ConnectAsync(port, cancellationToken).ConfigureAwait(false);
         return await SandboxPorts.ConnectAsync(
             _state.PrivateTemp(HostProcessExecutionUnitProvider.Lookup(_state, unit).Entry!.Resource.Id.Value)!, port, cancellationToken).ConfigureAwait(false);
     }

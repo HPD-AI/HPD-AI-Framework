@@ -1,3 +1,4 @@
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using FluentAssertions;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -35,7 +36,11 @@ public sealed class HostProcessSandboxTests
                     SandboxWorkspaceRequest.HostDirectory(reference.FullName, AccessMode.ReadOnly, rootId: "reference"),
                 ],
             });
-            ReadAceIdentities().Should().NotEqual(originalAces);
+            // A container sees a folder without a change to who else may use it.
+            if (WindowsContainer.IsAvailable)
+                ReadAceIdentities().Should().Equal(originalAces);
+            else
+                ReadAceIdentities().Should().NotEqual(originalAces);
             var session = unit.Sandbox;
             var path = new WorkspacePath(new WorkspaceRootId("workspace"), "project.txt");
             string cwd = session.Workspace!.Paths.ToExecutionPath(session.Workspace!.WorkingDirectory).Value;

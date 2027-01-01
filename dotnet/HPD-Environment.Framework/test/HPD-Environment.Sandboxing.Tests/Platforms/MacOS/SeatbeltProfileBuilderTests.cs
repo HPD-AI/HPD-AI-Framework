@@ -287,9 +287,10 @@ public class SeatbeltProfileBuilderTests
         Assert.DoesNotContain("mach-register", new SeatbeltProfileBuilder("test").Build());
     }
 
-    [Fact]
+    [SkippableFact]
     public void AllowApps_OpensWhatAppsEndWithout_AndSocketsOnlyInTheirOwnFolder()
     {
+        Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
         string none = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.None, "/private/tmp/own").Build();
         string app = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithoutWindows, "/private/tmp/own").Build();
         string window = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithWindows, "/private/tmp/own").Build();

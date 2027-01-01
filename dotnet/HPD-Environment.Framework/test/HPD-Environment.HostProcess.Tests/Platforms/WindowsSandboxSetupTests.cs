@@ -49,6 +49,7 @@ public sealed class WindowsSandboxSetupTests(Xunit.Abstractions.ITestOutputHelpe
             "Needs Windows, an administrator, and a machine that may be changed.");
         if (!OperatingSystem.IsWindows())
             return;
+        Skip.If(WindowsContainer.IsAvailable, "Sandboxes are containers here, which need no preparation.");
         // Not where Windows lets every AppContainer read, as Program Files, but in a folder of its own.
         string[] tools = [.. new[] { "python.exe", "node.exe", "go.exe" }.Select(program =>
             System.Environment.GetEnvironmentVariable("PATH")!.Split(';').First(folder => File.Exists(Path.Combine(folder, program))))

@@ -16,12 +16,10 @@ internal sealed class WindowsNetworkRelay : IDisposable
     private const string Resource = "hpd-sandbox-relay.exe";
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
 
-    private readonly WindowsSandboxWorkspace? _folder;
     private readonly WindowsRestrictedProcess _process;
     private volatile bool _ended;
 
-    private WindowsNetworkRelay(WindowsSandboxWorkspace? folder, WindowsRestrictedProcess process, int port) =>
-        (_folder, _process, Port) = (folder, process, port);
+    private WindowsNetworkRelay(WindowsRestrictedProcess process, int port) => (_process, Port) = (process, port);
 
     /// <summary>Where the programs in the sandbox reach the filter.</summary>
     public int Port { get; }
@@ -39,41 +37,31 @@ internal sealed class WindowsNetworkRelay : IDisposable
         return folder;
     }
 
-    public static async Task<WindowsNetworkRelay> StartAsync(
-        WindowsAppContainerProfile profile, int filterPort, CancellationToken cancellationToken)
+    /// <summary>Starts the program, which with a port connects to that and without one is the way out.</summary>
+    internal static WindowsRestrictedProcess StartProgram(WindowsConfinement sandbox, string programs, string temporary, string? port = null)
     {
-        var folder = WindowsSandboxWorkspace.Create(profile.Sid);
-        try { return await StartAsync(profile, PutProgram(Path.Combine(folder.Path, "way-out")), folder.Path, folder, filterPort, cancellationToken).ConfigureAwait(false); }
-        catch
-        {
-            Delete(folder);
-            throw;
-        }
+        string program = Path.Combine(programs, Resource);
+        return WindowsRestrictedProcess.Start(null, program, port is null ? $"\"{program}\"" : $"\"{program}\" {port}", programs,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["SystemRoot"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows),
+                ["LOCALAPPDATA"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+                ["PATH"] = System.Environment.SystemDirectory,
+                ["TEMP"] = temporary,
+                ["TMP"] = temporary,
+            },
+            confinement: sandbox);
     }
 
-    /// <param name="programs">The folder that <see cref="PutProgram"/> gave, which the container was made to read.</param>
+    /// <param name="programs">The folder that <see cref="PutProgram"/> gave, which the sandbox can read.</param>
     /// <param name="temporary">Where it may write.</param>
-    public static Task<WindowsNetworkRelay> StartAsync(
-        WindowsContainer container, string programs, string temporary, int filterPort, CancellationToken cancellationToken) =>
-        StartAsync(container, programs, temporary, null, filterPort, cancellationToken);
-
-    private static async Task<WindowsNetworkRelay> StartAsync(WindowsConfinement sandbox, string programs, string temporary,
-        WindowsSandboxWorkspace? own, int filterPort, CancellationToken cancellationToken)
+    public static async Task<WindowsNetworkRelay> StartAsync(
+        WindowsConfinement sandbox, string programs, string temporary, int filterPort, CancellationToken cancellationToken)
     {
         WindowsRestrictedProcess? process = null;
         try
         {
-            string program = Path.Combine(programs, Resource);
-            process = WindowsRestrictedProcess.Start(null, program, $"\"{program}\"", programs,
-                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["SystemRoot"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows),
-                    ["LOCALAPPDATA"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
-                    ["PATH"] = System.Environment.SystemDirectory,
-                    ["TEMP"] = temporary,
-                    ["TMP"] = temporary,
-                },
-                confinement: sandbox);
+            process = StartProgram(sandbox, programs, temporary);
             _ = process.StandardError!.CopyToAsync(Stream.Null, CancellationToken.None);
 
             byte[] port = new byte[4];
@@ -81,7 +69,7 @@ internal sealed class WindowsNetworkRelay : IDisposable
             // A pipe's read cannot be cancelled, but it ends with the process.
             await Task.Run(() => output.ReadExactly(port), CancellationToken.None).WaitAsync(StartLimit, cancellationToken).ConfigureAwait(false);
 
-            var relay = new WindowsNetworkRelay(own, process, BitConverter.ToInt32(port));
+            var relay = new WindowsNetworkRelay(process, BitConverter.ToInt32(port));
             new Thread(() => relay.Carry(filterPort)) { IsBackground = true, Name = "hpd-sandbox-relay" }.Start();
             return relay;
         }
@@ -124,15 +112,5 @@ internal sealed class WindowsNetworkRelay : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        _process.Dispose();
-        Delete(_folder);
-    }
-
-    private static void Delete(WindowsSandboxWorkspace? folder)
-    {
-        try { folder?.Dispose(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-    }
+    public void Dispose() => _process.Dispose();
 }
