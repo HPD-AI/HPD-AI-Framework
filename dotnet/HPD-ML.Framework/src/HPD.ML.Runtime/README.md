@@ -118,6 +118,8 @@ await models.PromoteAsync("price", update.Version);
   at load.
 * **Feedback** names the `Id` of an answer, and may name single rows of it. `AddExamplesAsync` takes rows that come with
   their answers.
+* **A `Store` of your own** gets the rows of `SaveAsync` as a table, which it may keep as it is. The built-in
+  stores cannot keep sparse, struct, map or large columns.
 * **An update learns from all the rows kept**, the newest share (`HoldOut`) excepted, so that it does not lose what the
   newest do not show. Both versions are judged on that share.
 * `UpdateAfter` starts updates by itself, and `Promote` puts a version into service when it is better by your measure.

@@ -502,9 +502,8 @@ public sealed class MeshEdgeTests : IDisposable
         using var used = Engine.Use(_engine);
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 28).Select(_ => new float[] { random.Next(12), random.Next(12) })];
-        var rows = new InMemoryDataHandle(
-            new Schema([new Column("Features", FieldType.Vector<float>(2)), new Column("Amount", FieldType.Scalar<float>())], default),
-            new Dictionary<string, Array> { ["Features"] = features, ["Amount"] = features.Select(f => (f[0] - f[1]) / 12).ToArray() });
+        var rows = Made.Table(
+            ("Features", DataType.Vector(DataType.Float32, 2), features), ("Amount", DataType.Float32, features.Select(f => (f[0] - f[1]) / 12).ToArray()));
         int most = Several.LastOrDefault(1);
 
         ILearner Learner(PlacementMap placement, string? folder) => ILearner.NeuralNetwork(

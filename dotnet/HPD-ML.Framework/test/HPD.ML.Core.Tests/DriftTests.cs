@@ -1,6 +1,7 @@
 namespace HPD.ML.Core.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public class DriftTests
 {
@@ -26,16 +27,16 @@ public class DriftTests
             vector[i] = [(float)random.NextDouble() + shift, (float)random.NextDouble()];
         }
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Number", number), ("Colour", kind), ("Note", note), ("Size", size), ("Flag", flag), ("Vector", vector));
     }
 
     private static DriftCounter Counter(IDataHandle training)
     {
-        var columns = training.Schema.Columns.Select(c => c.Name).ToList();
+        var columns = training.Schema.Fields.Select(c => c.Name).ToList();
         var model = new Model(new Keeps(), new None(), training.Schema)
         {
-            Contract = new([new(ModelContract.Predict, training.Schema, new Schema([]), [])])
+            Contract = new([new(ModelContract.Predict, training.Schema, new DataSchema(), [])])
         };
         var reference = model.WithReference(training).Contract!.Reference!;
         Assert.Equal(columns, reference.Select(r => r.Column));
@@ -110,7 +111,7 @@ public class DriftTests
     }
 
     [Fact]
-    public void RowsReadOneByOne_AreCountedAsRowsInMemory()
+    public void RowsReadOneByOne_AreCountedAsRowsInBatches()
     {
         var rows = Rows(700, 2, shift: 1, missing: 0.1);
         DriftCounter held = Counter(Rows(2000, 1)), read = Counter(Rows(2000, 1));
@@ -123,17 +124,9 @@ public class DriftTests
 
     private sealed class OneByOne(IDataHandle rows) : IDataHandle
     {
-        public ISchema Schema => rows.Schema;
+        public DataSchema Schema => rows.Schema;
         public long? RowCount => rows.RowCount;
-        public OrderingPolicy Ordering => rows.Ordering;
-        public MaterializationCapabilities Capabilities => rows.Capabilities;
-        public IRowCursor GetCursor(IEnumerable<string> columnsNeeded) => rows.GetCursor(columnsNeeded);
-        public IDataHandle Materialize() => this;
-        public IAsyncEnumerable<IRow> StreamRows(CancellationToken cancellationToken = default) => rows.StreamRows(cancellationToken);
-
-        public bool TryGetColumnBatch<T>(string columnName, int startRow, int rowCount, out System.Numerics.Tensors.ReadOnlyTensorSpan<T> batch)
-            where T : unmanaged, System.Numerics.INumber<T>
-            => rows.TryGetColumnBatch(columnName, startRow, rowCount, out batch);
+        public IBatchReader Read(ReadOptions options) => rows.Read(options with { BatchRows = 1 });
     }
 
     [Fact]
@@ -152,7 +145,7 @@ public class DriftTests
     [Fact]
     public void AModelWithNoSummary_HasNothingToCompareWith()
     {
-        var model = new Model(new Keeps(), new None(), new Schema([]));
+        var model = new Model(new Keeps(), new None(), new DataSchema());
 
         Assert.Throws<InvalidOperationException>(() => model.MeasureDrift(Rows(10, 1)));
     }
@@ -162,7 +155,7 @@ public class DriftTests
     private sealed class Keeps : ITransform
     {
         public TransformProperties Properties => new() { PreservesRowCount = true };
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 }

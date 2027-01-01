@@ -32,23 +32,24 @@ public sealed class LinearScoringTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column("Score", FieldType.Scalar<float>()));
-        columns.Add(new Column("Probability", FieldType.Scalar<float>()));
-        columns.Add(new Column("PredictedLabel", FieldType.Scalar<bool>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    private static readonly DataField[] Added =
+        [new("Score", DataType.Float32), new("Probability", DataType.Float32), new("PredictedLabel", DataType.Bool)];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            new ComputedColumns<(double Score, double Probability)>([_featureColumn], () => row =>
+        => input.Compute(Added, [_featureColumn], batch =>
+        {
+            var x = batch.ReadFeatures(_featureColumn, width: _params.FeatureCount);
+            var scores = new float[x.Rows];
+            var probabilities = new float[x.Rows];
+            var labels = new bool[x.Rows];
+            for (int row = 0; row < x.Rows; row++)
             {
-                double score = _params.Score(row, _featureColumn);
-                return (score, 1.0 / (1.0 + Math.Exp(-score)));
-            })
-            .Give("Score", s => (float)s.Score)
-            .Give("Probability", s => (float)s.Probability)
-            .Give("PredictedLabel", s => s.Probability >= _threshold));
+                double score = _params.Score(x[row]);
+                double probability = 1.0 / (1.0 + Math.Exp(-score));
+                (scores[row], probabilities[row], labels[row]) = ((float)score, (float)probability, probability >= _threshold);
+            }
+            return [ColumnData.From<float>(scores), ColumnData.From<float>(probabilities), ColumnData.From<bool>(labels)];
+        });
 }

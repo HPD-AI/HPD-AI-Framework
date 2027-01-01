@@ -21,7 +21,7 @@ public class DbscanJourneyTests
             double far = from + size * random.NextDouble();
             return new[] { (float)(far * Math.Cos(angle)), (float)(1000 * far * Math.Sin(angle)) };
         });
-        return InMemoryDataHandle.FromColumns(("Features", features), ("Label", labels));
+        return Table.From(("Features", features), ("Label", labels));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public class DbscanJourneyTests
     [Fact]
     public void TheReadmeExample_Works()
     {
-        var trips = InMemoryDataHandle.FromColumns(("Features", new float[][]
+        var trips = Table.From(("Features", new float[][]
         {
             [1.0f, 1.0f], [1.2f, 1.1f], [0.9f, 1.2f], [1.1f, 0.8f], [1.3f, 1.3f],
             [5.0f, 4.0f], [5.2f, 4.1f], [5.1f, 3.8f], [4.8f, 4.2f], [5.3f, 3.9f],
@@ -70,7 +70,7 @@ public class DbscanJourneyTests
         Assert.Equal([1u, 1u, 1u, 1u, 1u, 2u, 2u, 2u, 2u, 2u, 0u], TestData.Column<uint>(result, "PredictedLabel"));
         var found = (DbscanParameters)model.Parameters;
         Assert.Equal((2, 1), (found.ClusterCount, found.NoiseRowCount));
-        Assert.Equal(1u, model.PredictOne(("Features", new float[] { 1.1f, 1.4f })).GetValue<uint>("PredictedLabel"));
+        Assert.Equal(1u, TestData.One<uint>(model.PredictOne(("Features", new float[] { 1.1f, 1.4f })), "PredictedLabel"));
 
         double[] distances = trips.NeighborDistances(minimumNeighbors: 4);
         Assert.Equal(0.5, distances[(int)(0.9 * distances.Length)], 0.01);

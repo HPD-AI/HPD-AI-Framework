@@ -5,15 +5,11 @@ using HPD.ML.Core;
 
 internal static class TestHelper
 {
-    public static IDataHandle Data(params (string Name, Array Values)[] columns) => InMemoryDataHandle.FromColumns(columns);
+    public static IDataHandle Data(params (string Name, Array Values)[] columns) => Core.Table.From(columns);
 
     public static T[] Column<T>(IDataHandle data, string name)
     {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return [.. values];
+        return [.. data.Values<T>(name)];
     }
 
     public static float[] Scores(this IModel model, IDataHandle data) => Column<float>(model.Apply(data), "Score");

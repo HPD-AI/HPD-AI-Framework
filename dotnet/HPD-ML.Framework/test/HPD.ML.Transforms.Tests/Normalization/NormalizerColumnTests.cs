@@ -2,6 +2,7 @@ namespace HPD.ML.Transforms.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 /// <summary>The kinds of column that every normalizer handles.</summary>
 public class NormalizerColumnTests
@@ -13,14 +14,7 @@ public class NormalizerColumnTests
         _ => new BinNormalizeLearner(column, 4, output)
     };
 
-    private static List<T> Read<T>(IDataHandle data, string column)
-    {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(column));
-        return values;
-    }
+    private static List<T> Read<T>(IDataHandle data, string column) => data.Values<T>(column);
 
     public static TheoryData<string> Kinds => ["MinMax", "MeanVariance", "Bin"];
 
@@ -39,7 +33,7 @@ public class NormalizerColumnTests
         var expected = Column("A").Zip(Column("B"), Column("H")).Select(x => new[] { x.First, x.Second, x.Third });
 
         Assert.Equal(expected, Read<float[]>(Learner(kind, "V").Fit(data).Apply(data), "V"));
-        Assert.Equal(expected, Read<float[]>(Learner(kind, "V", "Out").Fit(data).Apply(data).Materialize(), "Out"));
+        Assert.Equal(expected, Read<float[]>(Learner(kind, "V", "Out").Fit(data).Apply(data).ToTable(), "Out"));
         Assert.Equal([A[0], B[0], OneHot[0]], vectors[0]); // the input is not changed
     }
 
@@ -51,10 +45,10 @@ public class NormalizerColumnTests
         var learner = Learner(kind, "V");
         var output = learner.Fit(data).Apply(data);
 
-        Assert.Equal(["Id", "V", "Last"], output.Schema.Columns.Select(c => c.Name));
-        Assert.Equal(typeof(float), output.Schema.FindByName("V")!.Type.ClrType);
-        Assert.Equal(typeof(float), learner.GetOutputSchema(data.Schema).FindByName("V")!.Type.ClrType);
-        var copied = Assert.IsType<InMemoryDataHandle>(output.Materialize());
+        Assert.Equal(["Id", "V", "Last"], output.Schema.Fields.Select(c => c.Name));
+        Assert.Equal(DataType.Float32, output.Schema.Find("V")!.Type);
+        Assert.Equal(DataType.Float32, learner.GetOutputSchema(data.Schema).Find("V")!.Type);
+        var copied = output.ToTable();
         Assert.Equal(Read<float>(output, "V"), Read<float>(copied, "V"));
         Assert.IsType<float>(Read<object>(copied, "V")[1]);
     }
@@ -110,7 +104,7 @@ public class NormalizerColumnTests
         var data = TestHelper.Data(("V", new[] { 1f, 2f }), ("Out", new[] { "a", "b" }));
         var output = Learner(kind, "V", "Out").Fit(data).Apply(data);
 
-        Assert.Equal(["V", "Out"], output.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["V", "Out"], output.Schema.Fields.Select(c => c.Name));
         Assert.Equal(2, Read<float>(output, "Out").Count);
         Assert.Equal([1f, 2f], Read<float>(output, "V"));
     }

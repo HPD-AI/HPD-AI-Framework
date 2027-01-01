@@ -27,21 +27,13 @@ public sealed class DriftCounter
     public void Add(IDataHandle rows, bool output, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        foreach (var column in _columns)
-        {
-            if (column.Reference.Output != output || rows.Schema.FindByName(column.Reference.Column) is not { } there)
-                continue;
-            // Rows that are in memory are counted from their arrays, which is many times faster than row by row.
-            if (rows is InMemoryDataHandle held && column.TryCount(held.Column(there.Name), (int)held.RowCount!.Value))
-                continue;
-            var bin = column.Binner(there.Type);
-            using var cursor = rows.GetCursor([there.Name]);
-            while (cursor.MoveNext())
-            {
-                ct.ThrowIfCancellationRequested();
-                Interlocked.Increment(ref column.Counts[bin(cursor.Current)]);
-            }
-        }
+        Counted[] there = [.. _columns.Where(c => c.Reference.Output == output && rows.Schema.Find(c.Reference.Column) is not null)];
+        if (there.Length == 0)
+            return;
+        foreach (var batch in rows.Batches(new() { Columns = [.. there.Select(c => c.Reference.Column)] }, ct))
+            using (batch)
+                for (int i = 0; i < there.Length; i++)
+                    there[i].Count(batch[i]);
     }
 
     /// <summary>Adds what another counter of the same summary counted.</summary>
@@ -95,69 +87,42 @@ public sealed class DriftCounter
 
         private int Missing => Counts.Length - 1;
 
-        /// <returns>False if the array is of a kind that is counted row by row.</returns>
-        public bool TryCount(Array values, int rows)
+        public void Count(ColumnData values)
         {
             // Counted apart and added once, so that threads do not take turns at every row.
             Span<long> counted = Counts.Length <= 128 ? stackalloc long[Counts.Length] : new long[Counts.Length];
-            switch (values)
+            var there = values.Validity;
+            switch (values.Type.Kind)
             {
-                case float[] numbers:
-                    foreach (float x in numbers.AsSpan(0, rows))
-                        counted[Number(x)]++;
+                case DataKind.Float32:
+                    var singles = values.Column<float>().Values;
+                    for (int row = 0; row < singles.Length; row++)
+                        counted[there[row] ? Number(singles[row]) : Missing]++;
                     break;
-                case double[] numbers:
-                    foreach (double x in numbers.AsSpan(0, rows))
-                        counted[Number(x)]++;
+                case DataKind.Float64:
+                    var doubles = values.Column<double>().Values;
+                    for (int row = 0; row < doubles.Length; row++)
+                        counted[there[row] ? Number(doubles[row]) : Missing]++;
                     break;
-                case int[] numbers:
-                    foreach (int x in numbers.AsSpan(0, rows))
-                        counted[Whole(x)]++;
+                case DataKind.Int32:
+                    var whole = values.Column<int>().Values;
+                    for (int row = 0; row < whole.Length; row++)
+                        counted[there[row] ? Whole(whole[row]) : Missing]++;
                     break;
-                case string?[] texts:
-                    foreach (var text in texts.AsSpan(0, rows))
-                        counted[Text(text)]++;
-                    break;
-                case float[]?[] vectors:
-                    foreach (var vector in vectors.AsSpan(0, rows))
-                        counted[Norm(vector)]++;
+                case DataKind.Vector when values.Type.Element!.Kind == DataKind.Float32:
+                    var vectors = values.Column<float>();
+                    for (int row = 0; row < vectors.Length; row++)
+                        counted[there[row] ? Norm(vectors.Row(row)) : Missing]++;
                     break;
                 default:
-                    return false;
+                    for (int row = 0; row < values.Length; row++)
+                        counted[Other(values.GetValue(row))]++;
+                    break;
             }
 
             for (int i = 0; i < counted.Length; i++)
                 if (counted[i] != 0)
                     Interlocked.Add(ref Counts[i], counted[i]);
-            return true;
-        }
-
-        /// <summary>Which count a row of a column of this type goes to.</summary>
-        public Func<IRow, int> Binner(IFieldType type)
-        {
-            string name = Reference.Column;
-            var clr = type.ClrType;
-            if (!type.IsVector)
-            {
-                if (clr == typeof(float))
-                    return row => Number(row.GetValue<float>(name));
-                if (clr == typeof(double))
-                    return row => Number(row.GetValue<double>(name));
-                if (clr == typeof(int))
-                    return row => Whole(row.GetValue<int>(name));
-                if (clr == typeof(bool))
-                    return row => Reference.Of == SummaryOf.Category
-                        ? Value(row.GetValue<bool>(name) ? bool.TrueString : bool.FalseString)
-                        : Ranged(row.GetValue<bool>(name) ? 1 : 0);
-                if (clr == typeof(string))
-                    return row => Text(row.GetValue<string>(name));
-            }
-            else if (clr == typeof(float))
-            {
-                return row => Norm(row.GetValue<float[]>(name));
-            }
-
-            return row => Other(LateValue.Of(row, name));
         }
 
         private int Ranged(double number)
@@ -194,10 +159,8 @@ public sealed class DriftCounter
             return Reference.Of == SummaryOf.Category ? Value(text) : Ranged(text.Length);
         }
 
-        private int Norm(float[]? vector)
+        private int Norm(ReadOnlySpan<float> vector)
         {
-            if (vector is null)
-                return Missing;
             double sum = 0;
             foreach (float x in vector)
                 sum += (double)x * x;
@@ -207,7 +170,8 @@ public sealed class DriftCounter
         private int Other(object? value) => value switch
         {
             null => Missing,
-            float x => Number(x), // the same value may be boxed, such as one that may be missing
+            bool x => Reference.Of == SummaryOf.Category ? Value(x ? bool.TrueString : bool.FalseString) : Ranged(x ? 1 : 0),
+            float x => Number(x),
             double x => Number(x),
             string text => Text(text),
             float[] vector => Norm(vector),

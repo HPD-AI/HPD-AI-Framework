@@ -22,7 +22,7 @@ public class ModelRuntimeTests : ModelFiles
         Assert.True(info is { Loaded: true, Bytes: > 0 });
         Assert.Equal(info.Bytes, models.MemoryUsed);
         // Only what the operation gives comes back.
-        Assert.Equal(["Score"], answer.Rows.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["Score"], answer.Rows.Schema.Fields.Select(c => c.Name));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public class ModelRuntimeTests : ModelFiles
         var unknown = Assert.Throws<KeyNotFoundException>(() => models["rent"]);
         Assert.Contains("There are: price.", unknown.Message);
         var missing = await Assert.ThrowsAsync<ArgumentException>(
-            () => price.PredictAsync(InMemoryDataHandle.FromColumns(("Rooms", new[] { 1f }))));
+            () => price.PredictAsync(Table.From(("Rooms", new[] { 1f }))));
         Assert.Contains("column 'Size' is missing", missing.Message);
         await Assert.ThrowsAsync<ArgumentException>(() => price.InvokeAsync("forecast", Sizes(1)));
         var many = await Assert.ThrowsAsync<ArgumentException>(() => price.PredictAsync(Sizes(1, 2, 3)));
@@ -63,20 +63,9 @@ public class ModelRuntimeTests : ModelFiles
     /// <summary>Rows that do not say how many there are, as a file does not.</summary>
     private sealed class Unknown(HPD.ML.Abstractions.IDataHandle rows) : HPD.ML.Abstractions.IDataHandle
     {
-        public HPD.ML.Abstractions.ISchema Schema => rows.Schema;
+        public HPD.ML.Abstractions.DataSchema Schema => rows.Schema;
         public long? RowCount => null;
-        public HPD.ML.Abstractions.OrderingPolicy Ordering => rows.Ordering;
-        public HPD.ML.Abstractions.MaterializationCapabilities Capabilities => default;
-        public HPD.ML.Abstractions.IRowCursor GetCursor(IEnumerable<string> columnsNeeded) => rows.GetCursor(columnsNeeded);
-        public HPD.ML.Abstractions.IDataHandle Materialize() => rows.Materialize();
-        public IAsyncEnumerable<HPD.ML.Abstractions.IRow> StreamRows(CancellationToken ct = default) => rows.StreamRows(ct);
-        public bool TryGetColumnBatch<T>(
-            string columnName, int startRow, int rowCount, out System.Numerics.Tensors.ReadOnlyTensorSpan<T> batch)
-            where T : unmanaged, System.Numerics.INumber<T>
-        {
-            batch = default;
-            return false;
-        }
+        public HPD.ML.Abstractions.IBatchReader Read(HPD.ML.Abstractions.ReadOptions options) => rows.Read(options);
     }
 
     [Fact]

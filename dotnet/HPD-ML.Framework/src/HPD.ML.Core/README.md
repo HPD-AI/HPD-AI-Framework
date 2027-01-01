@@ -38,6 +38,12 @@ var newer = pipeline.Fit(newData, from: model);
 - Join steps collected in code with `steps.Aggregate((a, b) => a | b)`.
 - `data.Folds(5, seed: 1)` gives the parts for cross-validation.
 
+## Memory
+
+You never have to dispose anything: tables, splits, predictions, answers and metrics are ordinary .NET memory, and a batch
+of a read loop that you do not dispose is collected like any object (`using (batch)` only returns its memory for reuse
+sooner).
+
 ## Honest splits
 
 A random split puts rows of one customer, patient or search on both sides, and the test score is then too good.

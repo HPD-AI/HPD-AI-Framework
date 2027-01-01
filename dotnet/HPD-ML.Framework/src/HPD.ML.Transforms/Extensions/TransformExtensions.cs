@@ -24,8 +24,8 @@ public static class TransformExtensions
 
         // ── Combining ──────────────────────────────────────────
         /// <summary>
-        /// Joins numeric or bool scalar columns and float[] vector columns, in the order given, into one
-        /// float[] column. An existing column with the output name is replaced.
+        /// Joins numeric or bool scalar columns and float vector columns, in the order given, into one
+        /// column of float vectors. An existing column with the output name is replaced.
         /// </summary>
         public static ITransform Concatenate(string outputColumn, params string[] inputColumns)
             => new ConcatenateTransform(outputColumn, inputColumns);
@@ -67,7 +67,7 @@ public static class TransformExtensions
 
         // ── Component Analysis Learners ────────────────────────
         /// <summary>
-        /// Principal component analysis: many numbers of a float[] column become fewer ones that keep most of how the
+        /// Principal component analysis: many numbers of a vector column become fewer ones that keep most of how the
         /// rows differ. The values should be on one scale first, as after MeanVarianceNormalize.
         /// </summary>
         public static ILearner Pca(

@@ -13,58 +13,81 @@ public class InputTests
     private static string Fails(ILearner learner, IDataHandle data, IDataHandle? validation = null)
         => Assert.Throws<InvalidOperationException>(() => learner.Fit(data, validation: validation)).Message;
 
-    private static string Fails(string label, FieldType type, Array values, int? classes = null)
+    private static string Fails(string label, DataType type, Array values, int? classes = null)
         => Fails(
-            ILearner.NeuralNetwork(label, () => new Amounts(classes ?? (type.IsVector ? 2 : 1)), classes, Short),
-            Made.Table(("Features", FieldType.Scalar<float>(), new float[values.Length]), (label, type, values)));
+            ILearner.NeuralNetwork(label, () => new Amounts(classes ?? (Feature.IsList(type) ? 2 : 1)), classes, Short),
+            Made.Table(("Features", DataType.Float32, new float[values.Length]), (label, type, values)));
 
-    private static string Fails(FieldType type, Array features)
+    private static string Fails(DataType type, Array features)
         => Fails(
             ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short),
-            Made.Table(("Features", type, features), ("Amount", FieldType.Scalar<float>(), new float[features.Length])));
+            Made.Table(("Features", type, features), ("Amount", DataType.Float32, new float[features.Length])));
 
     private static void Says(string message, params string[] parts) => Assert.All(parts, p => Assert.Contains(p, message));
 
     [Fact]
     public void Labels_ThatCannotBeLearned()
     {
-        Says(Fails("L", FieldType.Scalar<string>(), new[] { "a" }), "'L' holds text", "ValueToKey");
-        Says(Fails("L", FieldType.Scalar<string>(), new[] { "a" }, 2), "'L' holds String", "ValueToKey");
-        Says(Fails("L", FieldType.Scalar<bool>(), new[] { true }, 2), "'L' holds Boolean", "Leave out 'classes'");
-        Says(Fails("L", FieldType.Scalar<DateTime>(), new DateTime[1]), "'L' holds DateTime", "Convert");
-        Says(Fails("L", new(typeof(float[])), new[] { new float[2] }), "size of 'L' is not declared", "Vector<float>(n)");
-        Says(Fails("L", FieldType.Vector<double>(2), new[] { new double[2] }), "'L' holds Double[]", "float[]");
-        Says(Fails("L", FieldType.Scalar<int>(), new[] { 0, 1, 2 }, 2), "'L' has class 2 in row 3", "from 0 to 1", "Set 'classes'");
-        Says(Fails("L", FieldType.Scalar<int>(), new[] { 0, -1 }, 2), "class -1 in row 2");
-        Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, 1.5f }, 2), "'L' is 1.5 in row 2", "a class is a whole number from 0");
-        Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, float.NaN }, 2), "'L' is NaN in row 2", "a class is a whole number from 0");
-        Says(Fails("L", FieldType.Scalar<float>(), new[] { 0, float.NaN }), "label 'L' has NaN in row 2", "Drop rows");
-        // The values may be other than the schema says.
-        Says(Fails("L", FieldType.Scalar<float>(), new object?[] { 1f, null }), "label 'L' holds null in row 2", "a number");
-        Says(Fails("L", FieldType.Scalar<bool>(), new object[] { true, 1f }), "holds a Single in row 2", "a bool");
-        Says(Fails("L", FieldType.Vector<float>(2), new[] { new float[2], new float[3] }), "3 numbers in row 2", "2 are declared");
+        Says(Fails("L", DataType.Text, new[] { "a" }), "'L' holds text", "ValueToKey");
+        Says(Fails("L", DataType.Text, new[] { "a" }, 2), "'L' holds Text", "ValueToKey");
+        Says(Fails("L", DataType.Bool, new[] { true }, 2), "'L' holds Bool", "Leave out 'classes'");
+        Says(Fails("L", DataType.From(typeof(DateTime)), new DateTime[1]), "'L' holds Timestamp", "Convert");
+        Says(Fails("L", DataType.List(DataType.Float32), new[] { new float[2] }), "size of 'L' is not declared", "Vector(DataType.Float32, n)");
+        Says(Fails("L", DataType.Vector(DataType.Float64, 2), new[] { new double[2] }), "'L' holds Vector(Float64, 2)", "vector of Float32");
+        Says(Fails("L", DataType.Int32, new[] { 0, 1, 2 }, 2), "'L' has class 2 in row 3", "from 0 to 1", "Set 'classes'");
+        Says(Fails("L", DataType.Int32, new[] { 0, -1 }, 2), "class -1 in row 2");
+        Says(Fails("L", DataType.Float32, new[] { 0, 1.5f }, 2), "'L' is 1.5 in row 2", "a class is a whole number from 0");
+        Says(Fails("L", DataType.Float32, new[] { 0, float.NaN }, 2), "'L' is NaN in row 2", "a class is a whole number from 0");
+        Says(Fails("L", DataType.Float32, new[] { 0, float.NaN }), "label 'L' has NaN in row 2", "Drop rows");
+        Says(Fails("L", DataType.Float32, new float?[] { 1f, null }), "label 'L' holds null in row 2", "a number");
+    }
+
+    [Fact]
+    public void Labels_OfValidationData_ThatAreOfAnotherKind()
+    {
+        static IDataHandle Rows(DataType label, Array labels) => Made.Table(
+            ("Features", DataType.Float32, new float[labels.Length]), ("L", label, labels));
+        ILearner Learner(int outputs) => ILearner.NeuralNetwork("L", () => new Amounts(outputs), options: Short);
+
+        Says(Fails(Learner(1), Rows(DataType.Bool, new[] { true }), Rows(DataType.Float32, new[] { 1f })),
+            "holds Float32 in row 1 of the validation data", "a bool");
+        Says(Fails(Learner(2), Rows(DataType.Vector(DataType.Float32, 2), new[] { new float[2] }),
+            Rows(DataType.List(DataType.Float32), new[] { new float[2], new float[3] })), "3 numbers in row 2", "2 are declared");
     }
 
     [Fact]
     public void Features_ThatCannotBeRead()
     {
-        Says(Fails(FieldType.Scalar<string>(), new[] { "a" }), "cannot read 'Features', which holds String", "OneHotEncode");
-        Says(Fails(FieldType.Vector<long>(1), new[] { new long[1] }), "holds Int64[]", "Convert");
-        Says(Fails(FieldType.Scalar<float>(), new[] { 0, float.NaN }), "'Features' has NaN in row 2", "ReplaceMissing", "DropMissing");
-        Says(Fails(FieldType.Vector<double>(2), new[] { new double[2], new[] { 0, 1e300 } }), "in row 2", "ReplaceMissing");
-        Says(Fails(FieldType.Vector<float>(2), new[] { new float[2], new[] { 0, float.PositiveInfinity } }), "in row 2", "ReplaceMissing");
-        Says(Fails(FieldType.Vector<float>(2), new[] { new float[2], new float[3] }), "3 numbers in row 2", "made for 2");
-        Says(Fails(new(typeof(float[])), new[] { new float[2], new float[3] }), "3 numbers in row 2", "made for 2");
-        Says(Fails(FieldType.Vector<float>(2), new float[]?[] { new float[2], null }), "'Features' holds null in row 2", "ReplaceMissing");
-        Says(Fails(new(typeof(float?)), new float?[] { 1, null }), "'Features' holds null in row 2", "a number");
+        Says(Fails(DataType.Text, new[] { "a" }), "cannot read 'Features', which holds Text", "OneHotEncode");
+        Says(Fails(DataType.Vector(DataType.Int64, 1), new[] { new long[1] }), "holds Vector(Int64, 1)", "Convert");
+        Says(Fails(DataType.Float32, new[] { 0, float.NaN }), "'Features' has NaN in row 2", "ReplaceMissing", "DropMissing");
+        Says(Fails(DataType.Vector(DataType.Float64, 2), new[] { new double[2], new[] { 0, 1e300 } }), "in row 2", "ReplaceMissing");
+        Says(Fails(DataType.Vector(DataType.Float32, 2), new[] { new float[2], new[] { 0, float.PositiveInfinity } }), "in row 2", "ReplaceMissing");
+        Says(Fails(DataType.List(DataType.Float32), new[] { new float[2], new float[3] }), "3 numbers in row 2", "made for 2");
+        Says(Fails(DataType.Vector(DataType.Float32, 2), new float[]?[] { new float[2], null }), "'Features' holds null in row 2", "ReplaceMissing");
+        Says(Fails(DataType.Float32, new float?[] { 1, null }), "'Features' holds null in row 2", "a number");
+        Says(Fails(DataType.Vector(DataType.Float32, 2), new[] { new float?[] { 1, 2 }, [1, null] }), "'Features' holds null in row 2");
+        Says(Fails(DataType.List(DataType.Float32), new[] { new float?[] { 1, 2 }, [null, 2] }), "'Features' holds null in row 2");
+    }
+
+    [Fact]
+    public void RowsInSeveralBatches_AreTrainedOnLikeRowsInOne()
+    {
+        var several = Made.Amounts(5000, 1);
+        var one = Core.Table.From(several.Schema, [several.Gather([.. Enumerable.Range(0, 5000).Select(i => (long)i)])]);
+        Assert.Equal((2, 1), (several.Batches.Count, one.Batches.Count));
+        var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short with { BatchSize = 64 });
+        var rows = Made.Amounts(20, 2);
+
+        Assert.Equal(Made.Bits(learner.Fit(one).Apply(rows)), Made.Bits(learner.Fit(several).Apply(rows)));
     }
 
     [Fact]
     public void ReplaceMissing_OnTheSingleColumns_Works()
     {
         var data = Made.Table(
-            ("A", FieldType.Scalar<float>(), new[] { 1, float.NaN, 3 }), ("B", FieldType.Scalar<float>(), new[] { 1f, 2, 3 }),
-            ("Amount", FieldType.Scalar<float>(), new[] { 1f, 2, 3 }));
+            ("A", DataType.Float32, new[] { 1, float.NaN, 3 }), ("B", DataType.Float32, new[] { 1f, 2, 3 }),
+            ("Amount", DataType.Float32, new[] { 1f, 2, 3 }));
         var network = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short);
         Says(Fails(ITransform.Concatenate("Features", "A", "B") | network, data), "'Features' has NaN in row 2 of the training data");
         (ILearner.ReplaceMissing("A") | ITransform.Concatenate("Features", "A", "B") | network).Fit(data);
@@ -75,14 +98,15 @@ public class InputTests
     {
         float[][] numbers = [[1, 2], [3, 5], [4, 1]];
         float[] amounts = [1, 2, 3];
-        IDataHandle Data(FieldType type, Array features) => Made.Table(("Features", type, features), ("Amount", FieldType.Scalar<float>(), amounts));
-        var floats = Data(FieldType.Vector<float>(2), numbers);
+        IDataHandle Data(DataType type, Array features) => Made.Table(("Features", type, features), ("Amount", DataType.Float32, amounts));
+        var floats = Data(DataType.Vector(DataType.Float32, 2), numbers);
         double[][] wide = [.. numbers.Select(n => Array.ConvertAll(n, x => (double)x))];
         var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short);
 
         string expected = Made.Bits(learner.Fit(floats).Apply(floats));
-        foreach (var type in new FieldType[] { FieldType.Vector<double>(2), new(typeof(double[])) })
+        foreach (var type in new[] { DataType.Vector(DataType.Float64, 2), DataType.List(DataType.Float64) })
             Assert.Equal(expected, Made.Bits(learner.Fit(Data(type, wide)).Apply(Data(type, wide))));
+        Assert.Equal(expected, Made.Bits(learner.Fit(Data(DataType.List(DataType.Float32), numbers)).Apply(floats)));
     }
 
     [Theory]
@@ -95,12 +119,12 @@ public class InputTests
     public void ALabelNamedLikeAnOutput_IsRefusedBeforeTraining(string name, string? holds)
     {
         var data = Made.Table(
-            ("Features", FieldType.Scalar<float>(), new float[1]),
+            ("Features", DataType.Float32, new float[1]),
             holds switch
             {
-                "a bool" => (name, FieldType.Scalar<bool>(), new bool[1]),
-                "a class" => (name, FieldType.Scalar<int>(), (Array)new int[1]),
-                _ => (name, FieldType.Scalar<float>(), new float[1])
+                "a bool" => (name, DataType.Bool, new bool[1]),
+                "a class" => (name, DataType.Int32, (Array)new int[1]),
+                _ => (name, DataType.Float32, new float[1])
             });
         var learner = ILearner.NeuralNetwork(name, () => new Linear(), classes: holds == "a class" ? 2 : null, options: Short);
         if (holds is null)
@@ -113,7 +137,7 @@ public class InputTests
     public void ErrorsInValidationRows_SaySo()
     {
         IDataHandle Rows(float feature, float amount) => Made.Table(
-            ("Features", FieldType.Scalar<float>(), new[] { 0, feature }), ("Amount", FieldType.Scalar<float>(), new[] { 0, amount }));
+            ("Features", DataType.Float32, new[] { 0, feature }), ("Amount", DataType.Float32, new[] { 0, amount }));
         var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short);
         Says(Fails(learner, Rows(1, 1), Rows(float.NaN, 1)), "'Features' has NaN in row 2 of the validation data");
         Says(Fails(learner, Rows(1, 1), Rows(1, float.NaN)), "'Amount' has NaN in row 2 of the validation data");
@@ -129,7 +153,7 @@ public class InputTests
             "takes one column, but was given 2", "Compute(Columns columns)");
         Assert.Contains("Add it to 'features'", Assert.Throws<ArgumentException>(
             () => ILearner.NeuralNetwork("Price", () => new BothNet(), options: Short, features: "Photo").Fit(data)).Message);
-        var noFacts = Made.Table(("Photo", FieldType.Vector<float>(1, 12, 12), new[] { new float[144] }), ("Price", FieldType.Scalar<float>(), new float[1]));
+        var noFacts = Made.Table(("Photo", DataType.Vector(DataType.Float32, 1, 12, 12), new[] { new float[144] }), ("Price", DataType.Float32, new float[1]));
         Says(Fails(ILearner.NeuralNetwork("Price", () => new BothNet(), options: Short, features: ["Photo", "Facts"]), data, noFacts), "no column 'Facts'");
 
         var model = ILearner.NeuralNetwork("Price", () => new BothNet(), options: Short, features: ["Photo", "Facts"]).Fit(data);
@@ -199,12 +223,12 @@ public class InputTests
 
     [Fact]
     public void NoRowsAtAll()
-        => Says(Fails(FieldType.Vector<float>(2), Array.Empty<float[]>()), "The training data has no rows", "Check");
+        => Says(Fails(DataType.Vector(DataType.Float32, 2), Array.Empty<float[]>()), "The training data has no rows", "Check");
 
     // ── Words ─────────────────────────────
 
-    private static InMemoryDataHandle Texts(params int[]?[] texts) => Made.Table(
-        ("Words", new(typeof(int[])), texts), ("Happy", FieldType.Scalar<bool>(), new bool[texts.Length]));
+    private static Table Texts(params int[]?[] texts) => Made.Table(
+        ("Words", DataType.List(DataType.Int32), texts), ("Happy", DataType.Bool, new bool[texts.Length]));
 
     [Theory]
     [InlineData(12)]

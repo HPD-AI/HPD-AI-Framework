@@ -28,7 +28,7 @@ public class LightGbmRoundTripTests
             random.Next(4) == 0 ? float.NaN : random.NextSingle() * 3,
             random.Next(3) == 0 ? 0 : random.NextSingle() - 0.5f
         })];
-        return InMemoryDataHandle.FromColumns(
+        return HPD.ML.Core.Table.From(
             ("Inputs", features),
             ("Target", features.Select(x => MathF.Floor((float.IsNaN(x[0]) ? 1 : x[0]) + (x[1] == 0 ? 0.5f : 0)) is var y
                 && objective == LightGbmObjective.Binary ? Math.Min(y, 1) : y).ToArray()),
@@ -84,7 +84,7 @@ public class LightGbmRoundTripTests
         var parameters = new TreeEnsembleParameters(new TreeEnsemble(trees, 0, 1, averagesTrees: true));
         var loaded = (TreeEnsembleParameters)RoundTrip.SaveAndLoad(new Model(
             new TreeEnsembleScoringTransform(parameters, "Inputs", TreeEnsembleScoringTransform.OutputMode.LogLinkRegression),
-            parameters, new Schema([new Column("Inputs", FieldType.Vector<float>(1))]))).Parameters;
+            parameters, new DataSchema(new DataField("Inputs", DataType.Vector(DataType.Float32, 1))))).Parameters;
 
         Assert.True(loaded.Ensemble.AveragesTrees);
         Assert.Equal(routes, loaded.Ensemble.Trees.Select(t => Assert.Single(t.MissingValues)));
@@ -97,7 +97,7 @@ public class LightGbmRoundTripTests
         string[] names = ["Paris", "Rome", "Oslo", "a city the pipeline does not know"];
         var random = new Random(1);
         var rows = Enumerable.Range(0, 600).Select(_ => (Age: random.Next(18, 80), Income: random.Next(20, 120), City: names[random.Next(4)])).ToArray();
-        var data = InMemoryDataHandle.FromColumns(
+        var data = HPD.ML.Core.Table.From(
             ("Age", rows.Select(r => r.Age).ToArray()),
             ("Income", rows.Select(r => r.Income).ToArray()),
             ("City", rows.Select(r => r.City).ToArray()),
@@ -120,10 +120,10 @@ public class LightGbmRoundTripTests
 
         foreach (var m in new[] { model, loaded })
         {
-            Assert.True(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Rome")).GetValue<bool>("PredictedLabel"));
-            Assert.False(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Oslo")).GetValue<bool>("PredictedLabel"));
+            Assert.True(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Rome")).ReadYesNo("PredictedLabel")[0]);
+            Assert.False(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Oslo")).ReadYesNo("PredictedLabel")[0]);
         }
         (string, object)[] unknown = [("Age", 45), ("Income", 50), ("City", "Lima")];
-        Assert.Equal(model.PredictOne(unknown).GetValue<float>("Score"), loaded.PredictOne(unknown).GetValue<float>("Score"));
+        Assert.Equal(model.PredictOne(unknown).ReadSingles("Score")[0], loaded.PredictOne(unknown).ReadSingles("Score")[0]);
     }
 }

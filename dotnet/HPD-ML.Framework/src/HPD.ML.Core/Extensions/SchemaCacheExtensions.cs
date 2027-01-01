@@ -5,7 +5,7 @@ using HPD.ML.Abstractions;
 
 public static class SchemaCacheExtensions
 {
-    private static readonly ConditionalWeakTable<ITransform, ConditionalWeakTable<ISchema, ISchema>> Known = new();
+    private static readonly ConditionalWeakTable<ITransform, ConditionalWeakTable<DataSchema, DataSchema>> Known = new();
 
     extension(ITransform transform)
     {
@@ -14,7 +14,7 @@ public static class SchemaCacheExtensions
         /// both are. So a model that is asked again with the same schema builds no lists of columns. For a step whose
         /// output schema follows from its input schema alone, and does not change.
         /// </summary>
-        public ISchema OutputSchemaFor(ISchema input)
+        public DataSchema OutputSchemaFor(DataSchema input)
         {
             var outputs = Known.GetValue(transform, static _ => new());
             if (outputs.TryGetValue(input, out var known))

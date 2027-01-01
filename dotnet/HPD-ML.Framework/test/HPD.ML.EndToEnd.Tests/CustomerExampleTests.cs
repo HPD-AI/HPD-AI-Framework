@@ -38,13 +38,13 @@ public sealed class CustomerExampleTests : IDisposable
 
         model.Save(modelZip);
         var loaded = IModel.Load(modelZip);
-        var leaver = loaded.PredictOne(("Age", 75f), ("Income", 25_000f), ("City", "Oslo"));
-        var stayer = loaded.PredictOne(("Age", 20f), ("Income", 110_000f), ("City", "Paris"));
+        var leaver = loaded.PredictOne(("Age", 75f), ("Income", 25_000f), ("City", "Oslo")).Batches[0];
+        var stayer = loaded.PredictOne(("Age", 20f), ("Income", 110_000f), ("City", "Paris")).Batches[0];
 
         Assert.InRange(accuracy, 0.9, 1);
         Assert.Equal(accuracy, loaded.Apply(test).BinaryMetrics("Left").Accuracy);
-        Assert.True(leaver.GetValue<bool>("PredictedLabel"));
-        Assert.False(stayer.GetValue<bool>("PredictedLabel"));
+        Assert.True(leaver.Column<bool>("PredictedLabel")[0]);
+        Assert.False(stayer.Column<bool>("PredictedLabel")[0]);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class CustomerExampleTests : IDisposable
 
         Assert.All([learnerFirst, transformFirst, learners],
             l => Assert.Equal(2, Assert.IsType<ComposedTransform>(l.Fit(data).Transform).Transforms.Count));
-        Assert.NotNull(transforms.GetOutputSchema(data.Schema).FindByName("Years"));
+        Assert.NotNull(transforms.GetOutputSchema(data.Schema).Find("Years"));
     }
 
     /// <summary>Older, poorer customers leave, and customers in Oslo more often. The first decimal income comes late.</summary>

@@ -4,6 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.Regression;
 using HPD.ML.Serialization.Zip;
+using HPD.ML.Tests.Shared;
 using HPD.ML.Transforms;
 
 /// <summary>A folder of saved models, deleted after the test.</summary>
@@ -16,7 +17,7 @@ public abstract class ModelFiles : IDisposable
     /// <summary>A model of price = slope × size, so that an answer says which model gave it.</summary>
     protected string Priced(float slope, string name = "model", ZipSerializer? serializer = null, ITransform? first = null)
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Size", Enumerable.Range(0, 20).Select(i => (float)i).ToArray()),
             ("Price", Enumerable.Range(0, 20).Select(i => slope * i).ToArray()));
         ILearner learner = ITransform.Concatenate("Features", "Size") | ILearner.OrdinaryLeastSquares("Price", options: new() { L2Regularization = 0 });
@@ -32,18 +33,11 @@ public abstract class ModelFiles : IDisposable
         return path;
     }
 
-    protected static IDataHandle Sizes(params float[] sizes) => InMemoryDataHandle.FromColumns(("Size", sizes));
+    protected static IDataHandle Sizes(params float[] sizes) => Table.From(("Size", sizes));
 
     protected static float[] Scores(ModelAnswer answer) => Column<float>(answer.Rows, "Score");
 
-    protected static T[] Column<T>(IDataHandle rows, string name)
-    {
-        var values = new List<T>();
-        using var cursor = rows.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return [.. values];
-    }
+    protected static T[] Column<T>(IDataHandle rows, string name) => [.. rows.Values<T>(name)];
 }
 
 /// <summary>A step that waits until it is let go, so that a test can act while a call is being answered.</summary>
@@ -64,7 +58,7 @@ internal sealed class Gate : ITransform, IRequiresColumns
 
     public IEnumerable<ColumnRequirement> RequiredColumns => [];
     public TransformProperties Properties => new() { PreservesRowCount = true };
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
     public IDataHandle Apply(IDataHandle input)
     {

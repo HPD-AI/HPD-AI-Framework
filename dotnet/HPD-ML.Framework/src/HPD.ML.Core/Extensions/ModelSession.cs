@@ -37,17 +37,16 @@ public sealed class ModelSession
     public long Rows { get; private set; }
 
     /// <summary>
-    /// Takes new rows, in their order, and gives what the operation gives after them. If it fails, the session is as it
-    /// was before.
+    /// Takes new rows, in their order, and gives what the operation gives after them. If it
+    /// fails, the session is as it was before.
     /// </summary>
-    public IDataHandle Push(IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
+    public Table Push(IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var (asked, values) = InvokeExtensions.Checked(_model, Operation, rows.Schema, settings);
         var states = (byte[]?[])_states.Clone();
         var data = rows;
         long total = -1;
-
         for (int i = 0; i < _steps.Count; i++)
         {
             var step = _steps[i];
@@ -59,14 +58,18 @@ public sealed class ModelSession
                         $"'{Operation}' cannot be given its rows as they arrive.");
                     var (_, last, count) = Scan(sessions.Scanning(Operation, values), ref states[i], data, keep: false, ct);
                     total = Rows + count;
-                    var answer = Read(sessions.Answer(Operation, last, total), asked, ct);
-                    (_states, Rows) = (states, total);
-                    return answer;
+                    using (last)
+                    {
+                        var answer = sessions.Answer(Operation, last, total);
+                        var result = Read(answer, asked, ct);
+                        (_states, Rows) = (states, total);
+                        return result;
+                    }
                 }
 
                 // A step whose columns are not there is for another question.
                 if (step is not IRequiresColumns needs
-                    || !needs.RequiredColumns.All(c => data.Schema.FindByName(c.Name) is not null))
+                    || !needs.RequiredColumns.All(c => data.Schema.Find(c.Name) is not null))
                     continue;
             }
 
@@ -89,41 +92,52 @@ public sealed class ModelSession
         return given;
     }
 
-    private static (IDataHandle? Output, IRow? Last, long Count) Scan(
+    /// <summary>Gives the rows to a step, and returns its answers, or the answer to the last row.</summary>
+    private static (Table? Output, ColumnBatch? Last, long Count) Scan(
         IScanning step, ref byte[]? saved, IDataHandle data, bool keep, CancellationToken ct)
     {
         var state = saved is null ? step.Start() : step.Resume(new ReadOnlySequence<byte>(saved));
-        List<IRow>? answers = keep ? [] : null;
-        IRow? last = null;
+        var answers = new List<ColumnBatch>();
+        ColumnBatch? last = null;
         long count = 0;
-        using (var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name).Distinct()))
-            for (; cursor.MoveNext(); count++)
-            {
-                ct.ThrowIfCancellationRequested();
-                last = state.Push(cursor.Current);
-                answers?.Add(last);
-            }
+        try
+        {
+            foreach (var batch in data.Batches(ct: ct))
+                using (batch)
+                {
+                    if (batch.Rows == 0)
+                        continue;
+                    var answer = state.Push(batch);
+                    count += batch.Rows;
+                    if (keep)
+                        answers.Add(answer);
+                    else
+                        using (answer)
+                        {
+                            last?.Dispose();
+                            last = answer.Slice(answer.Rows - 1, 1);
+                        }
+                }
 
-        var bytes = new ArrayBufferWriter<byte>();
-        state.Save(bytes);
-        saved = bytes.WrittenSpan.ToArray();
+            var bytes = new ArrayBufferWriter<byte>();
+            state.Save(bytes);
+            saved = bytes.WrittenSpan.ToArray();
+        }
+        catch
+        {
+            answers.ForEach(b => b.Dispose());
+            last?.Dispose();
+            throw;
+        }
 
-        if (answers is null)
-            return (null, last, count);
-        var schema = step.GetOutputSchema(data.Schema);
-        using var list = new ListCursor(schema, answers);
-        return (Materializer.ReadRows(list, schema, [.. schema.Columns.Select(c => c.Name).Distinct()], null), last, count);
+        return (keep ? Table.From(step.GetOutputSchema(data.Schema), answers) : null, last, count);
     }
 
     /// <summary>The columns that the operation gives and no others, read now, so that the state is kept only if they can be.</summary>
-    private static InMemoryDataHandle Read(IDataHandle data, ModelOperation asked, CancellationToken ct)
+    private static Table Read(IDataHandle data, ModelOperation asked, CancellationToken ct)
     {
-        var names = asked.Outputs.Columns.Select(c => c.Name).Distinct().ToList();
-        var read = Materializer.Read(data, names, ct.ThrowIfCancellationRequested);
-        return Materializer.Create(
-            new Schema([.. names.Select(name => data.Schema.FindByName(name)!)]),
-            names.ToDictionary(name => name, read.Column),
-            read.RowCount!.Value);
+        var names = asked.Outputs.Fields.Select(c => c.Name).Distinct().ToList();
+        return data.ToTable(new() { Columns = names }, ct);
     }
 
     /// <summary>What <see cref="Restore"/> takes back.</summary>
@@ -169,15 +183,6 @@ public sealed class ModelSession
         }
 
         (_states, Rows) = (states, rows);
-    }
-
-    private sealed class ListCursor(ISchema schema, List<IRow> rows) : IRowCursor
-    {
-        private int _at = -1;
-        public ISchema Schema => schema;
-        public IRow Current => rows[_at];
-        public bool MoveNext() => ++_at < rows.Count;
-        public void Dispose() { }
     }
 }
 

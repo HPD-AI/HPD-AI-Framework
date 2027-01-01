@@ -25,17 +25,16 @@ public sealed class ColumnCopyTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_sourceName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
-        var sourceCol = inputSchema.FindByName(_sourceName)
+        var source = inputSchema.Find(_sourceName)
             ?? throw new InvalidOperationException($"Column '{_sourceName}' not found.");
-
-        var newCol = new Column(_destinationName, sourceCol.Type, sourceCol.Annotations);
-        var columns = inputSchema.Columns.Append(newCol).ToList();
-        return new Schema(columns, inputSchema.Level);
+        return new([.. inputSchema.Fields, source with { Name = _destinationName }]) { Level = inputSchema.Level };
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            renamed: new Dictionary<string, string> { [_destinationName] = _sourceName });
+    {
+        var schema = this.OutputSchemaFor(input.Schema);
+        return new SelectNode(input, schema, [.. Enumerable.Range(0, input.Schema.Count), input.Schema.IndexOf(_sourceName)]);
+    }
 }

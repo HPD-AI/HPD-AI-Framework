@@ -11,14 +11,14 @@ public class AmountTests
     private static readonly NetworkOptions Usual = new() { Seed = 1 };
 
     /// <summary>The same pattern around another size: 1 is 0.5 to 1.5, and 250,000 is 125,000 to 375,000.</summary>
-    private static InMemoryDataHandle Around(float size, int rows, int seed)
+    private static Table Around(float size, int rows, int seed)
     {
         var plain = Made.Amounts(rows, seed);
         return Table(Made.Read<float[]>(plain, "Features"), [.. Made.Read<float>(plain, "Amount").Select(a => size * (1 + a / 8))]);
     }
 
-    private static InMemoryDataHandle Table(float[][] features, float[] amounts) => Made.Table(
-        ("Features", FieldType.Vector<float>(features[0].Length), features), ("Amount", FieldType.Scalar<float>(), amounts));
+    private static Table Table(float[][] features, float[] amounts) => Made.Table(
+        ("Features", DataType.Vector(DataType.Float32, features[0].Length), features), ("Amount", DataType.Float32, amounts));
 
     /// <summary>1 is perfect, and 0 no better than always guessing the average.</summary>
     private static double R2(float[] right, float[] guessed)
@@ -97,8 +97,8 @@ public class AmountTests
         var (train, test) = (Around(1, 200, 1), Around(1, 200, 2));
         float[] Both(float a) => [a * 200_000, 1 - a, 0.001f * a];
         IDataHandle With(IDataHandle data) => Made.Table(
-            ("Features", FieldType.Vector<float>(3), Made.Read<float[]>(data, "Features")),
-            ("All", FieldType.Vector<float>(3), Made.Read<float>(data, "Amount").Select(Both).ToArray()));
+            ("Features", DataType.Vector(DataType.Float32, 3), Made.Read<float[]>(data, "Features")),
+            ("All", DataType.Vector(DataType.Float32, 3), Made.Read<float>(data, "Amount").Select(Both).ToArray()));
 
         var scores = Made.Scores(ILearner.NeuralNetwork("All", () => new Amounts(3), options: Usual).Fit(With(train)).Apply(With(test))).Chunk(3).ToArray();
         float[][] right = Made.Read<float[]>(With(test), "All");
@@ -198,10 +198,10 @@ public class AmountTests
     public void AnEndThatCannotWork_IsAnError(string label, string end, string? error)
     {
         var data = Made.Table(
-            ("Features", FieldType.Vector<float>(2), new[] { new float[] { 1, 2 }, [3, 4] }),
-            ("Left", FieldType.Scalar<bool>(), new[] { true, false }),
-            ("Kind", FieldType.Scalar<int>(), new[] { 0, 1 }),
-            ("Amount", FieldType.Scalar<float>(), new[] { 1f, 2 }));
+            ("Features", DataType.Vector(DataType.Float32, 2), new[] { new float[] { 1, 2 }, [3, 4] }),
+            ("Left", DataType.Bool, new[] { true, false }),
+            ("Kind", DataType.Int32, new[] { 0, 1 }),
+            ("Amount", DataType.Float32, new[] { 1f, 2 }));
         int? classes = label == "Kind" ? 2 : null;
         ILearner Learner(Action<Ending, TrainingData>? train = null)
             => ILearner.NeuralNetwork(label, () => new Ending(classes ?? 1, end), classes, new() { Epochs = 1 }, train);
@@ -242,9 +242,9 @@ public class AmountTests
     [Fact]
     public void WordNumbers_MayBeLarge()
     {
-        IDataHandle Words(FieldType type, Array words) => Made.Table(("Words", type, words), ("Happy", FieldType.Scalar<bool>(), new[] { true }));
+        IDataHandle Words(DataType type, Array words) => Made.Table(("Words", type, words), ("Happy", DataType.Bool, new[] { true }));
         ILearner Learner() => ILearner.NeuralNetwork("Happy", () => new ManyWords(), options: new() { Epochs = 1 }, features: "Words");
-        Learner().Fit(Words(new(typeof(int[])), new[] { new[] { 1, 4999 } }));
-        Learner().Fit(Words(FieldType.Vector<float>(2), new[] { new[] { 1f, 4999 } }));
+        Learner().Fit(Words(DataType.List(DataType.Int32), new[] { new[] { 1, 4999 } }));
+        Learner().Fit(Words(DataType.Vector(DataType.Float32, 2), new[] { new[] { 1f, 4999 } }));
     }
 }

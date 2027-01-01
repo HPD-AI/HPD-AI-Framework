@@ -21,7 +21,7 @@ using HPD.ML.Core;
 using HPD.ML.Transforms;
 
 // Eight people. Height, arm and leg grow together; the shoe size is a bit more on its own.
-var people = InMemoryDataHandle.FromColumns(
+var people = Table.From(
     ("Features", new float[][]
     {
         [160, 68, 74, 37], [165, 70, 77, 40], [170, 72, 79, 38], [174, 74, 81, 41],
@@ -35,7 +35,7 @@ var model = (ILearner.MeanVarianceNormalize("Features")                 // all o
     .Fit(people);
 
 var answer = model.PredictOne(("Features", new float[] { 180, 77, 84, 43 }));
-Console.WriteLine(answer.GetValue<bool>("PredictedLabel"));
+Console.WriteLine(answer.ReadYesNo("PredictedLabel")[0]);
 
 var pca = (PcaParameters)((PipelineParameters)model.Parameters).Learners[1];
 Console.WriteLine($"The first component alone holds {pca.ExplainedVarianceRatio[0]:P0} of the differences.");
@@ -64,9 +64,9 @@ What the model has learned is in `PcaParameters`: `Components` has the weight of
 
 ## Speed
 
-A step computes only its own new columns. All others are shared with its input and not copied. If the data is in memory,
-which it is while a pipeline learns and after `Materialize()`, whole columns are computed at once on all cores. A cursor
-computes one row at a time, so it also works on files that do not fit in memory.
+A step computes only its own new columns. All others are shared with its input and not copied. Rows are read and computed in
+batches, several at once on all cores, and only a few are held at a time, so this also works on files that do not fit in memory.
+`ToTable()` keeps the result in memory.
 
 ## Use When
 

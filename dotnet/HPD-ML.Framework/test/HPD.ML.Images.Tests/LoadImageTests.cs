@@ -12,17 +12,16 @@ public sealed class LoadImageTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
-    private static IDataHandle Files(params object[] files)
-        => InMemoryDataHandle.FromColumns(("File", files.All(f => f is string) ? files.Cast<string>().ToArray() : files.Cast<byte[]>().ToArray()));
+    private static Table Files(params object[] files)
+        => Table.From(("File", files.All(f => f is string) ? (Array)files.Cast<string>().ToArray() : files.Cast<byte[]>().ToArray()));
 
     private static float[] Numbers(object file, int width, int height)
-        => First(ITransform.LoadImage("File", width, height).Apply(Files(file))).GetValue<float[]>("Photo");
+        => Floats(ITransform.LoadImage("File", width, height).Apply(Files(file)), "Photo");
 
-    private static IRow First(IDataHandle data)
+    private static float[] Floats(IDataHandle data, string column)
     {
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        Assert.True(cursor.MoveNext());
-        return cursor.Current;
+        var table = data.Select(column).ToTable();
+        return (float[])table.Batches[0][column].GetValue(0)!;
     }
 
     [Fact]
@@ -39,9 +38,8 @@ public sealed class LoadImageTests : IDisposable
         Assert.Equal(expected.Select(e => e / 255), Numbers(file, width: 3, height: 2));
         Assert.Equal(expected.Select(e => e / 255), Numbers(File.ReadAllBytes(file), width: 3, height: 2));
 
-        var type = ITransform.LoadImage("File", width: 3, height: 2).GetOutputSchema(Files(file).Schema).FindByName("Photo")!.Type;
-        Assert.Equal((typeof(float), true), (type.ClrType, type.IsVector));
-        Assert.Equal([3, 2, 3], type.Dimensions!);
+        var type = ITransform.LoadImage("File", width: 3, height: 2).GetOutputSchema(Files(file).Schema).Find("Photo")!.Type;
+        Assert.Equal(DataType.Large(DataType.Vector(DataType.Float32, 3, 2, 3)), type);
     }
 
     [Theory]
@@ -156,6 +154,8 @@ public sealed class LoadImageTests : IDisposable
         Assert.Contains("of a kind that cannot be read. JPEG", Error(_folder.Save("text.jpg", "This is not a photo at all"u8.ToArray())));
         Assert.Contains("is empty, damaged", Error(_folder.Save("empty.jpg", [])));
         Assert.Contains("name of the file is missing", Error(""));
+        var gap = ITransform.LoadImage("File", 4, 4).Apply(Table.From(("File", new string?[] { null })));
+        Assert.Contains("name of the file is missing", Assert.Throws<InvalidOperationException>(() => Floats(gap, "Photo")).Message);
         Assert.StartsWith("The photo is", Error(new byte[] { 1, 2, 3 }));
 
         var random = new Random(1);
@@ -172,9 +172,9 @@ public sealed class LoadImageTests : IDisposable
     [Fact]
     public void AWrongColumn_IsAnErrorBeforeTraining()
     {
-        var data = InMemoryDataHandle.FromColumns(("File", new[] { 1f }));
+        var data = Table.From(("File", new[] { 1f }));
         var pipeline = ITransform.LoadImage("File", 4, 4) | ILearner.MinMaxNormalize("File");
-        Assert.Contains("column 'File' holds Single, but the name of a file or a byte[] is needed",
+        Assert.Contains("column 'File' holds Float32, but the name of a file or its bytes is needed",
             Assert.ThrowsAny<Exception>(() => pipeline.Fit(data)).Message);
     }
 
@@ -185,20 +185,20 @@ public sealed class LoadImageTests : IDisposable
     {
         // The photo does not exist, so reading it anywhere would be an error.
         var photos = ITransform.LoadImage("File", 4, 4).Apply(
-            InMemoryDataHandle.FromColumns(("File", new[] { "no.jpg", "no.jpg" }), ("Key", new[] { 0, 1 }), ("Gap", new[] { 1f, float.NaN })));
+            Table.From(("File", new[] { "no.jpg", "no.jpg" }), ("Key", new[] { 0, 1 }), ("Gap", new[] { 1f, float.NaN })));
         var kept = (ITransform.KeyToValue("Key", ["a", "b"], "Name")
             | ITransform.Hash("Name", outputColumn: "Hash")
             | ITransform.ReplaceMissing("Gap", new ReplacementValue(0f))
             | ITransform.ConvertType("Key", typeof(float))
             | new ColumnRenameTransform("Photo", "Picture")
-            | new ColumnCopyTransform("Picture", "Copy")).Apply(photos).Materialize();
+            | new ColumnCopyTransform("Picture", "Copy")).Apply(photos).ToTable();
         var (first, second) = kept.Split(0.5, seed: 1);
 
-        foreach (var part in new[] { kept, first.Materialize(), new ShuffledDataHandle(second, 1).Materialize() })
+        foreach (var part in new[] { kept, first.ToTable(), second.ToTable(new() { Order = Order.Shuffled(1) }) })
         {
-            Assert.False(float.IsNaN(First(part).GetValue<float>("Gap")));
+            Assert.False(float.IsNaN(part.ReadSingles("Gap")[0]));
             foreach (string column in (string[])["Picture", "Copy"])
-                Assert.Contains("'no.jpg' does not exist", Assert.Throws<InvalidOperationException>(() => First(part).GetValue<float[]>(column)).Message);
+                Assert.Contains("'no.jpg' does not exist", Assert.Throws<InvalidOperationException>(() => Floats(part, column)).Message);
         }
     }
 
@@ -212,6 +212,6 @@ public sealed class LoadImageTests : IDisposable
         stream.Position = 0;
         var loaded = Assert.IsType<LoadImageTransform>(new ZipSerializer().LoadTransform(new ZipFormat(), stream));
         Assert.Equal(("File", 5, 3, "Picture"), (loaded.Column, loaded.Width, loaded.Height, loaded.Output));
-        Assert.Equal(First(step.Apply(Files(file))).GetValue<float[]>("Picture"), First(loaded.Apply(Files(file))).GetValue<float[]>("Picture"));
+        Assert.Equal(Floats(step.Apply(Files(file)), "Picture"), Floats(loaded.Apply(Files(file)), "Picture"));
     }
 }

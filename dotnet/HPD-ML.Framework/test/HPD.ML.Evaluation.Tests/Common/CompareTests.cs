@@ -2,6 +2,7 @@ namespace HPD.ML.Evaluation.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 using Xunit.Abstractions;
 
 public class CompareTests(ITestOutputHelper output)
@@ -15,30 +16,20 @@ public class CompareTests(ITestOutputHelper output)
         public ILearnedParameters Parameters => null!;
         public ModelContract? Contract => null;
         public TransformProperties Properties => new() { PreservesRowCount = true };
-        public ISchema GetOutputSchema(ISchema inputSchema) => throw new NotSupportedException();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => throw new NotSupportedException();
 
         public IDataHandle Apply(IDataHandle input)
         {
-            var all = input.Materialize();
-            var result = input.Schema.Columns
+            var result = input.Schema.Fields
                 .Where(c => columns.All(x => x.To != c.Name))
-                .Select(c => (c.Name, Column(all, c.Name)))
-                .Concat(columns.Select(x => (x.To, Column(all, x.From))))
+                .Select(c => (c.Name, Column(input, c.Name)))
+                .Concat(columns.Select(x => (x.To, Column(input, x.From))))
                 .ToArray();
-            return InMemoryDataHandle.FromColumns(result);
+            return Table.From((ReadOnlySpan<(string, ColumnData)>)result);
         }
 
-        private static Array Column(IDataHandle rows, string name)
-        {
-            var values = new List<object>();
-            using var cursor = rows.GetCursor([name]);
-            while (cursor.MoveNext())
-                values.Add(cursor.Current.GetValue<object>(name));
-            var array = Array.CreateInstance(rows.Schema.FindByName(name)!.Type.ClrType, values.Count);
-            for (int i = 0; i < values.Count; i++)
-                array.SetValue(values[i], i);
-            return array;
-        }
+        private static ColumnData Column(IDataHandle rows, string name)
+            => ColumnData.FromArray(rows.ReadValues(name), rows.Schema[name].Type);
     }
 
     private static readonly Model BinaryA = new(("ScoreA", "Score"), ("ProbabilityA", "Probability"), ("PredictedA", "PredictedLabel"));
@@ -62,7 +53,7 @@ public class CompareTests(ITestOutputHelper output)
             b[i] = Math.Round((label[i] ? 1.1 : 0) + Normal(random), 1);
         }
         static double Probability(double score) => 1 / (1 + Math.Exp(-score));
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Label", label),
             ("Customer", Enumerable.Range(0, rows).Select(i => i % groups).ToArray()),
             ("ScoreA", a), ("ProbabilityA", a.Select(Probability).ToArray()), ("PredictedA", a.Select(s => s > 0.5).ToArray()),
@@ -79,7 +70,7 @@ public class CompareTests(ITestOutputHelper output)
             a[i] = y[i] + Normal(random);
             b[i] = y[i] + 0.7 * Normal(random);
         }
-        return InMemoryDataHandle.FromColumns(("Label", y), ("ScoreA", a), ("ScoreB", b));
+        return Table.From(("Label", y), ("ScoreA", a), ("ScoreB", b));
     }
 
     private static IDataHandle Classes(int rows, int seed)
@@ -95,7 +86,7 @@ public class CompareTests(ITestOutputHelper output)
             pa[i] = [random.NextSingle(), random.NextSingle(), random.NextSingle()];
             pb[i] = [random.NextSingle(), random.NextSingle(), random.NextSingle()];
         }
-        return InMemoryDataHandle.FromColumns(("Label", y), ("GuessA", a), ("GuessB", b), ("ScoresA", pa), ("ScoresB", pb));
+        return Table.From(("Label", y), ("GuessA", a), ("GuessB", b), ("ScoresA", pa), ("ScoresB", pb));
     }
 
     private static readonly Model ClassA = new(("GuessA", "PredictedLabel"), ("ScoresA", "Score"));
@@ -109,7 +100,7 @@ public class CompareTests(ITestOutputHelper output)
             .SelectMany(q => Enumerable.Range(0, random.Next(1, 9)).Select(_ => q))
             .OrderBy(_ => random.Next()).ToArray();
         var label = rows.Select(_ => (double)random.Next(3)).ToArray();
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Label", label), ("GroupId", rows), ("Customer", rows.Select(q => q / 3).ToArray()),
             ("ScoreA", label.Select(l => l + 2 * Normal(random)).ToArray()),
             ("ScoreB", label.Select(l => l + Normal(random)).ToArray()));
@@ -140,33 +131,23 @@ public class CompareTests(ITestOutputHelper output)
                 Array.Fill(counts, 1);
 
             // The rows that the counts say, one after another, a copy of a search under a name of its own.
-            var columns = predictions.Schema.Columns.Select(c =>
+            var columns = predictions.Schema.Fields.Select(c =>
             {
-                var all = Read<object>(predictions, c.Name);
-                var taken = new List<object>();
+                var all = predictions.ReadValues(c.Name);
+                var taken = new List<object?>();
                 for (int copy = 0; copy < counts.Max(); copy++)
                     for (int row = 0; row < counts.Length; row++)
                         if (copy < counts[row])
-                            taken.Add(c.Name == searches ? (int)all[row] + copy * 1_000_000 : all[row]);
-                var array = Array.CreateInstance(c.Type.ClrType, taken.Count);
-                for (int i = 0; i < taken.Count; i++)
-                    array.SetValue(taken[i], i);
-                return (c.Name, array);
+                            taken.Add(c.Name == searches ? (int)all[row]! + copy * 1_000_000 : all[row]);
+                return (c.Name, ColumnData.FromArray(taken.ToArray(), c.Type));
             }).ToArray();
-            var expected = MetricHelpers.ReadMetric(metrics.Apply(InMemoryDataHandle.FromColumns(columns)), metric);
+            var expected = MetricHelpers.ReadMetric(metrics.Apply(Table.From((ReadOnlySpan<(string, ColumnData)>)columns)), metric);
 
             Assert.Equal(expected, redrawn.Compute(counts), 1e-9);
         }
     }
 
-    private static T[] Read<T>(IDataHandle rows, string column)
-    {
-        var values = new List<T>();
-        using var cursor = rows.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(column));
-        return [.. values];
-    }
+    private static T[] Read<T>(IDataHandle rows, string column) => [.. rows.Values<T>(column)];
 
     [Theory]
     [MemberData(nameof(BinaryNames))]
@@ -176,7 +157,7 @@ public class CompareTests(ITestOutputHelper output)
     [Fact]
     public void AScoreThatIsNaNCountsInNoPair()
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Label", new[] { true, false, true, false, true }),
             ("Score", new[] { double.NaN, 1, 2, 2, 3 }),
             ("Probability", new[] { .5, .5, .5, .5, .5 }),
@@ -253,10 +234,10 @@ public class CompareTests(ITestOutputHelper output)
     private sealed class Own : ITransform
     {
         public TransformProperties Properties => new() { PreservesRowCount = false };
-        public ISchema GetOutputSchema(ISchema inputSchema) => new SchemaBuilder().AddColumn<double>("Share").Build();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => new(new DataField("Share", DataType.Float64));
 
         public IDataHandle Apply(IDataHandle input)
-            => InMemoryDataHandle.FromColumns(("Share", new[] { Read<bool>(input, "PredictedLabel").Average(p => p ? 1.0 : 0) }));
+            => Table.From(("Share", new[] { Read<bool>(input, "PredictedLabel").Average(p => p ? 1.0 : 0) }));
     }
 
     [Fact]
@@ -266,7 +247,7 @@ public class CompareTests(ITestOutputHelper output)
         var own = Compare.Models(data, BinaryA, BinaryB, new Own(), "Share", seed: 2);
 
         // The share of yes is the accuracy when every label is yes, so both ways must give the same interval.
-        var same = InMemoryDataHandle.FromColumns(
+        var same = Table.From(
             ("Label", Enumerable.Repeat(true, 200).ToArray()),
             ("ScoreA", Read<double>(data, "ScoreA")), ("ProbabilityA", Read<double>(data, "ProbabilityA")),
             ("PredictedA", Read<bool>(data, "PredictedA")),
@@ -329,7 +310,7 @@ public class CompareTests(ITestOutputHelper output)
             // MSE of B is 0.25 of the shift plus 0.25 of its own, against 1 for A.
             b[i] = shift + 0.5 * Normal(random);
         }
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Label", new double[rows]), ("Customer", Enumerable.Range(0, rows).Select(i => i / each).ToArray()),
             ("ScoreA", a), ("ScoreB", b));
     }
@@ -340,9 +321,10 @@ public class CompareTests(ITestOutputHelper output)
     {
         var data = Binary(rows, 13);
         var label = Enumerable.Range(0, rows).Select(i => i < yes).ToArray();
-        return InMemoryDataHandle.FromColumns(
-            [("Label", label), .. data.Schema.Columns.Where(c => c.Name != "Label" && c.Name != "Customer")
-                .Select(c => (c.Name, c.Type.ClrType == typeof(bool) ? (Array)Read<bool>(data, c.Name) : Read<double>(data, c.Name)))]);
+        return Table.From(
+            (ReadOnlySpan<(string, Array)>)
+            [("Label", label), .. data.Schema.Fields.Where(c => c.Name != "Label" && c.Name != "Customer")
+                .Select(c => (c.Name, c.Type.Equals(DataType.Bool) ? (Array)Read<bool>(data, c.Name) : Read<double>(data, c.Name)))]);
     }
 
     [Fact]

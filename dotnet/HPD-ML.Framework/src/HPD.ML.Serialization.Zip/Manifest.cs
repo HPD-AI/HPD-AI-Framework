@@ -77,12 +77,28 @@ internal sealed class ManifestColumn
 {
     public string? Name { get; init; }
 
-    /// <summary>The name of the type of a value, or of an element where it holds several.</summary>
+    /// <summary>The name of the <see cref="DataKind"/>.</summary>
     public string? Type { get; init; }
 
-    public bool Array { get; init; }
-    public bool Vector { get; init; }
-    public List<int>? Dimensions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TimeZone { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Precision { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Scale { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? Shape { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Size { get; init; }
+    /// <summary>The type of the values, for a kind that holds several or refers to them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ManifestColumn? Element { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ManifestColumn>? Fields { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Categories { get; init; }
 }
 
 internal sealed class ManifestHeader

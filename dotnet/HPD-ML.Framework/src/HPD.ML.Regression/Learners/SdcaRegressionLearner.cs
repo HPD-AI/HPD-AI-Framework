@@ -50,12 +50,8 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column("Score", FieldType.Scalar<float>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => inputSchema.With(new DataField("Score", DataType.Float32));
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
@@ -64,7 +60,7 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
 
         var (features, labels, dim) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Count;
+        int n = features.Rows;
 
         double lambda = _options.L2Regularization;
         // The primal weights are α/(λn): without regularization there is no dual to ascend.
@@ -82,13 +78,14 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
         // Curvature of D in each coordinate: 1 + ‖(xᵢ, 1)‖² / (λn)
         double[] curvature = new double[n];
         for (int i = 0; i < n; i++)
-            curvature[i] = 1.0 + scaling * (1.0 + features[i].Sum(v => v * v));
+            curvature[i] = 1.0 + scaling * (1.0 + LinearLoss.SquaredLength(features[i]));
 
         double Residual(int i)
         {
+            var x = features[i];
             double score = bias;
             for (int j = 0; j < dim; j++)
-                score += weights[j] * features[i][j];
+                score += weights[j] * x[j];
             return labels[i] - score;
         }
 
@@ -105,8 +102,9 @@ public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
 
                 // Keep (w, b) = (1/(λn)) Σ αᵢ(xᵢ, 1)
                 double step = deltaAlpha * scaling;
+                var x = features[i];
                 for (int j = 0; j < dim; j++)
-                    weights[j] += step * features[i][j];
+                    weights[j] += step * x[j];
                 bias += step;
             }
 

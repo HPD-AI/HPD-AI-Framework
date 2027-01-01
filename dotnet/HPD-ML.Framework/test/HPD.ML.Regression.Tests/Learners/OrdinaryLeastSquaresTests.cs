@@ -150,13 +150,10 @@ public class OrdinaryLeastSquaresTests
     public void GetOutputSchema_IncludesScoreColumn()
     {
         var learner = new OrdinaryLeastSquaresLearner();
-        var inputSchema = new SchemaBuilder()
-            .AddColumn<float>("Features")
-            .AddColumn<float>("Label")
-            .Build();
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Float32), new DataField("Label", DataType.Float32));
 
         var outputSchema = learner.GetOutputSchema(inputSchema);
-        Assert.NotNull(outputSchema.FindByName("Score"));
+        Assert.NotNull(outputSchema.Find("Score"));
     }
 
     [Fact]

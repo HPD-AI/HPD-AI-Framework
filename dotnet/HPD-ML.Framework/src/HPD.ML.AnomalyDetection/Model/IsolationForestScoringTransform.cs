@@ -10,10 +10,7 @@ using HPD.ML.Core;
 /// </summary>
 public sealed class IsolationForestScoringTransform : ITransform, IRequiresColumns
 {
-    private static readonly Schema Added = new([
-        new Column("Score", FieldType.Scalar<float>()),
-        new Column("PredictedLabel", FieldType.Scalar<bool>())
-    ]);
+    private static readonly DataField[] Added = [new("Score", DataType.Float32), new("PredictedLabel", DataType.Bool)];
 
     public IsolationForestParameters Parameters { get; }
     public string FeatureColumn { get; }
@@ -26,34 +23,28 @@ public sealed class IsolationForestScoringTransform : ITransform, IRequiresColum
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => OutputSchema(inputSchema);
 
-    internal static ISchema OutputSchema(ISchema inputSchema)
-        => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
+    internal static DataSchema OutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            new ComputedColumns<float>([FeatureColumn], () => Score)
-                .Give("Score", score => score)
-                .Give("PredictedLabel", score => score > Parameters.Threshold));
-
-    private float Score(IRow row)
-    {
-        if (row.TryGetValue<float[]>(FeatureColumn, out var vector))
-            return Score(vector);
-        float number = row.GetValue<float>(FeatureColumn);
-        return Score(new ReadOnlySpan<float>(in number));
-    }
-
-    private float Score(ReadOnlySpan<float> features)
-    {
-        if (features.Length != Parameters.FeatureCount)
-            throw new InvalidOperationException(
-                $"The isolation forest was trained on {Parameters.FeatureCount} features, but '{FeatureColumn}' has {features.Length}. " +
-                "Prepare the data as for training.");
-        // An infinite value is let through: it is on one side of every split, and as odd as the greatest of all numbers.
-        if (TensorPrimitives.IsNaNAny(features))
-            throw FeatureRows.Gap(FeatureColumn);
-        return Parameters.Score(features);
-    }
+        => input.Compute(Added, [FeatureColumn], batch =>
+        {
+            var x = batch.ReadFeatures(FeatureColumn);
+            if (x.Rows > 0 && x.Width != Parameters.FeatureCount)
+                throw new InvalidOperationException(
+                    $"The isolation forest was trained on {Parameters.FeatureCount} features, but '{FeatureColumn}' has {x.Width}. " +
+                    "Prepare the data as for training.");
+            // An infinite value is let through: it is on one side of every split, and as odd as the greatest of all numbers.
+            if (TensorPrimitives.IsNaNAny<float>(x.Values))
+                throw FeatureRows.Gap(FeatureColumn);
+            var scores = new float[x.Rows];
+            var odd = new bool[x.Rows];
+            for (int row = 0; row < x.Rows; row++)
+            {
+                scores[row] = Parameters.Score(x[row]);
+                odd[row] = scores[row] > Parameters.Threshold;
+            }
+            return [ColumnData.From<float>(scores), ColumnData.From<bool>(odd)];
+        });
 }

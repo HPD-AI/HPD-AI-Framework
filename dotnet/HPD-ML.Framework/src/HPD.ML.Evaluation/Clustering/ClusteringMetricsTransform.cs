@@ -45,14 +45,14 @@ public sealed class ClusteringMetricsTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        return new SchemaBuilder()
-            .AddColumn<double>("NormalizedMutualInformation")
-            .AddColumn<double>("AverageDistance")
-            .AddColumn<double>("DaviesBouldinIndex")
-            .Build();
-    }
+    private static readonly DataField[] Added =
+    [
+        new("NormalizedMutualInformation", DataType.Float64),
+        new("AverageDistance", DataType.Float64),
+        new("DaviesBouldinIndex", DataType.Float64)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => new(Added);
 
     public IDataHandle Apply(IDataHandle input)
     {
@@ -63,33 +63,31 @@ public sealed class ClusteringMetricsTransform : ITransform
 
         var columnsNeeded = new List<string> { _labelColumn, _predictedLabelColumn };
         // Score and features are optional for some use cases
-        bool hasScore = input.Schema.FindByName(_scoreColumn) is not null;
-        bool hasFeatures = input.Schema.FindByName(_featuresColumn) is not null;
+        bool hasScore = input.Schema.Find(_scoreColumn) is not null;
+        bool hasFeatures = input.Schema.Find(_featuresColumn) is not null;
         if (hasScore) columnsNeeded.Add(_scoreColumn);
         if (hasFeatures) columnsNeeded.Add(_featuresColumn);
 
-        using var cursor = input.GetCursor(columnsNeeded);
-        while (cursor.MoveNext())
-        {
-            trueLabels.Add(cursor.Current.GetValue<int>(_labelColumn));
-            predicted.Add(cursor.Current.GetValue<int>(_predictedLabelColumn));
-
-            if (hasScore && cursor.Current.TryGetValue<float[]>(_scoreColumn, out var scoreArr))
+        foreach (var batch in input.Batches(new() { Columns = [.. columnsNeeded.Distinct()] }))
+            using (batch)
             {
-                // Score is float[] of distances to each centroid; min = distance to assigned
-                minDistances.Add(scoreArr.Min());
-            }
+                trueLabels.AddRange(MetricHelpers.ReadClasses(batch, _labelColumn));
+                predicted.AddRange(MetricHelpers.ReadClasses(batch, _predictedLabelColumn));
 
-            if (hasFeatures && cursor.Current.TryGetValue<float[]>(_featuresColumn, out var feat))
-            {
-                features.Add(feat);
+                for (int row = 0; row < batch.Rows; row++)
+                {
+                    // Score is float[] of distances to each centroid; min = distance to assigned
+                    if (hasScore && batch[_scoreColumn].GetValue(row) is float[] distances)
+                        minDistances.Add(distances.Min());
+                    if (hasFeatures && batch[_featuresColumn].GetValue(row) is float[] feature)
+                        features.Add(feature);
+                }
             }
-        }
 
         double nmi = ComputeNmi(trueLabels, predicted);
         double avgDist = minDistances.Count > 0 ? minDistances.Average() : hasScore ? 0 : double.NaN;
 
-        int? noise = _noiseLabel ?? (input.Schema.FindByName(_predictedLabelColumn)!.Annotations
+        int? noise = _noiseLabel ?? (input.Schema.Find(_predictedLabelColumn)!.Annotations
             .TryGetValue<int>(ColumnRoles.NoiseLabel, out int told) ? told : null);
         if (noise is not null && features.Count == predicted.Count)
         {
@@ -101,7 +99,7 @@ public sealed class ClusteringMetricsTransform : ITransform
         if ((!hasScore || noise is not null) && (features.Count != predicted.Count || predicted.Distinct().Take(2).Count() < 2))
             dbi = double.NaN;
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("NormalizedMutualInformation", new[] { nmi }),
             ("AverageDistance", new[] { avgDist }),
             ("DaviesBouldinIndex", new[] { dbi }));

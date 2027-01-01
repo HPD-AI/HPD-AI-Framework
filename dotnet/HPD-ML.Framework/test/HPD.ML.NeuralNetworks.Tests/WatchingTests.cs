@@ -120,7 +120,7 @@ public class WatchingTests
         var clean = Made.Amounts(rows, 1);
         float[][] features = [.. Made.Read<float[]>(clean, "Features").Select((f, i) => spoiled(i) ? [7f, f[1], f[2]] : f)];
         return Made.Table(
-            ("Features", FieldType.Vector<float>(3), features), ("Amount", FieldType.Scalar<float>(), Made.Read<float>(clean, "Amount")));
+            ("Features", DataType.Vector(DataType.Float32, 3), features), ("Amount", DataType.Float32, Made.Read<float>(clean, "Amount")));
     }
 
     [Fact]

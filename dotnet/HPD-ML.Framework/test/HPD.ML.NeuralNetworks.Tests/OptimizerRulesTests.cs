@@ -241,7 +241,7 @@ public sealed class OptimizerRulesTests
     }
 
     private static IDataHandle Numbers()
-        => InMemoryDataHandle.FromColumns(
+        => Table.From(
             ("Features", Enumerable.Range(0, 20).Select(i => new float[] { i % 4, i % 7 }).ToArray()),
             ("Label", Enumerable.Range(0, 20).Select(i => (float)(i % 3)).ToArray()));
 

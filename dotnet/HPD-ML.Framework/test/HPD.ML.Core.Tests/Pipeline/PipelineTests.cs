@@ -6,7 +6,7 @@ namespace HPD.ML.Core.Tests;
 public class PipelineTests
 {
     [Fact]
-    public void Pipeline_FromColumns_Select_Rename_Cursor()
+    public void Pipeline_FromColumns_Select_Rename_Read()
     {
         var source = TestHelpers.CreateThreeColumnHandle(3);
 
@@ -17,9 +17,9 @@ public class PipelineTests
 
         var result = pipeline.Apply(source);
 
-        Assert.Equal(2, result.Schema.Columns.Count);
-        Assert.NotNull(result.Schema.FindByName("X"));
-        Assert.NotNull(result.Schema.FindByName("B"));
+        Assert.Equal(2, result.Schema.Count);
+        Assert.NotNull(result.Schema.Find("X"));
+        Assert.NotNull(result.Schema.Find("B"));
 
         var xs = TestHelpers.CollectIntColumn(result, "X");
         Assert.Equal([0, 1, 2], xs);
@@ -29,8 +29,8 @@ public class PipelineTests
     public void Pipeline_FromColumns_Filter_Materialize()
     {
         var source = TestHelpers.CreateSimpleHandle(10);
-        var filtered = new FilteredDataHandle(source, row => row.GetValue<int>("Id") < 5);
-        var materialized = filtered.Materialize();
+        var filtered = source.Where(new ColumnName<int>("Id") < 5);
+        var materialized = filtered.ToTable();
 
         Assert.Equal(5L, materialized.RowCount);
         var ids = TestHelpers.CollectIntColumn(materialized, "Id");
@@ -47,59 +47,42 @@ public class PipelineTests
         var transform = ColumnSelectTransform.Keep("Id");
         var scored = transform.Apply(test);
 
-        Assert.Single(scored.Schema.Columns);
-        Assert.Equal("Id", scored.Schema.Columns[0].Name);
+        Assert.Single(scored.Schema.Fields);
+        Assert.Equal("Id", scored.Schema[0].Name);
         Assert.Equal(20L, scored.RowCount);
     }
 
     [Fact]
-    public void Pipeline_Concatenate_Shuffle_Cursor()
+    public void Pipeline_Concatenate_Shuffle_Read()
     {
-        var a = InMemoryDataHandle.FromColumns(("Id", new int[] { 0, 1, 2, 3, 4 }));
-        var b = InMemoryDataHandle.FromColumns(("Id", new int[] { 5, 6, 7, 8, 9 }));
+        var a = Table.From(("Id", new[] { 0, 1, 2, 3, 4 }));
+        var b = Table.From(("Id", new[] { 5, 6, 7, 8, 9 }));
 
-        var concat = new ConcatenatedDataHandle(a, b);
-        var shuffled = new ShuffledDataHandle(concat, seed: 42);
+        var all = a.Concat(b).ToTable();
+        var ids = TestHelpers.CollectIntColumn(all.ToTable(new() { Order = Order.FullShuffle(42) }), "Id");
 
-        var ids = TestHelpers.CollectIntColumn(shuffled, "Id");
         Assert.Equal(10, ids.Count);
         Assert.Equal(Enumerable.Range(0, 10).ToHashSet(), ids.ToHashSet());
     }
 
     [Fact]
-    public void Pipeline_Cached_DoesNotRematerialize()
+    public void Pipeline_Cached_DoesNotReadAgain()
     {
-        int factoryCallCount = 0;
-        var inner = TestHelpers.CreateSimpleHandle(5);
-        var cursorHandle = new CursorDataHandle(
-            inner.Schema,
-            columns => { factoryCallCount++; return inner.GetCursor(columns); },
-            5);
+        int reads = 0;
+        var cached = new CachedTable(new Watched(TestHelpers.CreateSimpleHandle(5), _ => reads++));
 
-        var cached = new CachedDataHandle(cursorHandle);
+        cached.ReadValues("Id");
+        cached.ReadValues("Id");
 
-        // First access materializes
-        using var c1 = cached.GetCursor(["Id"]);
-        var count1 = factoryCallCount;
-
-        // Second access uses cache — no new factory calls
-        using var c2 = cached.GetCursor(["Id"]);
-        Assert.Equal(count1, factoryCallCount);
+        Assert.Equal(1, reads);
     }
 
     [Fact]
-    public void Pipeline_SchemaBuilder_InMemory_ColumnCopy()
+    public void Pipeline_Schema_Table_ColumnCopy()
     {
-        var schema = new SchemaBuilder()
-            .AddColumn<int>("Id")
-            .AddColumn<float>("Score")
-            .Build();
-
-        var handle = new InMemoryDataHandle(schema, new Dictionary<string, Array>
-        {
-            ["Id"] = new int[] { 1, 2, 3 },
-            ["Score"] = new float[] { 10f, 20f, 30f },
-        });
+        var schema = new DataSchema(new DataField("Id", DataType.Int32), new DataField("Score", DataType.Float32));
+        var handle = Table.From(schema, [new ColumnBatch(schema,
+            [ColumnData.From<int>([1, 2, 3]), ColumnData.From<float>([10f, 20f, 30f])])]);
 
         var transform = new ColumnCopyTransform("Score", "Score_backup");
         var result = transform.Apply(handle);

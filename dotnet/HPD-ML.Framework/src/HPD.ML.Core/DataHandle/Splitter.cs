@@ -219,15 +219,15 @@ internal static class Splitter
     /// <summary>The values of a column, one for each row, none of them missing.</summary>
     private static object[] Values(IDataHandle rows, int count, string column)
     {
-        if (rows.Schema.FindByName(column) is null)
+        if (rows.Schema.Find(column) is null)
             throw new InvalidOperationException(
-                $"There is no column '{column}' to split by. The columns are: {string.Join(", ", rows.Schema.Columns.Select(c => c.Name))}.");
+                $"There is no column '{column}' to split by. The columns are: {string.Join(", ", rows.Schema.Fields.Select(c => c.Name))}.");
 
+        var read = rows.ReadValues(column);
         var values = new object[count];
-        using var cursor = rows.GetCursor([column]);
-        for (int row = 0; row < count && cursor.MoveNext(); row++)
+        for (int row = 0; row < count && row < read.Length; row++)
         {
-            var value = cursor.Current.GetValue<object?>(column);
+            var value = read[row];
             if (value is null || value is float.NaN || value is double.NaN || (value is string s && string.IsNullOrWhiteSpace(s)))
                 throw new InvalidOperationException(
                     $"Row {row} of the column '{column}' has no value, so it is not known which side it belongs to. " +
@@ -306,7 +306,7 @@ internal static class Splitter
     /// <summary>The groups a learner has in a column, checked against how the rows are to be split.</summary>
     public static LearnerGroup LearnerGroups(IDataHandle rows, int count, string column, SplitBy by)
     {
-        if (rows.Schema.FindByName(column) is null)
+        if (rows.Schema.Find(column) is null)
             throw new InvalidOperationException(
                 $"The learner groups its rows by '{column}', but the data has no such column, so the groups cannot be kept apart. " +
                 "If a step before the learner makes it, apply that step to the data first.");

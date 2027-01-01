@@ -35,8 +35,8 @@ public class MinMaxNormalizeTests
         var data = TestHelper.Data(("V", new float[] { 0, 100 }));
         var transform = new MinMaxNormalizeTransform("V", [0], [100], outputColumnName: "Norm");
         var result = transform.Apply(data);
-        Assert.NotNull(result.Schema.FindByName("V"));
-        Assert.NotNull(result.Schema.FindByName("Norm"));
+        Assert.NotNull(result.Schema.Find("V"));
+        Assert.NotNull(result.Schema.Find("Norm"));
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public class MinMaxNormalizeTests
         var data = TestHelper.Data(("V", new float[] { 0, 100 }));
         var transform = new MinMaxNormalizeTransform("V", [0], [100]);
         var result = transform.Apply(data);
-        Assert.Equal(1, result.Schema.Columns.Count);
+        Assert.Equal(1, result.Schema.Count);
         var values = TestHelper.CollectFloat(result, "V");
         Assert.Equal(0f, values[0], 0.001f);
         Assert.Equal(1f, values[1], 0.001f);
@@ -118,10 +118,10 @@ public class MinMaxNormalizeLearnerTests
     [Fact]
     public void MinMaxLearner_OutputSchema_MatchesTransform()
     {
-        var schema = new SchemaBuilder().AddColumn<float>("V").Build();
+        var schema = new DataSchema(new DataField("V", DataType.Float32));
         var learner = new MinMaxNormalizeLearner("V");
         var outSchema = learner.GetOutputSchema(schema);
-        Assert.NotNull(outSchema.FindByName("V"));
+        Assert.NotNull(outSchema.Find("V"));
     }
 
     [Fact]

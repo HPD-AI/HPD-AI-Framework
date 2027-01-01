@@ -176,7 +176,7 @@ public class StartTests
 
         // A fit whose loop changes nothing ends with the numbers it started with.
         HiddenLayers? fitted = null;
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Features", new float[][] { [1, 2], [3, 4] }), ("Label", new[] { 1f, 2f }));
         ILearner.NeuralNetwork<HiddenLayers>("Label", () => fitted = new HiddenLayers(), options: new() { Seed = 11 }, train: (_, _) => { })
             .Fit(data);

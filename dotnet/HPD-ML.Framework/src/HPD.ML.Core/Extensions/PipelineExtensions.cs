@@ -100,12 +100,12 @@ public static class PipelineExtensions
         public IDataHandle Apply(IDataHandle data) => model.Transform.Apply(data);
 
         /// <summary>
-        /// Predicts one row. Each column has the CLR type of its value; the label is not needed.
-        /// The returned row is a copy that holds all output columns. A photo in it is read again if you ask for it.
+        /// Predicts one row. Each value is a .NET value of its column, or null for a missing one; the label is not needed.
+        /// The answer is a table of one row with all output columns. A photo in it is read again if you ask for it.
         /// </summary>
         /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
         /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
-        public IRow PredictOne(params (string Name, object Value)[] values)
+        public Table PredictOne(params (string Name, object? Value)[] values)
         {
             ArgumentNullException.ThrowIfNull(values);
             if (values.Length == 0)
@@ -115,43 +115,41 @@ public static class PipelineExtensions
                     "This model is stateful: its output depends on the rows before it, so one row cannot be " +
                     "predicted alone. Apply the model to the whole series instead.");
 
-            var columns = new (string, Array)[values.Length];
+            var trained = model.Contract?.Find(ModelContract.Predict)?.Inputs;
+            var columns = new (string Name, ColumnData Values)[values.Length];
             var names = new HashSet<string>();
             for (int i = 0; i < values.Length; i++)
             {
                 var (name, value) = values[i];
-                if (value is null)
-                    throw new ArgumentException(
-                        $"The value of column '{name}' is null, so its type is unknown. " +
-                        "For a missing value, pass float.NaN or an empty string.", nameof(values));
                 if (!names.Add(name))
                     throw new ArgumentException($"Column '{name}' is given twice.", nameof(values));
 
-                var column = Array.CreateInstance(value.GetType(), 1);
-                column.SetValue(value, 0);
-                columns[i] = (name, column);
+                // A missing value has no type of its own: it is that of the column the model was trained on.
+                var type = value is null
+                    ? trained?.Find(name)?.Type ?? throw new ArgumentException(
+                        $"The value of column '{name}' is null, and the model does not say what that column holds. " +
+                        "Give the row as a table instead.", nameof(values))
+                    : null;
+                var one = value is LargeValue ? new LargeValue[1] : new object?[1];
+                one.SetValue(value, 0);
+                // A large value stays one, also where the model was trained on the values themselves.
+                var held = trained?.Find(name)?.Type ?? DataType.Bytes;
+                columns[i] = (name, value is LargeValue
+                    ? ColumnData.FromArray(one, held.Kind == DataKind.Large ? held : DataType.Large(held))
+                    : ColumnData.FromArray(one, type));
             }
 
-            var output = model.Transform.Apply(InMemoryDataHandle.FromColumns(columns));
-            var outputNames = output.Schema.Columns.Select(c => c.Name).Distinct().ToArray();
-            using var cursor = output.GetCursor(outputNames);
-            if (!cursor.MoveNext())
-                throw new InvalidOperationException(
-                    "The model gave no output for this row: one of its transforms, such as one that drops rows " +
-                    "with missing values, removed it.");
-
-            // A row may only be valid until the cursor moves on, and may share arrays with the caller.
-            var row = cursor.Current;
-            var result = new Dictionary<string, object>(outputNames.Length);
-            foreach (var name in outputNames)
+            var input = Table.From((ReadOnlySpan<(string, ColumnData)>)columns);
+            var output = model.Transform.Apply(input);
+            var answer = output.ToTable(new() { Limit = 2 });
+            return answer.RowCount switch
             {
-                var value = LateValue.Of(row, name)!;
-                result[name] = value is Array array ? array.Clone() : value;
-            }
-
-            if (cursor.MoveNext())
-                throw new InvalidOperationException("The model gave more than one output row for this row.");
-            return new DictionaryRow(output.Schema, result);
+                1 => answer,
+                0 => throw new InvalidOperationException(
+                    "The model gave no output for this row: one of its transforms, such as one that drops rows " +
+                    "with missing values, removed it."),
+                _ => throw new InvalidOperationException("The model gave more than one output row for this row.")
+            };
         }
     }
 }

@@ -132,10 +132,10 @@ using HPD.ML.NeuralNetworks;
 using HPD.ML.Serialization.Zip;
 using Shop;
 
-var data = Table.Read();
+var data = Samples.Read();
 var model = ILearner.NeuralNetwork("Price", () => new PriceNet(8, deep: true), options: new() { Epochs = 40 }).Fit(data);
 model.Save(args[0]);
-Table.Show(model, data);
+Samples.Show(model, data);
 EOF
 
   # These programs never name PriceNet, and do not mention HPD-ML-NeuralNetworks either. They still need its generator, which
@@ -147,20 +147,20 @@ EOF
 using HPD.ML.Abstractions;
 using HPD.ML.Serialization.Zip;
 
-Table.Show(IModel.Load(args[0]), Table.Read());
+Samples.Show(IModel.Load(args[0]), Samples.Read());
 EOF
 
-  cat > Table.cs <<'EOF'
+  cat > Samples.cs <<'EOF'
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
-static class Table
+static class Samples
 {
     public static IDataHandle Read()
     {
         var random = new Random(1);
         float[][] rows = [.. Enumerable.Range(0, 64).Select(_ => new[] { random.NextSingle(), random.NextSingle() })];
-        return InMemoryDataHandle.FromColumns(("Features", rows), ("Price", rows.Select(r => r[0] * 2 - r[1]).ToArray()));
+        return Table.From(("Features", rows), ("Price", rows.Select(r => r[0] * 2 - r[1]).ToArray()));
     }
 
     // Photos of one pixel, as they would be in a file. The price is how red they are, and 1 more for the word "large".
@@ -170,7 +170,7 @@ static class Table
         byte[] reds = new byte[64];
         random.NextBytes(reds);
         bool[] large = [.. reds.Select(_ => random.Next(2) == 1)];
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("File", reds.Select(red => (byte[])[
                 (byte)'B', (byte)'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
                 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, .. new byte[4], 4, .. new byte[19], 50, 50, red, 0]).ToArray()),
@@ -180,19 +180,19 @@ static class Table
 
     public static void Show(IModel model, IDataHandle data)
     {
-        using var row = model.Transform.Apply(data).GetCursor(["Price", "Score"]);
+        var scored = model.Transform.Apply(data);
+        float[] scores = scored.ReadSingles("Score"), prices = scored.ReadSingles("Price");
         double miss = 0;
-        for (int i = 0; row.MoveNext(); i++)
+        for (int i = 0; i < scores.Length; i++)
         {
-            float score = row.Current.GetValue<float>("Score");
-            miss += Math.Abs(score - row.Current.GetValue<float>("Price")) / 64;
-            if (i < 3) Console.WriteLine($"{score:R}");
+            miss += Math.Abs(scores[i] - prices[i]) / 64;
+            if (i < 3) Console.WriteLine($"{scores[i]:R}");
         }
         Console.WriteLine(miss < 0.2 ? "It learned" : $"It did not learn: {miss} away on average");
     }
 }
 EOF
-  for program in Train Load LoadPackage; do sed -i 's#</ItemGroup>#<Compile Include="../Table.cs" /></ItemGroup>#' "$program/$program.csproj"; done
+  for program in Train Load LoadPackage; do sed -i 's#</ItemGroup>#<Compile Include="../Samples.cs" /></ItemGroup>#' "$program/$program.csproj"; done
 
   # check <what> <command to train> <commands to load>...
   check() {
@@ -239,23 +239,23 @@ using HPD.ML.NeuralNetworks;
 using HPD.ML.Serialization.Zip;
 using HPD.ML.Text;
 
-var data = Table.Posts();
+var data = Samples.Posts();
 var model = (ITransform.LoadImage("File", width: 4, height: 4)
     | ILearner.Words("Text", max: 10)
     | ILearner.NeuralNetwork("Price", () => new PostNet(10), features: ["Photo", "Words"], options: new() { Epochs = 60, Rate = 0.01f }))
     .Fit(data);
 model.Save(args[0]);
-Table.Show(model, data);
+Samples.Show(model, data);
 EOF
   project LoadGallery Exe "$framework" "<ProjectReference Include=\"../Gallery/Gallery.csproj\" />$(package HPD-ML-Serialization-Zip)"
   cat > LoadGallery/Program.cs <<'EOF'
 using HPD.ML.Abstractions;
 using HPD.ML.Serialization.Zip;
 
-Table.Show(IModel.Load(args[0]), Table.Posts());
+Samples.Show(IModel.Load(args[0]), Samples.Posts());
 EOF
   for program in TrainGallery LoadGallery; do
-    sed -i 's#</ItemGroup>#<Compile Include="../Table.cs" /></ItemGroup>#' "$program/$program.csproj"
+    sed -i 's#</ItemGroup>#<Compile Include="../Samples.cs" /></ItemGroup>#' "$program/$program.csproj"
     "$CONSUMER_SDK" build "$program" -c Release -v:q -nologo
   done
   check "$framework, photos and texts" "$(run TrainGallery)" "$(run LoadGallery)"
@@ -280,13 +280,13 @@ EOF
   cat > Columns/Program.cs <<'EOF'
 using HPD.ML.DataSources;
 
-Console.WriteLine(House.Price);
+Console.WriteLine(House.Price.Name);
 
-[CsvColumns("houses.csv")]
+[Columns("houses.csv")]
 static partial class House;
 EOF
   "$CONSUMER_SDK" build Columns -c Release -v:q -nologo
-  [[ "$($(run Columns))" == "Price" ]] || { echo "FAILED: $framework: [CsvColumns]"; exit 1; }
+  [[ "$($(run Columns))" == "Price" ]] || { echo "FAILED: $framework: [Columns]"; exit 1; }
   echo 'Size,Cost' > Columns/houses.csv
   if "$CONSUMER_SDK" build Columns -c Release -v:q -nologo > columns.txt 2>&1 || ! grep -q "'House' does not contain a definition for 'Price'" columns.txt; then
     echo "FAILED: $framework: a column that is gone still compiles"; cat columns.txt; exit 1

@@ -26,41 +26,31 @@ public sealed class ClusteringScoringTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var outputColumns = new Schema([
-            new Column("PredictedLabel", FieldType.Scalar<uint>()),
-            new Column("Score", FieldType.Vector<float>(_params.K))
-        ]);
-        return inputSchema.MergeHorizontal(outputColumns, ConflictPolicy.LastWriterWins);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added());
+
+    private DataField[] Added() => [new("PredictedLabel", DataType.UInt32), new("Score", DataType.Vector(DataType.Float32, _params.K))];
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            new ComputedColumns<(uint Cluster, float[] Distances)>([_featureColumn], () => row =>
+    {
+        var added = Added();
+        return input.Compute(added, [_featureColumn], batch =>
+        {
+            var x = batch.ReadFeatures(_featureColumn, width: _params.Dimensionality);
+            var clusters = new uint[x.Rows];
+            var distances = new float[checked(x.Rows * _params.K)];
+            for (int row = 0; row < x.Rows; row++)
             {
-                var features = ExtractFeatures(row);
-                var distances = new float[_params.K];
                 int nearest = 0;
                 float least = float.MaxValue;
-                for (int k = 0; k < distances.Length; k++)
+                for (int k = 0; k < _params.K; k++)
                 {
-                    distances[k] = _params.DistanceSquared(features, k);
-                    if (distances[k] < least)
-                        (least, nearest) = (distances[k], k);
+                    float distance = distances[row * _params.K + k] = _params.DistanceSquared(x[row], k);
+                    if (distance < least)
+                        (least, nearest) = (distance, k);
                 }
-                return ((uint)(nearest + 1), distances);
-            })
-            .Give("PredictedLabel", s => s.Cluster)
-            .Give("Score", s => s.Distances));
-
-    private ReadOnlySpan<float> ExtractFeatures(IRow row)
-    {
-        if (row.TryGetValue<float[]>(_featureColumn, out var vector))
-            return vector;
-
-        // Single scalar feature
-        var scalar = row.GetValue<float>(_featureColumn);
-        return new float[] { scalar };
+                clusters[row] = (uint)(nearest + 1);
+            }
+            return [ColumnData.From<uint>(clusters), ColumnData.From<float>(distances, added[1].Type)];
+        });
     }
 }

@@ -13,24 +13,31 @@ dotnet add package HPD-ML-DataSources
 `"Prise"` in place of `"Price"` is found when the program runs. To find it when you build, point a class at the file:
 
 ```csharp
-[CsvColumns("houses.csv")]
-public static partial class House;
+[Columns("houses.csv")]
+public static partial class House
+{
+    public static partial ColumnName<float> Price { get; }
+    public static partial ColumnName<string> City { get; }
+}
 ```
 
-Now `House` has every column of the file, your editor suggests them, and a wrong one does not compile:
+Now `House` has every column of the file, your editor suggests them, and a wrong one does not compile. A CSV file does
+not say what its columns hold, so you declare those whose type you want; the others get a name without a type:
 
 ```csharp
+var houses = IDataHandle.LoadCsv("houses.csv");
+var cheap = houses.Where(House.Price < 100_000f & House.City.Is("Boston"));
 var model = (ILearner.MinMaxNormalize(House.Size)
     | ILearner.LightGbmRegression(House.Price, House.Size))
-    .Fit(IDataHandle.LoadCsv("houses.csv"));
+    .Fit(cheap);
 ```
 
-- `House.Price` is the text `"Price"`, so it works wherever a column name does. Text still works too.
+- A name is text wherever text is wanted, so `LightGbmRegression(House.Price)` works. Text still works too.
 - The path starts at the folder of the project. The build reads the first line of the file and nothing after it.
 - A name that C# does not allow gets underscores: `House size (m²)` is `House.House_size__m__`, and `2nd floor` is
   `House._2nd_floor`. Your editor shows the real name.
-- For columns that you make yourself, add constants to the class: `public const string Features = "Features";`.
-- With another separator, say so: `[CsvColumns("houses.csv", Separator = ';')]`. `LoadCsv` needs it in its options too.
+- For columns that you make yourself, add them to the class: `public static ColumnName<float[]> Features { get; } = new("Features");`.
+- With another separator, say so: `[Columns("houses.csv", Separator = ';')]`. `LoadCsv` needs it in its options too.
 
 **Large or private files.** The file has to be there wherever the program is built, also on a server. If it is not part of
 your code, keep a copy that has only the first line, such as `houses.columns.csv`, and name that one.
@@ -47,16 +54,18 @@ program runs, before training starts.
 | `HPDDS002` | The file is not there. See "Large or private files" |
 | `HPDDS003` | The first line cannot be read. The message says why |
 | `HPDDS004` | A column is called like the class. Give the class another name |
-| `HPDDS005` | Two columns would get the same name in C#. Write constants for them in the class |
+| `HPDDS005` | Two columns would get the same name in C#. Write them in the class yourself |
 | `HPDDS006` | Only one column was found. The separator is probably another one |
+| `HPDDS007` | A property that you declared names no column. Correct it |
 
-## Empty values
+## Missing values
 
-An empty number in a CSV or JSON file is read as NaN, which means that it is missing. `ILearner.ReplaceMissing("Age")`,
-`ITransform.IndicateMissing("Age")` and `ITransform.DropMissing("Age")` find it. A column of whole numbers with gaps
-becomes a column of `double`, because whole numbers have no NaN.
+A blank field in a CSV file, and a property that is null or absent in a JSON file, is a missing value. NaN is a number
+and not a missing value. A column of whole numbers with gaps stays a column of whole numbers.
+`ITransform.ReplaceMissing`, `ITransform.IndicateMissing` and `ITransform.DropMissing` deal with them. Learners that
+cannot take them refuse them and name the column and row.
 
-To read gaps as 0, or to refuse them, say so:
+To refuse gaps when the file is read, say so:
 
 ```csharp
 var data = IDataHandle.LoadCsv("customers.csv", new() { MissingValuePolicy = MissingValuePolicy.Error });

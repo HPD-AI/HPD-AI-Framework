@@ -48,7 +48,7 @@ public class SpectralResidualDetectorTests
         var data = TestHelper.SineData(5);
         var detector = new SpectralResidualDetector(windowSize: 4);
         var schema = detector.GetOutputSchema(data.Schema);
-        Assert.NotNull(schema.FindByName("Magnitude"));
+        Assert.NotNull(schema.Find("Magnitude"));
     }
 
     [Fact]
