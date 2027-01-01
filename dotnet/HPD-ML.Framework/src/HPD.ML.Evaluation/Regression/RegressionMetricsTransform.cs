@@ -24,28 +24,28 @@ public sealed class RegressionMetricsTransform : ITransform, IRedrawable
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        return new SchemaBuilder()
-            .AddColumn<double>("MAE")
-            .AddColumn<double>("MSE")
-            .AddColumn<double>("RMSE")
-            .AddColumn<double>("RSquared")
-            .AddColumn<double>("AdjustedRSquared")
-            .Build();
-    }
+    private static readonly DataField[] Added =
+    [
+        new("MAE", DataType.Float64),
+        new("MSE", DataType.Float64),
+        new("RMSE", DataType.Float64),
+        new("RSquared", DataType.Float64),
+        new("AdjustedRSquared", DataType.Float64)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => new(Added);
 
     private (List<double> Labels, List<double> Scores) Read(IDataHandle input)
     {
         var labels = new List<double>();
         var scores = new List<double>();
 
-        using var cursor = input.GetCursor([_labelColumn, _scoreColumn]);
-        while (cursor.MoveNext())
-        {
-            labels.Add(cursor.Current.GetValue<double>(_labelColumn));
-            scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
-        }
+        foreach (var batch in input.Batches(new() { Columns = [.. new[] { _labelColumn, _scoreColumn }.Distinct()] }))
+            using (batch)
+            {
+                labels.AddRange(batch.ReadDoubles(_labelColumn));
+                scores.AddRange(batch.ReadDoubles(_scoreColumn));
+            }
 
         return (labels, scores);
     }
@@ -56,7 +56,7 @@ public sealed class RegressionMetricsTransform : ITransform, IRedrawable
 
         int n = labels.Count;
         if (n == 0)
-            return InMemoryDataHandle.FromColumns(
+            return Table.From(
                 ("MAE", new double[] { 0 }), ("MSE", new double[] { 0 }),
                 ("RMSE", new double[] { 0 }), ("RSquared", new double[] { 0 }),
                 ("AdjustedRSquared", new double[] { 0 }));
@@ -81,7 +81,7 @@ public sealed class RegressionMetricsTransform : ITransform, IRedrawable
             ? Adjusted(rSquared, n, _featureCount.Value)
             : rSquared;
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("MAE", new[] { mae }),
             ("MSE", new[] { mse }),
             ("RMSE", new[] { rmse }),

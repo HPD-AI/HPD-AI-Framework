@@ -15,10 +15,10 @@ public class ComposedTransformTests
         var inputSchema = TestHelpers.CreateThreeColumnHandle().Schema;
         var outputSchema = composed.GetOutputSchema(inputSchema);
 
-        Assert.Equal(2, outputSchema.Columns.Count);
-        Assert.NotNull(outputSchema.FindByName("X"));
-        Assert.NotNull(outputSchema.FindByName("B"));
-        Assert.Null(outputSchema.FindByName("A"));
+        Assert.Equal(2, outputSchema.Count);
+        Assert.NotNull(outputSchema.Find("X"));
+        Assert.NotNull(outputSchema.Find("B"));
+        Assert.Null(outputSchema.Find("A"));
     }
 
     [Fact]
@@ -30,8 +30,8 @@ public class ComposedTransformTests
         var composed = new ComposedTransform([select, rename]);
 
         var result = composed.Apply(source);
-        Assert.Single(result.Schema.Columns);
-        Assert.Equal("X", result.Schema.Columns[0].Name);
+        Assert.Single(result.Schema.Fields);
+        Assert.Equal("X", result.Schema[0].Name);
     }
 
     [Fact]
@@ -79,28 +79,28 @@ public class ComposedTransformTests
     private sealed class FakeTransformWithResources(ResourceRequirements resources) : ITransform
     {
         public TransformProperties Properties => new() { Resources = resources };
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 
     private sealed class FakeStatefulTransform : ITransform
     {
         public TransformProperties Properties => new() { IsStateful = true, PreservesRowCount = true };
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 
     private sealed class FakeNonPreservingTransform : ITransform
     {
         public TransformProperties Properties => new() { PreservesRowCount = false };
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 
     private sealed class FakeTransformWithDevice(DevicePreference? pref) : ITransform
     {
         public TransformProperties Properties => new() { PreservesRowCount = true, DevicePreference = pref };
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 }

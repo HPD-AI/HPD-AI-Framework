@@ -12,7 +12,7 @@ public class ParquetTests
     [Fact]
     public void ParquetWriter_ThrowsNotImplemented()
     {
-        var data = HPD.ML.Core.InMemoryDataHandle.FromColumns(
+        var data = HPD.ML.Core.Table.From(
             ("V", new int[] { 1, 2, 3 }));
 
         Assert.Throws<NotImplementedException>(() =>

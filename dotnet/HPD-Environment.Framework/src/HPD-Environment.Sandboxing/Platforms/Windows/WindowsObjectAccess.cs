@@ -16,6 +16,12 @@ internal static class WindowsAccess
     /// <summary>Read the attributes of a folder: that it exists and is no link. Not the names in it.</summary>
     public const int SeeAttributes = 0x00100080;
 
+    /// <summary>
+    /// The same from an administrator, for good. It also lets the access entries be read, by which the two are told apart: one that a sandbox adds
+    /// and takes back leaves this one alone.
+    /// </summary>
+    public const int SeeAttributesForGood = SeeAttributes | 0x00020000;
+
     public const string NullDevice = @"\\.\NUL";
 
     /// <summary>It knows which drive a folder is on. Windows asks it when a program wants the full name of a folder it has open.</summary>
@@ -53,13 +59,20 @@ internal static partial class WindowsObjectAccess
         return false;
     }
 
+    /// <summary>Whether the identity is named with exactly this access, here and not further up.</summary>
+    public static bool HasExactly(string path, SecurityIdentifier identity, int access)
+    {
+        using var handle = Open(path, ReadControl);
+        return Read(handle).DiscretionaryAcl is { } entries && entries.Cast<GenericAce>().Any(entry => Is(entry, identity, access));
+    }
+
     public static void Add(string path, SecurityIdentifier identity, int access)
     {
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
         if (security.DiscretionaryAcl is not { } entries)
             return;
-        Purge(entries, identity);
+        Purge(entries, identity, access);
         int index = 0;
         while (index < entries.Count && (entries[index].AceFlags & AceFlags.Inherited) == 0)
             index++;
@@ -67,21 +80,25 @@ internal static partial class WindowsObjectAccess
         Write(handle, security);
     }
 
-    public static void Remove(string path, SecurityIdentifier identity)
+    /// <summary>Takes back what <see cref="Add"/> gave, and nothing else that the identity has.</summary>
+    public static void Remove(string path, SecurityIdentifier identity, int access)
     {
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
-        if (security.DiscretionaryAcl is { } entries && Purge(entries, identity))
+        if (security.DiscretionaryAcl is { } entries && Purge(entries, identity, access))
             Write(handle, security);
     }
 
-    /// <summary>Takes out what was given to this identity here. What it inherits is given further up.</summary>
-    private static bool Purge(RawAcl entries, SecurityIdentifier identity)
+    private static bool Is(GenericAce entry, SecurityIdentifier identity, int access) =>
+        entry is CommonAce { AceQualifier: AceQualifier.AccessAllowed } allowed && allowed.AceFlags == AceFlags.None && allowed.AccessMask == access &&
+        allowed.SecurityIdentifier.Equals(identity);
+
+    private static bool Purge(RawAcl entries, SecurityIdentifier identity, int access)
     {
         bool found = false;
         for (int i = entries.Count - 1; i >= 0; i--)
         {
-            if (entries[i] is not CommonAce entry || (entry.AceFlags & AceFlags.Inherited) != 0 || !entry.SecurityIdentifier.Equals(identity))
+            if (!Is(entries[i], identity, access))
                 continue;
             entries.RemoveAce(i);
             found = true;

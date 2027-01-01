@@ -65,8 +65,8 @@ var model = (ILearner.MinMaxNormalize("Age")
     | ILearner.NeuralNetwork("Left", () => new ChurnNet()))
     .Fit(train, validation: check);
 
-var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));
-Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likely: {answer.GetValue<float>("Probability"):P0}");
+var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // one row, asked column by column
+Console.WriteLine($"Leaves: {answer.Get<bool>("PredictedLabel")}, how likely: {answer.Get<float>("Probability"):P0}");
 ```
 
 - `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it
@@ -83,7 +83,7 @@ Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likel
 | `bool` | `Dense(1)` | `Score`, `Probability`, `PredictedLabel` |
 | whole numbers from 0, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
 | any other number | `Dense(1)` | `Score` |
-| `float[]` of 3 numbers | `Dense(3)` | `Score` (3 numbers) |
+| vector of 3 floats | `Dense(3)` | `Score` (3 numbers) |
 
 End the network with the plain `Dense`:
 
@@ -275,7 +275,11 @@ A long training can be stopped: the computer restarts, or you press Ctrl+C. Name
 
 ```csharp
 var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
-var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+var resumable = (ILearner.MinMaxNormalize("Age")
+    | ILearner.OneHotEncode("City")
+    | ITransform.Concatenate("Features", "Age", "City")
+    | ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved))
+    .Fit(train);
 ```
 
 Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run
@@ -331,7 +335,7 @@ Each has a package of its own, with a complete example:
 | | The step | The column that the network reads |
 | --- | --- | --- |
 | [HPD-ML-Images](https://www.nuget.org/packages/HPD-ML-Images) | `ITransform.LoadImage("File", width: 64, height: 64)` | Red, green and blue × height × width, for `Conv2D` |
-| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | An `int[]` with the numbers of the words, for `Embedding` |
+| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | A list of the numbers of the words, for `Embedding` |
 
 `RandomFlip` is a layer that mirrors half of the photos while the network trains, and does nothing when it predicts.
 

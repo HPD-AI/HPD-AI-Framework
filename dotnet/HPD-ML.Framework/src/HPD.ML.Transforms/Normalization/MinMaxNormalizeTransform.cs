@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Scales column values to [scaleMin, scaleMax] range. The elements of a float[] column are scaled
+/// Scales column values to [scaleMin, scaleMax] range. The elements of a vector column are scaled
 /// each by their own range. The output is float.
 /// Formula: (value - dataMin) / (dataMax - dataMin) * (scaleMax - scaleMin) + scaleMin
 /// </summary>
@@ -49,9 +49,9 @@ public sealed class MinMaxNormalizeTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
-        _ = inputSchema.FindByName(_columnName)
+        _ = inputSchema.Find(_columnName)
             ?? throw new InvalidOperationException($"Column '{_columnName}' not found.");
 
         return ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
@@ -95,7 +95,7 @@ public sealed class MinMaxNormalizeLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new MinMaxNormalizeTransform(_columnName, [0], [1], _scaleMin, _scaleMax, _outputColumnName)
             .GetOutputSchema(inputSchema);
 

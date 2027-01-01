@@ -32,7 +32,7 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
@@ -45,9 +45,9 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Count;
+        int n = features.Rows;
 
-        var loss = new LinearLoss(features, featureCount, (row, logit) =>
+        var loss = new LinearLoss(features, (row, logit) =>
         {
             // Log(1 + Exp(x)) and the sigmoid need only Exp(-|x|), which is never too large.
             double small = Math.Exp(-Math.Abs(logit)), probability = logit >= 0 ? 1 / (1 + small) : small / (1 + small);

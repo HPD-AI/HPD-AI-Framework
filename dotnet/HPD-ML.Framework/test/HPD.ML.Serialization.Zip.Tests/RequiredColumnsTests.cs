@@ -102,9 +102,8 @@ public class RequiredColumnsTests
     public void AWrongColumn_FailsBeforeTheFirstStepIsFitted(int index, string column, string? wrongColumn)
     {
         var (step, needs) = Cases[index];
-        var data = InMemoryDataHandle.FromColumns(("GroupId", new int[50]));
-        data = new InMemoryDataHandle(
-            (Schema)data.Schema.MergeHorizontal(Train.Schema, ConflictPolicy.ErrorOnConflict), []);
+        var groups = Table.From(("GroupId", new int[50]));
+        var data = new Unreadable(groups.Schema.Merge(Train.Schema, ConflictPolicy.ErrorOnConflict));
 
         var before = new Watched();
         ILearner Pipeline(ITransform? change) => (change, step) switch
@@ -128,7 +127,7 @@ public class RequiredColumnsTests
 
         AssertFails(ColumnSelectTransform.Drop(column));
         if (wrongColumn is not null)
-            AssertFails(new Retype(column, data.Schema.FindByName(wrongColumn)!.Type));
+            AssertFails(new Retype(column, data.Schema.Find(wrongColumn)!.Type));
         Assert.Contains(needs, n => n.Column == column);
     }
 
@@ -137,12 +136,12 @@ public class RequiredColumnsTests
     public void AStepAfterFeatureSelection_MayUseAnyCandidate()
     {
         var x = Enumerable.Range(0, 60).Select(i => (float)i).ToArray();
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Noise", x.Select(v => v % 2).ToArray()), ("Signal", x), ("Y", x.Select(v => v * 2).ToArray()));
         var selection = new MutualInfoFeatureSelectionLearner("Y", ["Noise", "Signal"], topK: 1);
 
         var model = (selection | new MinMaxNormalizeLearner("Signal")).Fit(data);
-        Assert.Equal(1f, model.PredictOne(("Noise", 0f), ("Signal", 59f)).GetValue<float>("Signal"));
+        Assert.Equal(1f, model.PredictOne(("Noise", 0f), ("Signal", 59f)).Get<float>("Signal"));
 
         // The unselected one fails at its step, still by name.
         var error = Assert.Throws<InvalidOperationException>(
@@ -155,7 +154,7 @@ public class RequiredColumnsTests
     {
         public bool WasFitted { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             WasFitted = true;
@@ -163,10 +162,10 @@ public class RequiredColumnsTests
         }
     }
 
-    private sealed class Retype(string name, IFieldType type) : ITransform
+    private sealed class Retype(string name, DataType type) : ITransform
     {
         public TransformProperties Properties => new();
-        public ISchema GetOutputSchema(ISchema s) => new Schema([.. s.Columns.Select(c => c.Name == name ? new Column(name, type) : c)]);
+        public DataSchema GetOutputSchema(DataSchema s) => new DataSchema(s.Fields.Select(c => c.Name == name ? c with { Type = type } : c));
         public IDataHandle Apply(IDataHandle input) => input;
     }
 }

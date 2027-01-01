@@ -4,7 +4,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Converts a column from one CLR type to another using Convert.ChangeType.
+/// Converts a column, or the values of a vector or list column, to another .NET type using Convert.ChangeType.
+/// A missing value stays missing.
 /// </summary>
 public sealed class TypeConvertTransform : ITransform, IRequiresColumns
 {
@@ -27,16 +28,37 @@ public sealed class TypeConvertTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
-        var columns = inputSchema.Columns.Select(c =>
-            c.Name == _columnName
-                ? new Column(c.Name, new FieldType(_targetType, c.Type.IsVector, c.Type.Dimensions), c.Annotations)
-                : c).ToList();
-        return new Schema(columns, inputSchema.Level);
+        if (inputSchema.Find(_columnName) is not { } source)
+            return inputSchema;
+
+        var target = DataType.From(_targetType);
+        var type = source.Type.Kind switch
+        {
+            DataKind.Vector => DataType.Vector(target, [.. source.Type.Shape]),
+            DataKind.List => DataType.List(target),
+            _ => target
+        };
+        return ColumnSteps.OutputSchema(inputSchema, _columnName, null, type);
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One<object?>(_columnName, _columnName,
-            row => Convert.ChangeType(row.GetValue<object>(_columnName)!, _targetType)));
+    {
+        var schema = this.OutputSchemaFor(input.Schema);
+        return ColumnSteps.Apply(input, schema, _columnName, null, batch =>
+        {
+            var column = batch[_columnName];
+            var values = new object?[batch.Rows];
+            for (int row = 0; row < values.Length; row++)
+                values[row] = column.GetValue(row) switch
+                {
+                    Array array and not byte[] => array.Cast<object?>().Select(Convert).ToArray(),
+                    var value => Convert(value)
+                };
+            return ColumnData.FromArray(values, schema[_columnName].Type);
+        });
+    }
+
+    private object? Convert(object? value) => value is null ? null : System.Convert.ChangeType(value, _targetType);
 }

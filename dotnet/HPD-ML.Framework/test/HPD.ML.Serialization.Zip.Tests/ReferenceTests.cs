@@ -10,7 +10,7 @@ public class ReferenceTests
 {
     private const int Count = 200;
 
-    private static IDataHandle Houses() => InMemoryDataHandle.FromColumns(
+    private static IDataHandle Houses() => Table.From(
         ("Size", Enumerable.Range(0, Count).Select(i => i == 0 ? float.NaN : i).ToArray()),
         ("City", Enumerable.Range(0, Count).Select(i => i % 4 == 0 ? "Lyon" : "Paris").ToArray()),
         ("Note", Enumerable.Range(0, Count).Select(i => $"a note about house {i}").ToArray()),
@@ -86,13 +86,13 @@ public class ReferenceTests
     public void ACall_WithAColumnOfTheWrongType_IsRefused()
     {
         var model = Learner().Fit(Houses());
-        var wrong = InMemoryDataHandle.FromColumns(("Size", new[] { "big" }), ("City", new[] { 3 }));
+        var wrong = Table.From(("Size", new[] { "big" }), ("City", new[] { 3 }));
 
         var error = Assert.Throws<ArgumentException>(() => model.Invoke("predict", wrong));
 
-        Assert.Contains("column 'Size' holds String, but Single is needed", error.Message);
-        Assert.Contains("column 'City' holds Int32, but String is needed", error.Message);
+        Assert.Contains("column 'Size' holds Text, but Float32 is needed", error.Message);
+        Assert.Contains("column 'City' holds Int32, but Text is needed", error.Message);
         // Another kind of number, and a value the model does not know, are not mistakes.
-        model.Invoke("predict", InMemoryDataHandle.FromColumns(("Size", new[] { 80 }), ("City", new[] { "Nice" })));
+        model.Invoke("predict", Table.From(("Size", new[] { 80 }), ("City", new[] { "Nice" })));
     }
 }

@@ -10,13 +10,14 @@ using HPD.ML.Core;
 /// <summary>A learner whose score is made up: from the settings and the number of the fold, 1 for the first.</summary>
 internal sealed class Fake(Func<int, double> scoreOfFold, Action<LearnerInput, CancellationToken>? onFit = null) : ILearner
 {
-    public List<IDataHandle> Seen { get; } = [];
+    /// <summary>The "X" of the rows of each fit, copied, as the rows are given up after it.</summary>
+    public List<float[]> Seen { get; } = [];
     public IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
-        Seen.Add(input.TrainData);
+        Seen.Add(input.TrainData.ReadSingles("X"));
         onFit?.Invoke(input, ct);
         return new Model(new Scored(scoreOfFold(Seen.Count)), new Nothing(), Contract: null);
     }
@@ -29,37 +30,30 @@ internal sealed class Fake(Func<int, double> scoreOfFold, Action<LearnerInput, C
 internal sealed class Scored(double score) : ITransform
 {
     public TransformProperties Properties => new();
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
-    public IDataHandle Apply(IDataHandle input) => InMemoryDataHandle.FromColumns(("RMSE", new[] { score }), ("Accuracy", new[] { score }), ("Mine", new[] { score }));
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
+    public IDataHandle Apply(IDataHandle input) => Table.From(("RMSE", new[] { score }), ("Accuracy", new[] { score }), ("Mine", new[] { score }));
 }
 
 /// <summary>Takes the made-up score as it is.</summary>
 internal sealed class Metrics : ITransform
 {
     public TransformProperties Properties => new();
-    public ISchema GetOutputSchema(ISchema inputSchema) => new Scored(0).Apply(null!).Schema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => new Scored(0).Apply(null!).Schema;
     public IDataHandle Apply(IDataHandle input) => input;
 }
 
 internal static class Data
 {
-    public static readonly IDataHandle Hundred = InMemoryDataHandle.FromColumns(("X", Enumerable.Range(0, 100).Select(i => (float)i).ToArray()));
+    public static readonly IDataHandle Hundred = Table.From(("X", Enumerable.Range(0, 100).Select(i => (float)i).ToArray()));
 
     /// <summary>A price that is curved in the first two of the features.</summary>
     public static IDataHandle Prices(int rows, int seed, bool random = false)
     {
         var r = new Random(seed);
         var features = Enumerable.Range(0, rows).Select(_ => Enumerable.Range(0, 6).Select(_ => (float)r.NextDouble()).ToArray()).ToArray();
-        return InMemoryDataHandle.FromColumns(("Features", features),
+        return Table.From(("Features", features),
             ("Price", features.Select(f => (float)(random ? r.NextDouble() : 10 * Math.Sin(3 * f[0] * f[1]) + 2 * f[2] + r.NextDouble())).ToArray()));
     }
 
-    public static float[] Xs(IDataHandle data)
-    {
-        var values = new List<float>();
-        using var cursor = data.GetCursor(["X"]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<float>("X"));
-        return [.. values];
-    }
+    public static float[] Xs(IDataHandle data) => data.ReadSingles("X");
 }

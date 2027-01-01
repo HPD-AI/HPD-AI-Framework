@@ -13,8 +13,10 @@ public interface IGeneratorTransform<TState> : ITransform
 {
     TState InitializeState(IDataHandle seed);
 
-    /// <summary>Produce one output and advance state. Null = generation complete.</summary>
-    (TState NextState, IRow Output)? Step(TState state);
+    /// <summary>
+    /// Produce one output, a batch of one row that the caller disposes, and advance state. Null = generation complete.
+    /// </summary>
+    (TState NextState, ColumnBatch Output)? Step(TState state);
 
     int? MaxOutputLength { get; }
 }

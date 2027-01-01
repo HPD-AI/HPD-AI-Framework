@@ -48,46 +48,56 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    private DataField[] Added() => _mode switch
     {
-        Column[] columns = _mode switch
-        {
-            OutputMode.BinaryClassification =>
-            [
-                new Column("Score", FieldType.Scalar<float>()),
-                new Column("Probability", FieldType.Scalar<float>()),
-                new Column("PredictedLabel", FieldType.Scalar<bool>())
-            ],
-            OutputMode.Multiclass =>
-            [
-                new Column("Score", FieldType.Vector<float>(_numberOfClasses)),
-                new Column("PredictedLabel", FieldType.Scalar<uint>())
-            ],
-            _ => // Regression, Ranking
-            [
-                new Column("Score", FieldType.Scalar<float>())
-            ]
-        };
+        OutputMode.BinaryClassification =>
+            [new("Score", DataType.Float32), new("Probability", DataType.Float32), new("PredictedLabel", DataType.Bool)],
+        OutputMode.Multiclass =>
+            [new("Score", DataType.Vector(DataType.Float32, _numberOfClasses)), new("PredictedLabel", DataType.UInt32)],
+        _ => [new("Score", DataType.Float32)] // Regression, Ranking
+    };
 
-        return inputSchema.MergeHorizontal(new Schema(columns), ConflictPolicy.LastWriterWins);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added());
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), _mode switch
+    {
+        var added = Added();
+        return input.Compute(added, [_featureColumn], batch =>
         {
-            OutputMode.BinaryClassification => Scores(raw => (Score: (float)raw[0], Probability: Sigmoid(raw[0])))
-                .Give("Score", s => s.Score)
-                .Give("Probability", s => s.Probability)
-                .Give("PredictedLabel", s => s.Probability >= 0.5f),
-            OutputMode.Multiclass => Scores(Softmax)
-                .Give("Score", probabilities => probabilities)
-                .Give("PredictedLabel", probabilities => (uint)Largest(probabilities)),
-            OutputMode.LogLinkRegression => Scores(raw => (float)Math.Exp(raw[0])).Give("Score", s => s),
-            _ => Scores(raw => (float)raw[0]).Give("Score", s => s) // Regression, Ranking
-        });
+            // NaN is what the trees take to mean missing.
+            var x = batch.ReadFeatures(_featureColumn, MissingNumbers.NaN);
+            int rows = x.Rows;
+            var raw = new double[rows][];
+            for (int row = 0; row < rows; row++)
+                raw[row] = _params.Ensemble.Score(x[row]);
 
-    private ComputedColumns<T> Scores<T>(Func<double[], T> from)
-        => new([_featureColumn], () => row => from(_params.Ensemble.Score(ExtractFeatures(row))));
+            switch (_mode)
+            {
+                case OutputMode.BinaryClassification:
+                    var probabilities = Array.ConvertAll(raw, r => Sigmoid(r[0]));
+                    return
+                    [
+                        ColumnData.From<float>(Array.ConvertAll(raw, r => (float)r[0])),
+                        ColumnData.From<float>(probabilities),
+                        ColumnData.From<bool>(Array.ConvertAll(probabilities, p => p >= 0.5f))
+                    ];
+                case OutputMode.Multiclass:
+                    var scores = new float[checked(rows * _numberOfClasses)];
+                    var labels = new uint[rows];
+                    for (int row = 0; row < rows; row++)
+                    {
+                        var classes = Softmax(raw[row]);
+                        classes.CopyTo(scores, row * _numberOfClasses);
+                        labels[row] = (uint)Largest(classes);
+                    }
+                    return [ColumnData.From<float>(scores, added[0].Type), ColumnData.From<uint>(labels)];
+                case OutputMode.LogLinkRegression:
+                    return [ColumnData.From<float>(Array.ConvertAll(raw, r => (float)Math.Exp(r[0])))];
+                default:
+                    return [ColumnData.From<float>(Array.ConvertAll(raw, r => (float)r[0]))];
+            }
+        });
+    }
 
     private static int Largest(float[] values)
     {
@@ -96,13 +106,6 @@ public sealed class TreeEnsembleScoringTransform : ITransform, IRequiresColumns
             if (values[i] > values[largest])
                 largest = i;
         return largest;
-    }
-
-    private ReadOnlySpan<float> ExtractFeatures(IRow row)
-    {
-        if (row.TryGetValue<float[]>(_featureColumn, out var vector))
-            return vector;
-        return new float[] { row.GetValue<float>(_featureColumn) };
     }
 
     private static float Sigmoid(double x) => (float)(1 / (1 + Math.Exp(-x)));

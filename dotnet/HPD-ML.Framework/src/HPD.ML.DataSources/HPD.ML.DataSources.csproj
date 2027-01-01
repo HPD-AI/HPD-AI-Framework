@@ -15,6 +15,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../HPD.ML.Core/HPD.ML.Core.csproj" />
+    <!-- So that the generator that this package carries is restored with it. -->
+    <ProjectReference Include="../HPD.ML.DataSources.SourceGenerator/HPD.ML.DataSources.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="PublishAot;SelfContained;RuntimeIdentifier" />
   </ItemGroup>
 
   <ItemGroup>

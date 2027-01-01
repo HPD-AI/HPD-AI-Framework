@@ -59,7 +59,7 @@ public sealed class PcaLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(_columnName, ColumnKind.Features)];
 
     /// <summary>Without <see cref="PcaOptions.Components"/>, a vector whose length is not known yet.</summary>
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => PcaTransform.GetOutputSchema(inputSchema, _columnName, _outputColumnName, _options.Components);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)

@@ -8,16 +8,14 @@ public class CalibratorSharedSchemaTests
     private static float Probability(IDataHandle rows, string score)
     {
         var chosen = ColumnSelectTransform.Keep("Probability").Apply(new CalibratorTransform(-1, 0, score).Apply(rows));
-        using var cursor = chosen.Materialize().GetCursor(["Probability"]);
-        Assert.True(cursor.MoveNext());
-        return cursor.Current.GetValue<float>("Probability");
+        return chosen.ReadSingles("Probability")[0];
     }
 
     /// <summary>Both give their input's schema back, and read different columns of it.</summary>
     [Fact]
     public void TwoCalibrators_OfTheSameRows_EachReadTheirOwnScore()
     {
-        var rows = InMemoryDataHandle.FromColumns(
+        var rows = Table.From(
             ("ScoreA", new[] { -2f }), ("ScoreB", new[] { 2f }),
             ("Probability", new[] { 0f }), ("PredictedLabel", new[] { false }));
 

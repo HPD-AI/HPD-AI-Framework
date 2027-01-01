@@ -50,10 +50,10 @@ public static class Tuning
             $"It is not known whether a higher or a lower '{metricName}' is better. Say it in the options, as in new() {{ Goal = MetricGoal.Minimize }}.",
             nameof(options));
 
-        var rows = Materializer.Read(data, ct.ThrowIfCancellationRequested);
+        var rows = data.ToTable(ct: ct);
         // Made for the first learner, as only it says which rows belong together. All tries have the same ones.
         int foldSeed = options.Seed ?? Random.Shared.Next();
-        IReadOnlyList<(IDataHandle Train, IDataHandle Test)>? folds = null;
+        IReadOnlyList<(TableView Train, TableView Test)>? folds = null;
         IReadOnlyList<string> foldGroups = [];
         var environment = options.Seed is { } seed ? new DefaultExecutionEnvironment(seed: seed) : null;
         var proposer = new TrialProposer(options.Seed);
@@ -172,7 +172,7 @@ public static class Tuning
     }
 
     private static void Measure(
-        Attempt attempt, IReadOnlyList<(IDataHandle Train, IDataHandle Test)> folds, ITransform metrics, string metricName,
+        Attempt attempt, IReadOnlyList<(TableView Train, TableView Test)> folds, ITransform metrics, string metricName,
         MetricGoal goal, Attempt? best, IExecutionEnvironment? environment, CancellationToken ct)
     {
         if (attempt.Error is not null)
@@ -188,7 +188,7 @@ public static class Tuning
             {
                 ct.ThrowIfCancellationRequested();
                 var model = attempt.Learner!.Fit(new LearnerInput(train, Environment: environment), ct);
-                double score = MetricHelpers.ReadMetric(metrics.Apply(model.Transform.Apply(test)), metricName);
+                double score = MetricHelpers.Measure(metrics, model.Transform.Apply(test), metricName);
                 if (!double.IsFinite(score))
                     throw new InvalidOperationException(FormattableString.Invariant(
                         $"'{metricName}' is {score} for fold {attempt.Scores.Count + 1}, so this try cannot be compared with others."));
@@ -218,9 +218,9 @@ public static class Tuning
     private static void CheckMetric(IDataHandle data, ITransform metrics, string metricName)
     {
         var schema = metrics.GetOutputSchema(data.Schema);
-        if (schema.FindByName(metricName) is null)
+        if (schema.Find(metricName) is null)
             throw new ArgumentException(
-                $"There is no metric '{metricName}'. There are: {string.Join(", ", schema.Columns.Select(c => c.Name))}.",
+                $"There is no metric '{metricName}'. There are: {string.Join(", ", schema.Fields.Select(c => c.Name))}.",
                 nameof(metricName));
     }
 

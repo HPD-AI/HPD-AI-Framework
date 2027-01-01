@@ -32,17 +32,22 @@ internal ref struct CsvRecords(ReadOnlySpan<char> text, CsvOptions options)
     /// <param name="next">Where the next record starts.</param>
     /// <returns>False if the end is not in the text.</returns>
     public static bool TryFindEnd(ReadOnlySpan<char> text, CsvOptions options, bool isAll, out int length, out int next)
+        => TryFindEnd(text, options.Quote, options.Separator, '\r', '\n', IsComment(text, options), isAll, out length, out next);
+
+    /// <summary>The same for characters or for the bytes of UTF-8.</summary>
+    public static bool TryFindEnd<T>(ReadOnlySpan<T> text, T quote, T separator, T cr, T lf, bool isComment, bool isAll,
+        out int length, out int next) where T : unmanaged, IEquatable<T>
     {
-        length = LineLength(text);
-        if (text[..length].Contains(options.Quote) && !IsComment(text, options))
+        length = text.IndexOfAny(cr, lf) is >= 0 and var first ? first : text.Length;
+        if (text[..length].Contains(quote) && !isComment)
         {
             int at = 0;
             while (at < text.Length)
             {
-                if (text[at] == options.Quote)
+                if (text[at].Equals(quote))
                 {
                     // What comes after the quote that closes it is read like a field without quotes.
-                    int close = CsvFields.Closing(text[++at..], options.Quote, out _);
+                    int close = CsvFields.Closing(text[++at..], quote, out _);
                     at += close + 1;
                     if (at > text.Length || (at == text.Length && !isAll)) // it may be the first of two quotes
                     {
@@ -51,14 +56,14 @@ internal ref struct CsvRecords(ReadOnlySpan<char> text, CsvOptions options)
                     }
                 }
 
-                int end = text[at..].IndexOfAny(options.Separator, '\r', '\n');
+                int end = text[at..].IndexOfAny(separator, cr, lf);
                 if (end < 0)
                 {
                     at = text.Length;
                     break;
                 }
                 at += end;
-                if (text[at] != options.Separator)
+                if (!text[at].Equals(separator))
                     break;
                 at++;
             }
@@ -68,11 +73,11 @@ internal ref struct CsvRecords(ReadOnlySpan<char> text, CsvOptions options)
         next = length;
         if (next == text.Length)
             return isAll;
-        if (text[next++] == '\r')
+        if (text[next++].Equals(cr))
         {
             if (next == text.Length)
                 return isAll; // a \n may follow
-            if (text[next] == '\n')
+            if (text[next].Equals(lf))
                 next++;
         }
         return true;

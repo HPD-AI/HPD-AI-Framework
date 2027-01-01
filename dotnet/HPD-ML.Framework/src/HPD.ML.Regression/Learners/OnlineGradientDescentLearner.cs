@@ -40,12 +40,8 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IRequire
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column("Score", FieldType.Scalar<float>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => inputSchema.With(new DataField("Score", DataType.Float32));
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
@@ -55,7 +51,7 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IRequire
         var (features, labels, featureCount) = RegressionDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
-        int n = features.Count;
+        int n = features.Rows;
 
         // Initialize from initial model if provided
         double[] weights = new double[featureCount];
@@ -85,9 +81,10 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IRequire
                     : _options.LearningRate;
 
                 // Predict
+                var x = features[i];
                 double score = bias;
                 for (int j = 0; j < featureCount; j++)
-                    score += weights[j] * features[i][j];
+                    score += weights[j] * x[j];
 
                 // Gradient of squared loss: (score - label)
                 double grad = score - labels[i];
@@ -95,7 +92,7 @@ public sealed class OnlineGradientDescentLearner : IContinuableLearner, IRequire
 
                 // Update: w -= lr * (grad * x + λw)
                 for (int j = 0; j < featureCount; j++)
-                    weights[j] -= lr * (grad * features[i][j] + _options.L2Regularization * weights[j]);
+                    weights[j] -= lr * (grad * x[j] + _options.L2Regularization * weights[j]);
                 bias -= lr * grad;
 
                 // Accumulate for averaging

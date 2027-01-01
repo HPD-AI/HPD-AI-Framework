@@ -78,8 +78,8 @@ public sealed class RepeatableTests : IDisposable
     {
         using var used = Engine.Use(new PjrtEngine(cache: new ProgramCache(_folder)));
         var rows = Made.Table(
-            ("Features", FieldType.Vector<float>(4), Enumerable.Range(0, 32).Select(i => new float[] { i % 3, i % 5, i % 7, 1 }).ToArray()),
-            ("Kind", FieldType.Scalar<int>(), Enumerable.Range(0, 32).Select(i => i % 3).ToArray()));
+            ("Features", DataType.Vector(DataType.Float32, 4), Enumerable.Range(0, 32).Select(i => new float[] { i % 3, i % 5, i % 7, 1 }).ToArray()),
+            ("Kind", DataType.Int32, Enumerable.Range(0, 32).Select(i => i % 3).ToArray()));
         IModel Fit(bool repeatable) => ILearner.NeuralNetwork(
                 "Kind", () => new Dense(3), classes: 3, options: new() { Epochs = 1, Seed = 1, Repeatable = repeatable })
             .Fit(rows);

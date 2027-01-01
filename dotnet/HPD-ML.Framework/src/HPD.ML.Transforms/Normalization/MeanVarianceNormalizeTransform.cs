@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Normalizes to zero mean and unit variance (z-score normalization). The elements of a float[] column
+/// Normalizes to zero mean and unit variance (z-score normalization). The elements of a vector column
 /// are each normalized on their own. The output is float.
 /// Formula: (value - mean) / stddev
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class MeanVarianceNormalizeTransform : ITransform, IRequiresColumn
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IDataHandle Apply(IDataHandle input)
@@ -71,7 +71,7 @@ public sealed class MeanVarianceNormalizeLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => ColumnNormalizer.GetOutputSchema(inputSchema, _columnName, _outputColumnName);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)

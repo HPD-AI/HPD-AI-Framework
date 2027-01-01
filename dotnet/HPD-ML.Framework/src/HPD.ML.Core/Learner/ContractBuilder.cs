@@ -8,9 +8,9 @@ using HPD.ML.Abstractions;
 /// </summary>
 internal static class ContractBuilder
 {
-    public static ModelContract? Build(ITransform transform, ISchema trainedOn, IReadOnlySet<string>? trainingOnly)
+    public static ModelContract? Build(ITransform transform, DataSchema trainedOn, IReadOnlySet<string>? trainingOnly)
     {
-        var inputs = new List<IColumn>();
+        var inputs = new List<DataField>();
         var outputs = new List<string>();
         var made = new HashSet<string>();
         var schema = trainedOn;
@@ -31,8 +31,8 @@ internal static class ContractBuilder
             // A column that a step leaves alone stays the same object.
             string[] produced =
             [
-                .. after.Columns
-                    .Where(c => !c.IsHidden && !ReferenceEquals(schema.FindByName(c.Name), c))
+                .. after.Fields
+                    .Where(c => !c.IsHidden && !ReferenceEquals(schema.Find(c.Name), c))
                     .Select(c => c.Name)
             ];
 
@@ -68,7 +68,7 @@ internal static class ContractBuilder
                 if (trainingOnly?.Contains(need.Name) != true && !made.Contains(need.Name)
                     && inputs.All(c => c.Name != need.Name))
                 {
-                    inputs.Add(schema.FindByName(need.Name) ?? throw new InvalidOperationException(
+                    inputs.Add(schema.Find(need.Name) ?? throw new InvalidOperationException(
                         $"{step.GetType().Name} reads column '{need.Name}', which the training data does not have."));
                 }
 
@@ -84,7 +84,7 @@ internal static class ContractBuilder
                     outputs.Add(name);
             }
 
-            outputs.RemoveAll(name => after.FindByName(name) is null);
+            outputs.RemoveAll(name => after.Find(name) is null);
             schema = after;
         }
 
@@ -92,23 +92,23 @@ internal static class ContractBuilder
         [
             new(
                 ModelContract.Predict,
-                new Schema(inputs),
-                new Schema([.. outputs.Select(name => schema.FindByName(name)!)]),
+                new DataSchema(inputs),
+                new DataSchema(outputs.Select(name => schema.Find(name)!)),
                 [], stateful),
             .. others.Values
         ];
         return new ModelContract([.. operations.Select(o => o with
         {
-            Details = [.. o.Inputs.Columns.Select(c => Detail(c, known, files))]
+            Details = [.. o.Inputs.Fields.Select(c => Detail(c, known, files))]
         })]);
     }
 
-    private static bool WorksWithout(ITransform transform, ISchema trainedOn, string column)
+    private static bool WorksWithout(ITransform transform, DataSchema trainedOn, string column)
     {
         try
         {
             transform.GetOutputSchema(
-                new Schema([.. trainedOn.Columns.Where(c => c.Name != column)], trainedOn.Level));
+                new DataSchema(trainedOn.Fields.Where(c => c.Name != column)) { Level = trainedOn.Level });
             return true;
         }
         catch (InvalidOperationException)
@@ -118,28 +118,34 @@ internal static class ContractBuilder
     }
 
     private static InputDetail Detail(
-        IColumn column, Dictionary<string, IReadOnlyList<string>> known, HashSet<string> files)
+        DataField column, Dictionary<string, IReadOnlyList<string>> known, HashSet<string> files)
     {
         if (files.Contains(column.Name))
             return new(column.Name, ValueKind.File);
         if (known.TryGetValue(column.Name, out var values))
             return new(column.Name, ValueKind.Category, values);
+        if (column.Type.Categories is { } map)
+            return new(column.Name, ValueKind.Category, [.. Enumerable.Range(0, map.Count).Select(i => map[i])]);
 
-        var type = Nullable.GetUnderlyingType(column.Type.ClrType) ?? column.Type.ClrType;
-        var kind = column.Type.IsVector || type.IsArray ? ValueKind.Numbers
-            : type == typeof(bool) ? ValueKind.YesNo
-            : type == typeof(string) ? ValueKind.Text
-            : type == typeof(DateTime) || type == typeof(DateTimeOffset) ? ValueKind.Time
-            : type == typeof(float) || type == typeof(double) || type == typeof(decimal) ? ValueKind.Number
-            : ValueKind.WholeNumber;
+        var type = column.Type.Kind == DataKind.Large ? column.Type.Element! : column.Type;
+        var kind = type.Kind switch
+        {
+            DataKind.Vector or DataKind.Sparse or DataKind.List => ValueKind.Numbers,
+            DataKind.Bool => ValueKind.YesNo,
+            DataKind.Text => ValueKind.Text,
+            DataKind.Bytes => ValueKind.File,
+            DataKind.Date or DataKind.Timestamp => ValueKind.Time,
+            DataKind.Float16 or DataKind.Float32 or DataKind.Float64 or DataKind.Decimal => ValueKind.Number,
+            _ => ValueKind.WholeNumber
+        };
         return new(column.Name, kind);
     }
 
     /// <summary>What must be given, so that the steps before can make the columns that an operation reads.</summary>
-    private static Schema Traced(
-        ISchema needed, List<(string[] Reads, string[] Makes)> before, ISchema trainedOn, IReadOnlySet<string>? trainingOnly)
+    private static DataSchema Traced(
+        DataSchema needed, List<(string[] Reads, string[] Makes)> before, DataSchema trainedOn, IReadOnlySet<string>? trainingOnly)
     {
-        var names = needed.Columns.Select(c => c.Name).ToList();
+        var names = needed.Fields.Select(c => c.Name).ToList();
         for (int i = before.Count - 1; i >= 0; i--)
         {
             var (reads, makes) = before[i];
@@ -149,7 +155,7 @@ internal static class ContractBuilder
             names.AddRange(reads.Where(r => trainingOnly?.Contains(r) != true && !names.Contains(r)));
         }
 
-        return new([.. names.Select(name => trainedOn.FindByName(name) ?? needed.FindByName(name)!)]);
+        return new(names.Select(name => trainedOn.Find(name) ?? needed.Find(name)!));
     }
 
     internal static IEnumerable<ITransform> Steps(ITransform transform)

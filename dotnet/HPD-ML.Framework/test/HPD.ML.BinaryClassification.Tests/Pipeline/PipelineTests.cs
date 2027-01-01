@@ -21,9 +21,9 @@ public class PipelineTests
         var predictions = model.Transform.Apply(data);
 
         // Should produce all expected columns
-        Assert.NotNull(predictions.Schema.FindByName("Score"));
-        Assert.NotNull(predictions.Schema.FindByName("Probability"));
-        Assert.NotNull(predictions.Schema.FindByName("PredictedLabel"));
+        Assert.NotNull(predictions.Schema.Find("Score"));
+        Assert.NotNull(predictions.Schema.Find("Probability"));
+        Assert.NotNull(predictions.Schema.Find("PredictedLabel"));
 
         var probs = TestHelper.CollectFloat(predictions, "Probability");
         Assert.Equal(4, probs.Count);

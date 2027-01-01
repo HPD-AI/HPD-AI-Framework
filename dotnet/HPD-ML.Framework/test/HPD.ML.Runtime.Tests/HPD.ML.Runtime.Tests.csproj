@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
   </ItemGroup>
 
   <ItemGroup>

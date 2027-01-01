@@ -19,10 +19,10 @@ public class LearningTests : ModelFiles
     }
 
     private static IDataHandle Priced(float[] sizes, float slope)
-        => InMemoryDataHandle.FromColumns(("Size", sizes), ("Price", sizes.Select(s => slope * s).ToArray()));
+        => Table.From(("Size", sizes), ("Price", sizes.Select(s => slope * s).ToArray()));
 
     private static IDataHandle Prices(float[] sizes, float slope)
-        => InMemoryDataHandle.FromColumns(("Price", sizes.Select(s => slope * s).ToArray()));
+        => Table.From(("Price", sizes.Select(s => slope * s).ToArray()));
 
     /// <summary>A model of price = 2 × size.</summary>
     private string Trained(string name = "price")
@@ -165,23 +165,24 @@ public class LearningTests : ModelFiles
         await models.LoadAsync("price", Trained(), Learns(new() { Learner = Pipeline(), Label = "Price", Store = store }));
         var sizes = new float[] { 1, 2 };
 
-        var answer = await models["price"].PredictAsync(Sizes(sizes));
+        // Borrowed memory is not copied into a table: what is kept must be.
+        var answer = await models["price"].PredictAsync(Table.From(("Size", ColumnData.Borrow<float>(sizes))));
         sizes[0] = 99; // the caller fills the array again
 
         var kept = await store.FindAsync("price", FeedbackKind.Asked, answer.Id!);
         Assert.Equal([1f, 2f], Column<float>(kept!.Rows, "Size"));
         await Assert.ThrowsAsync<ArgumentException>(() => models["price"].AddExamplesAsync(
-            InMemoryDataHandle.FromColumns(("Size", new[] { 1.0 }), ("Price", new[] { 3f }))));
+            Table.From(("Size", new[] { 1.0 }), ("Price", new[] { 3f }))));
         await models["price"].AddExamplesAsync(Priced([1], 3));
         await models["price"].AddExamplesAsync(
-            InMemoryDataHandle.FromColumns(("Size", new[] { 1f }), ("Price", new[] { 3.0 })));
+            Table.From(("Size", new[] { 1f }), ("Price", new[] { 3.0 })));
         var mixed = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             for (int i = 0; i < 20; i++)
                 await models["price"].AddExamplesAsync(Priced([1], 3));
             await models["price"].UpdateAsync();
         });
-        Assert.Contains("'Price' is Single", mixed.Message);
+        Assert.Contains("'Price' is Float32", mixed.Message);
     }
 
     [Fact]
@@ -234,10 +235,12 @@ public class LearningTests : ModelFiles
     public async Task RowsOfEveryKind_ComeBackFromAFile()
     {
         var store = new FileFeedbackStore(Path.Combine(Folder, "kinds"));
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("F", new[] { 1.5f, float.NaN }), ("D", new[] { 2.5, 3 }), ("I", new[] { -1, 2 }),
             ("L", new[] { 5L, long.MaxValue }), ("B", new[] { true, false }), ("S", new[] { "naïve", "" }),
             ("V", new float[][] { [1, 2], [] }), ("Bytes", new byte[][] { [7], [] }),
+            ("Pair", new float?[]?[] { [1, null], null }), ("Gap", new int?[] { null, 3 }), ("Text", new string?[] { null, "a" }),
+            ("Day", new[] { new DateOnly(2030, 1, 2), DateOnly.MinValue }), ("Money", new[] { 1.25m, -3m }),
             ("When", new[] { new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc), DateTime.MinValue }));
         var at = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -246,9 +249,9 @@ public class LearningTests : ModelFiles
 
         Assert.Equal(("id/../x", at), (back!.Id, back.At));
         Assert.Equal([4, 7], back.Places);
-        foreach (var column in data.Schema.Columns)
+        foreach (var column in data.Schema.Fields)
         {
-            Assert.Equal(column.Type.ClrType, back.Rows.Schema.FindByName(column.Name)!.Type.ClrType);
+            Assert.Equal(column.Type, back.Rows.Schema[column.Name].Type);
             Assert.Equal(Column<object>(data, column.Name), Column<object>(back.Rows, column.Name));
         }
     }

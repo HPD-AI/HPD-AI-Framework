@@ -5,13 +5,13 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Encodes a categorical column as indicator (one-hot) vectors.
-/// Unknown values map to all-zeros.
+/// Unknown and missing values map to all-zeros. An empty text is a value like any other.
 /// </summary>
 public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
 {
     private readonly string _columnName;
     private readonly string _outputColumnName;
-    private readonly IReadOnlyDictionary<string, int> _keyMapping;
+    private readonly Dictionary<string, int> _keyMapping;
     private readonly int _categoryCount;
 
     public string ColumnName => _columnName;
@@ -34,30 +34,27 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName) { Values = [.. _keyMapping.OrderBy(k => k.Value).Select(k => k.Key)] }];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns
-            .Where(c => c.Name != _columnName || _outputColumnName != _columnName)
-            .ToList();
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => ColumnSteps.Last(inputSchema, Output);
 
-        var vectorCol = new Column(
-            _outputColumnName,
-            FieldType.Vector<float>(_categoryCount),
-            AnnotationSet.Empty.With("role:KeyValues",
-                _keyMapping.OrderBy(kv => kv.Value).Select(kv => kv.Key).ToArray()));
-
-        columns.Add(vectorCol);
-        return new Schema(columns, inputSchema.Level);
-    }
+    // Before fitting, the number of categories is not known.
+    private DataField Output => new(
+        _outputColumnName,
+        _categoryCount > 0 ? DataType.Vector(DataType.Float32, _categoryCount) : DataType.List(DataType.Float32),
+        AnnotationSet.Empty.With("role:KeyValues", _keyMapping.OrderBy(kv => kv.Value).Select(kv => kv.Key).ToArray()));
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+    {
+        var output = Output;
+        return ColumnSteps.ComputeLast(input, output, [_columnName], batch =>
         {
-            var vector = new float[_categoryCount];
-            if (_keyMapping.TryGetValue(row.GetValue<object>(_columnName)?.ToString() ?? "", out int category))
-                vector[category] = 1f;
-            return vector;
-        }));
+            var column = batch[_columnName];
+            var vectors = new float[batch.Rows * _categoryCount];
+            for (int row = 0; row < batch.Rows; row++)
+                if (ColumnSteps.Key(_keyMapping, column, row) is >= 0 and var category)
+                    vectors[row * _categoryCount + category] = 1f;
+            return ColumnSteps.Floats(output.Type, vectors, null, batch.Rows, _categoryCount);
+        });
+    }
 }
 
 /// <summary>
@@ -84,7 +81,7 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new OneHotEncodeTransform(_columnName, new Dictionary<string, int>(), _outputColumnName)
             .GetOutputSchema(inputSchema);
 
@@ -93,14 +90,14 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
         input.RefuseInitialModel(this);
 
         var mapping = new Dictionary<string, int>();
-        using var cursor = input.TrainData.GetCursor([_columnName]);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var val = cursor.Current.GetValue<object>(_columnName)?.ToString() ?? "";
-            if (!mapping.ContainsKey(val) && mapping.Count < _maxCategories)
-                mapping[val] = mapping.Count;
-        }
+        foreach (var batch in input.TrainData.Batches(new() { Columns = [_columnName] }, ct))
+            using (batch)
+            {
+                var column = batch[_columnName];
+                for (int row = 0; row < batch.Rows; row++)
+                    if (!column.IsMissing(row) && ColumnSteps.Key(mapping, column, row) < 0 && mapping.Count < _maxCategories)
+                        mapping[column.GetValue(row)!.ToString()!] = mapping.Count;
+            }
 
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);
         return new Model(transform, new OneHotParameters(mapping), input.TrainData.Schema);

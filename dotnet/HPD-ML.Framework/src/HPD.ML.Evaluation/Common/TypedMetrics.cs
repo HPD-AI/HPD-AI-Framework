@@ -9,7 +9,7 @@ public sealed record BinaryMetrics
 {
     internal BinaryMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         AUC = row.Read(nameof(AUC));
         Accuracy = row.Read(nameof(Accuracy));
         F1Score = row.Read(nameof(F1Score));
@@ -41,7 +41,7 @@ public sealed record MulticlassMetrics
 {
     internal MulticlassMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         MicroAccuracy = row.Read(nameof(MicroAccuracy));
         MacroAccuracy = row.Read(nameof(MacroAccuracy));
         LogLoss = row.Read(nameof(LogLoss));
@@ -59,7 +59,7 @@ public sealed record RegressionMetrics
 {
     internal RegressionMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         MAE = row.Read(nameof(MAE));
         MSE = row.Read(nameof(MSE));
         RMSE = row.Read(nameof(RMSE));
@@ -79,7 +79,7 @@ public sealed record ClusteringMetrics
 {
     internal ClusteringMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         NormalizedMutualInformation = row.Read(nameof(NormalizedMutualInformation));
         AverageDistance = row.Read(nameof(AverageDistance));
         DaviesBouldinIndex = row.Read(nameof(DaviesBouldinIndex));
@@ -95,7 +95,7 @@ public sealed record RankingMetrics
 {
     internal RankingMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         NDCG = row.ReadLevels(nameof(NDCG));
         DCG = row.ReadLevels(nameof(DCG));
     }
@@ -105,32 +105,19 @@ public sealed record RankingMetrics
 }
 
 /// <summary>Reads the single row of a metric transform's output.</summary>
-internal readonly struct MetricReader : IDisposable
+internal readonly struct MetricReader(IDataHandle metrics)
 {
-    private readonly ISchema _schema;
-    private readonly IRowCursor _cursor;
-
-    public MetricReader(IDataHandle metrics)
-    {
-        _schema = metrics.Schema;
-        _cursor = metrics.GetCursor(_schema.Columns.Select(c => c.Name));
-        if (!_cursor.MoveNext())
-            throw new InvalidOperationException("The metric transform returned no row.");
-    }
-
-    public double Read(string metric) => _cursor.Current.GetValue<double>(metric);
+    public double Read(string metric) => MetricHelpers.ReadMetric(metrics, metric);
 
     /// <summary>The columns named <c>metric@level</c>, by level.</summary>
     public IReadOnlyDictionary<int, double> ReadLevels(string metric)
     {
         var levels = new SortedDictionary<int, double>();
-        foreach (var column in _schema.Columns)
+        foreach (var column in metrics.Schema.Fields)
         {
             if (column.Name.StartsWith(metric + "@", StringComparison.Ordinal))
                 levels[int.Parse(column.Name.AsSpan(metric.Length + 1), System.Globalization.CultureInfo.InvariantCulture)] = Read(column.Name);
         }
         return levels.AsReadOnly();
     }
-
-    public void Dispose() => _cursor.Dispose();
 }

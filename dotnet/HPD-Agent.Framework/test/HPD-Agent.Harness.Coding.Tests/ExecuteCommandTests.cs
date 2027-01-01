@@ -822,7 +822,10 @@ public sealed class ExecuteCommandTests : IDisposable
             context: CreateContext(runner, operations: registry, sessionId: $"other-{Guid.NewGuid():N}"));
         otherSessionList.ToString().Should().Contain("count=\"0\"");
 
-        completion.SetResult(CreateResult(stdout: "server ready\n", exitCode: 0));
+        completion.SetResult(CreateResult(stdout: "server ready\n", exitCode: 0) with
+        {
+            Diagnostics = [new("Known", ConditionStatus.True, "Known", "The place knows more.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Warning)],
+        });
         await registry.WhenIdleAsync();
 
         var read = await toolharness.ExecuteCommandCore(
@@ -832,6 +835,7 @@ public sealed class ExecuteCommandTests : IDisposable
         var readXml = read.ToString();
         readXml.Should().Contain("server ready");
         readXml.Should().Contain("status=\"completed\"");
+        readXml.Should().Contain("<environment_note>The place knows more.</environment_note>");
     }
 
     [Fact]

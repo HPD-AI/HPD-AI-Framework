@@ -26,14 +26,14 @@ internal sealed class WindowsFolderSight : IDisposable
     public static WindowsFolderSight? Open(string folder)
     {
         folder = Path.GetFullPath(folder); // Also writes a short name, such as RUNNER~1, out, so that one folder has one journal.
-        if (WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.EveryAppContainer))
+        if (WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.EveryAppContainer) ||
+            WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributesForGood, WindowsSandboxCapability.Sid))
             return null;
         string journal = WindowsWorkspaceGrant.JournalOf(folder);
         using var gate = WindowsWorkspaceGrant.OpenGate(journal);
-        if (!WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid))
+        // One that an ended process left behind is used on, and goes with this use.
+        if (!WindowsObjectAccess.HasExactly(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes))
             WindowsObjectAccess.Add(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
-        else if (!Directory.EnumerateFiles(journal, Uses).Any())
-            return null;
         // Held open while it is in use, so one that can be opened belongs to a process that has ended.
         var use = new FileStream(Path.Combine(journal, $"{Guid.NewGuid():N}.see"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         return new WindowsFolderSight(folder, journal, use);
@@ -53,6 +53,6 @@ internal sealed class WindowsFolderSight : IDisposable
         }
 
         if (!inUse && Directory.Exists(_folder))
-            WindowsObjectAccess.Remove(_folder, WindowsSandboxCapability.Sid);
+            WindowsObjectAccess.Remove(_folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
     }
 }

@@ -267,10 +267,10 @@ public class PcaTests
         var model = learner.Fit(data);
 
         var schema = learner.GetOutputSchema(data.Schema);
-        Assert.Equal(["Id", "Features", "Label"], schema.Columns.Select(c => c.Name));
-        Assert.Equal([2], schema.FindByName("Features")!.Type.Dimensions!);
-        Assert.Equal([2], model.Apply(data).Schema.FindByName("Features")!.Type.Dimensions!);
-        Assert.Equal(["Id", "Features", "Label"], model.Apply(data).Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["Id", "Features", "Label"], schema.Fields.Select(c => c.Name));
+        Assert.Equal([2], schema.Find("Features")!.Type.Shape);
+        Assert.Equal([2], model.Apply(data).Schema.Find("Features")!.Type.Shape);
+        Assert.Equal(["Id", "Features", "Label"], model.Apply(data).Schema.Fields.Select(c => c.Name));
     }
 
     [Fact]
@@ -279,14 +279,12 @@ public class PcaTests
         var data = Data(Tall);
         var learner = ILearner.Pca("Features", new() { VarianceToKeep = 0.9 }, "Few");
 
-        var before = learner.GetOutputSchema(data.Schema).FindByName("Few")!.Type;
-        Assert.True(before.IsVector);
-        Assert.Equal(typeof(float), before.ClrType);
-        Assert.Null(before.Dimensions);
+        var before = learner.GetOutputSchema(data.Schema).Find("Few")!.Type;
+        Assert.Equal(DataType.List(DataType.Float32), before);
 
         var output = learner.Fit(data).Apply(data);
-        Assert.Equal([2], output.Schema.FindByName("Few")!.Type.Dimensions!);
-        Assert.Same(Tall[0], TestHelper.CollectFloatArray(output, "Features")[0]);
+        Assert.Equal([2], output.Schema.Find("Few")!.Type.Shape);
+        Assert.Equal(Tall[0], TestHelper.CollectFloatArray(output, "Features")[0]);
         Assert.Equal(2, TestHelper.CollectFloatArray(output, "Few")[0].Length);
     }
 
@@ -299,18 +297,18 @@ public class PcaTests
             var learner = ILearner.Pca("X", new() { Components = 1 });
             var output = learner.Fit(data).Apply(data);
 
-            Assert.Equal([1], learner.GetOutputSchema(data.Schema).FindByName("X")!.Type.Dimensions!);
+            Assert.Equal([1], learner.GetOutputSchema(data.Schema).Find("X")!.Type.Shape);
             Assert.Equal<float[]>([[-2f], [0f], [2f]], TestHelper.CollectFloatArray(output, "X"));
         }
     }
 
     [Fact]
-    public void ACursor_GivesWhatWholeColumnsGive()
+    public void AComputedBatch_GivesWhatATableOfItGives()
     {
         var data = Data(Random(1_300, 37, seed: 6));
         var output = ILearner.Pca(options: new() { Components = 18 }).Fit(data).Apply(data);
         Assert.Equal<float[]>(
-            TestHelper.CollectFloatArray(output, "Features"), TestHelper.CollectFloatArray(output.Materialize(), "Features"));
+            TestHelper.CollectFloatArray(output, "Features"), TestHelper.CollectFloatArray(output.ToTable(), "Features"));
     }
 
     [Fact]
@@ -373,7 +371,7 @@ public class PcaTests
         Assert.Contains("ReplaceMissing", missing);
         Assert.Contains("infinite number in row 2, value 1", Error([[1, 2], [float.NegativeInfinity, 4], [5, 6]]));
         Assert.Contains("infinite number in row 1", Error([[1, 2, float.PositiveInfinity], [3, 4, float.NegativeInfinity]]));
-        Assert.Contains("'Features' has 3 values in row 2 and 2 in the first", Error([[1, 2], [3, 4, 5], [5, 6]]));
+        Assert.Contains("Row 1 of 'Features' has 3 values, but 2 are needed", Error([[1, 2], [3, 4, 5], [5, 6]]));
     }
 
     /// <summary>The first bad row is named, whichever core finds one first.</summary>
@@ -394,7 +392,7 @@ public class PcaTests
         Assert.Equal(4, Fit(Wide, new() { Components = 4 }).Components.Length);
 
         // If the length is known, before any training.
-        var schema = new Schema([new Column("Features", FieldType.Vector<float>(4))]);
+        var schema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 4)));
         Assert.Contains("only 4 values", Assert.Throws<InvalidOperationException>(
             () => ILearner.Pca(options: new() { Components = 5 }).GetOutputSchema(schema)).Message);
     }
@@ -413,7 +411,7 @@ public class PcaTests
     public void ARowOfAnotherLength_FailsWhenApplied()
     {
         var model = ILearner.Pca().Fit(Data(Tall));
-        var error = Assert.Throws<InvalidOperationException>(() => model.Apply(Data([[1, 2]])).Materialize());
+        var error = Assert.Throws<InvalidOperationException>(() => model.Apply(Data([[1, 2]])).ToTable());
         Assert.Contains("'Features' has 2 values in a row, but its PCA was fitted on 4", error.Message);
         Assert.Contains("'Features' not found", Assert.Throws<InvalidOperationException>(
             () => model.Apply(TestHelper.Data(("X", new float[1])))).Message);
@@ -469,22 +467,12 @@ public class PcaTests
 
     private sealed class CancelsWhenRead(IDataHandle data, CancellationTokenSource source) : IDataHandle
     {
-        public ISchema Schema => data.Schema;
+        public DataSchema Schema => data.Schema;
         public long? RowCount => data.RowCount;
-        public OrderingPolicy Ordering => data.Ordering;
-        public MaterializationCapabilities Capabilities => MaterializationCapabilities.CursorOnly;
-        public IDataHandle Materialize() => throw new NotSupportedException();
-        public IAsyncEnumerable<IRow> StreamRows(CancellationToken ct = default) => data.StreamRows(ct);
-        public IRowCursor GetCursor(IEnumerable<string> columnsNeeded)
+        public IBatchReader Read(ReadOptions options)
         {
             source.Cancel();
-            return data.GetCursor(columnsNeeded);
-        }
-        public bool TryGetColumnBatch<T>(string columnName, int startRow, int rowCount, out System.Numerics.Tensors.ReadOnlyTensorSpan<T> batch)
-            where T : unmanaged, System.Numerics.INumber<T>
-        {
-            batch = default;
-            return false;
+            return data.Read(options);
         }
     }
 
@@ -522,7 +510,7 @@ public class PcaTests
             }).ToArray();
 
             var pca = (PcaParameters)new PcaLearner("F", new() { Components = length })
-                .Fit(new LearnerInput(InMemoryDataHandle.FromColumns(("F", rows)))).Parameters;
+                .Fit(new LearnerInput(Table.From(("F", rows)))).Parameters;
 
             // Each component is an eigenvector: the covariance only makes it longer, by its variance.
             var centered = rows.Select(r => r.Select((v, i) => v - pca.Mean[i]).ToArray()).ToArray();

@@ -12,47 +12,34 @@ public sealed partial class ModelRuntime
     /// </summary>
     private sealed class Selection
     {
-        private static readonly ConditionalWeakTable<ISchema, Selection> Known = new();
+        private static readonly ConditionalWeakTable<DataSchema, Selection> Known = new();
 
-        private volatile Schema? _last;
+        private volatile DataSchema? _last;
 
-        private Selection(ISchema columns) => Names = [.. columns.Columns.Select(c => c.Name).Distinct()];
+        private Selection(DataSchema columns) => Names = [.. columns.Fields.Select(c => c.Name).Distinct()];
 
         public string[] Names { get; }
 
-        public static Selection Of(ISchema columns) => Known.GetValue(columns, static c => new(c));
+        public static Selection Of(DataSchema columns) => Known.GetValue(columns, static c => new(c));
 
-        public Schema SchemaFrom(ISchema source)
+        public DataSchema SchemaFrom(DataSchema source)
         {
             if (_last is { } last && Still(last, source))
                 return last;
-            var columns = new IColumn[Names.Length];
-            for (int i = 0; i < Names.Length; i++)
-                columns[i] = source.FindByName(Names[i])!;
-            return _last = new(columns);
+            return _last = new(Names.Select(name => source[name]).ToArray());
         }
 
-        private bool Still(Schema last, ISchema source)
+        private bool Still(DataSchema last, DataSchema source)
         {
             for (int i = 0; i < Names.Length; i++)
             {
-                IColumn then = last.Columns[i], now = source.FindByName(Names[i])!;
+                DataField then = last[i], now = source[Names[i]];
                 if (!ReferenceEquals(then, now)
                     && !(then.IsHidden == now.IsHidden && ReferenceEquals(then.Annotations, now.Annotations)
-                        && Same(then.Type, now.Type)))
+                        && then.Type.Equals(now.Type)))
                     return false;
             }
 
-            return true;
-        }
-
-        private static bool Same(IFieldType a, IFieldType b)
-        {
-            if (a.ClrType != b.ClrType || a.IsVector != b.IsVector || a.Dimensions?.Count != b.Dimensions?.Count)
-                return false;
-            for (int i = 0; i < (a.Dimensions?.Count ?? 0); i++)
-                if (a.Dimensions![i] != b.Dimensions![i])
-                    return false;
             return true;
         }
     }

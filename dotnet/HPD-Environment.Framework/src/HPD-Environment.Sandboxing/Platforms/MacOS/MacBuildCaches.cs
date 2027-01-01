@@ -7,6 +7,22 @@ namespace HPD.Environment.Sandboxing.Platforms.MacOS;
 /// </summary>
 internal static class MacBuildCaches
 {
+    /// <summary>
+    /// Makes the folder, once and before the sandbox runs anything: later a program in it could have put a link in its place, and what is done here
+    /// is done outside of the sandbox. Gradle has one folder for its caches and for the user's settings, so those are links to the user's.
+    /// </summary>
+    public static void Prepare(string folder, string home)
+    {
+        string gradle = Directory.CreateDirectory(Path.Combine(folder, "gradle")).FullName;
+        foreach (string name in new[] { "gradle.properties", "init.gradle", "init.gradle.kts", "init.d" })
+        {
+            string there = Path.Combine(home, ".gradle", name);
+            if (Path.Exists(there))
+                File.CreateSymbolicLink(Path.Combine(gradle, name), there);
+        }
+    }
+
+    /// <summary>The variables that name it. Nothing is made or changed here.</summary>
     /// <param name="folder">The sandbox's own folder for them.</param>
     /// <param name="home">The user's home folder.</param>
     /// <param name="ask">A variable as the sandbox's programs would have it, null when it is not set.</param>
@@ -22,7 +38,7 @@ internal static class MacBuildCaches
             ["UV_CACHE_DIR"] = In("uv"),
             ["NUGET_PACKAGES"] = In("nuget"),
             ["NUGET_HTTP_CACHE_PATH"] = In("nuget-http"),
-            ["GRADLE_USER_HOME"] = Gradle(folder, Path.Combine(home, ".gradle")),
+            ["GRADLE_USER_HOME"] = In("gradle"),
         };
         if (Existing(home, ".nuget", "packages") is { } packages)
             variables["NUGET_FALLBACK_PACKAGES"] = packages;
@@ -58,24 +74,6 @@ internal static class MacBuildCaches
                 .Any(line => names.Any(name => line.StartsWith(name + "=", StringComparison.Ordinal)));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
-    }
-
-    /// <summary>Gradle has one folder for its caches and for the user's settings, so those are links to the user's.</summary>
-    private static string Gradle(string folder, string ofUser)
-    {
-        string own = Directory.CreateDirectory(Path.Combine(folder, "gradle")).FullName;
-        foreach (string name in new[] { "gradle.properties", "init.gradle", "init.gradle.kts", "init.d" })
-        {
-            string there = Path.Combine(ofUser, name), here = Path.Combine(own, name);
-            try
-            {
-                if (Path.Exists(there) && !Path.Exists(here))
-                    File.CreateSymbolicLink(here, there);
-            }
-            catch (IOException) when (Path.Exists(here)) { } // Another process of the sandbox was first.
-        }
-
-        return own;
     }
 
     private static string? Existing(params string[] parts) => Path.Combine(parts) is var path && Directory.Exists(path) ? path : null;

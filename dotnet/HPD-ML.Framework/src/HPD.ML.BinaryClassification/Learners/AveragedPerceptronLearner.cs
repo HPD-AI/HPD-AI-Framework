@@ -34,7 +34,7 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IRequiresCo
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
@@ -47,7 +47,7 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IRequiresCo
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
         InitialLinearModel.CheckFeatureCount(initial, featureCount, _featureColumn);
-        int n = features.Count;
+        int n = features.Rows;
 
         // Initialize from InitialModel if provided (online learning)
         double[] w, avgW;
@@ -79,12 +79,13 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IRequiresCo
             {
                 ct.ThrowIfCancellationRequested();
                 t++;
+                var x = features[i];
                 double y = labels[i] ? 1.0 : -1.0;
 
                 // Predict
                 double wx = bias;
                 for (int j = 0; j < featureCount; j++)
-                    wx += w[j] * features[i][j];
+                    wx += w[j] * x[j];
 
                 double prediction = wx >= 0 ? 1.0 : -1.0;
 
@@ -96,7 +97,7 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IRequiresCo
                 if (y * wx < 1.0) // hinge loss margin
                 {
                     for (int j = 0; j < featureCount; j++)
-                        w[j] += lr * y * features[i][j];
+                        w[j] += lr * y * x[j];
                     bias += lr * y;
 
                     if (prediction != y) errors++;

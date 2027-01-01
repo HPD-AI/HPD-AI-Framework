@@ -4,8 +4,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Joins numeric or bool scalar columns and float[] vector columns, in the order given, into one
-/// float[] column.
+/// Joins numeric or bool scalar columns and columns of float vectors or lists, in the order given, into one
+/// column of float vectors. A missing value stays missing.
 /// </summary>
 /// <remarks>
 /// An existing column with the output name is replaced, and the output is always the last column.
@@ -35,94 +35,78 @@ public sealed class ConcatenateTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _inputColumnNames.Select(name => new ColumnRequirement(name, ColumnKind.Features));
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => ColumnSteps.Last(inputSchema, Output(inputSchema));
+
+    public IDataHandle Apply(IDataHandle input)
+    {
+        var output = Output(input.Schema);
+        // A list has the length of its first row, which all later batches must share; kept as the length plus 1.
+        var lengths = new int[_inputColumnNames.Length];
+        return ColumnSteps.ComputeLast(input, output, [.. _inputColumnNames.Distinct()], batch => Join(batch, output.Type, lengths));
+    }
+
+    private DataField Output(DataSchema schema)
     {
         int length = 0;
         bool isLengthKnown = true;
-        foreach (var part in Parts(inputSchema))
+        foreach (var name in _inputColumnNames)
         {
-            length += part.Length ?? 0;
-            isLengthKnown &= part.Length is not null;
+            int? part = Length(schema, name);
+            length += part ?? 0;
+            isLengthKnown &= part is not null;
         }
-
-        var output = new Column(_outputColumnName,
-            isLengthKnown ? FieldType.Vector<float>(length) : new FieldType(typeof(float), IsVector: true));
-        return new Schema(
-            [.. inputSchema.Columns.Where(c => c.Name != _outputColumnName), output], inputSchema.Level);
+        return new(_outputColumnName,
+            isLengthKnown && length > 0 ? DataType.Vector(DataType.Float32, length) : DataType.List(DataType.Float32));
     }
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), new ComputedColumns<float[]>(_inputColumnNames, () =>
-        {
-            var parts = Parts(input.Schema);
-            return row => Join(row, parts);
-        }).Give(_outputColumnName, joined => joined));
-
-    /// <summary>One input. Its length is null until a row tells, if the schema does not.</summary>
-    private record struct Part(string Name, bool IsVector, int? Length);
-
-    private Part[] Parts(ISchema schema) => Array.ConvertAll(_inputColumnNames, name =>
+    /// <summary>How many values an input has in a row, or null where only the rows tell.</summary>
+    private int? Length(DataSchema schema, string name)
     {
-        var type = (schema.FindByName(name) ?? throw new InvalidOperationException(
+        var type = (schema.Find(name) ?? throw new InvalidOperationException(
             $"Cannot concatenate column '{name}' into '{_outputColumnName}': the input has no such column.")).Type;
+        var held = type.Kind == DataKind.Large ? type.Element! : type;
 
-        if (type.ClrType == typeof(float[]) || (type.IsVector && type.ClrType == typeof(float)))
-        {
-            // A learner that is not fitted yet, such as one-hot encoding, describes its vector as empty.
-            int length = type.Dimensions is { Count: > 0 } dimensions ? dimensions.Aggregate(1, (a, b) => a * b) : 0;
-            return new Part(name, true, length > 0 ? length : null);
-        }
-
-        if (!type.IsVector && IsNumberOrBool(type.ClrType))
-            return new Part(name, false, 1);
+        if (held.IsNumber)
+            return 1;
+        if (held.Kind is DataKind.Vector or DataKind.List && held.Element!.Kind == DataKind.Float32)
+            return held.Kind == DataKind.Vector ? held.Size : null;
 
         throw new InvalidOperationException(
-            $"Cannot concatenate column '{name}' into '{_outputColumnName}': it holds " +
-            $"{(type.IsVector ? "vectors of " : "")}{type.ClrType.Name}, not a number, a bool or a float[].");
-    });
+            $"Cannot concatenate column '{name}' into '{_outputColumnName}': it holds {type}, " +
+            "not a number, a bool or a vector of floats.");
+    }
 
-    // The scalars that a row can read as float.
-    private static bool IsNumberOrBool(Type type)
-        => !type.IsEnum && Type.GetTypeCode(type) is TypeCode.Boolean or (>= TypeCode.SByte and <= TypeCode.Decimal);
-
-    /// <summary>Joins one row, and keeps in <paramref name="parts"/> the lengths that the first row gives to all others.</summary>
-    private float[] Join(IRow row, Part[] parts)
+    private ColumnData Join(ColumnBatch batch, DataType type, int[] lengths)
     {
-        var vectors = new float[]?[parts.Length];
-        int total = 0;
+        var parts = new (FeatureMatrix Numbers, bool[]? Missing)[_inputColumnNames.Length];
+        int width = 0;
+        bool gaps = false;
         for (int i = 0; i < parts.Length; i++)
         {
-            ref var part = ref parts[i];
-            if (!part.IsVector)
-            {
-                total++;
-                continue;
-            }
-
-            var vector = row.GetValue<float[]>(part.Name);
-            part.Length ??= vector.Length;
-            if (vector.Length != part.Length)
+            var name = _inputColumnNames[i];
+            parts[i] = ColumnSteps.ReadNumbers(batch, name);
+            int length = parts[i].Numbers.Width;
+            if (batch.Rows > 0 && Interlocked.CompareExchange(ref lengths[i], length + 1, 0) is > 0 and var first && first != length + 1)
                 throw new InvalidOperationException(
-                    $"Cannot concatenate column '{part.Name}' into '{_outputColumnName}': a row holds a vector " +
-                    $"of length {vector.Length}, but length {part.Length} was expected.");
-            vectors[i] = vector;
-            total += vector.Length;
+                    $"Cannot concatenate column '{name}' into '{_outputColumnName}': a row holds a vector " +
+                    $"of length {length}, but length {first - 1} was expected.");
+            width += length;
+            gaps |= parts[i].Missing is not null;
         }
 
-        var joined = new float[total];
-        int position = 0;
-        for (int i = 0; i < parts.Length; i++)
+        var joined = new float[batch.Rows * width];
+        var missing = gaps ? new bool[joined.Length] : null;
+        int at = 0;
+        foreach (var (numbers, absent) in parts)
         {
-            if (vectors[i] is { } vector)
+            for (int row = 0; row < batch.Rows; row++)
             {
-                vector.CopyTo(joined, position);
-                position += vector.Length;
+                numbers[row].CopyTo(joined.AsSpan(row * width + at));
+                absent?.AsSpan(row * numbers.Width, numbers.Width).CopyTo(missing.AsSpan(row * width + at));
             }
-            else
-            {
-                joined[position++] = row.GetValue<float>(parts[i].Name);
-            }
+            at += numbers.Width;
         }
-        return joined;
+        return ColumnSteps.Floats(type, joined, missing, batch.Rows, width);
     }
 }

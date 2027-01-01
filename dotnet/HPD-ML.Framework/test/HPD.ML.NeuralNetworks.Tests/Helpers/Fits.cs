@@ -37,8 +37,8 @@ internal static class Fits
         }
     }
 
-    public static double PartRight<T>(IModel model, IDataHandle data, string label)
-        => Made.Read<T>(data, label).Zip(Made.Read<T>(model.Apply(data), "PredictedLabel")).Average(p => p.First!.Equals(p.Second) ? 1.0 : 0);
+    public static double PartRight(IModel model, IDataHandle data, string label)
+        => data.ReadDoubles(label).Zip(model.Apply(data).ReadDoubles("PredictedLabel")).Average(p => p.First == p.Second ? 1.0 : 0);
 
     public static List<ProgressEvent> Follow(ILearner learner)
     {

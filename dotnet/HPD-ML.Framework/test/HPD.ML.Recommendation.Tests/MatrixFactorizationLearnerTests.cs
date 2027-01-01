@@ -196,7 +196,7 @@ public class MatrixFactorizationLearnerTests
         var table = TestHelper.Table(rows);
         var learner = Learner(new() { Seed = 5 });
         MatrixFactorizationParameters first = Parameters(learner.Fit(table)), other = Parameters(Learner(new() { Seed = 6 }).Fit(table));
-        var lazy = new CursorDataHandle(table.Schema, table.GetCursor);
+        var lazy = table.Where(_ => true); // rows that cannot be counted before they are read
         foreach (var again in new[] { learner.Fit(table), learner.FitAsync(table).Result, learner.Fit(lazy) }.Select(Parameters))
         {
             Assert.Equal(first.UserFactors, again.UserFactors);
@@ -287,13 +287,14 @@ public class MatrixFactorizationLearnerTests
         int[] ids = [1, 2];
         Assert.Contains("The training data has no rows", Error(("User", new int[0]), ("Item", new int[0]), ("Stars", new float[0])));
         Assert.Contains("column 'Item' is missing. The columns at this step are: User, Stars.", Error(("User", ids), ("Stars", ids)));
-        Assert.Contains("column 'User' holds Double, but text or a whole number is needed", Error(("User", new[] { 1.0, 2 }), ("Item", ids), ("Stars", ids)));
-        Assert.Contains("column 'Stars' holds String, but a number is needed", Error(("User", ids), ("Item", ids), ("Stars", new[] { "a", "b" })));
+        Assert.Contains("column 'User' holds Float64, but text or a whole number is needed", Error(("User", new[] { 1.0, 2 }), ("Item", ids), ("Stars", ids)));
+        Assert.Contains("column 'Stars' holds Text, but a number is needed", Error(("User", ids), ("Item", ids), ("Stars", new[] { "a", "b" })));
         Assert.StartsWith("Row 1 of 'User' is missing.", Error(("User", new[] { "a", "" }), ("Item", ids), ("Stars", ids)));
         Assert.StartsWith("Row 0 of 'User' is missing.", Error(("User", new[] { null, "a" }), ("Item", ids), ("Stars", ids)));
         Assert.StartsWith("Row 1 of 'Item' is missing.", Error(("User", ids), ("Item", new int?[] { 1, null }), ("Stars", ids)));
         Assert.StartsWith("Row 1 of 'Stars' is missing.", Error(("User", ids), ("Item", ids), ("Stars", new int?[] { 1, null })));
-        Assert.StartsWith("Row 1 of 'User' is a String, but other rows are Int32.", Error(("User", new object[] { 1, "b" }), ("Item", ids), ("Stars", ids)));
+        // Ids of two types are refused when the column is made.
+        Assert.Throws<ArgumentException>(() => TestHelper.Data(("User", new object[] { 1, "b" })));
         Assert.StartsWith("Row 0 of 'Stars' is 1E+300, which is too large", Error(("User", ids), ("Item", ids), ("Stars", new[] { 1e300, 1 })));
     }
 
@@ -339,8 +340,8 @@ public class MatrixFactorizationLearnerTests
     {
         var table = TestHelper.Table(([1, 2], [1, 2], [3, 4]));
         var output = Learner().Fit(table).Apply(table);
-        Assert.Equal(Learner().GetOutputSchema(table.Schema).Columns.Select(c => (c.Name, c.Type)), output.Schema.Columns.Select(c => (c.Name, c.Type)));
-        Assert.Equal(["User", "Item", "Stars", "Score", "Known"], output.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(Learner().GetOutputSchema(table.Schema).Fields.Select(c => (c.Name, c.Type)), output.Schema.Fields.Select(c => (c.Name, c.Type)));
+        Assert.Equal(["User", "Item", "Stars", "Score", "Known"], output.Schema.Fields.Select(c => c.Name));
     }
 
     private sealed class Watcher(Action<ProgressEvent> next, Action? completed = null) : IObserver<ProgressEvent>

@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks.Tests;
 
+using System.Runtime.CompilerServices;
 using CustomerNet;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
@@ -8,8 +9,9 @@ public class LearnerTests
 {
     // ── What the label decides ─────────────────────────────
 
-    private static string Outputs(IModel model, IDataHandle data) => string.Join(", ", model.Transform.GetOutputSchema(data.Schema).Columns
-        .Skip(data.Schema.Columns.Count).Select(c => $"{c.Name} {c.Type.ClrType.Name}{(c.Type.IsVector ? $"[{c.Type.Dimensions![0]}]" : "")}"));
+    private static string Outputs(IModel model, IDataHandle data) => string.Join(", ", model.Transform.GetOutputSchema(data.Schema).Fields
+        .Skip(data.Schema.Count).Select(c => c.Type.Kind == DataKind.Vector
+            ? $"{c.Name} {c.Type.Element}[{c.Type.Size}]" : $"{c.Name} {c.Type}"));
 
     [Fact]
     public void YesNo_FromTextAndNumbers()
@@ -17,11 +19,11 @@ public class LearnerTests
         var learner = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 40, Seed = 1, Rate = 0.02f }));
         var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
         var model = learner.Fit(train);
-        Assert.InRange(Fits.PartRight<bool>(model, test, "Left"), 0.85, 1);
+        Assert.InRange(Fits.PartRight(model, test, "Left"), 0.85, 1);
 
         var output = model.Apply(test);
-        Assert.Equal(["Score", "Probability", "PredictedLabel"], output.Schema.Columns.TakeLast(3).Select(c => c.Name));
-        Assert.Equal(output.Schema.Columns.Select(c => c.Name), learner.GetOutputSchema(train.Schema).Columns.Select(c => c.Name));
+        Assert.Equal(["Score", "Probability", "PredictedLabel"], output.Schema.Fields.TakeLast(3).Select(c => c.Name));
+        Assert.Equal(output.Schema.Fields.Select(c => c.Name), learner.GetOutputSchema(train.Schema).Fields.Select(c => c.Name));
         Assert.All(Made.Scores(output).Zip(Made.Read<float>(output, "Probability"), Made.Read<bool>(output, "PredictedLabel")), r =>
         {
             Assert.Equal(1 / (1 + Math.Exp(-r.First)), r.Second, 1e-5);
@@ -36,8 +38,8 @@ public class LearnerTests
         // Training on these few photos swings from step to step until about the 10th epoch: a change in the last bit of the
         // loss moves the part that is right after 8 of them anywhere from a half to all. After 12 it is all.
         var model = Fits.Photos(new() { Epochs = 12, Seed = 1 }).Fit(Made.Photos(300, 1));
-        Assert.Equal("Score Single[3], PredictedLabel UInt32", Outputs(model, test));
-        Assert.InRange(Fits.PartRight<int>(model, test, "Kind"), 0.8, 1);
+        Assert.Equal("Score Float32[3], PredictedLabel UInt32", Outputs(model, test));
+        Assert.InRange(Fits.PartRight(model, test, "Kind"), 0.8, 1);
         Assert.All(Made.Scores(model.Apply(test)).Chunk(3), p => Assert.Equal(1, p.Sum(), 1e-4));
     }
 
@@ -47,7 +49,7 @@ public class LearnerTests
         var test = Made.Houses(100, 2);
         var model = ILearner.NeuralNetwork("Price", () => new NamedNet(), options: new() { Epochs = 12, Seed = 1 }, features: ["Photo", "Facts"])
             .Fit(Made.Houses(300, 1));
-        Assert.Equal("Score Single", Outputs(model, test));
+        Assert.Equal("Score Float32", Outputs(model, test));
 
         float[] prices = Made.Read<float>(test, "Price");
         double Error(IEnumerable<float> guesses) => Math.Sqrt(prices.Zip(guesses).Average(p => Math.Pow(p.First - p.Second, 2)));
@@ -58,7 +60,7 @@ public class LearnerTests
     public void YesNo_FromTextsWhoseOrderMatters()
     {
         var model = Fits.Reviews(new() { Epochs = 15, Seed = 1, Rate = 0.01f }).Fit(Made.Reviews(500, 1));
-        Assert.InRange(Fits.PartRight<bool>(model, Made.Reviews(200, 2), "Happy"), 0.8, 1);
+        Assert.InRange(Fits.PartRight(model, Made.Reviews(200, 2), "Happy"), 0.8, 1);
     }
 
     [Fact]
@@ -66,9 +68,9 @@ public class LearnerTests
     {
         var one = Made.Amounts(100, 1);
         float[][] features = Made.Read<float[]>(one, "Features");
-        var data = Made.Table(("Features", FieldType.Vector<float>(3), features), ("Both", FieldType.Vector<float>(2), features.Select(f => new[] { f[0], -f[1] }).ToArray()));
+        var data = Made.Table(("Features", DataType.Vector(DataType.Float32, 3), features), ("Both", DataType.Vector(DataType.Float32, 2), features.Select(f => new[] { f[0], -f[1] }).ToArray()));
         var model = ILearner.NeuralNetwork("Both", () => new Amounts(2), options: new() { Epochs = 40, Seed = 1 }).Fit(data);
-        Assert.Equal("Score Single[2]", Outputs(model, data));
+        Assert.Equal("Score Float32[2]", Outputs(model, data));
         float[] scores = Made.Scores(model.Apply(data));
         Assert.InRange(scores.Zip(features.SelectMany(f => new[] { f[0], -f[1] })).Average(p => Math.Abs(p.First - p.Second)), 0, 0.15);
     }
@@ -100,10 +102,10 @@ public class LearnerTests
     {
         var (train, test) = (Made.Customers(300, 1), Made.Customers(200, 2));
         var careful = Fits.Customers(ILearner.NeuralNetwork("Left", () => new CarefulNet(), options: new() { Epochs = 60, Seed = 1, Rate = 0.02f }));
-        Assert.InRange(Fits.PartRight<bool>(careful.Fit(train), test, "Left"), 0.85, 1);
+        Assert.InRange(Fits.PartRight(careful.Fit(train), test, "Left"), 0.85, 1);
 
         var momentum = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(16), options: new() { Epochs = 60, Seed = 1, Optimizer = () => new Momentum(0.05f) }));
-        Assert.InRange(Fits.PartRight<bool>(momentum.Fit(train), test, "Left"), 0.85, 1);
+        Assert.InRange(Fits.PartRight(momentum.Fit(train), test, "Left"), 0.85, 1);
     }
 
     // ── The same loop, written by hand ─────────────────────────────
@@ -264,11 +266,11 @@ public class LearnerTests
         var rows = Made.Amounts(100, 1);
         int read = 0, created = 0;
         using var source = new CancellationTokenSource();
-        var data = new CursorDataHandle(rows.Schema, columns => new Counting(rows.GetCursor(columns), () =>
+        var data = new Counting(rows, () =>
         {
             if (++read == 10)
                 source.Cancel();
-        }));
+        });
         ILearner Learner(Action<ChurnNet, TrainingData>? train = null) => ILearner.NeuralNetwork("Amount", () =>
         {
             created++;
@@ -286,17 +288,22 @@ public class LearnerTests
         Assert.Throws<OperationCanceledException>(() => Learner((_, _) => late.Cancel()).Fit(rows, ct: late.Token));
     }
 
-    private sealed class Counting(IRowCursor inner, Action onRow) : IRowCursor
+    /// <summary>Gives a table's rows one at a time, and tells of each.</summary>
+    private sealed class Counting(Table rows, Action onRow) : StreamNode
     {
-        public IRow Current => inner.Current;
+        public override DataSchema Schema => rows.Schema;
 
-        public bool MoveNext()
+        public override async IAsyncEnumerable<ColumnBatch> ReadBatchesAsync(
+            IReadOnlyList<int> columns, BatchPool pool, [EnumeratorCancellation] CancellationToken ct)
         {
-            onRow();
-            return inner.MoveNext();
+            await Task.CompletedTask;
+            for (int row = 0; row < rows.RowCount; row++)
+            {
+                onRow();
+                using var one = rows.Gather([row], pool);
+                yield return one.Select([.. columns.Select(c => Schema[c].Name)]);
+            }
         }
-
-        public void Dispose() => inner.Dispose();
     }
 
     [Fact]

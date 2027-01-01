@@ -33,7 +33,7 @@ public sealed class RecommendationJourneyTests : IDisposable
         string path = Path.GetTempFileName();
         _files.Add(path);
         File.WriteAllLines(path, lines);
-        return CsvDataHandle.Create(path);
+        return CsvSource.Open(path);
     }
 
     /// <summary>Before training, and not a step of the pipeline: the model must also take pairs without stars.</summary>
@@ -60,9 +60,9 @@ public sealed class RecommendationJourneyTests : IDisposable
         Assert.All(loaded.Similar("action 10", count: 10), film => Assert.StartsWith("action", (string)film.Item));
 
         var one = loaded.PredictOne(("User", 1000), ("Film", "action 10"));
-        Assert.True(one.GetValue<bool>("Known"));
-        Assert.Equal(loaded.Recommend(1000, 60, includeSeen: true).Single(f => f.Item is "action 10").Score, one.GetValue<float>("Score"));
-        Assert.False(loaded.PredictOne(("User", 7), ("Film", "action 10")).GetValue<bool>("Known"));
+        Assert.True(one.Get<bool>("Known"));
+        Assert.Equal(loaded.Recommend(1000, 60, includeSeen: true).Single(f => f.Item is "action 10").Score, one.Get<float>("Score"));
+        Assert.False(loaded.PredictOne(("User", 7), ("Film", "action 10")).Get<bool>("Known"));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class RecommendationJourneyTests : IDisposable
     [Fact]
     public void SplitAndCrossValidation_Measure()
     {
-        var ratings = Rated(seed: 2).Materialize();
+        var ratings = Rated(seed: 2).ToTable();
         var (train, test) = ratings.Split(0.2, seed: 1);
         var model = Pipeline.Fit(train);
         Assert.InRange(model.Apply(test).RegressionMetrics("Stars").RMSE, 0.28, 0.45); // the noise alone is 0.29
@@ -100,7 +100,7 @@ public sealed class RecommendationJourneyTests : IDisposable
     [Fact]
     public void Readme_Stars()
     {
-        var ratings = InMemoryDataHandle.FromColumns(
+        var ratings = Table.From(
             ("User", new[] { "Anna", "Anna", "Anna", "Anna", "Ben", "Ben", "Ben", "Ben", "Cleo", "Cleo", "Dan", "Dan" }),
             ("Movie", new[] { "Alien", "Dune", "Matrix", "Titanic", "Alien", "Dune", "Titanic", "Notebook", "Titanic", "Notebook", "Alien", "Dune" }),
             ("Stars", new[] { 5f, 5f, 5f, 1f, 1f, 2f, 5f, 5f, 5f, 4f, 4f, 5f }));
@@ -109,8 +109,7 @@ public sealed class RecommendationJourneyTests : IDisposable
 
         var best = model.Recommend("Dan", count: 10);          // items with scores, best first
         var alike = model.Similar("Alien", count: 10);         // items like this one
-        var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic"));
-        float stars = one.GetValue<float>("Score");            // the stars that Dan would give
+        float stars = model.PredictOne(("User", "Dan"), ("Movie", "Titanic")).Get<float>("Score"); // the stars that Dan would give
 
         Assert.Equal("Matrix", best[0].Item);
         Assert.Equal(["Notebook", "Titanic"], best.Skip(1).Select(b => (string)b.Item).Order());
@@ -125,18 +124,19 @@ public sealed class RecommendationJourneyTests : IDisposable
         var random = new Random(1);
         var pairs = Enumerable.Range(0, 20000).Select(_ => (User: random.Next(300), Product: random.Next(100)))
             .Where(p => p.User % 4 == p.Product % 4 || random.Next(10) == 0).Distinct().ToArray();
-        IDataHandle purchases = InMemoryDataHandle.FromColumns(
+        var purchases = Table.From(
             ("User", pairs.Select(p => $"user {p.User}").ToArray()), ("Product", pairs.Select(p => $"product {p.Product}").ToArray()));
 
         var (train, test) = purchases.Split(0.2, seed: 1);
         var model = ILearner.ImplicitMatrixFactorization("User", "Product").Fit(train);
 
         int hits = 0, count = 0;
-        using var rows = test.GetCursor(["User", "Product"]);
-        while (rows.MoveNext())
+        ColumnName<string> user = new("User"), product = new("Product");
+        foreach (var row in test.Rows(user, product))
         {
-            var best = model.Recommend(rows.Current.GetValue<string>("User"), count: 10);
-            if (best.Any(b => b.Item.Equals(rows.Current.GetValue<string>("Product"))))
+            var best = model.Recommend(row.Get(user)!, count: 10);
+            string bought = row.Get(product)!;
+            if (best.Any(b => b.Item.Equals(bought)))
                 hits++;
             count++;
         }

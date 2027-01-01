@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Compile Include="..\HPD.ML.NeuralNetworks.Tests\Helpers\Made.cs" Link="Made.cs" />
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
   </ItemGroup>
 
   <ItemGroup>

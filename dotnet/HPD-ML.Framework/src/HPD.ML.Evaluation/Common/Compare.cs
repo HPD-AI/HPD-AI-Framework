@@ -75,16 +75,15 @@ public static class Compare
                 $"{by} says which rows are later, not which belong together, so rows cannot be drawn by it. " +
                 "Leave it out, or use SplitBy.Group.", nameof(by));
 
-        var rows = testData.Materialize();
-        int count = checked((int)(rows.RowCount
-            ?? throw new InvalidOperationException("Cannot compare on data with unknown row count.")));
+        var rows = testData.ToTable(ct: ct);
+        int count = checked((int)rows.RowCount!.Value);
         var predictionsA = modelA.Transform.Apply(rows);
         var predictionsB = modelB.Transform.Apply(rows);
 
         var redrawable = metrics as IRedrawable;
         if (redrawable is not null)
         {
-            var names = metrics.GetOutputSchema(predictionsA.Schema).Columns.Select(c => c.Name).ToList();
+            var names = metrics.GetOutputSchema(predictionsA.Schema).Fields.Select(c => c.Name).ToList();
             if (!names.Contains(metric))
                 throw new ArgumentException(
                     $"There is no metric '{metric}'. There are: {string.Join(", ", names)}.", nameof(metric));
@@ -101,18 +100,13 @@ public static class Compare
         }
 
         // A metric of this library reads the predictions once. Any other one is given views of them.
-        RedrawnMetric a, b;
-        if (redrawable is not null)
+        var readA = redrawable is null ? predictionsA.ToTable(ct: ct) : null;
+        var readB = redrawable is null ? predictionsB.ToTable(ct: ct) : null;
+        var a = redrawable?.Prepare(predictionsA, metric) ?? Applied(metrics, metric, readA!);
+        var b = redrawable?.Prepare(predictionsB, metric) ?? Applied(metrics, metric, readB!);
+        if (redrawable is null)
         {
-            a = redrawable.Prepare(predictionsA, metric);
-            b = redrawable.Prepare(predictionsB, metric);
-        }
-        else
-        {
-            predictionsA = predictionsA.Materialize();
-            predictionsB = predictionsB.Materialize();
-            a = Applied(metrics, metric, predictionsA);
-            b = Applied(metrics, metric, predictionsB);
+            (predictionsA, predictionsB) = (readA!, readB!);
             threads = 1; // a transform of your own need not be safe to call from several threads
         }
         if (a.Rows != count || b.Rows != count)
@@ -151,16 +145,17 @@ public static class Compare
             Quantile(defined, 0.025), Quantile(defined, 0.975), redraws, undefined, used);
     }
 
-    private static RedrawnMetric Applied(ITransform metrics, string metric, IDataHandle predictions)
+    private static RedrawnMetric Applied(ITransform metrics, string metric, Table predictions)
     {
         int rows = checked((int)predictions.RowCount!.Value);
         return new RedrawnBy(rows, counts =>
         {
-            var taken = new int[counts.Sum()];
+            var taken = new long[counts.Sum()];
             for (int row = 0, at = 0; row < counts.Length; row++)
                 for (int i = 0; i < counts[row]; i++)
                     taken[at++] = row;
-            return MetricHelpers.ReadMetric(metrics.Apply(new IndexedDataHandle(predictions, taken)), metric);
+            var drawn = new TableView(predictions, taken);
+            return MetricHelpers.Measure(metrics, drawn, metric);
         });
     }
 
@@ -185,7 +180,7 @@ public static class Compare
         public static Drawing Of(IDataHandle testData, IDataHandle predictions, int count, SplitBy? by, string? ranked)
         {
             // A step of a model may be what makes the column.
-            IDataHandle Holding(string column) => testData.Schema.FindByName(column) is null ? predictions : testData;
+            IDataHandle Holding(string column) => testData.Schema.Find(column) is null ? predictions : testData;
 
             var drawing = new Drawing { _rows = count };
             string what = "rows";

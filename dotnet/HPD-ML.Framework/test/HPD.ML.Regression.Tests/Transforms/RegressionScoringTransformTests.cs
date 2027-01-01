@@ -99,9 +99,9 @@ public class RegressionScoringTransformTests
             ("Label", new float[] { 5f }));
 
         var result = transform.Apply(data);
-        Assert.NotNull(result.Schema.FindByName("Features"));
-        Assert.NotNull(result.Schema.FindByName("Label"));
-        Assert.NotNull(result.Schema.FindByName("Score"));
+        Assert.NotNull(result.Schema.Find("Features"));
+        Assert.NotNull(result.Schema.Find("Label"));
+        Assert.NotNull(result.Schema.Find("Score"));
     }
 
     [Fact]
@@ -110,11 +110,11 @@ public class RegressionScoringTransformTests
         var p = new LinearModelParameters(
             [1], 0);
         var transform = new RegressionScoringTransform(p, "Features");
-        var inputSchema = new SchemaBuilder().AddColumn<float>("Features").AddColumn<float>("Label").Build();
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Float32), new DataField("Label", DataType.Float32));
 
         var outputSchema = transform.GetOutputSchema(inputSchema);
-        Assert.Equal(3, outputSchema.Columns.Count);
-        Assert.NotNull(outputSchema.FindByName("Score"));
+        Assert.Equal(3, outputSchema.Count);
+        Assert.NotNull(outputSchema.Find("Score"));
     }
 
     [Fact]

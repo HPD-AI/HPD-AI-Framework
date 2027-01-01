@@ -6,11 +6,11 @@ using HPD.ML.Tests.Shared;
 
 public class ConcatenateTests
 {
-    private static ISchema SchemaOf(params (string Name, FieldType Type)[] columns)
-        => new Schema([.. columns.Select(c => new Column(c.Name, c.Type))]);
+    private static DataSchema SchemaOf(params (string Name, DataType Type)[] columns)
+        => new(columns.Select(c => new DataField(c.Name, c.Type)));
 
-    private static IFieldType OutputType(ISchema input, params string[] inputs)
-        => ITransform.Concatenate("Out", inputs).GetOutputSchema(input).FindByName("Out")!.Type;
+    private static DataType OutputType(DataSchema input, params string[] inputs)
+        => ITransform.Concatenate("Out", inputs).GetOutputSchema(input).Find("Out")!.Type;
 
     // ── Values ─────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ public class ConcatenateTests
         var data = TestHelper.Data(("A", new[] { 1 }), ("Name", new[] { "x" }));
         var result = ITransform.Concatenate("Out", "A").Apply(data);
 
-        Assert.Equal(["A", "Name", "Out"], result.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["A", "Name", "Out"], result.Schema.Fields.Select(c => c.Name));
         Assert.Equal(1L, result.RowCount);
         Assert.Equal("x", TestHelper.CollectString(result, "Name").Single());
         Assert.Equal(1, Assert.IsType<int>(TestHelper.CollectObject(result, "A").Single()));
@@ -68,14 +68,14 @@ public class ConcatenateTests
         var encoded = ILearner.OneHotEncode("City").Fit(new LearnerInput(data)).Transform.Apply(data);
         var result = ITransform.Concatenate("Out", "Age", "City").Apply(encoded);
 
-        Assert.Equal([3], result.Schema.FindByName("Out")!.Type.Dimensions!);
+        Assert.Equal([3], result.Schema.Find("Out")!.Type.Shape);
         Assert.Equal([[4f, 1, 0], [5f, 0, 1]], TestHelper.CollectFloatArray(result, "Out"));
     }
 
     [Fact]
     public void LaterTransforms_CanReadEveryColumn()
     {
-        // Existing transforms copy every column, whichever ones their own cursor was asked for.
+        // A later step reads its own column only, whichever ones the step before made.
         var data = TestHelper.Data(("A", new[] { 1 }), ("B", new[] { 2 }));
         var result = ILearner.MinMaxNormalize("B").Fit(new LearnerInput(data)).Transform
             .Apply(ITransform.Concatenate("Out", "A").Apply(data));
@@ -89,63 +89,51 @@ public class ConcatenateTests
     public void Schema_CarriesTheLength_WhenEveryInputsIsKnown()
     {
         var type = OutputType(SchemaOf(
-            ("A", FieldType.Scalar<int>()), ("V", FieldType.Vector<float>(4)), ("Pixels", FieldType.Vector<float>(3, 2, 2))),
+            ("A", DataType.Int32), ("V", DataType.Vector(DataType.Float32, 4)),
+            ("Pixels", DataType.Vector(DataType.Float32, 3, 2, 2))),
             "A", "V", "Pixels");
 
-        Assert.Equal(typeof(float), type.ClrType);
-        Assert.True(type.IsVector);
-        Assert.Equal([17], type.Dimensions!);
+        Assert.Equal(DataType.Vector(DataType.Float32, 17), type);
     }
 
     [Fact]
     public void Schema_HasNoLength_WhenAnInputsIsUnknown()
-    {
-        var unknown = new[]
-        {
-            new FieldType(typeof(float[])),            // InMemoryDataHandle.FromColumns
-            new FieldType(typeof(float), IsVector: true),
-            FieldType.Vector<float>(),
-        };
-        foreach (var vector in unknown)
-        {
-            var type = OutputType(SchemaOf(("A", FieldType.Scalar<int>()), ("V", vector)), "A", "V");
-            Assert.True(type.IsVector);
-            Assert.Null(type.Dimensions);
-        }
-    }
+        => Assert.Equal(DataType.List(DataType.Float32),
+            OutputType(SchemaOf(("A", DataType.Int32), ("V", DataType.List(DataType.Float32))), "A", "V"));
 
     [Fact]
     public void Schema_AfterAnUnfittedOneHot_DoesNotClaimALength()
     {
-        var input = SchemaOf(("City", FieldType.Scalar<string>()), ("Age", FieldType.Scalar<int>()));
+        var input = SchemaOf(("City", DataType.Text), ("Age", DataType.Int32));
         var type = OutputType(ILearner.OneHotEncode("City").GetOutputSchema(input), "Age", "City");
 
-        Assert.True(type.IsVector);
-        Assert.Null(type.Dimensions);
+        Assert.Equal(DataType.List(DataType.Float32), type);
     }
 
     [Fact]
     public void Schema_MissingColumn_IsNamed()
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => OutputType(SchemaOf(("A", FieldType.Scalar<int>())), "A", "Agee"));
+            () => OutputType(SchemaOf(("A", DataType.Int32)), "A", "Agee"));
         Assert.Contains("'Agee'", error.Message);
     }
 
-    public static TheoryData<FieldType> Unsupported =>
+    private static readonly DataType[] Refused =
     [
-        FieldType.Scalar<string>(), FieldType.Scalar<DateTime>(), FieldType.Vector<double>(3), new(typeof(double[])),
-        new(typeof(string[])),
+        DataType.Text, DataType.Timestamp(TimeUnit.Microsecond), DataType.Vector(DataType.Float64, 3),
+        DataType.List(DataType.Float64), DataType.List(DataType.Text),
     ];
 
+    public static TheoryData<int> Unsupported => [.. Enumerable.Range(0, Refused.Length)];
+
     [Theory]
-    [MemberData(nameof(Unsupported), DisableDiscoveryEnumeration = true)]
-    public void Schema_UnsupportedType_IsNamed(FieldType type)
+    [MemberData(nameof(Unsupported))]
+    public void Schema_UnsupportedType_IsNamed(int at)
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => OutputType(SchemaOf(("A", FieldType.Scalar<int>()), ("Bad", type)), "A", "Bad"));
+            () => OutputType(SchemaOf(("A", DataType.Int32), ("Bad", Refused[at])), "A", "Bad"));
         Assert.Contains("'Bad'", error.Message);
-        Assert.Contains(type.ClrType.Name, error.Message);
+        Assert.Contains(Refused[at].ToString(), error.Message);
     }
 
     [Fact]
@@ -160,7 +148,7 @@ public class ConcatenateTests
         var data = TestHelper.Data(("Out", new[] { "old" }), ("A", new[] { 1 }));
         var result = ITransform.Concatenate("Out", "A").Apply(data);
 
-        Assert.Equal(["A", "Out"], result.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["A", "Out"], result.Schema.Fields.Select(c => c.Name));
         Assert.Equal([1f], TestHelper.CollectFloatArray(result, "Out").Single());
     }
 
@@ -188,18 +176,12 @@ public class ConcatenateTests
     }
 
     [Fact]
-    public void VectorThatDiffersFromItsSchema_IsNamed()
-    {
-        var schema = (Schema)SchemaOf(("V", FieldType.Vector<float>(3)));
-        var data = new InMemoryDataHandle(schema, new() { ["V"] = new float[][] { [1, 2] } });
-        var error = Assert.Throws<InvalidOperationException>(
-            () => TestHelper.CollectFloatArray(ITransform.Concatenate("Out", "V").Apply(data), "Out"));
-
-        Assert.Contains("'V'", error.Message);
-    }
+    public void VectorThatDiffersFromItsType_CannotBeMade()
+        => Assert.Contains("a vector of 3 is needed", Assert.Throws<ArgumentException>(
+            () => ColumnData.FromArray(new float[][] { [1, 2] }, DataType.Vector(DataType.Float32, 3))).Message);
 
     [Fact]
-    public void EachCursor_ChecksLengthsAfresh()
+    public void EachApply_ChecksLengthsAfresh()
     {
         var concatenate = ITransform.Concatenate("Out", "V");
         Assert.Equal([1f], TestHelper.CollectFloatArray(
@@ -210,31 +192,19 @@ public class ConcatenateTests
 }
 
 /// <summary>A column the transform passes through keeps the row contract.</summary>
-public sealed class ConcatenatedRowContractTests : BoxedRowContractTests
+public sealed class ConcatenatedRowContractTests : RowContractTests
 {
-    protected override IRow RowWith(object? value, Type columnType)
-    {
-        var array = Array.CreateInstance(columnType, 1);
-        array.SetValue(value, 0);
-        return First(ITransform.Concatenate("Out", "A").Apply(TestHelper.Data((ReadCase.Column, array), ("A", new[] { 1 }))));
-    }
+    protected override IDataHandle RowWith(object? value, DataType type)
+        => ITransform.Concatenate("Out", "A").Apply(
+            Table.From((Column, ColumnData.FromArray(new[] { value }, type)), ("A", ColumnData.From<int>([1]))));
 
     [Fact]
     public void Output_FollowsTheContractToo()
     {
-        var row = First(ITransform.Concatenate("Out", "A").Apply(TestHelper.Data(("A", new[] { 1 }))));
+        var data = ITransform.Concatenate("Out", "A").Apply(TestHelper.Data(("A", new[] { 1 })));
 
-        Assert.IsType<float[]>(row.GetValue<object>("Out"));
-        Assert.True(row.TryGetValue<float[]>("Out", out _));
-        Assert.False(row.TryGetValue<float>("Out", out _));
-        Assert.Contains("'Out'", Assert.Throws<InvalidCastException>(() => row.GetValue<float>("Out")).Message);
-        Assert.NotNull(row.Schema.FindByName("Out"));
-    }
-
-    private static IRow First(IDataHandle data)
-    {
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        Assert.True(cursor.MoveNext());
-        return cursor.Current;
+        Assert.IsType<float[]>(Assert.Single(data.ReadValues("Out")));
+        Assert.Contains("'Out'", Assert.Throws<InvalidOperationException>(() => data.ReadSingles("Out")).Message);
+        Assert.NotNull(data.Schema.Find("Out"));
     }
 }

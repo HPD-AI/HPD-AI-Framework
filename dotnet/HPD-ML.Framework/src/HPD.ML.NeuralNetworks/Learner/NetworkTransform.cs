@@ -1,6 +1,8 @@
 namespace HPD.ML.NeuralNetworks;
 
 using System.Collections.Concurrent;
+using System.Numerics.Tensors;
+using System.Runtime.ExceptionServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -12,6 +14,9 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     private readonly Stored[] _stored; // whose numbers each of those is
     private readonly Weights _weights = new(); // frozen, and what kernels prepared of them
     private readonly PlacementMap? _placement; // where it runs, or null for one device
+    private readonly DataField[] _added;
+    private const int RowsAtOnce = 256;        // that go through the network together
+    private const int MostNumbers = 1 << 16;   // only a few large photos are in memory at once
 
     /// <summary>
     /// Takes the numbers the network has now. Training it further does not change this transform. Its ternary weights
@@ -21,6 +26,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     {
         Network = network;
         Signature = signature;
+        _added = Signature.NewColumns(signature.Answer, signature.Outputs);
         var numbers = network.Numbers();
         // Each once, also one that two layers share.
         var taken = new Dictionary<Stored, IReadOnlyList<float>?>();
@@ -53,7 +59,7 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     // The same model, run elsewhere. It takes over the frozen numbers, so that an engine has them once.
     private NetworkTransform(NetworkTransform of, PlacementMap placement)
     {
-        (Network, Signature, Parameters, Numbers) = (of.Network, of.Signature, of.Parameters, of.Numbers);
+        (Network, Signature, Parameters, Numbers, _added) = (of.Network, of.Signature, of.Parameters, of.Numbers, of._added);
         (_stored, _leaves, _weights, _placement) = (of._stored, of._leaves, of._weights, placement);
     }
 
@@ -72,52 +78,116 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => Signature.Features.Select(f => new ColumnRequirement(f.Name));
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
         foreach (var feature in Signature.Features)
             Feature.Find(inputSchema, feature.Name);
-        return Signature.OutputSchema(inputSchema, Signature.Answer, Signature.Outputs);
+        return inputSchema.With(_added);
     }
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), new Answers(this));
-
-    /// <summary>The columns that the network adds.</summary>
-    private sealed class Answers(NetworkTransform transform) : ComputedColumns([.. transform.Signature.Features.Select(f => f.Name)])
     {
-        public override IReadOnlyCollection<string> Names { get; } = transform.Signature.Answer switch
-        {
-            Answer.YesNo => ["Score", "Probability", "PredictedLabel"],
-            Answer.Class => ["Score", "PredictedLabel"],
-            _ => ["Score"]
-        };
+        GetOutputSchema(input.Schema);
+        return input.Compute(_added, [.. Signature.Features.Select(f => f.Name)], Answers);
+    }
 
-        public override IRowCursor Cursor(IRowCursor input, ISchema schema, Dictionary<string, string> kept, string[] names)
-            => new NetworkCursor(transform, schema, [.. kept.Keys.Union(Reads)], input);
-
-        public override Dictionary<string, Array> Fill(
-            InMemoryDataHandle input, ISchema schema, string[] names, Action? beforeEachRow)
+    /// <summary>The columns that the network adds to a batch. Its rows are predicted in parts.</summary>
+    private ColumnData[] Answers(ColumnBatch batch)
+    {
+        var columns = Signature.Bind(batch);
+        bool late = columns.Any(c => c.IsLarge);
+        var parts = new List<(int From, int Count)>();
+        int all = 0;
+        for (int row = 0, from = 0, numbers = 0; row < batch.Rows; row++)
         {
-            using var cursor = new NetworkCursor(transform, schema, [], input.GetCursor(Reads));
-            var answers = Materializer.ReadRows(cursor, schema, names, beforeEachRow);
-            return names.ToDictionary(name => name, answers.Column);
+            foreach (var column in columns)
+            {
+                column.Check(row, Place(row), checkSize: false, checkLarge: false);
+                numbers += column.IsLarge ? Math.Max(1, Tensor.Count(column.Feature.Shape)) : column.Row(row).Length;
+            }
+            int count = row + 1 - from;
+            // At least as many photos as can be read at once.
+            if (row + 1 == batch.Rows || count == RowsAtOnce || (numbers >= MostNumbers && (!late || count >= Cores.Count)))
+            {
+                parts.Add((from, count));
+                all = (int)Math.Min((long)all + numbers, int.MaxValue);
+                (from, numbers) = (row + 1, 0);
+            }
+        }
+
+        int outputs = Signature.Outputs;
+        var scores = new float[batch.Rows * outputs];
+        void Do(int part)
+        {
+            var (from, count) = parts[part];
+            if (late && Cores.ForEach(count, i =>
+                {
+                    foreach (var column in columns)
+                        column.Load(from + i, Place(from + i), checkSize: false);
+                }) is { } failed)
+                ExceptionDispatchInfo.Throw(failed.Error);
+            Predict(columns, from, count, scores);
+            for (int i = from; i < from + count; i++)
+                foreach (var column in columns)
+                    column.Unload(i);
+        }
+        if (parts.Count > 1 && !late && all < 2 * MostNumbers)
+        {
+            if (Cores.ForEach(parts.Count, Do) is { } failed)
+                ExceptionDispatchInfo.Throw(failed.Error);
+        }
+        else
+            for (int part = 0; part < parts.Count; part++)
+                Do(part);
+
+        if (Feature.FirstMissing(scores) is >= 0 and var wrong)
+            throw new InvalidOperationException(
+                $"The network gives no number for {Place(wrong / outputs)}, but {scores[wrong]}. " +
+                "Its values are probably far larger than those it was trained on. Check the row, or normalize the columns before training.");
+        return Made(scores, batch.Rows);
+
+        RowPlace Place(int row) => new(batch.Sources[row].Row + 1);
+    }
+
+    private ColumnData[] Made(float[] scores, int rows)
+    {
+        int outputs = Signature.Outputs;
+        var score = ColumnData.From<float>(scores, _added[0].Type);
+        switch (Signature.Answer)
+        {
+            case Answer.YesNo:
+                return
+                [
+                    score,
+                    ColumnData.From<float>(Array.ConvertAll(scores, s => 1 / (1 + MathF.Exp(-s)))),
+                    ColumnData.From<bool>(Array.ConvertAll(scores, s => s > 0))
+                ];
+            case Answer.Class:
+                var classes = new uint[rows];
+                for (int i = 0; i < rows; i++)
+                {
+                    var of = scores.AsSpan(i * outputs, outputs);
+                    classes[i] = (uint)of.IndexOf(TensorPrimitives.Max<float>(of));
+                }
+                return [score, ColumnData.From<uint>(classes)];
+            default:
+                return [score];
         }
     }
 
     /// <summary>
-    /// What the network gives for these rows, one after another: for classes, their probabilities, and for amounts, the
-    /// units of the label.
+    /// What the network gives for some rows that follow one another: for classes, their probabilities, and for amounts,
+    /// the units of the label.
     /// </summary>
-    public float[] Predict(ArraySegment<float[][]> rows)
+    private void Predict(FeatureColumn[] columns, int from, int rows, float[] answers)
     {
         // Rows of one shape go together. A list of words is only filled up as far as it would be alone, because a
         // network that does not skip the zeros gives other results with more of them.
-        var all = Enumerable.Range(0, rows.Count);
+        var all = Enumerable.Range(from, rows);
         IEnumerable<IEnumerable<int>> shapes = !Signature.Features.Any(f => f.IsWords) ? [all] : all.GroupBy(row => string.Join(",",
-            rows[row].Where((_, i) => Signature.Features[i].IsWords).Select(words => Feature.FilledLength(words.Length))));
+            columns.Where(c => c.Feature.IsWords).Select(c => Feature.FilledLength(c.Row(row).Length))));
 
         int outputs = Signature.Outputs;
-        var answers = new float[rows.Count * outputs];
         foreach (var shape in shapes)
         {
             int[] together = [.. shape];
@@ -126,12 +196,11 @@ internal sealed class NetworkTransform : ITransform, IRequiresColumns
             {
                 count = 1 << int.Log2(together.Length - at);
                 var part = together.AsSpan(at, count);
-                float[] numbers = Run(Signature.Batch(rows, part));
+                float[] numbers = Run(Signature.Batch(columns, part));
                 for (int i = 0; i < count; i++)
                     numbers.AsSpan(i * outputs, outputs).CopyTo(answers.AsSpan(part[i] * outputs));
             }
         }
-        return answers;
     }
 
     private float[] Run(Values[] inputs)

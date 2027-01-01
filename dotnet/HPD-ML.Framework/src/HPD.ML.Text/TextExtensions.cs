@@ -49,9 +49,9 @@ public sealed class TokenizeTransform : ITransform, IRequiresColumns
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.Text)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => TextColumn.OutputSchema(inputSchema, Output);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => TextSteps.OutputSchema(inputSchema, Output);
 
-    public IDataHandle Apply(IDataHandle input) => TextColumn.Apply(input, Column, Output, Tokenizer.Encode);
+    public IDataHandle Apply(IDataHandle input) => TextSteps.Apply(input, Column, Output, Tokenizer.Encode);
 }
 
 /// <summary>How models with texts are saved.</summary>

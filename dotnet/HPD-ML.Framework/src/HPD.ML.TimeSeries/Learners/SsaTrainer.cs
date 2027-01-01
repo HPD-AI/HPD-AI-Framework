@@ -1,6 +1,7 @@
 namespace HPD.ML.TimeSeries;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>
 /// Shared SSA training logic: materialize series → build trajectory matrix → SVD → AR coefficients.
@@ -9,17 +10,7 @@ using HPD.ML.Abstractions;
 internal static class SsaTrainer
 {
     public static double[] MaterializeSeries(IDataHandle data, string inputColumn, CancellationToken ct)
-    {
-        var values = new List<double>();
-        var allColumns = data.Schema.Columns.Select(c => c.Name);
-        using var cursor = data.GetCursor(allColumns);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            values.Add(cursor.Current.GetValue<float>(inputColumn));
-        }
-        return values.ToArray();
-    }
+        => Array.ConvertAll(data.ReadSingles(inputColumn, ct: ct), value => (double)value);
 
     public static SsaModelParameters Train(
         double[] series,

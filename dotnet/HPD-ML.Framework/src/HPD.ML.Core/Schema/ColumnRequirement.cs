@@ -13,19 +13,21 @@ public interface IRequiresColumns
     IEnumerable<ColumnRequirement> RequiredColumns { get; }
 }
 
-/// <summary>The kinds of column value a step can read, following the conversions documented on <see cref="IRow"/>.</summary>
+/// <summary>The kinds of column value a step can read, as <see cref="ValueReading"/> converts them.</summary>
 public enum ColumnKind
 {
     /// <summary>A value of any type.</summary>
     Any,
     /// <summary>One number, or a bool.</summary>
     Number,
-    /// <summary>One number, or a <c>float[]</c>.</summary>
+    /// <summary>One number, or a vector or list of numbers, as <c>ReadFeatures</c> reads.</summary>
     Features,
+    /// <summary>What <see cref="Features"/> is, or a sparse vector of numbers, for a step that reads those.</summary>
+    SparseFeatures,
     Text,
     /// <summary>Text or a whole number, which names somebody or something.</summary>
     Id,
-    /// <summary>The name of a file, or a <c>byte[]</c> with what is in it.</summary>
+    /// <summary>The name of a file, or the bytes that are in it.</summary>
     File
 }
 
@@ -42,50 +44,41 @@ public sealed record ColumnRequirement(string Name, ColumnKind Kind = ColumnKind
     public IReadOnlyList<string>? Values { get; init; }
 
     /// <summary>What is wrong with the schema, or null if it meets this requirement.</summary>
-    internal string? FindProblem(ISchema schema)
+    internal string? FindProblem(DataSchema schema)
     {
-        var column = schema.Columns.LastOrDefault(c => c.Name == Name);
+        var column = schema.Find(Name);
         if (column is null)
-            return $"column '{Name}' is missing. The columns at this step are: {string.Join(", ", schema.Columns.Select(c => c.Name))}.";
+            return $"column '{Name}' is missing. The columns at this step are: {string.Join(", ", schema.Fields.Select(c => c.Name))}.";
         return Accepts(column.Type)
             ? null
-            : $"column '{Name}' holds {Describe(column.Type)}, but {Expected} is needed.";
+            : $"column '{Name}' holds {column.Type}, but {Expected} is needed.";
     }
 
-    private bool Accepts(IFieldType type)
+    private bool Accepts(DataType type) => Kind switch
     {
-        var clr = Nullable.GetUnderlyingType(type.ClrType) ?? type.ClrType;
-        if (Kind == ColumnKind.Any || clr == typeof(object))
-            return true;
+        // A large value is read where it is wanted, such as the pixels of a picture.
+        ColumnKind.Features or ColumnKind.SparseFeatures when type.Kind == DataKind.Large => Accepts(type.Element!),
+        ColumnKind.Any => true,
+        ColumnKind.Number => type.IsNumber,
+        ColumnKind.Features => IsFeatures(type),
+        ColumnKind.SparseFeatures => IsFeatures(type) || type.Kind == DataKind.Sparse && type.Element!.IsNumber,
+        ColumnKind.Text => type.Kind is DataKind.Text or DataKind.Categorical,
+        ColumnKind.Id => type.Kind is DataKind.Text or DataKind.Categorical or (>= DataKind.Int8 and <= DataKind.UInt64),
+        ColumnKind.File => type.Kind is DataKind.Text or DataKind.Categorical or DataKind.Bytes
+            || type.Kind == DataKind.Large && type.Element!.Kind == DataKind.Bytes,
+        _ => throw new InvalidOperationException($"Unknown column kind '{Kind}'.")
+    };
 
-        // A vector is declared either by its array type or by its element type.
-        bool isVector = type.IsVector || clr.IsArray;
-        var element = clr.IsArray ? clr.GetElementType()! : clr;
-        return Kind switch
-        {
-            ColumnKind.Number => !isVector && IsNumber(clr),
-            ColumnKind.Features => isVector ? element == typeof(float) : IsNumber(clr),
-            ColumnKind.Text => !isVector && clr == typeof(string),
-            ColumnKind.Id => !isVector && (clr == typeof(string)
-                || (!clr.IsEnum && Type.GetTypeCode(clr) is >= TypeCode.SByte and <= TypeCode.UInt64)),
-            ColumnKind.File => isVector ? element == typeof(byte) : clr == typeof(string),
-            _ => throw new InvalidOperationException($"Unknown column kind '{Kind}'.")
-        };
-    }
+    private static bool IsFeatures(DataType type)
+        => type.IsNumber || type.Kind is DataKind.Vector or DataKind.List && type.Element!.IsNumber;
 
     private string Expected => Kind switch
     {
         ColumnKind.Number => "a number",
-        ColumnKind.Features => "a number or a float[]",
+        ColumnKind.Features => "a number, or a vector of numbers,",
+        ColumnKind.SparseFeatures => "a number, or a dense or sparse vector of numbers,",
         ColumnKind.Text => "text",
         ColumnKind.Id => "text or a whole number",
-        _ => "the name of a file or a byte[]"
+        _ => "the name of a file or its bytes"
     };
-
-    private static bool IsNumber(Type type)
-        => type == typeof(decimal) || (!type.IsEnum && Type.GetTypeCode(type) is
-            TypeCode.Boolean or (>= TypeCode.SByte and <= TypeCode.Double));
-
-    private static string Describe(IFieldType type)
-        => type.IsVector && !type.ClrType.IsArray ? $"{type.ClrType.Name}[]" : type.ClrType.Name;
 }

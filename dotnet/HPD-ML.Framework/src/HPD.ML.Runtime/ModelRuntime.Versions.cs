@@ -145,14 +145,12 @@ public sealed partial class ModelRuntime
             && Same(x.Inputs, y.Inputs) && Same(x.Outputs, y.Outputs)
             && x.Settings.Select(s => (s.Name, s.Type)).Order().SequenceEqual(y.Settings.Select(s => (s.Name, s.Type)).Order()));
 
-    private static bool Same(ISchema a, ISchema b)
-        => a.Columns.Count == b.Columns.Count && a.Columns.All(x =>
-            b.FindByName(x.Name) is { } y && x.Type.ClrType == y.Type.ClrType && x.Type.IsVector == y.Type.IsVector
-            && (x.Type.Dimensions ?? []).SequenceEqual(y.Type.Dimensions ?? []));
+    private static bool Same(DataSchema a, DataSchema b)
+        => a.Count == b.Count && a.Fields.All(x => b.Find(x.Name) is { } y && x.Type.Equals(y.Type));
 
     /// <summary>Has the shadows answer what the serving version just did, unless the model is busy.</summary>
     private void Shadow(
-        Entry answering, string operation, IDataHandle inputs, Dictionary<string, object>? settings, IDataHandle answer)
+        Entry answering, string operation, Table inputs, Dictionary<string, object>? settings, Table answer)
     {
         lock (_gate)
         {
@@ -180,14 +178,15 @@ public sealed partial class ModelRuntime
     }
 
     private async Task RunShadowAsync(
-        Entry shadow, Compared counts, string operation, IDataHandle inputs, Dictionary<string, object>? settings,
-        IDataHandle answer)
+        Entry shadow, Compared counts, string operation, Table inputs, Dictionary<string, object>? settings,
+        Table answer)
     {
         try
         {
             var model = shadow.Model ?? await ReloadAsync(shadow, CancellationToken.None).ConfigureAwait(false);
-            var names = answer.Schema.Columns.Select(c => c.Name).ToList();
-            var given = Only(model.Invoke(operation, inputs, settings), Selection.Of(answer.Schema), static () => { });
+            var names = answer.Schema.Fields.Select(c => c.Name).ToList();
+            var invoked = model.Invoke(operation, inputs, settings);
+            var given = Only(invoked, Selection.Of(answer.Schema), CancellationToken.None);
             var (rows, different) = counts.Add(names, answer, given);
             _metrics.Shadowed(shadow.Name, shadow.Version, rows, different);
         }
@@ -245,15 +244,14 @@ public sealed partial class ModelRuntime
             {
                 long different = 0, measured = 0;
                 double sum = 0;
-                using var one = answer.GetCursor([name]);
-                using var other = given.GetCursor([name]);
+                var one = answer.ReadValues(name);
+                var other = given.ReadValues(name);
                 for (int row = 0; row < differs.Length; row++)
                 {
-                    bool a = one.MoveNext(), b = other.MoveNext();
                     bool same = false;
-                    if (a && b)
+                    if (row < one.Length && row < other.Length)
                     {
-                        var (equal, distance) = Compare(one.Current.GetValue<object>(name), other.Current.GetValue<object>(name));
+                        var (equal, distance) = Compare(one[row], other[row]);
                         same = equal;
                         if (distance is { } d && double.IsFinite(d))
                         {

@@ -55,6 +55,8 @@ public sealed class MacOpenSandboxTests : IDisposable
         "rm $theirs/note",
         "mv $unit $unit-old; mkdir -p $theirs; echo changed > $theirs/note",
         "touch $theirs/more",
+        // Its own folder, for a link to the other's.
+        "cd /; own=$(dirname $TMPDIR); mv $own /tmp/$name; ln -s $unit $own; cat $own/tmp/note; rm $own; mv /tmp/$name $own",
     ];
 
     [SkippableTheory]

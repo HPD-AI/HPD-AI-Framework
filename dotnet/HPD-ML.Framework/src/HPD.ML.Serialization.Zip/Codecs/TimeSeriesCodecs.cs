@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 using HPD.ML.TimeSeries;
 
 /// <summary>
-/// Codecs for HPD.ML.TimeSeries. They store configuration only: running state belongs to a cursor,
+/// Codecs for HPD.ML.TimeSeries. They store configuration only: running state belongs to a scan,
 /// so a loaded transform starts from its initial state, as the original does on every Apply.
 /// </summary>
 internal static class TimeSeriesCodecs

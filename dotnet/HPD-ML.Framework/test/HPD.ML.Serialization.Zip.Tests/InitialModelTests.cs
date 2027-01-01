@@ -31,8 +31,7 @@ public class InitialModelTests
     [Fact]
     public async Task AnInitialModel_IsRefusedBeforeTheDataIsRead()
     {
-        var unreadable = new CursorDataHandle(
-            Data.Table(1, seed: 1).Schema, _ => throw new InvalidOperationException("The data was read."));
+        var unreadable = new Unreadable(Data.Table(1, seed: 1).Schema);
         var initial = new Model(ColumnSelectTransform.Drop("X"), new PipelineParameters([]), Contract: ByHand.Contract);
         var input = new LearnerInput(unreadable, InitialModel: initial);
 

@@ -10,26 +10,26 @@ public class LabelTests
         [ILearner.LogisticRegression(), ILearner.Sdca(), ILearner.LinearSvm(), ILearner.AveragedPerceptron()];
 
     private static IDataHandle Rows(Array labels)
-        => InMemoryDataHandle.FromColumns(("Features", Enumerable.Range(0, labels.Length).Select(i => new[] { i / 10f }).ToArray()), ("Label", labels));
+        => Table.From(("Features", Enumerable.Range(0, labels.Length).Select(i => new[] { i / 10f }).ToArray()), ("Label", labels));
 
-    public static TheoryData<Array, string> Wrong() => new()
+    public static TheoryData<Array, int, string> Wrong() => new()
     {
-        { new[] { 1, 0, -1, 1 }, "-1" },
-        { new[] { 1, 0, 2, 1 }, "2" },
-        { new[] { 1, 0, 0.5f, 1 }, "0.5" },
-        { new[] { 1, 0, double.NaN, 1 }, "NaN" },
-        { new object?[] { true, false, null, true }, "missing" },
-        { new object[] { true, false, "true", true }, "the text 'true'" },
+        { new[] { 1, 0, -1, 1 }, 2, "-1" },
+        { new[] { 1, 0, 2, 1 }, 2, "2" },
+        { new[] { 1, 0, 0.5f, 1 }, 2, "0.5" },
+        { new[] { 1, 0, double.NaN, 1 }, 2, "NaN" },
+        { new bool?[] { true, false, null, true }, 2, "missing" },
+        { new[] { "true", "false", "true", "true" }, 0, "the text 'true'" },
     };
 
     [Theory]
     [MemberData(nameof(Wrong))]
-    public void OtherLabels_AreAnErrorThatNamesTheRow(Array labels, string shown)
+    public void OtherLabels_AreAnErrorThatNamesTheRow(Array labels, int row, string shown)
     {
-        string expected = $"Row 2 of 'Label' is {shown}, but yes or no is true or false, or 1 or 0.";
+        string expected = $"Row {row} of 'Label' is {shown}, but yes or no is true or false, or 1 or 0.";
         Assert.All(Learners, l => Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(() => l.Fit(Rows(labels))).Message));
 
-        var scored = InMemoryDataHandle.FromColumns(("Score", new[] { 1f, 2, 3, 4 }), ("Label", labels));
+        var scored = Table.From(("Score", new[] { 1f, 2, 3, 4 }), ("Label", labels));
         Assert.StartsWith(expected, Assert.Throws<InvalidOperationException>(() => CalibratorTransform.Fit(scored)).Message);
     }
 

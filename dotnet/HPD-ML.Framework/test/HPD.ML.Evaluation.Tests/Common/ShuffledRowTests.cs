@@ -4,28 +4,25 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.Tests.Shared;
 
-public sealed class ShuffledRowTests : BoxedRowContractTests
+public sealed class ShuffledRowTests : RowContractTests
 {
-    protected override IRow RowWith(object? value, Type columnType)
+    protected override IDataHandle RowWith(object? value, DataType type)
     {
-        var array = Array.CreateInstance(columnType, 1);
-        array.SetValue(value, 0);
-        var data = new ShuffledColumnDataHandle(TestHelper.Data((ReadCase.Column, array)), ReadCase.Column, seed: 1);
-        using var cursor = data.GetCursor([ReadCase.Column]);
-        Assert.True(cursor.MoveNext());
-        return cursor.Current;
+        var data = Table.From((Column, ColumnData.FromArray(new[] { value }, type)));
+        return PermutationFeatureImportance.Shuffled(data, Column, seed: 1);
     }
 
     [Fact]
     public void PhotosAreNotRead_WhenTheyAreOnlyMoved()
     {
-        var data = new ShuffledColumnDataHandle(TestHelper.Data(("X", new LateValue[] { new Unreadable() })), "X", seed: 1);
-        using var cursor = data.GetCursor(["X"]);
-        Assert.True(cursor.MoveNext());
-        Assert.True(cursor.Current.TryGetValue<LateValue>("X", out _));
+        var data = Table.From(("X", ColumnData.Large(DataType.Bytes, [new Unreadable()])));
+
+        var shuffled = PermutationFeatureImportance.Shuffled(data, "X", seed: 1);
+
+        Assert.NotNull(shuffled.Batches[0]["X"].Large()[0]);
     }
 
-    private sealed class Unreadable : LateValue
+    private sealed class Unreadable : LargeValue
     {
         public override object Read() => throw new InvalidOperationException("It was read.");
     }
@@ -33,29 +30,22 @@ public sealed class ShuffledRowTests : BoxedRowContractTests
     [Fact]
     public void ScalarColumn_ReadsTheShuffledValueAsAnyNumericType()
     {
-        int n = 50;
-        var source = TestHelper.Data(
+        // More than one batch, so that values move between them.
+        int n = 10_000;
+        var source = Table.From(
             ("X", Enumerable.Range(0, n).Select(i => (float)i).ToArray()),
             ("Other", Enumerable.Range(0, n).ToArray()));
-        var shuffled = new ShuffledColumnDataHandle(source, "X", seed: 3);
 
-        var raw = new List<float>();
-        using var cursor = shuffled.GetCursor(["X", "Other"]);
-        for (int i = 0; cursor.MoveNext(); i++)
-        {
-            var row = cursor.Current;
-            float expected = (float)row.GetValue<object>("X");
-            raw.Add(expected);
+        var shuffled = PermutationFeatureImportance.Shuffled(source, "X", seed: 3);
 
-            Assert.Equal(expected, row.GetValue<float>("X"));
-            Assert.Equal(expected, row.GetValue<double>("X"));
-            Assert.True(row.TryGetValue<float>("X", out var tried));
-            Assert.Equal(expected, tried);
-            Assert.Equal(i, row.GetValue<int>("Other"));
-        }
-
+        var raw = shuffled.Values<float>("X");
+        Assert.Equal(raw.Select(x => (double)x), shuffled.ReadDoubles("X"));
+        Assert.Equal(Enumerable.Range(0, n), shuffled.Values<int>("Other"));
         Assert.NotEqual(raw.Order(), raw);
         Assert.Equal(Enumerable.Range(0, n).Select(i => (float)i), raw.Order());
+        // The source is left as it was.
+        Assert.Equal(0f, source.Values<float>("X")[0]);
+        Assert.Equal(Enumerable.Range(0, n).Select(i => (float)i), source.Values<float>("X"));
     }
 
     [Fact]
@@ -79,23 +69,14 @@ public sealed class ShuffledRowTests : BoxedRowContractTests
 
         private sealed class Scorer : ITransform
         {
+            private static readonly DataField[] Added = [new("Score", DataType.Float32)];
+
             public TransformProperties Properties => new();
 
-            public ISchema GetOutputSchema(ISchema inputSchema)
-                => inputSchema.MergeHorizontal(
-                    new SchemaBuilder().AddColumn<float>("Score").Build(), ConflictPolicy.LastWriterWins);
+            public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
-            public IDataHandle Apply(IDataHandle input)
-            {
-                var schema = GetOutputSchema(input.Schema);
-                return new CursorDataHandle(schema, _ => new MappedCursor(input.GetCursor(["X", "Label"]),
-                    row => new DictionaryRow(schema, new Dictionary<string, object>
-                    {
-                        ["X"] = row.GetValue<object>("X"),
-                        ["Label"] = row.GetValue<object>("Label"),
-                        ["Score"] = 2f * row.GetValue<float>("X"),
-                    })), input.RowCount, input.Ordering);
-            }
+            public IDataHandle Apply(IDataHandle input) => input.Compute(Added, ["X"],
+                batch => [ColumnData.From<float>(Array.ConvertAll(batch.ReadSingles("X"), x => 2f * x))]);
         }
     }
 }

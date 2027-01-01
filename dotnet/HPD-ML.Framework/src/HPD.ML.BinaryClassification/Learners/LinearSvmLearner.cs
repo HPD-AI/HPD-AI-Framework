@@ -33,7 +33,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => new LinearScoringTransform(
                 new LinearModelParameters([0.0], 0.0),
                 _featureColumn)
@@ -46,7 +46,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
 
         var (features, labels, featureCount) = TrainingDataLoader.Load(
             input.TrainData, _featureColumn, _labelColumn, ct);
-        int n = features.Count;
+        int n = features.Rows;
 
         var w = new double[featureCount];
         var bias = 0.0;
@@ -67,12 +67,13 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
                 ct.ThrowIfCancellationRequested();
                 t++;
                 double eta = 1.0 / (lambda * t); // learning rate = 1/(λt)
+                var x = features[i];
                 double y = labels[i] ? 1.0 : -1.0;
 
                 // Compute w·x + b
                 double wx = bias;
                 for (int j = 0; j < featureCount; j++)
-                    wx += w[j] * features[i][j];
+                    wx += w[j] * x[j];
 
                 double margin = y * wx;
 
@@ -80,7 +81,7 @@ public sealed class LinearSvmLearner : ILearner, IRequiresColumns
                 if (margin < 1.0)
                 {
                     for (int j = 0; j < featureCount; j++)
-                        w[j] = (1.0 - eta * lambda) * w[j] + eta * y * features[i][j];
+                        w[j] = (1.0 - eta * lambda) * w[j] + eta * y * x[j];
                     if (!_options.NoBias)
                         bias += eta * y;
                     epochLoss += 1.0 - margin;

@@ -24,7 +24,7 @@ public class TrainingColumnTests
     [InlineData(1f, 3f, 7.5f)]
     public void Weights_DecideHowMuchARowCounts(float weightOf0, float weightOf10, float expected)
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Features", Enumerable.Range(0, 200).Select(i => new float[] { i / 2 }).ToArray()),
             ("Label", Enumerable.Range(0, 200).Select(i => i % 2 * 10f).ToArray()),
             ("Importance", Enumerable.Range(0, 200).Select(i => i % 2 == 0 ? weightOf0 : weightOf10).ToArray()));
@@ -32,7 +32,7 @@ public class TrainingColumnTests
         var model = new LightGbmLearner(options: Regression with { WeightColumn = "Importance" }).Fit(data);
 
         // Without the weight column: it is not needed to predict.
-        Assert.Equal(expected, model.PredictOne(("Features", new[] { 40f })).GetValue<float>("Score"), 0.01);
+        Assert.Equal(expected, model.PredictOne(("Features", new[] { 40f })).Get<float>("Score"), 0.01);
     }
 
     [NativeFact]
@@ -58,7 +58,7 @@ public class TrainingColumnTests
     [InlineData(float.PositiveInfinity)]
     public void AnInvalidWeight_IsNamed(float weight)
     {
-        IDataHandle Data(float third) => InMemoryDataHandle.FromColumns(
+        IDataHandle Data(float third) => Table.From(
             ("Features", new float[][] { [1], [2], [3] }), ("Label", new[] { 1f, 2, 3 }), ("W", new[] { 1f, 1, third }));
         var options = Regression with { WeightColumn = "W" };
 
@@ -69,14 +69,14 @@ public class TrainingColumnTests
     [NativeFact]
     public void OnlyZeroWeights_IsAnError()
         => Assert.Contains("Every weight in 'W' is 0", FitError<InvalidOperationException>(Regression with { WeightColumn = "W" },
-            InMemoryDataHandle.FromColumns(("Features", new float[][] { [1], [2] }), ("Label", new[] { 1f, 2 }), ("W", new[] { 0f, 0 }))).Message);
+            Table.From(("Features", new float[][] { [1], [2] }), ("Label", new[] { 1f, 2 }), ("W", new[] { 0f, 0 }))).Message);
 
     // ── Groups ──
 
-    private static InMemoryDataHandle Grouped(string column, Func<int, string?> group)
+    private static Table Grouped(string column, Func<int, string?> group)
     {
         var features = TrainingData.Features(300, 1);
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Features", features),
             ("Label", features.Select(x => TrainingData.Label(LightGbmObjective.Ranking, x)).ToArray()),
             (column, Enumerable.Range(0, 300).Select(group).ToArray()));

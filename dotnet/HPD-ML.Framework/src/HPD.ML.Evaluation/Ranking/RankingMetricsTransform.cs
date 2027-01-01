@@ -29,16 +29,12 @@ public sealed class RankingMetricsTransform : ITransform, IRedrawable
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var builder = new SchemaBuilder();
-        foreach (var k in _truncationLevels)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => new(_truncationLevels.SelectMany(k => new DataField[]
         {
-            builder.AddColumn<double>($"NDCG@{k}");
-            builder.AddColumn<double>($"DCG@{k}");
-        }
-        return builder.Build();
-    }
+            new($"NDCG@{k}", DataType.Float64),
+            new($"DCG@{k}", DataType.Float64)
+        }));
 
     /// <summary>The rows of each search, in the order in which the searches first appear, and the first row of each.</summary>
     private (List<(double Label, double Score)> Rows, int First)[] Read(IDataHandle input)
@@ -47,22 +43,24 @@ public sealed class RankingMetricsTransform : ITransform, IRedrawable
 
         var first = new List<int>();
         int row = 0;
-        using var cursor = input.GetCursor([_labelColumn, _scoreColumn, _groupColumn]);
-        while (cursor.MoveNext())
-        {
-            // A group id is only compared, so its type does not matter
-            var group = cursor.Current.GetValue<object>(_groupColumn) ?? "";
-            var label = cursor.Current.GetValue<double>(_labelColumn);
-            var score = cursor.Current.GetValue<double>(_scoreColumn);
-
-            if (!groups.ContainsKey(group))
+        foreach (var batch in input.Batches(new() { Columns = [.. new[] { _labelColumn, _scoreColumn, _groupColumn }.Distinct()] }))
+            using (batch)
             {
-                groups[group] = [];
-                first.Add(row);
+                var ids = batch.ReadValues(_groupColumn);
+                var labels = batch.ReadDoubles(_labelColumn);
+                var scores = batch.ReadDoubles(_scoreColumn);
+                for (int i = 0; i < batch.Rows; i++, row++)
+                {
+                    // A group id is only compared, so its type does not matter
+                    var group = ids[i] ?? "";
+                    if (!groups.TryGetValue(group, out var members))
+                    {
+                        groups[group] = members = [];
+                        first.Add(row);
+                    }
+                    members.Add((labels[i], scores[i]));
+                }
             }
-            groups[group].Add((label, score));
-            row++;
-        }
 
         return [.. groups.Values.Zip(first)];
     }
@@ -86,7 +84,7 @@ public sealed class RankingMetricsTransform : ITransform, IRedrawable
             columnData.Add(($"DCG@{k}", new double[] { numGroups > 0 ? avgDcg / numGroups : 0 }));
         }
 
-        return InMemoryDataHandle.FromColumns(columnData.ToArray());
+        return Table.From((ReadOnlySpan<(string, Array)>)columnData.ToArray());
     }
 
     private static (double Dcg, double Ndcg) Gain(List<(double Label, double Score)> group, int k)

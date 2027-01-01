@@ -43,8 +43,8 @@ public sealed class CustomerExampleTests : IDisposable
 
         Assert.InRange(accuracy, 0.9, 1);
         Assert.Equal(accuracy, loaded.Apply(test).BinaryMetrics("Left").Accuracy);
-        Assert.True(leaver.GetValue<bool>("PredictedLabel"));
-        Assert.False(stayer.GetValue<bool>("PredictedLabel"));
+        Assert.True(leaver.Get<bool>("PredictedLabel"));
+        Assert.False(stayer.Get<bool>("PredictedLabel"));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class CustomerExampleTests : IDisposable
 
         Assert.All([learnerFirst, transformFirst, learners],
             l => Assert.Equal(2, Assert.IsType<ComposedTransform>(l.Fit(data).Transform).Transforms.Count));
-        Assert.NotNull(transforms.GetOutputSchema(data.Schema).FindByName("Years"));
+        Assert.NotNull(transforms.GetOutputSchema(data.Schema).Find("Years"));
     }
 
     /// <summary>Older, poorer customers leave, and customers in Oslo more often. The first decimal income comes late.</summary>

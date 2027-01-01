@@ -13,7 +13,7 @@ public class TrainingDataLoaderTests
         var (features, labels, featureCount) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
         Assert.Equal(2, featureCount);
-        Assert.Equal(2, features.Count);
+        Assert.Equal(2, features.Rows);
         Assert.Equal(1.0, features[0][0], 0.001);
         Assert.Equal(2.0, features[0][1], 0.001);
     }
@@ -64,7 +64,7 @@ public class TrainingDataLoaderTests
 
         var (features, labels, _) = TrainingDataLoader.Load(data, "Features", "Label", default);
 
-        Assert.Empty(features);
+        Assert.Equal(0, features.Rows);
         Assert.Empty(labels);
     }
 }

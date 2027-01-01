@@ -57,11 +57,11 @@ public class RankingMetricsTransformTests
         var transform = new RankingMetricsTransform(truncationLevels: [2, 4]);
         var metrics = transform.Apply(data);
 
-        Assert.NotNull(metrics.Schema.FindByName("NDCG@2"));
-        Assert.NotNull(metrics.Schema.FindByName("DCG@2"));
-        Assert.NotNull(metrics.Schema.FindByName("NDCG@4"));
-        Assert.NotNull(metrics.Schema.FindByName("DCG@4"));
-        Assert.Null(metrics.Schema.FindByName("NDCG@1"));
+        Assert.NotNull(metrics.Schema.Find("NDCG@2"));
+        Assert.NotNull(metrics.Schema.Find("DCG@2"));
+        Assert.NotNull(metrics.Schema.Find("NDCG@4"));
+        Assert.NotNull(metrics.Schema.Find("DCG@4"));
+        Assert.Null(metrics.Schema.Find("NDCG@1"));
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public class RankingMetricsTransformTests
 
         foreach (var k in new[] { 1, 3, 5, 10 })
         {
-            Assert.NotNull(metrics.Schema.FindByName($"NDCG@{k}"));
-            Assert.NotNull(metrics.Schema.FindByName($"DCG@{k}"));
+            Assert.NotNull(metrics.Schema.Find($"NDCG@{k}"));
+            Assert.NotNull(metrics.Schema.Find($"DCG@{k}"));
         }
     }
 

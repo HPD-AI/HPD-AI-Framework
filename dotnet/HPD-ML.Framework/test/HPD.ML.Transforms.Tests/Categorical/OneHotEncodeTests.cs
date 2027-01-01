@@ -35,22 +35,21 @@ public class OneHotEncodeTests
     [Fact]
     public void OneHot_OutputSchema_VectorColumn()
     {
-        var schema = new SchemaBuilder().AddColumn("City", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("City", DataType.Text));
         var transform = new OneHotEncodeTransform("City", Mapping);
         var outSchema = transform.GetOutputSchema(schema);
-        var col = outSchema.FindByName("City")!;
-        Assert.True(col.Type.IsVector);
-        Assert.Equal(typeof(float), col.Type.ClrType);
+        var col = outSchema.Find("City")!;
+        Assert.Equal(DataType.Vector(DataType.Float32, 3), col.Type);
     }
 
     [Fact]
     public void OneHot_KeyValuesAnnotation()
     {
         var mapping = new Dictionary<string, int> { ["A"] = 0, ["B"] = 1 };
-        var schema = new SchemaBuilder().AddColumn("City", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("City", DataType.Text));
         var transform = new OneHotEncodeTransform("City", mapping);
         var outSchema = transform.GetOutputSchema(schema);
-        var col = outSchema.FindByName("City")!;
+        var col = outSchema.Find("City")!;
         Assert.True(col.Annotations.TryGetValue<string[]>("role:KeyValues", out var keys));
         Assert.Equal(["A", "B"], keys);
     }
@@ -61,8 +60,8 @@ public class OneHotEncodeTests
         var data = TestHelper.Data(("City", new string[] { "A" }));
         var transform = new OneHotEncodeTransform("City", Mapping, outputColumnName: "City_OH");
         var result = transform.Apply(data);
-        Assert.NotNull(result.Schema.FindByName("City"));
-        Assert.NotNull(result.Schema.FindByName("City_OH"));
+        Assert.NotNull(result.Schema.Find("City"));
+        Assert.NotNull(result.Schema.Find("City_OH"));
     }
 
     [Fact]

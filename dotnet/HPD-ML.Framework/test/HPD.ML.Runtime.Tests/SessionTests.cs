@@ -13,7 +13,7 @@ public class SessionTests : ModelFiles
     }
 
     private static IDataHandle History(float level, int from, int count)
-        => InMemoryDataHandle.FromColumns(
+        => Table.From(
             ("Sales", Enumerable.Range(from, count).Select(i => level + i % 5).ToArray()));
 
     private static float[] Forecast(ModelAnswer answer) => Column<float[]>(answer.Rows, "Forecast").Single();

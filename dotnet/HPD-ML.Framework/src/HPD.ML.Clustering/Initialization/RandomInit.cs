@@ -1,13 +1,15 @@
 namespace HPD.ML.Clustering;
 
+using HPD.ML.Core;
+
 /// <summary>
 /// Random initialization: pick K data points uniformly at random using Fisher-Yates partial shuffle.
 /// </summary>
 internal static class RandomInit
 {
-    internal static float[] Initialize(float[][] data, int k, int dim, Random rng)
+    internal static float[] Initialize(FeatureMatrix data, int k, Random rng)
     {
-        int n = data.Length;
+        int n = data.Rows, dim = data.Width;
         var centroids = new float[k * dim];
 
         // Fisher-Yates partial shuffle to select K distinct indices
@@ -19,7 +21,7 @@ internal static class RandomInit
         {
             int j = rng.Next(i, n);
             (indices[i], indices[j]) = (indices[j], indices[i]);
-            Array.Copy(data[indices[i]], 0, centroids, i * dim, dim);
+            data[indices[i]].CopyTo(centroids.AsSpan(i * dim));
         }
 
         return centroids;

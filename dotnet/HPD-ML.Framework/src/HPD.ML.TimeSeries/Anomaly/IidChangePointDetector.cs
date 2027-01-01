@@ -50,22 +50,37 @@ public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>, IR
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var extra = new Schema([
-            new Column("Alert", FieldType.Scalar<bool>()),
-            new Column("RawScore", FieldType.Scalar<float>()),
-            new Column("PValue", FieldType.Scalar<float>()),
-            new Column("MartingaleScore", FieldType.Scalar<float>())
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
-    }
+    private static readonly DataField[] Added =
+    [
+        new("Alert", DataType.Bool),
+        new("RawScore", DataType.Float32),
+        new("PValue", DataType.Float32),
+        new("MartingaleScore", DataType.Float32)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IidAnomalyState InitializeState() => new(_scoreWindowSize);
 
-    public (IidAnomalyState NextState, IRow Output) ProcessRow(IidAnomalyState state, IRow input)
+    public (IidAnomalyState NextState, ColumnBatch Output) Process(IidAnomalyState state, ColumnBatch rows)
     {
-        double rawScore = input.GetValue<float>(_inputColumn);
+        var values = rows.ReadSingles(_inputColumn);
+        var alert = new bool[values.Length];
+        var rawScore = new float[values.Length];
+        var pValue = new float[values.Length];
+        var martingaleScore = new float[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            (alert[i], rawScore[i], pValue[i], martingaleScore[i]) = Step(state, values[i]);
+
+        return (state, rows.With(
+            (Added[0], ColumnData.From<bool>(alert)),
+            (Added[1], ColumnData.From<float>(rawScore)),
+            (Added[2], ColumnData.From<float>(pValue)),
+            (Added[3], ColumnData.From<float>(martingaleScore))));
+    }
+
+    private (bool Alert, float RawScore, float PValue, float MartingaleScore) Step(IidAnomalyState state, double rawScore)
+    {
         state.RowCount++;
 
         double pValue = AnomalyScorer.ComputeKdePValue(rawScore, state.ScoreHistory, _side);
@@ -80,19 +95,10 @@ public sealed class IidChangePointDetector : IScanTransform<IidAnomalyState>, IR
 
         state.ScoreHistory.Push(rawScore);
 
-        var schema = GetOutputSchema(input.Schema);
-        var values = new Dictionary<string, object>();
-        foreach (var col in input.Schema.Columns)
-            values[col.Name] = LateValue.Of(input, col.Name)!;
-        values["Alert"] = alert;
-        values["RawScore"] = (float)rawScore;
-        values["PValue"] = (float)pValue;
-        values["MartingaleScore"] = (float)Math.Exp(state.LogMartingale);
-        return (state, new DictionaryRow(schema, values));
+        return (alert, (float)rawScore, (float)pValue, (float)Math.Exp(state.LogMartingale));
     }
 
     public IStateSerializer<IidAnomalyState> StateSerializer => new IidAnomalyStateSerializer(_scoreWindowSize);
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ScanDataHandle<IidAnomalyState>(this, input);
+    public IDataHandle Apply(IDataHandle input) => input.Scan(this);
 }

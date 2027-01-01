@@ -9,15 +9,28 @@ using HPD.ML.Abstractions;
 /// </summary>
 internal static class YesNo
 {
-    /// <summary>Reads a value as yes or no, or throws an error that names the row.</summary>
-    public static bool Read(IRow row, long rowNumber, string column)
+    /// <summary>Reads a column as yes or no, or throws an error that names the row.</summary>
+    public static bool[] Read(ColumnBatch batch, string column)
     {
-        if (row.TryGetValue<bool>(column, out bool yes))
-            return yes;
-        var stored = row.GetValue<object?>(column);
-        if (RowValue.TryConvert<double>(stored, out double number) && number is 0 or 1)
-            return number == 1;
-        throw Wrong(rowNumber, column, stored);
+        var data = batch[column];
+        var values = new bool[batch.Rows];
+        var there = data.Validity;
+        if (data.Type.Kind == DataKind.Bool)
+        {
+            var flags = data.Column<bool>().Values;
+            for (int row = 0; row < values.Length; row++)
+                values[row] = there[row] ? flags[row] : throw Wrong(batch.Sources[row].Row, column, null);
+        }
+        else if (data.Type.IsNumber)
+        {
+            var numbers = batch.ReadDoubles(column, MissingNumbers.NaN);
+            for (int row = 0; row < values.Length; row++)
+                values[row] = there[row] && numbers[row] is 0 or 1 ? numbers[row] == 1
+                    : throw Wrong(batch.Sources[row].Row, column, data.GetValue(row));
+        }
+        else if (values.Length > 0)
+            throw Wrong(batch.Sources[0].Row, column, data.GetValue(0));
+        return values;
     }
 
     public static InvalidOperationException Wrong(long rowNumber, string column, object? value)

@@ -96,7 +96,7 @@ public sealed class ModelFileTests : IDisposable
     [Fact]
     public void OwnCodecs_AreUsed()
     {
-        new Model(new TestTransform("mine"), new TestParameters { Bias = 2 }, new Schema([])).Save(PathOf("model.zip"), WithTestCodecs());
+        new Model(new TestTransform("mine"), new TestParameters { Bias = 2 }, new DataSchema()).Save(PathOf("model.zip"), WithTestCodecs());
 
         var loaded = IModel.Load(PathOf("model.zip"), WithTestCodecs());
 

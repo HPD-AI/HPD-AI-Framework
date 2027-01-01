@@ -17,7 +17,7 @@ public class DatasetBuilderTests
     [MemberData(nameof(Labels))]
     public void Materialize_ReadsScalarFeaturesAndAnyNumericLabel(Array labels)
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("X", new[] { 0.5, 1.5, 2.5 }), ("Label", labels), ("Weight", new[] { 1.0, 2.0, 3.0 }),
             ("Group", new[] { 7L, 7L, 8L }));
 

@@ -25,8 +25,8 @@ public static class LearnerInputExtensions
     public static void RefuseLabelNamedLikeOutput(this LearnerInput input, ILearner learner, string labelColumn)
     {
         // Without the label in the input, a column with its name can only come from the learner.
-        var others = new Schema([.. input.TrainData.Schema.Columns.Where(c => c.Name != labelColumn)]);
-        if (learner.GetOutputSchema(others).FindByName(labelColumn) is not null)
+        var others = new DataSchema(input.TrainData.Schema.Fields.Where(c => c.Name != labelColumn));
+        if (learner.GetOutputSchema(others).Find(labelColumn) is not null)
             throw new InvalidOperationException(
                 $"The label column '{labelColumn}' has the name of a column that {learner.GetType().Name} adds, so its " +
                 "prediction would hide the label. Rename the label before this step, as in " +

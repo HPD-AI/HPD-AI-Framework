@@ -8,10 +8,12 @@ public sealed class MacBuildCachesTests : IDisposable
 
     public void Dispose() => _root.Delete(recursive: true);
 
+    private string Own => Path.Combine(_root.FullName, "own");
+
     private string Home => Path.Combine(_root.FullName, "home");
 
     private IReadOnlyDictionary<string, string> Variables(bool internet = true, params (string Name, string Value)[] set) => MacBuildCaches.Variables(
-        Directory.CreateDirectory(Path.Combine(_root.FullName, "own")).FullName, Home,
+        Own, Home,
         name => set.FirstOrDefault(pair => pair.Name == name).Value, internet);
 
     private string InHome(string path, string? content = null)
@@ -29,6 +31,7 @@ public sealed class MacBuildCachesTests : IDisposable
         Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
         string nuget = InHome(".nuget/packages"), maven = InHome(".m2/repository"), gradle = InHome(".gradle/caches/modules-2");
         InHome(".gradle/gradle.properties", "a=b");
+        MacBuildCaches.Prepare(Own, Home);
 
         var variables = Variables();
 
@@ -36,7 +39,13 @@ public sealed class MacBuildCachesTests : IDisposable
         Assert.Contains($"-Dmaven.repo.local.tail={maven}", variables["MAVEN_ARGS"]);
         Assert.Equal(Path.GetDirectoryName(gradle), variables["GRADLE_RO_DEP_CACHE"]);
         Assert.Equal("a=b", File.ReadAllText(Path.Combine(variables["GRADLE_USER_HOME"], "gradle.properties")));
+
+        // What a program of the sandbox puts in its place is not followed.
+        Directory.Delete(Own, recursive: true);
+        string outside = InHome("outside");
+        Directory.CreateSymbolicLink(Own, outside);
         Assert.Equal(variables, Variables());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
     }
 
     [SkippableFact]
@@ -64,5 +73,16 @@ public sealed class MacBuildCachesTests : IDisposable
         SandboxPrivateTemp.Delete(unit);
 
         Assert.False(Directory.Exists(unit));
+
+        // A link in its place is deleted, and what it leads to stays as it is.
+        string other = InHome("other/caches");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(other, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        Directory.CreateSymbolicLink(unit, Path.GetDirectoryName(other)!);
+        SandboxPrivateTemp.Delete(unit);
+        Assert.False(Path.Exists(unit));
+        Assert.True(Directory.Exists(other));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.GroupRead, File.GetUnixFileMode(other));
     }
 }

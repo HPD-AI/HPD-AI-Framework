@@ -597,7 +597,7 @@ public sealed class SeatbeltProfileBuilder
     }
 
     // Last, as what opens the folder that holds them all would open them again. That folder stays where it is too: under another name it would
-    // not be known.
+    // not be known. And so does this unit's own, which nobody may exchange for a link, as it is deleted from outside.
     private void AddOtherUnitsRules(string folder)
     {
         string parent = Path.GetDirectoryName(folder)!;
@@ -605,8 +605,8 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine();
         _profile.AppendLine("; Temporary folders of other units");
         _profile.AppendLine($"(deny file-read-data file-write* (require-all (regex #\"^{units}\") (require-not (subpath {EscapePath(folder)}))))");
-        _profile.AppendLine("(deny file-write-unlink");
-        for (string? place = parent; place is not null && place != "/"; place = Path.GetDirectoryName(place))
+        _profile.AppendLine("(deny file-write-create file-write-unlink");
+        for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
             _profile.AppendLine($"  (literal {EscapePath(place)})");
         _profile.AppendLine(")");
     }

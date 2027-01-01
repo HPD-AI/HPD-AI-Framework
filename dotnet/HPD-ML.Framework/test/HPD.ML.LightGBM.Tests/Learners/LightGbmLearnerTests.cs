@@ -52,13 +52,11 @@ public class LightGbmLearnerTests
             Objective = LightGbmObjective.Binary
         });
 
-        var inputSchema = new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 3)
-            .Build();
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 3)));
 
         var outputSchema = learner.GetOutputSchema(inputSchema);
-        Assert.NotNull(outputSchema.FindByName("Score"));
-        Assert.NotNull(outputSchema.FindByName("Probability"));
-        Assert.NotNull(outputSchema.FindByName("PredictedLabel"));
+        Assert.NotNull(outputSchema.Find("Score"));
+        Assert.NotNull(outputSchema.Find("Probability"));
+        Assert.NotNull(outputSchema.Find("PredictedLabel"));
     }
 }

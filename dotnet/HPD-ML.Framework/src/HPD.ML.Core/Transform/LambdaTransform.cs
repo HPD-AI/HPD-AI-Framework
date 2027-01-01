@@ -3,34 +3,19 @@ namespace HPD.ML.Core;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// User-defined row transform via lambda. Escape hatch for one-off transformations.
-/// Not serializable. Not AOT-friendly (captures closure). Use sparingly.
+/// A step of your own over batches. Escape hatch for one-off transformations; not serializable.
 /// </summary>
-public sealed class LambdaTransform : ITransform
+/// <param name="map">
+/// Gives, for a batch, a new batch of as many rows with the columns of the output schema. The batch given stays the
+/// caller's: take <see cref="ColumnData.Retain"/> of a column to pass it on. Several threads may call it at once.
+/// </param>
+/// <param name="schemaMapper">The output schema for an input schema.</param>
+public sealed class LambdaTransform(
+    Func<ColumnBatch, ColumnBatch> map, Func<DataSchema, DataSchema> schemaMapper) : ITransform
 {
-    private readonly Func<IRow, IRow> _rowMapper;
-    private readonly Func<ISchema, ISchema> _schemaMapper;
-
-    public LambdaTransform(
-        Func<IRow, IRow> rowMapper,
-        Func<ISchema, ISchema> schemaMapper)
-    {
-        _rowMapper = rowMapper;
-        _schemaMapper = schemaMapper;
-    }
-
     public TransformProperties Properties => new() { PreservesRowCount = true };
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => _schemaMapper(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => schemaMapper(inputSchema);
 
-    public IDataHandle Apply(IDataHandle input)
-    {
-        var outputSchema = GetOutputSchema(input.Schema);
-        return new CursorDataHandle(
-            outputSchema,
-            columns => new MappedCursor(input.GetCursor(columns), _rowMapper),
-            input.RowCount,
-            input.Ordering);
-    }
+    public IDataHandle Apply(IDataHandle input) => new MapNode(input, GetOutputSchema(input.Schema), map);
 }
-

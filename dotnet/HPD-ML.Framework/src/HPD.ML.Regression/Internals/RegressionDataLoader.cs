@@ -1,44 +1,17 @@
 namespace HPD.ML.Regression;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
-/// <summary>
-/// Shared helper that extracts regression training data into typed arrays.
-/// Handles both float[] vector features and scalar float features.
-/// Labels are any numeric column.
-/// </summary>
+/// <summary>The features and labels that the regressions learn from. A label is a number of any type.</summary>
 internal static class RegressionDataLoader
 {
-    public static (List<double[]> Features, List<double> Labels, int FeatureCount) Load(
+    public static (FeatureMatrix Features, double[] Labels, int FeatureCount) Load(
         IDataHandle data, string featureColumn, string labelColumn, CancellationToken ct)
     {
-        var features = new List<double[]>();
-        var labels = new List<double>();
-        int featureCount = 0;
-
-        using var cursor = data.GetCursor([featureColumn, labelColumn]);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var row = cursor.Current;
-            labels.Add(row.GetValue<double>(labelColumn));
-
-            if (row.TryGetValue<float[]>(featureColumn, out var vector))
-            {
-                featureCount = vector.Length;
-                var d = new double[vector.Length];
-                for (int i = 0; i < vector.Length; i++)
-                    d[i] = vector[i];
-                features.Add(d);
-            }
-            else
-            {
-                featureCount = 1;
-                var scalar = row.GetValue<float>(featureColumn);
-                features.Add([scalar]);
-            }
-        }
-
-        return (features, labels, featureCount);
+        var table = data.ToTable(new() { Columns = [.. new[] { featureColumn, labelColumn }.Distinct()] }, ct);
+        var labels = table.ReadDoubles(labelColumn, ct: ct);
+        var features = table.ReadFeatures(featureColumn, ct: ct);
+        return (features, labels, features.Width);
     }
 }

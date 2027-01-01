@@ -2,17 +2,19 @@ namespace HPD.ML.NeuralNetworks.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 /// <summary>Small made-up tables with something to learn. The same seed gives the same table.</summary>
 internal static class Made
 {
-    public static InMemoryDataHandle Table(params (string Name, FieldType Type, Array Values)[] columns)
-        => new(
-            new Schema([.. columns.Select(c => new Column(c.Name, c.Type))], default),
-            columns.ToDictionary(c => c.Name, c => c.Values));
+    public static Table Table(params (string Name, DataType Type, Array Values)[] columns)
+    {
+        (string, ColumnData)[] data = [.. columns.Select(c => (c.Name, ColumnData.FromArray(c.Values, c.Type)))];
+        return Core.Table.From(data);
+    }
 
     /// <summary>Left is true for the old in Paris and for the young elsewhere.</summary>
-    public static InMemoryDataHandle Customers(int rows, int seed)
+    public static Table Customers(int rows, int seed)
     {
         var random = new Random(seed);
         string[] cities = ["Paris", "London", "Rome"];
@@ -20,33 +22,33 @@ internal static class Made
         string[] city = [.. age.Select(_ => cities[random.Next(3)])];
         bool[] left = [.. age.Zip(city, (a, c) => a > 45 == (c == "Paris"))];
         return Table(
-            ("Age", FieldType.Scalar<float>(), age), ("City", FieldType.Scalar<string>(), city), ("Left", FieldType.Scalar<bool>(), left));
+            ("Age", DataType.Float32, age), ("City", DataType.Text, city), ("Left", DataType.Bool, left));
     }
 
     /// <summary>Amount is a little more than linear in the three features.</summary>
-    public static InMemoryDataHandle Amounts(int rows, int seed)
+    public static Table Amounts(int rows, int seed)
     {
         var random = new Random(seed);
         float[][] features = [.. Enumerable.Range(0, rows).Select(_ => Numbers(random, 3))];
         return Table(
-            ("Features", FieldType.Vector<float>(3), features),
-            ("Amount", FieldType.Scalar<float>(), features.Select(f => f[0] - 2 * f[1] + f[1] * f[2]).ToArray()));
+            ("Features", DataType.Vector(DataType.Float32, 3), features),
+            ("Amount", DataType.Float32, features.Select(f => f[0] - 2 * f[1] + f[1] * f[2]).ToArray()));
     }
 
     /// <summary>Kind is 0 for a lying line, 1 for a standing one and 2 for a cross, somewhere in the photo.</summary>
-    public static InMemoryDataHandle Photos(int rows, int seed)
+    public static Table Photos(int rows, int seed)
     {
         var random = new Random(seed);
         int[] kinds = [.. Enumerable.Range(0, rows).Select(_ => random.Next(3))];
         return Table(
-            ("Photo", FieldType.Vector<float>(1, 12, 12), kinds.Select(k => Photo(random, k)).ToArray()),
-            ("Kind", FieldType.Scalar<int>(), kinds));
+            ("Photo", DataType.Vector(DataType.Float32, 1, 12, 12), kinds.Select(k => Photo(random, k)).ToArray()),
+            ("Kind", DataType.Int32, kinds));
     }
 
     /// <summary>
     /// Words: 1 is good, 2 is bad, 3 is not, and 4 to 11 mean nothing. "Not" counts only right before good or bad.
     /// </summary>
-    public static InMemoryDataHandle Reviews(int rows, int seed)
+    public static Table Reviews(int rows, int seed)
     {
         var random = new Random(seed);
         var texts = new int[rows][];
@@ -61,23 +63,23 @@ internal static class Made
             texts[i] = [.. words];
             happy[i] = good != turned;
         }
-        return Table(("Words", new(typeof(int[])), texts), ("Happy", FieldType.Scalar<bool>(), happy));
+        return Table(("Words", DataType.List(DataType.Int32), texts), ("Happy", DataType.Bool, happy));
     }
 
     /// <summary>Price depends on the photo and on the facts.</summary>
-    public static InMemoryDataHandle Houses(int rows, int seed)
+    public static Table Houses(int rows, int seed)
     {
         var random = new Random(seed);
         int[] kinds = [.. Enumerable.Range(0, rows).Select(_ => random.Next(2))];
         float[][] facts = [.. kinds.Select(_ => new[] { random.NextSingle(), random.NextSingle() })];
         return Table(
-            ("Photo", FieldType.Vector<float>(1, 12, 12), kinds.Select(k => Photo(random, k)).ToArray()),
-            ("Facts", FieldType.Vector<float>(2), facts),
-            ("Price", FieldType.Scalar<float>(), kinds.Zip(facts, (k, f) => k == 0 ? f[0] : 1 + f[1]).ToArray()));
+            ("Photo", DataType.Vector(DataType.Float32, 1, 12, 12), kinds.Select(k => Photo(random, k)).ToArray()),
+            ("Facts", DataType.Vector(DataType.Float32, 2), facts),
+            ("Price", DataType.Float32, kinds.Zip(facts, (k, f) => k == 0 ? f[0] : 1 + f[1]).ToArray()));
     }
 
     /// <summary>End is what 0.8 * value + 0.5 gives, repeated as often as the second feature says.</summary>
-    public static InMemoryDataHandle Rounds(int rows, int fewest, int most, int seed)
+    public static Table Rounds(int rows, int fewest, int most, int seed)
     {
         var random = new Random(seed);
         var features = new float[rows][];
@@ -91,21 +93,14 @@ internal static class Made
                 value = 0.8f * value + 0.5f;
             ends[i] = value;
         }
-        return Table(("Features", FieldType.Vector<float>(2), features), ("End", FieldType.Scalar<float>(), ends));
+        return Table(("Features", DataType.Vector(DataType.Float32, 2), features), ("End", DataType.Float32, ends));
     }
 
     /// <summary>From -1 to 1.</summary>
     public static float[] Numbers(Random random, int count)
         => [.. Enumerable.Range(0, count).Select(_ => random.NextSingle() * 2 - 1)];
 
-    public static T[] Read<T>(IDataHandle data, string column)
-    {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(column));
-        return [.. values];
-    }
+    public static T[] Read<T>(IDataHandle data, string column) => [.. data.Values<T>(column)];
 
     /// <summary>All numbers of Score, one row after another.</summary>
     public static float[] Scores(IDataHandle data)

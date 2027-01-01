@@ -57,29 +57,44 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>, IRequire
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_inputColumn, ColumnKind.Number)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var extra = new Schema([
-            new Column("Alert", FieldType.Scalar<bool>()),
-            new Column("RawScore", FieldType.Scalar<float>()),
-            new Column("PValue", FieldType.Scalar<float>()),
-            new Column("MartingaleScore", FieldType.Scalar<float>())
-        ]);
-        return inputSchema.MergeHorizontal(extra, ConflictPolicy.LastWriterWins);
-    }
+    private static readonly DataField[] Added =
+    [
+        new("Alert", DataType.Bool),
+        new("RawScore", DataType.Float32),
+        new("PValue", DataType.Float32),
+        new("MartingaleScore", DataType.Float32)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public SsaAnomalyState InitializeState()
         => new(_params, _scoreWindowSize);
 
-    public (SsaAnomalyState NextState, IRow Output) ProcessRow(SsaAnomalyState state, IRow input)
+    public (SsaAnomalyState NextState, ColumnBatch Output) Process(SsaAnomalyState state, ColumnBatch rows)
     {
-        double observation = input.GetValue<float>(_inputColumn);
+        var values = rows.ReadSingles(_inputColumn);
+        var alert = new bool[values.Length];
+        var rawScore = new float[values.Length];
+        var pValue = new float[values.Length];
+        var martingaleScore = new float[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            (alert[i], rawScore[i], pValue[i], martingaleScore[i]) = Step(state, values[i]);
+
+        return (state, rows.With(
+            (Added[0], ColumnData.From<bool>(alert)),
+            (Added[1], ColumnData.From<float>(rawScore)),
+            (Added[2], ColumnData.From<float>(pValue)),
+            (Added[3], ColumnData.From<float>(martingaleScore))));
+    }
+
+    private (bool Alert, float RawScore, float PValue, float MartingaleScore) Step(SsaAnomalyState state, double observation)
+    {
         state.RowCount++;
 
         if (!state.ObservationWindow.IsFull)
         {
             state.ObservationWindow.Push(observation);
-            return (state, MakeOutput(input, false, 0, 0.5f, 0));
+            return (false, 0, 0.5f, 0);
         }
 
         // Predict next value using AR coefficients
@@ -105,14 +120,12 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>, IRequire
         state.ScoreHistory.Push(rawScore);
         UpdateSsaState(state);
 
-        return (state, MakeOutput(input, alert, (float)rawScore, (float)pValue,
-            (float)Math.Exp(state.LogMartingale)));
+        return (alert, (float)rawScore, (float)pValue, (float)Math.Exp(state.LogMartingale));
     }
 
     public IStateSerializer<SsaAnomalyState> StateSerializer => new SsaAnomalyStateSerializer(_params, _scoreWindowSize);
 
-    public IDataHandle Apply(IDataHandle input)
-        => new ScanDataHandle<SsaAnomalyState>(this, input);
+    public IDataHandle Apply(IDataHandle input) => input.Scan(this);
 
     internal static double PredictFromAR(SsaAnomalyState state)
     {
@@ -137,18 +150,5 @@ public sealed class SsaSpikeDetector : IScanTransform<SsaAnomalyState>, IRequire
                 dot += evecs[k * L + i] * state.ObservationWindow[state.ObservationWindow.Count - L + i];
             state.SsaStateVector[k] = dot;
         }
-    }
-
-    private IRow MakeOutput(IRow input, bool alert, float rawScore, float pValue, float martingale)
-    {
-        var schema = GetOutputSchema(input.Schema);
-        var values = new Dictionary<string, object>();
-        foreach (var col in input.Schema.Columns)
-            values[col.Name] = LateValue.Of(input, col.Name)!;
-        values["Alert"] = alert;
-        values["RawScore"] = rawScore;
-        values["PValue"] = pValue;
-        values["MartingaleScore"] = martingale;
-        return new DictionaryRow(schema, values);
     }
 }

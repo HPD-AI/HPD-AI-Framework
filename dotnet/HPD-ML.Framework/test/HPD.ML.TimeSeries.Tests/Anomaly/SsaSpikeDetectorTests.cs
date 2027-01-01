@@ -82,10 +82,10 @@ public class SsaSpikeDetectorTests
         var detector = new SsaSpikeDetector(p, "Value");
         var data = TestHelper.SineData(1);
         var outputSchema = detector.GetOutputSchema(data.Schema);
-        Assert.NotNull(outputSchema.FindByName("Alert"));
-        Assert.NotNull(outputSchema.FindByName("RawScore"));
-        Assert.NotNull(outputSchema.FindByName("PValue"));
-        Assert.NotNull(outputSchema.FindByName("MartingaleScore"));
+        Assert.NotNull(outputSchema.Find("Alert"));
+        Assert.NotNull(outputSchema.Find("RawScore"));
+        Assert.NotNull(outputSchema.Find("PValue"));
+        Assert.NotNull(outputSchema.Find("MartingaleScore"));
     }
 
     [Fact]

@@ -113,9 +113,8 @@ public sealed class GenerationEdgeTests : IDisposable
     {
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 21).Select(_ => Enumerable.Range(0, 4).Select(_ => (float)random.Next(12)).ToArray())];
-        InMemoryDataHandle Rows(IEnumerable<float[]> of) => new(
-            new Schema([new Column("Features", FieldType.Vector<float>(4)), new Column("Amount", FieldType.Scalar<float>())], default),
-            new Dictionary<string, Array> { ["Features"] = of.ToArray(), ["Amount"] = of.Select(f => f[0]).ToArray() });
+        Table Rows(IEnumerable<float[]> of) => Made.Table(
+            ("Features", DataType.Vector(DataType.Float32, 4), of.ToArray()), ("Amount", DataType.Float32, of.Select(f => f[0]).ToArray()));
         var model = ILearner.NeuralNetwork("Amount", () => new RememberingAmount(), options: new() { Epochs = 1, Seed = 1, BatchSize = 8 })
             .Fit(Rows(features));
         float[] alone = [.. features.SelectMany(f => Made.Scores(model.Transform.Apply(Rows([f]))))];

@@ -31,9 +31,9 @@ public class IsolationForestLearnerTests
         var learner = new IsolationForestLearner();
         var output = learner.Fit(new LearnerInput(Cloud)).Transform.Apply(Cloud);
 
-        foreach (var schema in new[] { learner.GetOutputSchema(Cloud.Schema), output.Schema, output.Materialize().Schema })
-            Assert.Equal([("Features", typeof(float[])), ("Score", typeof(float)), ("PredictedLabel", typeof(bool))],
-                schema.Columns.Select(c => (c.Name, c.Type.ClrType)));
+        foreach (var schema in new[] { learner.GetOutputSchema(Cloud.Schema), output.Schema, output.ToTable().Schema })
+            Assert.Equal([("Features", DataType.Vector(DataType.Float32, 3)), ("Score", DataType.Float32), ("PredictedLabel", DataType.Bool)],
+                schema.Fields.Select(c => (c.Name, c.Type)));
     }
 
     // ── The threshold ─────────────────────────────────────────
@@ -80,7 +80,7 @@ public class IsolationForestLearnerTests
         var vectors = TestHelper.Cloud(1000, 3, seed: 1);
         var random = new Random(7);
         var seeds = Enumerable.Range(0, 50).Select(_ => random.Next()).ToArray();
-        var alone = Array.ConvertAll(seeds, seed => IsolationTreeGrower.Grow(new(vectors, "X"), 256, new Random(seed)));
+        var alone = Array.ConvertAll(seeds, seed => IsolationTreeGrower.Grow(TestHelper.Rows(vectors), 256, new Random(seed)));
 
         for (int again = 0; again < 3; again++)
         {
@@ -196,9 +196,9 @@ public class IsolationForestLearnerTests
         Assert.Contains("no rows to train on: column 'X'", Error(Array.Empty<float[]>()));
         Assert.Contains("no rows to train on: column 'X'", Error(Array.Empty<double>()));
         Assert.Contains("'X' are empty", Error(new float[][] { [], [] }));
-        Assert.Contains("row 0 has 2 and row 1 has 1", Error(new float[][] { [1, 2], [1] }));
-        Assert.Contains("no value in row 1", Error(new float[]?[] { [1, 2], null }));
-        Assert.Contains("no value in row 0", Error(new float[]?[] { null, [1, 2] }));
+        Assert.Contains("Row 1 of 'X' has 1 values, but 2 are needed", Error(new float[][] { [1, 2], [1] }));
+        Assert.Contains("Row 1 of 'X' has no value", Error(new float[]?[] { [1, 2], null }));
+        Assert.Contains("Row 0 of 'X' has no value", Error(new float[]?[] { null, [1, 2] }));
         foreach (string message in new[] { Error(new float[][] { [1, 2], [1, float.NaN] }), Error(new[] { 1, float.NaN }), Error(new[] { 1, double.NaN }) })
         {
             Assert.StartsWith("Row 1: Column 'X' has a missing value", message);
@@ -207,7 +207,7 @@ public class IsolationForestLearnerTests
         Assert.Contains("Row 1: column 'X' holds an infinite value", Error(new float[][] { [1, 2], [1, float.NegativeInfinity] }));
         Assert.Contains("Row 0: column 'X' holds an infinite value", Error(new[] { float.PositiveInfinity, 1 }));
 
-        Assert.Contains("'X'", Assert.Throws<InvalidCastException>(() => TestHelper.Data(("X", new[] { "a" })).Fit(column: "X")).Message);
+        Assert.Contains("Column 'X' holds Text", Error(new[] { "a" }));
     }
 
     [Fact]

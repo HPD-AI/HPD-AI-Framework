@@ -20,10 +20,7 @@ public class MissingValueReplaceTests
     [Fact]
     public void Replace_Null_WithConstant()
     {
-        // Use object array with null
-        var schema = new SchemaBuilder().AddColumn<float>("V").Build();
-        var columns = new Dictionary<string, Array> { ["V"] = new object[] { 1f, null!, 3f } };
-        var data = new InMemoryDataHandle(schema, columns);
+        var data = TestHelper.Data(("V", new float?[] { 1f, null, 3f }));
         var transform = new MissingValueReplaceTransform("V", ReplacementValue.Constant(-1f));
         var result = transform.Apply(data);
         var values = TestHelper.CollectObject(result, "V");
@@ -65,11 +62,11 @@ public class MissingValueReplaceTests
     [Fact]
     public void Replace_PreservesSchema()
     {
-        var schema = new SchemaBuilder().AddColumn<float>("V").Build();
+        var schema = new DataSchema(new DataField("V", DataType.Float32));
         var transform = new MissingValueReplaceTransform("V", ReplacementValue.Zero);
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.Equal(schema.Columns.Count, outSchema.Columns.Count);
-        Assert.Equal("V", outSchema.Columns[0].Name);
+        Assert.Equal(schema.Count, outSchema.Count);
+        Assert.Equal("V", outSchema[0].Name);
     }
 }
 

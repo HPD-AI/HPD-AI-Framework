@@ -1,12 +1,14 @@
 namespace HPD.ML.BinaryClassification.Tests;
 
+using HPD.ML.Core;
+
 public class LinearLossTests
 {
-    private static (List<double[]> Features, double[] Labels, double[] Parameters) Made(int rows, int size)
+    private static (FeatureMatrix Features, double[] Labels, double[] Parameters) Made(int rows, int size)
     {
         var random = new Random(1);
         double[] Numbers(int count) => [.. Enumerable.Range(0, count).Select(_ => random.NextDouble() * 2 - 1)];
-        return ([.. Enumerable.Range(0, rows).Select(_ => Numbers(size))], Numbers(rows), Numbers(size + 1));
+        return (new([.. Numbers(rows * size).Select(n => (float)n)], rows, size), Numbers(rows), Numbers(size + 1));
     }
 
     [Theory]
@@ -22,13 +24,13 @@ public class LinearLossTests
         var gradient = new double[size + 1];
         for (int i = 0; i < rows; i++)
         {
-            double off = features[i].Select((x, j) => x * parameters[j]).Sum() + parameters[size] - labels[i];
+            double off = features[i].ToArray().Select((x, j) => x * parameters[j]).Sum() + parameters[size] - labels[i];
             loss += off * off / 2 / rows;
             for (int j = 0; j <= size; j++)
                 gradient[j] += off * (j < size ? features[i][j] : 1) / rows;
         }
 
-        var found = new LinearLoss(features, size, (row, score) => ((score - labels[row]) * (score - labels[row]) / 2, score - labels[row]), default).At(parameters);
+        var found = new LinearLoss(features, (row, score) => ((score - labels[row]) * (score - labels[row]) / 2, score - labels[row]), default).At(parameters);
 
         Assert.Equal(loss, found.Loss, 1e-10);
         Assert.Equal(size + 1, found.Gradient.Length);
@@ -40,7 +42,7 @@ public class LinearLossTests
     public void At_DoesNotDependOnTheNumberOfCores()
     {
         var (features, labels, parameters) = Made(20_000, 7);
-        var loss = new LinearLoss(features, 7, (row, score) => (Math.Abs(score - labels[row]), Math.Sign(score - labels[row]) * 0.1), default);
+        var loss = new LinearLoss(features, (row, score) => (Math.Abs(score - labels[row]), Math.Sign(score - labels[row]) * 0.1), default);
         var one = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, maxConcurrencyLevel: 1).ConcurrentScheduler;
         var alone = Task.Factory.StartNew(() => loss.At(parameters), default, TaskCreationOptions.None, one).GetAwaiter().GetResult();
 

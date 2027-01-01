@@ -22,7 +22,7 @@ public static class DriftExtensions
             var counter = new DriftCounter(reference);
             counter.Add(rows, output: false, ct);
             var predict = contract.Find(ModelContract.Predict)!;
-            if (!predict.Stateful && predict.Inputs.Columns.All(c => rows.Schema.FindByName(c.Name) is not null))
+            if (!predict.Stateful && predict.Inputs.Fields.All(c => rows.Schema.Find(c.Name) is not null))
                 counter.Add(model.Invoke(ModelContract.Predict, rows), output: true, ct);
             return counter.Report(options);
         }

@@ -637,8 +637,15 @@ public sealed class WindowsProcessIsolationBackendTests
             second.Dispose();
             Sees().Should().BeFalse();
 
-            // What an administrator opened stays, as nobody here uses it.
+            // One that an ended process left behind goes with the next use.
             WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            WindowsFolderSight.Open(folder.FullName)!.Dispose();
+            Sees().Should().BeFalse();
+
+            // What an administrator opens stays, also when it is during a use.
+            using (WindowsFolderSight.Open(folder.FullName))
+                WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributesForGood);
+            Sees().Should().BeTrue();
             WindowsFolderSight.Open(folder.FullName).Should().BeNull();
         }
         finally
@@ -883,7 +890,7 @@ public sealed class WindowsProcessIsolationBackendTests
             }
             finally
             {
-                WindowsObjectAccess.Remove(WindowsAccess.NullDevice, identity.User!);
+                WindowsObjectAccess.Remove(WindowsAccess.NullDevice, identity.User!, WindowsAccess.ReadAndWrite);
             }
             (await CheckNullDeviceAsync(executable, token)).Should().Be(originalNullAccess);
             await CheckNativeProbeAsync(executable, token, "127.0.0.1", blocked: true);

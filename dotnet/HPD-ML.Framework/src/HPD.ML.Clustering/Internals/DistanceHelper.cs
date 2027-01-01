@@ -6,7 +6,7 @@ namespace HPD.ML.Clustering;
 internal static class DistanceHelper
 {
     /// <summary>Squared Euclidean distance between a point and a centroid in a flat array.</summary>
-    internal static float DistanceSquared(float[] point, float[] centroids, int offset, int dim)
+    internal static float DistanceSquared(ReadOnlySpan<float> point, ReadOnlySpan<float> centroids, int offset, int dim)
     {
         float sum = 0;
         for (int d = 0; d < dim; d++)
@@ -18,7 +18,7 @@ internal static class DistanceHelper
     }
 
     /// <summary>Squared Euclidean distance between two points.</summary>
-    internal static float DistanceSquared(float[] a, float[] b, int dim)
+    internal static float DistanceSquared(ReadOnlySpan<float> a, ReadOnlySpan<float> b, int dim)
     {
         float sum = 0;
         for (int d = 0; d < dim; d++)

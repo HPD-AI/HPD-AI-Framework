@@ -51,7 +51,7 @@ public static class NetworkExtensions
         /// <summary>
         /// Trains your own network. The label decides what it must give per row and what comes out: a bool gives
         /// Score, Probability and PredictedLabel; classes give Score (one per class) and PredictedLabel; any other
-        /// number, or a <c>float[]</c>, gives Score. Do not end the network with Sigmoid, Softmax or Relu: what suits the
+        /// number, or a vector of floats, gives Score. Do not end the network with Sigmoid, Softmax or Relu: what suits the
         /// label is added for you.
         /// </summary>
         /// <remarks>

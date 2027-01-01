@@ -2,9 +2,10 @@ namespace HPD.ML.DataSources;
 
 using System.Globalization;
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>
-/// Writes any IDataHandle to a CSV file, so that <see cref="CsvDataHandle"/> reads the same values if it has the same options.
+/// Writes any IDataHandle to a CSV file, so that <see cref="CsvSource"/> reads the same values if it has the same options.
 /// Numbers and dates are written in the same way in every country.
 /// </summary>
 public static class CsvWriter
@@ -14,20 +15,14 @@ public static class CsvWriter
         CheckColumns(data.Schema);
         options ??= new CsvOptions();
         using var writer = new StreamWriter(path, false, options.Encoding);
-        var columns = data.Schema.Columns;
 
         if (options.HasHeader)
-            writer.WriteLine(string.Join(options.Separator,
-                columns.Select(c => EscapeField(c.Name, options))));
+            writer.WriteLine(Header(data.Schema, options));
 
-        using var cursor = data.GetCursor(columns.Select(c => c.Name));
-        while (cursor.MoveNext())
-        {
-            var row = cursor.Current;
-            var fields = columns.Select(c =>
-                Field(row.GetValue<object>(c.Name), options));
-            writer.WriteLine(string.Join(options.Separator, fields));
-        }
+        foreach (var batch in data.Batches())
+            using (batch)
+                for (int row = 0; row < batch.Rows; row++)
+                    writer.WriteLine(Line(batch, row, options));
     }
 
     public static async Task WriteAsync(
@@ -36,33 +31,40 @@ public static class CsvWriter
         CheckColumns(data.Schema);
         options ??= new CsvOptions();
         await using var writer = new StreamWriter(path, false, options.Encoding);
-        var columns = data.Schema.Columns;
 
         if (options.HasHeader)
-            await writer.WriteLineAsync(
-                string.Join(options.Separator,
-                    columns.Select(c => EscapeField(c.Name, options))));
+            await writer.WriteLineAsync(Header(data.Schema, options));
 
-        await foreach (var row in data.StreamRows(ct))
-        {
-            var fields = columns.Select(c =>
-                Field(row.GetValue<object>(c.Name), options));
-            await writer.WriteLineAsync(string.Join(options.Separator, fields));
-        }
+        await using var reader = data.Read(new());
+        while (await reader.NextAsync(ct) is { } batch)
+            using (batch)
+                for (int row = 0; row < batch.Rows; row++)
+                    await writer.WriteLineAsync(Line(batch, row, options));
     }
 
-    private static void CheckColumns(ISchema schema)
+    private static void CheckColumns(DataSchema schema)
     {
-        if (schema.Columns.FirstOrDefault(c => c.Type.IsVector || c.Type.ClrType.IsArray) is { } list)
+        if (schema.Fields.FirstOrDefault(c => !FieldColumn.Reads(c.Type) && c.Type.Kind != DataKind.Categorical) is { } other)
             throw new InvalidOperationException(
-                $"Column '{list.Name}' holds a list in each row, which does not fit in a CSV file. Leave it out first, with ColumnSelectTransform.");
+                $"Column '{other.Name}' holds {other.Type}, which does not fit in a CSV file. Leave it out first, with ColumnSelectTransform.");
+    }
+
+    private static string Header(DataSchema schema, CsvOptions options)
+        => string.Join(options.Separator, schema.Fields.Select(c => EscapeField(c.Name, options)));
+
+    private static string Line(ColumnBatch batch, int row, CsvOptions options)
+    {
+        var fields = new string[batch.Schema.Count];
+        for (int i = 0; i < fields.Length; i++)
+            fields[i] = Field(batch[i].GetValue(row), options);
+        return string.Join(options.Separator, fields);
     }
 
     /// <summary>Nothing for a missing value, and two quotes for an empty text.</summary>
     private static string Field(object? value, CsvOptions options) => value switch
     {
         null => "",
-        DateTime or DateTimeOffset => EscapeField(((IFormattable)value).ToString("O", CultureInfo.InvariantCulture), options),
+        DateTime or DateOnly or TimeOnly => EscapeField(((IFormattable)value).ToString("O", CultureInfo.InvariantCulture), options),
         IFormattable formattable => EscapeField(formattable.ToString(null, CultureInfo.InvariantCulture), options),
         _ => EscapeField(value.ToString() ?? "", options)
     };

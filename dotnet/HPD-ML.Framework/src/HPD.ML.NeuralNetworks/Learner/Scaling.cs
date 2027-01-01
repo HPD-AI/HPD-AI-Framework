@@ -11,16 +11,27 @@ internal sealed record Scaling(float[] Mean, float[] Spread)
 
     public bool IsNone => Mean.All(m => m == 0) && Spread.All(s => s == 1);
 
-    public static Scaling Of(IReadOnlyList<float[]> labels)
+    /// <param name="labels">One row after another.</param>
+    public static Scaling Of(ReadOnlySpan<float> labels, int outputs)
     {
-        var scaling = None(labels[0].Length);
-        for (int i = 0; i < scaling.Mean.Length; i++)
+        var scaling = None(outputs);
+        int rows = labels.Length / outputs;
+        for (int i = 0; i < outputs; i++)
         {
-            double mean = labels.Average(l => (double)l[i]);
+            double sum = 0, squares = 0;
+            bool differ = false;
+            for (int at = i; at < labels.Length; at += outputs)
+                sum += labels[at];
+            double mean = sum / rows;
+            for (int at = i; at < labels.Length; at += outputs)
+            {
+                squares += (labels[at] - mean) * (labels[at] - mean);
+                differ |= labels[at] != labels[i];
+            }
             scaling.Mean[i] = (float)mean;
-            float spread = (float)Math.Sqrt(labels.Average(l => (l[i] - mean) * (l[i] - mean)));
+            float spread = (float)Math.Sqrt(squares / rows);
             // The average of equal numbers may be a little off, which is not a spread.
-            if (spread > 0 && labels.Any(l => l[i] != labels[0][i]))
+            if (spread > 0 && differ)
                 scaling.Spread[i] = spread;
         }
         return scaling;
