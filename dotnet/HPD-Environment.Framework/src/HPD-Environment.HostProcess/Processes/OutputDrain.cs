@@ -12,10 +12,16 @@ internal static class OutputDrain
     /// </summary>
     public static async Task<bool> WaitAsync(Task read, TimeSpan time, TimeProvider? clock = null)
     {
-        for (int turn = 0; turn < Turns && !read.IsCompleted; turn++)
-            await Task.WhenAny(read, Task.Delay(time / Turns, clock ?? TimeProvider.System)).ConfigureAwait(false);
-        if (!read.IsCompleted)
-            return false;
+        if (time != Timeout.InfiniteTimeSpan)
+        {
+            // In whole milliseconds, as a wait is, and not less than was asked for.
+            var turn = TimeSpan.FromMilliseconds(Math.Ceiling(time.TotalMilliseconds / Turns));
+            for (int i = 0; i < Turns && !read.IsCompleted; i++)
+                await Task.WhenAny(read, Task.Delay(turn, clock ?? TimeProvider.System)).ConfigureAwait(false);
+            if (!read.IsCompleted)
+                return false;
+        }
+
         await read.ConfigureAwait(false);
         return true;
     }

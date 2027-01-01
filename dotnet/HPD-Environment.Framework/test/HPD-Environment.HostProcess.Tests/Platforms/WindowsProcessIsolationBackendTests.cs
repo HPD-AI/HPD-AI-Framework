@@ -650,6 +650,22 @@ public sealed class WindowsProcessIsolationBackendTests
             Sees().Should().BeFalse();
             WindowsObjectAccess.Remove(folder.FullName, another, WindowsAccess.SeeAttributes);
 
+            // Accounts that do so at the same time leave each other's alone.
+            var accounts = Enumerable.Range(0, 8).Select(static i => new SecurityIdentifier(WindowsSandboxCapability.Derive($"hpdSandbox-test-{i}"))).ToArray();
+            await Parallel.ForEachAsync(accounts, async (account, _) =>
+            {
+                if (!OperatingSystem.IsWindows())
+                    return;
+                for (int i = 0; i < 20; i++)
+                {
+                    WindowsObjectAccess.Add(folder.FullName, account, WindowsAccess.SeeAttributes);
+                    await Task.Yield();
+                    WindowsObjectAccess.HasExactly(folder.FullName, account, WindowsAccess.SeeAttributes).Should().BeTrue();
+                    WindowsObjectAccess.Remove(folder.FullName, account, WindowsAccess.SeeAttributes);
+                }
+            });
+            accounts.Should().NotContain(account => WindowsObjectAccess.HasExactly(folder.FullName, account, WindowsAccess.SeeAttributes));
+
             // What an administrator opens stays, also when it is during a use.
             using (WindowsFolderSight.Open(folder.FullName))
                 WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributesForGood);

@@ -29,9 +29,12 @@ internal static class PackagedProgram
         return null;
     }
 
-    /// <summary>What to type to run it: its full path where it is there, else its name.</summary>
-    public static string Command(string name) =>
-        Find(name) is not { } path ? name : path.Any(char.IsWhiteSpace) ? $"\"{path}\"" : path;
+    /// <summary>What to type to run it, on Windows in PowerShell: its full path where it is there, else its name.</summary>
+    public static string Command(string name) => Find(name) is { } path ? Quote(path, OperatingSystem.IsWindows()) : name;
+
+    /// <summary>A path with spaces is text to PowerShell, and no command, without the sign in front of it.</summary>
+    internal static string Quote(string path, bool powerShell) =>
+        !path.Any(char.IsWhiteSpace) ? path : powerShell ? $"& \"{path}\"" : $"\"{path}\"";
 
     /// <summary>NuGet does not always keep that a file is a program.</summary>
     private static void MakeExecutable(string path)

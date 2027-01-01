@@ -27,6 +27,13 @@ public sealed class PackagedProgramTests : IDisposable
     [Fact]
     public void OneThatIsNotThere_IsNamed() => Assert.Equal("no-such-program", PackagedProgram.Command("no-such-program"));
 
+    [Theory]
+    [InlineData(@"C:\app\tool.exe", true, @"C:\app\tool.exe")]
+    [InlineData(@"C:\Program Files\app\tool.exe", true, "& \"C:\\Program Files\\app\\tool.exe\"")]
+    [InlineData("/Applications/My App/tool", false, "\"/Applications/My App/tool\"")]
+    public void WhatToType_RunsInTheSystemsShell(string path, bool powerShell, string typed) =>
+        Assert.Equal(typed, PackagedProgram.Quote(path, powerShell));
+
     private string Put(string path)
     {
         string full = Path.Combine(_application.FullName, path);

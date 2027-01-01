@@ -12,6 +12,25 @@ public sealed class OutputDrainTests
         Assert.False(await OutputDrain.WaitAsync(new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(100)));
 
     [Fact]
+    public async Task ATimeWithoutAnEnd_HasNone()
+    {
+        var read = new TaskCompletionSource();
+        var waiting = OutputDrain.WaitAsync(read.Task, Timeout.InfiniteTimeSpan);
+        await Task.Delay(50);
+        Assert.False(waiting.IsCompleted);
+        read.SetResult();
+        Assert.True(await waiting);
+    }
+
+    [Fact]
+    public async Task AVeryShortTime_IsNotNone()
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        Assert.False(await OutputDrain.WaitAsync(new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(5)));
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(start) >= TimeSpan.FromMilliseconds(5));
+    }
+
+    [Fact]
     public async Task WhatFailedWhileReading_IsSaid() =>
         await Assert.ThrowsAsync<IOException>(() => OutputDrain.WaitAsync(Task.FromException(new IOException()), TimeSpan.FromSeconds(2)));
 

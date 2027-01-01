@@ -77,7 +77,7 @@ jobs:
           dotnet/eng/nuget/validate-package-identities.sh "${PROJECTS[@]}"
 
           for PROJECT in "${PROJECTS[@]}"; do
-            dotnet pack "$PROJECT" -c Release -o ./nupkg-studio --nologo -p:Version="$PACKAGE_VERSION"
+            dotnet pack "$PROJECT" -c Release -o ./nupkg-studio --nologo -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION"
           done
 
       - name: Validate that Studio is in them, and that what they need is published
@@ -122,7 +122,8 @@ jobs:
       - name: Wait for NuGet package availability
         run: |
           for attempt in {1..180}; do
-            if [[ "$(python3 dotnet/eng/nuget/check-published-packages.py studio "$PACKAGE_VERSION")" != *Missing:* ]]; then exit 0; fi
+            # An answer that did not come is none.
+            if ANSWER="$(python3 dotnet/eng/nuget/check-published-packages.py studio "$PACKAGE_VERSION")" && [[ "$ANSWER" != *Missing:* ]]; then exit 0; fi
             echo "Waiting for the Studio packages (attempt $attempt/180)..."
             sleep 10
           done

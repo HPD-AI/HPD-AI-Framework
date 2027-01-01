@@ -38,7 +38,7 @@ internal static class WindowsSandboxReadiness
     public static string? Explain(string said) =>
         new[] { "denied", "EPERM", "/dev/null" }.Any(word => said.Contains(word, StringComparison.OrdinalIgnoreCase)) && Missing() is { Count: > 0 } missing
             ? $"This sandbox cannot use {string.Join(", nor ", missing)}. That is no fault of the project, and nothing in the sandbox can change it. " +
-                $"The user opens it once, as an administrator: {Command}"
+                $"The user opens it once, in PowerShell as an administrator: {Command}"
             : null;
 
     private static bool Has(string path, int access)
