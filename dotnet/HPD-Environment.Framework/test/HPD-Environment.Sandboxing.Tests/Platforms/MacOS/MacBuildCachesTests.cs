@@ -12,7 +12,7 @@ public sealed class MacBuildCachesTests : IDisposable
 
     private IReadOnlyDictionary<string, string> Variables(bool internet = true, params (string Name, string Value)[] set) => MacBuildCaches.Variables(
         Directory.CreateDirectory(Path.Combine(_root.FullName, "own")).FullName, Home,
-        name => set.FirstOrDefault(pair => pair.Name == name).Value, _ => internet);
+        name => set.FirstOrDefault(pair => pair.Name == name).Value, internet);
 
     private string InHome(string path, string? content = null)
     {

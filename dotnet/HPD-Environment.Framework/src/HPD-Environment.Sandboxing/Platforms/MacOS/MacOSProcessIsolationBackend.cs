@@ -130,6 +130,11 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             httpProxyPort: httpProxyPort,
             socksProxyPort: socksProxyPort);
 
+        // Go and .NET ask it whether a certificate is good. It can be made to fetch addresses for a program, past the filter, so a sandbox that
+        // may not reach all of the internet does without.
+        if (plan.Network.Mode == NetworkEgressMode.Unrestricted)
+            builder.AllowTrustdLookup();
+
         if (plan.Interactive.AllowLocalBinding)
             builder.AllowLocalBinding();
 

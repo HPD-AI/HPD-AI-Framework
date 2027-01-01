@@ -7,13 +7,11 @@ namespace HPD.Environment.Sandboxing.Platforms.MacOS;
 /// </summary>
 internal static class MacBuildCaches
 {
-    private const string GoProxy = "proxy.golang.org";
-
     /// <param name="folder">The sandbox's own folder for them.</param>
     /// <param name="home">The user's home folder.</param>
     /// <param name="ask">A variable as the sandbox's programs would have it, null when it is not set.</param>
-    /// <param name="reaches">Whether the sandbox may connect to a host.</param>
-    public static IReadOnlyDictionary<string, string> Variables(string folder, string home, Func<string, string?> ask, Func<string, bool> reaches)
+    /// <param name="internet">Whether the sandbox has all of the internet. With less Go cannot check certificates on macOS, and so downloads nothing.</param>
+    public static IReadOnlyDictionary<string, string> Variables(string folder, string home, Func<string, string?> ask, bool internet)
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -39,7 +37,7 @@ internal static class MacBuildCaches
             variables["MAVEN_ARGS"] = repository;
 
         // Go cannot read a second cache, so it gets one of its own only where it can fill it.
-        if (reaches(GoProxy) && GoIsAsInstalled(home, ask))
+        if (internet && GoIsAsInstalled(home, ask))
             variables["GOMODCACHE"] = In("go-mod");
 
         return variables;

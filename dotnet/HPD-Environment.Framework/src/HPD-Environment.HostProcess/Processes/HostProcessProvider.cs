@@ -228,19 +228,13 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
         var given = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
         foreach (var (name, value) in MacBuildCaches.Variables(
             Directory.CreateDirectory(SandboxPrivateTemp.Caches(privateTemp)).FullName,
-            System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), Ask, Reaches))
+            System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), Ask, plan.Network.Mode is NetworkEgressMode.Unrestricted))
         {
             if (Ask(name) is null)
                 given[name] = value;
         }
 
         return given;
-
-        bool Reaches(string host) => plan.Network.Mode is NetworkEgressMode.Unrestricted ||
-            plan.Network.Mode is NetworkEgressMode.Filtered && Covers(plan.Network.AllowedDomains, host) && !Covers(plan.Network.DeniedDomains, host);
-
-        static bool Covers(IReadOnlyList<SandboxDomainRule> rules, string host) => rules.Any(rule => rule.CanonicalPattern == host ||
-            rule.CanonicalPattern.StartsWith("*.", StringComparison.Ordinal) && host.EndsWith(rule.CanonicalPattern[1..], StringComparison.Ordinal));
 
         string? Ask(string name) => environment.TryGetValue(name, out string? set) ? set ?? ""
             : !spec.Isolation.Environment.StripUnlistedVariables || spec.Isolation.Environment.AllowedVariables.Contains(name, StringComparer.Ordinal)

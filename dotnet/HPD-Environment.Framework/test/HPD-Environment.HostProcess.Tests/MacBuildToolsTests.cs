@@ -17,7 +17,7 @@ public sealed class MacBuildToolsTests(ITestOutputHelper output)
             BuildTools.Write(project.FullName);
             Dictionary<string, (int? Exit, string Said)> results;
             string caches;
-            await using (var session = await new LocalEnvironment(project.FullName) { AllowEscape = false, Internet = BuildTools.Packages }
+            await using (var session = await new LocalEnvironment(project.FullName) { AllowEscape = false, Internet = SandboxInternet.All }
                 .OpenAsync(new EnvironmentOpenRequest { RuntimeId = "tools" }))
             {
                 var access = await session.ForAgentAsync(new());
