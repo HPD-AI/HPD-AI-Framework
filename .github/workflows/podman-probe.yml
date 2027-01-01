@@ -1,0 +1,100 @@
+name: Podman probe
+
+# DockerEnvironment on a Windows machine, with Podman's engine for Linux containers: its own tests, and some language servers and debuggers.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hpd/coding-tools-check]
+    paths: [.github/workflows/podman-probe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: podman-probe
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  sandbox-programs:
+    name: What runs sandboxes in a container
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 11.0.x }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld && dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
+      - run: tar -C dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs -cf helpers.tar helpers
+      - uses: actions/upload-artifact@v4
+        with: { name: sandbox-programs, path: helpers.tar, retention-days: 1 }
+
+  windows:
+    name: look
+    strategy: { fail-fast: false, matrix: { part: [pipe, tests] } }
+    needs: sandbox-programs
+    # It has a version of WSL that Podman can use; windows-2022 has not.
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    env:
+      HPD_CONTAINER_IMAGE: docker.io/library/alpine:3.20
+      HPD_CONTAINER_ENGINE_SOCKET: \\.\pipe\podman-machine-default
+      HPD_REAL_TOOLS_IMAGE: localhost/hpd-real-tools:latest
+      HPD_REAL_TOOLS: pyright,basedpyright,ruff,pylsp,typescript,html,css,json,yaml,eslint,biome,bash-language-server,gopls,clangd,debugpy,gdb,delve,rdbg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/download-artifact@v4
+        with: { name: sandbox-programs }
+      - run: tar -C dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs -xf helpers.tar
+      - name: An engine for Linux containers
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # The one that is there is for Windows containers, and has the pipe docker_engine.
+          Stop-Service docker
+          gh release download --repo containers/podman --pattern '*remote-release-windows_amd64.zip'
+          tar -xf (Get-ChildItem *windows_amd64.zip).Name
+          $bin = (Get-ChildItem -Recurse -Filter podman.exe | Select-Object -First 1).DirectoryName
+          "$bin" >> $env:GITHUB_PATH; $env:PATH = "$bin;$env:PATH"
+          podman machine init --rootful --cpus 3 --memory 8192
+          podman machine start
+          docker version; docker info
+      - run: podman pull -q "$HPD_CONTAINER_IMAGE"
+      - if: matrix.part == 'pipe'
+        shell: python
+        run: |
+          import subprocess, threading, time, os
+          engine = ["docker", "--host", "npipe:////./pipe/podman-machine-default"]
+          def run(what, seconds=15, **more):
+              began = time.time()
+              try:
+                  r = subprocess.run(what, capture_output=True, timeout=seconds, **more)
+                  return f"exit {r.returncode}, {len(r.stdout)} bytes, {time.time()-began:.1f} s {r.stderr[:200]!r}"
+              except subprocess.TimeoutExpired as late: return f"STUCK after {seconds} s, {len(late.stdout or b'')} bytes came"
+          print(run(["docker", "version"]), flush=True)
+          def many(cli, count, size, command):
+              name = "probe"; subprocess.run(["podman", "rm", "-f", "-t", "0", name], capture_output=True, timeout=60)
+              subprocess.run(["podman", "run", "-d", "--name", name, os.environ["HPD_CONTAINER_IMAGE"], "sleep", "3600"], capture_output=True, timeout=60)
+              results = [None] * count
+              def one(i): results[i] = run([*cli, "exec", "-i", name, *command], 30, input=b"x" * size)
+              threads = [threading.Thread(target=one, args=(i,)) for i in range(count)]
+              [t.start() for t in threads]; [t.join() for t in threads]
+              print(cli[0], count, "at once,", size, "bytes,", command, "\n  ", "\n   ".join(results), flush=True)
+              print("   then docker ps:", run([*engine, "ps", "-q"]), "| podman ps:", run(["podman", "ps", "-q"]), flush=True)
+          for cli in (["podman"], engine):
+              for count, size, command in [(1, 10, ["cat"]), (1, 200_000, ["cat"]), (1, 2_000_000, ["sh", "-c", "cat > /dev/null"]), (1, 2_000_000, ["cat"]), (4, 2_000_000, ["cat"]), (4, 2_000_000, ["cat"])]:
+                  many(cli, count, size, command)
+      - if: matrix.part == 'tests'
+        working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
+        run: |
+          dotnet build -f net11.0 -v q -clp:ErrorsOnly
+          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~DockerEnvironmentTests&FullyQualifiedName!~AService_ConnectsToThePorts" --blame-hang-timeout 3m --logger "console;verbosity=normal"

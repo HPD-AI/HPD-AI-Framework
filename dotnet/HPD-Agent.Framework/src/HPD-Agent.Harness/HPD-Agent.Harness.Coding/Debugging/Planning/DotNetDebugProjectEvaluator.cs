@@ -314,7 +314,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 WorkingDirectory = ExecutionPaths.Directory(request.CanonicalProjectPath),
                 Environment = new Dictionary<string, string?>
                 {
-                    ["DOTNET_CLI_HOME"] = "/tmp/hpd-dotnet-cli-home",
+                    ["DOTNET_CLI_HOME"] = EnvironmentPrograms.OnWindows(request.ProcessExecution) ? null : "/tmp/hpd-dotnet-cli-home",
                     ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
                     ["DOTNET_NOLOGO"] = "1",
                     ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
@@ -364,7 +364,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             throw new DebugStartPlanningException(
                 "debug_project_evaluation_failed",
                 $"The selected environment could not evaluate the .NET project " +
-                $"(exit code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}).");
+                $"(exit code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unavailable"}).{Said(result.Output)}");
 
         var text = Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span);
         var start = text.IndexOf('{');
@@ -535,6 +535,16 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             throw new DebugStartPlanningException(
                 "invalid_request",
                 "The build configuration is invalid.");
+    }
+
+    /// <summary>The first thing it said on its standard error, else the last on its standard output, where MSBuild puts its errors.</summary>
+    private static string Said(ProcessCapturedOutput output)
+    {
+        var line = Lines(output.Stderr).FirstOrDefault() ?? Lines(output.Stdout).LastOrDefault();
+        return line is null ? "" : $" It said: {(line.Length > 500 ? line[..500] + "..." : line)}";
+
+        static string[] Lines(ProcessStreamOutput stream) => Encoding.UTF8.GetString(stream.CapturedBytes.Span)
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
     private static string CanonicalOutput(

@@ -84,9 +84,9 @@ public sealed record DebugAdapterSelectionResult
         return candidate.AdapterId + ": " + candidate.Availability.SafeReasonCode switch
         {
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.HiddenAt is { } path => EnvironmentPrograms.Hidden(path),
-            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "debugpy" =>
+            "ADAPTER_COMMAND_NOT_AVAILABLE" or "ADAPTER_DOES_NOT_START" when candidate.AdapterId == "debugpy" =>
                 $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
-            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
+            "ADAPTER_COMMAND_NOT_AVAILABLE" or "ADAPTER_DOES_NOT_START" when candidate.AdapterId == "gdb" =>
                 $"{commands} was not found or was built without Python.",
             StandardDebugAdapterFactory.CannotSeeProcesses =>
                 $"{commands} cannot see the processes here. A sandbox in a container needs Linux 6.12 or later, with Landlock, for it.",
@@ -95,6 +95,8 @@ public sealed record DebugAdapterSelectionResult
                 "It needs a container, or on Linux a sandbox without all of the internet.",
             StandardDebugAdapterFactory.CannotUseSockets =>
                 $"{commands} needs Unix sockets, which programs may not use here.",
+            "ADAPTER_DOES_NOT_START" =>
+                $"{commands} is there and does not start.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_DID_NOT_ANSWER" =>

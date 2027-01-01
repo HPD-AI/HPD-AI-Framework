@@ -56,13 +56,15 @@ jobs:
           docker version; docker info | grep -iE "kernel|security|storage|apparmor" || true
       - name: An image with the tools
         run: |
-          docker build -t hpd-real-tools - <<'END'
-          FROM golang:1 AS go
-          RUN GOBIN=/out go install golang.org/x/tools/gopls@latest && GOBIN=/out go install github.com/go-delve/delve/cmd/dlv@latest
+          # Go's compiler crashes at random in the virtual machine of a runner, which is one itself. So its tools are made outside.
+          export GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOPATH="$PWD/go"
+          go install golang.org/x/tools/gopls@latest; go install github.com/go-delve/delve/cmd/dlv@latest
+          mkdir image; cp "$(find go/bin -name gopls)" "$(find go/bin -name dlv)" image/
+          docker build -t hpd-real-tools -f - image <<'END'
           FROM node:22-trixie
-          COPY --from=go /usr/local/go /usr/local/go
-          COPY --from=go /out/ /usr/local/bin/
-          ENV PATH=/usr/local/go/bin:$PATH
+          COPY --from=golang:1 /usr/local/go /usr/local/go
+          COPY gopls dlv /usr/local/bin/
+          ENV PATH=/usr/local/go/bin:$PATH GODEBUG=asyncpreemptoff=1
           RUN apt-get update && apt-get install -y --no-install-recommends gdb clangd make gcc libc6-dev git shellcheck python3-pip ruby ruby-dev
           RUN npm install -g pyright basedpyright typescript-language-server vscode-langservers-extracted yaml-language-server @biomejs/biome bash-language-server
           RUN pip install --break-system-packages debugpy ruff "python-lsp-server[all]" && gem install debug

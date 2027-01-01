@@ -61,8 +61,14 @@ public sealed class CatalogCommandDebugAdapterToolSearchPolicy : IDebugAdapterTo
             ? await EnvironmentPrograms.FindAsync(processes, workspace, commands, context.ProjectDirectory ?? context.WorkspaceRoot, onPath: false, cancellationToken)
                 .ConfigureAwait(false)
             : [];
+        IReadOnlyList<string> shared = commands;
+        // Windows starts a program by its bare name only when it is an .exe, and many are a .cmd or .bat.
+        if (context is { ProcessExecution: { } windows, Workspace: { } folders } && commands.Length > 0 && EnvironmentPrograms.OnWindows(windows))
+            shared = (await EnvironmentPrograms.FindAsync(
+                    windows, folders, commands, context.ProjectDirectory ?? context.WorkspaceRoot, onPath: true, cancellationToken).ConfigureAwait(false))
+                .Except(own, StringComparer.OrdinalIgnoreCase).ToArray();
         return own.Select(command => (command, DebugAdapterToolSearchScope.WorkspaceLocal))
-            .Concat(commands.Select(command => (command, DebugAdapterToolSearchScope.GlobalCommand)))
+            .Concat(shared.Select(command => (command, DebugAdapterToolSearchScope.GlobalCommand)))
             .Select(tool => new DebugAdapterToolCandidate
             {
                 Command = tool.command,
@@ -176,12 +182,13 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
         if (context.ProcessExecution is null)
             return new(false, SafeReasonCode: "PROCESS_EXECUTION_BINDING_UNAVAILABLE");
 
-        var late = false;
+        bool late = false, there = false;
         foreach (var candidate in await _searchPolicy.GetApprovedCandidatesAsync(descriptor, context, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(candidate.Command))
                 continue;
+            there |= Path.IsPathRooted(candidate.Command);
             try
             {
                 var result = await context.ProcessExecution.ProcessProvider.RunAsync(
@@ -217,7 +224,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
                 // Missing and broken candidates are ordinary negative availability.
             }
         }
-        return new(false, SafeReasonCode: late ? "ADAPTER_DID_NOT_ANSWER" : "ADAPTER_COMMAND_NOT_AVAILABLE");
+        return new(false, SafeReasonCode: late ? "ADAPTER_DID_NOT_ANSWER" : there ? "ADAPTER_DOES_NOT_START" : "ADAPTER_COMMAND_NOT_AVAILABLE");
     }
 
     private static ProcessInvocationSpec CreateProbeSpec(
