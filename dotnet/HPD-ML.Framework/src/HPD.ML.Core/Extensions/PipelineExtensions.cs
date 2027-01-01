@@ -101,11 +101,12 @@ public static class PipelineExtensions
 
         /// <summary>
         /// Predicts one row. Each value is a .NET value of its column, or null for a missing one; the label is not needed.
-        /// The answer is a table of one row with all output columns. A photo in it is read again if you ask for it.
+        /// The answer has all output columns, each asked by name: <c>model.PredictOne(house).Get&lt;float&gt;("Score")</c>.
+        /// A photo in it is read again if you ask for it.
         /// </summary>
         /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
         /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
-        public Table PredictOne(params (string Name, object? Value)[] values)
+        public Prediction PredictOne(params (string Name, object? Value)[] values)
         {
             ArgumentNullException.ThrowIfNull(values);
             if (values.Length == 0)
@@ -144,7 +145,7 @@ public static class PipelineExtensions
             var answer = output.ToTable(new() { Limit = 2 });
             return answer.RowCount switch
             {
-                1 => answer,
+                1 => new(answer),
                 0 => throw new InvalidOperationException(
                     "The model gave no output for this row: one of its transforms, such as one that drops rows " +
                     "with missing values, removed it."),

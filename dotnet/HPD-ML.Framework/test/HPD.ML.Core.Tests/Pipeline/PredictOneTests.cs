@@ -14,7 +14,7 @@ public class PredictOneTests
     {
         var model = ModelOf(new ColumnCopyTransform("Age", "Copy"));
 
-        var row = model.PredictOne(("Age", 42f), ("City", "Paris"), ("Features", new[] { 1f, 2f })).Batches[0];
+        var row = model.PredictOne(("Age", 42f), ("City", "Paris"), ("Features", new[] { 1f, 2f })).ToTable().Batches[0];
 
         Assert.Equal(["Age:Float32", "City:Text", "Features:Vector(Float32, 2)", "Copy:Float32"],
             row.Schema.Fields.Select(c => $"{c.Name}:{c.Type}"));
@@ -26,7 +26,7 @@ public class PredictOneTests
     [Fact]
     public void TheRow_HasOnlyTheOutputColumns()
     {
-        var row = ModelOf(ColumnSelectTransform.Drop("Age")).PredictOne(("Age", 42f), ("City", "Paris")).Batches[0];
+        var row = ModelOf(ColumnSelectTransform.Drop("Age")).PredictOne(("Age", 42f), ("City", "Paris")).ToTable().Batches[0];
 
         Assert.False(row.Schema.TryGetIndex("Age", out _));
         Assert.Equal("Paris", row["City"].GetValue(0));
@@ -38,7 +38,7 @@ public class PredictOneTests
         var features = new[] { 1f };
         var model = ModelOf(new LambdaTransform(b => b.Retain(), s => s));
 
-        var result = model.PredictOne(("X", features)).Batches[0];
+        var result = model.PredictOne(("X", features)).ToTable().Batches[0];
         features[0] = 99;
 
         Assert.Equal(new[] { 1f }, result["X"].GetValue(0));
@@ -50,7 +50,7 @@ public class PredictOneTests
         var trained = new DataSchema(new DataField("X", DataType.Int32));
         var model = new Model(new ColumnCopyTransform("X", "Y"), new NoParameters(), trained);
 
-        var row = model.PredictOne(("X", null)).Batches[0];
+        var row = model.PredictOne(("X", null)).ToTable().Batches[0];
 
         Assert.Equal(DataType.Int32, row.Schema["Y"].Type);
         Assert.True(row["Y"].IsMissing(0));

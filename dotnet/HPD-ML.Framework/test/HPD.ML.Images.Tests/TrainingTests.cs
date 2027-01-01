@@ -86,8 +86,8 @@ public sealed class TrainingTests : IDisposable
         string one = Path.Combine(_folder.Path, "test/standing/03.jpg");
         foreach (object given in new object[] { one, File.ReadAllBytes(one) })
         {
-            var predicted = loaded.PredictOne(("File", given)).Batches[0];
-            Assert.Equal(answers[11].Score, (float[])predicted["Score"].GetValue(0)!);
+            var predicted = loaded.PredictOne(("File", given));
+            Assert.Equal(answers[11].Score, predicted.Get<float[]>("Score"));
         }
     }
 

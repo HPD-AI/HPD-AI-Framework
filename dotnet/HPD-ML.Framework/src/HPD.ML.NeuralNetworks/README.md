@@ -65,8 +65,8 @@ var model = (ILearner.MinMaxNormalize("Age")
     | ILearner.NeuralNetwork("Left", () => new ChurnNet()))
     .Fit(train, validation: check);
 
-var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // a table of one row
-Console.WriteLine($"Leaves: {answer.ReadYesNo("PredictedLabel")[0]}, how likely: {answer.ReadSingles("Probability")[0]:P0}");
+var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // one row, asked column by column
+Console.WriteLine($"Leaves: {answer.Get<bool>("PredictedLabel")}, how likely: {answer.Get<float>("Probability"):P0}");
 ```
 
 - `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it

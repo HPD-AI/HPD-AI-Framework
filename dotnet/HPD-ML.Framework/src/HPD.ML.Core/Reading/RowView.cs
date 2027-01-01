@@ -1,5 +1,7 @@
 namespace HPD.ML.Core;
 
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using HPD.ML.Abstractions;
 
 /// <summary>One row of a batch, for your own code. It is a view: nothing is allocated for it.</summary>
@@ -15,8 +17,26 @@ public readonly ref struct RowView
     public bool IsMissing(string column) => _batch[column].IsMissing(_row);
     public bool IsMissing<T>(ColumnName<T> column) => IsMissing(column.Name);
 
+    /// <summary>
+    /// The value of a column named as text, with the type that it holds, as <see cref="Prediction.Get{T}(string)"/> gives
+    /// it; a vector is a copy. Typed names read without a copy.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The column holds another type, or the value is missing.</exception>
+    public T Get<T>(string column)
+    {
+        var data = _batch[column];
+        return RowValues.TryRead(data, _row, column, out T? value) ? value!
+            : throw (data.IsMissing(_row) ? Missing(column) : new(RowValues.Gaps(data, column)));
+    }
+
+    /// <summary>False if the value is missing, or a vector or list has missing values that T cannot hold.</summary>
+    /// <exception cref="InvalidOperationException">The column holds another type.</exception>
+    public bool TryGet<T>(string column, [MaybeNullWhen(false)] out T value)
+        => RowValues.TryRead(_batch[column], _row, column, out value);
+
     /// <summary>The number, date, time, decimal or UUID of a column.</summary>
     /// <exception cref="InvalidOperationException">The value is missing.</exception>
+    [OverloadResolutionPriority(1)]    // Get<float>("x") would fit a name of float[] as well
     public T Get<T>(ColumnName<T> column) where T : unmanaged
         => TryGet(column, out var value) ? value : throw Missing(column.Name);
 

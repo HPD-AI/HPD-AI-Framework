@@ -59,10 +59,10 @@ public sealed class RecommendationJourneyTests : IDisposable
         }
         Assert.All(loaded.Similar("action 10", count: 10), film => Assert.StartsWith("action", (string)film.Item));
 
-        var one = loaded.PredictOne(("User", 1000), ("Film", "action 10")).Batches[0];
-        Assert.True(one.Column<bool>("Known")[0]);
-        Assert.Equal(loaded.Recommend(1000, 60, includeSeen: true).Single(f => f.Item is "action 10").Score, one.Column<float>("Score")[0]);
-        Assert.False(TestData.One<bool>(loaded.PredictOne(("User", 7), ("Film", "action 10")), "Known"));
+        var one = loaded.PredictOne(("User", 1000), ("Film", "action 10"));
+        Assert.True(one.Get<bool>("Known"));
+        Assert.Equal(loaded.Recommend(1000, 60, includeSeen: true).Single(f => f.Item is "action 10").Score, one.Get<float>("Score"));
+        Assert.False(loaded.PredictOne(("User", 7), ("Film", "action 10")).Get<bool>("Known"));
     }
 
     [Fact]
@@ -109,8 +109,7 @@ public sealed class RecommendationJourneyTests : IDisposable
 
         var best = model.Recommend("Dan", count: 10);          // items with scores, best first
         var alike = model.Similar("Alien", count: 10);         // items like this one
-        var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic")).Batches[0];
-        float stars = one.Column<float>("Score")[0];           // the stars that Dan would give
+        float stars = model.PredictOne(("User", "Dan"), ("Movie", "Titanic")).Get<float>("Score"); // the stars that Dan would give
 
         Assert.Equal("Matrix", best[0].Item);
         Assert.Equal(["Notebook", "Titanic"], best.Skip(1).Select(b => (string)b.Item).Order());

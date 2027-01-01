@@ -70,7 +70,7 @@ public class DbscanJourneyTests
         Assert.Equal([1u, 1u, 1u, 1u, 1u, 2u, 2u, 2u, 2u, 2u, 0u], TestData.Column<uint>(result, "PredictedLabel"));
         var found = (DbscanParameters)model.Parameters;
         Assert.Equal((2, 1), (found.ClusterCount, found.NoiseRowCount));
-        Assert.Equal(1u, TestData.One<uint>(model.PredictOne(("Features", new float[] { 1.1f, 1.4f })), "PredictedLabel"));
+        Assert.Equal(1u, model.PredictOne(("Features", new float[] { 1.1f, 1.4f })).Get<uint>("PredictedLabel"));
 
         double[] distances = trips.NeighborDistances(minimumNeighbors: 4);
         Assert.Equal(0.5, distances[(int)(0.9 * distances.Length)], 0.01);

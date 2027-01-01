@@ -54,7 +54,7 @@ var found = (DbscanParameters)model.Parameters;
 Console.WriteLine($"{found.ClusterCount} clusters, noise rows: {found.NoiseRowCount}"); // 2 clusters, noise rows: 1
 
 var taxi = model.PredictOne(("Features", new float[] { 1.1f, 1.4f }));
-Console.WriteLine(taxi.ReadDoubles("PredictedLabel")[0]); // 1
+Console.WriteLine(taxi.Get<uint>("PredictedLabel")); // 1
 ```
 
 A row with at least `MinimumNeighbors` rows within the radius, itself included, is in a dense place. It is called a core

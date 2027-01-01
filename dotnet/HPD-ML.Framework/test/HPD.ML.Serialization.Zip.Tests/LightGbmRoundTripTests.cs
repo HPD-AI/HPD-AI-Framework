@@ -120,10 +120,10 @@ public class LightGbmRoundTripTests
 
         foreach (var m in new[] { model, loaded })
         {
-            Assert.True(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Rome")).ReadYesNo("PredictedLabel")[0]);
-            Assert.False(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Oslo")).ReadYesNo("PredictedLabel")[0]);
+            Assert.True(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Rome")).Get<bool>("PredictedLabel"));
+            Assert.False(m.PredictOne(("Age", 45), ("Income", 50), ("City", "Oslo")).Get<bool>("PredictedLabel"));
         }
         (string, object)[] unknown = [("Age", 45), ("Income", 50), ("City", "Lima")];
-        Assert.Equal(model.PredictOne(unknown).ReadSingles("Score")[0], loaded.PredictOne(unknown).ReadSingles("Score")[0]);
+        Assert.Equal(model.PredictOne(unknown).Get<float>("Score"), loaded.PredictOne(unknown).Get<float>("Score"));
     }
 }

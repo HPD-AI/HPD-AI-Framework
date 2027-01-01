@@ -57,8 +57,7 @@ public class TrainingTests
 
         bool Liked(string review)
         {
-            var answer = model.PredictOne(("Review", review)).Batches[0];
-            return answer.Column<bool>("PredictedLabel")[0];
+            return model.PredictOne(("Review", review)).Get<bool>("PredictedLabel");
         }
     }
 

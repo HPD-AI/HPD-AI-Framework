@@ -244,7 +244,7 @@ public class LearnerRoundTripTests
                 continue;
             }
 
-            var predicted = model.PredictOne(values).Batches[0];
+            var predicted = model.PredictOne(values).ToTable().Batches[0];
             Assert.Equal(batch[i], RoundTrip.Row(predicted, 0));
         }
     }

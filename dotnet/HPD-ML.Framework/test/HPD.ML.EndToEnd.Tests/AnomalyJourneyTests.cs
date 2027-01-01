@@ -58,7 +58,7 @@ public sealed class AnomalyJourneyTests : IDisposable
         Assert.Equal(TestData.Column<bool>(scored, "PredictedLabel"), TestData.Column<bool>(loaded.Apply(test), "PredictedLabel"));
 
         var one = loaded.PredictOne(("Amount", 1400.0), ("Hour", 2.5), ("Kind", "card"));
-        Assert.True(TestData.One<bool>(one, "PredictedLabel"));
+        Assert.True(one.Get<bool>("PredictedLabel"));
     }
 
     [Fact]

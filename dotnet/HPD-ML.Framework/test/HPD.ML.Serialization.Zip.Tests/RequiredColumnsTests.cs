@@ -141,7 +141,7 @@ public class RequiredColumnsTests
         var selection = new MutualInfoFeatureSelectionLearner("Y", ["Noise", "Signal"], topK: 1);
 
         var model = (selection | new MinMaxNormalizeLearner("Signal")).Fit(data);
-        Assert.Equal(1f, model.PredictOne(("Noise", 0f), ("Signal", 59f)).ReadSingles("Signal")[0]);
+        Assert.Equal(1f, model.PredictOne(("Noise", 0f), ("Signal", 59f)).Get<float>("Signal"));
 
         // The unselected one fails at its step, still by name.
         var error = Assert.Throws<InvalidOperationException>(
