@@ -129,7 +129,7 @@ public sealed class PageTests(ITestOutputHelper output)
         await using var conversation = await hub.OpenConversationAsync();
 
         var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(Address(Shop)));
-        var view = await UntilAsync(reader, v => v.Lines.Count >= Whole.Split('\n').Length);
+        var view = await UntilAsync(reader, v => !v.Loading && v.Lines.Count >= Whole.Split('\n').Length);
         output.WriteLine(view.Text);
         view.Text.Should().Be(Whole);
         (view.Title, view.Cut, view.Behind, view.Loading).Should().Be(("Shop", false, false, false));
