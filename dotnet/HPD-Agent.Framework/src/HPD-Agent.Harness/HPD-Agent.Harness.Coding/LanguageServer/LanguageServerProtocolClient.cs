@@ -702,7 +702,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["uri"] = ExecutionPaths.ToUri(_root),
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -710,19 +710,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             // Servers watch this process and end when they do not see it, which in a sandbox they never do. The environment ends them.
             ["processId"] = null,
-            ["rootUri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["rootUri"] = ExecutionPaths.ToUri(_root),
             ["workspaceFolders"] = workspaceFolders,
             ["capabilities"] = CreateClientCapabilities(),
             ["initializationOptions"] = initializationOptions
         };
-    }
-
-    private static Uri CreateDirectoryUri(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        return OperatingSystem.IsWindows()
-            ? new Uri($"file:///{fullPath.Replace('\\', '/')}")
-            : new Uri(fullPath);
     }
 
     private JsonObject CreateClientCapabilities()
@@ -955,7 +947,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["uri"] = ExecutionPaths.ToUri(_root),
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -1492,7 +1484,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         foreach (var set in sets)
-            _pullDiagnostics[new Uri(set.Path).AbsoluteUri] = set;
+            _pullDiagnostics[ExecutionPaths.ToUri(set.Path)] = set;
 
         return new LanguageServerDiagnosticPullResult
         {

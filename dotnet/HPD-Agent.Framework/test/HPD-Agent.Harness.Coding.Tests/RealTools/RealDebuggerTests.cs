@@ -32,7 +32,7 @@ public sealed class RealDebuggerTests : IDisposable
             await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
         foreach (var line in test.Prepare ?? [])
             RealTools.Run(line, _project.FullName, place);
-        var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName), StopAtTheLine(debugger, test));
+        var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName), StopAtTheLine(debugger, test, place));
 
         var all = string.Join("\n\n", model.Results);
         Assert.True(model.Stop is not null && System.Text.RegularExpressions.Regex.IsMatch(model.Stop, @"\bvalue=42\b"), all);
@@ -53,7 +53,7 @@ public sealed class RealDebuggerTests : IDisposable
             RealTools.Run(line, _project.FullName, place);
 
         var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName),
-            new { action = "launch", target = Target(test), adapterId = debugger, stopOnEntry = true }, new { path = test.File, line = test.Line });
+            new { action = "launch", target = Target(test, place), adapterId = debugger, stopOnEntry = true }, new { path = test.File, line = test.Line });
 
         var all = string.Join("\n\n", model.Results);
         Assert.True(model.Start is not null && !System.Text.RegularExpressions.Regex.IsMatch(model.Start, @"\bvalue=42\b"), all);
@@ -73,7 +73,7 @@ public sealed class RealDebuggerTests : IDisposable
         foreach (var (name, text) in test.Files)
             await File.WriteAllTextAsync(Path.Combine(_project.FullName, name), text);
 
-        var model = await DebugAsync(debugger, new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.All }, StopAtTheLine(debugger, test));
+        var model = await DebugAsync(debugger, new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = SandboxInternet.All }, StopAtTheLine(debugger, test, place));
 
         Assert.Null(model.Stop);
         Assert.Contains(model.Results, static result => result.Contains("other programs of this machine could use it", StringComparison.Ordinal));
@@ -81,14 +81,14 @@ public sealed class RealDebuggerTests : IDisposable
     }
 
     /// <summary>What a compiler makes is called <c>.exe</c> on Windows.</summary>
-    private static object Target(Case test) =>
-        OperatingSystem.IsWindows() && test.Target.GetProperty("targetKind").GetString() == "executable" && test.Target.GetProperty("path").GetString()! is var path && !Path.HasExtension(path)
+    private static object Target(Case test, string place) =>
+        OperatingSystem.IsWindows() && place == "here" && test.Target.GetProperty("targetKind").GetString() == "executable" && test.Target.GetProperty("path").GetString()! is var path && !Path.HasExtension(path)
             ? new { targetKind = "executable", path = path + ".exe" }
             : test.Target;
 
-    private static object StopAtTheLine(string debugger, Case test) => new
+    private static object StopAtTheLine(string debugger, Case test, string place) => new
     {
-        action = "launch", target = Target(test), adapterId = debugger,
+        action = "launch", target = Target(test, place), adapterId = debugger,
         initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
     };
 

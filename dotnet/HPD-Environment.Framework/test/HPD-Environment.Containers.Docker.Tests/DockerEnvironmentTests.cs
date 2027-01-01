@@ -11,6 +11,10 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
     private static readonly string Socket = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_ENGINE_SOCKET") is { Length: > 0 } named ? named : "/var/run/docker.sock";
     private static readonly string? Image = System.Environment.GetEnvironmentVariable("HPD_CONTAINER_IMAGE");
 
+    protected override bool RunsOnLinux => true;
+
+    protected override bool OffersPorts => true;
+
     protected override void RequireProvider()
     {
         Skip.If(string.IsNullOrWhiteSpace(Image), "Set HPD_CONTAINER_IMAGE to an image with a POSIX shell.");

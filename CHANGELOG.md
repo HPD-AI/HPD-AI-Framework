@@ -227,6 +227,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - A model that calls an open tool group again, such as `CodingToolHarness`, is told so and which tools to call. Its call was taken out of the messages it sees, so that it made the same call again and again.
 - The language servers `jdtls`, `kotlin-lsp`, `haskell-language-server` and `elixir-ls` work in a sandbox, now that it can write in the home folder. Where the home folder can only be read, a server still gets another place for its cache, except `elixir-ls`, which has its own parts in the usual one (`LanguageServerTraits.KeepsPartsInCache`).
 - On macOS `csharp-ls` no longer passes a broken file as free of errors in a sandbox, where its parts cannot reach each other: the agent is told that nothing checked the file.
+- Language servers and the .NET debugger work in a container on Windows. The container's paths were taken for paths of the current drive, and the agent was told nothing.
+- A copied folder on Windows can have files that are read-only or not marked for a backup.
 - On Windows an agent is told where a language server or debugger is that its sandbox cannot see, and what the application has to do. It read "not on the PATH", although the tool was installed.
 - A language server that has just finished its work is no longer taken, for an instant, as one that has been idle for long. Its old answer, often "no errors", then counted as its last word.
 - A language server that does not answer the last question about a file in time is no longer taken at its word from before, which could be "no errors" from a time when it still read the project.

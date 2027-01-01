@@ -128,7 +128,7 @@ public sealed class LanguageServerService : ILanguageServerService
             return new LanguageServerDocumentResolution
             {
                 Path = normalizedPath,
-                Uri = new Uri(normalizedPath).AbsoluteUri
+                Uri = ExecutionPaths.ToUri(normalizedPath)
             };
         }
 
@@ -536,7 +536,7 @@ public sealed class LanguageServerService : ILanguageServerService
         CancellationToken cancellationToken)
     {
         var normalizedPath = NormalizePath(path);
-        var uri = new Uri(normalizedPath).AbsoluteUri;
+        var uri = ExecutionPaths.ToUri(normalizedPath);
         if (!_options.Enabled)
             return [];
 
@@ -573,7 +573,7 @@ public sealed class LanguageServerService : ILanguageServerService
             if (string.IsNullOrWhiteSpace(root) || !IsInsideWorkspace(root, workspaceRoot))
                 continue;
 
-            var normalizedRoot = Path.GetFullPath(root, Directory.GetCurrentDirectory());
+            var normalizedRoot = ExecutionPaths.Full(root);
             var key = CreateClientKey(definition.Id, normalizedRoot);
             if (!resolvedKeys.Add(key))
                 continue;
@@ -691,7 +691,7 @@ public sealed class LanguageServerService : ILanguageServerService
 
     private static bool IsInsideWorkspace(string path, string workspaceRoot)
     {
-        var relative = Path.GetRelativePath(workspaceRoot, path);
+        var relative = ExecutionPaths.Relative(workspaceRoot, path);
         return relative == "." || (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative));
     }
 
