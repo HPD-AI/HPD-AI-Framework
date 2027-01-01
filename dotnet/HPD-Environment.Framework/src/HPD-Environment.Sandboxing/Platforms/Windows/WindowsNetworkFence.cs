@@ -21,7 +21,7 @@ internal static unsafe partial class WindowsNetworkFence
 
     // Provisioning owns these keys and must withhold the account from sessions until the
     // actual launch token has passed the network probes.
-    public static void Install(string accountName, Guid sublayerKey, Guid ipv4Key, Guid ipv6Key)
+    public static void Install(string accountName, Guid sublayerKey, Guid ipv4Key, Guid ipv6Key, int? loopbackPort = null)
     {
         ValidateKeys(sublayerKey, ipv4Key, ipv6Key);
 
@@ -63,6 +63,21 @@ internal static unsafe partial class WindowsNetworkFence
                     Field = AleUserId,
                     Value = new ConditionValue { Type = SecurityDescriptorType, Pointer = (IntPtr)(&blob) },
                 };
+                if (loopbackPort is { } port)
+                {
+                    // Nothing that is not loopback, and of that only this port (0: all of it).
+                    var conditions = stackalloc FilterCondition[2];
+                    foreach (var layer in new[] { ConnectV4, ConnectV6 })
+                    {
+                        conditions[0] = condition;
+                        conditions[1] = new() { Field = new("632ce23b-5167-435c-86d7-e903684aa80c"), MatchType = 8, Value = new() { Type = 3, Pointer = 1 } };
+                        AddBlock(engine, Guid.NewGuid(), layer, sublayerKey, (IntPtr)name, conditions, 2);
+                        if (port == 0) continue;
+                        conditions[1] = new() { Field = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"), MatchType = 11, Value = new() { Type = 2, Pointer = port } };
+                        AddBlock(engine, Guid.NewGuid(), layer, sublayerKey, (IntPtr)name, conditions, 2);
+                    }
+                    return;
+                }
                 AddBlock(engine, ipv4Key, ConnectV4, sublayerKey, (IntPtr)name, &condition);
                 AddBlock(engine, ipv6Key, ConnectV6, sublayerKey, (IntPtr)name, &condition);
             }
@@ -125,7 +140,7 @@ internal static unsafe partial class WindowsNetworkFence
     }
 
     private static void AddBlock(
-        IntPtr engine, Guid key, Guid layer, Guid sublayer, IntPtr name, FilterCondition* condition)
+        IntPtr engine, Guid key, Guid layer, Guid sublayer, IntPtr name, FilterCondition* condition, uint conditions = 1)
     {
         var filter = new Filter
         {
@@ -134,7 +149,7 @@ internal static unsafe partial class WindowsNetworkFence
             Flags = Persistent,
             Layer = layer,
             Sublayer = sublayer,
-            ConditionCount = 1,
+            ConditionCount = conditions,
             Conditions = (IntPtr)condition,
             Action = new FilterAction { Type = BlockAction },
         };
