@@ -118,7 +118,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     [SupportedOSPlatform("windows")]
     private sealed class Container : IDisposable
     {
-        private readonly List<WindowsWorkspaceGrant> _grants = [];
+        private readonly List<IDisposable> _grants = [];
 
         public Container(IReadOnlyList<(string Path, bool Writable)> roots, IReadOnlyList<string> programs)
         {
@@ -126,10 +126,10 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             try
             {
                 foreach (var (path, writable) in roots)
-                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable ? WindowsGrantKind.Write : WindowsGrantKind.Read));
+                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable));
                 foreach (string program in programs.Where(static program => !WindowsUnitPrograms.IsOpen(program)))
                 {
-                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, WindowsGrantKind.Read)); }
+                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, writable: false)); }
                     catch (UnauthorizedAccessException error)
                     {
                         throw new SandboxRequestException(
@@ -148,8 +148,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
         }
 
         /// <summary>
-        /// Programs, Node.js first of all, ask of each folder above the one they work in whether it is a link. What this user may not open,
-        /// the top folders, an administrator opens once (<see cref="WindowsSandboxSetup"/>).
+        /// What this user may not open, the top folders, an administrator opens once (<see cref="WindowsSandboxSetup"/>).
         /// </summary>
         private void ShowFoldersAbove(IReadOnlyList<string> granted)
         {
@@ -164,8 +163,8 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             {
                 try
                 {
-                    if (!WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid, WindowsSandboxCapability.EveryAppContainer))
-                        _grants.Add(new WindowsWorkspaceGrant(folder, Profile.Sid, WindowsGrantKind.See));
+                    if (WindowsFolderSight.Open(folder) is { } sight)
+                        _grants.Add(sight);
                 }
                 catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
                 {

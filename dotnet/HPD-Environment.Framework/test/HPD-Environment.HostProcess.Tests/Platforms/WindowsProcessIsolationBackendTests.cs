@@ -198,7 +198,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 .Cast<System.Security.AccessControl.FileSystemAccessRule>()
                 .Any(rule => OperatingSystem.IsWindows() && rule.IdentityReference.Equals(sid));
 
-            using (new WindowsWorkspaceGrant(root.FullName, current.Sid, WindowsGrantKind.Read))
+            using (new WindowsWorkspaceGrant(root.FullName, current.Sid, writable: false))
             {
                 File.Exists(journal).Should().BeFalse();
                 HasGrant(abandoned.Sid).Should().BeFalse();
@@ -613,6 +613,55 @@ public sealed class WindowsProcessIsolationBackendTests
         {
             root.Delete(recursive: true);
         }
+    }
+
+    /// <summary>Browsers and others start programs of low integrity, which Windows keeps out of what names a single AppContainer.</summary>
+    [Fact]
+    public async Task What_is_opened_to_sandboxes_stays_open_to_programs_of_low_integrity()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var folder = Directory.CreateTempSubdirectory("hpd-seen-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "note.txt"), "seen");
+            (await TypeAsync()).Should().Be(0);
+            var first = WindowsFolderSight.Open(folder.FullName)!;
+            var second = WindowsFolderSight.Open(folder.FullName)!;
+            Sees().Should().BeTrue();
+            (await TypeAsync()).Should().Be(0);
+            first.Dispose();
+            Sees().Should().BeTrue("the other still needs it");
+            second.Dispose();
+            Sees().Should().BeFalse();
+
+            // What an administrator opened stays, as nobody here uses it.
+            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            WindowsFolderSight.Open(folder.FullName).Should().BeNull();
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        bool Sees() => OperatingSystem.IsWindows() && WindowsObjectAccess.Has(folder.FullName, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid);
+
+        Task<int?> TypeAsync() => OperatingSystem.IsWindows()
+            ? RunWithLowIntegrityAsync($"type \"{Path.Combine(folder.FullName, "note.txt")}\" && dir /b \"{folder.FullName}\"")
+            : Task.FromResult<int?>(null);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task<int?> RunWithLowIntegrityAsync(string line)
+    {
+        using var sid = new WindowsLaunchSecurity.SecurityIdentifierHandle($"S-1-5-21-{Random.Shared.Next(1, int.MaxValue)}-1-2-1001");
+        using var token = WindowsLaunchSecurity.CreateWriteRestrictedToken(sid);
+        string shell = Path.Combine(System.Environment.SystemDirectory, "cmd.exe");
+        using var child = WindowsRestrictedProcess.Start(token, shell, $"\"{shell}\" /d /s /c \"{line}\"", System.Environment.SystemDirectory, LaunchEnvironment());
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await child.WaitForExitAsync(deadline.Token);
+        return child.ReadExitCode();
     }
 
     [Fact]

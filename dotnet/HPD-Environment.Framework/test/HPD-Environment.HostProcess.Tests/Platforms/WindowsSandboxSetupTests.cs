@@ -59,13 +59,15 @@ public sealed class WindowsSandboxSetupTests
 
             var before = WindowsSandboxSetup.Missing();
             string unprepared = await ReportAsync(project.FullName);
+            string others = await OthersAsync();
             string setup = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
-            string prepared, again;
+            string prepared, again, othersThen;
             IReadOnlyList<string> missing;
             try
             {
                 missing = WindowsSandboxSetup.Missing();
                 prepared = await ReportAsync(project.FullName);
+                othersThen = await OthersAsync();
                 again = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
             }
             finally
@@ -73,7 +75,8 @@ public sealed class WindowsSandboxSetupTests
                 setup += await PowerShellAsync(WindowsSandboxSetup.RemoveScript());
             }
 
-            string all = $"Tools: {string.Join("; ", tools)}\nBefore: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}";
+            string all = $"Tools: {string.Join("; ", tools)}\nBefore: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}\nOthers before: {others}\nand then: {othersThen}";
+            Assert.True(others == othersThen && others.Contains("users 0", StringComparison.Ordinal), all);
             Assert.True(before.Count > 0 && missing.Count == 0 && WindowsSandboxSetup.Missing().Count == before.Count, all);
             Assert.True(prepared.Contains("nul: 0", StringComparison.Ordinal) && prepared.Contains("git version", StringComparison.Ordinal) &&
                 prepared.Contains("init: 0", StringComparison.Ordinal) && prepared.Contains("commit: 0", StringComparison.Ordinal) &&
@@ -87,6 +90,16 @@ public sealed class WindowsSandboxSetupTests
                 file.Attributes = FileAttributes.Normal;
             project.Delete(recursive: true);
         }
+    }
+
+    /// <summary>What a program of low integrity, which is none of ours, can use.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static async Task<string> OthersAsync()
+    {
+        var report = new StringBuilder();
+        foreach (var (name, line) in new[] { ("reads nul", "type nul"), ("writes nul", "echo x > nul"), ("drive", @"dir /b C:\"), ("users", @"dir /b C:\Users") })
+            report.Append($"{name} {await Platforms.WindowsProcessIsolationBackendTests.RunWithLowIntegrityAsync(line)}; ");
+        return report.ToString();
     }
 
     private static async Task<string> ReportAsync(string folder)

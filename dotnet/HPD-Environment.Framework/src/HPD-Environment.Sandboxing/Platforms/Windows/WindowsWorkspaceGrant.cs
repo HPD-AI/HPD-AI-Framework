@@ -6,45 +6,28 @@ using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text;
 
-/// <summary>What an AppContainer may do with a folder.</summary>
-internal enum WindowsGrantKind
-{
-    /// <summary>See that the folder is there, and nothing in it. Programs ask this of each folder above the one they work in.</summary>
-    See,
-
-    /// <summary>Read and run what is in it.</summary>
-    Read,
-
-    /// <summary>Also change it.</summary>
-    Write,
-}
-
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsWorkspaceGrant : IDisposable
 {
     private readonly DirectoryInfo _root;
-    private readonly SecurityIdentifier _sid;
-    private readonly WindowsGrantKind _kind;
+    private readonly FileSystemAccessRule _rule;
     private readonly FileStream _journal;
     private readonly string _journalPath;
     private int _disposed;
 
-    private const string SeeJournal = ".see";
-
-    public WindowsWorkspaceGrant(string path, SecurityIdentifier sid, WindowsGrantKind kind)
+    public WindowsWorkspaceGrant(string path, SecurityIdentifier sid, bool writable)
     {
-        _sid = sid;
-        _kind = kind;
         _root = new DirectoryInfo(WindowsSandboxWorkspace.ResolveDirectory(
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), null));
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_root.FullName.ToUpperInvariant())));
-        string directory = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
-            "HPD", "WindowsWorkspaceGrants", key);
-        Directory.CreateDirectory(directory);
+        _rule = new FileSystemAccessRule(sid,
+            writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None, AccessControlType.Allow);
+        string directory = JournalOf(_root.FullName);
         // Serialize ACL updates from HPD bindings of this root. Each active grant holds
         // its journal open, so recovery only acts on entries from departed processes.
         using var gate = OpenGate(directory);
-        foreach (string file in Directory.EnumerateFiles(directory, "S-1-15-2-*"))
+        foreach (string file in Directory.EnumerateFiles(directory, "S-1-15-2-*.grant"))
         {
             FileStream stale;
             try { stale = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
@@ -52,34 +35,22 @@ internal sealed class WindowsWorkspaceGrant : IDisposable
             using (stale)
             {
                 var staleSid = new SecurityIdentifier(Path.GetFileNameWithoutExtension(file));
-                Remove(staleSid, file.EndsWith(SeeJournal, StringComparison.Ordinal) ? WindowsGrantKind.See : WindowsGrantKind.Write);
+                Remove(staleSid);
             }
             File.Delete(file);
         }
 
-        _journalPath = Path.Combine(directory, sid.Value + (kind == WindowsGrantKind.See ? SeeJournal : ".grant"));
+        _journalPath = Path.Combine(directory, sid.Value + ".grant");
         _journal = File.Open(_journalPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         try
         {
-            if (kind == WindowsGrantKind.See)
-            {
-                WindowsObjectAccess.Add(_root.FullName, sid, WindowsAccess.SeeAttributes);
-                return;
-            }
-
             var acl = _root.GetAccessControl(AccessControlSections.Access);
-            acl.AddAccessRule(new FileSystemAccessRule(sid,
-                kind == WindowsGrantKind.Write ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None, AccessControlType.Allow));
+            acl.AddAccessRule(_rule);
             _root.SetAccessControl(acl);
         }
         catch
         {
             _journal.Dispose();
-            // A folder's entries may have changed in part, which the next grant takes back.
-            if (kind == WindowsGrantKind.See)
-                File.Delete(_journalPath);
             throw;
         }
     }
@@ -95,7 +66,7 @@ internal sealed class WindowsWorkspaceGrant : IDisposable
             if (_root.Exists)
             {
                 WindowsSandboxWorkspace.ResolveDirectory(_root.FullName, null);
-                Remove(_sid, _kind);
+                Remove((SecurityIdentifier)_rule.IdentityReference);
             }
             _journal.Dispose();
             File.Delete(_journalPath);
@@ -106,20 +77,22 @@ internal sealed class WindowsWorkspaceGrant : IDisposable
         }
     }
 
-    private void Remove(SecurityIdentifier sid, WindowsGrantKind kind)
+    private void Remove(SecurityIdentifier sid)
     {
-        if (kind == WindowsGrantKind.See)
-        {
-            WindowsObjectAccess.Remove(_root.FullName, sid);
-            return;
-        }
-
         var acl = _root.GetAccessControl(AccessControlSections.Access);
         acl.PurgeAccessRules(sid);
         _root.SetAccessControl(acl);
     }
 
-    private static FileStream OpenGate(string directory)
+    /// <summary>Where it is written which grants of a folder are in use.</summary>
+    internal static string JournalOf(string folder)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToUpperInvariant())));
+        return Directory.CreateDirectory(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+            "HPD", "WindowsWorkspaceGrants", key)).FullName;
+    }
+
+    internal static FileStream OpenGate(string directory)
     {
         string path = Path.Combine(directory, "acl.lock");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
