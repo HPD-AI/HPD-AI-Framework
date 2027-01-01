@@ -36,7 +36,10 @@ public enum DebugAdapterNeeds
     UnixSockets = 2,
 
     /// <summary>Its parts talk to each other over a port on this machine, which a sandbox on macOS does not let them open.</summary>
-    LocalPorts = 4
+    LocalPorts = 4,
+
+    /// <summary>It makes named pipes for the program, which a sandbox on Windows does not let it.</summary>
+    NamedPipes = 8
 }
 
 /// <summary>

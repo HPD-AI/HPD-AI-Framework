@@ -174,6 +174,9 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
     /// <summary>Programs may not use Unix sockets among each other here.</summary>
     internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
 
+    /// <summary>Programs may not make named pipes here.</summary>
+    internal const string CannotMakePipes = "ADAPTER_CANNOT_MAKE_PIPES";
+
     /// <summary>Programs may not open a port here, not even one for themselves.</summary>
     internal const string CannotOpenPorts = "ADAPTER_CANNOT_OPEN_PORTS";
 
@@ -188,6 +191,9 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.NamedPipes) && EnvironmentPrograms.OnWindows(processes) &&
+            processes.Isolation.Mode is ProcessIsolationMode.Isolated)
+            return CannotMakePipes;
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.LocalPorts) &&
             await EnvironmentPrograms.ArePortsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotOpenPorts;

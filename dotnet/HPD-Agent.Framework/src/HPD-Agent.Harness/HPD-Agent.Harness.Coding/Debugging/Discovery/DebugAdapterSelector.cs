@@ -93,6 +93,8 @@ public sealed record DebugAdapterSelectionResult
             StandardDebugAdapterFactory.OpenToOthers =>
                 $"{commands} listens on a port, and here other programs of this machine could use it to run code as the agent. " +
                 "It needs a container, or on Linux a sandbox without all of the internet.",
+            StandardDebugAdapterFactory.CannotMakePipes =>
+                $"{commands} makes named pipes, which programs may not do in a sandbox on Windows. It needs a container.",
             StandardDebugAdapterFactory.CannotOpenPorts =>
                 $"{commands} needs a port for itself, which programs may not open here. It needs a container.",
             StandardDebugAdapterFactory.CannotUseSockets =>

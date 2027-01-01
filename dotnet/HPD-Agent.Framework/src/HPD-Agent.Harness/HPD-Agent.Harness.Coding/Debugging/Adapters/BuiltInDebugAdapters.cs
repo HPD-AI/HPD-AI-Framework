@@ -24,7 +24,7 @@ public sealed class DebugPyAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("netcoredbg")]
 [DebugAdapterArgumentHints("--interpreter=vscode")]
-[DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers)]
+[DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers | DebugAdapterNeeds.NamedPipes)]
 public sealed class NetCoreDbgAdapterDeclaration;
 
 [HpdDebugAdapter("gdb")]
