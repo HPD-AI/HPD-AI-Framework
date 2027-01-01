@@ -768,15 +768,21 @@ internal sealed partial class StableHlo
         bytes = Two("minimum", Two("maximum", bytes, Number(-127, x), x), Number(127, x), x);
         // Of the bytes of a row, those that go with the rows of the matrix that this device has.
         int[] bytesOf = x;
+        var shared = new List<int>(); // the directions along which the rows of the matrix are split
         if (t.Moving is { } cut)
             for (int d = 0; d < cut.To.Rank; d++)
                 if (cut.To[d].On(0))
                 {
                     bytes = Mine(bytes, bytesOf, d, Entry.Split(1, cut.To[d].Cut!));
                     bytesOf = With(bytesOf, 1, cut.To[d].Cut!.Longest);
+                    shared.Add(d);
                 }
         string sums = Let(
             $"stablehlo.dot_general {bytes}, {scope[t.Inputs[1]]}, contracting_dims = [1]x[0] : ({Type(bytesOf)}, {Type(t.Inputs[1].Sizes)}) -> {Type(sizes)}");
+        // Each device has a part of every sum. Added up here, while they are whole numbers and so exact, the result has
+        // the bits of one device: rounded parts would not.
+        if (shared.Count > 0)
+            sums = AmongDevices(sums, sizes, "add", _mesh.Groups([.. shared]));
         string result = Two("multiply", sums, Spread(step, one, sizes, [0]), sizes);
         // A ternary matrix is given as -1, 0 and 1, so that its scale comes last, as in the built-in engine.
         if (t.Inputs[1].Type == ElementType.Ternary)
@@ -786,6 +792,9 @@ internal sealed partial class StableHlo
                 leaf = leaf.Inputs[0];
             result = Two("multiply", result, Spread(scope[_scales[leaf]], [], sizes, []), sizes);
         }
+        // -0, which changes no number, added so that XLA cannot make one operation of the product above and of an addition
+        // that follows, as in Weight.Multiply while it trains.
+        result = Two("add", result, Spread(Two("multiply", largest, Number(-0f, one), one), one, sizes, [0]), sizes);
         string bad = Spread(finite, one, sizes, [0], "i1");
         return Select(bad, result, Number(float.NaN, sizes), sizes);
     }

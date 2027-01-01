@@ -5,8 +5,8 @@ using System.Text;
 using Microsoft.ML.Tokenizers;
 
 /// <summary>
-/// Turns text into the numbers of its pieces and back, from the files that come with a published network. It keeps what is
-/// in the files, so a saved model does not need them.
+/// Turns text into the numbers of its pieces and back, from the files that come with a published network, or learned from
+/// texts with <see cref="Train"/>. It keeps what is in the files, so a saved model does not need them.
 /// </summary>
 /// <remarks>
 /// A tokenizer of byte pair encoding (<see cref="Gpt2"/>, <see cref="Tiktoken"/>, <see cref="HuggingFace"/>) never finds a
@@ -117,6 +117,29 @@ public sealed class Tokenizer
         return Read("a SentencePiece file that can be read", () => new Tokenizer(Kind.SentencePiece, file, false));
     }
 
+    /// <summary>
+    /// Learns a tokenizer of byte pair encoding from texts. The same texts and options always give the same tokenizer,
+    /// whatever the order of the texts and however many cores there are. To stop and go on later, or to grow it, use a
+    /// <see cref="TokenizerTrainer"/>.
+    /// </summary>
+    /// <param name="texts">Read once, a part at a time, so they may be far larger than memory.</param>
+    /// <param name="options">How large, with which markers, and how texts are cut.</param>
+    /// <param name="progress">Told as the texts are read and after each merge.</param>
+    /// <param name="cancellationToken">Stops with an <see cref="OperationCanceledException"/>.</param>
+    public static Tokenizer Train(
+        IEnumerable<string> texts, TokenizerOptions options, IProgress<TokenizerProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var trainer = new TokenizerTrainer(options);
+        trainer.Add(texts, progress, cancellationToken);
+        return trainer.Train(progress, cancellationToken);
+    }
+
+    internal static Tokenizer Trained(BpeModel model, Split split, Dictionary<string, int> markers) => new(model, split, markers);
+
+    /// <summary>The merges of byte pair encoding, for tests.</summary>
+    internal BpeModel? Bpe => _bpe;
+
     /// <summary>The number of a marker.</summary>
     public int Marker(string marker)
         => _markers.TryGetValue(marker, out int id)
@@ -155,6 +178,7 @@ public sealed class Tokenizer
             _bpe!.Encode(bytes.AsSpan(0, Encoding.UTF8.GetBytes(piece, bytes)), ids);
         }
         ArrayPool<byte>.Shared.Return(bytes);
+        _bpe!.Join(ids);
         return [.. ids];
     }
 
