@@ -29,7 +29,7 @@ public sealed class PageTests(ITestOutputHelper output)
         <script>host.attachShadow({mode:'open'}).innerHTML='<button>In a shadow</button>'</script>
         """;
 
-    private const string Whole = """
+    private static readonly string Whole = """
         e2 banner
           e3 navigation "Main"
             - [Home e4]
@@ -58,7 +58,7 @@ public sealed class PageTests(ITestOutputHelper output)
           Cut off below the box
           e24 heading "Far below" = "2"
           Long text
-        """;
+        """.ReplaceLineEndings("\n");
 
     private static async Task<(IEnvironmentSession Session, IBrowser Browser)> OpenAsync(string name, SandboxInternet internet)
     {
