@@ -185,6 +185,20 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
     }
 
     [Fact]
+    public async Task A_program_that_writes_between_the_messages_of_its_debugger_is_quoted()
+    {
+        await using var fixture = new Fixture();
+        var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
+        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
+
+        await fixture.Starter.Transport!.FeedProtocolAsync("42\r\nContent-Length: 2\r\n\r\n{}"u8.ToArray());
+
+        (await FluentActions.Awaiting(() => observed.WaitAsync(TimeSpan.FromSeconds(10))).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("The debugger 'fixture' ended unexpectedly. Something that is not its protocol came with its messages: 42*");
+    }
+
+    [Fact]
     public async Task A_session_that_ended_before_it_was_looked_at_has_not_failed()
     {
         await using var fixture = new Fixture();
