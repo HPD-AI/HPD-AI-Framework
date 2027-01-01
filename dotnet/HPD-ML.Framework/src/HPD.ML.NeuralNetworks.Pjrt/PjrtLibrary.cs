@@ -46,11 +46,11 @@ internal sealed unsafe class PjrtLibrary
         var described = new string[devices.Length];
         for (int i = 0; i < described.Length; i++)
             described[i] = _descriptions[devices[i]];
-        return Identify(_plugin, _flags, described);
+        return Identify(_plugin, Processor.Description, _flags, described);
     }
 
-    internal static string Identify(string plugin, string? flags, IReadOnlyList<string> devices)
-        => string.Join('\n', [plugin, $"XLA_FLAGS={flags}", .. devices]);
+    internal static string Identify(string plugin, string processor, string? flags, IReadOnlyList<string> devices)
+        => string.Join('\n', [plugin, processor, $"XLA_FLAGS={flags}", .. devices]);
 
     /// <summary>What the plugin calls its platform, such as "cpu" or "cuda".</summary>
     public string Platform { get; }

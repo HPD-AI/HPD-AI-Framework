@@ -22,7 +22,8 @@ The plugin is not part of the package:
 
 Compiled steps are kept in `HPD-ML/pjrt` under the local application data folder, so that the next start does not compile
 them again. `HPD_ML_PJRT_CACHE` names another folder, or `0` to keep nothing. A kept step is code that will be run, so a
-folder that other users can write to is not used.
+folder that other users can write to is not used. A step is kept for the processor that compiled it: a folder that
+machines share holds one for each kind.
 
 A step on several GPUs that adds up batches (`Update` with `apply:`) is not kept and is compiled at every start: the CPU
 plugin, reading such a step back, writes past its memory.

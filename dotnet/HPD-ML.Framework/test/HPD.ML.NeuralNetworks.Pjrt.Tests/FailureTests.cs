@@ -184,16 +184,17 @@ public sealed class FailureTests
     }
 
     [Fact]
-    public void ACompiledProgram_IsKeptByTheFlagsOfXla_AndByAllItsDevices()
+    public void ACompiledProgram_IsKeptByTheProcessor_TheFlagsOfXla_AndAllItsDevices()
     {
         if (PjrtTests.Missing() is not null)
             return;
         var library = PjrtLibrary.Load();
         if (Environment.GetEnvironmentVariable("XLA_FLAGS") is { Length: > 0 } flags)
             Assert.Contains(flags, library.Identity([0]));
-        Assert.NotEqual(
-            PjrtLibrary.Identify("plugin", "--one", ["a GPU"]), PjrtLibrary.Identify("plugin", "--two", ["a GPU"]));
-        Assert.NotEqual(
-            PjrtLibrary.Identify("plugin", null, ["a GPU", "a GPU"]), PjrtLibrary.Identify("plugin", null, ["a GPU", "another"]));
+        Assert.Contains(Processor.Description, library.Identity([0]));
+        string Of(string processor, string? flags, params string[] devices) => PjrtLibrary.Identify("plugin", processor, flags, devices);
+        Assert.NotEqual(Of("one processor", null, "a GPU"), Of("another", null, "a GPU"));
+        Assert.NotEqual(Of("a processor", "--one", "a GPU"), Of("a processor", "--two", "a GPU"));
+        Assert.NotEqual(Of("a processor", null, "a GPU", "a GPU"), Of("a processor", null, "a GPU", "another"));
     }
 }
