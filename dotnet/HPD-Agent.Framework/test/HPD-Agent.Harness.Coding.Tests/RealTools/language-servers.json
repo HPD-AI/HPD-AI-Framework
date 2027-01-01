@@ -895,7 +895,7 @@
         "brew install llvm"
       ],
       "windows": [
-        "winget install --exact --id LLVM.LLVM"
+        "scoop install llvm"
       ]
     },
     "version": "clangd --version",
@@ -918,8 +918,7 @@
         "brew install zig zls"
       ],
       "windows": [
-        "winget install --exact --id zig.zig",
-        "winget install --exact --id zigtools.zls"
+        "scoop install zig zls"
       ]
     },
     "version": "zls --version",
@@ -1000,7 +999,7 @@
         "brew install lua-language-server"
       ],
       "windows": [
-        "winget install --exact --id LuaLS.lua-language-server"
+        "scoop install lua-language-server"
       ]
     },
     "version": "lua-language-server --version",
@@ -1021,6 +1020,9 @@
       ],
       "macos": [
         "brew install texlab"
+      ],
+      "windows": [
+        "scoop install texlab"
       ]
     },
     "version": "texlab --version",

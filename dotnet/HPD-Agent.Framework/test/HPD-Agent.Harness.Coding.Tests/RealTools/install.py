@@ -74,6 +74,22 @@ def download(name):
     script.chmod(0o755)
 
 
+def tell_folders():
+    """Names the folders of the tools that Windows' own rules do not let a sandbox read (see RealTools.cs)."""
+    home = pathlib.Path.home()
+
+    def ask(*command):
+        answer = subprocess.run(" ".join(command), shell=True, capture_output=True, text=True)
+        return pathlib.Path(answer.stdout.strip().splitlines()[-1]) if answer.returncode == 0 and answer.stdout.strip() else None
+
+    folders = [downloads, pathlib.Path(sys.prefix), ask("npm", "prefix", "-g"), ask("go", "env", "GOROOT"), home / "go" / "bin", home / ".dotnet" / "tools",
+               home / ".cargo", home / ".rustup", home / "scoop", ask("ruby", "-e", '"puts RbConfig::CONFIG[%q(prefix)]"')]
+    closed = [folder for folder in folders if folder and folder.is_dir() and "Program Files" not in str(folder)]
+    with open(os.environ.get("GITHUB_ENV", os.devnull), "a", encoding="utf-8") as variables:
+        variables.write("HPD_REAL_TOOLS_FOLDERS=" + ";".join(map(str, closed)) + "\n")
+    print("Folders:", *closed, flush=True)
+
+
 for name in names:
     install = tools[name]["install"]
     lines = install.get(system, install.get("all"))
@@ -91,3 +107,6 @@ for name in names:
         if subprocess.run(line, shell=True, cwd=downloads).returncode != 0:
             print(f"::warning::{name}: this did not work: {line}")
             break
+
+if system == "windows":
+    tell_folders()

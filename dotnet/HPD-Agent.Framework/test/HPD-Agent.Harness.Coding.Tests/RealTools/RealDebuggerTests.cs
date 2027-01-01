@@ -53,7 +53,7 @@ public sealed class RealDebuggerTests : IDisposable
             RealTools.Run(line, _project.FullName, place);
 
         var model = await DebugAsync(debugger, RealTools.Environment(place, _project.FullName),
-            new { action = "launch", target = test.Target, adapterId = debugger, stopOnEntry = true }, new { path = test.File, line = test.Line });
+            new { action = "launch", target = Target(test), adapterId = debugger, stopOnEntry = true }, new { path = test.File, line = test.Line });
 
         var all = string.Join("\n\n", model.Results);
         Assert.True(model.Start is not null && !System.Text.RegularExpressions.Regex.IsMatch(model.Start, @"\bvalue=42\b"), all);
@@ -80,9 +80,15 @@ public sealed class RealDebuggerTests : IDisposable
         await RealTools.AssertNothingLeftAsync(_project.FullName);
     }
 
+    /// <summary>What a compiler makes is called <c>.exe</c> on Windows.</summary>
+    private static object Target(Case test) =>
+        OperatingSystem.IsWindows() && test.Target.GetProperty("targetKind").GetString() == "executable" && test.Target.GetProperty("path").GetString()! is var path && !Path.HasExtension(path)
+            ? new { targetKind = "executable", path = path + ".exe" }
+            : test.Target;
+
     private static object StopAtTheLine(string debugger, Case test) => new
     {
-        action = "launch", target = test.Target, adapterId = debugger,
+        action = "launch", target = Target(test), adapterId = debugger,
         initialConfiguration = new { sourceBreakpoints = new[] { new { path = test.File, line = test.Line } } }
     };
 

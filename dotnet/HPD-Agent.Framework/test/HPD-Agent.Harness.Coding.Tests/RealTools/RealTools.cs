@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
+using HPD.Environment.Contracts;
 using HPD.Environment.Containers.Docker;
 using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
@@ -25,7 +26,31 @@ internal static class RealTools
 
     internal static ProvisionedEnvironment Environment(string place, string folder) => place == "container"
         ? new DockerEnvironment(Image!, folder)
-        : new LocalEnvironment(folder) { AllowEscape = false };
+        : Local(folder);
+
+    /// <summary>
+    /// On Windows a sandbox sees only the programs of Windows and Program Files, and those the environment names. <c>HPD_REAL_TOOLS_FOLDERS</c> has
+    /// the folders of the others, and their commands are what the <c>PATH</c> finds in them.
+    /// </summary>
+    private static LocalEnvironment Local(string folder)
+    {
+        var environment = new LocalEnvironment(folder) { AllowEscape = false };
+        if (!OperatingSystem.IsWindows() || Setting("HPD_REAL_TOOLS_FOLDERS") is not { } named)
+            return environment;
+        var path = System.Environment.GetEnvironmentVariable("PATH")!.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "rg" };
+        foreach (var (root, number) in named.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(Directory.Exists).Select((root, number) => (Path.GetFullPath(root), number)))
+        {
+            string[] commands = [.. path.Where(place => Directory.Exists(place) && !Path.GetRelativePath(root, place).StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(Path.GetRelativePath(root, place)))
+                .SelectMany(static place => Directory.EnumerateFiles(place))
+                .Where(static file => Path.GetExtension(file).ToLowerInvariant() is ".exe" or ".cmd" or ".bat")
+                .Where(file => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file), @"^[A-Za-z0-9][A-Za-z0-9_.+-]*$") && known.Add(Path.GetFileNameWithoutExtension(file)))
+                .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))];
+            if (commands.Length > 0)
+                environment.Programs[$"tools-{number}"] = new ProgramDefinition(root) { Commands = commands };
+        }
+        return environment;
+    }
 
     /// <summary>
     /// Runs a line of the lists: a program and its arguments, separated by spaces. It runs where the agent works, because what a compiler writes
