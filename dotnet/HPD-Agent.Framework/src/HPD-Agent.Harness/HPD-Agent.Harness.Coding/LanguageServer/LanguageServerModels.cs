@@ -179,8 +179,8 @@ public enum LanguageServerTraits
     RepeatsOldDiagnostics = 1,
 
     /// <summary>
-    /// Its parts talk to each other over Unix sockets in /tmp, whatever the folder for temporary files is, or in the user's folders, except on
-    /// Windows. Without them it waits long, or finds nothing in a file with errors.
+    /// Its parts talk to each other over Unix sockets in /tmp, whatever the folder for temporary files is, or in the user's folders, and on
+    /// Windows over named pipes. Without them it waits long, or finds nothing in a file with errors.
     /// </summary>
     NeedsUnixSockets = 2,
 

@@ -423,6 +423,11 @@ public sealed class LanguageServerService : ILanguageServerService
                 RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
                 return null;
             }
+            if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } isolated && EnvironmentPrograms.ArePipesForbidden(isolated))
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root, "It makes named pipes, which programs may not do in a sandbox on Windows. It needs a container.");
+                return null;
+            }
             if (launch.Traits.HasFlag(LanguageServerTraits.StartsProgramsFromNode) && _processExecution is { } places &&
                 await EnvironmentPrograms.FindHangingNodeAsync(places, candidate.Root, cancellationToken).ConfigureAwait(false) is { } node)
             {

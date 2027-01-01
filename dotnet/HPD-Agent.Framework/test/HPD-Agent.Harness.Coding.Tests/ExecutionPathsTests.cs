@@ -68,6 +68,13 @@ public sealed class ExecutionPathsTests
     [InlineData("/etc", "/", true)]
     public void AFolder_HoldsWhatIsInIt(string path, string folder, bool inside) => Assert.Equal(inside, ExecutionPaths.IsWithin(path, folder));
 
+    [Theory]
+    [InlineData("file:///c%3A/my%20project/a.py", "c:/my project/a.py")]
+    [InlineData("file:///workspace/a.py", "/workspace/a.py")]
+    [InlineData("file:///c/a.py", "/c/a.py")]
+    public void ADriveThatIsNotWrittenAsOne_HasNoSlashBeforeIt(string uri, string path) =>
+        Assert.Equal(path, ExecutionPaths.WithoutSlash(new Uri(uri).LocalPath.Replace('\\', '/')));
+
     [Fact]
     public void OnWindows_ItsOwnPathsAreStillItsOwn()
     {

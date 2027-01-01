@@ -140,6 +140,10 @@ internal static class EnvironmentPrograms
         return said.StartsWith('d') ? none : new(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" };
     }
 
+    /// <summary>Whether programs are kept from making named pipes, other than under the one name that Windows has for a sandbox's own.</summary>
+    internal static bool ArePipesForbidden(RuntimeProcessExecutionBinding processes) =>
+        OnWindows(processes) && processes.Isolation.Mode is ProcessIsolationMode.Isolated;
+
     /// <summary>
     /// The version of Node, when it hangs as soon as it starts a program and reads what that says. It makes a named pipe then, and before version 27
     /// not where a sandbox on Windows lets it: it is refused, and tries again without end. Null when it does not, or when there is no Node.
@@ -147,7 +151,7 @@ internal static class EnvironmentPrograms
     internal static async ValueTask<string?> FindHangingNodeAsync(
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
     {
-        if (!OnWindows(processes) || processes.Isolation.Mode is not ProcessIsolationMode.Isolated)
+        if (!ArePipesForbidden(processes))
             return null;
         string said = (await AskAsync("process.versions.node").ConfigureAwait(false)).Trim();
         return Version.TryParse(said, out var version) && version.Major < 27 &&

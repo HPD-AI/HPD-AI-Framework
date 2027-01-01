@@ -27,12 +27,12 @@ jobs:
       matrix:
         # macos-latest ran on e916a7576.
         system: [windows-latest]
-        group: [web, more web]
+        group: [web, more web, compiled, apps]
         include:
           - { group: web, tools: "pyright,ruff,pylsp,typescript,typescript 7,html,css,json,yaml,eslint,biome,tailwindcss" }
           - { group: more web, tools: "basedpyright,vue,svelte,astro,graphql,prisma,deno,bash-language-server,vim-language-server,intelephense,terraform-ls,helm-ls,marksman" }
-          # - { group: compiled, tools: "gopls,rust-analyzer,clangd,zls,csharp,sourcekit-lsp,lua-language-server,texlab,ols,gleam,dart,elp" }
-          # - { group: apps, tools: "ruby-lsp,solargraph,rubocop,phpactor,elixir-ls,jdtls,kotlin-lsp,metals,haskell-language-server,ocamllsp" }
+          - { group: compiled, tools: "gopls,rust-analyzer,clangd,zls,csharp,sourcekit-lsp,lua-language-server,texlab,ols,gleam,dart,elp" }
+          - { group: apps, tools: "ruby-lsp,solargraph,rubocop,phpactor,elixir-ls,jdtls,kotlin-lsp,metals,haskell-language-server,ocamllsp" }
           # - { group: debuggers, tools: "debugpy,lldb-dap,codelldb,delve,javascript,rdbg,netcoredbg" }
     runs-on: ${{ matrix.system }}
     timeout-minutes: 90

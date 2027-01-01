@@ -191,8 +191,7 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
-        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.NamedPipes) && EnvironmentPrograms.OnWindows(processes) &&
-            processes.Isolation.Mode is ProcessIsolationMode.Isolated)
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.NamedPipes) && EnvironmentPrograms.ArePipesForbidden(processes))
             return CannotMakePipes;
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.LocalPorts) &&
             await EnvironmentPrograms.ArePortsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))

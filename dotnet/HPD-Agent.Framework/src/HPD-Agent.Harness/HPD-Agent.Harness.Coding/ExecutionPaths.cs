@@ -49,7 +49,13 @@ internal static class ExecutionPaths
     /// that need not be, such as the colon of a drive.
     /// </summary>
     public static string? FromUri(string uri) =>
-        Uri.TryCreate(uri, UriKind.Absolute, out var address) && address.IsFile ? Full(address.LocalPath) : null;
+        Uri.TryCreate(uri, UriKind.Absolute, out var address) && address.IsFile
+            ? Full(OperatingSystem.IsWindows() ? WithoutSlash(address.LocalPath) : address.LocalPath)
+            : null;
+
+    // What is left of an address whose drive is not written as one, as in "file:///c%3A/app".
+    internal static string WithoutSlash(string path) =>
+        path is ['/' or '\\', var drive, ':', ..] && char.IsAsciiLetter(drive) ? path[1..] : path;
 
     /// <summary>The same on a system whose paths begin with a slash, whatever this one is.</summary>
     internal static class Unix
