@@ -40,7 +40,7 @@ public sealed record FirefoxBrowser : BrowserService
         var sandbox = await start.OpenSandboxAsync(new()
         {
             Apps = Window ? SandboxApps.WithWindows : SandboxApps.WithoutWindows,
-            OwnMachNames = ["org.mozilla.firefox.*"],
+            OwnMachNames = ["org.mozilla.machname.*"],
             OwnPorts = place == Place.Mac ? [port] : [],
             Processes =
             [

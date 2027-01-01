@@ -1,0 +1,59 @@
+# Temporary: what is still refused.
+name: tmp browser probe
+on:
+  push:
+    branches: [hpd/loving-pasteur-78m725]
+    paths: [".github/workflows/tmp-probe.yml"]
+permissions:
+  contents: read
+concurrency: { group: tmp-browser-probe, cancel-in-progress: true }
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        half: ["0 1", "2 3"]
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      HPD_TEST_CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+      HPD_TEST_EDGE: /Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge
+      HPD_TEST_FIREFOX: /Applications/Firefox.app/Contents/MacOS/firefox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - name: Try
+        timeout-minutes: 12
+        working-directory: dotnet/HPD-Agent.Framework
+        run: |
+          mkdir "$RUNNER_TEMP/shim"; cat > "$RUNNER_TEMP/shim/sandbox-exec" <<'PY'
+          #!/usr/bin/env python3
+          import os, sys
+          a = sys.argv[1:]; a[1] += "\n" + os.environ.get("HPD_EXTRA", open("/private/tmp/extra").read())
+          os.execv("/usr/bin/sandbox-exec", ["sandbox-exec", *a])
+          PY
+          chmod +x "$RUNNER_TEMP/shim/sandbox-exec"; export PATH="$RUNNER_TEMP/shim:$PATH"
+          dotnet restore src/HPD-Agent.EventPrecompiler > /dev/null; dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 < /dev/null 2>&1 | tail -3
+          CONFIG='(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'; WS='(allow mach-lookup (global-name "com.apple.windowserver.active"))'
+          all=("" "$CONFIG" "$CONFIG $WS" "(allow mach-lookup)"); names=("as it is" "configd" "configd, windowserver" "every service")
+          for i in ${{ matrix.half }}; do
+            echo "${all[$i]}" > /private/tmp/extra; echo "#### ${names[$i]}"; from=$(date '+%Y-%m-%d %H:%M:%S')
+            perl -e 'alarm 300; exec @ARGV' dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter "DisplayName~A_browser_as" --logger "console;verbosity=detailed" < /dev/null > "$RUNNER_TEMP/log" 2>&1 || true
+            grep -E "^ +(Passed|Failed) HPD|^ *(connected|double)|Why:" "$RUNNER_TEMP/log" | cut -c1-500
+            log show --start "$from" --style compact --predicate 'eventMessage CONTAINS "deny(" AND (eventMessage CONTAINS "firefox" OR eventMessage CONTAINS "Chrome" OR eventMessage CONTAINS "Edge" OR eventMessage CONTAINS "plugin")' | grep -oE '[A-Za-z ().-]+\([0-9]+\) deny\([0-9]\) [a-z-]+\*? [^ ]+' | sed -E 's/\([0-9]+\)//; s/[0-9]{3,}/N/g' | sort | uniq -c | sort -rn | head -45
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - name: Fox
+        shell: bash
+        working-directory: dotnet/HPD-Agent.Framework
+        env: { HPD_PROBE: "1", HPD_TEST_FIREFOX: 'C:\Program Files\Mozilla Firefox\firefox.exe' }
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~Probe --logger "console;verbosity=detailed" | grep -E "PROBE|Passed|Failed|error"

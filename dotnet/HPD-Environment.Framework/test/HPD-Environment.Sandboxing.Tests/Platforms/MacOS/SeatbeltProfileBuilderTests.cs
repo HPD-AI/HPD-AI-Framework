@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Environment.Sandboxing.Platforms.MacOS;
 using Xunit;
 
