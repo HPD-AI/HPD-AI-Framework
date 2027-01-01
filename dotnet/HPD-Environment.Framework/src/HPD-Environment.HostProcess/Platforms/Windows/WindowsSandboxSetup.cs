@@ -24,7 +24,7 @@ public static class WindowsSandboxSetup
 
     // Windows PowerShell changes the entries of a folder only together with everything below it, and those of a device not at all.
     private const string Entries = """
-        Add-Type -TypeDefinition @'
+        $entries = @'
         using System;
         using System.ComponentModel;
         using System.Runtime.InteropServices;
@@ -68,6 +68,7 @@ public static class WindowsSandboxSetup
           }
         }
         '@
+        Add-Type -TypeDefinition $entries
         """;
 
     private const string Common = """
@@ -100,8 +101,9 @@ public static class WindowsSandboxSetup
         s.AppendLine("# 1. The null device, now and at each start of Windows, which forgets it.");
         s.AppendLine(nullDevice);
         s.AppendLine("New-Item -ItemType Directory -Force -Path $dir | Out-Null");
-        // Encoded, as a here-string cannot hold another one.
-        s.AppendLine($"$script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(Entries + "\n" + nullDevice + "\n"))}'))");
+        s.AppendLine("$script = \"Add-Type -TypeDefinition @'`n$entries`n'@`n\" + @'");
+        s.AppendLine(nullDevice);
+        s.AppendLine("'@");
         s.AppendLine("Set-Content -Path $atStart -Value $script -Encoding UTF8");
         s.AppendLine("$action = New-ScheduledTaskAction -Execute \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Argument \"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `\"$atStart`\"\"");
         s.AppendLine("$principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest");
