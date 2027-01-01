@@ -120,8 +120,10 @@ public sealed record GenerationOptions
     // Running.
 
     /// <summary>
-    /// How many words of the prompt the network reads at once. The rest of the prompt and every new word are read one
-    /// at a time, so an engine that builds a program for each shape builds two.
+    /// The most words of the prompt that the network reads at once. A prompt is read in as many full chunks as it has,
+    /// and what is left in pieces whose lengths are powers of two, the largest first: with 32, a prompt of 16 words takes one
+    /// run and one of 45 takes 32, 8, 4 and 1. New words are read one at a time. An engine that builds a program for each
+    /// shape builds one for each length of a piece that has come up: with 32, at most six, however long the prompts are.
     /// </summary>
     public int PromptChunk { get; init; } = 32;
 

@@ -8,7 +8,7 @@ public partial class Walker : Module
 {
     readonly Dense hidden = new(16), output = new(2);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Tanh | output;
 }
 
 /// <summary>

@@ -335,6 +335,38 @@ public sealed class CheckpointTests : IDisposable
         EveryStop(c => With(Learner(c), Rows));
     }
 
+    /// <summary>
+    /// The head is used by the first batch of each update only, and some checkpoints fall in the middle of one: a run that
+    /// goes on from there never meets the head before the update, and changes it all the same.
+    /// </summary>
+    [Fact]
+    public void YourOwnLoop_WithAWeightThatOnlyEarlierBatchesOfAnUpdateUsed()
+    {
+        ILearner Learner(Checkpoints? c) => ILearner.NeuralNetwork("Amount", () => new TwoParts(),
+            options: new() { Seed = 4, Checkpoints = c }, train: (network, data) =>
+            {
+                var parts = (TwoParts)network;
+                var adam = new Adam(0.05f);
+                var both = new Step(x =>
+                {
+                    adam.Update(Gradients.Of(Losses.Amount(network.Forward(x[0]), x[1])), 1f, apply: x[2], rows: x[1].Shape[0]);
+                    return [];
+                }, seed: 4);
+                var body = new Step(x =>
+                {
+                    adam.Update(Gradients.Of(Tensor.Mean(parts.Body.Forward(x[0]))), 1f, apply: x[1], rows: x[0].Shape[0]);
+                    return [];
+                }, seed: 4);
+                foreach (var epoch in data.Epochs(5))
+                    foreach (var (batch, i) in epoch.Batches(6).Select((b, i) => (b, epoch.Number * 4 + i)))
+                        if (i % 3 == 0)
+                            both.Run(batch["Features"], batch.Target, 0f);
+                        else
+                            body.Run(batch["Features"], i % 3 == 2 ? 1f : 0f);
+            });
+        EveryStop(c => With(Learner(c), Rows));
+    }
+
     // ── What does not match ─────────────────────────────
 
     public static TheoryData<string, string> Changes => new()
@@ -670,7 +702,7 @@ internal sealed partial class FlippedNet : Module
     private readonly Dropout forget = new(0.3f);
     private readonly Dense output = new(3);
 
-    public override Tensor Forward(Tensor x) => MaxPool(x | flip | edges | even | Relu, 4) | Flatten | forget | output;
+    protected override Tensor Compute(Tensor x) => MaxPool(x | flip | edges | even | Relu, 4) | Flatten | forget | output;
 }
 
 internal sealed partial class TwoParts : Module
@@ -679,5 +711,5 @@ internal sealed partial class TwoParts : Module
     public readonly Dense Head = new(1);
     private readonly Dropout forget = new(0.2f);
 
-    public override Tensor Forward(Tensor x) => x | Body | Tanh | forget | Head;
+    protected override Tensor Compute(Tensor x) => x | Body | Tanh | forget | Head;
 }

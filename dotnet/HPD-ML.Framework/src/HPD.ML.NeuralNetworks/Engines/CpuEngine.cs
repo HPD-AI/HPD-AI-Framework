@@ -10,7 +10,9 @@ using System.Buffers;
 /// <param name="kernels">The kernels to choose from, or null for <see cref="Kernels.InUse"/>.</param>
 internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
 {
-    public ICompiled Compile(Graph graph) => new Compiled(graph, kernels);
+    public int Devices => 1;
+
+    public ICompiled Compile(Plan plan) => new Compiled(plan.Alone(), kernels);
 
     public IHeldValue Hold(ElementType type, int length)
         => type == ElementType.Float32
@@ -58,8 +60,11 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
     /// Every value has its place before anything runs: in one block of memory that is borrowed for each run, in the
     /// array of an output, or in a held value. So a run makes no new arrays.
     /// </summary>
-    private sealed class Program : IPrepared
+    internal sealed class Program : IPrepared
     {
+        /// <summary>How many numbers the block has that each run borrows: what the memory tests measure.</summary>
+        internal int BlockSize => _size;
+
         private readonly int[] _given;       // the step of each graph input, or -1 if nothing uses it
         private readonly (int Weight, int Step)[] _held; // the weights that are not frozen, and their steps, or -1
         private readonly int[][] _inputs;    // the steps that each step reads
@@ -362,11 +367,14 @@ internal sealed class CpuEngine(IKernel[]? kernels = null) : IEngine
         /// <summary>All has succeeded, so the held values change.</summary>
         private void Commit(ArraySegment<float>[] values, Held held, float[][] outputs)
         {
-            // All row numbers are checked before any row is written.
+            // All row numbers are checked, and every array that rows are written into is there, before any row is written.
             foreach (var (update, _, rows, _) in _updates)
                 if (rows >= 0)
+                {
                     foreach (float row in values[_targets[rows]])
                         PlainPlan.LineOf(row, Graph.Weights[update.Weight].Sizes[0]);
+                    ((CpuHeld)held[update.Weight]!).Writable();
+                }
 
             foreach (var (update, value, rows, inPlace) in _updates)
             {

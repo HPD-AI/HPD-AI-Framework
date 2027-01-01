@@ -14,7 +14,7 @@ public partial class Net(int size) : Module
 {
     readonly Dense hidden = new(size), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 }
 
 public class RealLearnerTests

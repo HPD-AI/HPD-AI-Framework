@@ -14,9 +14,11 @@ public class ProcessorLevelTests
 {
     internal const string Avx512 = "avx512", NoAvx512 = "no-avx512", NoAvx2 = "no-avx2", Arm = "arm";
 
+    // Vector512, not Avx512F: the kernels ask the runtime what it uses, and on some processors that have AVX-512 it uses 256
+    // bits.
     internal static string Here
         => AdvSimd.IsSupported ? Arm
-            : Avx512F.IsSupported ? Avx512
+            : Vector512.IsHardwareAccelerated ? Avx512
             : Avx2.IsSupported ? NoAvx512
             : NoAvx2;
 

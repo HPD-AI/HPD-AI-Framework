@@ -8,6 +8,6 @@ public sealed partial class Dropout(float rate) : Module
         ? rate
         : throw new ArgumentOutOfRangeException(nameof(rate), rate, "Dropout takes a part from 0 to below 1, such as 0.2.");
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
         => Training ? x * (Tensor.Random(x.Shape) > rate) * (1 / (1 - rate)) : x;
 }

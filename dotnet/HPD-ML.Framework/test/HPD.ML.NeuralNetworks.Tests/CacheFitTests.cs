@@ -77,7 +77,7 @@ internal sealed partial class CountingNet : Module
     private readonly Dense hidden = new(8), output = new(1);
     private readonly Cache count = new();
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         // As large as the batch.
         var before = count.Of(x.Shape[0], 1);
@@ -91,5 +91,5 @@ internal sealed partial class UncountedNet : Module
 {
     private readonly Dense hidden = new(8), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Tanh | output;
 }

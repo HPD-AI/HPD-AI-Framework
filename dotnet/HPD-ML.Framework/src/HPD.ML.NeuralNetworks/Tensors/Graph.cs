@@ -19,6 +19,18 @@ namespace HPD.ML.NeuralNetworks;
 /// </param>
 internal sealed record Update(int Weight, Tensor Value, Tensor? Rows = null, bool InPlace = false, int Guard = -1);
 
+/// <summary>
+/// A gradient as an optimizer takes it. Where several devices share the rows, each has a part of its sum, which is added
+/// up, and cut as the weight is kept, at this value: what comes after works on that.
+/// </summary>
+/// <param name="Value">The value in the step.</param>
+/// <param name="Weight">Which of <see cref="Graph.Weights"/> it is the gradient of.</param>
+/// <param name="When">
+/// A single number: where it is 0, the step does not use the gradient, the devices need not move anything, and the value
+/// may be 0 for all that reads it. So nothing that is kept may read it then. Null if it is always used.
+/// </param>
+internal sealed record Summed(Tensor Value, int Weight, Tensor? When = null);
+
 /// <summary>What to compute, in an order where every step comes after its inputs.</summary>
 internal sealed class Graph
 {
@@ -62,6 +74,9 @@ internal sealed class Graph
     public Tensor[] Weights { get; }
     public Update[] Updates { get; }
     public Tensor[] Steps { get; }
+
+    /// <summary>The gradients that the optimizers take, which tells several devices where to add them up.</summary>
+    public Summed[] Summed { get; init; } = [];
 
     /// <summary>The inputs that pick lines of a table, and how many lines the smallest of these tables has.</summary>
     public Dictionary<Tensor, int> TableSizes()

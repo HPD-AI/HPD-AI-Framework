@@ -24,6 +24,13 @@ public sealed class Values
     /// <summary>How many there are on each axis: for a table, rows and columns.</summary>
     public int[] Shape { get; }
 
+    /// <summary>
+    /// Whether its first axis is the rows of the batch, which several devices share among them. It is, unless you say
+    /// otherwise, such as for a table that every row reads: <c>new Values(table, 100, 8) { PerRow = false }</c>. What a
+    /// step gives is the same either way; this only decides what is split. A single number has no rows.
+    /// </summary>
+    public bool PerRow { get; init; } = true;
+
     /// <summary>A single number.</summary>
     public static implicit operator Values(float value) => new([value]);
 

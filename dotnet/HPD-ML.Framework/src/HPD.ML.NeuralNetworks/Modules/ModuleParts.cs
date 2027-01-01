@@ -13,6 +13,9 @@ public sealed class ModuleParts
 
     internal List<(string Name, Stored Stored)> Found { get; } = [];
 
+    /// <summary>Every layer with its name, at any depth. One that two layers share is here twice.</summary>
+    internal List<(string Name, Module Layer)> Layers { get; } = [];
+
     // A field may be null, such as a layer that only some settings ask for.
     public void Add(string name, Stored? stored)
     {
@@ -22,9 +25,12 @@ public sealed class ModuleParts
 
     public void Add(string name, Module? module)
     {
+        if (module is null)
+            return;
+        Layers.Add((_prefix + name, module));
         string outer = _prefix;
         _prefix += name + ".";
-        module?.Describe(this);
+        module.Describe(this);
         _prefix = outer;
     }
 

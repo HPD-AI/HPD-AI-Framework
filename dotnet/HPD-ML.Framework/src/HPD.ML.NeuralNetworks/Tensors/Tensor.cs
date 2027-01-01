@@ -7,19 +7,28 @@ namespace HPD.ML.NeuralNetworks;
 public sealed partial class Tensor
 {
     internal Tensor(Op op, int[] sizes, Tensor[]? inputs = null, int[]? args = null, float value = 0)
+        : this(Operation.Of(op), sizes, inputs, args, value)
     {
-        Op = op;
+    }
+
+    internal Tensor(Operation operation, int[] sizes, Tensor[]? inputs = null, int[]? args = null, float value = 0)
+    {
+        Operation = operation;
         Sizes = sizes;
         Inputs = inputs ?? [];
         Args = args ?? [];
         Value = value;
         Length = Count(sizes);
+        // Inputs and weights belong to no call: one weight can serve several.
+        if (operation.Op is not (Op.Input or Op.Weight))
+            (Scope, IsBackward) = (Scope.Current, Scope.InBackward);
     }
 
     /// <summary>How many numbers it has on each axis: for a table, rows and columns.</summary>
     public IReadOnlyList<int> Shape => Sizes;
 
-    internal Op Op { get; }
+    internal Operation Operation { get; }
+    internal Op Op => Operation.Op;
 
     /// <summary>The kind of its numbers.</summary>
     internal ElementType Type { get; init; }
@@ -35,6 +44,15 @@ public sealed partial class Tensor
     internal float[]? Data { get; private init; }
     internal Loop? Loop { get; init; }
 
+    /// <summary>What a planned <see cref="Op.Move"/>, <see cref="Op.Clear"/> or cut inside an operation is about.</summary>
+    internal Moving? Moving { get; init; }
+
+    /// <summary>The call of a module that made it, or null outside all of them, and for inputs and weights.</summary>
+    internal Scope? Scope { get; private init; }
+
+    /// <summary>Whether it was made to compute a gradient. Its <see cref="Scope"/> is that of the operation it undoes.</summary>
+    internal bool IsBackward { get; private init; }
+
     /// <summary>The function that made it, for some that are more than one operation.</summary>
     internal string? Function { get; private init; }
 
@@ -45,7 +63,11 @@ public sealed partial class Tensor
     internal IEnumerable<Tensor> Links => Custom is { } custom ? Inputs.Concat(custom.Of) : Inputs;
 
     internal Tensor With(Tensor[] inputs, (Tensor[], Func<Tensor, Tensor[]>)? custom)
-        => new(Op, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Custom = custom };
+        => new(Operation, Sizes, inputs, Args, Value) { Type = Type, Data = Data, Loop = Loop, Moving = Moving, Custom = custom, Scope = Scope, IsBackward = IsBackward, Function = Function };
+
+    /// <summary>The same operation with other sizes on other inputs, as one device of several runs it.</summary>
+    internal Tensor Resized(int[] sizes, Tensor[] inputs, int[] args, Moving? moving = null)
+        => new(Operation, sizes, inputs, args, Value) { Type = Type, Data = Data, Loop = Loop, Moving = moving, Scope = Scope, IsBackward = IsBackward, Function = Function };
 
     /// <summary>One fixed number.</summary>
     public static implicit operator Tensor(float value) => Fill(value);

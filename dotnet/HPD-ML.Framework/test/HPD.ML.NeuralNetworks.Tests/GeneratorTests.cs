@@ -3,6 +3,29 @@ namespace HPD.ML.NeuralNetworks.Tests;
 /// <summary>Writing with a network: stopping, sampling, several answers and what cannot be done.</summary>
 public class GeneratorTests
 {
+    /// <summary>What a search over several texts does: each row goes on with the memory of another.</summary>
+    [Fact]
+    public void ReorderedCaches_GoOnWithTheTextOfTheRowTheyTook()
+    {
+        var network = new SmallWriter();
+        float[][] texts = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+        int[] from = [2, 2, 0];
+        float[] next = [10, 11, 0];
+        var whole = new Step(x => [network.Forward(x[0])]);
+        float[] expected = whole.Run(new Values([.. from.SelectMany((row, i) => texts[row].Append(next[i]))], 3, 4))[0].Data;
+
+        var reads = new Step(x => [network.Forward(x[0])], training: false);
+        reads.ReorderCaches(0, 0, 0); // nothing is remembered yet, so there is nothing to move
+        reads.Run(new Values([.. texts.SelectMany(t => t)], 3, 3));
+        reads.ReorderCaches(from);
+        float[] scores = reads.Run(new Values(next, 3, 1))[0].Data;
+        for (int row = 0; row < 3; row++)
+            for (int word = 0; word < 12; word++)
+                Assert.Equal(expected[(row * 4 + 3) * 12 + word], scores[row * 12 + word], 1e-4f);
+        Assert.Throws<ArgumentException>(() => reads.ReorderCaches(0, 1));
+        Assert.Throws<ArgumentException>(() => reads.ReorderCaches(0, 1, 3));
+    }
+
     // SmallWriter has 12 words and remembers 16 positions. The same weights in every test: seed 0 of the first Step.
     private static readonly int[] Prompt = [3, 1, 4, 1, 5, 9];
 
@@ -28,13 +51,14 @@ public class GeneratorTests
     }
 
     [Fact]
-    public void TheNetworkIsRecordedForTwoShapesOnly_AlsoOnLaterRuns()
+    public void TheNetworkIsRecordedOnceForEachLengthOfAPiece_AlsoOnLaterRuns()
     {
         var network = new Counting();
         var generator = new Generator(network, new() { MaxNewTokens = 5, PromptChunk = 4 });
         generator.Run([0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).Count();
         generator.Run([0, 0, 0, 0, 1]).Count();
-        Assert.Equal(2, network.Recorded);
+        // Pieces of 4, 2 and 1 words: the words left over of a prompt are no longer read one at a time.
+        Assert.Equal(3, network.Recorded);
     }
 
     [Fact]
@@ -196,7 +220,7 @@ public partial class Counting : Module
 {
     public int Recorded { get; private set; }
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         Recorded++;
         var far = Tensor.Reshape(Tensor.Range(100), 1, 1, 100) - Tensor.Reshape(x, x.Shape[0], x.Shape[1], 1) - 1f;
@@ -210,5 +234,5 @@ public partial class ForgetfulWriter : Module
     private readonly MultiHeadAttention attention = new(heads: 2, causal: true);
     private readonly Dense output = new(12);
 
-    public override Tensor Forward(Tensor x) => x | meaning | attention | output;
+    protected override Tensor Compute(Tensor x) => x | meaning | attention | output;
 }

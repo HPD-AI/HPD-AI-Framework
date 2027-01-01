@@ -53,6 +53,11 @@ public class PjrtPackageTests
             t => t.IsAssignableTo(typeof(Abstractions.ITransform)) || t.IsAssignableTo(typeof(Abstractions.ILearnedParameters)));
 }
 
+internal sealed class PjrtTheoryAttribute : TheoryAttribute
+{
+    public PjrtTheoryAttribute() => Skip = PjrtTests.Missing() is { } why ? "Not run. " + why : null;
+}
+
 internal sealed class PjrtFactAttribute : FactAttribute
 {
     public PjrtFactAttribute() => Skip = PjrtTests.Missing() is { } why ? "Not run. " + why : null;

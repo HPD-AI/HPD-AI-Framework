@@ -13,9 +13,12 @@ namespace HPD.ML.NeuralNetworks;
 public sealed partial class Positions(int most) : Module
 {
     private readonly Weight table = new() { StaysFloat = true };
-    private readonly Cache read = new();
+    private readonly Cache read = new() { PerRow = false };
 
-    public override Tensor Forward(Tensor x)
+    /// <summary>The learned numbers: positions by width.</summary>
+    public Weight Table => table;
+
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 3)
             throw new ArgumentException($"Positions takes rows, positions and width, not {x}.");

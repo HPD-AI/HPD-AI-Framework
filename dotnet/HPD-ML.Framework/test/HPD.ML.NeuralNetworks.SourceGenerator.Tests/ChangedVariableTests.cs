@@ -97,8 +97,8 @@ public class ChangedVariableTests
     }
 
     [Theory]
-    [InlineData("public partial class Net : Module { int layers; readonly Dense a; public Net() { for (int i = 0; i < 3; i++) layers++; a = new(layers); } public override Tensor Forward(Tensor x) => x * layers | a; }")]
+    [InlineData("public partial class Net : Module { int layers; readonly Dense a; public Net() { for (int i = 0; i < 3; i++) layers++; a = new(layers); } protected override Tensor Compute(Tensor x) => x * layers | a; }")]
     [InlineData("public class Mine(float rate) : Optimizer { protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory) => weight - (memory[\"speed\"] = memory[\"speed\"] * 0.9f + gradient) * rate; }")]
-    [InlineData("public partial class Net : Module { int calls; public int Count() => calls++; public override Tensor Forward(Tensor x) { int n = 0; for (int i = 0; i < 3; i++) n += i; return x * n; } }")]
+    [InlineData("public partial class Net : Module { int calls; public int Count() => calls++; protected override Tensor Compute(Tensor x) { int n = 0; for (int i = 0; i < 3; i++) n += i; return x * n; } }")]
     public void ANetworkIsNotReported(string code) => Build.Good(code);
 }

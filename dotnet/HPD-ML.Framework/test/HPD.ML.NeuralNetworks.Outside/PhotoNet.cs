@@ -11,7 +11,7 @@ public partial class PhotoNet(int classes) : Module
     readonly Dropout forget = new(0.2f);
     readonly Dense output = new(classes);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x = MaxPool(x | edges | even | Relu, 2);
         x = MaxPool(x | shapes | Relu, 2);

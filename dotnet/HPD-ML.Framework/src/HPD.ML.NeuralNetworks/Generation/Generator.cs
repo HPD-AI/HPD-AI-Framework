@@ -1,6 +1,7 @@
 namespace HPD.ML.NeuralNetworks;
 
 using System.Diagnostics;
+using System.Numerics;
 
 /// <summary>Why an answer ended.</summary>
 public enum StopReason
@@ -37,20 +38,43 @@ public sealed record GeneratedAnswer(IReadOnlyList<int> Tokens, StopReason Stopp
 /// <remarks>
 /// A generator may be used again, also while another of its runs is going on: each run has its own memory of the text.
 /// The runs are lazy: a word is computed when it is asked for.
+/// <para>
+/// With a <see cref="Placement"/>, several devices write together and give the words of one device: each has its part of
+/// the weights and of the memory of the text. It is the placement the network was trained with, or one that
+/// <c>Placement.Suggest</c> gives for writing.
+/// </para>
 /// </remarks>
 public sealed class Generator
 {
     private readonly Module _network;
     private readonly GenerationOptions _options;
     private readonly Precision _precision;
+    private readonly bool _repeatable;
+    private readonly PlacementMap? _placement;
     private Step? _spare; // of an earlier run, so that the next need not record again
 
-    public Generator(Module network, GenerationOptions? options = null, Precision precision = Precision.Float32)
+    /// <param name="network">The network to write with.</param>
+    /// <param name="options">How words are picked.</param>
+    /// <param name="precision">In how many bits an engine may compute matrix products.</param>
+    /// <param name="placement">
+    /// Which devices write together. If not given, one does: writing word by word on several is not faster unless the
+    /// network is too large for one.
+    /// </param>
+    /// <param name="repeatable">
+    /// Whether the same numbers must give the same scores to the last bit, as for <see cref="Step"/>. With false, a GPU may
+    /// write faster, and two runs with one seed, or split in other ways, may then pick other words where two are almost
+    /// equally likely.
+    /// </param>
+    public Generator(
+        Module network, GenerationOptions? options = null, Precision precision = Precision.Float32, Placement? placement = null,
+        bool repeatable = true)
     {
         ArgumentNullException.ThrowIfNull(network);
         _network = network;
         _options = options ?? new();
         _precision = precision;
+        _repeatable = repeatable;
+        _placement = placement?.Of(network);
         Filters = _options.MakeFilters();
     }
 
@@ -59,6 +83,32 @@ public sealed class Generator
     /// away or move. A run uses the list as it is when it starts.
     /// </summary>
     public IList<ITokenFilter> Filters { get; }
+
+    /// <summary>
+    /// What writing after a prompt of this length takes on each device, caches included, without writing anything: that of
+    /// reading the prompt or of one word, whichever takes more.
+    /// </summary>
+    /// <param name="promptLength">How many words the prompt has.</param>
+    public PlacementReport Report(int promptLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(promptLength);
+        var step = NewStep();
+        int rows = _options.Answers;
+        Values Words(int length) => new(new float[rows * length], rows, length);
+        var one = step.Report(Words(1));
+        int longest = Piece(promptLength);
+        if (longest == 1)
+            return one;
+        var piece = step.Report(Words(longest));
+        return piece.PeakBytes > one.PeakBytes ? piece : one;
+    }
+
+    // How many words of the prompt are read next, with so many left: a full chunk, and then the largest power of two that
+    // is left. So a prompt takes few runs, and prompts of all lengths take no more than a few shapes of steps.
+    private int Piece(int left) => left >= _options.PromptChunk ? _options.PromptChunk : 1 << BitOperations.Log2((uint)left);
+
+    private Step NewStep() => new(
+        x => [_network.Forward(x[0])], training: false, precision: _precision, placement: _placement, repeatable: _repeatable);
 
     /// <summary>The new words of the one answer to the prompt, one at a time.</summary>
     /// <param name="prompt">At least one word.</param>
@@ -107,8 +157,7 @@ public sealed class Generator
     private IEnumerable<GeneratedToken> Write(int[] prompt, ITokenFilter[] filters, CancellationToken cancel)
     {
         long started = Stopwatch.GetTimestamp();
-        var step = Interlocked.Exchange(ref _spare, null)
-            ?? new Step(x => [_network.Forward(x[0])], training: false, precision: _precision);
+        var step = Interlocked.Exchange(ref _spare, null) ?? NewStep();
         try
         {
             step.ClearCaches();
@@ -168,36 +217,52 @@ public sealed class Generator
         }
     }
 
-    // Full chunks and then one word at a time, the same text in every row. Gives the scores of the last run.
+    // In pieces, the same text in every row. Gives the scores of the last run.
     private Values ReadPrompt(Step step, int[] prompt, CancellationToken cancel)
     {
-        int rows = _options.Answers, chunk = _options.PromptChunk;
-        Values? full = null, one = null, scores = null;
+        int rows = _options.Answers;
+        var made = new Dictionary<int, Values>(); // one array for each length of a piece
+        Values? scores = null;
         for (int at = 0; at < prompt.Length;)
         {
             cancel.ThrowIfCancellationRequested();
-            int size = prompt.Length - at >= chunk ? chunk : 1;
-            var input = size == 1
-                ? one ??= new Values(new float[rows], rows, 1)
-                : full ??= new Values(new float[rows * size], rows, size);
+            int size = Piece(prompt.Length - at);
+            if (!made.TryGetValue(size, out var input))
+                made[size] = input = new Values(new float[rows * size], rows, size);
             for (int row = 0; row < rows; row++)
             for (int i = 0; i < size; i++)
                 input.Data[row * size + i] = prompt[at + i];
-            scores = step.Run(input)[0];
+            try
+            {
+                scores = step.Run(input)[0];
+            }
+            catch (ArgumentException) when (at == 0 && size > 1)
+            {
+                // A first piece that is longer than the network remembers fails before anything says how much that is.
+                // One word says it, and then the whole prompt is named. The caches are emptied before the next run.
+                step.Run(new Values(new float[rows], rows, 1));
+                CheckRoom(step, prompt.Length);
+                throw;
+            }
             at += size;
 
             if (step.Forgets)
                 throw new InvalidOperationException(
                     "A MultiHeadAttention of this network remembers nothing, so it cannot write word by word. Give it remember.");
-            if (prompt.Length > step.Room)
-                throw new ArgumentException(
-                    $"A prompt of {prompt.Length} words is longer than the {step.Room} positions that the network remembers.");
+            CheckRoom(step, prompt.Length);
             if (scores.Shape.Length != 3 || scores.Shape[0] != rows || scores.Shape[1] != size)
                 throw new InvalidOperationException(
                     $"To write, a network takes [rows, length] and gives [rows, length, words]. This one gives {scores} " +
                     $"for [{rows}, {size}].");
         }
         return scores!;
+    }
+
+    private static void CheckRoom(Step step, int prompt)
+    {
+        if (prompt > step.Room)
+            throw new ArgumentException(
+                $"A prompt of {prompt} words is longer than the {step.Room} positions that the network remembers.");
     }
 
     /// <summary>How many new words there can be at most, and what it is called when an answer gets there.</summary>

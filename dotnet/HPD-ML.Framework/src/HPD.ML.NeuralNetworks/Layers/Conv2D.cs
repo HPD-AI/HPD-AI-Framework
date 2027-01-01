@@ -14,9 +14,32 @@ namespace HPD.ML.NeuralNetworks;
 /// </param>
 public sealed partial class Conv2D(int filters, int size = 3, int stride = 1, int dilation = 1, int groups = 1) : Module
 {
-    private readonly Weight weights = new(), bias = new(Start.Zeros);
+    // A split of the filters that come out falls between two groups.
+    private readonly Weight weights = new() { Blocks = new(0, groups) },
+        bias = new(Start.Zeros) { Blocks = new(0, groups) };
 
-    public override Tensor Forward(Tensor x)
+    /// <summary>The patterns: filters, channels of one group, height and width.</summary>
+    public Weight Weights => weights;
+
+    /// <summary>What it adds, one number for each filter.</summary>
+    public Weight Bias => bias;
+
+    /// <summary>
+    /// By <see cref="Shard.Outputs"/>: each device has the filters of some of the channels that come out, with groups
+    /// whole groups of them. By <see cref="Shard.Inputs"/>: each has a part of the channels that go in, and of every
+    /// sum; with groups there is no such split, as the split by outputs shares those channels too.
+    /// </summary>
+    protected override void Splits(SplitRules splits)
+    {
+        splits.Along(Shard.Outputs, weights, 0);
+        splits.Follows(bias, 0, weights, 0);
+        if (groups == 1)
+            splits.Along(Shard.Inputs, weights, 1);
+        else
+            splits.Refuse(Shard.Inputs, "A convolution with groups is split by the channels that come out: use Shard.Outputs.");
+    }
+
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 4)
             throw new ArgumentException(

@@ -25,12 +25,13 @@ internal sealed record Variant(string Name, int[] Rows, Func<int, Use> At, bool 
 /// <summary>A case with its number of rows: what to compile and what to give it.</summary>
 internal sealed class Built
 {
-    public Built(Variant variant, int rows)
+    /// <param name="held">Which leaves are weights of the graph, not inputs. Null: none.</param>
+    public Built(Variant variant, int rows, Func<int, bool>? held = null)
     {
         Name = $"{variant.Name}, {rows} rows";
         Rows = rows;
         Use = variant.At(rows);
-        Inputs = [.. Use.Leaves.Select(l => new Tensor(Op.Input, l.Sizes))];
+        Inputs = [.. Use.Leaves.Select((l, i) => new Tensor(held?.Invoke(i) == true ? Op.Weight : Op.Input, l.Sizes))];
         Output = Use.Build(Inputs);
     }
 
@@ -40,7 +41,10 @@ internal sealed class Built
     public Tensor[] Inputs { get; }
     public Tensor Output { get; }
 
-    public Graph Forward => new(Inputs, [Output]);
+    public Graph Forward => Of(Output);
+
+    private Graph Of(params Tensor[] outputs)
+        => new([.. Inputs.Where(x => x.Op == Op.Input)], outputs, [.. Inputs.Where(x => x.Op == Op.Weight)]);
 
     /// <summary>The result, and the gradient of one number made of it for every input that has one.</summary>
     public Graph WithGradients
@@ -55,7 +59,7 @@ internal sealed class Built
             var gradients = Gradients.Core(loss, [.. wanted]);
             var lost = wanted.Where(x => !gradients.ContainsKey(x)).ToArray();
             Assert.True(lost.Length == 0 || Output.Op is Op.IsPositive or Op.Round or Op.ByteMatMul or Op.IsEqual or Op.Order, $"{Name}: there is no gradient for {lost.FirstOrDefault()}.");
-            return new(Inputs, [Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
+            return Of([Output, .. wanted.Where(gradients.ContainsKey).Select(x => gradients[x])]);
         }
     }
 
@@ -95,6 +99,32 @@ internal static class Cases
     private static Leaf Rows(params int[] sizes) => new(sizes, PerRow: true);
 
     private static Leaf Shared(params int[] sizes) => new(sizes);
+
+    /// <summary>For each place a whole number from 0 to this: one above the class, so that 0 stands for no answer.</summary>
+    private static Leaf Classes(int[] places, int classes) => new(places, Kind.Lines, PerRow: true, Slope: false, Lines: classes + 1);
+
+    private static Variant ClassLines(bool back, string name, int[] rows, int[] places, int classes)
+        => Alone(name, rows, r =>
+        {
+            int[] at = [r, .. places];
+            Func<Tensor[], Tensor> build = back
+                ? x => new(Op.ClassLossBack, [.. at, classes], [x[0], x[1] - 1f, x[2]])
+                : x => new(Op.ClassLoss, at, [x[0], x[1] - 1f]);
+            Leaf[] leaves = [Rows([.. at, classes]), Classes(at, classes)];
+            return Of(build, back ? [.. leaves, Rows(at) with { Slope = false }] : leaves);
+        });
+
+    private static IEnumerable<Variant> ClassCases(bool back)
+    {
+        string op = back ? "ClassLossBack" : "ClassLoss";
+        return
+        [
+            .. Widths.Select(w => ClassLines(back, $"{op} of {w} classes", Few, [], w)),
+            ClassLines(back, $"{op} of 60001 classes", [1], [], 60_001),
+            ClassLines(back, $"{op} of 259 classes", [257], [], 259),
+            ClassLines(back, $"{op} of rows and positions", Few, [5], 11)
+        ];
+    }
 
     /// <summary>One whole number from 0 to below this.</summary>
     private static Leaf Position(int places) => new([1], Kind.Lines, Slope: false, Lines: places);
@@ -215,6 +245,8 @@ internal static class Cases
             .. EachWidth("Order of equal numbers", (r, w) => Of(
                 x => new(Op.Order, x[0].Sizes, [RoundToWhole(x[0])]), Rows(r, w) with { Slope = false }))
         ],
+        [Op.ClassLoss] = [.. ClassCases(back: false)],
+        [Op.ClassLossBack] = [.. ClassCases(back: true)],
         [Op.MatMulTransposed] =
         [
             .. new (int Rows, int Lines, int Width)[] { (1, 1, 1), (1, 7, 5), (3, 4, 13), (1, 1001, 64), (9, 300, 33) }
