@@ -58,6 +58,39 @@ program runs, before training starts.
 | `HPDDS006` | Only one column was found. The separator is probably another one |
 | `HPDDS007` | A property that you declared names no column. Correct it |
 
+## Parquet
+
+```csharp
+var data = IDataHandle.LoadParquet("train-*.parquet");
+var model = ILearner.LightGbmRegression(House.Price, House.Size).Fit(data.Where(House.Size > 0));
+```
+
+Only the footers are read when data is opened. A row group whose statistics prove that no row matches a condition is not
+fetched; the columns of the conditions are decoded first, and the others only for the rows that remain.
+
+- **Read:** all physical types; whole and floating numbers (with `Float16`), dates, times, timestamps (`INT96` as
+  nanoseconds), decimals up to 38 digits, UUID, text, bytes, lists (also the old layouts), structs, maps,
+  `FINITE_VECTOR`.
+- **Encodings:** plain, dictionary, RLE, the three delta encodings and byte stream split. Data pages of both versions.
+- **Compression:** none, Snappy, gzip, Zstandard, LZ4 and LZ4_RAW.
+- **Refused with an error that says so:** encrypted files, Brotli and LZO, ALP, `INTERVAL`, `VARIANT`, decimals over 38
+  digits, 12-byte timestamps, levels that are bit-packed, and `INT96` times outside 1677 to 2262. A column that is not
+  read can be left out with `ParquetOptions.Columns`.
+- An annotation that is unknown, or does not fit its column, is ignored: the column is read as it is stored.
+- Page checksums are not verified.
+
+A list has no size in Parquet. To read one as a vector, say its size, and every row is checked:
+`new ParquetOptions { Vectors = new Dictionary<string, int> { ["embedding"] = 768 } }`.
+
+Several files are one data. Columns match by name and types may only widen. A column that a file lacks is an error
+unless `ParquetOptions.Schema` allows missing columns.
+
+A saved read position is refused when a file's footer or length has changed. A change of values that leaves both as they
+were is not noticed.
+
+A file is untrusted input. `ParquetOptions` bounds the footer, pages, dictionaries, nesting and the memory for one row
+group. Bytes in storage of your own are read through `IRandomAccessSource`.
+
 ## Missing values
 
 A blank field in a CSV file, and a property that is null or absent in a JSON file, is a missing value. NaN is a number
