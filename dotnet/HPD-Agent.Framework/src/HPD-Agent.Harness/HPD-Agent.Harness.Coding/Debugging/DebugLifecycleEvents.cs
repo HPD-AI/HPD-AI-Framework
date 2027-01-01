@@ -320,7 +320,7 @@ public sealed record DebugSessionStoppedEvent : AgentDebugSessionEvent
 [EventType("DEBUG_PRIMARY_STOP_AVAILABLE")]
 public sealed record DebugPrimaryStopAvailableEvent : AgentDebugSessionEvent
 {
-    public required int AdapterThreadId { get; init; }
+    public int? AdapterThreadId { get; init; }
     public required long SuspensionEpoch { get; init; }
     public required string Reason { get; init; }
     public string? Description { get; init; }

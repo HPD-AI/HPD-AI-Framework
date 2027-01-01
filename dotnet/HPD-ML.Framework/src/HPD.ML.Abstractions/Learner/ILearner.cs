@@ -8,7 +8,7 @@ namespace HPD.ML.Abstractions;
 /// </remarks>
 public interface ILearner
 {
-    ISchema GetOutputSchema(ISchema inputSchema);
+    DataSchema GetOutputSchema(DataSchema inputSchema);
 
     /// <summary>Trains, and returns when it is done. FitAsync, for every learner, does this in the background.</summary>
     /// <param name="input">The rows to learn from, and what else training may use.</param>

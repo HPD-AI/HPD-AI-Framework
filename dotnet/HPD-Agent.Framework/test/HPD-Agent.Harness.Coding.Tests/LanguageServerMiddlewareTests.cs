@@ -236,6 +236,7 @@ public sealed class LanguageServerMiddlewareTests
                 .Which.Should().Match<LanguageServerWatchedFileChangeRequest>(request =>
                     request.Path == Path.GetFullPath(path, Directory.GetCurrentDirectory()) &&
                     request.Kind == LanguageServerWatchedFileChangeKind.Changed);
+            service.Order.Should().EndWith(["saved", "watched", "asked"], "a server may read the files again on it, and has to know the new text by then");
             coordinator.Captured.OfType<LanguageServerWatchedFileChangedEvent>()
                 .Should().ContainSingle(evt => evt.ChangeKind == LanguageServerWatchedFileChangeKind.Changed);
             coordinator.Captured.OfType<LanguageServerDiagnosticsReceivedEvent>()
@@ -468,6 +469,60 @@ public sealed class LanguageServerMiddlewareTests
                 .And.Contain("No language server checked this file")
                 .And.Contain("'csharp-ls' is neither in the project nor on the PATH.");
             second.Result.Should().Be("<edit_result />");
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterFunctionAsync_SaysOnceWhatWentWrongInTheServer_WhenItFoundNoError(bool error)
+    {
+        var tempRoot = CreateTempRoot();
+        var path = Path.Combine(tempRoot, "A.kt");
+        await File.WriteAllTextAsync(path, "class A\n");
+        var service = new FakeLanguageServerService
+        {
+            HasServer = true,
+            Diagnostics =
+            [
+                new LanguageServerDiagnosticSet
+                {
+                    Path = path,
+                    ServerId = "kotlin-lsp",
+                    Source = LanguageServerDiagnosticSource.Publish,
+                    Diagnostics = error ? [new LanguageServerDiagnostic { Severity = LanguageServerDiagnosticSeverity.Error, Message = "Wrong." }] : [],
+                    Trouble = "Could not load the project."
+                }
+            ]
+        };
+        var middleware = CodingLanguageServerMiddleware.CreateForTesting(new LanguageServerOptions(), service);
+        var agentContext = CreateAgentContext(new CapturingEventCoordinator());
+        var mutation = new CodingFileMutationSnapshot
+        {
+            ToolName = "EditFile",
+            Path = path,
+            Kind = CodingFileMutationKind.Changed,
+            Text = "class A\n",
+            LastWriteTimeUtc = DateTimeOffset.UtcNow
+        };
+
+        try
+        {
+            var first = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(first, CancellationToken.None);
+            var second = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(second, CancellationToken.None);
+
+            if (error)
+                first.Result.Should().BeOfType<string>().Which.Should().Contain("Wrong.").And.NotContain("Could not load the project.");
+            else
+                first.Result.Should().BeOfType<string>().Which.Should().Contain(
+                    "kotlin-lsp found no error in this file, but could not check it properly: Could not load the project.");
+            second.Result.Should().BeOfType<string>().Which.Should().Contain("status=\"available\"").And.NotContain("Could not load the project.");
         }
         finally
         {
@@ -758,6 +813,30 @@ public sealed class LanguageServerMiddlewareTests
         client.DynamicRegistrations["diagnostics-1"].Identifier.Should().Be("eslint");
         client.DynamicRegistrations["diagnostics-1"].WorkspaceDiagnostics.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("""[{"globPattern":"**/gleam.toml"}]""", "/w/src/a.gleam", false)]
+    [InlineData("""[{"globPattern":"**/gleam.toml"}]""", "/w/gleam.toml", true)]
+    [InlineData("""[{"globPattern":"**/gleam.toml","kind":4}]""", "/w/gleam.toml", false)]
+    [InlineData("""[{"globPattern":"**/*.{ex,exs}"}]""", "/w/lib/a.exs", true)]
+    [InlineData("""[{"globPattern":"**/*.{ex,exs}"}]""", "/w/lib/a.exsx", false)]
+    [InlineData("""[{"globPattern":"/w/src/**/*.{e,h}rl"}]""", "/w/src/deep/a.hrl", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w","pattern":"*.[ch]"}}]""", "/w/a.c", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w","pattern":"*.[ch]"}}]""", "/w/deep/a.c", false)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w/one/","pattern":"**/*.json"}}]""", "/w/one/deep/a.json", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///w/one","pattern":"**/*.json"}}]""", "/w/one-more/a.json", false)]
+    [InlineData("""[{"globPattern":{"baseUri":{"uri":"file:///w/one","name":"one"},"pattern":"*.json"}}]""", "/w/two/a.json", false)]
+    [InlineData("""[{"globPattern":{"baseUri":{"uri":"file:///w/one","name":"one"},"pattern":"*.json"}}]""", "/w/one/a.json", true)]
+    [InlineData("""[{"globPattern":{"baseUri":"file:///c%3A/w","pattern":"*.json"}}]""", "/C:/w/a.json", true)]
+    [InlineData("""[{"globPattern":"**/a,b"}]""", "/w/a", false)]
+    [InlineData("""[{"globPattern":"**/[a"}]""", "/w/b", true)]
+    public void ProtocolClient_TellsAServerOnlyOfTheFilesItWatches(string watchers, string path, bool told) =>
+        LanguageServerProtocolClient.Watches(JsonNode.Parse(watchers)!.AsArray(), new LanguageServerWatchedFileChangeRequest
+        {
+            Path = path,
+            Uri = "file://" + path,
+            Kind = LanguageServerWatchedFileChangeKind.Changed
+        }).Should().Be(told);
 
     [Fact]
     public void ProtocolClient_WorkspaceCapableDynamicRegistrationStillServesDocumentDiagnostics()
@@ -1142,6 +1221,7 @@ public sealed class LanguageServerMiddlewareTests
             {
                 Path = path,
                 Uri = uri,
+                LanguageId = "csharp",
                 Text = correctedText,
                 Version = 1
             }, timeout.Token);
@@ -1893,6 +1973,7 @@ public sealed class LanguageServerMiddlewareTests
         public List<LanguageServerDocumentCloseRequest> CloseRequests { get; } = [];
         public List<LanguageServerWatchedFileChangeRequest> WatchedFileChangeRequests { get; } = [];
         public List<LanguageServerDiagnosticRequest> DiagnosticRequests { get; } = [];
+        public List<string> Order { get; } = [];
 
         public ValueTask<IReadOnlyList<LanguageServerStatus>> GetStatusAsync(CancellationToken cancellationToken = default)
             => ValueTask.FromResult(Statuses);
@@ -1955,6 +2036,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerDocumentSaveRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("saved");
             SaveRequests.Add(request);
             return ValueTask.CompletedTask;
         }
@@ -1971,6 +2053,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerWatchedFileChangeRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("watched");
             WatchedFileChangeRequests.Add(request);
             return ValueTask.CompletedTask;
         }
@@ -1979,6 +2062,7 @@ public sealed class LanguageServerMiddlewareTests
             LanguageServerDiagnosticRequest request,
             CancellationToken cancellationToken = default)
         {
+            Order.Add("asked");
             DiagnosticRequests.Add(request);
             return ValueTask.FromResult(Diagnostics);
         }

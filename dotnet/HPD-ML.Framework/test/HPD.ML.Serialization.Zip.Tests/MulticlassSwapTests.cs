@@ -2,6 +2,7 @@ namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 using HPD.ML.Evaluation;
 using HPD.ML.LightGBM;
 using HPD.ML.LightGBM.Tests;
@@ -28,7 +29,7 @@ public class MulticlassSwapTests
             int c = random.Next(3);
             (height[i], weight[i], size[i]) = (155 + 15 * c + random.Next(16), 50 + 18 * c + random.Next(20), Sizes[c]);
         }
-        return InMemoryDataHandle.FromColumns(("Height", height), ("Weight", weight), ("Size", size));
+        return Table.From(("Height", height), ("Weight", weight), ("Size", size));
     }
 
     private static ILearner Pipeline(ILearner last)
@@ -51,32 +52,29 @@ public class MulticlassSwapTests
     {
         var lightGbm = Pipeline(ILearner.LightGbmMulticlass(3));
         var test = Shirts(200, seed: 2);
-        var expected = lightGbm.Fit(Shirts(400, seed: 1)).Apply(test).Materialize();
+        var expected = lightGbm.Fit(Shirts(400, seed: 1)).Apply(test).ToTable();
 
         foreach (var pipeline in new[] { lightGbm }.Concat(Own.Select(Pipeline)))
         {
             RoundTrip.AssertSameSchema(expected.Schema, pipeline.GetOutputSchema(test.Schema));
             var model = pipeline.Fit(Shirts(400, seed: 1));
-            var scored = model.Apply(test).Materialize();
+            var scored = model.Apply(test).ToTable();
             RoundTrip.AssertSameSchema(expected.Schema, scored.Schema);
 
-            using (var cursor = scored.GetCursor(["Score", "PredictedLabel"]))
-            {
-                Assert.True(cursor.MoveNext());
-                Assert.IsType<float[]>(cursor.Current.GetValue<object>("Score"));
-                Assert.IsType<uint>(cursor.Current.GetValue<object>("PredictedLabel"));
-            }
+            var score = scored.ReadValues("Score")[0];
+            Assert.IsType<float[]>(score);
+            Assert.IsType<uint>(scored.ReadValues("PredictedLabel")[0]);
 
-            using var metrics = new MulticlassMetricsTransform().Apply(scored).GetCursor(["MicroAccuracy", "LogLossReduction"]);
-            Assert.True(metrics.MoveNext());
-            Assert.InRange(metrics.Current.GetValue<double>("MicroAccuracy"), 0.9, 1);
-            Assert.InRange(metrics.Current.GetValue<double>("LogLossReduction"), 0.7, 1);
-            using var matrix = new ConfusionMatrixTransform("Size", "PredictedSize").Apply(scored).GetCursor(["TrueLabel", "PredictedLabel", "Count"]);
-            int right = 0;
-            while (matrix.MoveNext())
-                if (matrix.Current.GetValue<string>("TrueLabel") == matrix.Current.GetValue<string>("PredictedLabel"))
-                    right += matrix.Current.GetValue<int>("Count");
-            Assert.Equal(metrics.Current.GetValue<double>("MicroAccuracy"), right / 200.0, 1e-12);
+            var metrics = new MulticlassMetricsTransform().Apply(scored);
+            double accuracy = metrics.ReadDoubles("MicroAccuracy")[0];
+            Assert.InRange(accuracy, 0.9, 1);
+            Assert.InRange(metrics.ReadDoubles("LogLossReduction")[0], 0.7, 1);
+            var matrix = new ConfusionMatrixTransform("Size", "PredictedSize").Apply(scored);
+            var trueLabels = matrix.ReadTexts("TrueLabel");
+            var predicted = matrix.ReadTexts("PredictedLabel");
+            var counts = matrix.ReadDoubles("Count");
+            double right = trueLabels.Select((label, i) => label == predicted[i] ? counts[i] : 0).Sum();
+            Assert.Equal(accuracy, right / 200.0, 1e-12);
 
             RoundTrip.AssertSame(model, RoundTrip.SaveAndLoad(model), test);
         }
@@ -95,12 +93,8 @@ public class MulticlassSwapTests
         {
             uint[][] answers = [.. labels.Select(label =>
             {
-                var data = InMemoryDataHandle.FromColumns(("Features", features), ("Label", label));
-                using var cursor = learner.Fit(data).Apply(data).GetCursor(["PredictedLabel"]);
-                var given = new List<uint>();
-                while (cursor.MoveNext())
-                    given.Add(cursor.Current.GetValue<uint>("PredictedLabel"));
-                return given.ToArray();
+                var data = Table.From(("Features", features), ("Label", label));
+                return learner.Fit(data).Apply(data).Values<uint>("PredictedLabel").ToArray();
             })];
             Assert.Equal(classes.Select(c => (uint)c), answers[0]);
             Assert.All(answers, a => Assert.Equal(answers[0], a));

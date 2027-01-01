@@ -1,3 +1,4 @@
+using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 namespace HPD.ML.Core.Tests;
@@ -11,15 +12,15 @@ public class ColumnCopyTransformTests
         var transform = new ColumnCopyTransform("Id", "Id_copy");
         var schema = transform.GetOutputSchema(source.Schema);
 
-        Assert.NotNull(schema.FindByName("Id"));
-        Assert.NotNull(schema.FindByName("Id_copy"));
-        Assert.Equal(source.Schema.Columns.Count + 1, schema.Columns.Count);
+        Assert.NotNull(schema.Find("Id"));
+        Assert.NotNull(schema.Find("Id_copy"));
+        Assert.Equal(source.Schema.Count + 1, schema.Count);
     }
 
     [Fact]
     public void Apply_CopiedColumnHasSameValues()
     {
-        var source = InMemoryDataHandle.FromColumns(("Id", new int[] { 1, 2, 3 }));
+        var source = Table.From(("Id", new int[] { 1, 2, 3 }));
         var transform = new ColumnCopyTransform("Id", "Id_copy");
         var result = transform.Apply(source);
 
@@ -41,17 +42,13 @@ public class ColumnCopyTransformTests
     [Fact]
     public void CopiedColumn_InheritsAnnotations()
     {
-        var annotations = AnnotationSet.Empty.With("role:Label", true);
-        var schema = new Schema([new Column("Label", FieldType.Scalar<float>(), annotations)]);
-        var handle = new InMemoryDataHandle(schema, new Dictionary<string, Array>
-        {
-            ["Label"] = new float[] { 1f },
-        });
+        var schema = new DataSchema(new DataField("Label", DataType.Float32, AnnotationSet.Empty.With("role:Label", true)));
+        var handle = Table.From(schema, [new ColumnBatch(schema, [ColumnData.From<float>([1f])])]);
 
         var transform = new ColumnCopyTransform("Label", "Label_copy");
         var outSchema = transform.GetOutputSchema(handle.Schema);
 
-        var copy = outSchema.FindByName("Label_copy");
+        var copy = outSchema.Find("Label_copy");
         Assert.NotNull(copy);
         Assert.True(copy.Annotations.TryGetValue<bool>("role:Label", out var v));
         Assert.True(v);

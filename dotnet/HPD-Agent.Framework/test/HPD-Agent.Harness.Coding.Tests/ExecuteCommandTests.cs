@@ -500,6 +500,28 @@ public sealed class ExecuteCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteCommand_TellsWhatTheEnvironmentKnowsOfAFailure()
+    {
+        var runner = new FakeProcessProvider
+        {
+            Result = CreateResult(stdout: "", stderr: "denied", exitCode: 1) with
+            {
+                Diagnostics =
+                [
+                    new("SandboxNotPrepared", ConditionStatus.True, "Closed", "The user opens it once.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Warning),
+                    new("Other", ConditionStatus.True, "Fine", "Nothing to say.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Info),
+                ],
+            },
+        };
+
+        var result = (await CodingHarnessTestFactory.Create().ExecuteCommandCore(
+            context: CreateContext(runner), command: "git status", timeoutMilliseconds: 1_000)).ToString();
+
+        result.Should().Contain("<environment_note>The user opens it once.</environment_note>");
+        result.Should().NotContain("Nothing to say.");
+    }
+
+    [Fact]
     public async Task ExecuteCommand_ForegroundRun_UsesProcessProviderAndFormatsOutput()
     {
         var runner = new FakeProcessProvider
@@ -800,7 +822,10 @@ public sealed class ExecuteCommandTests : IDisposable
             context: CreateContext(runner, operations: registry, sessionId: $"other-{Guid.NewGuid():N}"));
         otherSessionList.ToString().Should().Contain("count=\"0\"");
 
-        completion.SetResult(CreateResult(stdout: "server ready\n", exitCode: 0));
+        completion.SetResult(CreateResult(stdout: "server ready\n", exitCode: 0) with
+        {
+            Diagnostics = [new("Known", ConditionStatus.True, "Known", "The place knows more.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Warning)],
+        });
         await registry.WhenIdleAsync();
 
         var read = await toolharness.ExecuteCommandCore(
@@ -810,6 +835,7 @@ public sealed class ExecuteCommandTests : IDisposable
         var readXml = read.ToString();
         readXml.Should().Contain("server ready");
         readXml.Should().Contain("status=\"completed\"");
+        readXml.Should().Contain("<environment_note>The place knows more.</environment_note>");
     }
 
     [Fact]
@@ -1140,7 +1166,7 @@ public sealed class ExecuteCommandTests : IDisposable
         {
             Completion = completion.Task
         };
-        var registry = new TestOperationRegistry(startTasks: false);
+        var registry = new TestOperationRegistry();
         var toolharness = CodingHarnessTestFactory.Create(executeCommandOptions: new ExecuteCommandOptions
         {
             BackgroundStartSettleDelay = TimeSpan.FromMilliseconds(1)
@@ -1165,11 +1191,9 @@ public sealed class ExecuteCommandTests : IDisposable
 
         runner.LastHandle!.StopCalls.Should().Be(1);
         stop.ToString().Should().Contain("completion_kind=\"stopped\"");
+        await registry.WhenIdleAsync();
         registry.LastSnapshot.Should().NotBeNull();
-        registry.LastSnapshot!.Metadata.Should().ContainKey("operation.notification.suppressed")
-            .WhoseValue.Should().Be("true");
-        registry.LastSnapshot.Metadata.Should().ContainKey("operation.notification.suppressionReason")
-            .WhoseValue.Should().Be("handled-by-foreground-stop");
+        registry.LastSnapshot!.Completion!.AlreadyAnswered.Should().BeTrue("the agent stopped it itself");
 
         var secondStop = await toolharness.ExecuteCommandCore(
             action: ExecuteCommandAction.Stop,

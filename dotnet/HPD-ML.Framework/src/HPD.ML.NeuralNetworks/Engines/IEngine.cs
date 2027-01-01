@@ -53,7 +53,8 @@ internal interface IPrepared : IDisposable
     /// outputs must be other ones than those of the inputs; if it fails, they may be half filled. When all of it has
     /// succeeded, and only then, the held values change as <see cref="Graph.Updates"/> says, except those whose guard is
     /// not finite. A held value of an update
-    /// that may be done in place is lost if the run fails: all of its numbers are then 0.
+    /// that may be done in place is lost if the run fails: all of its numbers are then 0. That of an update with
+    /// <see cref="Update.Donate"/> may be lost too, if the engine took its memory: reading it then throws.
     /// </summary>
     /// <remarks>It makes no arrays that grow with the size of the numbers: training would leave them behind at every step.</remarks>
     void Run(IReadOnlyList<float[]> inputs, Held held, float[][] outputs);

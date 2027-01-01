@@ -45,12 +45,7 @@ public class RealLearnerTests
         // An ordinary model, and the score is that of an ordinary cross-validation.
         Assert.Equal(Rmse(result.Learner.Fit(train), test), Rmse(result.Model, test));
         var folds = CrossValidator.Evaluate(train, result.Learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1).Folds;
-        Assert.Equal(result.Best.FoldScores, folds.Select(f =>
-        {
-            using var cursor = f.Metrics.GetCursor(["RMSE"]);
-            Assert.True(cursor.MoveNext());
-            return cursor.Current.GetValue<double>("RMSE");
-        }));
+        Assert.Equal(result.Best.FoldScores, folds.Select(f => Assert.Single(f.Metrics.ReadDoubles("RMSE"))));
 
         Assert.Equal(result.Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)), Search().Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)));
     }

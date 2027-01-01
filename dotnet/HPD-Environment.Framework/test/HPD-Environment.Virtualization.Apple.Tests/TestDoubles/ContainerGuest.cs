@@ -147,7 +147,10 @@ internal sealed class ContainerGuest(string image) : IAppleVirtualizationHelperC
             AppContext.BaseDirectory, "../../../../../src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/hpd-guest-agent/src/hpd_guest_agent.py"));
         List<string> arguments =
         [
-            "run", "--rm", "-i", "--name", _name, "--privileged", "--user", "0", "--env", "HPD_GUEST_AGENT_STATE_DIR=/run/hpd-guest-agent",
+            "run", "--rm", "-i",
+            // A disk, as a virtual machine has one.
+            "--volume", "/var/tmp",
+            "--name", _name, "--privileged", "--user", "0", "--env", "HPD_GUEST_AGENT_STATE_DIR=/run/hpd-guest-agent",
             "--mount", $"type=bind,source={agent},target=/hpd/hpd_guest_agent.py,readonly",
         ];
         foreach (var share in _shares)

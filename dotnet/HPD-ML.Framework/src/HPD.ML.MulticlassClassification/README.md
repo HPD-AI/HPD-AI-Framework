@@ -46,8 +46,8 @@ Console.WriteLine(model.Apply(check).MulticlassMetrics("Size").MicroAccuracy); /
 
 model.Save("shirts.hpdml");
 var answer = IModel.Load("shirts.hpdml").PredictOne(("Height", 178), ("Weight", 74));
-Console.WriteLine(sizes[answer.GetValue<int>("PredictedLabel")]);       // the most probable size
-Console.WriteLine(string.Join(" ", answer.GetValue<float[]>("Score"))); // the probability of each size
+Console.WriteLine(sizes[answer.Get<uint>("PredictedLabel")]);      // the most probable size
+Console.WriteLine(string.Join(" ", answer.Get<float[]>("Score")));  // the probability of each size
 ```
 
 ## Which learner

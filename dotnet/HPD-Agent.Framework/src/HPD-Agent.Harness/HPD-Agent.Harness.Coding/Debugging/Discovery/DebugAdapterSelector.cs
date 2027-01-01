@@ -85,10 +85,17 @@ public sealed record DebugAdapterSelectionResult
                 $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
                 $"{commands} was not found or was built without Python.",
-            Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
+            StandardDebugAdapterFactory.CannotSeeProcesses =>
                 $"{commands} cannot see the processes here. A sandbox in a container needs Linux 6.12 or later, with Landlock, for it.",
+            StandardDebugAdapterFactory.OpenToOthers =>
+                $"{commands} listens on a port, and here other programs of this machine could use it to run code as the agent. " +
+                "It needs a container, or on Linux a sandbox without all of the internet.",
+            StandardDebugAdapterFactory.CannotUseSockets =>
+                $"{commands} needs Unix sockets, which programs may not use here.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
+            "ADAPTER_DID_NOT_ANSWER" =>
+                $"{commands} started and did not answer in {EnvironmentDebugAdapterToolResolver.ProbeTimeout.TotalSeconds:0} seconds. It may be faster the next time.",
             "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY" => $"the environment's limits do not let {commands} start.",
             "PROCESS_EXECUTION_BINDING_UNAVAILABLE" => "the environment does not run programs.",
             _ => "it is not trusted here."
@@ -154,7 +161,8 @@ public sealed class DebugAdapterSelector(
                 context.ProjectMarkerFingerprint,
                 effectiveResolution.PolicyRevision,
                 trustDecision.PolicyRevision,
-                context.Resolution.EndpointCatalogRevision);
+                context.Resolution.ProcessSandbox.Mode,
+                context.Resolution.ProcessSandbox.Network.Mode);
             var availability = await availabilityCache.GetOrProbeAsync(
                 key,
                 token => factory.ProbeAsync(entry.Descriptor, effectiveResolution, token),
@@ -184,7 +192,7 @@ public sealed class DebugAdapterSelector(
         DebugAdapterSelectionContext context,
         bool applyClassifier = true)
     {
-        const DebugTargetKind attachKinds = DebugTargetKind.Process | DebugTargetKind.RegisteredRemoteEndpoint;
+        const DebugTargetKind attachKinds = DebugTargetKind.Process;
         if (context.Operation == DebugAdapterSelectionOperation.Attach && (context.TargetKind & attachKinds) == 0)
             return false;
         if (context.Operation == DebugAdapterSelectionOperation.Launch && (context.TargetKind & ~attachKinds) == 0)

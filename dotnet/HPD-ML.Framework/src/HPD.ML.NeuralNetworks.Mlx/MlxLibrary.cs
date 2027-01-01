@@ -138,6 +138,17 @@ internal sealed unsafe class MlxLibrary
         return (long)peak;
     }
 
+    /// <summary>
+    /// The bytes of arrays above which MLX waits for what runs, and lets go of what that held, before it goes on; for the
+    /// tests. Gives the limit from before.
+    /// </summary>
+    internal static unsafe long MemoryLimit(long bytes)
+    {
+        nuint before;
+        Check(mlx_set_memory_limit(&before, (nuint)bytes), "limit the memory");
+        return (long)Math.Min((ulong)before, long.MaxValue);
+    }
+
     /// <summary>Throws what MLX said, if a call did not succeed.</summary>
     public static void Check(int status, string what)
     {

@@ -60,22 +60,22 @@ public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawab
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        return new SchemaBuilder()
-            .AddColumn<double>("AUC")
-            .AddColumn<double>("Accuracy")
-            .AddColumn<double>("F1Score")
-            .AddColumn<double>("Precision")
-            .AddColumn<double>("Recall")
-            .AddColumn<double>("LogLoss")
-            .AddColumn<double>("LogLossReduction")
-            .AddColumn<double>("PositivePrecision")
-            .AddColumn<double>("PositiveRecall")
-            .AddColumn<double>("NegativePrecision")
-            .AddColumn<double>("NegativeRecall")
-            .Build();
-    }
+    private static readonly DataField[] Added =
+    [
+        new("AUC", DataType.Float64),
+        new("Accuracy", DataType.Float64),
+        new("F1Score", DataType.Float64),
+        new("Precision", DataType.Float64),
+        new("Recall", DataType.Float64),
+        new("LogLoss", DataType.Float64),
+        new("LogLossReduction", DataType.Float64),
+        new("PositivePrecision", DataType.Float64),
+        new("PositiveRecall", DataType.Float64),
+        new("NegativePrecision", DataType.Float64),
+        new("NegativeRecall", DataType.Float64)
+    ];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => new(Added);
 
     private (List<bool> Labels, List<double> Scores, List<double> Probabilities, List<bool> Predictions) Read(IDataHandle input)
     {
@@ -86,7 +86,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawab
             columns.Add(_predictedLabelColumn);
         foreach (var column in columns)
         {
-            if (input.Schema.FindByName(column) is null)
+            if (input.Schema.Find(column) is null)
                 throw new InvalidOperationException(
                     $"Binary classification metrics require column '{column}', which the input does not have." +
                     (column == _probabilityColumn ? " If the model gives no probability, pass probabilityColumn: null." : ""));
@@ -97,22 +97,24 @@ public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawab
         var probabilities = new List<double>();
         var predictions = new List<bool>();
 
-        using var cursor = input.GetCursor(columns);
-        while (cursor.MoveNext())
-        {
-            labels.Add(YesNo.Read(cursor.Current, labels.Count, _labelColumn));
-            scores.Add(cursor.Current.GetValue<double>(_scoreColumn));
+        foreach (var batch in input.Batches(new() { Columns = [.. columns.Distinct()] }))
+            using (batch)
+            {
+                labels.AddRange(batch.ReadYesNo(_labelColumn));
+                scores.AddRange(batch.ReadDoubles(_scoreColumn));
 
-            double probability = _probabilityColumn is null ? double.NaN : cursor.Current.GetValue<double>(_probabilityColumn);
-            if (_probabilityColumn is not null && probability is not (>= 0 and <= 1))
-                throw new InvalidOperationException(
-                    $"Column '{_probabilityColumn}' must hold probabilities between 0 and 1, but row {probabilities.Count} is {probability}.");
-            probabilities.Add(probability);
-
-            predictions.Add(_threshold is { } threshold
-                ? probability >= threshold
-                : YesNo.Read(cursor.Current, predictions.Count, _predictedLabelColumn));
-        }
+                var given = _probabilityColumn is null ? null : batch.ReadDoubles(_probabilityColumn);
+                var decided = _threshold is null ? batch.ReadYesNo(_predictedLabelColumn) : null;
+                for (int row = 0; row < batch.Rows; row++)
+                {
+                    double probability = given?[row] ?? double.NaN;
+                    if (given is not null && probability is not (>= 0 and <= 1))
+                        throw new InvalidOperationException(FormattableString.Invariant(
+                            $"Column '{_probabilityColumn}' must hold probabilities between 0 and 1, but row {batch.Sources[row].Row} is {probability}."));
+                    probabilities.Add(probability);
+                    predictions.Add(_threshold is { } threshold ? probability >= threshold : decided![row]);
+                }
+            }
 
         return (labels, scores, probabilities, predictions);
     }
@@ -151,7 +153,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawab
         double baselineLogLoss = ComputeBaselineLogLoss(labels);
         double logLossReduction = baselineLogLoss > 0 ? 1.0 - logLoss / baselineLogLoss : 0;
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("AUC", new[] { auc }),
             ("Accuracy", new[] { accuracy }),
             ("F1Score", new[] { f1 }),
@@ -273,7 +275,7 @@ public sealed class BinaryClassificationMetricsTransform : ITransform, IRedrawab
 
     private IDataHandle EmptyResult()
     {
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("AUC", new double[] { 0 }),
             ("Accuracy", new double[] { 0 }),
             ("F1Score", new double[] { 0 }),

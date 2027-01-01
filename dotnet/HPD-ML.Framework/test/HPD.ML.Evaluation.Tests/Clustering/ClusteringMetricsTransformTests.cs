@@ -1,5 +1,8 @@
 namespace HPD.ML.Evaluation.Tests;
 
+using HPD.ML.Abstractions;
+using HPD.ML.Core;
+
 public class ClusteringMetricsTransformTests
 {
     [Fact]
@@ -107,22 +110,24 @@ public class ClusteringMetricsTransformTests
     {
         var transform = new ClusteringMetricsTransform();
         var schema = transform.GetOutputSchema(
-            new HPD.ML.Core.SchemaBuilder().AddColumn<float>("dummy").Build());
+            new DataSchema(new DataField("dummy", DataType.Float32)));
 
         foreach (var name in new[] { "NormalizedMutualInformation", "AverageDistance", "DaviesBouldinIndex" })
-            Assert.NotNull(schema.FindByName(name));
+            Assert.NotNull(schema.Find(name));
     }
 
     private static readonly float[][] TwoPairsAndOneFarAway = [[0, 0], [0, 1], [10, 0], [10, 1], [500, 500]];
 
-    private static HPD.ML.Abstractions.IDataHandle Clusters(uint[] clusters, bool told)
+    private static Table Clusters(uint[] clusters, bool told)
     {
-        var column = new HPD.ML.Core.Column("PredictedLabel", HPD.ML.Core.FieldType.Scalar<uint>(),
-            told ? HPD.ML.Core.AnnotationSet.Empty.With("role:NoiseLabel", 0) : HPD.ML.Core.AnnotationSet.Empty);
-        var rest = TestHelper.Data(("Label", new[] { 1, 1, 2, 2, 0 }), ("Features", TwoPairsAndOneFarAway));
-        return new HPD.ML.Core.InMemoryDataHandle(
-            new HPD.ML.Core.Schema([.. rest.Schema.Columns, column]),
-            new() { ["Label"] = new[] { 1, 1, 2, 2, 0 }, ["Features"] = TwoPairsAndOneFarAway, ["PredictedLabel"] = clusters });
+        var schema = new DataSchema(
+            new("Label", DataType.Int32),
+            new("Features", DataType.Vector(DataType.Float32, 2)),
+            new("PredictedLabel", DataType.UInt32, told ? AnnotationSet.Empty.With("role:NoiseLabel", 0) : AnnotationSet.Empty));
+        return Table.From(schema, [new ColumnBatch(schema,
+        [
+            ColumnData.From<int>([1, 1, 2, 2, 0]), ColumnData.FromArray(TwoPairsAndOneFarAway), ColumnData.From<uint>(clusters)
+        ])]);
     }
 
     [Fact]

@@ -21,9 +21,7 @@ public class TypeConvertTests
         var data = TestHelper.Data(("V", new float[] { 3.14f }));
         var transform = new TypeConvertTransform("V", typeof(double));
         var result = transform.Apply(data);
-        using var cursor = result.GetCursor(["V"]);
-        cursor.MoveNext();
-        var val = cursor.Current.GetValue<double>("V");
+        var val = Assert.IsType<double>(Assert.Single(TestHelper.CollectObject(result, "V")));
         Assert.Equal(3.14, val, 0.01);
     }
 
@@ -40,18 +38,18 @@ public class TypeConvertTests
     [Fact]
     public void TypeConvert_Schema_UpdatesType()
     {
-        var schema = new SchemaBuilder().AddColumn<int>("V").Build();
+        var schema = new DataSchema(new DataField("V", DataType.Int32));
         var transform = new TypeConvertTransform("V", typeof(double));
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.Equal(typeof(double), outSchema.FindByName("V")!.Type.ClrType);
+        Assert.Equal(DataType.Float64, outSchema.Find("V")!.Type);
     }
 
     [Fact]
     public void TypeConvert_GenericFactory()
     {
         var transform = TypeConvertTransform.To<float>("V");
-        var schema = new SchemaBuilder().AddColumn<int>("V").Build();
+        var schema = new DataSchema(new DataField("V", DataType.Int32));
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.Equal(typeof(float), outSchema.FindByName("V")!.Type.ClrType);
+        Assert.Equal(DataType.Float32, outSchema.Find("V")!.Type);
     }
 }

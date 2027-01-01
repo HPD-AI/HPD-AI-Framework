@@ -46,7 +46,7 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
 
     private string? GroupColumn => _options.Objective == LightGbmObjective.Ranking ? _options.GroupColumn : null;
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
         // Create a dummy ensemble to get the output schema shape
         var mode = ObjectiveToOutputMode(_options.Objective);
@@ -77,6 +77,9 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
         NativeHelper.EnsureLibraryLoads();
 
         var paramString = _options.ToParameterString();
+
+        // Until the booster is freed, LightGBM's thread count must stay this one.
+        using var threads = NativeThreads.Use(_options.NumberOfThreads, ct);
 
         // ── Build native datasets ──
         using var trainDataset = DatasetBuilder.Build(

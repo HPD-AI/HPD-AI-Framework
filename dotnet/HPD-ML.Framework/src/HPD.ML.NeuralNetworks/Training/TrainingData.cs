@@ -278,7 +278,7 @@ public sealed class TrainingData
     {
         if (!_names.TryGetValue(weight, out var name))
             return [];
-        string optimizer = by.Description;
+        string optimizer = by.DescriptionOf(weight);
         float? together = null;
         if (_memory.TryGetValue(name, out var other) && other.Memory != memory)
             throw new InvalidOperationException(
@@ -301,7 +301,7 @@ public sealed class TrainingData
         return together is null ? [] :
         [
             .. _numbers
-                .Where(n => _remembered.TryGetValue(n.Name, out var other) && other.Optimizer == optimizer
+                .Where(n => _remembered.TryGetValue(n.Name, out var other)
                             && other.Saved.Any(s => s.Name == Together && s.Data[0] == together))
                 .Select(n => (Weight)n.Stored)
         ];
@@ -362,21 +362,15 @@ public sealed class TrainingData
                 var saved = m.Value.Memory.Save();
                 if (m.Value.Memory.AddsUpBatches)
                     saved.Add(InGroup(m.Value.Optimizer));
-                return (Weight: m.Key, Optimizer: m.Value.Optimizer.Description, Saved: saved);
+                return new Remembered(m.Key, m.Value.Optimizer.DescriptionOf(m.Value.Memory.Weight), saved);
             })
-            .Concat(_remembered.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => (
-                Weight: r.Key, r.Value.Optimizer,
-                Saved: r.Value.Saved.Select(s => s.Name == Together ? InGroup(("saved", s.Data[0])) : s).ToList())))
+            .Concat(_remembered.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => new Remembered(
+                r.Key, r.Value.Optimizer,
+                [.. r.Value.Saved.Select(s => s.Name == Together ? InGroup(("saved", s.Data[0])) : s)])))
             .OrderBy(m => m.Weight, StringComparer.Ordinal).ToList();
         writer.Write(memory.Count);
-        foreach (var (weight, optimizer, saved) in memory)
-        {
-            writer.Write(weight);
-            writer.Write(optimizer);
-            writer.Write(saved.Count);
-            foreach (var one in saved)
-                one.Write(writer);
-        }
+        foreach (var one in memory)
+            one.Write(writer);
     }
 
     /// <summary>Takes what <see cref="Write"/> wrote, for a network with the same weights.</summary>
@@ -410,11 +404,8 @@ public sealed class TrainingData
 
         for (int i = reader.ReadInt32(); i > 0; i--)
         {
-            string weight = reader.ReadString(), optimizer = reader.ReadString();
-            var saved = new List<Saved>();
-            for (int k = reader.ReadInt32(); k > 0; k--)
-                saved.Add(Saved.Read(reader));
-            _remembered[weight] = (optimizer, saved);
+            var one = Remembered.Read(reader);
+            _remembered[one.Weight] = (one.Optimizer, one.Saved);
         }
     }
 

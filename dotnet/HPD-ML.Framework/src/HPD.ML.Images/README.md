@@ -38,7 +38,7 @@ var model = (ITransform.LoadImage("File", width: 64, height: 64)     // the colu
 
 model.Save("photos.hpdml");
 var answer = IModel.Load("photos.hpdml").PredictOne(("File", "new.jpg"));
-Console.WriteLine(answer.GetValue<string>("PredictedLabel"));
+Console.WriteLine(answer.Get<string>("PredictedLabel"));
 ```
 
 ```csharp
@@ -77,7 +77,7 @@ A photo is read when it is needed, on all cores. Before training, only the start
 not photos. If the photos to learn from, in the size you ask for, take less than an eighth of the memory of the computer, they stay in memory
 after the first time. The same goes for those to validate with. Otherwise they are read again in every epoch. The result is the same.
 
-If you need the numbers of a photo several times yourself, keep them: each `GetValue<float[]>("Photo")` reads the file.
+If you need the numbers of the photos several times yourself, keep them with `ToTable()`: each read of `Photo` reads the files again.
 
 ## Without classes
 

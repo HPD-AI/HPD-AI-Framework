@@ -1,21 +1,23 @@
 namespace HPD.ML.Clustering;
 
+using HPD.ML.Core;
+
 /// <summary>
 /// K-Means|| (parallel) initialization (Bahmani et al., VLDB 2012).
 /// O(log N) passes, samples O(K) points per pass, then reduces via K-Means++.
 /// </summary>
 internal static class KMeansParallelInit
 {
-    internal static float[] Initialize(float[][] data, int k, int dim, Random rng, CancellationToken ct)
+    internal static float[] Initialize(FeatureMatrix data, int k, Random rng, CancellationToken ct)
     {
-        int n = data.Length;
+        int n = data.Rows, dim = data.Width;
         int oversampleFactor = 2 * k;
         int rounds = Math.Max(5, (int)Math.Ceiling(Math.Log(n)));
 
         // Start with one random centroid
-        var candidates = new List<float[]>();
+        var candidates = new List<int>(); // rows of the data
         int firstIdx = rng.Next(n);
-        candidates.Add((float[])data[firstIdx].Clone());
+        candidates.Add(firstIdx);
 
         var minDistSq = new float[n];
         Array.Fill(minDistSq, float.MaxValue);
@@ -26,9 +28,10 @@ internal static class KMeansParallelInit
             for (int i = 0; i < n; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                foreach (var candidate in candidates)
+                var point = data[i];
+                foreach (int candidate in candidates)
                 {
-                    float dist = DistanceHelper.DistanceSquared(data[i], candidate, dim);
+                    float dist = DistanceHelper.DistanceSquared(point, data[candidate], dim);
                     if (dist < minDistSq[i])
                         minDistSq[i] = dist;
                 }
@@ -46,7 +49,7 @@ internal static class KMeansParallelInit
             {
                 double prob = oversampleFactor * minDistSq[i] / totalDist;
                 if (rng.NextDouble() < prob)
-                    candidates.Add((float[])data[i].Clone());
+                    candidates.Add(i);
             }
 
             // If no new candidates were added, stop early
@@ -57,9 +60,12 @@ internal static class KMeansParallelInit
         if (candidates.Count <= k)
         {
             while (candidates.Count < k)
-                candidates.Add((float[])data[rng.Next(n)].Clone());
+                candidates.Add(rng.Next(n));
         }
 
-        return KMeansPlusPlusInit.Initialize(candidates.ToArray(), k, dim, rng, ct);
+        var chosen = new float[checked(candidates.Count * dim)];
+        for (int c = 0; c < candidates.Count; c++)
+            data[candidates[c]].CopyTo(chosen.AsSpan(c * dim));
+        return KMeansPlusPlusInit.Initialize(new FeatureMatrix(chosen, candidates.Count, dim), k, rng, ct);
     }
 }

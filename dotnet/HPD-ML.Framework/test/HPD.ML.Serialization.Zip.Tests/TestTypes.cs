@@ -32,7 +32,7 @@ internal sealed class TestTransform(string name = "") : ITransform, IRequiresCol
     public IEnumerable<ColumnRequirement> RequiredColumns => [];
     public string Name => name;
     public TransformProperties Properties => new() { PreservesRowCount = true };
-    public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
     public IDataHandle Apply(IDataHandle input) => input;
 }
 
@@ -48,5 +48,13 @@ internal sealed class TestTransformCodec : IModelCodec<TestTransform>
 internal static class ByHand
 {
     public static ModelContract Contract { get; }
-        = new([new ModelOperation(ModelContract.Predict, new Schema([]), new Schema([]), [])]);
+        = new([new ModelOperation(ModelContract.Predict, new DataSchema(), new DataSchema(), [])]);
+}
+
+/// <summary>Data that fails the test if anything reads it.</summary>
+internal sealed class Unreadable(DataSchema schema) : IDataHandle
+{
+    public DataSchema Schema => schema;
+    public long? RowCount => null;
+    public IBatchReader Read(ReadOptions options) => throw new InvalidOperationException("The data was read.");
 }

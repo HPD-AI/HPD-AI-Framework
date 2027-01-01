@@ -19,27 +19,11 @@ public class PermutationFeatureImportanceTests
     {
         public TransformProperties Properties => new();
 
-        public ISchema GetOutputSchema(ISchema inputSchema)
-            => inputSchema.MergeHorizontal(
-                new SchemaBuilder().AddColumn<double>("Score").Build(),
-                ConflictPolicy.LastWriterWins);
+        public DataSchema GetOutputSchema(DataSchema inputSchema)
+            => inputSchema.With(new DataField("Score", DataType.Float64));
 
         public IDataHandle Apply(IDataHandle input)
-        {
-            var labels = new List<double>();
-            var f1Vals = new List<double>();
-
-            using var cursor = input.GetCursor(["Label", "F1"]);
-            while (cursor.MoveNext())
-            {
-                labels.Add(cursor.Current.GetValue<double>("Label"));
-                f1Vals.Add(cursor.Current.GetValue<double>("F1"));
-            }
-
-            return InMemoryDataHandle.FromColumns(
-                ("Label", labels.ToArray()),
-                ("Score", f1Vals.ToArray()));
-        }
+            => Table.From(("Label", input.ReadDoubles("Label")), ("Score", input.ReadDoubles("F1")));
     }
 
     private static IDataHandle MakeData()
@@ -86,9 +70,9 @@ public class PermutationFeatureImportanceTests
             "RSquared", ["F1"],
             permutations: 1, seed: 42);
 
-        Assert.NotNull(result.Schema.FindByName("FeatureName"));
-        Assert.NotNull(result.Schema.FindByName("Importance"));
-        Assert.NotNull(result.Schema.FindByName("ImportanceStdDev"));
+        Assert.NotNull(result.Schema.Find("FeatureName"));
+        Assert.NotNull(result.Schema.Find("Importance"));
+        Assert.NotNull(result.Schema.Find("ImportanceStdDev"));
     }
 
     [Fact]

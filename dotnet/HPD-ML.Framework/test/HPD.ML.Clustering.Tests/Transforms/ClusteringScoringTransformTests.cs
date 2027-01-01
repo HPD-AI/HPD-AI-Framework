@@ -22,11 +22,11 @@ public class ClusteringScoringTransformTests
     public void GetOutputSchema_AddsPredictedLabelAndScore()
     {
         var transform = CreateTransform(3);
-        var inputSchema = new Schema([new Column("Features", FieldType.Vector<float>(2))]);
+        var inputSchema = new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
         var outputSchema = transform.GetOutputSchema(inputSchema);
 
-        Assert.NotNull(outputSchema.FindByName("PredictedLabel"));
-        Assert.NotNull(outputSchema.FindByName("Score"));
+        Assert.NotNull(outputSchema.Find("PredictedLabel"));
+        Assert.NotNull(outputSchema.Find("Score"));
     }
 
     [Fact]
@@ -65,10 +65,10 @@ public class ClusteringScoringTransformTests
             ("Name", new string[] { "test" }));
 
         var output = transform.Apply(data);
-        Assert.NotNull(output.Schema.FindByName("Features"));
-        Assert.NotNull(output.Schema.FindByName("Name"));
-        Assert.NotNull(output.Schema.FindByName("PredictedLabel"));
-        Assert.NotNull(output.Schema.FindByName("Score"));
+        Assert.NotNull(output.Schema.Find("Features"));
+        Assert.NotNull(output.Schema.Find("Name"));
+        Assert.NotNull(output.Schema.Find("PredictedLabel"));
+        Assert.NotNull(output.Schema.Find("Score"));
     }
 
     [Fact]

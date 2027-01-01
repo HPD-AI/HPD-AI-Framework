@@ -16,7 +16,7 @@ public class ContinuedTrainingTests
     {
         var random = new Random(1);
         float[][] x = [.. Enumerable.Range(0, 60).Select(_ => Enumerable.Range(0, features).Select(_ => random.NextSingle()).ToArray())];
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Features", x),
             ("Label", x.Select(r => r[0] > 0.5f).ToArray()),
             ("Amount", x.Select(r => r[0] * 2).ToArray()));
@@ -65,10 +65,10 @@ public class ContinuedTrainingTests
     [InlineData(true)]
     public async Task APipeline_ContinuesItsLastLearner_OnTheOldScale_AlsoAfterLoading(bool calibrated)
     {
-        var wider = InMemoryDataHandle.FromColumns(
+        var wider = Table.From(
             ("Age", new[] { 100f, 300f, 200f, 500f }), ("City", new[] { "Rome", "Oslo", "Lima", "Rome" }),
             ("Left", new[] { true, false, true, false }));
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Age", new[] { 0f, 10f, 20f, 50f }), ("City", new[] { "Oslo", "Rome", "Oslo", "Rome" }),
             ("Left", new[] { false, false, true, true }));
         var pipeline = ILearner.MinMaxNormalize("Age")
@@ -100,7 +100,7 @@ public class ContinuedTrainingTests
     [Fact]
     public void APipeline_UsesItsOwnTransforms_NotThoseOfTheOldModel()
     {
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("City", new[] { "Rome", "Oslo", "Rome", "Oslo" }), ("A", new[] { 1f, 2f, 3f, 4f }), ("B", new[] { 1f, 2f, 3f, 4f }),
             ("Label", new[] { true, false, true, false }));
         static ILearner Pipeline(string dropped, int rome) => ColumnSelectTransform.Drop(dropped)
@@ -109,8 +109,8 @@ public class ContinuedTrainingTests
 
         var output = Pipeline("B", rome: 7).Fit(data, from: SaveAndLoad(Pipeline("A", rome: 0).Fit(data))).Apply(data);
 
-        Assert.NotNull(output.Schema.FindByName("A"));
-        Assert.Null(output.Schema.FindByName("B"));
+        Assert.NotNull(output.Schema.Find("A"));
+        Assert.Null(output.Schema.Find("B"));
         Assert.Equal([7, 1, 7, 1], TestData.Column<int>(output, "City"));
     }
 
@@ -154,7 +154,7 @@ public class ContinuedTrainingTests
     [InlineData("GradientDescent", "IsolationForest")]
     public async Task AModelOfAnotherKind_IsRefusedBeforeTheDataIsRead(string learner, string initial)
     {
-        var unreadable = new CursorDataHandle(Two.Schema, _ => throw new InvalidOperationException("The data was read."));
+        var unreadable = new Unreadable(Two.Schema);
         var input = new LearnerInput(unreadable, InitialModel: Initial(initial));
 
         var error = Assert.Throws<NotSupportedException>(() => Continuing(learner).Fit(input));
@@ -176,6 +176,14 @@ public class ContinuedTrainingTests
             () => Continuing(learner).Fit(new LearnerInput(Data(features), InitialModel: Initial(learner))));
 
         Assert.Contains($"trained on 2 features, but 'Features' has {features}. Prepare the data", error.Message);
+    }
+
+    /// <summary>Data that says what it holds, and fails whoever reads it.</summary>
+    private sealed class Unreadable(DataSchema schema) : IDataHandle
+    {
+        public DataSchema Schema => schema;
+        public long? RowCount => null;
+        public IBatchReader Read(ReadOptions options) => throw new InvalidOperationException("The data was read.");
     }
 
     private static IModel SaveAndLoad(IModel model)

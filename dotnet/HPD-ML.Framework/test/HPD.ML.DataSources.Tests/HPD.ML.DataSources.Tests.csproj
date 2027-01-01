@@ -17,10 +17,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Written by pyarrow; Parquet/Fixtures/make_fixtures.py says how. -->
+    <None Include="Parquet/Fixtures/**/*.parquet;Parquet/Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Passes.cs" Link="Shared\Passes.cs" />
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
     <Compile Include="..\Shared\RowContractTests.cs" Link="Shared\RowContractTests.cs" />
   </ItemGroup>
 

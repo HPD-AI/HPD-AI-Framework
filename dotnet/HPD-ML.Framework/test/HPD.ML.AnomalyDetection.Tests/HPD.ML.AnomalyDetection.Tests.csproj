@@ -26,4 +26,9 @@
     <ProjectReference Include="..\..\src\HPD.ML.Evaluation\HPD.ML.Evaluation.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
+    <Using Include="HPD.ML.Tests.Shared" />
+  </ItemGroup>
+
 </Project>

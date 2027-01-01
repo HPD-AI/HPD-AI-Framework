@@ -17,7 +17,7 @@ public class IdListTests
         Assert.Equal(values.Cast<object>(), ids);
         Assert.Equal([0, 1, 2], values.Cast<object>().Select(ids.IndexOf));
 
-        var (collected, places) = IdList.Collect(InMemoryDataHandle.FromColumns(("Id", values)), "Id");
+        var (collected, places) = IdList.Collect(Table.From(("Id", values)), "Id");
         Assert.Equal(ids.Type, collected.Type);
         Assert.Equal([0, 1, 2], places);
     }

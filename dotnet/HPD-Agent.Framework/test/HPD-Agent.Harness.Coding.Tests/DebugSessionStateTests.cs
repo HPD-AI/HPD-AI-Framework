@@ -9,6 +9,60 @@ namespace HPD.Agent.ToolHarness.Coding.Tests;
 
 public sealed class DebugSessionStateTests
 {
+    [Theory]
+    [InlineData(false, DebugSessionStatus.Running)]
+    [InlineData(true, DebugSessionStatus.Stopped)]
+    public void A_program_that_stopped_before_its_start_was_answered_stays_stopped(bool stopped, DebugSessionStatus status)
+    {
+        var state = new DebugSessionState();
+        state.Transition(DebugSessionStatus.Initializing);
+        state.Transition(DebugSessionStatus.Configuring);
+        if (stopped)
+            state.ObserveStopped(1, allThreadsStopped: true, "entry", null);
+
+        state.ObserveConfigured();
+
+        state.Status.Should().Be(status);
+    }
+
+    [Fact]
+    public async Task A_list_of_threads_that_was_asked_for_before_the_stop_does_not_undo_it()
+    {
+        await using var transport = new InMemoryDebugProtocolTransport();
+        await using var manager = new DebugSessionManager(
+            new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
+        await using var reservation = manager.ReserveTree(
+            "owner", "thread", "env", 1, "tree");
+        var tree = Tree(reservation.Ownership, "root", manager, Plan());
+        var session = Session("root", "root", transport);
+        session.State.Transition(DebugSessionStatus.Initializing);
+        session.State.Transition(DebugSessionStatus.Configuring);
+        session.State.ObserveConfigured();
+        session.State.ObserveThread(5);
+        tree.AddSession(session);
+        reservation.Commit(tree);
+        var semantics = new DebugSemanticService(manager);
+        var scope = Scope(manager, "owner", "thread");
+
+        var asked = semantics.ThreadsAsync(scope, "tree", null, CancellationToken.None).AsTask();
+        await AnswerAsync("""[{"id":-1,"name":"Dummy"}]""", () => session.State.ObserveStopped(1, allThreadsStopped: true, "entry", null));
+        var threads = await asked;
+        var askedAgain = semantics.ThreadsAsync(scope, "tree", null, CancellationToken.None).AsTask();
+        await AnswerAsync("""[{"id":1,"name":"main"}]""", static () => { });
+        var later = await askedAgain;
+
+        threads.Should().Contain(static thread => thread.ThreadId == 1 && thread.IsStopped && thread.IsPrimaryStoppedThread);
+        later.Should().ContainSingle().Which.Should().Match<DebugSemanticThread>(static thread => thread.ThreadId == 1 && thread.IsStopped);
+
+        async Task AnswerAsync(string list, Action before)
+        {
+            var request = await ReadWrittenMessageAsync(transport);
+            before();
+            await transport.FeedProtocolAsync(DebugProtocolFramer.Encode(Encoding.UTF8.GetBytes(
+                $$$"""{"seq":2,"type":"response","request_seq":{{{request.GetProperty("seq").GetInt32()}}},"success":true,"command":"threads","body":{"threads":{{{list}}} } }""")));
+        }
+    }
+
     [Fact]
     public async Task Unsupported_breakpoint_capabilities_win_before_opaque_token_resolution()
     {
@@ -336,6 +390,30 @@ public sealed class DebugSessionStateTests
                  x.StopReason == "breakpoint");
     }
 
+    /// <summary>The protocol lets an adapter number its threads as it likes, and the one for JavaScript starts at 0.</summary>
+    [Fact]
+    public void A_thread_with_the_number_0_is_a_thread()
+    {
+        var state = RunningState(0);
+        var projections = new DebugSessionProjections(TestRuntimeWorkspace.Create(Path.GetTempPath()));
+
+        state.ObserveStopped(0, allThreadsStopped: false, "breakpoint", null);
+        projections.ObserveStopped(0, allThreadsStopped: false);
+
+        state.PrimaryStoppedThreadId.Should().Be(0);
+        state.Threads.Should().ContainSingle(static thread => thread.ThreadId == 0 && thread.IsStopped);
+        var frame = projections.CreateSuspensionToken(0, 3, "frame", 3);
+        var ofTheSession = projections.CreateSuspensionToken(null, null, "variables", 5);
+        projections.ResolveSuspensionToken(frame, "frame", out var thread, out _).Should().Be(3);
+        thread.Should().Be(0);
+
+        state.BeginResume(0, allThreadsContinued: false);
+        projections.InvalidateForContinue(0, allThreadsContinued: false);
+        state.PrimaryStoppedThreadId.Should().BeNull();
+        projections.IsSuspensionTokenValid(frame).Should().BeFalse("its thread went on");
+        projections.IsSuspensionTokenValid(ofTheSession).Should().BeFalse();
+    }
+
     [Fact]
     public void Partial_stop_and_continue_update_only_the_identified_thread_and_epoch()
     {
@@ -484,7 +562,7 @@ public sealed class DebugSessionStateTests
     }
 
     [Fact]
-    public async Task Tree_authorization_rejects_endpoint_revision_or_identity_changes()
+    public async Task Tree_authorization_rejects_another_process_provider()
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
@@ -492,7 +570,7 @@ public sealed class DebugSessionStateTests
         await using var tree = Tree(ownership, "root", manager, plan);
         var changed = plan with
         {
-            Transport = plan.Transport with { EndpointId = "another-endpoint" }
+            ProcessProviderId = "another-provider"
         };
 
         var validate = () => tree.Authorization.ValidateCurrent(tree.RuntimeBinding, changed);
@@ -602,13 +680,12 @@ public sealed class DebugSessionStateTests
             EnvironmentId = "env",
             EnvironmentRevision = 1,
             PolicyRevision = 1,
-            EndpointCatalogRevision = 1,
             PackageProvenance = new() { PackageId = "fixture", PackageVersion = "1", AssemblyName = "fixture" },
             TrustDecision = new() { TrustLevel = DebugAdapterTrustLevel.Trusted, PolicyRevision = "1", ReasonCode = "TEST" },
             CanonicalWorkingDirectory = "/workspace",
             AuthorizationScope = "debug.adapter.launch",
             FilteredEnvironment = new Dictionary<string, string?>(),
-            Transport = new() { Kind = DebugAdapterTransportKind.ApprovedTcpConnect, Command = "" },
+            Transport = new() { Command = "fixture" },
             Arguments = json.RootElement.Clone()
         };
     }

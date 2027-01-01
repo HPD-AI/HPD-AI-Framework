@@ -52,6 +52,7 @@ public sealed class JavaLanguageServer;
 [LanguageServerRootMarkers("build.gradle", "build.gradle.kts", "pom.xml", "settings.gradle", "settings.gradle.kts")]
 [LanguageServerExecutable("kotlin-lsp")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerTraits(LanguageServerTraits.TellsWhenItCannotCheck | LanguageServerTraits.PausesWhileItLoads)]
 public sealed class KotlinLanguageServer;
 
 /// <summary>Provides Scala language intelligence through Metals.</summary>
@@ -68,6 +69,7 @@ public sealed class MetalsLanguageServer;
 [LanguageServerLanguageIds(".rb", "ruby", ".rake", "ruby", ".gemspec", "ruby", ".erb", "erb")]
 [LanguageServerRootMarkers("Gemfile", ".ruby-version", ".ruby-gemset")]
 [LanguageServerExecutable("ruby-lsp")]
+[LanguageServerTraits(LanguageServerTraits.AppliesChangesLate)]
 public sealed class RubyLanguageServer;
 
 /// <summary>Provides alternative Ruby language intelligence through Solargraph.</summary>
@@ -102,7 +104,8 @@ public sealed class IntelephenseLanguageServer;
 [LanguageServerLanguageIds(".php", "php")]
 [LanguageServerRootMarkers("composer.json", ".phpactor.json", ".phpactor.yml")]
 [LanguageServerExecutable("phpactor")]
-[LanguageServerArguments("language-server")]
+// By default it says first that there is nothing, and stops looking after 5 seconds, which are not enough without its cache.
+[LanguageServerArguments("language-server", """--config-extra={"language_server.diagnostic_sleep_time":0,"language_server.diagnostic_outsource":false}""")]
 [LanguageServerDisabledByDefault]
 public sealed class PhpactorLanguageServer;
 
@@ -111,6 +114,7 @@ public sealed class PhpactorLanguageServer;
 [LanguageServerExtensions(".ex", ".exs", ".heex", ".eex")]
 [LanguageServerRootMarkers("mix.exs", "mix.lock")]
 [LanguageServerExecutable("elixir-ls")]
+[LanguageServerTraits(LanguageServerTraits.TellsOfItsBuilds | LanguageServerTraits.KeepsPartsInCache)]
 public sealed class ElixirLanguageServer;
 
 /// <summary>Provides alternative Elixir language intelligence through Expert.</summary>
@@ -122,12 +126,22 @@ public sealed class ElixirLanguageServer;
 [LanguageServerDisabledByDefault]
 public sealed class ExpertLanguageServer;
 
-/// <summary>Provides Erlang language intelligence.</summary>
+/// <summary>Provides Erlang language intelligence through the Erlang Language Platform.</summary>
+[HpdLanguageServer("elp")]
+[LanguageServerExtensions(".erl", ".hrl")]
+[LanguageServerLanguageIds(".erl", "erlang", ".hrl", "erlang")]
+[LanguageServerRootMarkers("rebar.config", "erlang.mk", "rebar.lock")]
+[LanguageServerExecutable("elp")]
+[LanguageServerArguments("server")]
+public sealed class ErlangLanguagePlatformServer;
+
+/// <summary>Provides alternative Erlang language intelligence through Erlang LS, which is no longer maintained and names ELP as its successor.</summary>
 [HpdLanguageServer("erlang-ls")]
 [LanguageServerExtensions(".erl", ".hrl")]
 [LanguageServerLanguageIds(".erl", "erlang", ".hrl", "erlang")]
 [LanguageServerRootMarkers("rebar.config", "erlang.mk", "rebar.lock")]
 [LanguageServerExecutable("erlang_ls")]
+[LanguageServerDisabledByDefault]
 public sealed class ErlangLanguageServer;
 
 /// <summary>Provides Gleam language intelligence.</summary>
@@ -137,4 +151,5 @@ public sealed class ErlangLanguageServer;
 [LanguageServerRootMarkers("gleam.toml")]
 [LanguageServerExecutable("gleam")]
 [LanguageServerArguments("lsp")]
+[LanguageServerTraits(LanguageServerTraits.WantsOnlyTheText)]
 public sealed class GleamLanguageServer;

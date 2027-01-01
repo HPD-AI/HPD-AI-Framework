@@ -2,6 +2,7 @@ namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 using HPD.ML.Recommendation;
 using HPD.ML.TimeSeries;
 
@@ -16,7 +17,7 @@ public class OperationTests
             for (int film = 0; film < 5; film++)
                 if ((user + film) % 3 != 0)
                     rows.Add(($"u{user}", films[film], 1 + (user + film) % 5));
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("User", rows.Select(r => r.User).ToArray()),
             ("Film", rows.Select(r => r.Film).ToArray()),
             ("Stars", rows.Select(r => r.Stars).ToArray()));
@@ -25,18 +26,11 @@ public class OperationTests
     private static IModel Recommender()
         => ILearner.MatrixFactorization("User", "Film", "Stars").Fit(Stars());
 
-    private static IDataHandle Users(params string[] users) => InMemoryDataHandle.FromColumns(("User", users));
+    private static IDataHandle Users(params string[] users) => Table.From(("User", users));
 
-    private static string[] Names(ISchema schema) => [.. schema.Columns.Select(c => c.Name)];
+    private static string[] Names(DataSchema schema) => [.. schema.Fields.Select(c => c.Name)];
 
-    private static T[] Read<T>(IDataHandle data, string column)
-    {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(column));
-        return [.. values];
-    }
+    private static T[] Read<T>(IDataHandle data, string column) => [.. data.Values<T>(column)];
 
     [Fact]
     public void ARecommender_SaysWhatItAnswers()
@@ -47,7 +41,7 @@ public class OperationTests
         Assert.Equal(["User"], Names(contract.Find("recommend")!.Inputs));
         Assert.Equal(["Film"], Names(contract.Find("similar")!.Inputs));
         Assert.Equal(["count", "includeSeen"], contract.Find("recommend")!.Settings.Select(s => s.Name));
-        Assert.Equal(typeof(string[]), contract.Find("recommend")!.Outputs.FindByName("Items")!.Type.ClrType);
+        Assert.Equal(DataType.List(DataType.Text), contract.Find("recommend")!.Outputs["Items"].Type);
     }
 
     [Fact]
@@ -71,7 +65,7 @@ public class OperationTests
     [Fact]
     public void Similar_GivesNothing_ForAnUnknownItem()
     {
-        var answer = Recommender().Invoke("similar", InMemoryDataHandle.FromColumns(("Film", new[] { "a", "zzz" })));
+        var answer = Recommender().Invoke("similar", Table.From(("Film", new[] { "a", "zzz" })));
 
         var items = Read<string[]>(answer, "Items");
         Assert.NotEmpty(items[0]);
@@ -95,7 +89,7 @@ public class OperationTests
         var model = Recommender();
 
         var error = Assert.Throws<ArgumentException>(() => model.Invoke(
-            "recommend", InMemoryDataHandle.FromColumns(("Film", new[] { "a" })),
+            "recommend", Table.From(("Film", new[] { "a" })),
             new() { ["count"] = 0, ["includeSeen"] = "yes", ["colour"] = 1 }));
 
         Assert.All(
@@ -106,7 +100,7 @@ public class OperationTests
             Assert.Throws<ArgumentException>(() => model.Invoke("rank", Users("u1"))).Message);
     }
 
-    private static IDataHandle History(int days) => InMemoryDataHandle.FromColumns(
+    private static IDataHandle History(int days) => Table.From(
         ("Sales", Enumerable.Range(0, days).Select(i => 10 + 3 * MathF.Sin(i / 3f)).ToArray()));
 
     [Fact]

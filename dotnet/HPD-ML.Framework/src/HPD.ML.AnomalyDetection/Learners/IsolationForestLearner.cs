@@ -72,7 +72,7 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => IsolationForestScoringTransform.OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => IsolationForestScoringTransform.OutputSchema(inputSchema);
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {

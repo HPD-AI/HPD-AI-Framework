@@ -314,7 +314,7 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
                     await Task.Delay(SettleInterval, token).ConfigureAwait(false);
                 if (request.ReadinessCommand is { } probe)
                 {
-                    while (!await AsksAsync(() => SucceedsAsync(probe, token), restarts, token).ConfigureAwait(false))
+                    while (!await AsksAsync(() => SucceedsAsync(probe, token), incarnation, restarts, token).ConfigureAwait(false))
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
                         await Task.Delay(ProbeInterval, token).ConfigureAwait(false);
@@ -322,15 +322,14 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
                 }
                 foreach (int port in request.Ports)
                 {
-                    while (!await AsksAsync(() => AnswersAsync(port, token), restarts, token).ConfigureAwait(false))
+                    while (!await AsksAsync(() => AnswersAsync(port, token), incarnation, restarts, token).ConfigureAwait(false))
                     {
                         if (Volatile.Read(ref _incarnation) != incarnation) return;
                         await Task.Delay(PortProbeInterval, token).ConfigureAwait(false);
                     }
                 }
-                if (Volatile.Read(ref _incarnation) != incarnation) return;
-                Set(SandboxProcessState.Ready, restarts, Status.LastExitCode, null);
-                _ready.TrySetResult();
+                if (Set(SandboxProcessState.Ready, restarts, Status.LastExitCode, null, incarnation))
+                    _ready.TrySetResult();
             }
             catch (OperationCanceledException) { }
         }
@@ -338,18 +337,20 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
         /// <summary>
         /// Asks once. That it could not be asked may pass, so it does not end the asking, and the status says why for when the time runs out.
         /// </summary>
-        private async Task<bool> AsksAsync(Func<Task<bool>> ask, int restarts, CancellationToken token)
+        private async Task<bool> AsksAsync(Func<Task<bool>> ask, int incarnation, int restarts, CancellationToken token)
         {
             try
             {
-                return await ask().ConfigureAwait(false);
+                bool answer = await ask().ConfigureAwait(false);
+                Set(Status.State, restarts, Status.LastExitCode, null, incarnation);
+                return answer;
             }
             catch (Exception error) when (!token.IsCancellationRequested)
             {
                 string message = $"its readiness could not be checked: {error.Message}";
-                if (Status.Message != message)
+                bool isNew = Status.Message != message;
+                if (Set(Status.State, restarts, Status.LastExitCode, message, incarnation) && isNew)
                     owner._diagnostics?.Invoke($"process '{request.Name}': {message}");
-                Set(Status.State, restarts, Status.LastExitCode, message);
                 return false;
             }
         }
@@ -374,16 +375,20 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
             _ready.TrySetException(new SandboxRequestException(
                 SandboxErrorCodes.ProcessNotReady, $"Process '{request.Name}' {message} before it was ready."));
 
-        private void Set(SandboxProcessState state, int restarts, int? exit, string? message)
+        /// <summary>With an incarnation, says nothing and returns false once that process has ended. The loop says what comes after it.</summary>
+        private bool Set(SandboxProcessState state, int restarts, int? exit, string? message, int? incarnation = null)
         {
             SandboxProcessStatus next;
             lock (owner._gate)
             {
+                if (incarnation is { } asked && Volatile.Read(ref _incarnation) != asked)
+                    return false;
                 if (Status.State == state && Status.Restarts == restarts && Status.LastExitCode == exit && Status.Message == message)
-                    return;
+                    return true;
                 next = Status = new SandboxProcessStatus(request.Name, state, restarts, exit, message, DateTimeOffset.UtcNow);
             }
             owner.Changed(next);
+            return true;
         }
     }
 

@@ -8,7 +8,7 @@ public interface IProvidesOperations : ITransform
 
     /// <summary>What each of them takes and gives.</summary>
     /// <param name="trainedOn">The columns that the step was trained on.</param>
-    IReadOnlyList<ModelOperation> Operations(ISchema trainedOn);
+    IReadOnlyList<ModelOperation> Operations(DataSchema trainedOn);
 
     /// <summary>Answers one of them.</summary>
     /// <param name="operation">One of <see cref="OperationNames"/>.</param>
@@ -25,7 +25,7 @@ public interface IProvidesSessions : IProvidesOperations
 
     /// <summary>
     /// What the operation gives after some rows: <paramref name="last"/> is the answer of that step to the newest one, or
-    /// null if none was just given, and <paramref name="rows"/> counts all that the session has seen.
+    /// null if none was just given (the batch stays the caller's), and <paramref name="rows"/> counts all that the session has seen.
     /// </summary>
-    IDataHandle Answer(string operation, IRow? last, long rows);
+    IDataHandle Answer(string operation, ColumnBatch? last, long rows);
 }

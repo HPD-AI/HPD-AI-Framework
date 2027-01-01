@@ -47,7 +47,7 @@ Set these in `LightGbmOptions`:
 | --- | --- |
 | `WeightColumn` | How much each row counts. Weights are 0 or more. |
 | `GroupColumn` | Ranking only: the query a row belongs to (default `GroupId`). Rows of a group must follow each other. |
-| `CategoricalFeatureIndices` | The positions in the feature vector that hold a category code (0, 1, 2, ...) and not an amount. NaN and negative codes, such as the -1 that `ValueToKey` gives an unknown value, are missing. |
+| `CategoricalFeatureIndices` | The positions in the feature vector that hold a category code (0, 1, 2, ...) and not an amount. Missing values, NaN and negative codes, such as the -1 that `ValueToKey` gives an unknown value, are missing. |
 
 ```csharp
 var cities = new Dictionary<string, int> { ["Paris"] = 0, ["Rome"] = 1, ["Oslo"] = 2 };

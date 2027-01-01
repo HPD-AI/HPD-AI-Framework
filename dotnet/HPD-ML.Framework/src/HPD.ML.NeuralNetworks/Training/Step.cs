@@ -11,16 +11,27 @@ using System.Globalization;
 /// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
 /// and how often it has run in it.
 /// A <see cref="Cache"/> keeps what it holds from run to run, except inside a fit: there every run starts with empty ones.
-/// A run that fails changes no weight and no state, and if it was to write into a cache, empties all caches of the step.
+/// <para>
+/// A run that fails because of what it was given, such as a class number that is no class, changes no weight and no state.
+/// Neither does any other run that fails, on the processor and MLX engines. The PJRT engine, which GPUs use, writes the
+/// new weights, states and what optimizers remember over the old ones, so that a device does not need room for both. If
+/// a run fails there for another reason after it has started to write, such as a device that fails, they are lost: the
+/// error says so, and reading, saving or training them throws until they are loaded again, such as with
+/// <see cref="TrainingState.Load"/>. Make the step with <c>keepOnFailure: true</c> to have every failed run change
+/// nothing, for the memory of a second copy of all that it changes.
+/// </para>
+/// <para>A run that fails and was to write into a cache empties all caches of the step.</para>
 /// With several devices, each holds its part of it, such as the heads of an attention that is split.
 /// A run whose gradients are not finite is not applied: the weights, states and what optimizers remember stay what they
 /// were, though the rest of that run already saw the new ones. After 10 such updates in a row, <see cref="Run(Values[])"/> throws.
+/// To stop a loop of your own and go on later, save its steps with a <see cref="TrainingState"/>.
 /// </remarks>
 /// <param name="body">Takes the inputs of Run, and gives what Run gives back.</param>
 /// <param name="training">False to predict: layers such as <see cref="Dropout"/> then do nothing.</param>
 /// <param name="seed">
-/// For the random numbers, and for weights that have no numbers yet. It is 0 unless you give another, so two equal networks
-/// start with equal weights. To train several and combine them, give each its own seed.
+/// For the random numbers, and for weights that have no numbers yet (see <see cref="Start"/>). It is 0 unless you give
+/// another, so two equal networks in steps of their own start with equal weights. To train several and combine them, give
+/// each its own seed.
 /// </param>
 /// <param name="precision">In how many bits an engine may compute matrix products.</param>
 /// <param name="placement">
@@ -34,16 +45,25 @@ using System.Globalization;
 /// the next, and so, over many updates, the weights: of two fits with one seed, of steps that are computed again, and of
 /// runs on one device and on several. The other engines give the same bits either way.
 /// </param>
+/// <param name="keepOnFailure">
+/// Whether a run that fails always leaves weights, states and what optimizers remember as they were. With false, as it is
+/// unless you say true, the PJRT engine writes the new numbers over the old ones, which saves the memory of a second copy
+/// of them, and a run that fails after it has started to write loses them: see the remarks. The other engines keep them
+/// either way.
+/// </param>
 public sealed class Step(
     Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
-    Placement? placement = null, bool repeatable = true)
+    Placement? placement = null, bool repeatable = true, bool keepOnFailure = false)
 {
     private readonly PlacementMap? _placement = Bound(placement);
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
     private static readonly Lock OneRecording = new();
 
     private readonly List<Recorded> _recorded = [];
-    private readonly Random _random = new(seed); // for first weights only
+    private int _loose; // first numbers given to weights outside all modules
+    // What it has used and changed, over all that it has recorded.
+    private readonly HashSet<Optimizer> _optimizers = [];
+    private readonly HashSet<Stored> _changes = [];
     private readonly Dictionary<Cache, (Tensor Shape, IHeldValue Value)> _caches = []; // this step's own
     // Where each cache is, as the last recording that has it placed it, and the programs that reorder them.
     private readonly Dictionary<Cache, (Mesh Mesh, int[] Devices, int Rows, Placed Placed)> _where = [];
@@ -400,7 +420,7 @@ public sealed class Step(
             .. changed.Select(i =>
                 recording.ByRows.TryGetValue(used[i], out var rows) && rows.All == recording.Now[used[i]]
                     ? new Update(i, rows.Numbers, rows.Lines, Guard: GuardOf(used[i]))
-                    : new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]))),
+                    : new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]), Donate: !keepOnFailure)),
             .. caches.Index().Where(c => c.Item.Value.Now != c.Item.Value.Leaf)
                 .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
         ];
@@ -463,9 +483,11 @@ public sealed class Step(
             _where[caches[i].Key] = (laid.Mesh, laid.Devices, laid.Rows, laid.Placed[used.Length + i]);
         var tableSizes = graph.TableSizes();
 
-        foreach (var stored in used.Where(s => !s.HasNumbers))
-            stored.Initialize(_random);
+        IEnumerable<Module> networks = recording.Network is { } network ? [network, .. recording.Calls.Keys] : recording.Calls.Keys;
+        Start.Give(used.Where(s => !s.HasNumbers), seed, networks, ref _loose);
         recording.Complete();
+        _optimizers.UnionWith(recording.Updates.Select(u => u.By));
+        _changes.UnionWith(built.Changed.Select(i => used[i]).Where(s => !s.IsMemory));
         Room = Math.Min(Room, recording.Room);
         Forgets |= recording.Forgets;
         return new(
@@ -488,7 +510,7 @@ public sealed class Step(
             [.. outputs.Take(shown).Select(o => o.Sizes)],
             [.. built.Inputs.Index().Where(i => tableSizes.ContainsKey(i.Item)).Select(i => (i.Index, tableSizes[i.Item]))],
             [.. built.Waiting],
-            [.. recording.Updates.Where(u => u.Apply is not null).Select(u => (u.By, u.By.AddingWeights))]);
+            [.. recording.Updates.Where(u => u.Apply is not null).Select(u => (u.By, u.By.Loads, u.By.AddingWeights))]);
     }
 
     /// <summary>
@@ -549,6 +571,34 @@ public sealed class Step(
             : throw new InvalidOperationException("The step gives null. Return the tensors you want to have, or [] if there are none.");
     }
 
+    // ── For TrainingState ─────────────────────────────
+
+    internal int Seed => seed;
+
+    /// <summary>How often it has run since its count last started at 0.</summary>
+    internal long Runs => _runs;
+
+    internal int SkippedInARow => _skippedInARow;
+
+    /// <summary>The optimizers whose Update it has recorded.</summary>
+    internal IReadOnlyCollection<Optimizer> Optimizers => _optimizers;
+
+    /// <summary>The weights and states that it changes, without what optimizers remember.</summary>
+    internal IReadOnlyCollection<Stored> Changes => _changes;
+
+    /// <summary>Keeps it from running until <see cref="Release"/>, and throws if it is running.</summary>
+    internal void Hold() => Enter();
+
+    internal void Release() => Volatile.Write(ref _running, 0);
+
+    /// <summary>Goes on as the step that was saved: what it counted, and with empty caches. Held by the caller.</summary>
+    internal void GoOn(long runs, int skipped, int skippedInARow)
+    {
+        (_scope, _runs) = (TrainingData.Running?.Scope, runs);
+        (Skipped, _skippedInARow, LastNotFinite) = (skipped, skippedInARow, false);
+        Empty();
+    }
+
     /// <summary>Goes on as if it had run this many times in the epoch that is running.</summary>
     internal void Resume(TrainingData run, int runs) => (_scope, _runs) = (run.Scope, runs);
 
@@ -583,7 +633,10 @@ public sealed class Step(
     /// <param name="Shapes">The shapes of what it gives and prints, without what is watched.</param>
     /// <param name="TableSizes">The inputs that pick lines of a table, and how many lines that has.</param>
     /// <param name="Waiting">The optimizer rows that wait, and where the outputs of what to add to them start.</param>
-    /// <param name="Adding">The optimizers that add up batches in it, and for how many weights each did when it was made.</param>
+    /// <param name="Adding">
+    /// The optimizers that add up batches in it, how often each had been loaded, and for how many weights each added up
+    /// when it was made.
+    /// </param>
     private sealed record Recorded(
         int[][] For,
         bool[] PerRow,
@@ -601,7 +654,7 @@ public sealed class Step(
         int[][] Shapes,
         (int Input, int Lines)[] TableSizes,
         (Waiting Rows, int At)[] Waiting,
-        (Optimizer By, int Weights)[] Adding)
+        (Optimizer By, int Loads, int Weights)[] Adding)
     {
         public bool Outdated
         {
@@ -611,8 +664,9 @@ public sealed class Step(
                     if (Used[i].Leaf != Program.Graph.Weights[i])
                         return true;
                 // An optimizer adds up the gradients of a weight that this step does not know of, and could not change.
-                foreach (var (by, weights) in Adding)
-                    if (by.AddingWeights != weights)
+                // Or what it remembers has been loaded anew.
+                foreach (var (by, loads, weights) in Adding)
+                    if (by.Loads != loads || by.AddingWeights != weights)
                         return true;
                 return false;
             }

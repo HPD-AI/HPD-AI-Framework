@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 
 namespace HPD.Agent.ToolHarness.Coding.Tests;
@@ -67,7 +68,7 @@ public sealed class DebugAdapterSelectorTests
     }
 
     [Fact]
-    public async Task Availability_cache_isolated_by_environment_policy_endpoint_workspace_and_markers()
+    public async Task Availability_cache_isolated_by_environment_policy_sandbox_workspace_and_markers()
     {
         var factory = new CountingFactory(DebugAdapterAvailabilityKind.Available);
         var selector = Selector((Entry("python", ["python"], [".py"]), factory));
@@ -77,11 +78,12 @@ public sealed class DebugAdapterSelectorTests
         await selector.SelectAsync(baseline);
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { EnvironmentRevision = 2 } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { PolicyRevision = 2 } });
-        await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { EndpointCatalogRevision = 2 } });
+        await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { ProcessSandbox = new() { Mode = ProcessIsolationMode.Disabled } } });
+        await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { ProcessSandbox = new() { Network = new() { Mode = NetworkEgressMode.Unrestricted } } } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { WorkspaceRoot = "/other" } });
         await selector.SelectAsync(baseline with { ProjectMarkerFingerprint = "other-markers" });
 
-        factory.ProbeCount.Should().Be(6);
+        factory.ProbeCount.Should().Be(7);
     }
 
     [Fact]
@@ -153,7 +155,7 @@ public sealed class DebugAdapterSelectorTests
     }
 
     [Fact]
-    public async Task Attach_selection_requires_process_or_registered_endpoint_capability()
+    public async Task Attach_selection_requires_process_capability()
     {
         var sourceFactory = new CountingFactory(DebugAdapterAvailabilityKind.Available);
         var processFactory = new CountingFactory(DebugAdapterAvailabilityKind.Available);
@@ -293,7 +295,6 @@ public sealed class DebugAdapterSelectorTests
             EnvironmentRevision = 1,
             TargetPlatform = "linux-x64",
             PolicyRevision = 1,
-            EndpointCatalogRevision = 1,
             TrustDecision = new DebugAdapterTrustDecision
             {
                 TrustLevel = DebugAdapterTrustLevel.Trusted,

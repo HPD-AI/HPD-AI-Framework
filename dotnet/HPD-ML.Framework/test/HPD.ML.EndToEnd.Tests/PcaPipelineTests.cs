@@ -26,7 +26,7 @@ public class PcaPipelineTests
             labels[r] = a + b > 0;
             amounts[r] = (float)(3 + 2 * a - b);
         }
-        return InMemoryDataHandle.FromColumns(("Features", features), ("Label", labels), ("Amount", amounts));
+        return Table.From(("Features", features), ("Label", labels), ("Amount", amounts));
     }
 
     private static ILearner Squeeze(PcaOptions? options = null)
@@ -91,7 +91,7 @@ public class PcaPipelineTests
 
         var rows = TestData.Column<float[]>(test, "Features");
         for (int i = 0; i < 10; i++)
-            Assert.Equal(expected[i], loaded.PredictOne(("Features", rows[i])).GetValue<object>(output));
+            Assert.Equal(expected[i], loaded.PredictOne(("Features", rows[i])).ToTable().ReadValues(output)[0]);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public class PcaPipelineTests
     public void SeparateColumns_WorkAfterConcatenate()
     {
         var x = Enumerable.Range(0, 50).Select(i => (float)i).ToArray();
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("A", x), ("B", x.Select(v => 2 * v + v % 3).ToArray()), ("C", x.Select(v => (int)v % 5).ToArray()), ("Label", x.Select(v => v > 20).ToArray()));
         ILearner Pipeline(int components) => ITransform.Concatenate("Features", "A", "B", "C")
             | ILearner.Pca(options: new() { Components = components }) | ILearner.LogisticRegression();
@@ -125,7 +125,7 @@ public class PcaPipelineTests
     [Fact]
     public void TheReadmeExample_Works()
     {
-        var people = InMemoryDataHandle.FromColumns(
+        var people = Table.From(
             ("Features", new float[][]
             {
                 [160, 68, 74, 37], [165, 70, 77, 40], [170, 72, 79, 38], [174, 74, 81, 41],
@@ -138,7 +138,7 @@ public class PcaPipelineTests
             | ILearner.LogisticRegression())
             .Fit(people);
 
-        Assert.True(model.PredictOne(("Features", new float[] { 180, 77, 84, 43 })).GetValue<bool>("PredictedLabel"));
+        Assert.True(model.PredictOne(("Features", new float[] { 180, 77, 84, 43 })).Get<bool>("PredictedLabel"));
         var pca = (PcaParameters)((PipelineParameters)model.Parameters).Learners[1];
         Assert.InRange(pca.ExplainedVarianceRatio[0], 0.9, 1);
     }

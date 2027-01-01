@@ -8,8 +8,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// Replaces the values of a float[] column by fewer ones, the principal components: (value - mean) · components.
-/// The output is always a float[], also if there is only one component.
+/// Replaces the values of a vector column by fewer ones, the principal components: (value - mean) · components.
+/// The output is always a vector, also if there is only one component.
 /// </summary>
 public sealed class PcaTransform : ITransform, IRequiresColumns
 {
@@ -54,69 +54,64 @@ public sealed class PcaTransform : ITransform, IRequiresColumns
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(ColumnName, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         => GetOutputSchema(inputSchema, ColumnName, OutputColumnName, Parameters.Components.Length);
 
     /// <param name="count">How many components come out, or null if the data will decide.</param>
-    internal static ISchema GetOutputSchema(ISchema input, string columnName, string? outputColumnName, int? count)
+    internal static DataSchema GetOutputSchema(DataSchema input, string columnName, string? outputColumnName, int? count)
     {
-        if (input.FindByName(columnName) is not { } source)
+        if (input.Find(columnName) is not { } source)
             throw new InvalidOperationException($"Column '{columnName}' not found.");
 
-        int? inputs = IsNumber(source.Type) ? 1 : source.Type.Dimensions is [> 0 and var known] ? known : null;
+        var type = source.Type.Kind == DataKind.Large ? source.Type.Element! : source.Type;
+        int? inputs = type.IsNumber ? 1 : type.Kind == DataKind.Vector ? type.Size : null;
         if (count > inputs)
             throw new InvalidOperationException(TooMany(columnName, count.Value, $"{inputs} values in a row"));
 
         // The old column's annotations tell about values that are gone.
-        return OutputColumn.AddTo(input, new Column(outputColumnName ?? columnName, count is { } size
-            ? FieldType.Vector<float>(size)
-            : new FieldType(typeof(float), IsVector: true)));
+        return input.With(new DataField(outputColumnName ?? columnName, count is { } size
+            ? DataType.Vector(DataType.Float32, size)
+            : DataType.List(DataType.Float32)));
     }
 
     internal static string TooMany(string columnName, int count, string limit)
         => $"PCA cannot make {count} components of column '{columnName}', which has only {limit}. " +
            $"Ask for fewer {nameof(PcaOptions.Components)}.";
 
-    /// <summary>One number per row. A column of unknown type may hold either.</summary>
-    internal static bool IsNumber(IFieldType type)
-        => !type.IsVector && !type.ClrType.IsArray && type.ClrType != typeof(object);
-
     public IDataHandle Apply(IDataHandle input)
     {
-        var schema = this.OutputSchemaFor(input.Schema);
-        bool isNumber = IsNumber(input.Schema.FindByName(ColumnName)!.Type);
-        return new ColumnsDataHandle(input, schema, ComputedColumns.One(OutputColumnName ?? ColumnName, ColumnName, row =>
+        var output = this.OutputSchemaFor(input.Schema)[OutputColumnName ?? ColumnName];
+        return input.Compute([output], [ColumnName], batch =>
         {
-            if (!isNumber && row.TryGetValue<float[]>(ColumnName, out var values))
-                return Project(values);
-            return Project([row.GetValue<float>(ColumnName)]);
-        }));
+            int width = Parameters.Mean.Length, count = Parameters.Components.Length;
+            ColumnSteps.CheckWidth(batch, ColumnName, width, "PCA");
+            // A missing value is NaN, which makes all components of its row NaN.
+            var rows = batch.ReadFeatures(ColumnName, MissingNumbers.NaN);
+            var result = new float[rows.Rows * count];
+            for (int row = 0; row < rows.Rows; row++)
+                Project(rows[row], result.AsSpan(row * count, count));
+            return [ColumnData.From<float>(result, output.Type)];
+        });
     }
 
-    private float[] Project(ReadOnlySpan<float> values)
+    private void Project(ReadOnlySpan<float> values, Span<float> result)
     {
-        if (values.Length != Parameters.Mean.Length)
-            throw new InvalidOperationException(
-                $"Column '{ColumnName}' has {values.Length} values in a row, but its PCA was fitted on {Parameters.Mean.Length}.");
-
         double[]? rented = _mean.Length > ValuesOnStack ? ArrayPool<double>.Shared.Rent(_mean.Length) : null;
         Span<double> centered = rented ?? stackalloc double[ValuesOnStack];
 
         // In double and before the product, because float loses the digits of large values that are close together.
         Strips.Subtract(values, _mean, centered);
-        var result = new float[Parameters.Components.Length];
         Multiply(centered[..values.Length], result);
 
         if (rented is not null)
             ArrayPool<double>.Shared.Return(rented);
-        return result;
     }
 
     /// <summary>
     /// Two vectors of components at a time, for all inputs. Inputs go four by four into sums of their own, because an
     /// addition has to wait for the one before it.
     /// </summary>
-    private void Multiply(ReadOnlySpan<double> values, float[] result)
+    private void Multiply(ReadOnlySpan<double> values, Span<float> result)
     {
         Span<double> sums = stackalloc double[Strips.Width];
         int n = values.Length, count = Vector<double>.Count;
@@ -156,7 +151,7 @@ public sealed class PcaTransform : ITransform, IRequiresColumns
                 (a1 + b1 + (c1 + d1)).CopyTo(sums[(lane + count)..]);
             }
 
-            var target = result.AsSpan(first);
+            var target = result[first..];
             for (int c = 0; c < Math.Min(Strips.Width, target.Length); c++)
                 target[c] = (float)sums[c];
         }

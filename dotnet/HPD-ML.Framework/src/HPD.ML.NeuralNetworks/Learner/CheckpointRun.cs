@@ -87,9 +87,9 @@ internal sealed class CheckpointRun
 
     private (int, int, bool) Place => (_data.NextEpoch, _data.Done.Batches, _data.Stopped);
 
-    // Long values, such as hashes, say nothing to a reader.
+    // Long values, such as hashes, say nothing to a reader. The settings of an optimizer do, however long they are.
     private static string Differs(string what, string was, string now)
-        => was.Length + now.Length > 160 || what is "the settings of the network" or "the training rows" or "the validation rows"
+        => what != "the Optimizer" && was.Length + now.Length > 160 || what is "the settings of the network" or "the training rows" or "the validation rows"
                 or "the model given as 'from:'"
             ? $"{what} changed"
             : $"{what} changed from {was} to {now}";

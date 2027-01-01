@@ -30,10 +30,10 @@ public sealed record JsonOptions
     public int InferenceScanRows { get; init; }
 
     /// <summary>
-    /// How to read a property that is null or absent in a record. A value of the wrong type is an error, not missing.
-    /// Default: NaN for numbers, so that a gap is not mistaken for a real 0, and steps such as ReplaceMissing find it.
+    /// What a property that is null or absent in a record is: a missing value (the default), or an error. A value of the
+    /// wrong type is an error, not missing.
     /// </summary>
-    public MissingValuePolicy MissingValuePolicy { get; init; } = MissingValuePolicy.NaN;
+    public MissingValuePolicy MissingValuePolicy { get; init; }
 
     /// <summary>Maximum depth to flatten nested objects. Default: 1 (top-level only).</summary>
     public int MaxFlattenDepth { get; init; } = 1;

@@ -1,12 +1,13 @@
 namespace HPD.ML.Core.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Tests.Shared;
 
 /// <summary>The rules of pipelines, shown with small learners that record what they are given.</summary>
 public class PipelineLearnerTests
 {
-    private static readonly IDataHandle Train = InMemoryDataHandle.FromColumns(("X", new[] { 1f, 2f, 3f }));
-    private static readonly IDataHandle Validation = InMemoryDataHandle.FromColumns(("X", new[] { 100f, 200f }));
+    private static readonly IDataHandle Train = Table.From(("X", new[] { 1f, 2f, 3f }));
+    private static readonly IDataHandle Validation = Table.From(("X", new[] { 100f, 200f }));
 
     // ── Composition ────────────────────────────────────────────
 
@@ -252,7 +253,7 @@ public class PipelineLearnerTests
     public void ALearnerThatReadsManyTimes_DoesNotRepeatTheEarlierSteps()
     {
         int mapped = 0;
-        var counting = new LambdaTransform(row => { mapped++; return row; }, s => s);
+        var counting = new LambdaTransform(batch => { mapped += batch.Rows; return batch.Retain(); }, s => s);
 
         (counting | new ShiftByMax(passes: 20) | new ShiftByMax(passes: 20)).Fit(Train);
 
@@ -263,7 +264,7 @@ public class PipelineLearnerTests
     public void ValidationData_ThatNoLearnerReads_IsNotComputed()
     {
         int mapped = 0;
-        var counting = new LambdaTransform(row => { mapped++; return row; }, s => s);
+        var counting = new LambdaTransform(batch => { mapped += batch.Rows; return batch.Retain(); }, s => s);
         var step = new ShiftByMax { IgnoresValidation = true };
 
         (counting | step | step).Fit(Train, Validation);
@@ -274,22 +275,16 @@ public class PipelineLearnerTests
     [Fact]
     public void Learners_SeeTheExactValues_OfTheEarlierSteps()
     {
-        // Neither column can be stored as its declared ClrType: a missing int, and a vector.
-        var schema = new SchemaBuilder().AddColumn<int>("Count").AddVectorColumn<float>("V", 2).Build();
-        object?[] counts = [1, null, 3];
+        // A missing whole number, and a vector.
+        int?[] counts = [1, null, 3];
         var vectors = new[] { new[] { 1f, 2f }, [3f, 4f], [5f, 6f] };
-        var data = new InMemoryDataHandle(schema, new() { ["Count"] = counts, ["V"] = vectors });
-        var seen = new List<(object?, object?)>();
-        var spy = new Spy(input =>
-        {
-            using var cursor = input.TrainData.GetCursor(["Count", "V"]);
-            while (cursor.MoveNext())
-                seen.Add((cursor.Current.GetValue<object?>("Count"), cursor.Current.GetValue<float[]>("V")));
-        });
+        var data = Table.From(("Count", counts), ("V", vectors));
+        var seen = new List<object?[]>();
+        var spy = new Spy(input => seen = input.TrainData.AllRows());
 
-        (new LambdaTransform(r => r, s => s) | spy).Fit(data);
+        (new LambdaTransform(b => b.Retain(), s => s) | spy).Fit(data);
 
-        Assert.Equal([(1, vectors[0]), (null, vectors[1]), (3, vectors[2])], seen);
+        Assert.Equal([[1, vectors[0]], [null, vectors[1]], [3, vectors[2]]], seen);
     }
 
     // ── Schema errors ──────────────────────────────────────────
@@ -319,20 +314,20 @@ public class PipelineLearnerTests
     public void AMistypedColumn_FailsBeforeAnyStepIsFitted()
     {
         var first = new ShiftByMax();
-        var data = InMemoryDataHandle.FromColumns(("X", new[] { 1f }), ("Name", new[] { "a" }));
+        var data = Table.From(("X", new[] { 1f }), ("Name", new[] { "a" }));
 
         var error = Assert.Throws<InvalidOperationException>(() => (
             first | ColumnSelectTransform.Keep("Name") | new ColumnRenameTransform("Name", "X") | new ShiftByMax()).Fit(data));
 
         Assert.Contains("step 4 (ShiftByMax)", error.Message);
-        Assert.Contains("'X' holds String, but a number is needed", error.Message);
+        Assert.Contains("'X' holds Text, but a number is needed", error.Message);
         Assert.Empty(first.SeenTrain);
     }
 
     [Fact]
     public void AStepWithoutDeclaredColumns_IsCheckedByItsOwnSchemaCheck()
     {
-        var own = new LambdaTransform(r => r, _ => throw new ArgumentException("no such thing"));
+        var own = new LambdaTransform(r => r.Retain(), _ => throw new ArgumentException("no such thing"));
 
         var error = Assert.Throws<InvalidOperationException>(() => (new ShiftByMax() | own).Fit(Train));
 
@@ -345,7 +340,7 @@ public class PipelineLearnerTests
     public void ValidationData_IsCheckedBeforeAnyStepIsFitted()
     {
         var first = new ShiftByMax();
-        var other = InMemoryDataHandle.FromColumns(("Z", new[] { 1f }));
+        var other = Table.From(("Z", new[] { 1f }));
 
         var error = Assert.Throws<InvalidOperationException>(
             () => (first | Add(1)).Fit(Train, validation: other));
@@ -354,39 +349,51 @@ public class PipelineLearnerTests
         Assert.Empty(first.SeenTrain);
     }
 
-    [Theory]
-    [InlineData(typeof(float), ColumnKind.Number, true)]
-    [InlineData(typeof(int?), ColumnKind.Number, true)]
-    [InlineData(typeof(decimal), ColumnKind.Number, true)]
-    [InlineData(typeof(bool), ColumnKind.Number, true)]
-    [InlineData(typeof(object), ColumnKind.Number, true)]
-    [InlineData(typeof(string), ColumnKind.Number, false)]
-    [InlineData(typeof(char), ColumnKind.Number, false)]
-    [InlineData(typeof(DateTime), ColumnKind.Number, false)]
-    [InlineData(typeof(DayOfWeek), ColumnKind.Number, false)]
-    [InlineData(typeof(float[]), ColumnKind.Number, false)]
-    [InlineData(typeof(float[]), ColumnKind.Features, true)]
-    [InlineData(typeof(double[]), ColumnKind.Features, false)]
-    [InlineData(typeof(double), ColumnKind.Features, true)]
-    [InlineData(typeof(string), ColumnKind.Text, true)]
-    [InlineData(typeof(int), ColumnKind.Text, false)]
-    [InlineData(typeof(byte[]), ColumnKind.File, true)]
-    [InlineData(typeof(string), ColumnKind.File, true)]
-    [InlineData(typeof(byte), ColumnKind.File, false)]
-    [InlineData(typeof(string[]), ColumnKind.File, false)]
-    [InlineData(typeof(Guid), ColumnKind.Any, true)]
-    public void ColumnKinds_FollowWhatRowsCanRead(Type type, ColumnKind kind, bool accepted)
+    public static TheoryData<DataKind, ColumnKind, bool> Kinds => new()
     {
-        var schema = new Schema([new Column("C", new FieldType(type))]);
-        Assert.Equal(accepted, new ColumnRequirement("C", kind).FindProblem(schema) is null);
-    }
+        { DataKind.Float32, ColumnKind.Number, true }, { DataKind.Decimal, ColumnKind.Number, true },
+        { DataKind.Bool, ColumnKind.Number, true }, { DataKind.Text, ColumnKind.Number, false },
+        { DataKind.Timestamp, ColumnKind.Number, false }, { DataKind.Vector, ColumnKind.Number, false },
+        { DataKind.Vector, ColumnKind.Features, true }, { DataKind.List, ColumnKind.Features, true },
+        { DataKind.Float64, ColumnKind.Features, true }, { DataKind.Sparse, ColumnKind.Features, false },
+        { DataKind.Sparse, ColumnKind.SparseFeatures, true }, { DataKind.Text, ColumnKind.Text, true },
+        { DataKind.Categorical, ColumnKind.Text, true }, { DataKind.Int32, ColumnKind.Text, false },
+        { DataKind.Categorical, ColumnKind.Id, true }, { DataKind.Int64, ColumnKind.Id, true },
+        { DataKind.Float32, ColumnKind.Id, false }, { DataKind.Bytes, ColumnKind.File, true },
+        { DataKind.Large, ColumnKind.File, true }, { DataKind.Text, ColumnKind.File, true },
+        { DataKind.UInt8, ColumnKind.File, false }, { DataKind.Uuid, ColumnKind.Any, true },
+    };
 
-    [Fact]
-    public void AVectorDeclaredByItsElementType_IsFeaturesAndNotANumber()
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void ColumnKinds_FollowWhatCanBeRead(DataKind held, ColumnKind kind, bool accepted)
     {
-        var schema = new Schema([new Column("C", FieldType.Vector<float>(3))]);
-        Assert.Null(new ColumnRequirement("C", ColumnKind.Features).FindProblem(schema));
-        Assert.Contains("Single[]", new ColumnRequirement("C", ColumnKind.Number).FindProblem(schema));
+        var type = held switch
+        {
+            DataKind.Float32 => DataType.Float32,
+            DataKind.Float64 => DataType.Float64,
+            DataKind.Int32 => DataType.Int32,
+            DataKind.Int64 => DataType.Int64,
+            DataKind.UInt8 => DataType.UInt8,
+            DataKind.Bool => DataType.Bool,
+            DataKind.Text => DataType.Text,
+            DataKind.Bytes => DataType.Bytes,
+            DataKind.Uuid => DataType.Uuid,
+            DataKind.Decimal => DataType.Decimal(10, 2),
+            DataKind.Timestamp => DataType.Timestamp(TimeUnit.Second),
+            DataKind.Vector => DataType.Vector(DataType.Float32, 3),
+            DataKind.List => DataType.List(DataType.Float32),
+            DataKind.Sparse => DataType.Sparse(DataType.Float32, 3),
+            DataKind.Categorical => DataType.Categorical(new("a")),
+            _ => DataType.Large(DataType.Bytes)
+        };
+        var schema = new DataSchema(new DataField("C", type));
+
+        var problem = new ColumnRequirement("C", kind).FindProblem(schema);
+
+        Assert.Equal(accepted, problem is null);
+        if (problem is not null)
+            Assert.Contains($"'C' holds {type}", problem);
     }
 
     // ── Progress ───────────────────────────────────────────────
@@ -496,10 +503,12 @@ public class PipelineLearnerTests
     {
         using var cancel = new CancellationTokenSource();
         int mapped = 0;
-        var cancelling = new LambdaTransform(row => { if (++mapped == 2) cancel.Cancel(); return row; }, s => s);
+        var cancelling = new LambdaTransform(batch => { if (++mapped == 2) cancel.Cancel(); return batch.Retain(); }, s => s);
+        // Three batches of a row each.
+        var rows = Table.From(("X", new[] { 1f })).Concat(Table.From(("X", new[] { 2f }))).Concat(Table.From(("X", new[] { 3f })));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => (cancelling | new ShiftByMax()).FitAsync(Train, ct: cancel.Token));
+            () => (cancelling | new ShiftByMax()).FitAsync(rows, ct: cancel.Token));
         Assert.Equal(2, mapped);
     }
 
@@ -517,7 +526,7 @@ public class PipelineLearnerTests
     // ── Helpers ────────────────────────────────────────────────
 
     private static ITransform Add(float amount) => new LambdaTransform(
-        row => new DictionaryRow(row.Schema, new() { ["X"] = row.GetValue<float>("X") + amount }), s => s);
+        batch => new(batch.Schema, [ColumnData.From<float>([.. batch.ReadSingles("X").Select(x => x + amount)])]), s => s);
 
     private static float[] Read(IDataHandle data) => [.. TestHelpers.CollectFloatColumn(data, "X")];
 
@@ -537,7 +546,7 @@ public class PipelineLearnerTests
 
         public IObservable<ProgressEvent> Progress => this;
         public IEnumerable<ColumnRequirement> RequiredColumns => [new("X", ColumnKind.Number)];
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
 
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
@@ -572,7 +581,7 @@ public class PipelineLearnerTests
     {
         public ITransform Gives { get; init; } = PipelineLearnerTests.Add(0);
         public virtual IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             onFit(input);
@@ -595,7 +604,7 @@ public class PipelineLearnerTests
     {
         public TaskCompletionSource Started { get; } = new();
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             Started.SetResult();

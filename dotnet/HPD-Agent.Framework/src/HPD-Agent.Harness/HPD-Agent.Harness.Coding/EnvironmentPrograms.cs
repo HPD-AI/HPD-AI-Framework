@@ -40,7 +40,10 @@ internal static class EnvironmentPrograms
 
     /// <summary>Whether the programs run on Windows. Only the host's own processes do: every other place is Linux, also on a Windows host.</summary>
     internal static bool OnWindows(RuntimeProcessExecutionBinding processes) =>
-        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == "hpd.execution.host-process";
+        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == HostProcesses;
+
+    /// <summary>The provider that runs programs on the application's own machine.</summary>
+    internal const string HostProcesses = "hpd.execution.host-process";
 
     /// <summary>The full paths of the programs with one of <paramref name="names"/>, the best first: nearest in the project, then on the <c>PATH</c>.</summary>
     /// <param name="processes">Where the programs run.</param>
@@ -101,6 +104,64 @@ internal static class EnvironmentPrograms
         return null;
     }
 
+    // A sandbox on the user's own machine may read the home directory and not write there. The other place is the sandbox's own.
+    private const string CacheScript = """
+        home=${XDG_CACHE_HOME:-$HOME/.cache}
+        mkdir -p "$home" 2>/dev/null && [ -w "$home" ] && exit 0
+        own=${TMPDIR:-/tmp}; own=${own%/}/hpd-cache
+        mkdir -p "$own" && printf '%s\n' "$own"
+        """;
+
+    /// <summary>
+    /// The variables that give a program a place for its cache, when the usual one cannot be written; none when it can. Compilers, and the language
+    /// servers and debuggers that use them, fail without one.
+    /// </summary>
+    internal static async ValueTask<IReadOnlyDictionary<string, string>> CacheVariablesAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        !OnWindows(processes) &&
+        Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
+            // Go asks for its own on macOS.
+            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+
+    // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself.
+    private const string SocketScript = """
+        if command -v perl >/dev/null; then
+          perl -MSocket -MErrno=EACCES,EPERM -e 'socket(my $s, AF_UNIX, SOCK_STREAM, 0) || ($! != EACCES && $! != EPERM) || print "/forbidden\n"' && exit 0
+        fi
+        if command -v python3 >/dev/null; then
+          python3 -c '
+        import socket
+        try: socket.socket(socket.AF_UNIX).close()
+        except PermissionError: print("/forbidden")' && exit 0
+        fi
+        if command -v node >/dev/null; then
+          node -e 'const path = require("path").join(require("os").tmpdir(), `hpd-${process.pid}.sock`);
+        require("net").createServer().on("error", (error) => { if (/EACCES|EPERM/.test(error.code)) console.log("/forbidden"); process.exit(0); })
+          .listen(path, () => process.exit(0))' && exit 0
+        fi
+        exit 0
+        """;
+
+    /// <summary>Whether programs are kept from using Unix sockets, also among each other. False when the environment has nothing that can tell.</summary>
+    internal static async ValueTask<bool> AreUnixSocketsForbiddenAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        !OnWindows(processes) &&
+        Lines(await RunAsync(processes, "sh", ["-c", SocketScript], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
+
+    // A sandbox in a container has the container's /proc, with other numbers: a debugger would start the program and not find its memory. The shell
+    // itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
+    private const string ProcessScript = """
+        [ -e /proc/version ] || exit 0
+        read -r id rest </proc/self/stat && [ "$id" = "$$" ] || printf '/unseen\n'
+        """;
+
+    /// <summary>Whether <c>/proc</c> has the processes under the numbers they have here.</summary>
+    internal static async ValueTask<bool> CanSeeProcessesAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        OnWindows(processes) ||
+        !Lines(await RunAsync(processes, "sh", ["-c", ProcessScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/unseen");
+
     private static IEnumerable<string> WindowsNames(string name) =>
         WindowsProgramExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase)
             ? [name]
@@ -135,7 +196,8 @@ internal static class EnvironmentPrograms
         .ToArray();
 
     private static async ValueTask<string> RunAsync(
-        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken)
+        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
+        bool limited = true)
     {
         ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
             new ProcessInvocationSpec
@@ -143,7 +205,7 @@ internal static class EnvironmentPrograms
                 Target = processes.ExecutionTarget,
                 Role = ProcessRole.Sidecar,
                 Command = new ProcessCommandSpec { FileName = program, Arguments = arguments, WorkingDirectory = directory },
-                Limits = new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024),
+                Limits = limited ? new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024) : null, // too little for Node
                 Io = new ProcessIoSpec
                 {
                     StandardOutput = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaximumOutputBytes },

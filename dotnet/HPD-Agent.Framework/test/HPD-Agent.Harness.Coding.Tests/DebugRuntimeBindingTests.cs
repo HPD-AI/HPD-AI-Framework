@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text;
 using System.Text.Json;
 using HPD.Agent;
@@ -88,7 +89,7 @@ public sealed class DebugRuntimeBindingTests
         trustedResult.ProcessProviderId.Should().Be("test.process");
         process.LastSpec!.Command.FileName.Should().Be("fixture-adapter");
         process.LastSpec.Command.Arguments.Should().Equal("--version");
-        process.LastSpec.Policy.Timeout.Should().Be(TimeSpan.FromSeconds(3));
+        process.LastSpec.Policy.Timeout.Should().Be(TimeSpan.FromSeconds(15), "the first start from a cold disk is slow");
         process.LastSpec.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
         process.LastSpec.Io.StandardInput.Kind.Should().Be(ProcessInputKind.None);
     }
@@ -97,11 +98,9 @@ public sealed class DebugRuntimeBindingTests
     public async Task Debugpy_probe_imports_the_adapter_instead_of_assuming_version_switch_support()
     {
         var process = new ProbeProcessProvider();
-        var descriptor = Descriptor() with { Id = "debugpy", CommandHints = ["python"] };
+        var (descriptor, factory) = Declared("debugpy");
 
-        var result = await new HPD.Agent.ToolHarness.Coding.Debugging.Adapters.DebugPyAdapterFactory(
-                new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))
-            .ProbeAsync(descriptor, Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
+        var result = await factory.ProbeAsync(descriptor, Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
 
         result.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
         process.LastSpec!.Command.Arguments.Should().Equal(
@@ -124,6 +123,17 @@ public sealed class DebugRuntimeBindingTests
 
         result.Available.Should().BeFalse();
         result.SafeReasonCode.Should().Be("ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY");
+    }
+
+    [Fact]
+    public async Task A_debugger_that_does_not_answer_in_time_is_not_called_missing()
+    {
+        var result = await new EnvironmentDebugAdapterToolResolver().ResolveAsync(
+            Descriptor(),
+            Resolution(Execution(new ProbeProcessProvider { Completion = ProcessCompletionKind.TimedOut }), DebugAdapterTrustLevel.Trusted));
+
+        result.Available.Should().BeFalse();
+        result.SafeReasonCode.Should().Be("ADAPTER_DID_NOT_ANSWER");
     }
 
     [Fact]
@@ -158,14 +168,12 @@ public sealed class DebugRuntimeBindingTests
 
         launch.ResolvedCommand.Should().Be("fixture-adapter");
         launch.CommandArguments.Should().Equal("--dap");
-        launch.TransportKind.Should().Be("stdio");
         launch.ToolSearchScope.Should().Be(DebugAdapterToolSearchScope.GlobalCommand);
         launch.ProcessProviderId.Should().Be("test.process");
         launch.ProcessExecution.Should().BeSameAs(resolution.ProcessExecution);
         launch.ExecutionTarget.Should().Be(resolution.ProcessExecution!.ExecutionTarget);
         launch.PackageProvenance.PackageId.Should().Be("fixture");
         launch.TrustDecision.Should().BeSameAs(resolution.TrustDecision);
-        launch.EndpointCatalogRevision.Should().Be(resolution.EndpointCatalogRevision);
         launch.AuthorizationScope.Should().Be("debug.adapter.launch");
         launch.CanonicalWorkingDirectory.Should().Be("/workspace");
         launch.ToolProvenance.LocationIdentity.Should().Be("fixture-adapter");
@@ -202,6 +210,53 @@ public sealed class DebugRuntimeBindingTests
         process.LastSpec.Io.StandardOutput.Stream.Should().BeTrue();
         process.LastSpec.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
         process.LastSpec.Isolation.Mode.Should().Be(ProcessIsolationMode.Isolated);
+    }
+
+    [Theory]
+    [InlineData(false, "initialize", "launch", "setBreakpoints", "configurationDone")]
+    [InlineData(true, "initialize", "setBreakpoints", "launch", "configurationDone")]
+    public async Task Breakpoints_wait_until_the_debugger_can_take_them(bool startsAtOnce, params string[] asked)
+    {
+        EagerDebugger? debugger = null;
+        var process = new ProbeProcessProvider { Started = spec => debugger = new EagerDebugger(spec) };
+        using var document = JsonDocument.Parse("{}");
+        var plan = await new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()).CreateLaunchPlanAsync(Descriptor(), new()
+        {
+            Resolution = Resolution(Execution(process), DebugAdapterTrustLevel.Trusted),
+            Target = "/workspace/fixture",
+            WorkingDirectory = "/workspace",
+            Configuration = document.RootElement
+        });
+        plan = plan with { StartsAtOnce = startsAtOnce };
+        await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
+        var runtime = DebugRuntimeBinding.Capture(CreateContext(manager, Execution(process)), requireProcessExecution: true);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "session-1", "thread-1", "tree", plan.EnvironmentId, plan.EnvironmentRevision);
+        await using var tree = new DebugSessionTree
+        {
+            Ownership = ownership,
+            RootSessionId = "root",
+            RuntimeBinding = runtime,
+            Authorization = DebugTreeAuthorization.Create(runtime, ownership, plan, DebugSemanticStartKind.DirectLaunch, "test", new()),
+            Artifacts = new DebugArtifactWriter(null, ContentScope.Create("debug:test"), new Dictionary<string, string>()),
+            EventPublisher = null
+        };
+
+        await new DebugProtocolSessionStarter(new DebugProtocolTransportFactory(), new DebugInitializePolicy()).StartAsync(
+            tree, "root", null, plan, null,
+            new() { Source = [new("/workspace/fixture", 1)] }, DebugInitialBreakpointPolicy.AllowPending,
+            new() { Runtime = runtime, ExecutionPlan = null!, Permission = null!, ExecutionContext = null!, InitializeFeatures = new() },
+            CancellationToken.None,
+            static (session, _, coordinator, _) => session.HandlerRegistrations.Add(session.Protocol.OnEvent(
+                HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated.DebugProtocolDescriptors.InitializedEvent,
+                _ =>
+                {
+                    coordinator.ObserveInitialized();
+                    return ValueTask.CompletedTask;
+                })),
+            static (_, _) => null!, static (_, _) => null!,
+            new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
+
+        debugger!.Asked.Should().Equal(asked);
     }
 
     [Fact]
@@ -321,110 +376,116 @@ public sealed class DebugRuntimeBindingTests
     }
 
     [Fact]
-    public async Task Endpoint_attach_uses_only_host_resolved_authorized_descriptor()
+    public async Task The_declaration_says_how_each_debugger_is_checked_and_started()
     {
-        var process = new ProbeProcessProvider();
-        var resolution = Resolution(Execution(process), DebugAdapterTrustLevel.Trusted) with
-        {
-            EndpointCatalogRevision = 3,
-            PolicyRevision = 5
-        };
-        var endpointResolver = new FixedEndpointResolver(new()
-        {
-            EndpointId = "endpoint-1",
-            EnvironmentId = resolution.EnvironmentId,
-            EndpointCatalogRevision = 3,
-            PolicyRevision = 5,
-            TransportKind = DebugAdapterTransportKind.ApprovedTcpConnect,
-            AuthorizedAddress = "opaque-loopback-binding",
-            AuthorityReference = "authority-1"
-        });
-        var factory = new StandardDebugAdapterFactory(
-            new EnvironmentDebugAdapterToolResolver(),
-            endpointResolver: endpointResolver);
-        using var configuration = JsonDocument.Parse("{}");
+        var delve = await PlanAsync("delve", "{}");
+        var codeLldb = await PlanAsync("codelldb", "{}");
+        var javaScript = await PlanAsync("javascript", "{}");
+        var ruby = await PlanAsync("rdbg", """{ "program": "/workspace/app.rb", "args": ["one"] }""");
 
-        var plan = await factory.CreateAttachPlanAsync(Descriptor(), new()
-        {
-            Resolution = resolution,
-            EndpointId = "endpoint-1",
-            WorkingDirectory = "/workspace",
-            Configuration = configuration.RootElement
-        });
+        delve.Checked.Should().Equal("version");
+        delve.Transport.Command.Should().Be("sh", "its port can only be reached where it runs");
+        delve.Transport.Arguments.Should().EndWith(["dlv", "dap", "--listen=127.0.0.1:0"]);
+        codeLldb.Checked.Should().Equal("--help");
+        codeLldb.Transport.Command.Should().Be("codelldb", "it speaks over its input and output");
+        javaScript.Transport.Command.Should().Be("node");
+        javaScript.Transport.Arguments.Should().EndWith(["js-debug-adapter", "0", "127.0.0.1"]);
+        ruby.Transport.Command.Should().Be("ruby");
+        ruby.Transport.Arguments.Should().EndWith(["rdbg", "--open", "--port", "0", "--", "/workspace/app.rb", "one"]);
 
-        process.RunCount.Should().Be(0);
-        plan.Transport.Kind.Should().Be(DebugAdapterTransportKind.ApprovedTcpConnect);
-        plan.Transport.EndpointId.Should().Be("endpoint-1");
-        plan.Transport.AuthorizedAddress.Should().Be("opaque-loopback-binding");
-        plan.ResolvedCommand.Should().BeNull();
+        static async Task<(IReadOnlyList<string> Checked, DebugAdapterTransportPlan Transport)> PlanAsync(string debugger, string configuration)
+        {
+            var process = new ProbeProcessProvider();
+            var (descriptor, factory) = Declared(debugger);
+            using var arguments = JsonDocument.Parse(configuration);
+            var plan = await factory.CreateLaunchPlanAsync(descriptor, new()
+            {
+                Resolution = Resolution(Execution(process), DebugAdapterTrustLevel.Trusted),
+                Target = "/workspace",
+                WorkingDirectory = "/workspace",
+                Configuration = arguments.RootElement
+            });
+            return (process.Ran[0].Command.Arguments, plan.Transport);
+        }
     }
 
-    [Fact]
-    public async Task Behavioral_factories_use_adapter_specific_probes_and_closed_transport_kinds()
-    {
-        var process = new ProbeProcessProvider();
-        var resolution = Resolution(Execution(process), DebugAdapterTrustLevel.Trusted);
-        var standard = new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver());
-        using var configuration = JsonDocument.Parse("{}");
-
-        var delveDescriptor = Descriptor() with
-        {
-            Id = "delve",
-            CommandHints = ["dlv"],
-            ArgumentHints = ["dap"]
-        };
-        var delve = new DelveAdapterFactory(standard);
-        await delve.ProbeAsync(delveDescriptor, resolution);
-        process.Specs[0].Command.Arguments.Should().Equal("version");
-        var delvePlan = await delve.CreateLaunchPlanAsync(delveDescriptor, new()
-        {
-            Resolution = resolution,
-            Target = "/workspace",
-            WorkingDirectory = "/workspace",
-            Configuration = configuration.RootElement
-        });
-
-        var codeLldbDescriptor = Descriptor() with
-        {
-            Id = "codelldb",
-            CommandHints = ["codelldb"],
-            ArgumentHints = ["--port", "0"]
-        };
-        var codeLldbPlan = await new CodeLldbAdapterFactory(standard).CreateLaunchPlanAsync(
-            codeLldbDescriptor,
-            new() { Resolution = resolution, Target = "/workspace/app", WorkingDirectory = "/workspace", Configuration = configuration.RootElement });
-        var javaScriptPlan = await new JavaScriptDebugAdapterFactory(standard).CreateLaunchPlanAsync(
-            Descriptor() with { Id = "javascript", CommandHints = ["js-debug-adapter"] },
-            new() { Resolution = resolution, Target = "/workspace/app.js", WorkingDirectory = "/workspace", Configuration = configuration.RootElement });
-
-        delvePlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentTcpServer);
-        delvePlan.Transport.AllocatesDynamicLoopbackEndpoint.Should().BeTrue();
-        delvePlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AdapterReportsSelectedPort);
-        delvePlan.CommandArguments.Should().Equal("dap", "--listen=127.0.0.1:0");
-        codeLldbPlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentTcpServer);
-        codeLldbPlan.Transport.Arguments.Should().Equal("--port", "0");
-        javaScriptPlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AppendSelectedPortAndLoopbackHost);
-    }
-
-    /// <summary>A sandbox in a container on an older Linux: the debugger is there and starts, but would not find its program.</summary>
     [Theory]
-    [InlineData(typeof(GdbAdapterFactory), true)]
-    [InlineData(typeof(NetCoreDbgAdapterFactory), true)]
-    [InlineData(typeof(LldbDapAdapterFactory), true)]
-    [InlineData(typeof(CodeLldbAdapterFactory), true)]
-    [InlineData(typeof(DelveAdapterFactory), true)]
-    [InlineData(typeof(DebugPyAdapterFactory), false)]
-    [InlineData(typeof(JavaScriptDebugAdapterFactory), false)]
-    public async Task Debuggers_of_native_programs_are_refused_where_proc_has_other_numbers(Type factory, bool refused)
+    [InlineData("rdbg", true, true, null)]
+    [InlineData("rdbg", false, false, null)]
+    [InlineData("delve", true, false, "main.main")]
+    [InlineData("delve", false, false, null)]
+    [InlineData("codelldb", true, false, null)]
+    public async Task A_debugger_that_does_not_stop_well_at_the_start_is_asked_in_another_way(
+        string debugger, bool stops, bool attaches, string? entryFunction)
     {
-        var process = new ProbeProcessProvider { ShellExitCode = 1 };
-        var adapter = (IDebugAdapterFactory)Activator.CreateInstance(
-            factory, new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))!;
+        var (descriptor, factory) = Declared(debugger);
+        using var arguments = JsonDocument.Parse($$"""{ "program": "/workspace/app", "stopOnEntry": {{(stops ? "true" : "false")}} }""");
 
-        var availability = await adapter.ProbeAsync(Descriptor(), Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
+        var plan = await factory.CreateLaunchPlanAsync(descriptor, new()
+        {
+            Resolution = Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted),
+            Target = "/workspace/app",
+            WorkingDirectory = "/workspace",
+            Configuration = arguments.RootElement
+        });
 
-        availability.Kind.Should().Be(refused ? DebugAdapterAvailabilityKind.Unavailable : DebugAdapterAvailabilityKind.Available);
-        availability.SafeReasonCode.Should().Be(refused ? "ADAPTER_CANNOT_SEE_PROCESSES" : null);
+        plan.Method.Should().Be(DebugAdapterStartMethod.Launch);
+        plan.AttachesToStart.Should().Be(attaches);
+        plan.EntryFunction.Should().Be(entryFunction);
+        plan.Arguments.GetProperty("stopOnEntry").GetBoolean().Should().Be(stops && entryFunction is null);
+    }
+
+    [Theory]
+    [InlineData("gdb", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("netcoredbg", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("codelldb", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("lldb-dap", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("delve", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
+    [InlineData("javascript", "/forbidden", "ADAPTER_CANNOT_USE_SOCKETS")]
+    public async Task A_debugger_is_refused_where_what_it_needs_is_missing(string debugger, string answer, string reason)
+    {
+        var (descriptor, factory) = Declared(debugger);
+
+        var works = await factory.ProbeAsync(descriptor, Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted));
+        var refused = await factory.ProbeAsync(descriptor, Resolution(Execution(new ProbeProcessProvider { ShellSays = answer }), DebugAdapterTrustLevel.Trusted));
+
+        works.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
+        refused.Kind.Should().Be(DebugAdapterAvailabilityKind.Unavailable);
+        refused.SafeReasonCode.Should().Be(reason);
+    }
+
+    public static TheoryData<string> Listening => [.. BuiltInDebugAdapterCatalog.Entries.Where(static entry => entry.Descriptor.Port is not null).Select(static entry => entry.Descriptor.Id)];
+
+    [Theory]
+    [MemberData(nameof(Listening))]
+    public async Task A_debugger_that_listens_on_a_port_is_refused_where_others_could_connect(string debugger)
+    {
+        var (descriptor, factory) = Declared(debugger);
+        var alone = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
+        var shared = alone with { Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Unrestricted } };
+        DebugAdapterResolutionContext Place(string provider, ProcessIsolationPolicy isolation) =>
+            Resolution(Execution(new ProbeProcessProvider { ProviderId = new(provider) }), DebugAdapterTrustLevel.Trusted) with { ProcessSandbox = isolation };
+        async Task<string?> RefusedAsync(string provider, ProcessIsolationPolicy isolation) =>
+            (await factory.ProbeAsync(descriptor, Place(provider, isolation))).SafeReasonCode;
+
+        (await RefusedAsync("hpd.execution.host-process", shared)).Should().Be("ADAPTER_PORT_OPEN_TO_OTHERS");
+        (await RefusedAsync("hpd.execution.host-process", alone with { Mode = ProcessIsolationMode.Disabled })).Should().Be("ADAPTER_PORT_OPEN_TO_OTHERS");
+        (await RefusedAsync("hpd.execution.host-process", alone) == "ADAPTER_PORT_OPEN_TO_OTHERS").Should().Be(!OperatingSystem.IsLinux());
+        (await RefusedAsync("hpd.execution.docker-containers", shared)).Should().NotBe("ADAPTER_PORT_OPEN_TO_OTHERS");
+
+        using var configuration = JsonDocument.Parse("{}");
+        var plan = async () => await factory.CreateAttachPlanAsync(descriptor, new()
+        {
+            Resolution = Place("hpd.execution.host-process", shared), WorkingDirectory = "/workspace", Configuration = configuration.RootElement
+        });
+        await plan.Should().ThrowAsync<InvalidOperationException>("nobody has to ask first").WithMessage("*ADAPTER_PORT_OPEN_TO_OTHERS*");
+    }
+
+    private static (DebugAdapterDescriptor Descriptor, IDebugAdapterFactory Factory) Declared(string debugger)
+    {
+        var catalog = new ServiceCollection().AddHPDCodingDebugging().AddHPDBuiltInDebugAdapters().BuildServiceProvider().GetRequiredService<DebugAdapterCatalog>();
+        catalog.TryGet(debugger, out var entry).Should().BeTrue();
+        return (entry.Descriptor, catalog.GetFactory(debugger));
     }
 
     private static DebugAdapterDescriptor Descriptor() => new()
@@ -494,27 +555,32 @@ public sealed class DebugRuntimeBindingTests
 
     private sealed class ProbeProcessProvider : IProcessProvider
     {
-        public ProviderId ProviderId => new("test.process");
+        public ProviderId ProviderId { get; init; } = new("test.process");
         public int RunCount { get; private set; }
         public int StartCount { get; private set; }
         public IProcessOutputSink? StartOutputSink { get; private set; }
-        public List<ProcessInvocationSpec> Specs { get; } = [];
-        public ProcessInvocationSpec? LastSpec => Specs.LastOrDefault();
-        public int ShellExitCode { get; init; }
+        public ProcessInvocationSpec? LastSpec { get; private set; }
+        public List<ProcessInvocationSpec> Ran { get; } = [];
+
+        /// <summary>What a script answers here.</summary>
+        public string? ShellSays { get; init; }
+        public Func<ProcessInvocationSpec, IProcessInvocationHandle>? Started { get; init; }
+        public ProcessCompletionKind Completion { get; init; } = ProcessCompletionKind.Exited;
         public IReadOnlyList<ProcessViolation> Violations { get; init; } = [];
 
         public ValueTask<ProcessInvocationResult> RunAsync(ProcessInvocationSpec spec, IProcessOutputSink? output = null, CancellationToken cancellationToken = default)
         {
             RunCount++;
-            Specs.Add(spec);
+            LastSpec = spec;
+            Ran.Add(spec);
             return ValueTask.FromResult(new ProcessInvocationResult
             {
-                ExitCode = spec.Command.FileName == "sh" ? ShellExitCode : 0,
-                CompletionKind = ProcessCompletionKind.Exited,
+                ExitCode = 0,
+                CompletionKind = Completion,
                 Violations = Violations,
                 Output = new ProcessCapturedOutput
                 {
-                    Stdout = new ProcessStreamOutput { CapturedBytes = Encoding.UTF8.GetBytes("fixture 1.2.3\n") },
+                    Stdout = new ProcessStreamOutput { CapturedBytes = Encoding.UTF8.GetBytes(spec.Command.FileName == "sh" && ShellSays is { } said ? said + "\n" : "fixture 1.2.3\n") },
                     Stderr = new ProcessStreamOutput(),
                     OutputDrainTimeout = TimeSpan.Zero
                 }
@@ -524,9 +590,9 @@ public sealed class DebugRuntimeBindingTests
         public ValueTask<IProcessInvocationHandle> StartAsync(ProcessInvocationSpec spec, IProcessOutputSink? output = null, CancellationToken cancellationToken = default)
         {
             StartCount++;
-            Specs.Add(spec);
+            LastSpec = spec;
             StartOutputSink = output;
-            return ValueTask.FromResult<IProcessInvocationHandle>(new EmptyInvocationHandle(spec));
+            return ValueTask.FromResult(Started?.Invoke(spec) ?? new EmptyInvocationHandle(spec));
         }
         public ValueTask SignalAsync(TargetHandle<ProcessInvocation> process, ProcessSignal signal, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask ResizeTerminalAsync(TargetHandle<ProcessInvocation> process, TerminalSpec size, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -534,7 +600,7 @@ public sealed class DebugRuntimeBindingTests
         public IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(TargetHandle<ProcessInvocation> process, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
-    private sealed class EmptyInvocationHandle(ProcessInvocationSpec spec) : IProcessInvocationHandle
+    private class EmptyInvocationHandle(ProcessInvocationSpec spec) : IProcessInvocationHandle
     {
         public TargetHandle<ProcessInvocation> Handle { get; } = new(
             new TargetRoute { Kind = new("test.process"), Scope = new("test") },
@@ -543,7 +609,7 @@ public sealed class DebugRuntimeBindingTests
         public ResourceRef<ProcessInvocation>? Resource => null;
         public ProcessInvocationSpec Spec { get; } = spec;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        public ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public virtual ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask CloseStdinAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask SignalAsync(ProcessSignal signal, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask StopAsync(ProcessStopRequest request, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
@@ -553,10 +619,49 @@ public sealed class DebugRuntimeBindingTests
             CompletionKind = ProcessCompletionKind.Completed,
             Output = new() { Stdout = new(), Stderr = new(), OutputDrainTimeout = TimeSpan.Zero }
         });
-        public async IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public virtual async IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             await Task.CompletedTask;
             yield break;
+        }
+    }
+
+    /// <summary>It says that it is ready for breakpoints before it answers the first request, and accepts everything.</summary>
+    private sealed class EagerDebugger(ProcessInvocationSpec spec) : EmptyInvocationHandle(spec)
+    {
+        private readonly System.Threading.Channels.Channel<byte[]> _says = System.Threading.Channels.Channel.CreateUnbounded<byte[]>();
+        private readonly DebugProtocolFramer _framer = new();
+
+        public List<string> Asked { get; } = [];
+
+        public override async ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
+        {
+            foreach (var frame in _framer.Append(bytes.Span))
+            {
+                using var request = JsonDocument.Parse(frame);
+                var command = request.RootElement.GetProperty("command").GetString()!;
+                Asked.Add(command);
+                if (command == "initialize")
+                {
+                    Say("""{"seq":1,"type":"event","event":"initialized"}""");
+                    await Task.Delay(100, cancellationToken);
+                }
+                var body = command switch
+                {
+                    "initialize" => """{"supportsConfigurationDoneRequest":true}""",
+                    "setBreakpoints" => """{"breakpoints":[{"id":1,"verified":true}]}""",
+                    _ => "{}"
+                };
+                Say($$"""{"seq":2,"type":"response","request_seq":{{request.RootElement.GetProperty("seq")}},"success":true,"command":"{{command}}","body":{{body}}}""");
+            }
+        }
+
+        private void Say(string message) => _says.Writer.TryWrite(Encoding.UTF8.GetBytes($"Content-Length: {Encoding.UTF8.GetByteCount(message)}\r\n\r\n{message}"));
+
+        public override async IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await foreach (var bytes in _says.Reader.ReadAllAsync(cancellationToken))
+                yield return new(Handle, ProcessOutputStream.Stdout, 0, DateTimeOffset.UtcNow, bytes, ProcessOutputChunkFlags.None);
         }
     }
 
@@ -566,15 +671,5 @@ public sealed class DebugRuntimeBindingTests
             DebugAdapterDescriptor descriptor,
             DebugAdapterResolutionContext context,
             CancellationToken cancellationToken = default) => new(candidates);
-    }
-
-    private sealed class FixedEndpointResolver(AuthorizedDebugEndpointDescriptor endpoint) : IDebugEndpointResolver
-    {
-        public ValueTask<AuthorizedDebugEndpointDescriptor?> ResolveAsync(
-            string endpointId,
-            DebugAdapterResolutionContext context,
-            CancellationToken cancellationToken = default)
-            => ValueTask.FromResult<AuthorizedDebugEndpointDescriptor?>(
-                string.Equals(endpoint.EndpointId, endpointId, StringComparison.Ordinal) ? endpoint : null);
     }
 }

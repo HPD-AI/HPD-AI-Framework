@@ -43,7 +43,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [.. _features.Select(f => new ColumnRequirement(f)), new(_label)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
     {
         foreach (string feature in _features)
             Feature.CheckType(inputSchema, feature);
@@ -75,7 +75,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
                 "Give some to Fit, or leave EarlyStoppingRounds out.");
 
         ct.ThrowIfCancellationRequested();
-        var signature = SignatureOf(input.TrainData);
+        var signature = SignatureOf(input.TrainData, ct);
         var network = _create() ?? throw new InvalidOperationException("The function that creates the network gave null. Write () => new MyNetwork().");
         if (network.Numbers().Any(n => n.Stored.HasNumbers))
             throw new InvalidOperationException(
@@ -88,10 +88,13 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
             throw new InvalidOperationException(
                 "With your own training loop, Placement and OnPlacement of the options would do nothing: give them to your steps, " +
                 "as new Step(..., placement: yours.Of(network)), and ask a step for its Report.");
+        // Rules that do not fit the network are refused before a row is read.
+        if (_train is null)
+            _options.Optimizer?.Invoke()?.Of(network);
 
-        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct.ThrowIfCancellationRequested);
+        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct);
         var validation = input.ValidationData is { } data
-            ? new RowTable(data, _label, signature, "validation", checkSize: false, ct.ThrowIfCancellationRequested)
+            ? new RowTable(data, _label, signature, "validation", checkSize: false, ct)
             : null;
 
         // Opened before anything is trained, so that two fits never share it.
@@ -100,11 +103,8 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
 
         // A run without a seed goes on with the one it started with.
         int seed = _options.Seed ?? input.Environment?.Seed ?? CheckpointRun.SeedOf(checkpoint) ?? Random.Shared.Next();
-        var random = new Random(seed);
-        foreach (var stored in network.Numbers().Select(n => n.Stored).Where(s => s.Leaf is not null))
-            stored.Initialize(random);
         if (signature.Scaling is not null && _train is null)
-            signature.Scaling = Scaling.Of(rows.Targets);
+            signature.Scaling = Scaling.Of(rows.Targets, signature.Outputs);
         if (input.InitialModel is not null)
             InitialNetwork.CopyTo(network, signature, input.InitialModel);
         if (_train is not null && signature.Scaling is { IsNone: false })
@@ -127,6 +127,12 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
                 if (checkpoint is not null)
                     checkpoints.Load(checkpoint);
             }
+
+            // Only what nothing was loaded into: from the model given as 'from:' or from the checkpoint.
+            int loose = 0;
+            Start.Give(
+                network.Numbers().Select(n => n.Stored).Distinct().Where(s => s.Leaf is not null && !s.HasNumbers), seed,
+                [network], ref loose);
 
             TrainingData.Running = training;
             if (_train is not null)
@@ -177,7 +183,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
             run.Add(("ClipTotal", _options.ClipTotal is { } limit ? FormattableString.Invariant($"{limit:R}") : "none"));
             run.Add(("Rate", $"{_options.Rate}"));
             // With the number of steps, if the rate falls over them: then more epochs are another run.
-            run.Add(("the Optimizer", CreateOptimizer(rows.Count).Description));
+            run.Add(("the Optimizer", CreateOptimizer(network, rows.Count).Description));
         }
         // The network has the numbers of that model now, and nothing has trained it yet.
         run.Add(("the model given as 'from:'", continued ? Hash(network, signature) : "none"));
@@ -196,7 +202,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
     }
 
     /// <summary>Tells of a checkpoint, with the model that the fit would end with if it stopped there.</summary>
-    private void Saved(TrainingData training, Signature signature, ISchema trainedOn, int epoch)
+    private void Saved(TrainingData training, Signature signature, DataSchema trainedOn, int epoch)
     {
         var copy = _create();
         var numbers = copy.Numbers().ToDictionary(n => n.Name, n => n.Stored);
@@ -206,23 +212,24 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         _progress.OnNext(new ProgressEvent { Epoch = epoch, Step = training.Steps, Checkpoint = new Model(transform, transform.Parameters, trainedOn) });
     }
 
-    private Signature SignatureOf(IDataHandle data)
+    private Signature SignatureOf(IDataHandle data, CancellationToken ct)
     {
         var (answer, outputs) = Signature.Of(data.Schema, _label, _classes);
         foreach (string feature in _features)
             Feature.CheckType(data.Schema, feature);
 
-        using var cursor = data.GetCursor(_features);
-        return cursor.MoveNext()
-            ? new([.. _features.Select(f => Feature.From(data.Schema, f, cursor.Current))], answer, outputs)
-            : throw RowTable.NoRows("training");
+        // Only where the schema does not say how long a list is.
+        string[] unsized = [.. _features.Where(f => Feature.NeedsFirstRow(data.Schema, f))];
+        using var first = unsized.Length == 0 ? null
+            : data.Batches(new() { Columns = unsized, Limit = 1 }, ct).FirstOrDefault() ?? throw RowTable.NoRows("training");
+        return new([.. _features.Select(f => Feature.From(data.Schema, f, first))], answer, outputs);
     }
 
     /// <summary>The ordinary loop. It uses nothing that your own loop could not.</summary>
     private void Train(
         Module network, TrainingData data, Signature signature, PlacementMap? placement, int seed, bool continued)
     {
-        var trainer = new Trainer(signature, CreateOptimizer(data.Rows), _options.ClipTotal);
+        var trainer = new Trainer(signature, CreateOptimizer(network, data.Rows), _options.ClipTotal);
         bool inParts = _options.BatchParts > 1;
         var learn = new Step(
             x =>
@@ -303,12 +310,13 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
 
     private int BatchesOf(int rows) => (int)(((long)rows + _options.BatchSize - 1) / _options.BatchSize);
 
-    private Optimizer CreateOptimizer(int rows)
+    private Optimizer CreateOptimizer(Module network, int rows)
     {
         var optimizer = _options.Optimizer is not { } create
             ? new Adam(_options.Rate)
             : create() ?? throw new InvalidOperationException(
                 "The Optimizer function in the options gave null. Write () => new MyOptimizer(), or leave it out for Adam.");
+        optimizer = optimizer.Of(network);
         optimizer.Plan((long)_options.Epochs * ((BatchesOf(rows) + _options.BatchParts - 1) / _options.BatchParts));
         return optimizer;
     }

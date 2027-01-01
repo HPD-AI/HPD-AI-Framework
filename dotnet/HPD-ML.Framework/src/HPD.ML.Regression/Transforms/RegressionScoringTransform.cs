@@ -34,17 +34,20 @@ public sealed class RegressionScoringTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column("Score", FieldType.Scalar<float>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    private static readonly DataField[] Added = [new("Score", DataType.Float32)];
+
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One("Score", _featureColumn, row =>
+        => input.Compute(Added, [_featureColumn], batch =>
         {
-            double score = _params.Score(row, _featureColumn);
-            return (float)(_applyExp ? Math.Exp(score) : score);
-        }));
+            var x = batch.ReadFeatures(_featureColumn, width: _params.FeatureCount);
+            var scores = new float[x.Rows];
+            for (int row = 0; row < x.Rows; row++)
+            {
+                double score = _params.Score(x[row]);
+                scores[row] = (float)(_applyExp ? Math.Exp(score) : score);
+            }
+            return [ColumnData.From<float>(scores)];
+        });
 }

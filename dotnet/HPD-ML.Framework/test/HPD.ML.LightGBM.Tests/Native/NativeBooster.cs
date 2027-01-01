@@ -17,6 +17,7 @@ internal sealed partial class NativeBooster : IDisposable
         IDataHandle train, LightGbmOptions options, string extraParameters = "")
     {
         string parameters = $"{options.ToParameterString()} {extraParameters}";
+        using var threads = NativeThreads.Use(options.NumberOfThreads);
         var data = DatasetBuilder.Build(train, "Features", "Label", options.WeightColumn,
             options.Objective == LightGbmObjective.Ranking ? options.GroupColumn : null, options.CategoricalFeatureIndices, options.Objective, parameters);
         NativeHelper.Check(LightGbmApi.BoosterCreate(data.Handle, parameters, out nint handle));
@@ -44,8 +45,10 @@ internal sealed partial class NativeBooster : IDisposable
         var resultPin = GCHandle.Alloc(result, GCHandleType.Pinned);
         try
         {
+            // Predicting sets LightGBM's thread count too.
+            using var threads = NativeThreads.Use(1);
             NativeHelper.Check(PredictForMat(_booster.Handle, matrixPin.AddrOfPinnedObject(), 0, rows.Length, columns, 1,
-                raw ? 1 : 0, 0, iterations, "", out long length, resultPin.AddrOfPinnedObject()));
+                raw ? 1 : 0, 0, iterations, "num_threads=1", out long length, resultPin.AddrOfPinnedObject()));
             double[][] predictions = [.. result.Take((int)length).Chunk((int)length / rows.Length)];
             string text = ModelText();
             if (raw && text.Contains("\naverage_output\n"))

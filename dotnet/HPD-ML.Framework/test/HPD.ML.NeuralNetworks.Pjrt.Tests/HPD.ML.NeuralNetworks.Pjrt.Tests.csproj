@@ -25,6 +25,7 @@
     <Compile Include="../HPD.ML.NeuralNetworks.Tests/Conformance/*.cs" LinkBase="Conformance" />
     <Compile Include="../HPD.ML.NeuralNetworks.Tests/Helpers/Running.cs" LinkBase="Helpers" />
     <Compile Include="../HPD.ML.NeuralNetworks.Tests/Helpers/Made.cs" LinkBase="Helpers" />
+    <Compile Include="..\Shared\TestData.cs" Link="Shared\TestData.cs" />
     <None Include="../HPD.ML.NeuralNetworks.Tests/Conformance/Bits.txt;../HPD.ML.NeuralNetworks.Tests/Conformance/*.md"
           LinkBase="Conformance" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

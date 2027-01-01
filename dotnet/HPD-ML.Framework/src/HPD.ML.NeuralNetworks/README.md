@@ -65,8 +65,8 @@ var model = (ILearner.MinMaxNormalize("Age")
     | ILearner.NeuralNetwork("Left", () => new ChurnNet()))
     .Fit(train, validation: check);
 
-var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));
-Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likely: {answer.GetValue<float>("Probability"):P0}");
+var answer = model.PredictOne(("Age", 42f), ("City", "Paris"));  // one row, asked column by column
+Console.WriteLine($"Leaves: {answer.Get<bool>("PredictedLabel")}, how likely: {answer.Get<float>("Probability"):P0}");
 ```
 
 - `MinMaxNormalize` brings `Age` to between 0 and 1. A network starts with small random weights and changes them in small steps, so it
@@ -83,7 +83,7 @@ Console.WriteLine($"Leaves: {answer.GetValue<bool>("PredictedLabel")}, how likel
 | `bool` | `Dense(1)` | `Score`, `Probability`, `PredictedLabel` |
 | whole numbers from 0, and you say `classes: 5` | `Dense(5)` | `Score` (how likely each class is), `PredictedLabel` |
 | any other number | `Dense(1)` | `Score` |
-| `float[]` of 3 numbers | `Dense(3)` | `Score` (3 numbers) |
+| vector of 3 floats | `Dense(3)` | `Score` (3 numbers) |
 
 End the network with the plain `Dense`:
 
@@ -124,7 +124,9 @@ var recipe = new NetworkOptions
   The last step and all after it have the rate 0. The ordinary loop knows n. It counts all `Epochs`, also those that early stopping
   leaves out.
 - **`decay`** pulls weights towards 0 apart from the gradient (AdamW): each step also takes away rate × decay × weight. It works
-  on weights with two or more dimensions that started with random numbers, so not on biases and normalizations.
+  on weights with two or more dimensions that the layer declares with random [starting numbers](#starting-numbers), so not on
+  biases and normalizations. `Adam` also takes `slow` (0.9) and `slowSize` (0.999), how much of the earlier direction and sizes
+  it keeps, and `epsilon` (1e-8).
 - **`ClipTotal`**: if the square root of the sum of all squared gradients is above it, all gradients are made smaller by one
   factor. `Gradients.Clip` cuts each number on its own, and stays.
 - **`BatchParts`**: the gradients of so many batches are added up, weighted by their rows, and used once. `BatchSize = 8` with
@@ -154,7 +156,8 @@ unless you say so.
 - `ClipTotal`, `BatchParts` and checkpoints work with it. With `BatchParts`, the used rows of the batches are kept until the
   update, and the rows of any of them change.
 - An optimizer of your own gets the used rows alone as its `weight`, `gradient` and `memory`. A row can be there more than
-  once, so it must treat each row by itself. The same holds for `Gradients.Each`.
+  once, so it must treat each row by itself, or say in `TakesRows` that it needs a table as a whole. The same holds for
+  `Gradients.Each`.
 - What still grows with the table: its memory, a checkpoint, saving, and keeping the best weights after an epoch.
 
 ### Muon
@@ -176,7 +179,7 @@ var withMuon = new NetworkOptions
 | The forest cover table (Covertype), 3 layers of 256, 5,000 steps | 0.319 ± 0.001 | 0.278 ± 0.002 |
 
 - It works on the matrices of layers and on the filters of convolutions. Biases, normalizations and the tables of `Embedding`
-  go to the `Adam` given as `others`.
+  go to `others`: an `Adam` if left out, or any optimizer that was not made with `Optimizer.For`.
 - Its rate is about how far a matrix moves in one step, whatever the size of its gradient. So it is chosen apart from Adam's.
   Try 0.01 to 0.03.
 - **A step costs more.** It multiplies matrices more than ten times for each weight. For the table above, with batches of 128
@@ -185,6 +188,94 @@ var withMuon = new NetworkOptions
 - With `OnlyUsedRows`, set on `Muon` itself, the tables that `others` works on change in their used rows. A matrix that `Muon`
   works on is always changed as a whole.
 - Not measured: filters of convolutions, other networks, other data, longer runs.
+
+### Plain SGD
+
+`Sgd` moves every weight against its gradient, with momentum if you give one:
+
+```csharp
+var withSgd = new NetworkOptions
+{
+    Optimizer = () => new Sgd(Rate.Cosine(0.1f, warmupSteps: 100), momentum: 0.9f, nesterov: true, decay: 1e-4f)
+};
+```
+
+- With momentum, m = momentum × m + gradient is remembered for every weight, and the step is m, or gradient + momentum × m
+  with `nesterov`. The weight becomes weight − rate × (step + decay × weight). Without momentum nothing is remembered.
+- The rate is 0.01 if left out. It is not kept in m, as in PyTorch. Momentum is from 0 to below 1.
+- `decay` means what it means in `Adam`: apart from the gradient, on the same weights. PyTorch's SGD adds it to the
+  gradient instead and decays every weight, so with decay the two give other numbers; without it, the same.
+- It also serves inside `Muon`: `new Muon(0.02f, others: new Sgd(0.1f, momentum: 0.9f))`.
+
+### Different parts of a network
+
+One optimizer can change parts of a network in different ways, and leave some as they are:
+
+```csharp
+public partial class Classifier : Module
+{
+    readonly Embedding words = new(10_000, 64);
+    readonly Dense encoder = new(64), head = new(2);
+
+    public Embedding Words => words;
+    public Dense Encoder => encoder;
+    public Dense Head => head;
+
+    protected override Tensor Compute(Tensor x) => Mean(x | words, 1) | Flatten | encoder | Relu | head;
+}
+```
+
+```csharp
+var tuned = new NetworkOptions
+{
+    Optimizer = () => Optimizer.For<Classifier>(otherwise: new Muon(0.02f), (use, net) =>
+    {
+        use.With(new Adam(0.001f), net.Words, net.Head);
+        use.Frozen(net.Encoder);
+    })
+};
+```
+
+- A rule names layers, each with all its weights, or single weights such as `net.Head.Bias`. A rule that matches no weight
+  is an error, and so is a weight that two rules name: a rule for one weight does not go over a rule for its layer.
+- The fit looks the rules up in its network. In your own loop, call `Update` on `optimizer.Of(network)`, which gives the same
+  optimizer each time; without `Of` it is an error. `Console.WriteLine(optimizer.Of(network))` lists every weight with its
+  optimizer.
+- It is still one `Update`: `clipTotal` is the size of the gradients of all weights that are not frozen, together, and
+  `apply` and the skipping of a bad update work for all at once. (`Gradients.ClipTotal` knows nothing of the rules.)
+- A frozen weight is not changed and nothing is remembered about it. Running averages, as of `BatchNorm`, are not weights and
+  still change.
+- `OnlyUsedRows` is said once, as `Optimizer.For<...>(..., onlyUsedRows: true)`.
+- Checkpoints record which optimizer each weight has, and other rules are another run.
+
+### Starting numbers
+
+A layer says what its weights are before any training, `new Weight(Start.Zeros)`, and you can choose another until a weight
+has numbers:
+
+```csharp
+var classifier = new Classifier();
+classifier.Head.Weights.Start = Start.Zeros;
+classifier.Words.Table.Start = Start.TruncatedNormal(0.02f);
+```
+
+| `Start.` | |
+|---|---|
+| `Glorot` | Evenly spread, by inputs and outputs. The default |
+| `He`, `LeCun` | Evenly spread with standard deviation √(2 / inputs) and √(1 / inputs) |
+| `Uniform(limit)`, `Normal(std)`, `TruncatedNormal(std)` | The truncated one is cut at 2 and still has the standard deviation `std` |
+| `Orthogonal(gain)` | Rows or columns at right angles |
+| `Zeros`, `Ones`, `Constant(value)` | The default of a `State` is `Zeros` |
+| `From(shape => numbers)` | Your own |
+
+For a matrix, inputs and outputs are its two sizes, `[inputs, outputs]`. Filters are `[outputs, inputs, height, width]`.
+
+Random numbers come from the seed and from the name of the weight in its network, not from the order in which weights are
+made: a layer added to a network leaves the numbers of the others as they were, and a `Step` and a fit with the same seed
+start a network alike. Two networks of one class in **one** step still differ. In **steps of their own** with the same seed
+they start equal.
+
+Weight decay and `Muon` follow what the **layer** declares, not what you chose: a matrix that you start at zeros still decays.
 
 ### Watching a run
 
@@ -203,7 +294,11 @@ A long training can be stopped: the computer restarts, or you press Ctrl+C. Name
 
 ```csharp
 var saved = new NetworkOptions { Epochs = 200, Seed = 1, Checkpoints = new("runs/churn") { EveryMinutes = 5 } };
-var resumable = ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved).Fit(train);
+var resumable = (ILearner.MinMaxNormalize("Age")
+    | ILearner.OneHotEncode("City")
+    | ITransform.Concatenate("Features", "Age", "City")
+    | ILearner.NeuralNetwork("Left", () => new ChurnNet(), options: saved))
+    .Fit(train);
 ```
 
 Run the same program again and it goes on from the last checkpoint. It ends with the same weights, to the last bit, as a run
@@ -216,8 +311,8 @@ folder or name another one. Each run needs a folder of its own.
   started with.
 - You may ask for more `Epochs`, and it trains the further ones. A run that stopped early stays stopped. Fewer epochs than were
   already trained are an error.
-- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop, and the
-  settings of an optimizer of your own.
+- **Not checked:** the code of your network (beyond the names and sizes of its weights), the code of your own loop and of
+  your own optimizer, and what an optimizer of your own does not get as a setting.
 - Photos are read once more at the start, to recognize them.
 - A checkpoint is written beside the old one and renamed into place, and the one before it is kept. A damaged checkpoint gives
   way to the one before.
@@ -259,7 +354,7 @@ Each has a package of its own, with a complete example:
 | | The step | The column that the network reads |
 | --- | --- | --- |
 | [HPD-ML-Images](https://www.nuget.org/packages/HPD-ML-Images) | `ITransform.LoadImage("File", width: 64, height: 64)` | Red, green and blue × height × width, for `Conv2D` |
-| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | An `int[]` with the numbers of the words, for `Embedding` |
+| [HPD-ML-Text](https://www.nuget.org/packages/HPD-ML-Text) | `ILearner.Words("Review", max: 10_000)` | A list of the numbers of the words, for `Embedding` |
 
 `RandomFlip` is a layer that mirrors half of the photos while the network trains, and does nothing when it predicts.
 
@@ -432,19 +527,36 @@ public partial class CarefulNet : Module
 ```
 
 A *gradient* says for every weight which way makes the loss larger. An *optimizer* turns gradients into new weights. The ordinary one is
-`Adam`. Your own takes one method:
+`Adam`. Your own takes one method, and gives its rate to `Optimizer`:
 
 ```csharp
-public class Slowing(float rate) : Optimizer
+public partial class Slowing(Rate rate, float slowing = 0.01f) : Optimizer(rate)
 {
     // memory.Count is 1 at the first update, then 2, and so on. So the steps get smaller.
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
-        => weight - gradient * rate / (1f + memory.Count * 0.01f);
+        => weight - gradient * memory.Rate / (1f + memory.Count * slowing);
 }
 ```
 
 ```csharp
-var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
+var slowing = new NetworkOptions { Optimizer = () => new Slowing(Rate.Cosine(0.1f)) };
+```
+
+- `memory.Rate` is the rate of this update, so a schedule works as it does for `Adam`.
+- The class is `partial`, and its settings are after its name. The build records them, so that a checkpoint is not gone on
+  from with other settings. A setting is a number, text, true/false, an enum, a `Rate` or an optimizer.
+- `memory["name"]` is what you remember about a weight. `memory.Decays` and `memory.Multiplies` say whether `Adam` would
+  decay it and whether `Muon` would work on it.
+- An optimizer around another one gives it to `Optimizer`, which plans and records it too, and hands weights on with `Next`.
+  The two share the memory of a weight:
+
+```csharp
+public partial class Halved(Optimizer inner) : Optimizer(1, inner)
+{
+    // Its own rate, 1, is what progress reports; inner steps at its own.
+    protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
+        => Next(Inside[0], weight, gradient * 0.5f, memory);
+}
 ```
 
 For classes, the target is not one number for each class but the number of the right class of each row: scores of
@@ -534,8 +646,29 @@ One update of `falling` is that of one batch with all the rows added up since th
 batches used counts with a gradient of 0 for the others and is changed with the rest, and a weight that none of them used
 stays. Steps that share an optimizer add up into the same update, and each takes all its gradients in one call of `Update`.
 
-**A run that fails** (it throws) changes no weight and nothing that the optimizer remembers, so it can be run again. If the
-step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from its start.
+**A run that fails** (it throws) because of what it was given, such as a class number that is no class, changes no weight
+and nothing that the optimizer remembers, so it can be run again. So does any failed run on the processor and MLX engines.
+If the step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from
+its start.
+
+**On the PJRT engine, which GPUs use, a run that fails for another reason can lose the weights.** To train without room for
+a second copy of every weight, state and what the optimizer remembers, it writes the new numbers over the old ones. If
+the device fails while it does (or runs out of memory then, or the write of a table's rows fails), the error says that they
+are lost, and reading, saving or training them throws from there on. Nothing is ever filled with zeros in their place.
+Load them again from a file, with `TrainingState.Load` or `Module.Load`, or start again. If you would rather spend the
+memory and have every failed run change nothing, say so to the step:
+
+```csharp
+var careful = new Step(x =>
+{
+    var loss = Losses.YesNo(x[0] | scored, x[1]);
+    falling.Update(Gradients.Of(loss));
+    return [loss];
+}, keepOnFailure: true);
+```
+
+Weights that a placement keeps in the computer's memory are not written over, and neither are any in a step that calls an
+operation of your own, which may refuse its numbers.
 
 Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
 a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint
@@ -547,8 +680,42 @@ loss, and `epoch.KeepBest` remembers the best weights and says when to stop.
 Random numbers, such as those of `Dropout`, are computed from the seed and from how often the step has run (inside
 `data.Epochs`, from the epoch and how often it has run in it), so a run can be repeated.
 
-A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks start equal. If
-you train several networks to combine their answers, give each step its own seed.
+A `Step` starts new weights from the seed 0, unless you give it another: `new Step(..., seed: 7)`. So two equal networks in steps of
+their own [start equal](#starting-numbers). If you train several networks to combine their answers, give each step its own seed.
+
+### Stopping your own loop and going on
+
+Outside a fit, a `TrainingState` saves what your loop needs:
+
+```csharp
+var lasting = new ChurnNet();
+var lastingAdam = new Adam();
+var lastingStep = new Step(x =>
+{
+    var loss = Losses.YesNo(x[0] | lasting, x[1]);
+    lastingAdam.Update(Gradients.Of(loss));
+    return [loss];
+});
+
+var state = new TrainingState(lasting) { Optimizers = [lastingAdam], Steps = [lastingStep] };
+long done = state.TryLoad("runs/state", out var reached) ? reached["batch"] : 0;
+// ... train from that batch on, and now and then:
+state.Save("runs/state", new Dictionary<string, long> { ["batch"] = done });
+```
+
+The loop goes on with the same bits as one that never stopped, on the same machine.
+
+- The file holds every weight and state, what each optimizer remembers (also gradients that are being added up), how often each
+  step has run, its seed and its skipped updates, and your own numbers. Where your loop is, is yours to say.
+- Several of anything have names: `new TrainingState(("generator", a), ("critic", b)) { Optimizers = [("generator", x), ("critic", y)], ... }`.
+  Nothing is matched by its place.
+- `Load` is strict and all or nothing. It checks the classes and their settings, every name and shape, each optimizer's settings
+  and which weights it changes, and the seeds, and lists all that does not fit before it changes anything. `Load` throws if
+  there is no file, `TryLoad` gives false.
+- `Save` throws if something would be lost: a listed step that uses an optimizer you did not list, or changes a weight that is in
+  none of the networks.
+- It loads into new objects, and into ones whose steps have run.
+- **Caches are not saved**; loading empties them. Nor is what an optimizer of your own changes in fields rather than in `memory`.
 
 ## What a network can compute with
 
@@ -722,6 +889,9 @@ complete.
 | `HPDNN018` | `Gpu = true`, but the C# cannot be translated | Write it as one loop over the output, or give the CUDA or Metal yourself |
 | `HPDNN019` | The `Compute` of another layer is called, or one's own from a training step, a loss or what others can call | Call `Forward` |
 | `HPDNN020` | A network declares a `Forward` of its own | Name it `Compute`. The build writes the `Forward` |
+| `HPDNN021` | An optimizer is not `partial`, or is `file` | Write `partial class`, also for the classes around it |
+| `HPDNN022` | A setting of an optimizer cannot be recorded | Use a number, text, true/false, an enum, a `Rate` or an optimizer |
+| `HPDNN023` | A setting of an optimizer is not after its name | Write it after the class name: `partial class Mine(float keep) : Optimizer(0.1f)` |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

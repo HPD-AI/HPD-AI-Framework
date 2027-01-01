@@ -11,10 +11,10 @@ public class ColumnSelectTransformTests
         var transform = ColumnSelectTransform.Keep("A", "C");
         var schema = transform.GetOutputSchema(source.Schema);
 
-        Assert.Equal(2, schema.Columns.Count);
-        Assert.NotNull(schema.FindByName("A"));
-        Assert.NotNull(schema.FindByName("C"));
-        Assert.Null(schema.FindByName("B"));
+        Assert.Equal(2, schema.Count);
+        Assert.NotNull(schema.Find("A"));
+        Assert.NotNull(schema.Find("C"));
+        Assert.Null(schema.Find("B"));
     }
 
     [Fact]
@@ -24,8 +24,8 @@ public class ColumnSelectTransformTests
         var transform = ColumnSelectTransform.Drop("B");
         var schema = transform.GetOutputSchema(source.Schema);
 
-        Assert.Equal(2, schema.Columns.Count);
-        Assert.Null(schema.FindByName("B"));
+        Assert.Equal(2, schema.Count);
+        Assert.Null(schema.Find("B"));
     }
 
     [Fact]
@@ -36,18 +36,18 @@ public class ColumnSelectTransformTests
         var schema = transform.GetOutputSchema(source.Schema);
 
         // Should follow input schema order: A, C
-        Assert.Equal("A", schema.Columns[0].Name);
-        Assert.Equal("C", schema.Columns[1].Name);
+        Assert.Equal("A", schema[0].Name);
+        Assert.Equal("C", schema[1].Name);
     }
 
     [Fact]
-    public void Apply_CursorOnlyHasSelectedColumns()
+    public void Apply_HasOnlySelectedColumns()
     {
         var source = TestHelpers.CreateThreeColumnHandle(3);
         var transform = ColumnSelectTransform.Keep("A");
         var result = transform.Apply(source);
 
-        Assert.Single(result.Schema.Columns);
+        Assert.Single(result.Schema.Fields);
         var values = TestHelpers.CollectIntColumn(result, "A");
         Assert.Equal([0, 1, 2], values);
     }

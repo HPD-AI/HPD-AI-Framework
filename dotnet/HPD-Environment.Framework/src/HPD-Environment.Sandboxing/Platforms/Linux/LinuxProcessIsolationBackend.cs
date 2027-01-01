@@ -11,8 +11,21 @@ internal sealed record LinuxSandboxHost
 {
     public string Bubblewrap { get; init; } = "bwrap";
 
+    /// <summary>
+    /// <c>hpd-sandbox-run</c> in a container, which starts bubblewrap for root with all the users there are. By itself it can only map its own,
+    /// and the files of the others could not be written. Null on an ordinary host.
+    /// </summary>
+    public string? UserMapper { get; init; }
+
+    /// <summary>The command that starts bubblewrap with these arguments.</summary>
+    public PreparedSandboxCommand StartBubblewrap(IEnumerable<string> arguments) =>
+        UserMapper is null ? new(Bubblewrap, arguments) : new(UserMapper, ["--map-users", Bubblewrap, .. arguments]);
+
     /// <summary>The path of <see cref="LinuxSandboxInit"/>; null looks for it next to the application.</summary>
     public string? Init { get; init; }
+
+    /// <summary>The home folder of the programs that run in the sandboxes.</summary>
+    public string? Home { get; init; } = System.Environment.GetEnvironmentVariable("HOME");
 
     /// <summary>
     /// Inside a container, which may not mount a fresh <c>/proc</c>: a sandbox sees the container's, read-only, and with it the names of other
@@ -105,6 +118,17 @@ internal sealed class LinuxProcessIsolationBackend(
         {
             builder.WithTmpfs("/tmp");
             builder.WithTmpfs("/var/tmp");
+        }
+
+        // The home folder, which the sandbox reads and changes only for itself. Before what the sandbox was given in it, and what is hidden there.
+        var home = rules.Filesystem.RootView == FilesystemRootView.Host && SandboxPrivateTemp.Read(rules) is { } sandbox
+            ? await LinuxHomeLayer.OfAsync(sandbox, _host, init, logger, cancellationToken).ConfigureAwait(false)
+            : null;
+        if (home is not null)
+        {
+            builder.WithBind(home.Layer, home.Home);
+            foreach (string mount in home.MountsInside().Where(static path => Directory.Exists(path) || File.Exists(path)))
+                builder.WithReadOnlyBind(mount, mount);
         }
 
         // 2. Writable paths (user-specified + defaults; the temp directories are private mounts above).
@@ -202,7 +226,8 @@ internal sealed class LinuxProcessIsolationBackend(
             start.Add("--allow-unix-sockets");
         else if (rules.Network.Mode is NetworkEgressMode.Filtered or NetworkEgressMode.Blocked)
             start.Add("--own-unix-sockets"); // Known by the network they were made in, so not where that is the machine's.
-        return builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]);
+        var prepared = _host.StartBubblewrap(builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]).ArgumentList);
+        return home?.Enter(prepared, init) ?? prepared;
     }
 
     /// <summary>

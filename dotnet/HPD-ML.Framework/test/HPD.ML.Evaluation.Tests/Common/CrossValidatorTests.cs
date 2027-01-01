@@ -11,21 +11,14 @@ public class CrossValidatorTests
         private readonly ProgressSubject _progress = new();
         public IObservable<ProgressEvent> Progress => _progress;
 
-        public ISchema GetOutputSchema(ISchema inputSchema) =>
-            new SchemaBuilder().AddColumn<double>("Score").Build();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) =>
+            new(new DataField("Score", DataType.Float64));
 
         public IModel Fit(LearnerInput input, CancellationToken ct = default)
         {
             // Compute mean of Label column
-            double sum = 0;
-            int count = 0;
-            using var cursor = input.TrainData.GetCursor(["Label"]);
-            while (cursor.MoveNext())
-            {
-                sum += cursor.Current.GetValue<double>("Label");
-                count++;
-            }
-            double mean = count > 0 ? sum / count : 0;
+            var labels = input.TrainData.ReadDoubles("Label");
+            double mean = labels.Length > 0 ? labels.Average() : 0;
 
             var transform = new ConstantScoreTransform(mean);
             _progress.OnCompleted();
@@ -40,27 +33,16 @@ public class CrossValidatorTests
         private readonly double _score;
         public ConstantScoreTransform(double score) => _score = score;
         public TransformProperties Properties => new();
-        public ISchema GetOutputSchema(ISchema inputSchema) =>
-            inputSchema.MergeHorizontal(
-                new SchemaBuilder().AddColumn<double>("Score").Build(),
-                ConflictPolicy.LastWriterWins);
+        public DataSchema GetOutputSchema(DataSchema inputSchema) =>
+            inputSchema.With(new DataField("Score", DataType.Float64));
 
         public IDataHandle Apply(IDataHandle input)
         {
-            int n = (int)(input.RowCount ?? 0);
-            var scores = new double[n];
+            var labels = input.ReadDoubles("Label");
+            var scores = new double[labels.Length];
             Array.Fill(scores, _score);
 
-            // Copy label column
-            var labels = new double[n];
-            using var cursor = input.GetCursor(["Label"]);
-            int i = 0;
-            while (cursor.MoveNext() && i < n)
-                labels[i++] = cursor.Current.GetValue<double>("Label");
-
-            return InMemoryDataHandle.FromColumns(
-                ("Label", labels),
-                ("Score", scores));
+            return Table.From(("Label", labels), ("Score", scores));
         }
     }
 
@@ -113,9 +95,9 @@ public class CrossValidatorTests
             folds: 3, seed: 42);
 
         var agg = result.AggregateMetrics;
-        Assert.NotNull(agg.Schema.FindByName("Metric"));
-        Assert.NotNull(agg.Schema.FindByName("Mean"));
-        Assert.NotNull(agg.Schema.FindByName("StdDev"));
+        Assert.NotNull(agg.Schema.Find("Metric"));
+        Assert.NotNull(agg.Schema.Find("Mean"));
+        Assert.NotNull(agg.Schema.Find("StdDev"));
 
         int rows = TestHelper.CountRows(agg);
         Assert.True(rows > 0, "Should have at least one aggregate metric row");
@@ -152,8 +134,8 @@ public class CrossValidatorTests
     /// <summary>One fold for each value, with models that can be told apart.</summary>
     private static CrossValidationResult Folds(string metric, params double[] values)
         => new([.. values.Select((value, i) => new CrossValidationFold(
-                i, new Model(new IdentityTransform(), new EmptyParameters(), Contract: null), InMemoryDataHandle.FromColumns((metric, new[] { value }))))],
-            InMemoryDataHandle.FromColumns(("Metric", Array.Empty<string>())));
+                i, new Model(new IdentityTransform(), new EmptyParameters(), Contract: null), Table.From((metric, new[] { value }))))],
+            Table.From(("Metric", Array.Empty<string>())));
 
     [Theory]
     [InlineData("RMSE", 1)]
@@ -202,13 +184,13 @@ public class CrossValidatorTests
     [Fact]
     public void EveryMetricOfTheLibrary_HasAGoal()
     {
-        var nothing = new SchemaBuilder().Build();
+        var nothing = new DataSchema([]);
         ITransform[] all =
         [
             new BinaryClassificationMetricsTransform(), new MulticlassMetricsTransform(), new RegressionMetricsTransform(),
             new RankingMetricsTransform(), new ClusteringMetricsTransform()
         ];
-        foreach (var column in all.SelectMany(t => t.GetOutputSchema(nothing).Columns))
+        foreach (var column in all.SelectMany(t => t.GetOutputSchema(nothing).Fields))
             Assert.True(MetricGoals.Find(column.Name) is not null, $"{column.Name} has no goal in MetricGoals.");
     }
 
@@ -239,7 +221,7 @@ public class CrossValidatorTests
     private sealed class IdentityTransform : ITransform
     {
         public TransformProperties Properties => new();
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IDataHandle Apply(IDataHandle input) => input;
     }
 }

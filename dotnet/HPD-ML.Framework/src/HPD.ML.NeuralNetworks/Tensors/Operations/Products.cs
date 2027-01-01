@@ -69,7 +69,10 @@ internal abstract class RowByRow(Op op) : Operation(op)
     }
 }
 
-/// <summary>The columns of the matrix may be split too, and so may its rows: each device then has a part of every sum.</summary>
+/// <summary>
+/// The columns of the matrix may be split too, and so may its rows: each device then has a part of every sum, and the
+/// engine adds the parts up before it rounds anything, so that the result is whole and has the bits of one device.
+/// </summary>
 internal sealed class ByteProduct() : RowByRow(Op.ByteMatMul)
 {
     public override bool HasGradient => false;
@@ -82,7 +85,7 @@ internal sealed class ByteProduct() : RowByRow(Op.ByteMatMul)
             return new(Use.Split(1), Use.Whole, Use.Split(1));
         // A row of the first is rounded by its largest number, so it stays whole, and the engine takes of its bytes
         // those that go with the device's rows of the matrix.
-        return inputs[1].On(0) ? new(Use.Partial, Use.Whole, Use.Split(0)) : Way.Whole(t);
+        return inputs[1].On(0) ? new(Use.Whole, Use.Whole, Use.Split(0)) { Cleared = 1 } : Way.Whole(t);
     }
 }
 

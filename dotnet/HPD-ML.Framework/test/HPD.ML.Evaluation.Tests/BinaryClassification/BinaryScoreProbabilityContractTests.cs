@@ -181,18 +181,16 @@ public class BinaryScoreProbabilityContractTests
         if (model == "calibrated")
             predictions = new CalibratorTransform(-0.5, 0.4).Apply(predictions);
         if (materialize)
-            predictions = predictions.Materialize(); // columns become float[], read through Row
+            predictions = predictions.ToTable(); // read from memory
 
         double correct = 0, logLoss = 0;
-        using (var cursor = predictions.GetCursor(["Label", "Probability", "PredictedLabel"]))
+        var (truth, probabilities, decisions) = (predictions.ReadYesNo("Label"),
+            predictions.ReadDoubles("Probability"), predictions.ReadYesNo("PredictedLabel"));
+        for (int row = 0; row < truth.Length; row++)
         {
-            while (cursor.MoveNext())
-            {
-                bool label = cursor.Current.GetValue<bool>("Label");
-                double p = cursor.Current.GetValue<float>("Probability");
-                if (cursor.Current.GetValue<bool>("PredictedLabel") == label) correct++;
-                logLoss -= Math.Log(label ? p : 1 - p);
-            }
+            double p = probabilities[row];
+            if (decisions[row] == truth[row]) correct++;
+            logLoss -= Math.Log(truth[row] ? p : 1 - p);
         }
 
         var metrics = ITransform.BinaryClassificationMetrics().Apply(predictions);

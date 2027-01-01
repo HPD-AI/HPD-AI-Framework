@@ -7,7 +7,7 @@ using HPD.ML.LightGBM.Native;
 
 /// <summary>
 /// Converts an IDataHandle into a native LightGBM Dataset.
-/// Materializes features as a row-major float[] matrix and sets label/weight/group fields.
+/// Features are one row-major float matrix, in which a missing value is NaN, as LightGBM takes it.
 /// </summary>
 internal static class DatasetBuilder
 {
@@ -87,87 +87,49 @@ internal static class DatasetBuilder
         string? groupColumn,
         CancellationToken ct = default)
     {
-        var featureRows = new List<float[]>();
-        var labelList = new List<float>();
-        var weightList = weightColumn is not null ? new List<float>() : null;
-        var groupList = groupColumn is not null ? new List<int>() : null;
-        var groups = new HashSet<object>();
+        // One pass over the data for all columns.
+        string?[] wanted = [featureColumn, labelColumn, weightColumn, groupColumn];
+        var table = data.ToTable(new() { Columns = [.. wanted.OfType<string>().Distinct()] }, ct);
+        if (table.RowCount == 0)
+            throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
 
-        // Determine needed columns
-        var columns = new List<string> { featureColumn, labelColumn };
-        if (weightColumn is not null) columns.Add(weightColumn);
-        if (groupColumn is not null) columns.Add(groupColumn);
-
-        using var cursor = data.GetCursor(columns);
-        object? lastGroup = null;
-        int currentGroupSize = 0;
-
-        while (cursor.MoveNext())
+        var features = table.ReadFeatures(featureColumn, MissingNumbers.NaN, ct: ct);
+        var labels = table.ReadSingles(labelColumn, ct: ct);
+        var weights = weightColumn is null ? null : table.ReadSingles(weightColumn, ct: ct);
+        if (weights is not null)
         {
-            ct.ThrowIfCancellationRequested();
-            var row = cursor.Current;
-
-            // Extract features — try float[] first, then single scalar
-            if (row.TryGetValue<float[]>(featureColumn, out var featureArray))
-                featureRows.Add(featureArray);
-            else
-                featureRows.Add([row.GetValue<float>(featureColumn)]);
-
-            if (featureRows[^1].Length != featureRows[0].Length)
+            int bad = Array.FindIndex(weights, w => !(w >= 0 && float.IsFinite(w)));
+            if (bad >= 0)
                 throw new InvalidOperationException(
-                    $"Row {featureRows.Count - 1} of '{featureColumn}' has {featureRows[^1].Length} values, " +
-                    $"but the first row has {featureRows[0].Length}.");
+                    $"Row {bad} of the weight column '{weightColumn}' is {weights[bad]}. A weight must be 0 or more, and finite.");
+            if (weights.All(w => w == 0))
+                throw new InvalidOperationException($"Every weight in '{weightColumn}' is 0, so there is nothing to learn from.");
+        }
+        var groups = groupColumn is null ? null : GroupSizes(table.ReadValues(groupColumn, ct), groupColumn);
 
-            labelList.Add(row.GetValue<float>(labelColumn));
+        return (features.Values, labels, weights, groups, features.Rows, features.Width);
+    }
 
-            if (weightList is not null)
+    /// <summary>The number of rows of each group, whose rows must follow each other.</summary>
+    private static int[] GroupSizes(object?[] column, string name)
+    {
+        var sizes = new List<int>();
+        var seen = new HashSet<object>();
+        for (int row = 0, start = 0; row < column.Length; row++)
+        {
+            var group = column[row]
+                ?? throw new InvalidOperationException($"Row {row} of the group column '{name}' has no value.");
+            if (row == start && !seen.Add(group))
+                throw new InvalidOperationException(
+                    $"The rows of group {group} in '{name}' do not follow each other: it starts again at " +
+                    $"row {row}. Sort the data by group.");
+            if (row + 1 == column.Length || !Equals(group, column[row + 1]))
             {
-                float weight = row.GetValue<float>(weightColumn!);
-                if (!(weight >= 0 && float.IsFinite(weight)))
-                    throw new InvalidOperationException(
-                        $"Row {weightList.Count} of the weight column '{weightColumn}' is {weight}. A weight must be 0 or more, and finite.");
-                weightList.Add(weight);
-            }
-
-            if (groupList is not null)
-            {
-                var group = row.GetValue<object?>(groupColumn!) ?? throw new InvalidOperationException(
-                    $"Row {labelList.Count - 1} of the group column '{groupColumn}' has no value.");
-                if (!Equals(group, lastGroup))
-                {
-                    if (!groups.Add(group))
-                        throw new InvalidOperationException(
-                            $"The rows of group {group} in '{groupColumn}' do not follow each other: it starts again at " +
-                            $"row {labelList.Count - 1}. Sort the data by group.");
-                    if (currentGroupSize > 0)
-                        groupList.Add(currentGroupSize);
-                    currentGroupSize = 1;
-                    lastGroup = group;
-                }
-                else
-                {
-                    currentGroupSize++;
-                }
+                sizes.Add(row + 1 - start);
+                start = row + 1;
             }
         }
-
-        if (groupList is not null && currentGroupSize > 0)
-            groupList.Add(currentGroupSize);
-
-        int nRows = featureRows.Count;
-        if (nRows == 0)
-            throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
-        if (weightList is not null && weightList.All(w => w == 0))
-            throw new InvalidOperationException($"Every weight in '{weightColumn}' is 0, so there is nothing to learn from.");
-        int nCols = featureRows[0].Length;
-
-        // Flatten to row-major
-        var matrix = new float[checked(nRows * nCols)];
-        for (int i = 0; i < nRows; i++)
-            Array.Copy(featureRows[i], 0, matrix, i * nCols, nCols);
-
-        return (matrix, labelList.ToArray(), weightList?.ToArray(),
-                groupList?.ToArray(), nRows, nCols);
+        return [.. sizes];
     }
 
     /// <summary>

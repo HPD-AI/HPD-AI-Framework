@@ -1,21 +1,30 @@
 namespace HPD.ML.DataSources.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public sealed class CsvInferenceTests : IDisposable
 {
     private readonly List<string> _tempFiles = [];
 
-    private CsvDataHandle Load(string content, CsvOptions? options = null)
+    private CsvSource Load(string content, CsvOptions? options = null)
     {
         var path = TestFileHelper.WriteTempFile(content, ".csv");
         _tempFiles.Add(path);
-        return CsvDataHandle.Create(path, options);
+        return CsvSource.Open(path, options);
     }
 
     public void Dispose() => _tempFiles.ForEach(File.Delete);
 
-    private static Type TypeOf(IDataHandle data, string column) => data.Schema.FindByName(column)!.Type.ClrType;
+    private static Type TypeOf(IDataHandle data, string column) => data.Schema[column].Type.Kind switch
+    {
+        DataKind.Int32 => typeof(int),
+        DataKind.Int64 => typeof(long),
+        DataKind.Float64 => typeof(double),
+        DataKind.Float32 => typeof(float),
+        DataKind.Bool => typeof(bool),
+        _ => typeof(string)
+    };
 
     private static string Rows(params IEnumerable<string> values) => string.Join("\n", values.Prepend("V"));
 
@@ -28,7 +37,7 @@ public sealed class CsvInferenceTests : IDisposable
         var data = Load(Rows([.. Enumerable.Repeat("1", 5000), late]));
 
         Assert.Equal(expected, TypeOf(data, "V"));
-        Assert.Equal(5001, data.Materialize().RowCount);
+        Assert.Equal(5001, data.ToTable().RowCount);
     }
 
     [Fact]
@@ -85,11 +94,10 @@ public sealed class CsvInferenceTests : IDisposable
     [Fact]
     public void Blanks_DoNotDecideAType()
     {
-        var data = Load("A,B,C,D,E\n,  ,,,\n1,2.5,true,,x\n,,,,\n2,3,false,,y\n3",
-            new CsvOptions { MissingValuePolicy = MissingValuePolicy.DefaultValue });
+        var data = Load("A,B,C,D,E\n,  ,,,\n1,2.5,true,,x\n,,,,\n2,3,false,,y\n3");
 
         Assert.Equal([typeof(int), typeof(double), typeof(bool), typeof(string), typeof(string)],
-            data.Schema.Columns.Select(c => c.Type.ClrType));
+            data.Schema.Fields.Select(c => TypeOf(data, c.Name)));
     }
 
     // ── Only the rows a cursor returns decide ──────────────
@@ -118,7 +126,7 @@ public sealed class CsvInferenceTests : IDisposable
         var data = Load("# made by hand\nskipped\n1,2\n3,4",
             new CsvOptions { HasHeader = false, CommentPrefix = '#', SkipRows = 1 });
 
-        Assert.Equal(["Column0", "Column1"], data.Schema.Columns.Select(c => c.Name));
+        Assert.Equal(["Column0", "Column1"], data.Schema.Fields.Select(c => c.Name));
         Assert.Equal([1, 3], TestFileHelper.CollectIntColumn(data, "Column0"));
     }
 

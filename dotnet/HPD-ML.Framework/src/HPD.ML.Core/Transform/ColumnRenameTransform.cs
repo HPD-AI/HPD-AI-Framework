@@ -22,16 +22,12 @@ public sealed class ColumnRenameTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _renames.Keys.Select(name => new ColumnRequirement(name));
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.Select(c =>
-            _renames.TryGetValue(c.Name, out var newName)
-                ? new Column(newName, c.Type, c.Annotations, c.IsHidden)
-                : c).ToList();
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => new(inputSchema.Fields.Select(f => _renames.TryGetValue(f.Name, out var name) ? f with { Name = name } : f))
+        {
+            Level = inputSchema.Level
+        };
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            renamed: _renames.ToDictionary(kv => kv.Value, kv => kv.Key));
+        => new SelectNode(input, this.OutputSchemaFor(input.Schema), [.. Enumerable.Range(0, input.Schema.Count)]);
 }

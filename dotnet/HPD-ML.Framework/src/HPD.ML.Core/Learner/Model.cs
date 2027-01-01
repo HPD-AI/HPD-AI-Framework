@@ -14,7 +14,7 @@ public sealed record Model(ITransform Transform, ILearnedParameters Parameters, 
     /// <param name="trainedOn">The columns of the training data.</param>
     /// <param name="trainingOnly">Columns that only training reads, such as the label, although a step of the transform names them.</param>
     public Model(
-        ITransform transform, ILearnedParameters parameters, ISchema trainedOn, IReadOnlySet<string>? trainingOnly = null)
+        ITransform transform, ILearnedParameters parameters, DataSchema trainedOn, IReadOnlySet<string>? trainingOnly = null)
         : this(transform, parameters, ContractBuilder.Build(transform, trainedOn, trainingOnly))
     {
     }

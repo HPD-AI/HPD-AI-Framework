@@ -28,18 +28,18 @@ public class MissingValueIndicateTests
     [Fact]
     public void Indicate_CustomColumnName()
     {
-        var schema = new SchemaBuilder().AddColumn<float>("V").Build();
+        var schema = new DataSchema(new DataField("V", DataType.Float32));
         var transform = new MissingValueIndicateTransform("V", indicatorColumnName: "HasMissing");
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.NotNull(outSchema.FindByName("HasMissing"));
+        Assert.NotNull(outSchema.Find("HasMissing"));
     }
 
     [Fact]
     public void Indicate_DefaultColumnName()
     {
-        var schema = new SchemaBuilder().AddColumn<float>("Score").Build();
+        var schema = new DataSchema(new DataField("Score", DataType.Float32));
         var transform = new MissingValueIndicateTransform("Score");
         var outSchema = transform.GetOutputSchema(schema);
-        Assert.NotNull(outSchema.FindByName("Score_Missing"));
+        Assert.NotNull(outSchema.Find("Score_Missing"));
     }
 }

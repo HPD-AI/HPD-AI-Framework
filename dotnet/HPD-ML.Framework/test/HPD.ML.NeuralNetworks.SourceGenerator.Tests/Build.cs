@@ -30,7 +30,7 @@ internal sealed class Build
         => CSharpCompilation.Create(name, [.. files.Prepend(usings).Select((f, i) => CSharpSyntaxTree.ParseText(f, Language, $"/src/File{i}.cs"))],
             [.. Platform, .. references], new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator(), new OperationGenerator().AsSourceGenerator()], parseOptions: Language,
+    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator(), new OperationGenerator().AsSourceGenerator(), new OptimizerGenerator().AsSourceGenerator()], parseOptions: Language,
         driverOptions: new(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: track));
 
     public static Build Of(params string[] files) => Named($"Test{Interlocked.Increment(ref _count)}", files);
@@ -87,7 +87,7 @@ internal sealed class Build
             {{classes}}
             public static class Shop
             {
-                static readonly IDataHandle data = InMemoryDataHandle.FromColumns(
+                static readonly IDataHandle data = Table.From(
                     ("Features", Enumerable.Range(0, 16).Select(i => new[] { i / 16f, i % 3 }).ToArray()), ("Price", Enumerable.Range(0, 16).Select(i => i / 4f).ToArray()));
                 public static float[] Train(string path)
                 {
@@ -96,13 +96,7 @@ internal sealed class Build
                     return Scores(model);
                 }
                 public static float[] Load(string path) => Scores(IModel.Load(path));
-                static float[] Scores(IModel model)
-                {
-                    using var rows = model.Transform.Apply(data).GetCursor(["Score"]);
-                    var scores = new List<float>();
-                    while (rows.MoveNext()) scores.Add(rows.Current.GetValue<float>("Score"));
-                    return [.. scores];
-                }
+                static float[] Scores(IModel model) => model.Transform.Apply(data).ReadSingles("Score");
             }
         }
         """);

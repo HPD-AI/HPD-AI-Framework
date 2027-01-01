@@ -793,6 +793,24 @@ public sealed class ActRunnerTests
     }
 
     [Fact]
+    public async Task A_field_that_takes_the_keyboard_is_looked_for_a_few_times_on_a_computer_that_stalls()
+    {
+        var (desk, host) = await StartAsync(d => d.Nodes.Add(Desk.Node(4, 0, 1, Role.Group, "") with { Bounds = Evidence<Rect>.Known(new Rect(0, 0, 60, 20)) }));
+        var field = Desk.Node(9, 0, 1, Role.TextBox, "") with { Bounds = Evidence<Rect>.Known(new Rect(10, 2, 20, 10)) };
+        desk.Values["n10"] = "A1";
+        // Each look takes longer than the whole time to wait, and the field has the keyboard at the fourth.
+        var looks = 0;
+        desk.OnFocusAsked = () =>
+        {
+            if (desk.Performed.Count == 0 || looks >= 4) return;
+            if (++looks == 4) desk.Focus = field;
+            else System.Threading.Thread.Sleep(TypingRules.FieldInWithinMs + 20);
+        };
+        var typed = await Run(host, null, "w1", new ActType { Target = "e5", Text = "B5:B6", Mode = "replace" });
+        desk.Values["n10"].Should().Be("B5:B6", typed.ToString());
+    }
+
+    [Fact]
     public async Task An_app_without_accessibility_still_gets_text_and_nothing_claims_it_arrived()
     {
         var (desk, host) = await StartAsync();
@@ -1616,7 +1634,7 @@ public sealed class ActRunnerTests
         public ObservedNode? Focus;
         public ScreenPoint? Hovered;
         public Func<string, string>? Transform;
-        public Action? OnPerform, OnClick, OnHover;
+        public Action? OnPerform, OnClick, OnHover, OnFocusAsked;
         public Action<ScrollInput>? OnWheel;
         public Func<bool>? OnList;
         /// <summary>Before a window is read.</summary>
@@ -1726,8 +1744,11 @@ public sealed class ActRunnerTests
         /// <summary>So many looks after the first input, nothing says that it has the keyboard.</summary>
         internal int FocusMovesFor;
 
-        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default) =>
-            new(++FocusAsked > 0 && (Sent.Count == 0 || FocusMovesFor-- <= 0) && Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
+        public ValueTask<Evidence<ObservedNode>> FocusedAsync(Deadline deadline, CancellationToken ct = default)
+        {
+            OnFocusAsked?.Invoke();
+            return new(++FocusAsked > 0 && (Sent.Count == 0 || FocusMovesFor-- <= 0) && Focus is { } f ? Evidence<ObservedNode>.Known(f) : Evidence<ObservedNode>.Unknown("no focus event yet"));
+        }
 
         public ValueTask<Evidence<ObservedNode>> MenuBarAsync(WindowId window, Deadline deadline, CancellationToken ct = default) => new(Evidence<ObservedNode>.Absent());
 

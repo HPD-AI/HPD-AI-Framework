@@ -1,30 +1,24 @@
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 namespace HPD.ML.Core.Tests;
 
 public class SplitByTests
 {
-    private static InMemoryDataHandle Data(params (string Name, Array Values)[] columns)
+    private static Table Data(params (string Name, Array Values)[] columns)
     {
         var all = columns.Prepend(("Id", Enumerable.Range(0, columns[0].Values.Length).ToArray())).ToArray();
-        return InMemoryDataHandle.FromColumns(all);
+        return Table.From(all);
     }
 
     /// <summary>One group per entry, of that many rows.</summary>
-    private static InMemoryDataHandle Grouped(params int[] sizes)
+    private static Table Grouped(params int[] sizes)
         => Data(("Customer", sizes.SelectMany((size, i) => Enumerable.Repeat($"c{i}", size)).ToArray()));
 
     private static List<int> Ids(IDataHandle data) => TestHelpers.CollectIntColumn(data, "Id");
 
-    private static List<T> Column<T>(IDataHandle data, string name)
-    {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return values;
-    }
+    private static List<T> Column<T>(IDataHandle data, string name) => data.Values<T>(name);
 
     private static void AssertEveryRowOnce(IDataHandle data, IDataHandle train, IDataHandle test)
         => Assert.Equal(Ids(data), Ids(train).Concat(Ids(test)).Order());
@@ -147,8 +141,10 @@ public class SplitByTests
         Assert.Contains("There is no column 'Nope'", Assert.Throws<InvalidOperationException>(() => data.Split(0.5, SplitBy.Group("Nope"))).Message);
         Assert.Contains("single value", Assert.Throws<InvalidOperationException>(() => data.Split(0.5, SplitBy.Group("Features"))).Message);
         Assert.Contains("no order in time", Assert.Throws<InvalidOperationException>(() => data.Split(0.5, SplitBy.Time("When"))).Message);
+        // A column holds one type, so numbers of several widen when it is made.
         var mixed = Data(("X", new object[] { 1, 2L }));
-        Assert.Contains("both Int32 and Int64", Assert.Throws<InvalidOperationException>(() => mixed.Split(0.5, SplitBy.Time("X"))).Message);
+        Assert.Equal(DataType.Int64, mixed.Schema["X"].Type);
+        Assert.Equal(1, mixed.Split(0.5, SplitBy.Time("X")).Test.RowCount);
     }
 
     // ── Label ──
@@ -258,20 +254,20 @@ public class SplitByTests
     private sealed class Grouping(params string[] columns) : ILearner, IHasGroups
     {
         public IReadOnlyList<string> GroupColumns => columns;
-        public ISchema GetOutputSchema(ISchema inputSchema) => inputSchema;
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default) => throw new NotSupportedException();
         public IObservable<ProgressEvent> Progress => throw new NotSupportedException();
     }
 
     /// <summary>Three searches of each of 20 customers, one day each.</summary>
-    private static InMemoryDataHandle Searches() => Data(
+    private static Table Searches() => Data(
         ("Query", Enumerable.Range(0, 240).Select(i => i / 4).ToArray()),
         ("Customer", Enumerable.Range(0, 240).Select(i => $"c{i / 12}").ToArray()),
         ("Day", Enumerable.Range(0, 240).Select(i => i / 4).ToArray()),
         ("Row", Enumerable.Range(0, 240).ToArray()),
         ("Half", Enumerable.Range(0, 240).Select(i => i % 2).ToArray()));
 
-    private static void AssertApart(IEnumerable<(IDataHandle Train, IDataHandle Test)> folds)
+    private static void AssertApart(IEnumerable<(TableView Train, TableView Test)> folds)
         => Assert.All(folds, f => Assert.Empty(Column<int>(f.Train, "Query").Intersect(Column<int>(f.Test, "Query"))));
 
     [Fact]
@@ -345,9 +341,9 @@ public class SplitByTests
     [Fact]
     public void RowsAlsoIn_FindsExactlyEqualRows()
     {
-        var train = InMemoryDataHandle.FromColumns(
+        var train = Table.From(
             ("Text", new[] { "a", "b", "c" }), ("X", new[] { new[] { 1f, float.NaN }, [2f], [3f] }), ("N", new[] { 1, 2, 3 }));
-        var test = InMemoryDataHandle.FromColumns(
+        var test = Table.From(
             ("Text", new[] { "a", "b", "B" }), ("X", new[] { new[] { 1f, float.NaN }, [2.5f], [3f] }), ("N", new[] { 9, 2, 3 }));
 
         Assert.Equal(["a", "b"], Column<string>(test.RowsAlsoIn(train, "Text"), "Text"));

@@ -1,6 +1,7 @@
 namespace HPD.ML.Images.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 public sealed class ImageFolderTests : IDisposable
 {
@@ -10,12 +11,10 @@ public sealed class ImageFolderTests : IDisposable
 
     private (string File, int Class)[] Rows(IDataHandle data)
     {
-        var rows = new List<(string, int)>();
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext())
-            rows.Add((Path.GetRelativePath(_folder.Path, cursor.Current.GetValue<string>("File")).Replace('\\', '/'),
-                cursor.Current.TryGetValue<int>("Class", out int number) ? number : -1));
-        return [.. rows];
+        var files = data.ReadTexts("File");
+        object?[]? classes = data.Schema.Find("Class") is null ? null : data.ReadValues("Class");
+        return [.. files.Select((file, row) =>
+            (Path.GetRelativePath(_folder.Path, file!).Replace('\\', '/'), classes is null ? -1 : (int)classes[row]!))];
     }
 
     private void Touch(params string[] names)

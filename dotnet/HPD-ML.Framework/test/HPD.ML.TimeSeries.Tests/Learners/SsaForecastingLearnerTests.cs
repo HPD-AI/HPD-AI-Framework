@@ -28,7 +28,7 @@ public class SsaForecastingLearnerTests
         });
         var model = learner.Fit(new LearnerInput(data));
         var output = model.Transform.Apply(TestHelper.SineData(20, period: 12));
-        Assert.NotNull(output.Schema.FindByName("Forecast"));
+        Assert.NotNull(output.Schema.Find("Forecast"));
         var forecasts = TestHelper.CollectFloatArray(output, "Forecast");
         Assert.All(forecasts, f => Assert.Equal(3, f.Length));
     }
@@ -93,8 +93,8 @@ public class SsaForecastingLearnerTests
         var model = new SsaForecastingLearner(options: new()
         {
             WindowSize = 8, Horizon = 5, ConfidenceLevel = confidence, Rank = rank
-        }).Fit(new LearnerInput(InMemoryDataHandle.FromColumns(("Value", Series(size, 1)))));
-        var output = model.Transform.Apply(InMemoryDataHandle.FromColumns(("Value", Series(size, seen))));
+        }).Fit(new LearnerInput(Table.From(("Value", Series(size, 1)))));
+        var output = model.Transform.Apply(Table.From(("Value", Series(size, seen))));
         return (TestHelper.CollectFloatArray(output, "LowerBound"), TestHelper.CollectFloatArray(output, "UpperBound"));
     }
 

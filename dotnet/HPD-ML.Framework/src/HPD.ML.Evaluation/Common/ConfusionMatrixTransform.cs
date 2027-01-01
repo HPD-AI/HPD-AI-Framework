@@ -22,33 +22,30 @@ public sealed class ConfusionMatrixTransform : ITransform
 
     public TransformProperties Properties => new() { PreservesRowCount = false };
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        return new SchemaBuilder()
-            .AddColumn("TrueLabel", new FieldType(typeof(string)))
-            .AddColumn("PredictedLabel", new FieldType(typeof(string)))
-            .AddColumn<int>("Count")
-            .Build();
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => new(new("TrueLabel", DataType.Text), new("PredictedLabel", DataType.Text), new("Count", DataType.Int32));
 
     public IDataHandle Apply(IDataHandle input)
     {
         var counts = new Dictionary<(string True, string Predicted), int>();
 
-        using var cursor = input.GetCursor([_labelColumn, _predictedLabelColumn]);
-        while (cursor.MoveNext())
-        {
-            var trueLabel = cursor.Current.GetValue<object>(_labelColumn)?.ToString() ?? "";
-            var predicted = cursor.Current.GetValue<object>(_predictedLabelColumn)?.ToString() ?? "";
-            var key = (trueLabel, predicted);
-            counts[key] = counts.GetValueOrDefault(key) + 1;
-        }
+        foreach (var batch in input.Batches(new() { Columns = [.. new[] { _labelColumn, _predictedLabelColumn }.Distinct()] }))
+            using (batch)
+            {
+                var labels = batch.ReadValues(_labelColumn);
+                var predictions = batch.ReadValues(_predictedLabelColumn);
+                for (int row = 0; row < batch.Rows; row++)
+                {
+                    var key = (labels[row]?.ToString() ?? "", predictions[row]?.ToString() ?? "");
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                }
+            }
 
         var trueLabels = counts.Keys.Select(k => k.True).ToArray();
         var predictedLabels = counts.Keys.Select(k => k.Predicted).ToArray();
         var countValues = counts.Values.ToArray();
 
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("TrueLabel", trueLabels),
             ("PredictedLabel", predictedLabels),
             ("Count", countValues));
@@ -62,16 +59,10 @@ public static class ConfusionMatrixFormatter
 {
     public static string Format(IDataHandle confusionMatrix)
     {
-        var rows = new List<(string True, string Predicted, int Count)>();
-
-        using var cursor = confusionMatrix.GetCursor(["TrueLabel", "PredictedLabel", "Count"]);
-        while (cursor.MoveNext())
-        {
-            rows.Add((
-                cursor.Current.GetValue<string>("TrueLabel"),
-                cursor.Current.GetValue<string>("PredictedLabel"),
-                cursor.Current.GetValue<int>("Count")));
-        }
+        var trueColumn = confusionMatrix.ReadTexts("TrueLabel");
+        var predictedColumn = confusionMatrix.ReadTexts("PredictedLabel");
+        var countColumn = confusionMatrix.ReadDoubles("Count");
+        var rows = trueColumn.Select((t, i) => (True: t!, Predicted: predictedColumn[i]!, Count: (int)countColumn[i])).ToList();
 
         var labels = rows.Select(r => r.True)
             .Union(rows.Select(r => r.Predicted))

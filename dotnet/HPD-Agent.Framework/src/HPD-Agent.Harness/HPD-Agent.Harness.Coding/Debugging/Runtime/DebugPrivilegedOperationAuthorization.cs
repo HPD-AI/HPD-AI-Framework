@@ -12,7 +12,6 @@ internal sealed record DebugPrivilegedOperationAuthorization
     public required DebugPrivilegedOperation Operation { get; init; }
     public required long PolicyRevision { get; init; }
     public required long EnvironmentRevision { get; init; }
-    public required long EndpointCatalogRevision { get; init; }
     public required DateTimeOffset ExpiresAt { get; init; }
 
     public void Validate(DebugSessionTree tree, DebugSession session, DebugPrivilegedOperation expected)
@@ -24,8 +23,7 @@ internal sealed record DebugPrivilegedOperationAuthorization
             !string.Equals(DebugTreeId, tree.Ownership.DebugTreeId, StringComparison.Ordinal) ||
             !string.Equals(DebugSessionId, session.SessionId, StringComparison.Ordinal) ||
             PolicyRevision != tree.Authorization.PolicyRevision ||
-            EnvironmentRevision != tree.Authorization.EnvironmentRevision ||
-            EndpointCatalogRevision != tree.Authorization.EndpointCatalogRevision)
+            EnvironmentRevision != tree.Authorization.EnvironmentRevision)
             throw new DebugSemanticException(DebugSemanticFailureReason.PermissionDenied,
                 "The privileged debugger authorization is absent, expired, or belongs to another operation.");
     }
@@ -45,7 +43,6 @@ internal sealed record DebugPrivilegedOperationAuthorization
             Operation = operation,
             PolicyRevision = tree.Authorization.PolicyRevision,
             EnvironmentRevision = tree.Authorization.EnvironmentRevision,
-            EndpointCatalogRevision = tree.Authorization.EndpointCatalogRevision,
             ExpiresAt = DateTimeOffset.UtcNow + duration
         };
     }

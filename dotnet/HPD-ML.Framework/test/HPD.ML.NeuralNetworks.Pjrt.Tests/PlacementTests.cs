@@ -18,7 +18,7 @@ public sealed class PlacementTests : IDisposable
     private static int[] Counts(IEngine engine) => [.. new[] { 2, 4 }.Where(n => n <= engine.Devices)];
 
     /// <summary>An optimizer of a user's own, which remembers one value.</summary>
-    private sealed class Momentum : Optimizer
+    private sealed class Momentum() : Optimizer(0.05f)
     {
         protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
         {
@@ -54,6 +54,8 @@ public sealed class PlacementTests : IDisposable
     // Split for computing too: the rows are shared one way, and the weights the other.
     [InlineData("adam", false, false, true, false, true)]
     [InlineData("muon", true, false, true, true, true)]
+    [InlineData("sgd", false, true, true, false, false)]
+    [InlineData("sgd", true, false, true, true, true)]
     public void Training_GivesTheNumbersOfOneDevice(string optimizer, bool inParts, bool usedRows, bool pieces, bool host, bool split)
     {
         if (PjrtTests.Missing() is not null)
@@ -74,6 +76,7 @@ public sealed class PlacementTests : IDisposable
             {
                 "muon" => new Muon(0.02f) { OnlyUsedRows = usedRows },
                 "own" => new Momentum { OnlyUsedRows = usedRows },
+                "sgd" => new Sgd(0.05f, momentum: 0.9f, decay: 0.1f, nesterov: true) { OnlyUsedRows = usedRows },
                 _ => new Adam(0.02f, decay: 0.1f) { OnlyUsedRows = usedRows }
             };
             // One device keeps them as they are: that is what the others are compared with.
@@ -333,9 +336,8 @@ public sealed class PlacementTests : IDisposable
         using var used = Engine.Use(engine);
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 30).Select(_ => Made.Numbers(random, 6))];
-        var rows = new InMemoryDataHandle(
-            new Schema([new Column("Features", FieldType.Vector<float>(6)), new Column("Amount", FieldType.Scalar<float>())], default),
-            new Dictionary<string, Array> { ["Features"] = features, ["Amount"] = features.Select(f => f[0] - 2 * f[1]).ToArray() });
+        var rows = Made.Table(
+            ("Features", DataType.Vector(DataType.Float32, 6), features), ("Amount", DataType.Float32, features.Select(f => f[0] - 2 * f[1]).ToArray()));
 
         Placement InPiecesOn(int devices)
         {

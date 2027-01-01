@@ -6,7 +6,7 @@ namespace HPD.ML.NeuralNetworks;
 /// fit that was never stopped, on the same machine. A finished run gives its model again without training. To train
 /// again, delete the folder or name another one.</para>
 /// <para>A checkpoint of another network, other columns, options, seed or data is an error. Not checked, because it
-/// cannot be seen: the code of the network and of your own loop, and the settings of an optimizer of your own.</para>
+/// cannot be seen: the code of the network, of your own loop and of your own optimizers.</para>
 /// </remarks>
 /// <param name="Folder">A folder for this run alone. It is created if needed.</param>
 public sealed record Checkpoints(string Folder)

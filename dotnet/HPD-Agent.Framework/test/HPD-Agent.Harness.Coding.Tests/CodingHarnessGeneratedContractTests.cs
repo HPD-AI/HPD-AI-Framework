@@ -66,7 +66,7 @@ public sealed class CodingHarnessGeneratedContractTests
 
         var attach = branches.Single(branch =>
             branch.GetProperty("properties").GetProperty("action").GetProperty("const").GetString() == "attach");
-        attach.GetProperty("properties").GetProperty("target").GetProperty("oneOf").GetArrayLength().Should().Be(2);
+        attach.GetProperty("properties").GetProperty("target").GetProperty("oneOf").GetArrayLength().Should().Be(1, "only a process can be attached to");
 
         launch.GetProperty("properties").GetProperty("initialConfiguration").ToString()
             .Should().NotContain("instructionBreakpoints").And.NotContain("dataBreakpoints");

@@ -21,6 +21,8 @@ public sealed class LanguageServerProviderContractTests
     private static LanguageServerDefinition[] Definitions
         => new GeneratedLanguageServerRegistryProvider().GetAll().OrderBy(static item => item.Id).ToArray();
 
+    private static bool SourceIsMarker(string providerId) => providerId is "tlaplus" or "terraform-ls";
+
     [Theory]
     [MemberData(nameof(ProviderIds))]
     public async Task EveryProvider_ResolvesItsDeclaredRootMarker(string providerId)
@@ -37,7 +39,7 @@ public sealed class LanguageServerProviderContractTests
         try
         {
             var resolved = await definition.Provider.ResolveRootAsync(Context(definition, path, root));
-            resolved.Should().Be(providerId == "tlaplus" ? nested : root,
+            resolved.Should().Be(SourceIsMarker(providerId) ? nested : root,
                 $"{providerId} must activate from its nearest declared marker");
         }
         finally
@@ -58,8 +60,8 @@ public sealed class LanguageServerProviderContractTests
         try
         {
             var resolved = await definition.Provider.ResolveRootAsync(Context(definition, path, root));
-            if (providerId == "tlaplus")
-                resolved.Should().Be(root, "the TLA+ source file itself satisfies the *.tla root marker");
+            if (SourceIsMarker(providerId))
+                resolved.Should().Be(root, "the source file itself satisfies the root marker");
             else
                 resolved.Should().BeNull($"{providerId} declares activation markers");
         }
@@ -146,6 +148,22 @@ public sealed class LanguageServerProviderContractTests
 
         resolver.NodeModules.Clear();
         (await definition.Provider.ResolveLaunchAsync(LaunchContext(definition, resolver))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TypeScriptLaunch_UsesTheCompiler_SinceVersion7()
+    {
+        var definition = Find("typescript");
+        var resolver = new MappingToolResolver
+        {
+            Executables = { ["tsc"] = "/repo/node_modules/.bin/tsc" },
+            NodeModules = { ["typescript/lib/getExePath.js"] = "/repo/node_modules/typescript/lib/getExePath.js" }
+        };
+
+        var launch = await definition.Provider.ResolveLaunchAsync(LaunchContext(definition, resolver));
+
+        launch!.FileName.Should().Be("/repo/node_modules/.bin/tsc");
+        launch.Arguments.Should().Equal("--lsp", "--stdio");
     }
 
     [Fact]

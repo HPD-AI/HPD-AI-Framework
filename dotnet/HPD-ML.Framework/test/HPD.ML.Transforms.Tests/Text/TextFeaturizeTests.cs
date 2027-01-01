@@ -94,10 +94,10 @@ public class TextFeaturizeLearnerTests
     [Fact]
     public void TextFeat_OutputColumn_DefaultName()
     {
-        var schema = new SchemaBuilder().AddColumn("Review", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("Review", DataType.Text));
         var learner = new TextFeaturizeLearner("Review");
         var outSchema = learner.GetOutputSchema(schema);
-        Assert.NotNull(outSchema.FindByName("Review_Features"));
+        Assert.NotNull(outSchema.Find("Review_Features"));
     }
 }
 
@@ -109,11 +109,10 @@ public class TextFeaturizeTransformTests
         var featureIndex = new Dictionary<string, int> { ["a"] = 0, ["b"] = 1, ["c"] = 2, ["d"] = 3, ["e"] = 4 };
         var idf = new double[] { 1, 1, 1, 1, 1 };
         var transform = new TextFeaturizeTransform("T", "T_F", featureIndex, idf, new TextFeaturizeOptions());
-        var schema = new SchemaBuilder().AddColumn("T", new FieldType(typeof(string))).Build();
+        var schema = new DataSchema(new DataField("T", DataType.Text));
         var outSchema = transform.GetOutputSchema(schema);
-        var col = outSchema.FindByName("T_F")!;
-        Assert.True(col.Type.IsVector);
-        Assert.Equal(5, col.Type.Dimensions![0]);
+        var col = outSchema.Find("T_F")!;
+        Assert.Equal(DataType.Vector(DataType.Float32, 5), col.Type);
     }
 
     [Fact]

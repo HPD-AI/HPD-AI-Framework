@@ -33,7 +33,7 @@ internal static class Data
             text[i] = string.Join(" ", Enumerable.Range(0, 6).Select(_ => words[random.Next(words.Length)])) + ".";
             key[i] = random.Next(-1, 4);
         }
-        return InMemoryDataHandle.FromColumns(
+        return HPD.ML.Core.Table.From(
             ("Inputs", inputs), ("IsPositive", isPositive), ("Target", target), ("Count", count),
             ("X", x), ("Gaps", gaps), ("Colour", colour), ("Text", text), ("Key", key));
     }

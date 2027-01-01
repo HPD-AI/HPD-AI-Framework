@@ -2,6 +2,7 @@ namespace HPD.ML.Serialization.Zip.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 /// <summary>Saves and loads with separate serializers, and compares results exactly.</summary>
 internal static class RoundTrip
@@ -42,28 +43,22 @@ internal static class RoundTrip
         Assert.Equal(expectedRows, Rows(actual.Apply(data)));
     }
 
-    public static void AssertSameSchema(ISchema expected, ISchema actual)
+    public static void AssertSameSchema(DataSchema expected, DataSchema actual)
         => Assert.Equal(Describe(expected), Describe(actual));
 
-    private static List<string> Describe(ISchema schema)
-        => [$"{schema.Level}", .. schema.Columns.Select(c =>
-            $"{c.Name}|{c.Type.ClrType}|{c.Type.IsVector}|{Text(c.Type.Dimensions?.ToArray())}|{c.IsHidden}|" +
+    private static List<string> Describe(DataSchema schema)
+        => [$"{schema.Level}", .. schema.Fields.Select(c =>
+            $"{c.Name}|{c.Type}|{c.IsHidden}|" +
             string.Join(";", c.Annotations.Keys.Select(k =>
                 c.Annotations.TryGetValue<object>(k, out var v) ? $"{k}={Text(v)}" : k)))];
 
     /// <summary>Every value of every row, floating point as its bits.</summary>
-    public static List<string> Rows(IDataHandle data)
-    {
-        var names = data.Schema.Columns.Select(c => c.Name).ToArray();
-        var rows = new List<string>();
-        using var cursor = data.GetCursor(names);
-        while (cursor.MoveNext())
-            rows.Add(Row(cursor.Current, data.Schema));
-        return rows;
-    }
+    public static List<string> Rows(IDataHandle data) => [.. data.AllRows().Select(values => Row(values))];
 
-    public static string Row(IRow row, ISchema schema)
-        => string.Join("|", schema.Columns.Select(c => Text(row.GetValue<object>(c.Name))));
+    public static string Row(ColumnBatch batch, int row)
+        => Row([.. Enumerable.Range(0, batch.Schema.Count).Select(c => batch[c].GetValue(row))]);
+
+    private static string Row(object?[] values) => string.Join("|", values.Select(Text));
 
     private static string Text(object? value) => value switch
     {

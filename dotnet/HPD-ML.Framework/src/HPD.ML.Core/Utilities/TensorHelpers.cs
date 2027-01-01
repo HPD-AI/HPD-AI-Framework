@@ -4,8 +4,8 @@ using System.Numerics;
 using System.Numerics.Tensors;
 
 /// <summary>
-/// Bridges between columnar arrays and ReadOnlyTensorSpan&lt;T&gt;.
-/// Used by InMemoryDataHandle and external engine adapters.
+/// Bridges between arrays and ReadOnlyTensorSpan&lt;T&gt;, for engine adapters. A column of a batch has its own
+/// <c>Tensor</c>.
 /// </summary>
 public static class TensorHelpers
 {

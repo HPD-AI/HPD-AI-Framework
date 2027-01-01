@@ -1,24 +1,39 @@
 namespace HPD.ML.NeuralNetworks;
 
-/// <summary>What the numbers of a layer are before any training.</summary>
-public enum Start
-{
-    Zeros,
-    Ones,
-
-    /// <summary>Small random numbers, whose size suits the shape.</summary>
-    Random
-}
-
 /// <summary>
 /// Numbers that belong to a layer and are saved with it. Their shape is whatever the layer first asks for.
 /// </summary>
 public abstract class Stored
 {
-    private protected Stored(Start start) => Start = start;
+    private Start _start;
 
-    /// <summary>What the numbers are before any training.</summary>
-    internal Start Start { get; }
+    private protected Stored(Start start) => Declared = _start = start;
+
+    /// <summary>
+    /// What the numbers are before any training. Choose another than the layer's own while it has no numbers yet, which
+    /// is before it is first trained, used or loaded.
+    /// </summary>
+    /// <remarks>
+    /// Which weights decay and which <see cref="Muon"/> works on does not change with it: that follows what the layer
+    /// said where it made the weight.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">It has numbers already.</exception>
+    public Start Start
+    {
+        get => _start;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (HasNumbers)
+                throw new InvalidOperationException(
+                    $"These numbers of {Leaf} are there already, so another Start would change nothing. Choose it before the " +
+                    "network is trained, used or loaded.");
+            _start = value;
+        }
+    }
+
+    /// <summary>What the layer said where it made these.</summary>
+    internal Start Declared { get; }
 
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
@@ -99,23 +114,6 @@ public abstract class Stored
                 "The inputs of a layer must always have the same sizes, except for the number of rows.");
     }
 
-    internal void Initialize(Random random)
-    {
-        var sizes = Leaf!.Sizes;
-        // Glorot: as wide as keeps what goes through the layer about the same size, forwards and backwards.
-        int around = sizes.Length < 2 ? Leaf.Length + 1 : (sizes[0] + sizes[1]) * Tensor.Count(sizes[2..]);
-        float limit = MathF.Sqrt(6f / around);
-        var data = new float[Leaf.Length];
-        for (int i = 0; i < data.Length; i++)
-            data[i] = Start switch
-            {
-                Start.Zeros => 0,
-                Start.Ones => 1,
-                _ => (random.NextSingle() * 2 - 1) * limit
-            };
-        Hold(data);
-    }
-
     /// <summary>Takes numbers that were saved under this name.</summary>
     internal void Load(string name, int[] shape, float[] data)
     {
@@ -189,7 +187,9 @@ public enum WeightFormat
 }
 
 /// <summary>Numbers that training improves.</summary>
-public sealed class Weight(Start start = Start.Random, WeightFormat format = WeightFormat.Float) : Stored(start)
+/// <param name="start">What they are before training: <see cref="Start.Glorot"/> if left out.</param>
+/// <param name="format">What the numbers are when the network predicts.</param>
+public sealed class Weight(Start? start = null, WeightFormat format = WeightFormat.Float) : Stored(start ?? Start.Glorot)
 {
     internal WeightFormat Format { get; } = format is WeightFormat.Float or WeightFormat.Ternary
         ? format
@@ -244,29 +244,36 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
 
     /// <summary>
     /// The product as a model computes it (<see cref="Op.ByteMatMul"/> with <see cref="Ternary"/> numbers), in ordinary
-    /// floats and to the same bits: every sum on the way is a whole number that a float holds exactly.
+    /// floats and to the same bits, with every <see cref="Precision"/>: every sum on the way is a whole number that a
+    /// float holds exactly.
     /// </summary>
     private static Tensor Rounded(Tensor x, Tensor weight)
     {
-        var scale = Tensor.Mean(Size(weight));
+        var scale = Tensor.StopGradient(Ternary.Scale(weight));
         var divisor = Tensor.Where(scale > 0f, scale, 1f);
         var ternary = Tensor.WithGradient(
             Tensor.RoundToWhole(Tensor.Clamp(weight / divisor, 1)), weight, g => g / divisor);
 
-        var step = Tensor.Max(Size(x), 1) * (1f / 127);
+        var largest = Tensor.Max(Size(x), 1);
+        var step = largest * (1f / 127);
         // As Ternary.Step: not below the smallest normal number.
         step = Tensor.StopGradient(Tensor.Where(step < 1.17549435e-38f, 1f, step));
         var factor = (Tensor)1f / step;
         var bytes = Tensor.WithGradient(Tensor.Clamp(Tensor.RoundToWhole(x * factor), 127), x, g => g * factor);
 
-        return Tensor.MatMul(bytes, ternary) * step * Tensor.StopGradient(scale);
+        // Adding -0 changes no number. It is there for engines that compile, which make one operation of a product and
+        // of an addition that follows it, such as of a bias, and round once where a model rounds twice: XLA does. Here
+        // that addition is one of -0, after which no product is left. It is made from the row, so that no compiler knows
+        // it to be -0, and it is NaN for a row that is not finite, as the row of a model is.
+        return Tensor.ExactMatMul(bytes, ternary) * step * scale + Tensor.StopGradient(largest * -0f);
 
         static Tensor Size(Tensor t) => Tensor.Where(t > 0f, t, -t);
     }
 }
 
 /// <summary>Numbers that a layer keeps itself, such as a running average.</summary>
-public sealed class State(Start start = Start.Zeros) : Stored(start)
+/// <param name="start">What it holds at first: <see cref="Start.Zeros"/> if left out.</param>
+public sealed class State(Start? start = null) : Stored(start ?? Start.Zeros)
 {
     /// <summary>What it holds from here on. Does nothing while predicting.</summary>
     public void Set(Tensor value)

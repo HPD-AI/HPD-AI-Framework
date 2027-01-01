@@ -307,25 +307,29 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         var uri = resolution.Uri;
 
         var watchedChangeKind = ToWatchedFileChangeKind(mutation.Kind);
-        await LanguageServerService.NotifyWatchedFileChangedAsync(
-            new LanguageServerWatchedFileChangeRequest
-            {
-                Path = resolution.Path,
-                Uri = uri,
-                Kind = watchedChangeKind
-            },
-            cancellationToken).ConfigureAwait(false);
-        await context.PublishAsync(new LanguageServerWatchedFileChangedEvent
+        async ValueTask NotifyWatchedAsync()
         {
-            SessionId = context.SessionId,
-            ThreadId = context.ThreadId,
-            Path = paths.LogicalPath,
-            Uri = uri,
-            ChangeKind = watchedChangeKind
-        }, cancellationToken).ConfigureAwait(false);
+            await LanguageServerService.NotifyWatchedFileChangedAsync(
+                new LanguageServerWatchedFileChangeRequest
+                {
+                    Path = resolution.Path,
+                    Uri = uri,
+                    Kind = watchedChangeKind
+                },
+                cancellationToken).ConfigureAwait(false);
+            await context.PublishAsync(new LanguageServerWatchedFileChangedEvent
+            {
+                SessionId = context.SessionId,
+                ThreadId = context.ThreadId,
+                Path = paths.LogicalPath,
+                Uri = uri,
+                ChangeKind = watchedChangeKind
+            }, cancellationToken).ConfigureAwait(false);
+        }
 
         if (mutation.Kind == CodingFileMutationKind.Deleted)
         {
+            await NotifyWatchedAsync().ConfigureAwait(false);
             if (existing is not null && existing.Opened)
             {
                 await LanguageServerService.CloseDocumentAsync(
@@ -377,7 +381,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                 cancellationToken)
             .ConfigureAwait(false);
         if (text == null)
+        {
+            await NotifyWatchedAsync().ConfigureAwait(false);
             return;
+        }
 
         var version = existing == null || existing.LanguageId != languageId
             ? 0
@@ -421,6 +428,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
                 {
                     Path = resolution.Path,
                     Uri = uri,
+                    LanguageId = languageId,
                     Text = text,
                     Version = version
                 },
@@ -455,6 +463,9 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             Path = paths.LogicalPath,
             Uri = uri
         }, cancellationToken).ConfigureAwait(false);
+
+        // Last, for a server that reads the files again on this and would answer about the text before the change.
+        await NotifyWatchedAsync().ConfigureAwait(false);
 
         diagnostics = MapDiagnosticPaths(
             await LanguageServerService.GetDiagnosticsAsync(
@@ -525,15 +536,39 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         });
 
         var formatted = _formatter.FormatMutationDiagnostics(
-            resolution.Path,
+            paths.LogicalPath,
             mutation.ToolName,
-            diagnostics,
+            WithNewTroubles(context, diagnostics),
             Options.Feedback);
 
         if (!string.IsNullOrWhiteSpace(formatted))
             context.Result = AppendToResult(context.Result, formatted);
         else if (Options.Feedback.Enabled && UncheckedBecause(context, resolution, unavailable) is { } reason)
             context.Result = AppendToResult(context.Result, _formatter.FormatUnavailable(paths.LogicalPath, reason));
+    }
+
+    /// <summary>Leaves a server's trouble only where it matters, which is without an error in the file, and only when the agent does not know it.</summary>
+    private static IReadOnlyList<LanguageServerDiagnosticSet> WithNewTroubles(HookContext context, IReadOnlyList<LanguageServerDiagnosticSet> diagnostics)
+    {
+        var silent = diagnostics
+            .Where(static set => set.Trouble is not null)
+            .GroupBy(static set => set.ServerId, StringComparer.Ordinal)
+            .Where(static sets => !sets.Any(static set => set.Diagnostics.Any(static diagnostic => diagnostic.Severity == LanguageServerDiagnosticSeverity.Error)))
+            .ToDictionary(static sets => sets.Key, static sets => sets.First().Trouble!, StringComparer.Ordinal);
+        var untold = new HashSet<string>(StringComparer.Ordinal);
+        if (silent.Count > 0)
+            context.UpdateMiddlewareState<LanguageServerState>(state =>
+            {
+                untold.Clear();
+                untold.UnionWith(silent.Where(pair => state.ToldTroubles.GetValueOrDefault(pair.Key) != pair.Value).Select(static pair => pair.Key));
+                if (untold.Count == 0)
+                    return state;
+                var told = new Dictionary<string, string>(state.ToldTroubles, StringComparer.Ordinal);
+                foreach (var server in untold)
+                    told[server] = silent[server];
+                return state with { ToldTroubles = told };
+            });
+        return diagnostics.Select(set => untold.Contains(set.ServerId) ? set : set with { Trouble = null }).ToArray();
     }
 
     /// <summary>

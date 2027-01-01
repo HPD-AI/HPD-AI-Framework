@@ -8,7 +8,7 @@ using HPD.ML.Abstractions;
 public sealed class ZipFormat : ISerializationFormat
 {
     internal const string Id = "hpd-ml-zip";
-    internal const int Version = 3;
+    internal const int Version = 4;
 
     public string FormatId => Id;
 

@@ -6,10 +6,10 @@ using HPD.ML.Core;
 public static class TestHelper
 {
     /// <summary>
-    /// Creates an InMemoryDataHandle from column tuples.
+    /// Creates an Table from column tuples.
     /// </summary>
     public static IDataHandle Data(params (string Name, Array Values)[] columns)
-        => InMemoryDataHandle.FromColumns(columns);
+        => Table.From(columns);
 
     /// <summary>
     /// Creates linearly separable 2D binary classification data.
@@ -67,11 +67,7 @@ public static class TestHelper
     /// </summary>
     public static List<float> CollectFloat(IDataHandle data, string column)
     {
-        var values = new List<float>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<float>(column));
-        return values;
+        return data.Values<float>(column);
     }
 
     /// <summary>
@@ -79,11 +75,7 @@ public static class TestHelper
     /// </summary>
     public static List<bool> CollectBool(IDataHandle data, string column)
     {
-        var values = new List<bool>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<bool>(column));
-        return values;
+        return data.Values<bool>(column);
     }
 
     /// <summary>
@@ -91,16 +83,8 @@ public static class TestHelper
     /// </summary>
     public static double Accuracy(IDataHandle predictions, string labelColumn = "Label")
     {
-        int correct = 0, total = 0;
-        using var cursor = predictions.GetCursor(["PredictedLabel", labelColumn]);
-        while (cursor.MoveNext())
-        {
-            var predicted = cursor.Current.GetValue<bool>("PredictedLabel");
-            var actual = Convert.ToBoolean(cursor.Current.GetValue<object>(labelColumn));
-            if (predicted == actual) correct++;
-            total++;
-        }
-        return total > 0 ? (double)correct / total : 0;
+        bool[] predicted = predictions.ReadYesNo("PredictedLabel"), actual = predictions.ReadYesNo(labelColumn);
+        return actual.Length > 0 ? (double)predicted.Zip(actual).Count(p => p.First == p.Second) / actual.Length : 0;
     }
 
     /// <summary>
@@ -108,10 +92,7 @@ public static class TestHelper
     /// </summary>
     public static int CountRows(IDataHandle data)
     {
-        int count = 0;
-        using var cursor = data.GetCursor(data.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext()) count++;
-        return count;
+        return data.AllRows().Count;
     }
 
     /// <summary>

@@ -7,7 +7,7 @@ using System.Diagnostics;
 using static HPD.ML.NeuralNetworks.Tensor;
 
 /// <summary><see cref="Optimizer.OnlyUsedRows"/>: an update changes only the rows of a table that the batch used.</summary>
-public sealed class RowsTests : IDisposable
+public sealed partial class RowsTests : IDisposable
 {
     private const int Lines = 12, Width = 3;
     private const float Rate = 0.1f, Decay = 0.2f;
@@ -216,7 +216,7 @@ public sealed class RowsTests : IDisposable
             Assert.Equal(Bits(step.Run(Ids(ids))[0].Data), Bits(table.Data!));
     }
 
-    private sealed class Momentum : Optimizer
+    private sealed partial class Momentum() : Optimizer(0.01f)
     {
         protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
         {

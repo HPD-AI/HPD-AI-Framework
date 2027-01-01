@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using HPD.Agent.Middleware;
+using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware.Protocol.Generated;
 
@@ -25,15 +27,23 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private readonly ConcurrentDictionary<string, LanguageServerDynamicRegistration> _dynamicRegistrations = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
-    private readonly object _diagnosticRegistrationSignalLock = new();
-    private TaskCompletionSource<int> _diagnosticRegistrationSignal =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IProcessInvocationHandle? _environmentProcess;
     private Stream? _stdin;
-    private Stream? _stdout;
+    private EnvironmentProcessOutputStream? _stdout;
+    private volatile string? _ended;
+    private readonly LanguageServerWork _work = new();
+    private bool _ready;
+    // Its beginning says what failed; what follows is often a stack trace.
+    private const int MaxTrouble = 500;
+    private volatile string? _trouble;
+    // What the server had published about a file before its last change.
+    private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
+    // The files whose opening the server has not answered yet, and since when.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _opened = new(StringComparer.Ordinal);
     private Task? _readLoop;
     private int _nextRequestId;
-    private int _diagnosticRegistrationVersion;
+    // Counts when the server wants to be asked again: it offers more kinds of diagnostics, or has new ones.
+    private int _diagnosticAsks;
     private bool _shutdownStarted;
 
     public LanguageServerProtocolClient(
@@ -60,7 +70,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
     public LanguageServerClientCapabilities Capabilities { get; private set; } = new();
 
-    public bool IsRunning => _environmentProcess is not null;
+    public bool IsRunning => _environmentProcess is not null && _ended is null;
+
+    /// <summary>Why the server is gone although nobody stopped it; null while it runs.</summary>
+    public string? Ended => _ended;
+
+    /// <summary>Why the server cannot check files, in its words; null when it told of nothing (<see cref="LanguageServerTraits.TellsWhenItCannotCheck"/>).</summary>
+    public string? Trouble => _trouble;
 
     public IReadOnlyList<LanguageServerDiagnosticSet> CurrentDiagnostics
         => GetMergedCurrentDiagnostics();
@@ -115,9 +131,31 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
         await StartEnvironmentProcessAsync(cancellationToken)
             .ConfigureAwait(false);
-        _readLoop = Task.Run(() => ReadLoopAsync(_disposeCts.Token), CancellationToken.None);
+        _readLoop = Task.Run(async () =>
+        {
+            try { await ReadLoopAsync(_disposeCts.Token).ConfigureAwait(false); }
+            catch (Exception) when (_disposeCts.IsCancellationRequested) { }
+            catch (Exception exception) when (exception is IOException or InvalidOperationException or JsonException or FormatException) { }
+            await NoteEndAsync().ConfigureAwait(false);
+        }, CancellationToken.None);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Nothing answers any more: whoever waits is told why.</summary>
+    private async Task NoteEndAsync()
+    {
+        int? exitCode = null;
+        if (!_disposeCts.IsCancellationRequested)
+        {
+            try { exitCode = (await _environmentProcess!.WaitAsync(_disposeCts.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false)).ExitCode; }
+            catch (Exception exception) when (exception is TimeoutException or OperationCanceledException or IOException or InvalidOperationException or NotSupportedException) { }
+        }
+        _ended = WithErrors(exitCode is { } code ? $"It ended with exit code {code.ToString(CultureInfo.InvariantCulture)}." : "It ended.");
+        foreach (var pending in _pendingRequests.Values)
+            pending.TrySetException(new InvalidOperationException(_ended));
+    }
+
+    private string WithErrors(string text) => _stdout?.Errors is { Length: > 0 } errors ? $"{text} It said: {errors}" : text;
 
     private async ValueTask StartEnvironmentProcessAsync(
         CancellationToken cancellationToken)
@@ -135,6 +173,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 .ToExecutionPath(logical)
                 .Value;
         }
+        var environment = _launchDescriptor.Environment.ToDictionary(
+            pair => pair.Key,
+            pair => (string?)pair.Value,
+            StringComparer.Ordinal);
+        if (!_launchDescriptor.Traits.HasFlag(LanguageServerTraits.KeepsPartsInCache))
+            foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
+                environment.TryAdd(name, value);
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
                 new ProcessInvocationSpec
@@ -147,11 +192,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                         Arguments =
                             _launchDescriptor.Arguments.ToArray(),
                         WorkingDirectory = workingDirectory,
-                        Environment =
-                            _launchDescriptor.Environment.ToDictionary(
-                                pair => pair.Key,
-                                pair => (string?)pair.Value,
-                                StringComparer.Ordinal),
+                        Environment = environment,
                     },
                     Io = new ProcessIoSpec
                     {
@@ -194,6 +235,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (!Capabilities.OpenClose)
             return;
 
+        _opened[request.Uri] = DateTimeOffset.UtcNow;
         await SendNotificationAsync(
             LanguageProtocolDescriptors.DidOpenTextDocumentNotification.Method,
             JsonSerializer.SerializeToNode(new DidOpenTextDocumentParams
@@ -217,6 +259,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (Capabilities.Change == LanguageServerTextDocumentSyncKind.None)
             return;
 
+        // Some servers lose a change that comes while they still read the project. What they say about the opened file shows that they are done.
+        while (!Capabilities.DocumentDiagnostics && _opened.TryGetValue(request.Uri, out var opened) && DateTimeOffset.UtcNow - opened < FirstAnswerLimit)
+            await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
+        _opened.TryRemove(request.Uri, out _);
+        if (_pushDiagnostics.TryGetValue(request.Uri, out var known))
+            _beforeChange[request.Uri] = known;
+
         await SendNotificationAsync(
             LanguageProtocolDescriptors.DidChangeTextDocumentNotification.Method,
             JsonSerializer.SerializeToNode(new DidChangeTextDocumentParams
@@ -229,6 +278,16 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 ContentChanges = CreateDidChangeContentChanges(Capabilities.Change, request.Text, previousText)
             }, LspJsonContext.Default.DidChangeTextDocumentParams),
             cancellationToken).ConfigureAwait(false);
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.AppliesChangesLate))
+            await WaitUntilAppliedAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The protocol has every server refuse a request it does not know that begins with "$/". It does so after what it got before.</summary>
+    private async Task WaitUntilAppliedAsync(CancellationToken cancellationToken)
+    {
+        try { await SendRequestAsync("$/applied", null, ApplyLimit, cancellationToken).ConfigureAwait(false); }
+        catch (LanguageServerRefusedException) { }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
     }
 
     private static List<TextDocumentContentChangeEvent> CreateDidChangeContentChanges(
@@ -305,9 +364,12 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return (line, character);
     }
 
+    /// <summary>See <see cref="LanguageServerTraits.WantsOnlyTheText"/>.</summary>
+    public bool WantsOnlyTheText => _launchDescriptor.Traits.HasFlag(LanguageServerTraits.WantsOnlyTheText);
+
     public async ValueTask DidSaveAsync(LanguageServerDocumentSaveRequest request, CancellationToken cancellationToken)
     {
-        if (!Capabilities.Save)
+        if (!Capabilities.Save || WantsOnlyTheText)
             return;
 
         var parameters = new DidSaveTextDocumentParams
@@ -339,6 +401,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         LanguageServerWatchedFileChangeRequest request,
         CancellationToken cancellationToken)
     {
+        // A server that said which files it wants to hear of may take any other for one of those, and read the project again.
+        var watches = _dynamicRegistrations.Values.Where(static registration => registration.Watchers is not null).ToArray();
+        if (watches.Length > 0 && !watches.Any(registration => Watches(registration.Watchers!, request)))
+            return;
+
         await SendNotificationAsync(
             LanguageProtocolDescriptors.DidChangeWatchedFilesNotification.Method,
             JsonSerializer.SerializeToNode(new DidChangeWatchedFilesParams
@@ -348,6 +415,56 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             cancellationToken).ConfigureAwait(false);
     }
 
+    internal static bool Watches(JsonArray watchers, LanguageServerWatchedFileChangeRequest request)
+    {
+        var path = LocalPath(new Uri(request.Uri));
+        return watchers.Any(watcher =>
+            ((watcher?["kind"]?.GetValue<int>() ?? 7) & 1 << (int)request.Kind - 1) != 0 &&
+            watcher?["globPattern"] switch
+            {
+                JsonValue glob => Matches(path, "(^|/)", glob.GetValue<string>()),
+                JsonObject relative when relative["pattern"]?.GetValue<string>() is { } pattern => MatchesIn(relative["baseUri"], path, pattern),
+                _ => false,
+            });
+    }
+
+    /// <summary>Whether a file matches a pattern for one folder, which is a URI or a folder of the workspace.</summary>
+    private static bool MatchesIn(JsonNode? folder, string path, string pattern)
+    {
+        if (!Uri.TryCreate((folder is JsonObject workspace ? workspace["uri"] : folder)?.GetValue<string>(), UriKind.Absolute, out var uri))
+            return true; // As for a pattern that is none.
+        var start = LocalPath(uri).TrimEnd('/') + "/";
+        return path.StartsWith(start, StringComparison.OrdinalIgnoreCase) && Matches(path[start.Length..], "^", pattern);
+    }
+
+    // Some servers write a drive as /c%3A/, others as /C:/.
+    private static string LocalPath(Uri uri) => "/" + Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
+
+    private static bool Matches(string path, string start, string glob)
+    {
+        try { return Regex.IsMatch(path, start + GlobExpression(glob.Replace('\\', '/')), RegexOptions.CultureInvariant | RegexOptions.NonBacktracking); }
+        catch (ArgumentException) { return true; } // A pattern that is none: better told once too often than never.
+    }
+
+    /// <summary>A pattern of the protocol as an expression for the end of a path: <c>**</c>, <c>*</c>, <c>?</c>, <c>{a,b}</c> and <c>[a-z]</c>.</summary>
+    private static string GlobExpression(string glob)
+    {
+        var choices = 0;
+        return Regex.Replace(glob.TrimStart('/'), @"\*\*/|\*\*|\*|\?|\{|\}|,|\[!|\[|\]|[^*?{},\[\]]+", part => part.Value switch
+        {
+            "**/" => "(.*/)?",
+            "**" => ".*",
+            "*" => "[^/]*",
+            "?" => "[^/]",
+            "{" when ++choices > 0 => "(",
+            "}" when choices-- > 0 => ")",
+            "," when choices > 0 => "|",
+            "[!" => "[^",
+            "[" or "]" => part.Value,
+            var text => Regex.Escape(text),
+        }) + "$";
+    }
+
     public async ValueTask<IReadOnlyList<LanguageServerDiagnosticSet>> PullDiagnosticsAsync(
         LanguageServerDiagnosticRequest request,
         CancellationToken cancellationToken)
@@ -355,58 +472,141 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (request.Mode == LanguageServerDiagnosticMode.None)
             return GetCurrentDiagnosticsForPath(request.Path);
 
-        var timeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.Zero : request.Timeout;
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        var registrationVersion = GetDiagnosticRegistrationVersion();
-        var freshPush = WaitForFreshPushDiagnosticsAsync(request, cancellationToken).AsTask();
-
+        var started = DateTimeOffset.UtcNow;
+        var asksChanged = -1;
+        var askAgainAt = DateTimeOffset.MaxValue;
+        var askedAt = started;
+        var answeredAt = started;
+        var askedForItsOwnWork = false;
+        DateTimeOffset? pushedAt = null;
+        var pulled = false;
+        var unanswered = false;
         while (true)
         {
-            var pull = request.Mode == LanguageServerDiagnosticMode.Workspace
-                ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
-                : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
-
-            if (pull.MatchedRequestedDocument)
-                return GetCurrentDiagnosticsForPath(request.Path);
-
-            if (timeout == TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
-                return GetCurrentDiagnosticsForPath(request.Path);
-
-            var remaining = deadline - DateTimeOffset.UtcNow;
-            if (remaining <= TimeSpan.Zero)
-                return GetCurrentDiagnosticsForPath(request.Path);
-
-            var registrationChange = WaitForDiagnosticRegistrationChangeAsync(
-                registrationVersion,
-                remaining,
-                cancellationToken).AsTask();
-
-            var delay = Task.Delay(remaining, cancellationToken);
-            var completed = await Task.WhenAny(freshPush, registrationChange, delay).ConfigureAwait(false);
-
-            if (completed == freshPush)
+            var now = DateTimeOffset.UtcNow;
+            // What it answered while it still read the project is not its last word. But for some every question is a piece of work: one that began
+            // between a question and its answer is a reason to ask again only once.
+            var done = _work.Done.Where(work => work.Ended > askedAt).ToArray();
+            var other = done.Any(work => work.Began <= askedAt || work.Began > answeredAt);
+            var worked = done.Length > 0 && (other || !askedForItsOwnWork) && !IsWorking(request, pulled);
+            askedForItsOwnWork |= worked && !other;
+            if (Volatile.Read(ref _diagnosticAsks) is var changed && changed != asksChanged || now >= askAgainAt || worked)
             {
-                if (await freshPush.ConfigureAwait(false))
-                    return GetCurrentDiagnosticsForPath(request.Path);
-
-                freshPush = WaitForFreshPushDiagnosticsAsync(request, cancellationToken).AsTask();
-                continue;
+                asksChanged = changed;
+                askedAt = now;
+                var pull = request.Mode == LanguageServerDiagnosticMode.Workspace
+                    ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
+                    : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
+                pulled |= pull.MatchedRequestedDocument;
+                unanswered = pull.Refused;
+                now = answeredAt = DateTimeOffset.UtcNow;
+                // A server that is still busy with the last change refuses, and is asked again.
+                askAgainAt = pull.Refused ? now + AskAgainAfter : DateTimeOffset.MaxValue;
             }
 
-            if (completed == registrationChange)
+            var pushed = GetFreshPushDiagnostics(request).Length > 0;
+            if (pushed)
+                pushedAt ??= now;
+            var answered = pulled || pushed;
+            // What it found while it still works is worth fixing at once; that it found nothing is not worth much yet.
+            var working = IsWorking(request, answered);
+            var workEnded = _work.Done is [.., var last] ? last.Ended : DateTimeOffset.MinValue;
+            var quiet = Quiet(request, pulled, pushedAt);
+            if (answered && (!working && !unanswered || HasErrors(request)) && now - Later(workEnded, pulled ? request.StartedAt : pushedAt ?? now) >= quiet)
             {
-                if (await registrationChange.ConfigureAwait(false))
-                {
-                    registrationVersion = GetDiagnosticRegistrationVersion();
-                    continue;
-                }
-
-                return GetCurrentDiagnosticsForPath(request.Path);
+                _ready |= !working;
+                return Answers(request);
             }
 
-            return GetCurrentDiagnosticsForPath(request.Path);
+            // After its work it has the time again to say what it found, but not without end when it always begins anew.
+            var workLimit = _ready ? WorkLimit : FirstWorkLimit;
+            var since = working ? started : Later(started, workEnded);
+            var patience = PausesNow && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
+            if (now - since >= (working ? workLimit : patience) || now - started >= workLimit + patience)
+            {
+                _ready |= working;
+                if (working)
+                    _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
+                return answered && !working && !unanswered && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);
+            }
+            await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Whether the server says that it works on something this file has to wait for. Until it was ready once, that is all it does, such as reading
+    /// the project. Later only what it began after the change matters to a file it answered for: some read a big project for minutes.
+    /// </summary>
+    private bool IsWorking(LanguageServerDiagnosticRequest request, bool answered) =>
+        _work.Open.Any(began => !_ready || !answered || began >= request.StartedAt);
+
+    /// <summary>How long the server has to be quiet before what it said counts as its last word on this version of the file.</summary>
+    private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled, DateTimeOffset? pushedAt) =>
+        !pulled && LastSaysTheSameAsBefore(request) is { } last && OldAnswerQuiet(last, last.ReceivedAt - pushedAt >= request.Debounce) is { } quiet ? quiet
+        : HasErrors(request) ? request.Debounce
+        : PausesNow ? LongFirstQuiet
+        : !_ready ? FirstQuiet
+        : pulled || Finds(request) ? request.Debounce
+        : NothingFoundQuiet;
+
+    /// <summary>
+    /// How long what is the same as before the change is waited for. A server that is known to repeat it first is waited for until it said it twice.
+    /// </summary>
+    private TimeSpan? OldAnswerQuiet(LanguageServerDiagnosticSet last, bool twice) =>
+        _launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) ? twice ? null : TimeSpan.MaxValue
+        : last.Diagnostics.Count > 0 ? OldErrorsQuiet
+        : null;
+
+    private bool PausesNow => !_ready && _launchDescriptor.Traits.HasFlag(LanguageServerTraits.PausesWhileItLoads);
+
+    private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
+
+    /// <summary>
+    /// What the server published last, when that is what it had found before the change. It may have sent it before it saw the change, and some send it
+    /// again as an answer for the new version, with the truth right after it.
+    /// </summary>
+    private LanguageServerDiagnosticSet? LastSaysTheSameAsBefore(LanguageServerDiagnosticRequest request) =>
+        _beforeChange.TryGetValue(request.Uri, out var before) && _pushDiagnostics.TryGetValue(request.Uri, out var last) &&
+        Keys(last).SequenceEqual(Keys(before)) ? last : null;
+
+    private IEnumerable<string> Keys(LanguageServerDiagnosticSet set) => set.Diagnostics.Select(diagnostic => CreateDiagnosticKey(_serverId, set.Path, diagnostic));
+
+    private bool Finds(LanguageServerDiagnosticRequest request) => Answers(request).Any(static set => set.Diagnostics.Count > 0);
+
+    private bool HasErrors(LanguageServerDiagnosticRequest request) =>
+        Answers(request).Any(static set => set.Diagnostics.Any(static diagnostic => diagnostic.Severity == LanguageServerDiagnosticSeverity.Error));
+
+    private static readonly TimeSpan LookAfter = TimeSpan.FromMilliseconds(25);
+    private static readonly TimeSpan FirstWorkLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan WorkLimit = TimeSpan.FromSeconds(20);
+    // While a server reads the project, one piece of work often follows the last after a moment.
+    private static readonly TimeSpan FirstQuiet = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LongFirstQuiet = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LongFirstPause = TimeSpan.FromSeconds(15);
+    // Some publish what they find in steps, the syntax before the types, so nothing found may not be the last word.
+    private static readonly TimeSpan NothingFoundQuiet = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan OldErrorsQuiet = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ApplyLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan FirstAnswerLimit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>What the server said about this version of the file. What it published about an earlier one is not given.</summary>
+    private IReadOnlyList<LanguageServerDiagnosticSet> Answers(LanguageServerDiagnosticRequest request) =>
+        [.. GetCurrentDiagnosticsForPath(request.Path).Where(set => set.Source != LanguageServerDiagnosticSource.Publish || IsFreshDiagnosticSet(set, request))];
+
+    private IReadOnlyList<LanguageServerDiagnosticSet> Unfinished(LanguageServerDiagnosticRequest request, bool pulled) =>
+        [
+            .. Answers(request).Where(set => pulled || set.Source == LanguageServerDiagnosticSource.Publish),
+            new LanguageServerDiagnosticSet
+            {
+                Path = request.Path,
+                ServerId = _serverId,
+                Source = LanguageServerDiagnosticSource.Publish,
+                Version = request.DocumentVersion,
+                ReceivedAt = DateTimeOffset.UtcNow,
+                Partial = true
+            },
+        ];
 
     public async ValueTask DisposeAsync()
     {
@@ -464,14 +664,24 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
     }
 
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(45);
+
     private async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var parameters = CreateInitializeParameters();
-        var result = await SendRequestAsync(
-            LanguageProtocolDescriptors.InitializeRequest.Method,
-            parameters,
-            TimeSpan.FromSeconds(45),
-            cancellationToken).ConfigureAwait(false);
+        JsonNode? result;
+        try
+        {
+            result = await SendRequestAsync(
+                LanguageProtocolDescriptors.InitializeRequest.Method,
+                parameters,
+                StartLimit,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(WithErrors($"It did not answer within {StartLimit.TotalSeconds:0} seconds of its start."));
+        }
 
         Capabilities = ParseServerCapabilities(result);
         await SendNotificationAsync(LanguageProtocolDescriptors.InitializedNotification.Method, new JsonObject(), cancellationToken).ConfigureAwait(false);
@@ -498,7 +708,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
         return new JsonObject
         {
-            ["processId"] = Environment.ProcessId,
+            // Servers watch this process and end when they do not see it, which in a sandbox they never do. The environment ends them.
+            ["processId"] = null,
             ["rootUri"] = CreateDirectoryUri(_root).AbsoluteUri,
             ["workspaceFolders"] = workspaceFolders,
             ["capabilities"] = CreateClientCapabilities(),
@@ -521,6 +732,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             ["general"] = new JsonObject
             {
                 ["positionEncodings"] = new JsonArray("utf-16")
+            },
+            ["window"] = new JsonObject
+            {
+                ["workDoneProgress"] = true
             },
             ["textDocument"] = new JsonObject
             {
@@ -570,6 +785,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var id = Interlocked.Increment(ref _nextRequestId);
         var tcs = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingRequests[id] = tcs;
+        if (_ended is { } ended)
+            tcs.TrySetException(new InvalidOperationException(ended));
 
         await SendMessageAsync(
             new JsonObject
@@ -722,7 +939,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             _pendingRequests.TryRemove(idNode.GetValue<int>(), out var pending))
         {
             if (message.TryGetPropertyValue("error", out var errorNode) && errorNode is not null)
-                pending.TrySetException(new InvalidOperationException(errorNode.ToJsonString()));
+                pending.TrySetException(new LanguageServerRefusedException(errorNode["message"]?.ToString() ?? errorNode.ToJsonString()));
             else
                 pending.TrySetResult(message["result"]);
 
@@ -738,7 +955,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = new Uri(_root).AbsoluteUri,
+            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -749,6 +966,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var value when value == LanguageProtocolDescriptors.RegistrationRequest.Method => HandleRegisterCapability(parameters),
             var value when value == LanguageProtocolDescriptors.UnregistrationRequest.Method => HandleUnregisterCapability(parameters),
             var value when value == LanguageProtocolDescriptors.DiagnosticRefreshRequest.Method => HandleDiagnosticRefresh(),
+            "window/workDoneProgress/create" => HandleAnnouncedWork(parameters),
             _ => null
         };
 
@@ -758,7 +976,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             ["id"] = idNode?.DeepClone()
         };
 
-        if (result is null && method is not ("workspace/configuration" or "workspace/workspaceFolders" or "client/registerCapability" or "client/unregisterCapability" or "workspace/diagnostic/refresh"))
+        if (result is null && method is not ("workspace/configuration" or "workspace/workspaceFolders" or "client/registerCapability" or "client/unregisterCapability" or "workspace/diagnostic/refresh" or "window/workDoneProgress/create"))
         {
             response["error"] = new JsonObject
             {
@@ -768,7 +986,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
         else
         {
-            response["result"] = result;
+            response["result"] = result as JsonArray; // Null for all that asks for nothing. Strict servers end over anything else.
         }
 
         try
@@ -819,7 +1037,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 Id = id,
                 Method = method,
                 Identifier = options?["identifier"]?.GetValue<string>(),
-                WorkspaceDiagnostics = options?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false
+                WorkspaceDiagnostics = options?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false,
+                Watchers = method == LanguageProtocolDescriptors.DidChangeWatchedFilesNotification.Method ? options?["watchers"]?.DeepClone() as JsonArray : null
             };
 
             if (method == "textDocument/diagnostic")
@@ -827,7 +1046,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         if (changed)
-            SignalDiagnosticRegistrationChanged();
+            Interlocked.Increment(ref _diagnosticAsks);
 
         return new JsonObject();
     }
@@ -853,7 +1072,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         if (changed)
-            SignalDiagnosticRegistrationChanged();
+            Interlocked.Increment(ref _diagnosticAsks);
 
         return new JsonObject();
     }
@@ -861,6 +1080,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private JsonObject HandleDiagnosticRefresh()
     {
         DiagnosticsRefreshRequested = true;
+        Interlocked.Increment(ref _diagnosticAsks);
         return new JsonObject();
     }
 
@@ -900,8 +1120,65 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return result;
     }
 
+    private JsonNode? HandleAnnouncedWork(JsonNode? parameters)
+    {
+        if (parameters?["token"]?.ToJsonString() is { } token)
+            _work.Announce(token);
+        return null;
+    }
+
+    private void HandleProgress(JsonNode? parameters)
+    {
+        if (parameters?["token"]?.ToJsonString() is not { } token || parameters["value"] is not JsonObject value)
+            return;
+        switch (value["kind"]?.ToString())
+        {
+            case "begin":
+                _work.Begin(token);
+                break;
+            case "report":
+                _work.Report(token);
+                break;
+            case "end":
+                _work.End(token);
+                break;
+        }
+    }
+
+    private void HandleBuild(string method, JsonNode? parameters)
+    {
+        const string Build = "build";
+        if (method == LanguageProtocolDescriptors.LogMessageNotification.Method &&
+            parameters?["message"]?.ToString().StartsWith("Starting build", StringComparison.Ordinal) == true)
+            _work.Begin(Build);
+        else if (method == "telemetry/event" && parameters?["name"]?.ToString() is "build" or "build_error")
+        {
+            // A build that did not take place, for example without the project's packages, leaves every file without errors.
+            _trouble = Shortened(parameters["properties"]?["elixir_ls.build_error"]?.ToString());
+            _work.End(Build);
+        }
+    }
+
+    private static string? Shortened(string? trouble) =>
+        trouble?.Trim() is not { Length: > 0 } text ? null : text.Length <= MaxTrouble ? text : text[..MaxTrouble] + "...";
+
     private void HandleNotification(string method, JsonNode? parameters)
     {
+        if (method == "$/progress")
+        {
+            HandleProgress(parameters);
+            return;
+        }
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) &&
+            (method == LanguageProtocolDescriptors.LogMessageNotification.Method || method == LanguageProtocolDescriptors.ShowMessageNotification.Method) &&
+            parameters?["type"]?.GetValue<int>() == 1 /* an error */ &&
+            Shortened(parameters["message"]?.ToString()) is { } trouble)
+        {
+            _trouble = trouble;
+            return;
+        }
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsOfItsBuilds))
+            HandleBuild(method, parameters);
         if (method != LanguageProtocolDescriptors.PublishDiagnosticsNotification.Method)
             return;
 
@@ -913,6 +1190,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (path is null)
             return;
 
+        _opened.TryRemove(uri, out _);
         var version = parameters?["version"]?.GetValue<int?>();
         var diagnostics = ParseDiagnostics(parameters?["diagnostics"]?.AsArray());
         if (version is not null &&
@@ -932,44 +1210,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             Diagnostics = diagnostics,
             ReceivedAt = DateTimeOffset.UtcNow
         };
-    }
-
-    private async ValueTask<bool> WaitForFreshPushDiagnosticsAsync(
-        LanguageServerDiagnosticRequest request,
-        CancellationToken cancellationToken)
-    {
-        var timeout = request.Timeout <= TimeSpan.Zero ? TimeSpan.Zero : request.Timeout;
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        while (true)
-        {
-            var diagnostics = GetFreshPushDiagnostics(request);
-            if (diagnostics.Length > 0)
-            {
-                if (request.Debounce > TimeSpan.Zero)
-                {
-                    var remaining = deadline - DateTimeOffset.UtcNow;
-                    var debounce = request.Debounce < remaining ? request.Debounce : remaining;
-                    if (debounce > TimeSpan.Zero)
-                        await Task.Delay(debounce, cancellationToken).ConfigureAwait(false);
-
-                    diagnostics = GetFreshPushDiagnostics(request);
-                }
-
-                return diagnostics.Length > 0;
-            }
-
-            if (timeout == TimeSpan.Zero || DateTimeOffset.UtcNow >= deadline)
-                return false;
-
-            var waitRemaining = deadline - DateTimeOffset.UtcNow;
-            var delay = waitRemaining < TimeSpan.FromMilliseconds(50)
-                ? waitRemaining
-                : TimeSpan.FromMilliseconds(50);
-            if (delay <= TimeSpan.Zero)
-                return false;
-
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     private LanguageServerDiagnosticSet[] GetFreshPushDiagnostics(LanguageServerDiagnosticRequest request)
@@ -1023,55 +1263,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 (!requireWorkspaceDiagnostics || registration.WorkspaceDiagnostics))
             .ToArray();
 
-    private int GetDiagnosticRegistrationVersion()
-    {
-        lock (_diagnosticRegistrationSignalLock)
-            return _diagnosticRegistrationVersion;
-    }
-
-    private ValueTask<bool> WaitForDiagnosticRegistrationChangeAsync(
-        int observedVersion,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        Task<int> signalTask;
-        lock (_diagnosticRegistrationSignalLock)
-        {
-            if (_diagnosticRegistrationVersion != observedVersion)
-                return ValueTask.FromResult(true);
-
-            signalTask = _diagnosticRegistrationSignal.Task;
-        }
-
-        return WaitForDiagnosticRegistrationChangeCoreAsync(signalTask, timeout, cancellationToken);
-    }
-
-    private static async ValueTask<bool> WaitForDiagnosticRegistrationChangeCoreAsync(
-        Task<int> signalTask,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        if (timeout <= TimeSpan.Zero)
-            return false;
-
-        var completed = await Task.WhenAny(signalTask, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false);
-        return completed == signalTask;
-    }
-
-    private void SignalDiagnosticRegistrationChanged()
-    {
-        TaskCompletionSource<int> previous;
-        var version = Interlocked.Increment(ref _diagnosticRegistrationVersion);
-        lock (_diagnosticRegistrationSignalLock)
-        {
-            previous = _diagnosticRegistrationSignal;
-            _diagnosticRegistrationSignal = new TaskCompletionSource<int>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-
-        previous.TrySetResult(version);
-    }
-
     private static string CreateDiagnosticKey(
         string serverId,
         string path,
@@ -1095,11 +1286,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
         var sets = new List<LanguageServerDiagnosticSet>();
         var handled = false;
+        var refused = false;
         var matched = false;
         foreach (var task in tasks)
         {
             var result = await task.ConfigureAwait(false);
             handled |= result.Handled;
+            refused |= result.Refused;
             matched |= result.MatchedRequestedDocument;
             sets.AddRange(result.Sets);
         }
@@ -1107,6 +1300,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return new LanguageServerDiagnosticPullResult
         {
             Handled = handled,
+            Refused = refused,
             MatchedRequestedDocument = matched ||
                 sets.Any(set => string.Equals(set.Path, requestedPath, StringComparison.Ordinal)),
             Sets = sets
@@ -1123,7 +1317,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
 
         var tasks = new List<Task<LanguageServerDiagnosticPullResult>>();
         if (Capabilities.DocumentDiagnostics)
-            tasks.Add(RequestDocumentDiagnosticReportAsync(request, identifier: null, cancellationToken).AsTask());
+            tasks.Add(RequestDocumentDiagnosticReportAsync(request, Capabilities.DiagnosticIdentifier, cancellationToken).AsTask());
 
         foreach (var registration in registrations)
             tasks.Add(RequestDocumentDiagnosticReportAsync(request, registration.Identifier, cancellationToken).AsTask());
@@ -1137,18 +1331,26 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     {
         var tasks = new List<Task<LanguageServerDiagnosticPullResult>>();
         if (Capabilities.DocumentDiagnostics)
-            tasks.Add(RequestDocumentDiagnosticReportAsync(request, identifier: null, cancellationToken).AsTask());
+            tasks.Add(RequestDocumentDiagnosticReportAsync(request, Capabilities.DiagnosticIdentifier, cancellationToken).AsTask());
 
         foreach (var registration in GetDiagnosticRegistrations(requireWorkspaceDiagnostics: false))
             tasks.Add(RequestDocumentDiagnosticReportAsync(request, registration.Identifier, cancellationToken).AsTask());
 
         if (Capabilities.WorkspaceDiagnostics)
-            tasks.Add(RequestWorkspaceDiagnosticReportAsync(request, identifier: null, cancellationToken).AsTask());
+            tasks.Add(RequestWorkspaceDiagnosticReportAsync(request, Capabilities.DiagnosticIdentifier, cancellationToken).AsTask());
 
         foreach (var registration in GetDiagnosticRegistrations(requireWorkspaceDiagnostics: true))
             tasks.Add(RequestWorkspaceDiagnosticReportAsync(request, registration.Identifier, cancellationToken).AsTask());
 
         return await MergePullResultsAsync(request.Path, tasks).ConfigureAwait(false);
+    }
+
+    /// <summary>A server without an identifier gets none: null is not allowed, and strict servers refuse it.</summary>
+    private static JsonObject WithIdentifier(string? identifier, JsonObject parameters)
+    {
+        if (identifier is not null)
+            parameters["identifier"] = identifier;
+        return parameters;
     }
 
     private async ValueTask<LanguageServerDiagnosticPullResult> RequestDocumentDiagnosticReportAsync(
@@ -1161,17 +1363,20 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             result = await SendRequestAsync(
                 LanguageProtocolDescriptors.DocumentDiagnosticRequest.Method,
-                new JsonObject
+                WithIdentifier(identifier, new JsonObject
                 {
-                    ["identifier"] = identifier,
                     ["textDocument"] = new JsonObject { ["uri"] = request.Uri }
-                },
+                }),
                 request.RequestTimeout,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return LanguageServerDiagnosticPullResult.NotHandled;
+            return LanguageServerDiagnosticPullResult.NotNow;
+        }
+        catch (LanguageServerRefusedException)
+        {
+            return LanguageServerDiagnosticPullResult.NotNow;
         }
 
         return ParseDocumentDiagnosticReport(request.Path, request.Uri, result);
@@ -1187,17 +1392,20 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             result = await SendRequestAsync(
                 LanguageProtocolDescriptors.WorkspaceDiagnosticRequest.Method,
-                new JsonObject
+                WithIdentifier(identifier, new JsonObject
                 {
-                    ["identifier"] = identifier,
                     ["previousResultIds"] = new JsonArray()
-                },
+                }),
                 request.RequestTimeout,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return LanguageServerDiagnosticPullResult.NotHandled;
+            return LanguageServerDiagnosticPullResult.NotNow;
+        }
+        catch (LanguageServerRefusedException)
+        {
+            return LanguageServerDiagnosticPullResult.NotNow;
         }
 
         return ParseWorkspaceDiagnosticReport(request.Path, result);
@@ -1447,6 +1655,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             IncludeTextOnSave = includeText,
             PositionEncoding = positionEncoding,
             DocumentDiagnostics = capabilities?["diagnosticProvider"] is not null,
+            DiagnosticIdentifier = (capabilities?["diagnosticProvider"] as JsonObject)?["identifier"]?.GetValue<string>(),
             WorkspaceDiagnostics = capabilities?["diagnosticProvider"]?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false
         };
     }
@@ -1464,18 +1673,28 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     }
 }
 
+/// <summary>The server answered a request with an error, in its own words.</summary>
+internal sealed class LanguageServerRefusedException(string message) : InvalidOperationException(message);
+
 internal sealed record LanguageServerDynamicRegistration
 {
     public required string Id { get; init; }
     public required string Method { get; init; }
     public string? Identifier { get; init; }
     public bool WorkspaceDiagnostics { get; init; }
+
+    /// <summary>The files the server wants to hear of when they change on the disk.</summary>
+    public JsonArray? Watchers { get; init; }
 }
 
 internal sealed record LanguageServerDiagnosticPullResult
 {
     public static LanguageServerDiagnosticPullResult NotHandled { get; } = new();
 
+    /// <summary>The server had no answer now, such as while it still reads the project.</summary>
+    public static LanguageServerDiagnosticPullResult NotNow { get; } = new() { Refused = true };
+
+    public bool Refused { get; init; }
     public bool Handled { get; init; }
     public bool MatchedRequestedDocument { get; init; }
     public IReadOnlyList<LanguageServerDiagnosticSet> Sets { get; init; } = [];

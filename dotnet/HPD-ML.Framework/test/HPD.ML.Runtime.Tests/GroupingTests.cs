@@ -168,13 +168,13 @@ public class GroupingTests : ModelFiles
         var serializer = Gate.Serializer();
         serializer.RegisterTransformCodec(new Step.Codec("test.sum", () => new Step(sizes)));
         await using var models = new ModelRuntime(new() { MaxConcurrentCalls = 1, Serializer = serializer });
-        var data = InMemoryDataHandle.FromColumns(
+        var data = Table.From(
             ("Tokens", Enumerable.Range(0, 20).Select(i => new float[] { i, 0 }).ToArray()),
             ("Price", Enumerable.Range(0, 20).Select(i => 2f * i).ToArray()));
         var learner = new Gate() | new Step(sizes) | ITransform.Concatenate("Features", "Size")
             | ILearner.OrdinaryLeastSquares("Price", options: new() { L2Regularization = 0 });
         await models.LoadAsync("price", Saved(learner.Fit(data), "tokens", serializer), new() { Group = true });
-        static IDataHandle Tokens(params float[][] rows) => InMemoryDataHandle.FromColumns(("Tokens", rows));
+        static IDataHandle Tokens(params float[][] rows) => Table.From(("Tokens", rows));
         sizes.Clear();
 
         Gate.Close();
@@ -256,26 +256,27 @@ public class GroupingTests : ModelFiles
         public IEnumerable<ColumnRequirement> RequiredColumns => alone ? [] : [new("Tokens")];
         public TransformProperties Properties => new() { PreservesRowCount = true };
 
-        public ISchema GetOutputSchema(ISchema inputSchema)
-            => alone ? inputSchema : new Schema([.. inputSchema.Columns, new Column("Size", new FieldType(typeof(float)))]);
+        private static readonly DataField Size = new("Size", DataType.Float32);
+
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => alone ? inputSchema : inputSchema.With(Size);
 
         public IDataHandle Apply(IDataHandle input)
         {
             if (alone)
             {
-                int rows = Column<float>(input, "Size").Length;
+                int rows = input.ReadSingles("Size").Length;
                 lock (seen)
                     seen.Add(rows);
                 return rows == 2 && (refuses?.Invoke() ?? true) ? throw new InvalidOperationException("One row at a time.") : input;
             }
 
-            var tokens = Column<float[]>(input, "Tokens");
-            lock (seen)
-                seen.Add(tokens.Select(t => t.Length).Distinct().Count() > 1 && tokens.Length > 2 ? -1 : tokens.Length);
-            var sums = tokens.Select(t => t.Sum()).ToArray();
-            return input.Schema.FindByName("Price") is null
-                ? InMemoryDataHandle.FromColumns(("Tokens", tokens), ("Size", sums))
-                : InMemoryDataHandle.FromColumns(("Tokens", tokens), ("Size", sums), ("Price", Column<float>(input, "Price")));
+            return input.Compute([Size], ["Tokens"], batch =>
+            {
+                var tokens = Array.ConvertAll(batch.ReadValues("Tokens"), value => (float[])value!);
+                lock (seen)
+                    seen.Add(tokens.Select(t => t.Length).Distinct().Count() > 1 && tokens.Length > 2 ? -1 : tokens.Length);
+                return [ColumnData.From<float>(Array.ConvertAll(tokens, t => t.Sum()))];
+            });
         }
 
         public sealed class Codec(string id, Func<Step> make) : IModelCodec<Step>

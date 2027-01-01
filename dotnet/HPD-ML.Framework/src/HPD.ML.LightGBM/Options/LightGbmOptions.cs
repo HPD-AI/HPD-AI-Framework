@@ -105,6 +105,10 @@ public sealed record LightGbmOptions
 
     // ── Misc ──
     public int? Seed { get; init; }
+    /// <summary>
+    /// The threads LightGBM trains with; 0, the default, lets it choose. LightGBM has one such number for the whole
+    /// process, so a training waits until none with another number runs.
+    /// </summary>
     public int NumberOfThreads { get; init; } = 0;
     public int Verbosity { get; init; } = -1;
 

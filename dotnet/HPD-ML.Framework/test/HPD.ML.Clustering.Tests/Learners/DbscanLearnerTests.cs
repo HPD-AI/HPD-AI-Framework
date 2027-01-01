@@ -182,9 +182,9 @@ public class DbscanLearnerTests
         var before = learner.GetOutputSchema(data.Schema);
         var after = learner.Fit(new LearnerInput(data)).Transform.Apply(data).Schema;
 
-        Assert.Equal(["X", "PredictedLabel"], after.Columns.Select(c => c.Name));
-        Assert.Equal(before.Columns.Select(c => (c.Name, c.Type.ClrType)), after.Columns.Select(c => (c.Name, c.Type.ClrType)));
-        Assert.True(after.FindByName("PredictedLabel")!.Annotations.TryGetValue("role:NoiseLabel", out int noise));
+        Assert.Equal(["X", "PredictedLabel"], after.Fields.Select(c => c.Name));
+        Assert.Equal(before.Fields.Select(c => (c.Name, c.Type)), after.Fields.Select(c => (c.Name, c.Type)));
+        Assert.True(after.Find("PredictedLabel")!.Annotations.TryGetValue("role:NoiseLabel", out int noise));
         Assert.Equal(0, noise);
     }
 
@@ -194,7 +194,7 @@ public class DbscanLearnerTests
         static string Error(IDataHandle data) => Assert.Throws<InvalidOperationException>(() => Fit(data, 1)).Message;
 
         Assert.Contains("no rows to cluster: column 'Features' is empty", Error(Table()));
-        Assert.Contains("row 0 has 2 and row 1 has 1", Error(Table([1, 2], [1])));
+        Assert.Contains("Row 1 of 'Features' has 1 values, but 2 are needed", Error(Table([1, 2], [1])));
         Assert.Contains("needs at least one number", Error(Table([], [])));
         Assert.Contains("Row 1: Column 'Features' has a missing value (NaN)", Error(Table([1, 2], [1, float.NaN])));
         Assert.Contains("ILearner.ReplaceMissing", Error(Table([1, 2], [1, float.NaN])));

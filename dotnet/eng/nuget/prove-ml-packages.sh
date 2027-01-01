@@ -132,10 +132,10 @@ using HPD.ML.NeuralNetworks;
 using HPD.ML.Serialization.Zip;
 using Shop;
 
-var data = Table.Read();
+var data = Samples.Read();
 var model = ILearner.NeuralNetwork("Price", () => new PriceNet(8, deep: true), options: new() { Epochs = 40 }).Fit(data);
 model.Save(args[0]);
-Table.Show(model, data);
+Samples.Show(model, data);
 EOF
 
   # These programs never name PriceNet, and do not mention HPD-ML-NeuralNetworks either. They still need its generator, which
@@ -147,20 +147,20 @@ EOF
 using HPD.ML.Abstractions;
 using HPD.ML.Serialization.Zip;
 
-Table.Show(IModel.Load(args[0]), Table.Read());
+Samples.Show(IModel.Load(args[0]), Samples.Read());
 EOF
 
-  cat > Table.cs <<'EOF'
+  cat > Samples.cs <<'EOF'
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
-static class Table
+static class Samples
 {
     public static IDataHandle Read()
     {
         var random = new Random(1);
         float[][] rows = [.. Enumerable.Range(0, 64).Select(_ => new[] { random.NextSingle(), random.NextSingle() })];
-        return InMemoryDataHandle.FromColumns(("Features", rows), ("Price", rows.Select(r => r[0] * 2 - r[1]).ToArray()));
+        return Table.From(("Features", rows), ("Price", rows.Select(r => r[0] * 2 - r[1]).ToArray()));
     }
 
     // Photos of one pixel, as they would be in a file. The price is how red they are, and 1 more for the word "large".
@@ -170,7 +170,7 @@ static class Table
         byte[] reds = new byte[64];
         random.NextBytes(reds);
         bool[] large = [.. reds.Select(_ => random.Next(2) == 1)];
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("File", reds.Select(red => (byte[])[
                 (byte)'B', (byte)'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
                 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, .. new byte[4], 4, .. new byte[19], 50, 50, red, 0]).ToArray()),
@@ -180,19 +180,19 @@ static class Table
 
     public static void Show(IModel model, IDataHandle data)
     {
-        using var row = model.Transform.Apply(data).GetCursor(["Price", "Score"]);
+        var scored = model.Transform.Apply(data);
+        float[] scores = scored.ReadSingles("Score"), prices = scored.ReadSingles("Price");
         double miss = 0;
-        for (int i = 0; row.MoveNext(); i++)
+        for (int i = 0; i < scores.Length; i++)
         {
-            float score = row.Current.GetValue<float>("Score");
-            miss += Math.Abs(score - row.Current.GetValue<float>("Price")) / 64;
-            if (i < 3) Console.WriteLine($"{score:R}");
+            miss += Math.Abs(scores[i] - prices[i]) / 64;
+            if (i < 3) Console.WriteLine($"{scores[i]:R}");
         }
         Console.WriteLine(miss < 0.2 ? "It learned" : $"It did not learn: {miss} away on average");
     }
 }
 EOF
-  for program in Train Load LoadPackage; do sed -i 's#</ItemGroup>#<Compile Include="../Table.cs" /></ItemGroup>#' "$program/$program.csproj"; done
+  for program in Train Load LoadPackage; do sed -i 's#</ItemGroup>#<Compile Include="../Samples.cs" /></ItemGroup>#' "$program/$program.csproj"; done
 
   # check <what> <command to train> <commands to load>...
   check() {
@@ -239,23 +239,23 @@ using HPD.ML.NeuralNetworks;
 using HPD.ML.Serialization.Zip;
 using HPD.ML.Text;
 
-var data = Table.Posts();
+var data = Samples.Posts();
 var model = (ITransform.LoadImage("File", width: 4, height: 4)
     | ILearner.Words("Text", max: 10)
     | ILearner.NeuralNetwork("Price", () => new PostNet(10), features: ["Photo", "Words"], options: new() { Epochs = 60, Rate = 0.01f }))
     .Fit(data);
 model.Save(args[0]);
-Table.Show(model, data);
+Samples.Show(model, data);
 EOF
   project LoadGallery Exe "$framework" "<ProjectReference Include=\"../Gallery/Gallery.csproj\" />$(package HPD-ML-Serialization-Zip)"
   cat > LoadGallery/Program.cs <<'EOF'
 using HPD.ML.Abstractions;
 using HPD.ML.Serialization.Zip;
 
-Table.Show(IModel.Load(args[0]), Table.Posts());
+Samples.Show(IModel.Load(args[0]), Samples.Posts());
 EOF
   for program in TrainGallery LoadGallery; do
-    sed -i 's#</ItemGroup>#<Compile Include="../Table.cs" /></ItemGroup>#' "$program/$program.csproj"
+    sed -i 's#</ItemGroup>#<Compile Include="../Samples.cs" /></ItemGroup>#' "$program/$program.csproj"
     "$CONSUMER_SDK" build "$program" -c Release -v:q -nologo
   done
   check "$framework, photos and texts" "$(run TrainGallery)" "$(run LoadGallery)"
@@ -280,13 +280,13 @@ EOF
   cat > Columns/Program.cs <<'EOF'
 using HPD.ML.DataSources;
 
-Console.WriteLine(House.Price);
+Console.WriteLine(House.Price.Name);
 
-[CsvColumns("houses.csv")]
+[Columns("houses.csv")]
 static partial class House;
 EOF
   "$CONSUMER_SDK" build Columns -c Release -v:q -nologo
-  [[ "$($(run Columns))" == "Price" ]] || { echo "FAILED: $framework: [CsvColumns]"; exit 1; }
+  [[ "$($(run Columns))" == "Price" ]] || { echo "FAILED: $framework: [Columns]"; exit 1; }
   echo 'Size,Cost' > Columns/houses.csv
   if "$CONSUMER_SDK" build Columns -c Release -v:q -nologo > columns.txt 2>&1 || ! grep -q "'House' does not contain a definition for 'Price'" columns.txt; then
     echo "FAILED: $framework: a column that is gone still compiles"; cat columns.txt; exit 1
@@ -309,12 +309,60 @@ EOF
     echo "OK: $framework: the README of HPD-ML-$name runs"
   }
 
+  # gpt2 <folder> <words> <positions>: a GPT-2 as published, made tiny and with all weights 0, so that nothing is downloaded.
+  gpt2() {
+    mkdir -p "$1"
+    echo "{\"vocab_size\":$2,\"n_positions\":$3,\"n_embd\":2,\"n_layer\":1,\"n_head\":1}" > "$1/config.json"
+    awk -v words="$2" -v positions="$3" '
+      function tensor(name, rows, columns,   size) {
+        size = 4 * rows * (columns ? columns : 1)
+        header = header (header == "" ? "{" : ",") "\"" name "\":{\"dtype\":\"F32\",\"shape\":[" rows (columns ? "," columns : "") "],\"data_offsets\":[" at "," at + size "]}"
+        at += size
+      }
+      BEGIN {
+        at = 0
+        tensor("wte.weight", words, 2); tensor("wpe.weight", positions, 2)
+        tensor("h.0.ln_1.weight", 2); tensor("h.0.ln_1.bias", 2); tensor("h.0.ln_2.weight", 2); tensor("h.0.ln_2.bias", 2)
+        tensor("h.0.attn.c_attn.weight", 2, 6); tensor("h.0.attn.c_attn.bias", 6)
+        tensor("h.0.attn.c_proj.weight", 2, 2); tensor("h.0.attn.c_proj.bias", 2)
+        tensor("h.0.mlp.c_fc.weight", 2, 8); tensor("h.0.mlp.c_fc.bias", 8)
+        tensor("h.0.mlp.c_proj.weight", 8, 2); tensor("h.0.mlp.c_proj.bias", 2)
+        tensor("ln_f.weight", 2); tensor("ln_f.bias", 2)
+        header = header "}"
+        print header
+        print at
+      }' > "$1/layout"
+    local header size
+    { read -r header; read -r size; } < "$1/layout"
+    # The length of the header in 8 bytes, the lowest first, then the header and the numbers.
+    { for shift in 0 8 16 24 32 40 48 56; do printf "\\$(printf '%03o' $(( (${#header} >> shift) & 255 )))"; done
+      printf '%s' "$header"; head -c "$size" /dev/zero; } > "$1/model.safetensors"
+    rm "$1/layout"
+  }
+
+  # The pieces of GPT-2 without any merges: each of the 256 bytes, written as the letter that GPT-2 gives it.
+  pieces() {
+    LC_ALL=C awk 'BEGIN {
+      for (byte = 0; byte < 256; byte++) {
+        letter = (byte >= 33 && byte <= 126) || (byte >= 161 && byte <= 172) || byte >= 174 ? byte : 256 + others++
+        written = letter < 128 ? sprintf("%c", letter) : sprintf("%c%c", 192 + int(letter / 64), 128 + letter % 64)
+        if (written == "\"" || written == "\\") written = "\\" written
+        printf "%s\"%s\":%d", byte ? "," : "{", written, byte
+      }
+      print "}" }'
+  }
+
   if [[ "${README:-true}" == "true" ]]; then
     mkdir -p ReadmeNeuralNetworks ReadmeText ReadmeImages/photos/{cats,dogs}
     awk 'BEGIN { srand(1); split("Paris Rome Oslo", city, " "); print "Age,City,Left"
       for (i = 0; i < 200; i++) { age = 20 + int(rand() * 50); c = city[1 + int(rand() * 3)]; print age "," c "," (age > 45 && c != "Oslo" ? "true" : "false") } }' > ReadmeNeuralNetworks/customers.csv
     awk 'BEGIN { print "Review,Liked"; for (i = 0; i < 100; i++) print (i % 2 ? "A lovely film,true" : "Not my film,false") }' > ReadmeText/reviews.csv
-    printf '[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nfilm\n' > ReadmeText/vocab.txt
+    gpt2 ReadmeNeuralNetworks/gpt2 50257 1024
+    gpt2 ReadmeText/gpt2 256 256
+    pieces > ReadmeText/vocab.json
+    echo "#version: 0.2" > ReadmeText/merges.txt
+    echo "{\"version\":\"1.0\",\"pre_tokenizer\":{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"use_regex\":true},\"model\":{\"type\":\"BPE\",\"vocab\":$(cat ReadmeText/vocab.json),\"merges\":[]}}" > ReadmeText/gpt2/tokenizer.json
+    awk 'BEGIN { for (i = 0; i < 100; i++) print (i % 2 ? "A lovely film that I would watch again." : "Not my film, and not my evening.") }' > ReadmeText/corpus.txt
     # Photos of one pixel, red or blue. What is in a file decides how it is read, and not its name.
     pixel() { printf "BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18\0\0\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0$1\0"; }
     for i in 1 2 3 4 5 6 7 8 9; do

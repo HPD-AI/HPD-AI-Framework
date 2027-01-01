@@ -103,16 +103,37 @@ available merely because its generated wire type exists.
 
 ## Supported adapter declarations
 
-| Adapter ID | Default transport | Status | Qualification evidence |
-|---|---|---|---|
-| `debugpy` | stdio | supported | Full launch, stop, threads, stack, continue, and termination against debugpy 1.8.21 |
-| `netcoredbg` | stdio | supported | Direct launch plus public hosted xUnit, NUnit, MSTest, and source-generator flows against netcoredbg 3.2.0-1092 |
-| `lldb-dap` | stdio | supported | Full launch flow against Apple LLDB-DAP and a compiled Rust executable |
-| `gdb` | stdio | supported when installed | Launch, stop, variables, continue, and exit against gdb 15.1 in an environment, also in a sandbox inside a container (from Linux 6.12, with Landlock; refused before) |
-| `codelldb` | TCP server | disabled by default | Generated/configuration/unit coverage; real-adapter qualification not yet run on this host |
-| `delve` | stdio/TCP | supported when installed | Generated/configuration/unit coverage; real-adapter qualification requires Go and Delve |
-| `javascript` | TCP server | experimental | Official vscode-js-debug 1.117.0 starts, connects, and initializes; standalone launch is not qualified |
-| `rdbg` | stdio/socket | supported when installed | Generated/configuration/unit coverage; real-adapter qualification requires modern Ruby and rdbg |
+| Adapter ID | Speaks over | Default | Run with the real program, Linux directly in the sandbox | In a container |
+|---|---|---|---|---|
+| `debugpy` | stdio | on | 1.8.23: launch, stop, variable, continue, end | the same |
+| `netcoredbg` | stdio | on | 3.1.3: the same, and a debugged xUnit test | the same |
+| `gdb` | stdio | on | 15.1: the same | the same |
+| `lldb-dap` | stdio | on | 18.1.3: the same | the same |
+| `codelldb` | stdio | off | 1.12.3: the same | the same |
+| `delve` | a port, through a relay | on | 1.28.0: the same | the same |
+| `rdbg` | a port, through a relay | on | 1.9.2: the same | the same |
+| `javascript` | a port, through a relay | experimental | 1.140.0: the same, where a sandbox may use Unix sockets | the same |
+
+In a container the debuggers of compiled programs need Linux 6.12 or later, with Landlock, and are refused before. The program must be compiled
+where it is debugged: its debug information names the folder, and a breakpoint in another folder is never reached.
+
+A debugger that listens on a port does not ask who connects. It is refused where other programs could: directly on macOS and Windows, and on
+Linux with all of the internet, where a sandbox has no network of its own.
+
+### Declaring a debugger
+
+A class with attributes is all that most need. `BuiltInDebugAdapters.cs` has every built-in one.
+
+| Attribute | Says | Without it |
+|---|---|---|
+| `DebugAdapterPort(relay, arguments)` | it listens on a port, which arguments make it, and what connects to it there | it speaks over its input and output |
+| `DebugAdapterNeeds(needs)` | what it needs from the place: `ProcessNumbers`, `UnixSockets`. Where that is missing the debugger is not offered | nothing |
+| `DebugAdapterProbe(arguments)` | the arguments that show it is there | `--version` |
+| `DebugAdapterFactory(type)` | it does something that a declaration cannot say, such as debugpy, which finds the project's Python | the declaration is the plan |
+
+The relay and the refusal where others could connect follow from `DebugAdapterPort`. The generator refuses a port outside it, one that is not
+free or not only for this machine, and values it does not know (`HPDDBG020` to `HPDDBG025`).
+A new debugger also needs a small project in `RealTools/debuggers.json`; a test says so when it is missing.
 
 An unavailable optional adapter is not a debugger-runtime failure. Selection returns bounded
 installation guidance and does not execute an unapproved candidate.
@@ -178,7 +199,7 @@ variables, commands, or runner output.
 | Adapter crash and pending-request settlement | `Adapter_eof_and_disposal_settle_pending_requests_exactly_once` |
 | Disposal and waiter cleanup | protocol lifecycle soak, owned-resource rollback, and terminal-record tests |
 | Protocol and diagnostic resource limits | `DebugProtocolTransportTests`; client pending/event/reverse-request limit tests |
-| Transport isolation | `DebugRuntimeBindingTests` verifies direct commands, captured environment bindings, approved endpoints, and shell-free execution |
+| Transport isolation | `DebugRuntimeBindingTests` verifies direct commands, captured environment bindings, and that a debugger with a port is refused where others could connect |
 | Ownership and authorization | `DebugExecutionStartOrchestratorV3Tests`, `DebugExecutionPlanningV3Tests`, `DebugPhase6FoundationTests`, and `DebugSessionProjectionTests` |
 | Output, artifact, trace, and secret boundaries | `DebugSessionProjectionTests`, `DebugProtocolClientTests`, and `DebugHostRequestBrokerTests` |
 | Native AOT | `test/HPD-Agent.Debugging.AotSmoke` |
@@ -205,7 +226,7 @@ records.
   executable/argument construction, workspace containment, adapter trust,
   reservation, and activation revalidation; the entire runner process tree is
   then owned and stopped by the debug tree.
-- Remote TCP/Unix endpoints require approved opaque endpoint identity and authority.
+- An adapter is always a program that runs where the agent works. There is no connection to one that runs elsewhere.
 - Launch and attach configuration is composed from closed semantic inputs; arbitrary model JSON
   is not forwarded.
 - Adapter output and evaluated values are untrusted data. Inline output, traces, diagnostics,

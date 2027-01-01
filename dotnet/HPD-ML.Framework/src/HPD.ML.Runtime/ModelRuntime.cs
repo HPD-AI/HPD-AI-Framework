@@ -246,7 +246,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
     }
 
     private static bool Groupable(IModel model, bool? asked)
-        => model.Contract!.Find(ModelContract.Predict) is { Stateful: false, Inputs.Columns.Count: > 0 }
+        => model.Contract!.Find(ModelContract.Predict) is { Stateful: false, Inputs.Count: > 0 }
             && (asked ?? (model.Transform.Properties is { RowsIndependent: true, PreservesRowCount: true }));
 
     /// <summary>Puts a version beside the serving one, in the place of what it was before. The gate is held.</summary>
@@ -309,7 +309,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         return CallAsync(name, operation, served => Pick(served, key), async (entry, model, tags) =>
         {
             ModelAnswer answer;
-            IDataHandle inputs;
+            Table inputs;
             if (model is null) // its turn is taken by what runs the group
             {
                 var loaded = entry.Model ?? await ReloadAsync(entry, ct).ConfigureAwait(false);
@@ -321,7 +321,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
                     () => Answer(entry, model, operation, rows, settings, tags, ct), ct).ConfigureAwait(false);
             }
 
-            Shadow(entry, operation, inputs, settings, answer.Rows);
+            Shadow(entry, operation, inputs, settings, (Table)answer.Rows);
             if (operation == ModelContract.Predict && !entry.Contract.Find(operation)!.Stateful)
                 answer = answer with { Id = await RememberAsync(name, inputs, ct).ConfigureAwait(false) };
             return answer;
@@ -398,7 +398,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         }
     }
 
-    private (ModelAnswer Answer, IDataHandle Inputs) Answer(
+    private (ModelAnswer Answer, Table Inputs) Answer(
         Entry entry, IModel model, string operation, IDataHandle rows, Dictionary<string, object>? settings,
         TagList tags, CancellationToken ct)
     {
@@ -411,55 +411,46 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         var asked = InvokeExtensions.Checked(model, operation, rows.Schema, settings).Operation;
 
         var inputs = Inputs(rows, asked, ct);
-
         ct.ThrowIfCancellationRequested();
         long computing = _options.Time.GetTimestamp();
         // What predicts is the whole transform, and the call has been checked above.
         var given = operation == ModelContract.Predict
             ? model.Transform.Apply(inputs)
             : model.Invoke(operation, inputs, settings);
-        var answered = Only(given, Selection.Of(asked.Outputs), ct.ThrowIfCancellationRequested);
+        var answered = Only(given, Selection.Of(asked.Outputs), ct);
         ct.ThrowIfCancellationRequested();
 
         if (operation == ModelContract.Predict)
+        {
             entry.Took(_options.Time.GetElapsedTime(computing));
-        if (operation == ModelContract.Predict)
             entry.Drift?.Add(inputs, answered);
+        }
+
         _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
         return (new(answered, entry.Version), inputs);
     }
 
     /// <summary>The columns that an operation takes, in memory, if there are no more rows than one call may give.</summary>
-    private IDataHandle Inputs(IDataHandle rows, ModelOperation asked, CancellationToken ct)
+    private Table Inputs(IDataHandle rows, ModelOperation asked, CancellationToken ct)
     {
         if (rows.RowCount > _options.MaxRowsPerCall)
             throw TooManyRows();
-        var taken = Selection.Of(asked.Inputs);
-        if (taken.Names.Length == 0)
-            return rows;
-
-        long read = 0;
-        var inputs = Only(rows, taken, () =>
-        {
-            ct.ThrowIfCancellationRequested();
-            if (++read > _options.MaxRowsPerCall)
-                throw TooManyRows();
-        });
-        return inputs.RowCount > _options.MaxRowsPerCall ? throw TooManyRows() : inputs;
+        // One row more than may be given, so that it is seen that there are too many without reading the rest.
+        var inputs = Only(rows, Selection.Of(asked.Inputs), ct, _options.MaxRowsPerCall + 1L);
+        return inputs.RowCount <= _options.MaxRowsPerCall ? inputs : throw TooManyRows();
 
         ArgumentException TooManyRows() => new(
             $"One call may give at most {_options.MaxRowsPerCall} rows ({nameof(ModelRuntimeOptions.MaxRowsPerCall)}).");
     }
 
     /// <summary>These columns and no others, read into memory.</summary>
-    private static InMemoryDataHandle Only(IDataHandle source, Selection selection, Action beforeEachRow)
+    private static Table Only(IDataHandle source, Selection selection, CancellationToken ct, long? limit = null)
     {
-        var names = selection.Names;
-        var read = Materializer.Read(source, names, beforeEachRow);
-        var columns = new Dictionary<string, Array>(names.Length);
-        foreach (string name in names)
-            columns.Add(name, read.Column(name));
-        return Materializer.Create(selection.SchemaFrom(source.Schema), columns, read.RowCount!.Value);
+        var read = source.ToTable(new() { Columns = selection.Names, Limit = limit }, ct);
+        var schema = selection.SchemaFrom(read.Schema);
+        return Table.From(schema, read.Batches.Select(batch => new ColumnBatch(
+            schema, [.. Enumerable.Range(0, schema.Count).Select(c => batch[c].Retain())],
+            batch.Rows, batch.Sequence, batch.Sources)));
     }
 
     /// <summary>Loads a model again that was unloaded. Its caller is counted, so it stays loaded once it is.</summary>

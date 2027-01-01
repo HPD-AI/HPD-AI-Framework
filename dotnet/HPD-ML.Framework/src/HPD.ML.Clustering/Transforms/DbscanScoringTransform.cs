@@ -10,9 +10,8 @@ using HPD.ML.Core;
 /// </summary>
 public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
 {
-    private static readonly Schema Added = new([
-        new Column("PredictedLabel", FieldType.Scalar<uint>(), AnnotationSet.Empty.With(ColumnRoles.NoiseLabel, 0))
-    ]);
+    private static readonly DataField[] Added =
+        [new("PredictedLabel", DataType.UInt32, AnnotationSet.Empty.With(ColumnRoles.NoiseLabel, 0))];
 
     public DbscanParameters Parameters { get; }
     public string FeatureColumn { get; }
@@ -25,32 +24,24 @@ public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(FeatureColumn, ColumnKind.Features)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => OutputSchema(inputSchema);
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => OutputSchema(inputSchema);
 
-    internal static ISchema OutputSchema(ISchema inputSchema)
-        => inputSchema.MergeHorizontal(Added, ConflictPolicy.LastWriterWins);
+    internal static DataSchema OutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema),
-            ComputedColumns.One("PredictedLabel", FeatureColumn, Cluster));
-
-    private uint Cluster(IRow row)
-    {
-        if (row.TryGetValue<float[]>(FeatureColumn, out var vector))
-            return Cluster(vector);
-        float number = row.GetValue<float>(FeatureColumn);
-        return Cluster(new ReadOnlySpan<float>(in number));
-    }
-
-    private uint Cluster(ReadOnlySpan<float> features)
-    {
-        if (features.Length != Parameters.FeatureCount)
-            throw new InvalidOperationException(
-                $"The clusters were found with {Parameters.FeatureCount} features, but '{FeatureColumn}' has {features.Length}. " +
-                "Prepare the data as for training.");
-        // An infinite value is let through: it is far from every cluster, so the row is noise.
-        if (TensorPrimitives.IsNaNAny(features))
-            throw FeatureRows.Gap(FeatureColumn);
-        return Parameters.ClusterOf(features);
-    }
+        => input.Compute(Added, [FeatureColumn], batch =>
+        {
+            var x = batch.ReadFeatures(FeatureColumn);
+            if (x.Rows > 0 && x.Width != Parameters.FeatureCount)
+                throw new InvalidOperationException(
+                    $"The clusters were found with {Parameters.FeatureCount} features, but '{FeatureColumn}' has {x.Width}. " +
+                    "Prepare the data as for training.");
+            // An infinite value is let through: it is far from every cluster, so the row is noise.
+            if (TensorPrimitives.IsNaNAny<float>(x.Values))
+                throw FeatureRows.Gap(FeatureColumn);
+            var clusters = new uint[x.Rows];
+            for (int row = 0; row < x.Rows; row++)
+                clusters[row] = Parameters.ClusterOf(x[row]);
+            return [ColumnData.From<uint>(clusters)];
+        });
 }

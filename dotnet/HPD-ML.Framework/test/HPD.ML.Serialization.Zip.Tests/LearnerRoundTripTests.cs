@@ -5,6 +5,7 @@ using HPD.ML.AnomalyDetection;
 using HPD.ML.BinaryClassification;
 using HPD.ML.Clustering;
 using HPD.ML.Core;
+using System.Runtime.CompilerServices;
 using HPD.ML.NeuralNetworks;
 using HPD.ML.LightGBM;
 using HPD.ML.MulticlassClassification;
@@ -13,6 +14,7 @@ using HPD.ML.Regression;
 using HPD.ML.Text;
 using HPD.ML.TimeSeries;
 using HPD.ML.Transforms;
+using HPD.ML.Tests.Shared;
 
 /// <summary>
 /// Every learner: fit, save, load with a new serializer, and get the same schema and the same values.
@@ -118,11 +120,12 @@ public class LearnerRoundTripTests
 
         int read = 0;
         using var whileReading = new CancellationTokenSource();
-        var rows = new CursorDataHandle(Train.Schema, columns => new Counting(Train.GetCursor(columns), () =>
+        var table = Train.ToTable();
+        var rows = new Counting(table, () =>
         {
             if (++read == 10)
                 whileReading.Cancel();
-        }));
+        });
         Assert.ThrowsAny<OperationCanceledException>(() => learner.Fit(rows, ct: whileReading.Token));
         Assert.Equal(10, read);
 
@@ -138,11 +141,22 @@ public class LearnerRoundTripTests
         Assert.Equal(1, stoppedAfter);
     }
 
-    private sealed class Counting(IRowCursor inner, Action onRow) : IRowCursor
+    /// <summary>Gives a table's rows one at a time, and tells of each.</summary>
+    private sealed class Counting(Table rows, Action onRow) : StreamNode
     {
-        public IRow Current => inner.Current;
-        public bool MoveNext() { onRow(); return inner.MoveNext(); }
-        public void Dispose() => inner.Dispose();
+        public override DataSchema Schema => rows.Schema;
+
+        public override async IAsyncEnumerable<ColumnBatch> ReadBatchesAsync(
+            IReadOnlyList<int> columns, BatchPool pool, [EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.CompletedTask;
+            for (int row = 0; row < rows.RowCount; row++)
+            {
+                onRow();
+                using var one = rows.Gather([row], pool);
+                yield return one.Select([.. columns.Select(c => Schema[c].Name)]);
+            }
+        }
     }
 
     private sealed class Watcher(Action onNext) : IObserver<ProgressEvent>
@@ -181,7 +195,7 @@ public class LearnerRoundTripTests
     private sealed class Wrapping(ILearner inner) : ILearner
     {
         public IObservable<ProgressEvent> Progress => inner.Progress;
-        public ISchema GetOutputSchema(ISchema inputSchema) => inner.GetOutputSchema(inputSchema);
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IModel Fit(LearnerInput input, CancellationToken ct = default) => inner.Fit(input, ct);
     }
 
@@ -208,7 +222,7 @@ public class LearnerRoundTripTests
     public void MaterializedOutput_IsTheLazyOutput(string name)
     {
         var output = Cases.Single(c => c.Name == name).Fit().Apply(Test);
-        var copy = output.Materialize();
+        var copy = output.ToTable();
         RoundTrip.AssertSameSchema(output.Schema, copy.Schema);
         Assert.Equal(RoundTrip.Rows(output), RoundTrip.Rows(copy));
     }
@@ -219,12 +233,10 @@ public class LearnerRoundTripTests
     {
         var model = Cases.Single(c => c.Name == name).Fit();
         var batch = RoundTrip.Rows(model.Apply(Test));
-        using var cursor = Test.GetCursor(Test.Schema.Columns.Select(c => c.Name));
+        var rows = Test.AllRows();
         for (int i = 0; i < 20; i++)
         {
-            Assert.True(cursor.MoveNext());
-            var values = Test.Schema.Columns
-                .Select(c => (c.Name, cursor.Current.GetValue<object>(c.Name))).ToArray();
+            var values = Test.Schema.Fields.Select((c, at) => (c.Name, rows[i][at])).ToArray();
 
             if (name.StartsWith("Ssa"))
             {
@@ -232,8 +244,8 @@ public class LearnerRoundTripTests
                 continue;
             }
 
-            var predicted = model.PredictOne(values);
-            Assert.Equal(batch[i], RoundTrip.Row(predicted, predicted.Schema));
+            var predicted = model.PredictOne(values).ToTable().Batches[0];
+            Assert.Equal(batch[i], RoundTrip.Row(predicted, 0));
         }
     }
 
@@ -245,15 +257,15 @@ public class LearnerRoundTripTests
             return;
         string[] labels = ["IsPositive", "Target", "Count"];
         var model = Cases.Single(c => c.Name == name).Fit();
-        using var cursor = Test.GetCursor(Test.Schema.Columns.Select(c => c.Name));
-        cursor.MoveNext();
+        var first = Test.AllRows()[0];
 
         // Feature selection with "Count" as a feature is the one case that reads a label column as input.
-        var values = Test.Schema.Columns.Select(c => c.Name)
-            .Where(c => !labels.Contains(c) || (name.StartsWith("MutualInfo") && c == "Count"))
-            .Select(c => (c, cursor.Current.GetValue<object>(c))).ToArray();
+        var values = Test.Schema.Fields.Select((c, at) => (c.Name, first[at]))
+            .Where(c => !labels.Contains(c.Name) || (name.StartsWith("MutualInfo") && c.Name == "Count"))
+            .ToArray();
 
-        Assert.NotEmpty(model.PredictOne(values).Schema.Columns);
+        var answer = model.PredictOne(values);
+        Assert.NotEmpty(answer.Schema.Fields);
     }
 
     [Fact]

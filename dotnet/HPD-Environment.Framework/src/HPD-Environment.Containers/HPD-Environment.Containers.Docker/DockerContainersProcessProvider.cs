@@ -1210,7 +1210,7 @@ internal sealed class DockerContainersProcessOperation :
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             completion = Volatile.Read(ref _stopRequested) != 0
                 ? ProcessCompletionKind.Stopped
-                : ProcessCompletionKind.Exited;
+                : process.ExitCode == 0 ? ProcessCompletionKind.Completed : ProcessCompletionKind.Exited;
         }
         catch (OperationCanceledException)
         {
@@ -1253,6 +1253,7 @@ internal sealed class DockerContainersProcessOperation :
                 : ResourcePhase.Ready,
             ProcessPhase = completion switch
             {
+                ProcessCompletionKind.Completed or
                 ProcessCompletionKind.Exited =>
                     ProcessInvocationPhase.Exited,
                 ProcessCompletionKind.Stopped or

@@ -5,10 +5,8 @@ using HPD.ML.Core;
 
 public class TreeEnsembleScoringTransformTests
 {
-    private static ISchema FeatureSchema()
-        => new SchemaBuilder()
-            .AddVectorColumn<float>("Features", 2)
-            .Build();
+    private static DataSchema FeatureSchema()
+        => new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2)));
 
     [Fact]
     public void GetOutputSchema_Regression_HasScoreOnly()
@@ -18,9 +16,9 @@ public class TreeEnsembleScoringTransformTests
             new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Regression);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
-        Assert.NotNull(schema.FindByName("Score"));
-        Assert.Null(schema.FindByName("Probability"));
-        Assert.Null(schema.FindByName("PredictedLabel"));
+        Assert.NotNull(schema.Find("Score"));
+        Assert.Null(schema.Find("Probability"));
+        Assert.Null(schema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -31,9 +29,9 @@ public class TreeEnsembleScoringTransformTests
             new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.BinaryClassification);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
-        Assert.NotNull(schema.FindByName("Score"));
-        Assert.NotNull(schema.FindByName("Probability"));
-        Assert.NotNull(schema.FindByName("PredictedLabel"));
+        Assert.NotNull(schema.Find("Score"));
+        Assert.NotNull(schema.Find("Probability"));
+        Assert.NotNull(schema.Find("PredictedLabel"));
     }
 
     [Fact]
@@ -44,10 +42,10 @@ public class TreeEnsembleScoringTransformTests
             new TreeEnsembleParameters(ensemble), "Features", TreeEnsembleScoringTransform.OutputMode.Multiclass, numberOfClasses: 3);
 
         var schema = transform.GetOutputSchema(FeatureSchema());
-        var scoreCol = schema.FindByName("Score");
+        var scoreCol = schema.Find("Score");
         Assert.NotNull(scoreCol);
-        Assert.True(scoreCol!.Type.IsVector);
-        Assert.NotNull(schema.FindByName("PredictedLabel"));
+        Assert.Equal(DataKind.Vector, scoreCol!.Type.Kind);
+        Assert.NotNull(schema.Find("PredictedLabel"));
     }
 
     [Fact]

@@ -59,6 +59,51 @@ public sealed class LinuxProcessDomainTests : IDisposable
         (await command.Output).Should().Be("64\n99\n19\n");
     }
 
+    /// <summary>A connection that waits is a thread of the first process, and the limits of one thread are those of all.</summary>
+    [SkippableFact]
+    public async Task ACommandSetsNoLimitsOfTheFirstProcess_AlsoNotByAThreadOfIt()
+    {
+        await using var sandboxes = Sandboxes();
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "limits.py"), """
+            import os, resource, socket, threading, time
+            server = socket.socket(socket.AF_UNIX); server.bind("/tmp/full"); server.listen(0)
+            first = socket.socket(socket.AF_UNIX); first.connect("/tmp/full")
+            threading.Thread(target=lambda: socket.socket(socket.AF_UNIX).connect("/tmp/full"), daemon=True).start()
+            end = time.time() + 5
+            while len(threads := os.listdir(f"/proc/{os.getppid()}/task")) < 2 and time.time() < end: time.sleep(0.02)
+            def limit(thread):
+                try: resource.prlimit(int(thread), resource.RLIMIT_NOFILE, (64, 64))
+                except PermissionError: return "refused"
+                return "SET"
+            print(len(threads), {limit(thread) for thread in threads}, limit(threading.get_native_id()))
+            """);
+        using var command = await StartAsync(sandboxes, "one", "exec python3 limits.py");
+
+        (await command.Output.WaitAsync(Limit)).Should().Be("2 {'refused'} SET\n");
+    }
+
+    /// <summary>Servers ask this to end with their client. Whether another process is there is not said, and no signal gets through.</summary>
+    [SkippableFact]
+    public async Task ACommandLearnsThatItsParentIsThere()
+    {
+        await using var sandboxes = Sandboxes();
+        Skip.IfNot(File.Exists("/usr/bin/python3"), "Needs python3.");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "parent.py"), """
+            import os, signal, sys
+            def ask(process, number=0):
+                try: os.kill(process, number)
+                except PermissionError: return "refused"
+                return "there"
+            print(ask(os.getppid()), ask(os.getppid(), signal.SIGCONT), ask(int(sys.argv[1])))
+            """);
+        using var other = await StartAsync(sandboxes, "one", "echo $$ > other; until [ -e done ]; do sleep 0.05; done");
+        using var command = await StartAsync(sandboxes, "two", $"exec python3 parent.py {await ReadAsync("other")}");
+
+        (await command.Output.WaitAsync(Limit)).Should().Be("there refused refused\n");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "done"), "");
+    }
+
     /// <summary>What a container has on an older kernel.</summary>
     [SkippableFact]
     public async Task WithoutDomains_ACommandHasIdsOfItsOwn_AndNothingIsLeftOfIt()

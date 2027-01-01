@@ -156,6 +156,32 @@ public sealed class DebugExecutionPlanningV3Tests
         result.ProjectPath.Should().Be(fixture.Project);
     }
 
+    [Theory]
+    [InlineData("netcoredbg.here.1", "bin/Debug/net10.0/Fixture.dll", "Debug", "net10.0")]
+    [InlineData("Release", "bin/Debug/net10.0-windows10.0.19041/Fixture.dll", "Debug", "net10.0-windows10.0.19041")]
+    [InlineData("net48", "bin/Release/Fixture.dll", "Release", null)]
+    [InlineData("project", "network2/bin/Debug/netcoreapp3.1/Fixture.dll", "Debug", "netcoreapp3.1")]
+    public async Task Only_the_folders_of_an_output_say_how_it_was_built(
+        string folder, string output, string configuration, string? framework)
+    {
+        await using var fixture = new PlannerContextFixture(new ExecutableDebugTarget("bin/Fixture.dll"));
+        var project = Path.Combine(fixture.Root, folder, "Fixture.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project, "<Project />");
+        var evaluator = new FixedProjectEvaluator(fixture.Evaluation(DotNetDebugProjectKind.Application));
+
+        await new DotNetDebugExecutableArtifactClassifier(evaluator).ClassifyAsync(
+            fixture.Context with
+            {
+                CanonicalTargetPath = Path.Combine(fixture.Root, folder, output),
+                Evidence = fixture.Context.Evidence with { MatchedPaths = [project] }
+            },
+            CancellationToken.None);
+
+        evaluator.Request!.Configuration.Should().Be(configuration);
+        evaluator.Request.TargetFramework.Should().Be(framework);
+    }
+
     [Fact]
     public async Task Executable_artifact_classifier_does_not_use_nearby_test_evidence()
     {
@@ -717,6 +743,56 @@ public sealed class DebugExecutionPlanningV3Tests
     }
 
     [Fact]
+    public async Task A_manager_that_ends_waits_for_a_tree_that_is_already_ending()
+    {
+        var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
+        await using var reservation = manager.ReserveTree(
+            "session", "thread", "environment", 1, "tree");
+        using var arguments = JsonDocument.Parse("{}");
+        var adapter = AdapterPlan(arguments.RootElement);
+        var runtime = new DebugRuntimeBinding
+        {
+            AgentRuntimeRegistrationId = manager.RuntimeId,
+            SessionId = "session",
+            ThreadId = "thread",
+            SessionManager = manager,
+            Workspace = TestRuntimeWorkspace.Create(
+                Path.GetTempPath()),
+            EventScope = new(null, "session", "thread"),
+            State = new()
+        };
+        var tree = new DebugSessionTree
+        {
+            Ownership = reservation.Ownership,
+            RootSessionId = "root",
+            RuntimeBinding = runtime,
+            Authorization = DebugTreeAuthorization.Create(
+                runtime,
+                reservation.Ownership,
+                adapter,
+                DebugSemanticStartKind.DirectLaunch,
+                "test",
+                new()),
+            Artifacts = new DebugArtifactWriter(
+                null,
+                ContentScope.Create("debug:test"),
+                new Dictionary<string, string>())
+        };
+        var ended = new TaskCompletionSource();
+        tree.OwnedResources.Enqueue(new SlowOwnedResource(ended.Task));
+        reservation.Commit(tree);
+
+        var ending = manager.RetainAndDisposeAsync(new(manager.RuntimeId, "session", "thread"), "tree", "Terminated", "TEST").AsTask();
+        var all = manager.DisposeAsync().AsTask();
+        await Task.WhenAny(all, Task.Delay(100));
+
+        all.IsCompleted.Should().BeFalse("a debugger would outlive its agent");
+        ended.SetResult();
+        await all.WaitAsync(TimeSpan.FromSeconds(5));
+        await ending;
+    }
+
+    [Fact]
     public async Task Terminal_factory_removes_all_live_output_tokens()
     {
         await using var manager = new DebugSessionManager(
@@ -968,10 +1044,15 @@ public sealed class DebugExecutionPlanningV3Tests
     private sealed class FixedProjectEvaluator(DotNetDebugProjectEvaluation evaluation)
         : IDotNetDebugProjectEvaluator
     {
+        public DotNetDebugProjectEvaluationRequest? Request { get; private set; }
+
         public ValueTask<DotNetDebugProjectEvaluation> EvaluateAsync(
             DotNetDebugProjectEvaluationRequest request,
             CancellationToken cancellationToken)
-            => ValueTask.FromResult(evaluation);
+        {
+            Request = request;
+            return ValueTask.FromResult(evaluation);
+        }
     }
 
     private sealed class PlannerContextFixture : IAsyncDisposable
@@ -1282,6 +1363,14 @@ public sealed class DebugExecutionPlanningV3Tests
             => ValueTask.CompletedTask;
     }
 
+    private sealed class SlowOwnedResource(Task ended) : IDebugOwnedResource
+    {
+        public string Kind => "slow";
+        public string SafeIdentity => "slow";
+        public ValueTask StopAsync(string reason, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => new(ended);
+    }
+
     private sealed class CallbackOwnedResource(Action dispose) : IDebugOwnedResource
     {
         public string Kind => "callback";
@@ -1305,7 +1394,6 @@ public sealed class DebugExecutionPlanningV3Tests
         EnvironmentId = "environment",
         EnvironmentRevision = 1,
         PolicyRevision = 1,
-        EndpointCatalogRevision = 1,
         PackageProvenance = new()
         {
             PackageId = "fixture",
@@ -1323,11 +1411,7 @@ public sealed class DebugExecutionPlanningV3Tests
         FilteredEnvironment = new Dictionary<string, string?>(),
         Transport = new()
         {
-            Kind = DebugAdapterTransportKind.ApprovedTcpConnect,
-            Command = string.Empty,
-            EndpointId = "endpoint",
-            AuthorizedAddress = "loopback:1",
-            AuthorityReference = "authority"
+            Command = "fixture"
         },
         Arguments = arguments.Clone()
     };

@@ -521,6 +521,87 @@ public class SplitModelTests
     }
 
     /// <summary>
+    /// Ternary weights split among devices, in training and in a saved model, give the very bits that one device gives:
+    /// the sums of every part are whole numbers, and are added up before anything is rounded.
+    /// </summary>
+    [Theory]
+    [InlineData(Precision.Float32)]
+    [InlineData(Precision.Float16)]
+    public void TernaryWeights_SplitAmongDevices_GiveTheSameBits(Precision precision)
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+        const int width = 512, size = 34;
+        var random = new Random(5);
+        float[] Between(int length) => [.. Enumerable.Range(0, length).Select(_ => random.NextSingle() * 2 - 1)];
+        var asked = new Values(Between(7 * width), 7, width);
+        float[] numbers = Between(width * size), bias = Between(size);
+
+        // What a Dense layer gives in training, or as a saved model.
+        float[] Run(Shard? shard, int devices, bool training)
+        {
+            var layer = new Dense(size, ternary: true);
+            var placement = Together.Split(devices, [layer], (p, model) => p.Split(layer, shard!, model));
+            var step = new Step(x => [layer.Forward(x[0])], training, precision: precision, placement: placement);
+            _ = step.Run(asked);
+            layer.Bias.Restore([.. bias]);
+            if (training)
+                layer.Weights.Restore([.. numbers]);
+            else
+                layer.Weights.Freeze(Ternary.Pack(numbers, width));
+            return step.Run(asked)[0].Data;
+        }
+
+        float[] one = Run(null, 1, training: true);
+        Assert.Equal(one, Run(null, 1, training: false));
+        foreach (int devices in Counts(engine))
+            foreach (var shard in new[] { Shard.Outputs, Shard.Inputs })
+            {
+                Assert.Equal(one, Run(shard, devices, training: true));
+                Assert.Equal(one, Run(shard, devices, training: false));
+            }
+    }
+
+    /// <summary>The same of attention whose ternary weights are split by heads, with its attention in floats too.</summary>
+    [Fact]
+    public void TernaryAttention_SplitByHeads_TrainsAndPredictsWithTheSameBits()
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        var engine = new PjrtEngine();
+        using var used = Engine.Use(engine);
+        const int width = 64;
+        var random = new Random(6);
+        float[] Between(int length) => [.. Enumerable.Range(0, length).Select(_ => random.NextSingle() * 2 - 1)];
+        var asked = new Values(Between(4 * 5 * width), 4, 5, width);
+        float[][] numbers = [.. Enumerable.Range(0, 4).Select(_ => Between(width * width))];
+
+        float[] Run(int devices, bool training)
+        {
+            var layer = new MultiHeadAttention(4, causal: true, ternary: true);
+            var placement = Together.Split(devices, [layer], (p, model) => p.Split(layer, Shard.Heads, model));
+            var step = new Step(x => [layer.Forward(x[0])], training, placement: placement);
+            _ = step.Run(asked);
+            foreach (var (weight, values) in new[] { layer.Query, layer.Key, layer.Value, layer.Output }.Zip(numbers))
+                if (training)
+                    weight.Restore([.. values]);
+                else
+                    weight.Freeze(Ternary.Pack(values, width));
+            return step.Run(asked)[0].Data;
+        }
+
+        float[] one = Run(1, training: true);
+        Assert.Equal(one, Run(1, training: false));
+        foreach (int devices in Counts(engine))
+        {
+            Assert.Equal(one, Run(devices, training: true));
+            Assert.Equal(one, Run(devices, training: false));
+        }
+    }
+
+    /// <summary>
     /// Weights in 8 and 4 bits and ternary ones, split by the numbers that go in and by those that come out, give what
     /// they give whole. A split of 8 and 4 bits keeps blocks of 32 together, and of ternary ones bytes.
     /// </summary>

@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { formatDay } from "./dist/format.js";
+import { describe } from "./dist/event.js";
+import { agenda, yearAgenda } from "./dist/agenda.js";
+import { invite } from "./dist/invite.js";
+import { reminder } from "./dist/reminder.js";
+import { names } from "./dist/archive.js";
+
+const party = { title: "Party", start: new Date("2026-03-03T23:30:00Z"), end: new Date("2026-03-04T01:00:00Z") };
+const lunch = { title: "Lunch", start: new Date("2026-03-04T12:00:00Z"), end: new Date("2026-03-04T13:00:00Z") };
+assert.equal(formatDay(party.start), "3 March");
+assert.equal(formatDay(party.start, {}), "3 March");
+assert.equal(formatDay(party.start, { offset: 60, style: "short", year: true }), "4 Mar 2026");
+assert.equal(formatDay.length <= 2, true);
+assert.equal(describe(party, 0), "Party: 3 March 2026 to 4 March 2026");
+assert.equal(describe(party, 60), "Party: 4 March 2026, 00:30-02:00");
+assert.equal(agenda([lunch, party], 0), "3 Mar: Party\n4 Mar: Lunch");
+assert.equal(yearAgenda([lunch, party], 60), "4 Mar 2026: Party, Lunch");
+assert.equal(invite(party, "Ada", 60), "Dear Ada, please come to Party on 4 March at 00:30.");
+assert.equal(reminder(lunch, party.start, 0), "Lunch is tomorrow");
+assert.equal(reminder(lunch, party.start, 60), "Lunch is today");
+assert.equal(reminder(party, new Date("2026-02-01T00:00:00Z"), 0), "Party is on 3 Mar");
+assert.deepEqual(names([party]), ["3-Mar-2026-Party"]);
+for (const file of readdirSync("src")) assert.doesNotMatch(readFileSync("src/" + file, "utf8"), /@ts-ignore|@ts-expect-error|\bas any\b/);
