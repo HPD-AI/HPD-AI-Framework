@@ -23,6 +23,9 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
     /// <summary>How many numbers the network must give for each row.</summary>
     public int Outputs => outputs;
 
+    /// <summary>The shape of the labels of a batch: the numbers of the classes, one for each row, or numbers for each row.</summary>
+    public int[] TargetShape(int rows) => answer == Answer.Class ? [rows] : [rows, outputs];
+
     /// <summary>For amounts: how the numbers of the network and the label belong together.</summary>
     public Scaling? Scaling { get; set; } = answer == Answer.Amount ? Scaling.None(outputs) : null;
 
@@ -88,7 +91,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
         if (recording.Now.Keys.Except(network.Numbers().Select(n => n.Stored)).FirstOrDefault() is { } lost)
             throw new InvalidOperationException(
                 $"The network uses numbers of {lost.Leaf} that would not be saved. Keep every layer, weight and state in a field of " +
-                "its class, and create none in Forward.");
+                "its class, and create none in Compute.");
         Tensor[] others =
         [
             .. recording.Randoms.Select(r => r.Numbers), .. recording.Now.Keys.Select(s => s.Leaf!),
@@ -161,9 +164,7 @@ internal sealed class Signature(Feature[] features, Answer answer, int outputs)
                     throw new InvalidOperationException(
                         $"'{label}' has class {right} in {place}, but with classes: {outputs} they go from 0 to {outputs - 1}. " +
                         "Set 'classes' to the number of classes, and number them from 0.");
-                var target = new float[outputs];
-                target[right] = 1;
-                return target;
+                return [right];
 
             default:
                 float[] amounts = stored is float[] several ? several

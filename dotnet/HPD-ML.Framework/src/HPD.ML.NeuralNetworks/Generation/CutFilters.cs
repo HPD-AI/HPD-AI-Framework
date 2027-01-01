@@ -14,8 +14,12 @@ public sealed class TemperatureFilter : ITokenFilter
 
     public void Apply(Span<float> scores, in TokenContext context)
     {
+        // With a temperature so small that the highest score would leave the numbers there are, all are first counted from
+        // it: the same chances come out, and the likeliest words stay at 0.
+        float highest = Scores.Max(scores);
+        float from = float.IsFinite(highest) && !float.IsFinite(highest / _temperature) ? highest : 0;
         for (int i = 0; i < scores.Length; i++)
-            scores[i] /= _temperature;
+            scores[i] = (scores[i] - from) / _temperature;
     }
 }
 

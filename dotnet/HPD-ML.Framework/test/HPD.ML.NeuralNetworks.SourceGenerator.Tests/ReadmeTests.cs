@@ -27,7 +27,7 @@ public class ReadmeTests
         var compilation = Build.Compile("Readme", [program], implicitUsings).WithOptions(new(OutputKind.ConsoleApplication, nullableContextOptions: NullableContextOptions.Enable));
         Build.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var problems);
         Assert.Empty(problems);
-        var messages = await output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer()]).GetAllDiagnosticsAsync();
+        var messages = await output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer(), new ScopeAnalyzer()]).GetAllDiagnosticsAsync();
         Assert.Empty(messages.Where(m => m.Severity >= DiagnosticSeverity.Warning));
     }
 

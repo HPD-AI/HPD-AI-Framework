@@ -12,7 +12,7 @@ public partial class ReviewNet(int words) : Module
     readonly Embedding table = new(words, 8);
     readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var real = Reshape(x > 0f, x.Shape[0], x.Shape[1], 1);
         return Sum(Table(x) * real, 1) / (Sum(real, 1) + 0.001f) | Flatten | output;

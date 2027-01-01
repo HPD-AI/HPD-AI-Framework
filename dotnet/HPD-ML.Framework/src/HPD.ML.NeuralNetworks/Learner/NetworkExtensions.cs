@@ -1,10 +1,51 @@
 namespace HPD.ML.NeuralNetworks;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>Neural networks as a step of a pipeline.</summary>
 public static class NetworkExtensions
 {
+    extension(IModel model)
+    {
+        /// <summary>
+        /// The same model predicting on the devices of a placement, such as the one it was trained with:
+        /// <code>var answers = model.On(placement).Transform.Apply(rows);</code>
+        /// It gives the numbers of one device. The model it is made from stays as it is, and saving either writes the same:
+        /// a file says nothing about placement. Without this, a model predicts on one device.
+        /// </summary>
+        /// <param name="placement">
+        /// Made for the network of this model. <see cref="Placement.OneDevice"/> for one device again. What it says about
+        /// recomputing does nothing here, where nothing is learned.
+        /// </param>
+        /// <exception cref="ArgumentException">
+        /// The model has no network, or the placement was made for another one.
+        /// </exception>
+        public IModel On(Placement placement)
+        {
+            ArgumentNullException.ThrowIfNull(placement);
+            bool found = false;
+            var placed = Placed(model.Transform);
+            return found
+                ? new Model(placed, model.Parameters, model.Contract)
+                : throw new ArgumentException("This model has no neural network, so there is nothing to place.");
+
+            ITransform Placed(ITransform transform)
+            {
+                switch (transform)
+                {
+                    case NetworkTransform network:
+                        found = true;
+                        return network.On(placement);
+                    case ComposedTransform pipeline:
+                        return new ComposedTransform([.. pipeline.Transforms.Select(Placed)]);
+                    default:
+                        return transform;
+                }
+            }
+        }
+    }
+
     extension(ILearner)
     {
         /// <summary>

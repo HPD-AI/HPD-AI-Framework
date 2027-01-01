@@ -49,6 +49,18 @@ internal sealed class MlxFactAttribute : FactAttribute
 /// <summary>A ternary weight, repeated runs without building again, loops and checks.</summary>
 public class MlxEngineTests
 {
+    [MlxFact]
+    public void ANumberThatIsNoClass_FailsTheRun()
+    {
+        using var used = Engine.Use(new MlxEngine());
+        var step = new Step(x => [HPD.ML.NeuralNetworks.Losses.Classes(x[0], x[1])]);
+        var scores = new Values(new float[6], 2, 3);
+        foreach (float wrong in new[] { 3, -2, 0.5f, float.NaN })
+            Assert.Contains("is not a whole number from 0 to 2",
+                Assert.Throws<ArgumentOutOfRangeException>(() => step.Run(scores, new Values([0, wrong], 2))).Message);
+        Assert.Equal(MathF.Log(3), (float)step.Run(scores, new Values([2, -1], 2))[0], 1e-6f);
+    }
+
     /// <summary>The sums of bytes and -1, 0 or 1 are whole numbers, so these have the bits of the built-in engine.</summary>
     [MlxFact]
     public void AFrozenTernaryWeight_GivesTheBitsOfTheBuiltInEngine()
@@ -135,5 +147,73 @@ public class MlxEngineTests
     {
         var engine = new MlxEngine("/nowhere/libmlxc.so");
         Assert.Contains("/nowhere/libmlxc.so", Assert.Throws<DllNotFoundException>(() => engine.Hold(ElementType.Float32, 1)).Message);
+    }
+}
+
+/// <summary>What a failure on the device leaves behind.</summary>
+public class MlxFailureTests
+{
+    /// <summary>Two tables of which rows are written: the step is as if it had not run, whichever write fails.</summary>
+    [MlxFact]
+    public void AWriteOfRowsThatFails_ChangesNothing()
+    {
+        foreach (int nth in new[] { 1, 2 })
+        {
+            var engine = new MlxEngine();
+            Tensor first = new(Op.Weight, [5, 3]), second = new(Op.Weight, [5, 3]), lines = new(Op.Input, [2]), w = new(Op.Weight, [2]);
+            var graph = new Graph(
+                [lines], [], [first, second, w],
+                [
+                    new(0, Take(first, lines) + 1f, Rows: lines), new(1, Take(second, lines) + 2f, Rows: lines),
+                    new(2, w + 1f)
+                ]);
+            var program = engine.Prepared(graph);
+            var held = program.Hold();
+            foreach (var (weight, i) in graph.Weights.Select((weight, i) => (weight, i)))
+            {
+                held[i] = engine.Hold(ElementType.Float32, weight.Length);
+                held[i]!.Write(StoredWeight.Of(new float[weight.Length]));
+            }
+            float[] All() => [.. Enumerable.Range(0, 3).SelectMany(i => held[i]!.Read(keep: false).Floats())];
+
+            program.Run([[0, 2]], held);
+            var before = All();
+            int seen = 0;
+            engine.Before = _ =>
+            {
+                if (++seen == nth)
+                    throw new InvalidOperationException("Out of memory, says the test.");
+            };
+            Assert.Throws<InvalidOperationException>(() => program.Run([[2, 4]], held));
+            Assert.Equal(before, All());
+
+            engine.Before = null;
+            program.Run([[2, 4]], held);
+            Assert.Equal(1f, held[0]!.Read(keep: false).Floats()[0]);
+            Assert.Equal(2f, held[0]!.Read(keep: false).Floats()[2 * 3]);
+            Assert.Equal(4f, held[1]!.Read(keep: false).Floats()[2 * 3]);
+            Assert.Equal(2f, held[2]!.Read(keep: false).Floats()[0]);
+        }
+    }
+}
+
+/// <summary>Text read in several chunks, each after what is already remembered.</summary>
+public class MlxGenerationTests
+{
+    [MlxFact]
+    public void APromptReadInSeveralChunks_GivesTheScoresOfTheWholeText()
+    {
+        float[] text = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5];
+        // Two networks with the same numbers: one is read whole by the built-in engine, one in chunks by MLX.
+        var reference = new Gpt2(20, 16, 8, 2, 2);
+        var whole = new Step(x => [reference.Forward(x[0])], training: false).Run(new Values(text, 1, 11))[0].Data.ToArray();
+        using var used = Engine.Use(new MlxEngine());
+        var network = new Gpt2(20, 16, 8, 2, 2);
+        var reads = new Step(x => [network.Forward(x[0])], training: false);
+        var given = new List<float>();
+        foreach (var (at, length) in new[] { (0, 4), (4, 4), (8, 1), (9, 2) })
+            given.AddRange(reads.Run(new Values(text[at..(at + length)], 1, length))[0].Data);
+        for (int i = 0; i < whole.Length; i++)
+            Assert.Equal(whole[i], given[i], 1e-4f);
     }
 }

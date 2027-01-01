@@ -47,7 +47,7 @@ public partial class ReviewNet(int size) : Module
     readonly Embedding meaning = new(size, 16); // 16 learned numbers for each word
     readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor words)
+    protected override Tensor Compute(Tensor words)
     {
         var real = Reshape(words > 0f, words.Shape[0], words.Shape[1], 1); // 1 for a word, and 0 where a short text was filled up
         var average = Sum(Meaning(words) * real, 1) / (Sum(real, 1) + 0.001f);

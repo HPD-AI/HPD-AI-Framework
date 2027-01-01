@@ -48,7 +48,7 @@ public partial class PhotoNet(int classes) : Module
     readonly Conv2D edges = new(16), shapes = new(32);
     readonly Dense output = new(classes);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x = x | flip;                    // while training, mirrors half of the photos
         x = MaxPool(x | edges | Relu, 4);  // finds patterns, and keeps the strongest of every 4 × 4

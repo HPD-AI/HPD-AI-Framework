@@ -54,6 +54,7 @@
     <Project Path="test/HPD.ML.TimeSeries.Tests/HPD.ML.TimeSeries.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Outside/HPD.ML.NeuralNetworks.Outside.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.SecondProgram/HPD.ML.NeuralNetworks.SecondProgram.csproj" />
+    <Project Path="test/HPD.ML.NeuralNetworks.TestOperations/HPD.ML.NeuralNetworks.TestOperations.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Mkl.Tests/HPD.ML.NeuralNetworks.Mkl.Tests.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Mkl.AotSmoke/HPD.ML.NeuralNetworks.Mkl.AotSmoke.csproj" />
     <Project Path="test/HPD.ML.NeuralNetworks.Pjrt.Tests/HPD.ML.NeuralNetworks.Pjrt.Tests.csproj" />

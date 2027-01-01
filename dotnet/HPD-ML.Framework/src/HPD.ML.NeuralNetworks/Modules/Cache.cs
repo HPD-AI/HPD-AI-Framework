@@ -12,9 +12,19 @@ namespace HPD.ML.NeuralNetworks;
 /// run needs: nothing is carried from one batch to the next. So training sees what the model will see when it predicts,
 /// and a batch may have any size.
 /// </para>
+/// <para>
+/// When several devices run a step, a cache is spread as what is written into it: the heads of an attention that is split
+/// stay on their devices, and so do the rows of a batch that is shared. Say nothing about it in the layer.
+/// </para>
 /// </remarks>
 public sealed class Cache
 {
+    /// <summary>
+    /// Whether its first axis is the rows of the batch, so that <see cref="Step.ReorderCaches"/> moves it with them. It is,
+    /// unless you say otherwise, such as for a count of what has been read: <c>new Cache { PerRow = false }</c>.
+    /// </summary>
+    public bool PerRow { get; init; } = true;
+
     /// <summary>What it holds, in this shape.</summary>
     public Tensor Of(params int[] shape)
     {
@@ -23,6 +33,7 @@ public sealed class Cache
         {
             var leaf = new Tensor(Op.Weight, Tensor.Checked(shape));
             recording.Caches[this] = cache = (leaf, leaf);
+            recording.CacheScopes[this] = Scope.Current;
         }
         return cache.Now.Sizes.SequenceEqual(shape)
             ? cache.Now

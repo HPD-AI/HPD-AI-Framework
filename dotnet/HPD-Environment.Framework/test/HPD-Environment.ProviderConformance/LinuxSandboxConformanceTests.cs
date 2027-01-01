@@ -132,6 +132,19 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
             Assert.False(Directory.Exists(Path.Combine(home, name)));
     }
 
+    /// <summary>In a container the home folder and what is written in it are on different disks, and the kernel gives a file there two names.</summary>
+    [SkippableFact]
+    public async Task ProgramsOfACommand_ReachEachOtherByASocketAtHome()
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        Skip.If((await RunAsync(access, "command -v perl")).Exit != 0, "The image has no perl.");
+        const string Listen = "perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0); bind(S, sockaddr_un(\"own\")) or die $!; listen(S, 5); sleep 20' &";
+
+        Assert.Equal((0, "in"), await RunAsync(access, $"mkdir ~/meet; cd ~/meet || exit 1; {Listen} for i in $(seq 100); do [ -S own ] && break; sleep 0.05; done; sleep 0.2; {Knock("own")}"));
+    }
+
     [SkippableFact]
     public async Task ACommand_CannotTouchTheProcessesOfAnotherSandbox()
     {

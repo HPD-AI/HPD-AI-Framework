@@ -222,6 +222,16 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
     public mlx_array_ Flag(mlx_array_ numbers, int limit, int code)
         => Where(Whole(numbers, limit), Made(mlx_array_new_int(0), 0), Made(mlx_array_new_int(code), 0));
 
+    /// <summary>The flag of class numbers: each is one of so many, or -1.</summary>
+    public mlx_array_ ClassFlag(mlx_array_ numbers, int classes, int code)
+    {
+        var good = Two(&mlx_logical_and,
+            Two(&mlx_equal, One(&mlx_floor, numbers), numbers),
+            Two(&mlx_logical_and, Two(&mlx_greater_equal, numbers, Number(-1)), Two(&mlx_less, numbers, Number(classes))));
+        var r = mlx_array_new();
+        return Where(Made(r, mlx_all(&r, good, false, _s)), Made(mlx_array_new_int(0), 0), Made(mlx_array_new_int(code), 0));
+    }
+
     public mlx_array_ Worse(mlx_array_ flag, mlx_array_ other) => Two(&mlx_maximum, flag, other);
 
     /// <summary>Numbers as indices that are inside, whatever they were.</summary>
@@ -283,9 +293,128 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
         return Part(sums, [0, 0, Math.Max(-down.Low, 0), Math.Max(-across.Low, 0)], result);
     }
 
+    /// <summary>The same numbers, which are there only after the others have been computed.</summary>
+    private mlx_array_ After(mlx_array_ value, ReadOnlySpan<mlx_array_> earlier)
+    {
+        var given = mlx_vector_array_new_value(value);
+        var waited = mlx_vector_array_new();
+        var made = mlx_vector_array_new();
+        try
+        {
+            foreach (var other in earlier)
+                MlxLibrary.Check(mlx_vector_array_append_value(waited, other), "wait for a value");
+            MlxLibrary.Check(mlx_depends(&made, given, waited), "add a wait");
+            var r = mlx_array_new();
+            return Made(r, mlx_vector_array_get(&r, made, 0));
+        }
+        finally
+        {
+            mlx_vector_array_free(given);
+            mlx_vector_array_free(waited);
+            mlx_vector_array_free(made);
+        }
+    }
+
+    /// <summary>
+    /// The class loss and its gradient, as <see cref="PlainKernel"/> computes them. The score of the right class is taken,
+    /// and written over, by its place in each line, so that no 1s and 0s are made.
+    /// </summary>
+    private mlx_array_ ClassLines(Tensor t, ReadOnlySpan<mlx_array_> inputs)
+    {
+        int width = t.Inputs[0].Sizes[^1], places = t.Inputs[1].Length;
+        int[] lines = [places, width], column = [places, 1];
+        var scores = Reshape(inputs[0], lines);
+        var classes = Reshape(inputs[1], column);
+        var answered = Two(&mlx_greater_equal, classes, Number(0));
+        // Inside the line whatever it was: the flag says if it was not a class.
+        var right = Inside(classes, width);
+
+        var largest = Reshape(Largest(scores, [1]), column);
+        var shifted = Two(&mlx_subtract, scores, largest);
+        var powers = One(&mlx_exp, shifted);
+        var sum = Reshape(Sum(powers, lines, [1]), column);
+        if (t.Op == Op.ClassLoss)
+        {
+            var picked = mlx_array_new();
+            picked = Made(picked, mlx_take_along_axis(&picked, shifted, right, 1, _s));
+            var lost = Two(&mlx_subtract, One(&mlx_log, sum), picked);
+            return Reshape(Where(answered, lost, Number(0)), t.Sizes);
+        }
+        var share = Two(&mlx_divide, powers, sum);
+        var own = mlx_array_new();
+        own = Made(own, mlx_take_along_axis(&own, share, right, 1, _s));
+        var off = mlx_array_new();
+        off = Made(off, mlx_put_along_axis(&off, share, right, Two(&mlx_subtract, own, Number(1)), 1, _s));
+        var weighted = Two(&mlx_multiply, off, Reshape(inputs[2], column));
+        return Reshape(Where(answered, weighted, Number(0)), t.Sizes);
+    }
+
     /// <summary>One operation. Gives its result, in its shape.</summary>
     /// <param name="inputs">The values of its inputs, each in its shape.</param>
     /// <param name="scale">For a product with a ternary weight, its scale.</param>
+    /// <summary>A user's operation: its Metal code, as a kernel of MLX.</summary>
+    private mlx_array_ User(UserOperation operation, Tensor t, ReadOnlySpan<mlx_array_> inputs)
+    {
+        if (operation.Metal is not { } code)
+            throw new NotSupportedException($"{operation.Name} has no Metal code, which it needs to run on a Mac's graphics processor.");
+        if (!library.Gpu)
+            throw new NotSupportedException(
+                $"{operation.Name} cannot run here: MLX has no graphics processor, and runs no code of yours without one.");
+
+        var shape = operation.Shape;
+        var sizes = new int[shape.Names.Length];
+        for (int i = 0; i < shape.Inputs.Length; i++)
+            for (int d = 0; d < shape.Inputs[i].Length; d++)
+                sizes[shape.Names.IndexOf(shape.Inputs[i][d])] = t.Inputs[i].Sizes[d];
+        int threads = 1;
+        foreach (char axis in code.Threads)
+            threads = checked(threads * sizes[shape.Names.IndexOf(axis)]);
+
+        var names = mlx_vector_string_new();
+        var made = mlx_vector_string_new();
+        var given = mlx_vector_array_new();
+        var taken = mlx_vector_array_new();
+        var config = mlx_fast_metal_kernel_config_new();
+        mlx_fast_metal_kernel_ kernel = default;
+        try
+        {
+            for (int i = 0; i < shape.Inputs.Length; i++)
+            {
+                fixed (byte* name = Utf8($"input{i}"))
+                    MlxLibrary.Check(mlx_vector_string_append_value(names, (sbyte*)name), "name an input");
+                MlxLibrary.Check(mlx_vector_array_append_value(given, inputs[i]), "give an argument");
+            }
+            fixed (byte* output = "output\0"u8, header = Utf8(code.Header), name = Utf8(operation.Name), source = Utf8(code.Source))
+            {
+                MlxLibrary.Check(mlx_vector_string_append_value(made, (sbyte*)output), "name the output");
+                kernel = mlx_fast_metal_kernel_new((sbyte*)name, names, made, (sbyte*)source, (sbyte*)header, true, false);
+            }
+            for (int i = 0; i < sizes.Length; i++)
+                fixed (byte* name = Utf8(shape.Names[i].ToString()))
+                    MlxLibrary.Check(mlx_fast_metal_kernel_config_add_template_arg_int(config, (sbyte*)name, sizes[i]), "give a size");
+            fixed (int* result = t.Sizes)
+                MlxLibrary.Check(mlx_fast_metal_kernel_config_add_output_arg(config, result, (nuint)t.Sizes.Length, mlx_dtype_.MLX_FLOAT32), "shape the output");
+            MlxLibrary.Check(mlx_fast_metal_kernel_config_set_grid(config, threads, 1, 1), "set the threads");
+            MlxLibrary.Check(mlx_fast_metal_kernel_config_set_thread_group(config, Math.Min(code.Group, threads), 1, 1), "set the threads");
+            MlxLibrary.Check(mlx_fast_metal_kernel_apply(&taken, kernel, given, config, _s), $"run the Metal code of {operation.Name}");
+
+            var one = mlx_array_new();
+            return Made(one, mlx_vector_array_get(&one, taken, 0), "take a result");
+        }
+        finally
+        {
+            if (kernel.ctx != null)
+                mlx_fast_metal_kernel_free(kernel);
+            mlx_fast_metal_kernel_config_free(config);
+            mlx_vector_array_free(given);
+            mlx_vector_array_free(taken);
+            mlx_vector_string_free(names);
+            mlx_vector_string_free(made);
+        }
+
+        static byte[] Utf8(string text) => System.Text.Encoding.UTF8.GetBytes(text + "\0");
+    }
+
     public mlx_array_ Step(Tensor t, ReadOnlySpan<mlx_array_> inputs, mlx_array_ scale)
     {
         int[] sizes = t.Sizes;
@@ -294,6 +423,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
 
         switch (t.Op)
         {
+            case Op.User:
+                return User((UserOperation)t.Operation, t, inputs);
             case Op.Fill:
                 return Full(sizes, t.Value);
             case Op.Constant:
@@ -353,6 +484,9 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             case Op.Broadcast:
                 return Spread(a, sizes);
             case Op.Reshape:
+                // One that waits for others (Tensor.After): without that, mx.compile would take what is computed again
+                // for what was computed before, and keep it.
+                return Reshape(inputs.Length > 1 ? After(a, inputs[1..]) : a, sizes);
             case Op.Widen: // the engine gave the floats already
                 return Reshape(a, sizes);
             case Op.Permute:
@@ -366,6 +500,8 @@ internal sealed unsafe class MlxOps(MlxLibrary library) : IDisposable
             }
             case Op.MatMul:
                 return t.Args is [(int)Precision.Float16] ? InHalf(a, inputs[1]) : Two(&mlx_matmul, a, inputs[1]);
+            case Op.ClassLoss or Op.ClassLossBack:
+                return ClassLines(t, inputs);
             case Op.MatMulTransposed:
             {
                 // Turning over costs nothing here: it is another way to read the same numbers.

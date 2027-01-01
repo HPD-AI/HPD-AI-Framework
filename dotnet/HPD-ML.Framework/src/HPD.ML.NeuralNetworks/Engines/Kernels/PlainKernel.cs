@@ -22,10 +22,6 @@ internal sealed class PlainKernel : IKernel
     public IKernelPlan Plan(Tensor node, int mostTiles, bool prepared)
         => node.Op == Op.ByteMatMul ? new PlainByteMatMulPlan(node, prepared) : new PlainPlan(node, mostTiles);
 
-    /// <summary>Whether the result may take the place of an input of the same length: each number only needs those at its own place.</summary>
-    public static bool IsInPlace(Op op) => op is Op.Add or Op.Subtract or Op.Multiply or Op.Divide or Op.Scale
-        or Op.Exp or Op.Log or Op.Sqrt or Op.Sigmoid or Op.Tanh or Op.Relu or Op.IsPositive or Op.Cos or Op.Select or Op.Round or Op.Sin or Op.Power or Op.IsEqual;
-
     /// <summary>The one number that all of these are, if that is known.</summary>
     public static float? Same(Tensor x) => x.Op switch
     {
@@ -67,6 +63,13 @@ internal sealed class PlainPlan : IKernelPlan
             _parts = (int)Math.Clamp(steps / LeastWork, 1, Math.Min(rows, mostTiles));
             return;
         }
+        if (tensor.Op is Op.ClassLoss or Op.ClassLossBack)
+        {
+            // Each part does some of the places.
+            int places = tensor.Inputs[1].Length;
+            _parts = (int)Math.Clamp(tensor.Inputs[0].Length * 20L / LeastWork, 1, Math.Min(places, mostTiles));
+            return;
+        }
         if (tensor.Op == Op.MatMulTransposed)
         {
             // Each part does some of the lines of the table.
@@ -101,7 +104,7 @@ internal sealed class PlainPlan : IKernelPlan
         }
 
         // Parts must not write the same number, so they cannot divide an axis that is summed away. The others can be.
-        int most = PlainKernel.IsInPlace(tensor.Op) ? mostTiles : 1;
+        int most = tensor.Operation.InPlace ? mostTiles : 1;
         for (int d = 0; d < _axes.Length; d++)
             if ((_axes[d].Step != 0 || tensor.Op is not (Op.Sum or Op.Max)) && _axes[d].Size > most && most < mostTiles)
                 (_shared, most) = (d, Math.Min(_axes[d].Size, mostTiles));
@@ -120,7 +123,7 @@ internal sealed class PlainPlan : IKernelPlan
 
     public bool Adds => PlainMatrices.Does(_tensor.Op) && _tensor.Op != Op.ConvWeight;
 
-    public bool WritesOver(int input) => PlainKernel.IsInPlace(_tensor.Op) || (_tensor.Op is Op.Put or Op.CumSum && input == 0);
+    public bool WritesOver(int input) => _tensor.Operation.InPlace || (_tensor.Op is Op.Put or Op.CumSum && input == 0);
 
     /// <summary>It does not need an input of a Select if its numbers are all the same and it knows which.</summary>
     public bool Reads(int input) => _tensor.Op != Op.Select || input == 0 || _same[input - 1] is null;
@@ -131,6 +134,10 @@ internal sealed class PlainPlan : IKernelPlan
 
     public void Setup(in KernelCall call)
     {
+        // Before anything is written, and on one core.
+        if (_tensor.Op is Op.ClassLoss or Op.ClassLossBack)
+            foreach (float number in call.B.Floats)
+                CheckClass(number, _tensor.Inputs[0].Sizes[^1]);
         if (_tensor.Op == Op.Attend)
             PlainAttention.Turn(_tensor, call.B.Floats, call.D.Floats, call.Scratch);
         // What is not written by the parts must be 0, or lower than everything.
@@ -154,6 +161,8 @@ internal sealed class PlainPlan : IKernelPlan
             FirstAt(a, MemoryMarshal.Cast<float, long>(call.Scratch.AsSpan())[..a.Count], result);
         else if (_tensor.Op == Op.Attend)
             PlainAttention.Compute(_tensor, call.A.Floats, call.C.Floats, call.D.Floats, call.Scratch, result, part, _parts);
+        else if (_tensor.Op is Op.ClassLoss or Op.ClassLossBack)
+            ClassLines(a, call.B.Floats, call.C.Floats, result, part);
         else if (_tensor.Op == Op.MatMulTransposed)
             Dots(a, call.B.Floats, result, part);
         else if (_tensor.Op == Op.CumSum)
@@ -206,6 +215,50 @@ internal sealed class PlainPlan : IKernelPlan
             }
             line += count;
         }
+    }
+
+    /// <summary>
+    /// The lines of scores of some places. The largest is taken off before Exp, and the sum of those is added up in double.
+    /// Nothing but the line that is read and, for the gradient, the one that is written: no 1s and 0s are made.
+    /// </summary>
+    private void ClassLines(ReadOnlySpan<float> scores, ReadOnlySpan<float> classes, ReadOnlySpan<float> g, Span<float> result, int part)
+    {
+        int width = _tensor.Inputs[0].Sizes[^1], places = classes.Length;
+        bool back = _tensor.Op == Op.ClassLossBack;
+        for (int place = (int)((long)places * part / _parts), end = (int)((long)places * (part + 1) / _parts); place < end; place++)
+        {
+            int right = (int)classes[place];
+            if (right < 0)
+            {
+                if (back)
+                    result.Slice(place * width, width).Clear();
+                else
+                    result[place] = 0;
+                continue;
+            }
+            var line = scores.Slice(place * width, width);
+            float largest = TensorPrimitives.Max(line);
+            double sum = 0;
+            for (int i = 0; i < line.Length; i++)
+                sum += MathF.Exp(line[i] - largest);
+            if (!back)
+            {
+                result[place] = (float)(Math.Log(sum) - ((double)line[right] - largest));
+                continue;
+            }
+            var to = result.Slice(place * width, width);
+            float total = (float)sum, weight = g[place];
+            for (int i = 0; i < line.Length; i++)
+                to[i] = MathF.Exp(line[i] - largest) / total * weight;
+            to[right] = (MathF.Exp(line[right] - largest) / total - 1) * weight;
+        }
+    }
+
+    /// <summary>A class number names one of the classes, or is -1 for none.</summary>
+    private static void CheckClass(float number, int classes)
+    {
+        if (!(number >= -1 && number < classes && float.IsInteger(number)))
+            throw new ArgumentOutOfRangeException(null, Tensor.NotAClass(classes));
     }
 
     private void Dots(ReadOnlySpan<float> left, ReadOnlySpan<float> table, Span<float> result, int part)

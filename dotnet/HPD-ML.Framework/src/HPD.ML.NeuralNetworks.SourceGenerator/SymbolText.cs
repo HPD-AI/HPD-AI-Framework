@@ -47,6 +47,20 @@ internal static class SymbolText
         return type.TypeKind == TypeKind.Enum ? type : null;
     }
 
+    /// <summary>The 'where' of a type parameter, with a space in front, or nothing.</summary>
+    public static string Constraints(ITypeParameterSymbol type)
+    {
+        var all = new System.Collections.Generic.List<string>();
+        if (type.HasUnmanagedTypeConstraint) all.Add("unmanaged");
+        else if (type.HasValueTypeConstraint) all.Add("struct");
+        if (type.HasReferenceTypeConstraint) all.Add("class");
+        if (type.HasNotNullConstraint) all.Add("notnull");
+        all.AddRange(type.ConstraintTypes.Select(Of));
+        if (type.HasConstructorConstraint) all.Add("new()");
+        if (type.AllowsRefLikeType) all.Add("allows ref struct");
+        return all.Count == 0 ? "" : $" where {Escape(type.Name)} : {string.Join(", ", all)}";
+    }
+
     public static string Argument(IParameterSymbol parameter) => parameter.RefKind switch
     {
         RefKind.Ref => "ref ", RefKind.Out => "out ", RefKind.In or RefKind.RefReadOnlyParameter => "in ", _ => ""

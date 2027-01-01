@@ -93,7 +93,7 @@ public class TernaryTests
         Tensor x = new(Op.Input, [70, 900]), w = new(Op.Weight, [900, 500]) { Type = ElementType.Ternary };
         var frozen = new Weights();
         frozen.Add(w, Ternary.Pack([.. Made.Numbers(random, w.Length)], 900));
-        var program = new CpuEngine().Compile(new([x], [Tensor.ByteMatMul(x, w)], [w])).Prepare(frozen);
+        var program = new CpuEngine().Compile(new Graph([x], [Tensor.ByteMatMul(x, w)], [w])).Prepare(frozen);
         Assert.Equal("ternary bytes", Assert.Single(program.Kernels).Kernel);
         float[] rows = Made.Numbers(random, x.Length);
         var expected = program.Run([rows])[0];

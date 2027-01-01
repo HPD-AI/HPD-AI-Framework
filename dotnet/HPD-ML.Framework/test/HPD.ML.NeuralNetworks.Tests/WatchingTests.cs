@@ -207,5 +207,5 @@ internal sealed partial class Burns : Module
 {
     private readonly Linear linear = new();
 
-    public override Tensor Forward(Tensor x) => (x | linear) + Where(x[.., ..1] > 5f, float.PositiveInfinity, 0f);
+    protected override Tensor Compute(Tensor x) => (x | linear) + Where(x[.., ..1] > 5f, float.PositiveInfinity, 0f);
 }

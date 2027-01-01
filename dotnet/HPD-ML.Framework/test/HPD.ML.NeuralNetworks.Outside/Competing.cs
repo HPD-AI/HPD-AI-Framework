@@ -8,7 +8,7 @@ public partial class Maker : Module
 {
     readonly Dense first = new(32), second = new(32), output = new(2);
 
-    public override Tensor Forward(Tensor noise) => noise | first | Relu | second | Relu | output;
+    protected override Tensor Compute(Tensor noise) => noise | first | Relu | second | Relu | output;
 }
 
 /// <summary>Says whether a point is real.</summary>
@@ -16,7 +16,7 @@ public partial class Judge : Module
 {
     readonly Dense first = new(32), second = new(32), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | first | Tanh | second | Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | first | Tanh | second | Tanh | output;
 }
 
 /// <summary>Two networks in one step: the judge learns to tell real points from made ones, and the maker learns to fool it.</summary>

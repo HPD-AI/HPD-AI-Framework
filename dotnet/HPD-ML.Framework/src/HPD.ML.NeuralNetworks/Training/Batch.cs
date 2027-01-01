@@ -12,7 +12,8 @@ public sealed class Batch
     }
 
     /// <summary>
-    /// What the network should give: 1 or 0 for yes/no, a 1 in the place of the right class, or the amounts.
+    /// What the network should give: 1 or 0 for yes/no, as [rows, 1]; the number of the right class, as [rows], which is
+    /// what <see cref="Losses.Classes"/> takes; or the amounts, as [rows, amounts].
     /// </summary>
     public Values Target { get; }
 

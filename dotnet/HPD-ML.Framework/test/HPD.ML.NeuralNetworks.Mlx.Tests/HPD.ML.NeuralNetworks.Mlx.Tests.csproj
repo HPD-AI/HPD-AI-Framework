@@ -32,6 +32,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HPD.ML.NeuralNetworks.TestOperations\HPD.ML.NeuralNetworks.TestOperations.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.Mlx\HPD.ML.NeuralNetworks.Mlx.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>

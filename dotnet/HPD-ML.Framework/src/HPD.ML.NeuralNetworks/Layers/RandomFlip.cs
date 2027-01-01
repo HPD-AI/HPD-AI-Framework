@@ -7,7 +7,7 @@ namespace HPD.ML.NeuralNetworks;
 /// <remarks>Leave it out where left and right mean something, such as in photos of text.</remarks>
 public sealed partial class RandomFlip : Module
 {
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         if (x.Shape.Count != 4)
             throw new ArgumentException($"A photo is rows, channels, height and width, not {x}.");

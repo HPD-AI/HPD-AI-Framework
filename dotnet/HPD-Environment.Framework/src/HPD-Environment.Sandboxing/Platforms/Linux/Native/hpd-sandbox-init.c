@@ -49,6 +49,7 @@
 #include <unistd.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
+#include <linux/magic.h>
 #include <linux/seccomp.h>
 #include <linux/netlink.h>
 #include <linux/openat2.h>
@@ -57,6 +58,7 @@
 #include <linux/unix_diag.h>
 #include <netinet/tcp.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/uio.h>
@@ -396,6 +398,37 @@ static int is_own(const struct seccomp_data *call) {
  */
 
 /*
+ * On a layer (overlayfs) a file has another number and device for programs than in the kernel's list, unless all is on one disk. The
+ * number is then the one /proc gives for the opened file, and the device that of its mount. An older kernel gives none (5.14), and a mount
+ * only the command has is not found; both are refused.
+ */
+static int name_on_layer(int file, struct stat *found) {
+    char path[64], line[8192];
+    unsigned long number = 0;
+    int mount = -1, listed, major_number, minor_number, known = 0;
+    snprintf(path, sizeof path, "/proc/self/fdinfo/%d", file);
+    FILE *text = fopen(path, "re");
+    if (text == NULL)
+        return 0;
+    while (fgets(line, sizeof line, text) != NULL) {
+        sscanf(line, "mnt_id: %d", &mount);
+        sscanf(line, "ino: %lu", &number);
+    }
+    fclose(text);
+    text = fopen("/proc/self/mountinfo", "re");
+    if (text == NULL)
+        return 0;
+    while (!known && fgets(line, sizeof line, text) != NULL)
+        known = sscanf(line, "%d %*d %d:%d ", &listed, &major_number, &minor_number) == 3 && listed == mount;
+    fclose(text);
+    if (!known || number == 0)
+        return 0;
+    found->st_ino = number;
+    found->st_dev = makedev((unsigned)major_number, (unsigned)minor_number);
+    return 1;
+}
+
+/*
  * Whether a socket of this network listens at the file. With file == NULL, whether the kernel can say. One that does not listen proves
  * nothing: what a listener outside accepted from here is listed as well, with the listener's file.
  */
@@ -571,7 +604,10 @@ static int connect_socket(int questions, const struct seccomp_notif *question, i
             return errno;
         struct stat status;
         /* As for one whose program has ended: programs then start another, and in this sandbox nobody is behind either. */
-        int error = fstat(file, &status) != 0 ? errno : !S_ISSOCK(status.st_mode) || !is_made_here(&status) ? ECONNREFUSED : 0;
+        struct statfs disk;
+        int error = fstat(file, &status) != 0 || fstatfs(file, &disk) != 0 ? errno
+            : !S_ISSOCK(status.st_mode) || (disk.f_type == OVERLAYFS_SUPER_MAGIC && !name_on_layer(file, &status)) || !is_made_here(&status)
+                ? ECONNREFUSED : 0;
         if (error == 0) {
             /* This very file, whatever is at the path by now. */
             size = (int)offsetof(struct sockaddr_un, sun_path) +

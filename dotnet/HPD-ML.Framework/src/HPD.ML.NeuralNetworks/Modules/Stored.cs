@@ -23,6 +23,18 @@ public abstract class Stored
     /// <summary>The fit with checkpoints that trains the network these are part of.</summary>
     internal TrainingData? Run { get; set; }
 
+    /// <summary>
+    /// What the module says about one of its axes: that it is made of equal blocks, such as heads or groups, which a
+    /// split among several devices keeps whole. It says nothing about where the numbers are.
+    /// </summary>
+    public Blocks Blocks { get; init; }
+
+    /// <summary>The weight that this follows wherever a placement puts it, such as what an optimizer remembers of one.</summary>
+    internal Stored? Follows { get; set; }
+
+    /// <summary>Whether it is a sum of which each device that shares the rows may keep a part until it is read.</summary>
+    internal bool Summed { get; set; }
+
     /// <summary>Whether an optimizer remembers these.</summary>
     internal bool IsMemory { get; init; }
 
@@ -123,7 +135,8 @@ public abstract class Stored
         (Leaf, Small, Value) = (leaf, numbers, null);
     }
 
-    private void CheckShape(string name, int[] shape)
+    /// <summary>Throws if numbers of this shape, saved under this name, cannot be taken.</summary>
+    internal void CheckShape(string name, int[] shape)
     {
         if (Leaf is not null && !Leaf.Sizes.SequenceEqual(shape))
             throw new InvalidDataException(

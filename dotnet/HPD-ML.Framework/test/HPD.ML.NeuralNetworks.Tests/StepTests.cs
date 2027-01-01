@@ -371,7 +371,10 @@ public class StepTests
     {
         foreach (var loss in new Func<Tensor, Tensor, Tensor>[] { Losses.YesNo, Losses.Amount })
             Assert.Contains("prediction is [4, 1], but the target [4]", Fails<ArgumentException>(x => loss(x, Reshape(x, 4)), 4));
-        Assert.Contains("not the number of the class", Fails<ArgumentException>(x => Losses.Classes(x, x[.., ..1]), 4, 3));
+        // The classes are the numbers of the right ones now, one for each line of scores, and no longer 1s and 0s.
+        Assert.Contains("without its last axis, for example with Reshape", Fails<ArgumentException>(x => Losses.Classes(x, x[.., ..1]), 4, 3));
+        Assert.Contains("use Losses.Probabilities", Fails<ArgumentException>(x => Losses.Classes(x, x), 4, 3));
+        Assert.Contains("use Losses.Classes", Fails<ArgumentException>(x => Losses.Probabilities(x, x[.., ..1]), 4, 3));
     }
 
     [Fact]

@@ -145,6 +145,15 @@ is not busy answers as it did.
   each of their calls runs alone, is not grouped again.
 * Only `predict` without settings is grouped. A group holds at most `MaxGroupRows` (64) rows.
 
+## Where a model runs
+
+`Prepare` changes every model that the runtime reads, before it serves: when it is loaded, loaded again, and after an
+update. A file says nothing about devices, so this is where a network is put on several:
+
+```csharp
+new ModelRuntimeOptions { Prepare = (name, model) => name == "large" ? model.On(placement) : model }
+```
+
 ## To know
 
 - `ModelInfo.Bytes` is an estimate: the size of what the model file holds, unpacked. An engine that compiles a network

@@ -19,6 +19,9 @@ internal sealed class LinuxHomeLayer
 
     // On the disk, where /tmp is often memory, and caches are large. No sandbox sees this folder, because each has one of its own.
     private const string Storage = "/var/tmp";
+
+    // Where a layer cannot be kept there, as on a disk that is itself a layer. Every sandbox has its own of this too.
+    private const string OtherStorage = "/tmp";
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(2);
 
@@ -87,20 +90,41 @@ internal sealed class LinuxHomeLayer
             return null;
         string path = PathNormalizer.Normalize(home, resolveSymlinks: true).TrimEnd('/');
         // A sandbox has its own /tmp and /var/tmp, and can write there.
-        return path.Length == 0 || new[] { "/tmp", Storage }.Any(own => path == own || path.StartsWith(own + "/", StringComparison.Ordinal)) ? null : path;
+        return path.Length == 0 || new[] { Storage, OtherStorage }.Any(own => path == own || path.StartsWith(own + "/", StringComparison.Ordinal)) ? null : path;
     }
 
     private static async Task<LinuxHomeLayer?> StartAsync(LinuxSandboxHost host, string init, ILogger? logger)
     {
         if (FindHome(host.Home) is not { } home)
             return null;
-        string? folder = null;
-        FileStream? @lock = null;
+        _ = Task.Run(DeleteAbandoned);
+        var reasons = new List<string>();
+        foreach (string storage in new[] { Storage, OtherStorage })
+        {
+            try
+            {
+                return await StartAsync(host, init, home, storage).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+            {
+                reasons.Add($"{storage}: {error.Message}");
+            }
+        }
+
+        // Root on an ordinary host may do it. For anyone else the kernel does not let a mount be taken away from what is under it.
+        if (MountsIn(home, File.ReadLines("/proc/self/mountinfo")) is [_, ..] mounts)
+            reasons.Insert(0, $"Something else is mounted inside it, which Linux does not allow here: {string.Join(", ", mounts)}");
+        logger?.LogWarning(
+            "The home folder {Home} can only be read in this sandbox, because no layer could be made over it. {Reasons}", home, string.Join("; ", reasons));
+        return null;
+    }
+
+    private static async Task<LinuxHomeLayer> StartAsync(LinuxSandboxHost host, string init, string home, string storage)
+    {
+        var (folder, @lock) = CreateFolder(home, storage);
         Process? holder = null;
         try
         {
-            _ = Task.Run(DeleteAbandoned);
-            (folder, @lock) = CreateFolder(home);
             holder = Process.Start(Holder(host, init, home, folder))!;
             var errors = holder.StandardError.ReadToEndAsync();
             string? answer = await holder.StandardOutput.ReadLineAsync().WaitAsync(StartLimit).ConfigureAwait(false);
@@ -108,14 +132,12 @@ internal sealed class LinuxHomeLayer
                 return new LinuxHomeLayer(holder, @lock, folder, home, process, device);
             throw new IOException((await errors.WaitAsync(StartLimit).ConfigureAwait(false)).Trim());
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception)
+        catch
         {
-            logger?.LogWarning("The home folder {Home} can only be read in this sandbox, because no layer could be made over it: {Reason}", home, error.Message);
             End(holder);
-            if (folder is not null)
-                DeleteFolder(folder);
-            @lock?.Dispose();
-            return null;
+            DeleteFolder(folder);
+            @lock.Dispose();
+            throw;
         }
     }
 
@@ -145,10 +167,10 @@ internal sealed class LinuxHomeLayer
 
     private static string LayerIn(string folder) => Path.Combine(folder, "layer");
 
-    private static (string Folder, FileStream Lock) CreateFolder(string home)
+    private static (string Folder, FileStream Lock) CreateFolder(string home, string storage)
     {
         const UnixFileMode Own = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        string folder = Path.Combine(Storage, FolderPrefix + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(storage, FolderPrefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder, Own);
         try
         {
@@ -169,9 +191,12 @@ internal sealed class LinuxHomeLayer
     /// <summary>Deletes what applications left that were ended before they could. Nobody holds the lock of those.</summary>
     private static void DeleteAbandoned()
     {
-        try
+        foreach (string storage in new[] { Storage, OtherStorage })
         {
-            foreach (string folder in Directory.EnumerateDirectories(Storage, FolderPrefix + "*"))
+            string[] folders;
+            try { folders = Directory.GetDirectories(storage, FolderPrefix + "*"); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+            foreach (string folder in folders)
             {
                 try
                 {
@@ -183,9 +208,6 @@ internal sealed class LinuxHomeLayer
                     // In use, another user's, or just being made.
                 }
             }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
         }
     }
 

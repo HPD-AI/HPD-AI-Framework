@@ -128,7 +128,7 @@ internal sealed class Chain : IParts
         bool first = t.Inputs[0].Sizes is [var rows, ..] && rows == t.Sizes[0];
         return t.Op switch
         {
-            _ when PlainKernel.IsInPlace(t.Op) => [.. t.Inputs.Select(_ => true)],
+            _ when t.Operation.InPlace => [.. t.Inputs.Select(_ => true)],
             Op.MaxPool or Op.MaxPoolBack => [.. t.Inputs.Select(_ => true)],
             Op.Conv or Op.ConvInput => [true, false],
             Op.Broadcast => [first],

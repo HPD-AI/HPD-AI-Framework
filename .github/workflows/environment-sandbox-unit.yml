@@ -96,6 +96,19 @@ jobs:
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
+      # To find out, not to pass: an Ubuntu as it is installed, with the profile for bubblewrap that Ubuntu offers.
+      - name: The home folder with Ubuntu's own rule for user namespaces
+        if: ${{ !cancelled() && matrix.architecture == 'x64' }}
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q apparmor-profiles
+          sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          bwrap --ro-bind / / --dev /dev true && echo "bubblewrap starts"
+          dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0 --no-build --filter FullyQualifiedName~LinuxHomeLayer || true
+          sudo dmesg | grep -i 'apparmor="DENIED"' | tail -20
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: No unit left behind
         if: always()
         run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"

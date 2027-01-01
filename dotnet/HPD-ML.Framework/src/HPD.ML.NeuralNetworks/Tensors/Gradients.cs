@@ -93,6 +93,14 @@ public sealed class Gradients
             .Select(g => Tensor.Sum(g.First is { } first ? g.Numbers * g.Numbers * first : g.Numbers * g.Numbers))
             .Aggregate((a, b) => a + b));
 
+    /// <summary>
+    /// The sum of all numbers, which is finite when each of them is, and can be added up from parts, as the squares cannot.
+    /// </summary>
+    internal static Tensor Sum(IEnumerable<Gradient> gradients)
+        => Tensor.Reshape(gradients
+            .Select(g => Tensor.Sum(g.First is { } first ? g.Numbers * first : g.Numbers))
+            .Aggregate((a, b) => a + b));
+
     /// <summary>The factor that makes gradients with this sum of squares no larger than the limit.</summary>
     internal static Tensor FactorFor(Tensor squareSum, float limit)
     {
@@ -158,10 +166,12 @@ public sealed class Gradients
         var steps = Graph.Order(targets, Links, loss);
         var needed = new HashSet<Tensor>();
         foreach (var step in steps)
-            if (targets.Contains(step) || (step.Op is not (Op.IsPositive or Op.FirstAt or Op.Round or Op.ByteMatMul or Op.IsEqual or Op.Order) && Links(step).Any(needed.Contains)))
+            if (targets.Contains(step) || ((step.Custom is not null || step.Operation.HasGradient) && Links(step).Any(needed.Contains)))
                 needed.Add(step);
 
-        var totals = new Dictionary<Tensor, Tensor> { [loss] = Tensor.Fill(1, loss.Sizes) };
+        var totals = new Dictionary<Tensor, Tensor>();
+        using (ScopeExit.Undoing(loss))
+            totals[loss] = Tensor.Fill(1, loss.Sizes);
 
         void Add(Tensor to, Func<Tensor> part)
         {
@@ -171,7 +181,8 @@ public sealed class Gradients
 
         foreach (var step in steps.Reverse())
             if (!targets.Contains(step) && needed.Contains(step) && totals.TryGetValue(step, out var g))
-                Spread(step, g, needed.Contains, Add);
+                using (ScopeExit.Undoing(step))
+                    Spread(step, g, needed.Contains, Add);
 
         if (lookups is not null)
             foreach (var target in targets)
@@ -196,187 +207,7 @@ public sealed class Gradients
             return;
         }
 
-        if (t.Op == Op.While)
-        {
-            foreach (var (to, part) in Loop.Gradient(t, g, needed))
-                add(to, () => part);
-            return;
-        }
-
-        Tensor a = t.Inputs[0], b = t.Inputs[^1];
-        switch (t.Op)
-        {
-            case Op.Add:
-                add(a, () => g);
-                add(b, () => g);
-                break;
-            case Op.Subtract:
-                add(a, () => g);
-                add(b, () => -g);
-                break;
-            case Op.Multiply:
-                add(a, () => g * b);
-                add(b, () => g * a);
-                break;
-            case Op.Divide:
-                add(a, () => g / b);
-                add(b, () => -(g * t / b));
-                break;
-            case Op.Scale:
-                add(a, () => g * t.Value);
-                break;
-            case Op.Cos:
-                add(a, () => -(g * Tensor.Sin(a)));
-                break;
-            case Op.Sin:
-                add(a, () => g * Tensor.Cos(a));
-                break;
-            case Op.Power:
-                // 0 where it has no meaning: any number to the power of 0 stays 1, and a number that is not above 0 has no
-                // logarithm.
-                add(a, () => Tensor.Where(Tensor.Equal(b, 0f), 0f, g * b * Tensor.Pow(a, b - 1f)));
-                add(b, () => Tensor.Where(a > 0f, g * t * Tensor.Log(a), 0f));
-                break;
-            case Op.Exp:
-                add(a, () => g * t);
-                break;
-            case Op.Log:
-                add(a, () => g / a);
-                break;
-            case Op.Sqrt:
-                add(a, () => g / t * 0.5f);
-                break;
-            case Op.Sigmoid:
-                add(a, () => g * (t - t * t));
-                break;
-            case Op.Tanh:
-                add(a, () => g * (1f - t * t));
-                break;
-            case Op.CumSum:
-                // A number is part of all sums from its own on: the same sum from the other end.
-                add(a, () => new(Op.CumSum, a.Sizes, [g], [t.Args[0], 1 - t.Args[1]]));
-                break;
-            case Op.Relu:
-                // t is above 0 where a is, and then nobody needs a any more.
-                add(a, () => Tensor.Where(t, g, 0f));
-                break;
-            case Op.Sum:
-                add(a, () => Tensor.Expand(g, a.Sizes));
-                break;
-            case Op.Max:
-                // Numbers that share the first place share the gradient.
-                var top = 1f - (t > a);
-                add(a, () => top / Tensor.Sum(top, t.Args) * g);
-                break;
-            case Op.Broadcast:
-                int[] repeated = [.. Enumerable.Range(0, a.Sizes.Length).Where(i => a.Sizes[i] != t.Sizes[i])];
-                add(a, () => Tensor.Sum(g, repeated));
-                break;
-            case Op.Widen:
-                add(a, () => g);
-                break;
-            case Op.Reshape:
-                add(a, () => Tensor.Reshape(g, a.Sizes));
-                break;
-            case Op.Permute:
-                int[] back = [.. Enumerable.Range(0, t.Args.Length).OrderBy(i => t.Args[i])];
-                add(a, () => Tensor.Permute(g, back));
-                break;
-            case Op.Slice:
-                int after = a.Sizes[t.Args[0]] - t.Args[1] - t.Sizes[t.Args[0]];
-                add(a, () => Tensor.Pad(g, t.Args[0], t.Args[1], after));
-                break;
-            case Op.Pad:
-                add(a, () => Tensor.Slice(g, t.Args[0], t.Args[1], a.Sizes[t.Args[0]]));
-                break;
-            case Op.MatMul:
-                add(a, () => Tensor.MatMul(g, Tensor.Transpose(b)));
-                add(b, () => Tensor.MatMul(Tensor.Transpose(a), g));
-                break;
-
-            case Op.MatMulTransposed:
-                add(a, () => Tensor.MatMul(g, b));
-                add(b, () => Tensor.MatMul(
-                    Tensor.Transpose(Tensor.Reshape(g, -1, b.Sizes[0])), Tensor.Reshape(a, -1, b.Sizes[1])));
-                break;
-
-            case Op.Attend:
-            {
-                // By the rule for a product and for Softmax, from the shares, which are computed again.
-                var (query, key, value) = (t.Inputs[0], t.Inputs[1], t.Inputs[2]);
-                float scale = 1 / MathF.Sqrt(query.Sizes[^1]);
-                Tensor? shares = null, scores = null;
-                Tensor Shares() => shares ??= Tensor.Shares(query, key, t.Args[0] == 1, t.Inputs.Length > 3 ? t.Inputs[3] : null);
-                Tensor Scores()
-                {
-                    if (scores is not null)
-                        return scores;
-                    var wanted = Tensor.MatMul(g, Tensor.Transpose(value));
-                    return scores = Shares() * (wanted - Tensor.Sum(Shares() * wanted, -1)) * scale;
-                }
-                add(query, () => Tensor.MatMul(Scores(), key));
-                add(key, () => Tensor.MatMul(Tensor.Transpose(Scores()), query));
-                add(value, () => Tensor.MatMul(Tensor.Transpose(Shares()), g));
-                break;
-            }
-
-            // All three are plain products, so their gradients are the same three operations again.
-            case Op.Conv:
-                add(a, () => new(Op.ConvInput, a.Sizes, [g, b], t.Args));
-                add(b, () => new(Op.ConvWeight, b.Sizes, [a, g], t.Args));
-                break;
-            case Op.ConvInput:
-                add(a, () => new(Op.Conv, a.Sizes, [g, b], t.Args));
-                add(b, () => new(Op.ConvWeight, b.Sizes, [g, a], t.Args));
-                break;
-            case Op.ConvWeight:
-                add(a, () => new(Op.ConvInput, a.Sizes, [b, g], t.Args));
-                add(b, () => new(Op.Conv, b.Sizes, [a, g], t.Args));
-                break;
-
-            case Op.MaxPool:
-                add(a, () => new(Op.MaxPoolBack, a.Sizes, [a, t, g], t.Args));
-                break;
-            case Op.MaxPoolBack:
-                // Each number got its share of the square's gradient. Which one is the largest does not change.
-                add(b, () =>
-                {
-                    var share = new Tensor(Op.MaxPoolBack, t.Sizes, [a, t.Inputs[1], Tensor.Fill(1, b.Sizes)], t.Args) * g;
-                    int size = t.Args[0];
-                    return Tensor.Reshape(Tensor.Sum(Tensor.Reshape(share, b.Sizes[0], b.Sizes[1], b.Sizes[2], size, b.Sizes[3], size), 3, 5), b.Sizes);
-                });
-                break;
-
-            case Op.Take:
-                add(a, () => new(Op.AddAt, a.Sizes, [g, b]));
-                break;
-            case Op.AddAt:
-                add(a, () => Tensor.Take(g, b));
-                break;
-            case Op.Put:
-            {
-                // With the axis in front, the written places are some rows: their gradient belongs to the values, and the
-                // rest to the target. Which rows depends on the position, so it is Take and AddAt that find them.
-                Tensor values = t.Inputs[1], at = t.Inputs[2];
-                int axis = t.Args[0], length = values.Sizes[axis];
-                int[] front = [axis, .. Enumerable.Range(0, t.Sizes.Length).Where(d => d != axis)];
-                int[] home = [.. Enumerable.Range(0, front.Length).OrderBy(d => front[d])];
-                int rows = t.Sizes[axis], width = t.Length / rows;
-                Tensor Turned() => Tensor.Reshape(Tensor.Permute(g, front), rows, width);
-                Tensor Places() => Tensor.Reshape(Tensor.Range(length) + Tensor.Reshape(at, 1), length);
-                Tensor Returned(Tensor x, Tensor like) => Tensor.Permute(Tensor.Reshape(x, [.. front.Select(d => like.Sizes[d])]), home);
-                add(values, () => Returned(Tensor.Take(Turned(), Places()), values));
-                add(a, () => Returned(
-                    Turned() * (1f - new Tensor(Op.AddAt, [rows, width], [Tensor.Fill(1, length, width), Places()])), a));
-                break;
-            }
-            case Op.Select:
-                add(t.Inputs[1], () => Tensor.Where(a, g, 0f));
-                add(b, () => Tensor.Where(a, 0f, g));
-                break;
-            default:
-                throw new NotSupportedException($"{t.Op} has no gradient.");
-        }
+        t.Operation.Gradient(t, g, needed, add);
     }
 }
 

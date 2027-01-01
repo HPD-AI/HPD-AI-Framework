@@ -8,7 +8,7 @@ public partial class Repeater : Module
 {
     readonly Dense round = new(1);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         Tensor start = Slice(x, 1, 0, 1), times = Slice(x, 1, 1, 1);
         var end = While([start, times * 0f],

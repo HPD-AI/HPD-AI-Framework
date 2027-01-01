@@ -126,6 +126,18 @@ internal sealed unsafe class MlxLibrary
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Keep(sbyte* message, void* data) => _error ??= Marshal.PtrToStringUTF8((nint)message);
 
+    /// <summary>
+    /// The most bytes that MLX's arrays have taken at once since the last time this was asked to start again, for the tests.
+    /// </summary>
+    internal static unsafe long PeakMemory(bool restart = false)
+    {
+        nuint peak;
+        Check(mlx_get_peak_memory(&peak), "read the memory");
+        if (restart)
+            Check(mlx_reset_peak_memory(), "count memory");
+        return (long)peak;
+    }
+
     /// <summary>Throws what MLX said, if a call did not succeed.</summary>
     public static void Check(int status, string what)
     {

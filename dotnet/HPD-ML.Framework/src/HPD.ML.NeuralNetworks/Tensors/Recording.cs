@@ -12,6 +12,8 @@ internal sealed class Recording : IDisposable
     private readonly List<Stored> _shaped = [];
     private int _loops;
     private bool _complete;
+    // A recording inside another one begins outside every call.
+    private readonly ScopeExit _around = ScopeExit.Outside();
 
     public Recording(bool training)
     {
@@ -22,6 +24,12 @@ internal sealed class Recording : IDisposable
     public static Recording? Current => _current;
 
     public bool Training { get; }
+
+    /// <summary>The network whose training step this is, or null.</summary>
+    public Module? Network { get; set; }
+
+    /// <summary>How often each module has been called outside all others.</summary>
+    public Dictionary<Module, int> Calls { get; } = [];
 
     /// <summary>In how many bits matrix products may be computed.</summary>
     public Precision Precision { get; init; }
@@ -36,6 +44,9 @@ internal sealed class Recording : IDisposable
 
     /// <summary>What each cache holds at this point of the step, in the order of first use. Leaf is what it held before.</summary>
     public Dictionary<Cache, (Tensor Leaf, Tensor Now)> Caches { get; } = [];
+
+    /// <summary>In which call of a module each was first asked for, by which it is named.</summary>
+    public Dictionary<Cache, Scope?> CacheScopes { get; } = [];
 
     /// <summary>What each stored value holds at this point of the step, in the order of first use.</summary>
     public Dictionary<Stored, Tensor> Now { get; } = [];
@@ -114,6 +125,7 @@ internal sealed class Recording : IDisposable
     public void Dispose()
     {
         _current = _outer;
+        _around.Dispose();
         // A step that failed, perhaps because of a wrong input, must not decide the shape of the weights.
         if (!_complete)
             _shaped.ForEach(s => s.ForgetShape());
@@ -126,15 +138,23 @@ internal sealed class Recording : IDisposable
 /// <param name="Room">For how many rows <paramref name="Lines"/> and <paramref name="Numbers"/> have room, 0 if there are none.</param>
 /// <param name="Lines">The input for the lines of the rows that wait, or null.</param>
 /// <param name="Numbers">The input for their numbers, or null.</param>
-/// <param name="NewLines">The lines of this batch.</param>
+/// <param name="NewLines">The lines of this batch, or null if it does not use the weight.</param>
 /// <param name="NewNumbers">Their numbers.</param>
 /// <param name="Apply">1 when the update is made, and then nothing waits any more.</param>
 internal sealed record Waiting(
-    Optimizer.Memory Memory, int Room, Tensor? Lines, Tensor? Numbers, Tensor NewLines, Tensor NewNumbers, Tensor Apply);
+    Optimizer.Memory Memory, int Room, Tensor? Lines, Tensor? Numbers, Tensor? NewLines, Tensor? NewNumbers, Tensor Apply);
 
 /// <summary>What one call of Update did.</summary>
+/// <param name="By">The optimizer.</param>
+/// <param name="Late">
+/// The same as <paramref name="Written"/> for each weight that this batch does not use, which is changed only if an
+/// earlier one did: <c>Due</c> is 1 then.
+/// </param>
 /// <param name="Written">The weights and what is remembered about them, which only change if the step is applied.</param>
 /// <param name="Given">The sum of the squares of its gradients.</param>
 /// <param name="Used">The same of those that change the weights: of the added up ones, if they were added up.</param>
 /// <param name="Apply">Null to change the weights now, and else 1 when it does and 0 when it only adds up.</param>
-internal sealed record Updated(List<Stored> Written, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate);
+/// <param name="Gradients">The gradients it takes of whole weights, added up over the batches if they are.</param>
+internal sealed record Updated(
+    Optimizer By, List<Stored> Written, List<(List<Stored> Written, Tensor Due)> Late, Tensor Given, Tensor Used, Tensor? Apply, Tensor Loss, Tensor? Rate,
+    List<(Weight Weight, Tensor Gradient)> Gradients);
