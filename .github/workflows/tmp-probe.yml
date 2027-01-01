@@ -36,12 +36,12 @@ jobs:
         run: |
           $probe = 'dotnet/HPD-Environment.Framework/test/Probe'
           dotnet publish $probe -c Release -r win-${{ matrix.arch }} --self-contained -o C:\theirs; if ($LASTEXITCODE) { exit 1 }
-          Add-Type 'using System; using System.Runtime.InteropServices; public static class C { [DllImport("component.dll", EntryPoint="mxc_telemetry_metadata_v1")] static extern IntPtr F(); public static string Group() => Marshal.PtrToStringUTF8(F()).Split((char)59)[1]; }'
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class C { [DllImport("component.dll", EntryPoint="mxc_telemetry_metadata_v1")] static extern IntPtr F(); public static string Group() => Marshal.PtrToStringUTF8(F()).Split((char)59)[1]; public static int Find(byte[] all, byte[] what) => all.AsSpan().IndexOf(what); }'
           Copy-Item $env:RUNNER_TEMP/component/${{ matrix.arch }}/mxc_telemetry.dll "$env:SystemRoot\System32\component.dll"
           $group = [Guid]::Parse([C]::Group()).ToByteArray()
           $found = @{}
           foreach ($one in @{ n = 'theirs'; f = 'C:\theirs\mxc_ffi.dll' }, @{ n = 'ours'; f = "$env:RUNNER_TEMP/ours/mxc_ffi.dll" }) {
-            $bytes = [IO.File]::ReadAllBytes($one.f); $at = [MemoryExtensions]::IndexOf([ReadOnlySpan[byte]]$bytes, [ReadOnlySpan[byte]]$group)
+            $bytes = [IO.File]::ReadAllBytes($one.f); $at = [C]::Find($bytes, $group)
             $found[$one.n] = $at -ge 0; "RESULT $($one.n): $([math]::Round($bytes.Length / 1MB, 1)) MB, Microsoft's group for reports is in it: $($at -ge 0), signed: $((Get-AuthenticodeSignature $one.f).Status)"
           }
           if (-not $found.theirs) { throw 'the check finds nothing in the published library either' }
@@ -59,6 +59,14 @@ jobs:
       - name: Tools
         if: matrix.arch == 'arm64'
         run: node "$env:ProgramFiles\probe\drive.mjs" tools parents
+      - name: A program for the .NET that is part of Windows
+        if: matrix.arch == 'arm64'
+        run: |
+          $to = "$env:ProgramFiles\probe"; $env:QUIET = '1'
+          Set-Content fx.cs 'class P { static void Main() { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); var c = new System.Net.Sockets.TcpClient(); c.Connect((System.Net.IPEndPoint)l.LocalEndpoint); var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/d /c echo child") { UseShellExecute = false, RedirectStandardOutput = true }); System.Console.WriteLine(p.StandardOutput.ReadToEnd() + System.Environment.Version + " connected " + c.Connected + ", ready after " + (int)(System.DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds + " ms"); } }'
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:$to\fx.exe fx.cs
+          "RESULT outside: $((& $to\fx.exe) -join ' ')"
+          foreach ($n in 1..4) { node $to\refused.mjs "fx$n" $to\fx.exe; node $to\refused.mjs "cmd$n" "$env:SystemRoot\System32\cmd.exe" /d /c echo hi }
       - name: Ways out
         if: matrix.arch == 'arm64'
         run: '& "$env:ProgramFiles\probe\probe.exe" escapes'
