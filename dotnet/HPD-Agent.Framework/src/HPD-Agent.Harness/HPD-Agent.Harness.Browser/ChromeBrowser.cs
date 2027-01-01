@@ -51,8 +51,10 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                         // Its pipe and not a port: nothing else in the sandbox or on the machine can use it.
                         "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
                         "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                        // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
+                        "--disable-breakpad", "--use-mock-keychain",
                         // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
-                        "--disable-in-process-stack-traces",
+                        "--enable-logging=stderr", "--disable-in-process-stack-traces",
                         .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
                         "about:blank",
                     ],
