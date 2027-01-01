@@ -11,9 +11,9 @@ public sealed class LinuxHomeLayerTests : IDisposable
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
-    // Not in /tmp, which a sandbox has for itself. The name has what separates mount options.
+    // Not in /tmp, which a sandbox has for itself. The name has what separates mount options, where a name may have it.
     private readonly string _home = Directory.CreateDirectory(
-        Path.Combine(AppContext.BaseDirectory, "home, with: a\\name " + Guid.NewGuid().ToString("N"))).FullName;
+        Path.Combine(AppContext.BaseDirectory, (OperatingSystem.IsWindows() ? "home " : "home, with: a\\name ") + Guid.NewGuid().ToString("N"))).FullName;
     private readonly List<string> _units = [];
 
     public LinuxHomeLayerTests() => File.WriteAllText(Path.Combine(_home, ".settings"), "user's");
@@ -171,7 +171,7 @@ public sealed class LinuxHomeLayerTests : IDisposable
         (await RunAsync(sandboxes, unit, "python3 meet.py 2>&1 | tail -1")).Should().Be("met\n");
     }
 
-    [Theory]
+    [SkippableTheory]
     [InlineData("/", null)]
     [InlineData("/tmp", null)]
     [InlineData("/var/tmp/someone", null)]
@@ -181,15 +181,14 @@ public sealed class LinuxHomeLayerTests : IDisposable
     [InlineData("/usr/", "/usr")]
     public void AHomeFolder_IsOneThatCanHaveALayer(string? home, string? expected)
     {
-        if (!OperatingSystem.IsWindows())
-            LinuxHomeLayer.FindHome(home).Should().Be(expected);
+        Skip.IfNot(OperatingSystem.IsLinux(), "Elsewhere /tmp is a link, or is not there.");
+        LinuxHomeLayer.FindHome(home).Should().Be(expected);
     }
 
-    [Fact]
+    [SkippableFact]
     public void MountsInTheHomeFolder_AreFound_TheOutermostOnes()
     {
-        if (OperatingSystem.IsWindows())
-            return;
+        Skip.If(OperatingSystem.IsWindows(), "Linux only.");
         LinuxHomeLayer.MountsIn("/home/a",
         [
             "21 1 0:20 / / rw - ext4 /dev/a rw",
