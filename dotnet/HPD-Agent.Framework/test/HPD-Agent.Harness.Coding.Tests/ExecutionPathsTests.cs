@@ -59,6 +59,15 @@ public sealed class ExecutionPathsTests
         }
     }
 
+    [Theory]
+    [InlineData("/workspace", "/workspace", true)]
+    [InlineData("/workspace/app/../lib", "/workspace/", true)]
+    [InlineData("/workspace-other", "/workspace", false)]
+    [InlineData("/workspace/../etc", "/workspace", false)]
+    [InlineData("/Workspace/app", "/workspace", false)]
+    [InlineData("/etc", "/", true)]
+    public void AFolder_HoldsWhatIsInIt(string path, string folder, bool inside) => Assert.Equal(inside, ExecutionPaths.IsWithin(path, folder));
+
     [Fact]
     public void OnWindows_ItsOwnPathsAreStillItsOwn()
     {
@@ -71,5 +80,7 @@ public sealed class ExecutionPathsTests
         Assert.Equal(@"C:\app", ExecutionPaths.Directory(@"C:\app\App.csproj"));
         Assert.True(ExecutionPaths.Same(@"C:\App\x", @"c:\app\X"));
         Assert.False(ExecutionPaths.Same("/workspace/A", "/workspace/a"));
+        Assert.True(ExecutionPaths.IsWithin("c:/users/me/app/sub", @"C:\Users\me\App"));
+        Assert.False(ExecutionPaths.IsWithin(@"C:\Users\me\App2", @"C:\Users\me\App"));
     }
 }

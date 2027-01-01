@@ -1,4 +1,4 @@
-name: Windows sandbox probe
+name: Windows debuggers
 
 on:
   push:

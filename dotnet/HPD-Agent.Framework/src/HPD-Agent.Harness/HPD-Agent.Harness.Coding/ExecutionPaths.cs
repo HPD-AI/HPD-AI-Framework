@@ -31,6 +31,16 @@ internal static class ExecutionPaths
     public static bool Same(string left, string right) => string.Equals(
         Full(left), Full(right), OperatingSystem.IsWindows() && !IsForeign(left) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    /// <summary>Whether a full path is this folder or somewhere in it.</summary>
+    public static bool IsWithin(string path, string folder)
+    {
+        if (Same(path, folder))
+            return true;
+        (path, folder) = (Full(path), Full(folder));
+        char end = IsForeign(folder) ? '/' : Path.DirectorySeparatorChar;
+        return path.StartsWith(folder.TrimEnd(end) + end, OperatingSystem.IsWindows() && !IsForeign(folder) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     /// <summary>The address of a file or folder, as language servers and editors name it.</summary>
     public static string ToUri(string path) => IsForeign(path) ? Unix.ToUri(path) : new Uri(Full(path)).AbsoluteUri;
 

@@ -151,18 +151,9 @@ public interface IDebugAdapterFactory
         CancellationToken cancellationToken = default);
 }
 
-public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
+public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolResolver) : IDebugAdapterFactory
 {
-    private readonly IDebugAdapterToolResolver _toolResolver;
-    private readonly IDebugWorkspaceCanonicalizer _workspaceCanonicalizer;
-
-    public StandardDebugAdapterFactory(
-        IDebugAdapterToolResolver toolResolver,
-        IDebugWorkspaceCanonicalizer? workspaceCanonicalizer = null)
-    {
-        _toolResolver = toolResolver;
-        _workspaceCanonicalizer = workspaceCanonicalizer ?? new LexicalDebugWorkspaceCanonicalizer();
-    }
+    private readonly IDebugAdapterToolResolver _toolResolver = toolResolver;
 
     public async ValueTask<DebugAdapterAvailability> ProbeAsync(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken = default)
     {
@@ -255,9 +246,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             ProcessSandbox = context.ProcessSandbox,
             ExecutionTarget = processExecution.ExecutionTarget,
             ProjectDirectory = context.ProjectDirectory,
-            CanonicalWorkingDirectory = _workspaceCanonicalizer.Canonicalize(
-                workingDirectory,
-                context.TargetPlatform),
+            CanonicalWorkingDirectory = ExecutionPaths.Full(workingDirectory),
             AuthorizationScope = context.AuthorizationScope,
             FilteredEnvironment = FreezeEnvironment(context),
             Transport = descriptor.Port is { } port ? Adapters.DebugPortRelays.Through(port.Relay, transport) : transport,

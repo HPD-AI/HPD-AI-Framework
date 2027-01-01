@@ -316,6 +316,9 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 {
                     ["DOTNET_CLI_HOME"] = EnvironmentPrograms.OnWindows(request.ProcessExecution) ? null : "/tmp/hpd-dotnet-cli-home",
                     ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+                    // Each of these would write in the home folder or ask for the registry, which a sandbox on Windows does not allow.
+                    ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false",
+                    ["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false",
                     ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
                     ["DOTNET_NOLOGO"] = "1",
                     ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
