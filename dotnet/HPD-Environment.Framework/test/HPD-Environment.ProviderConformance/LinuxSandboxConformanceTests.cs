@@ -111,6 +111,27 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal((0, "works\n"), await RunAsync(access, "printf '#!/bin/sh\necho works\n' > /tmp/built && chmod +x /tmp/built && /tmp/built"));
     }
 
+    /// <summary>Compilers and package managers keep their caches there, and fail when they cannot.</summary>
+    [SkippableFact]
+    public async Task WhatACommandWritesAtHome_StaysInItsSandbox()
+    {
+        RequireLinuxSandbox();
+        var environment = Create(Project);
+        environment.Sandboxes["one"] = new();
+        environment.Sandboxes["two"] = new();
+        await using var session = await OpenAsync(environment);
+        var one = await session.ForAgentAsync(new() { Sandbox = "one" });
+        var two = await session.ForAgentAsync(new() { Sandbox = "two" });
+        string name = ".hpd-home-test-" + Guid.NewGuid().ToString("N");
+
+        Assert.Equal((0, ""), await RunAsync(one, $"mkdir ~/{name} && echo built > ~/{name}/part"));
+
+        Assert.Equal((0, "built\n"), await RunAsync(one, $"cat ~/{name}/part"));
+        Assert.Equal((0, "none\n"), await RunAsync(two, $"[ -e ~/{name} ] || echo none"));
+        if (System.Environment.GetEnvironmentVariable("HOME") is { } home)
+            Assert.False(Directory.Exists(Path.Combine(home, name)));
+    }
+
     [SkippableFact]
     public async Task ACommand_CannotTouchTheProcessesOfAnotherSandbox()
     {

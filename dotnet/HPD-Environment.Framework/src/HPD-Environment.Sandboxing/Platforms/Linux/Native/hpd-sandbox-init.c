@@ -9,6 +9,8 @@
  *                         [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
+ *        hpd-sandbox-init --hold-home HOME CHANGES WORK LAYER, outside the sandboxes, for one of them
+ *        hpd-sandbox-init --with-home PROCESS DEVICE LAYER PROGRAM [ARGUMENT]..., which becomes the program that starts a sandbox
  *
  * As process 1 of the sandbox's process namespace (bwrap --as-pid-1) it takes everything else with it when it ends. It cannot be traced,
  * because it is without the command's restrictions. A signal it gets goes to the command.
@@ -24,8 +26,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -52,6 +57,7 @@
 #include <linux/unix_diag.h>
 #include <netinet/tcp.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/uio.h>
 
@@ -944,9 +950,79 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
     }
 }
 
+/* ---- A home folder that can be written ---- */
+
+static int open_folder(const char *path) {
+    int folder = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (folder < 0)
+        fail(path);
+    return folder;
+}
+
+/*
+ * Keeps a layer over the home folder mounted, in a mount namespace bubblewrap made for this process, until its input ends. What is read
+ * comes from the home folder and what is written goes to another. It is not mounted over the home folder itself: a folder in there that the
+ * sandbox was given would be taken from the layer too, and what is written to it would not arrive.
+ *
+ * Every command of the sandbox enters this namespace. A layer of its own for each, over the same two folders, is not defined.
+ */
+static _Noreturn void hold_home(char *folders[]) {
+    /* By number, because a path may have characters that separate the options. */
+    char options[200];
+    snprintf(options, sizeof options, "userxattr,lowerdir=/proc/self/fd/%d,upperdir=/proc/self/fd/%d,workdir=/proc/self/fd/%d",
+        open_folder(folders[0]), open_folder(folders[1]), open_folder(folders[2]));
+    struct statvfs layer;
+    struct stat root;
+    if (mount("overlay", folders[3], "overlay", MS_NOSUID | MS_NODEV, options) != 0)
+        fail("cannot make a layer over the home folder");
+    if (statvfs(folders[3], &layer) != 0 || stat(folders[3], &root) != 0)
+        fail(folders[3]);
+    if (layer.f_flag & ST_RDONLY) {
+        errno = EROFS;
+        fail("cannot make a layer over the home folder");
+    }
+    /* In a container a sandbox sees this process in /proc, and through it the files without what hides some of them. */
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0)
+        fail("cannot protect the home folder");
+    printf("%d %llu\n", getpid(), (unsigned long long)root.st_dev);
+    fflush(stdout);
+    char nothing;
+    while (read(STDIN_FILENO, &nothing, 1) < 0 && errno == EINTR)
+        ;
+    _exit(0);
+}
+
+/* Becomes the program, in the namespace of the process that holds the home folder. */
+static _Noreturn void with_home(const char *holder, const char *device, const char *layer, char *program[]) {
+    char path[64], directory[PATH_MAX];
+    struct stat own, other, root;
+    if (!getcwd(directory, sizeof directory))
+        fail("getcwd");
+    int process = (int)syscall(SYS_pidfd_open, atoi(holder), 0);
+    snprintf(path, sizeof path, "/proc/%d/ns/user", atoi(holder));
+    if (process < 0 || stat("/proc/self/ns/user", &own) != 0 || stat(path, &other) != 0)
+        fail("the sandbox's home folder is gone");
+    if (setns(process, CLONE_NEWNS | (own.st_ino == other.st_ino ? 0 : CLONE_NEWUSER)) != 0)
+        fail("cannot use the sandbox's home folder");
+    /* A number is used again, and without the layer the home folder itself would be written. */
+    if (stat(layer, &root) != 0 || root.st_dev != strtoull(device, NULL, 10)) {
+        errno = ENOENT;
+        fail("the sandbox's home folder is gone");
+    }
+    if (chdir(directory) != 0)
+        fail(directory);
+    close(process);
+    execvp(program[0], program);
+    fail(program[0]);
+}
+
 int main(int argc, char *argv[]) {
     if (argc == 2 && strcmp(argv[1], "--check") == 0)
         return 0;
+    if (argc == 6 && strcmp(argv[1], "--hold-home") == 0)
+        hold_home(&argv[2]);
+    if (argc > 5 && strcmp(argv[1], "--with-home") == 0)
+        with_home(argv[2], argv[3], argv[4], &argv[5]);
 
     /* What was left open outside is not for the command. Kernels before 5.9 cannot do this; there it is only a pipe of bubblewrap's. */
     syscall(SYS_close_range, 3, ~0U, 0);

@@ -3,6 +3,7 @@
  * becomes the sandbox the helper answers with. The rest of its standard input is the command's.
  *
  * Usage: hpd-sandbox-run SOCKET
+ *        hpd-sandbox-run --map-users BUBBLEWRAP [ARGUMENT]..., which becomes bubblewrap with all the users there are here
  *
  * A request is its length, four bytes with the lowest first, and that many bytes. The answer is a list of texts, each ended by a zero byte:
  *   "run", a number, that many arguments, a number, and that many times "NAME=value", or "NAME" for a variable to take away;
@@ -247,7 +248,28 @@ static int carry(const char *path) {
     return 0;
 }
 
+static int become_with_users(char *command[], int count) {
+    char **program = command;
+    /* The helper, which starts this one for itself as well, lets its children go unnoticed, and that is inherited. */
+    signal(SIGCHLD, SIG_DFL);
+    if (geteuid() == 0) {
+        program = room(NULL, ((size_t)count + 8) * sizeof *program);
+        int length = 0;
+        program[length++] = command[0];
+        for (char **extra = start_mapping(); *extra != NULL; extra++)
+            program[length++] = *extra;
+        for (int i = 1; i < count; i++)
+            program[length++] = command[i];
+        program[length] = NULL;
+    }
+    execv(program[0], program);
+    fail(program[0]);
+    return FAILED;
+}
+
 int main(int argc, char *argv[]) {
+    if (argc > 2 && strcmp(argv[1], "--map-users") == 0)
+        return become_with_users(&argv[2], argc - 2);
     if (argc != 2) {
         fprintf(stderr, "Usage: %s SOCKET\n", argv[0]);
         return FAILED;
@@ -279,13 +301,8 @@ int main(int argc, char *argv[]) {
     int count = atoi(next_text()), length = 0;
     if (count < 1)
         stop("the sandbox helper", "its answer names no program");
-    char **command = room(NULL, ((size_t)count + 8) * sizeof *command);
-    command[length++] = next_text();
-    if (geteuid() == 0) {
-        for (char **extra = start_mapping(); *extra != NULL; extra++)
-            command[length++] = *extra;
-    }
-    for (int i = 1; i < count; i++)
+    char **command = room(NULL, ((size_t)count + 1) * sizeof *command);
+    while (length < count)
         command[length++] = next_text();
     command[length] = NULL;
     for (int i = atoi(next_text()); i > 0; i--) {

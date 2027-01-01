@@ -152,6 +152,7 @@ public sealed class HostProcessPrivateTempTests : IAsyncLifetime
         (await InView("ls -A / | tr '\\n' ' '")).Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Should().NotContain(["home", "root", "run", "mnt", "media", "srv"]);
         (await InView("ls -A /var")).Should().Be("tmp", "/var holds only the unit's private /var/tmp");
+        (await InView("touch ~/note && echo ~")).Should().Be("/tmp", "a program needs a home folder it can write in");
         (await InView("find / \\( -path /proc -o -path /tmp -o -path /dev -o -path /sys \\) -prune -o -type s -print 2>/dev/null | head -1"))
             .Should().BeEmpty("no host socket exists in the view");
         // The same process under the whole-host view sees /home (when the host has one).

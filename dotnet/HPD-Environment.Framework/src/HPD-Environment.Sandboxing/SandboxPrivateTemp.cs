@@ -2,6 +2,7 @@ namespace HPD.Environment.Sandboxing;
 
 using System.Text;
 using HPD.Environment.Contracts;
+using HPD.Environment.Sandboxing.Platforms.Linux;
 
 /// <summary>
 /// The temporary directory of one execution unit, created with the unit and deleted with it. On Linux every
@@ -31,8 +32,11 @@ internal static class SandboxPrivateTemp
 
     public static string VarTmp(string root) => Path.Combine(root, "var-tmp");
 
+    /// <summary>Deletes them, and on Linux what the unit wrote in its home folder.</summary>
     public static void Delete(string root)
     {
+        if (!OperatingSystem.IsWindows())
+            LinuxHomeLayer.Delete(root);
         try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
