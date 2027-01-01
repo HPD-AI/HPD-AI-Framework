@@ -34,7 +34,7 @@ jobs:
 
   windows:
     name: look
-    strategy: { fail-fast: false, matrix: { part: [pipe, tests] } }
+    strategy: { fail-fast: false, matrix: { part: [stuck, tests] } }
     needs: sandbox-programs
     # It has a version of WSL that Podman can use; windows-2022 has not.
     runs-on: windows-2025
@@ -69,32 +69,22 @@ jobs:
           podman machine start
           docker version; docker info
       - run: podman pull -q "$HPD_CONTAINER_IMAGE"
-      - if: matrix.part == 'pipe'
-        shell: python
-        run: |
-          import subprocess, threading, time, os
-          engine = ["docker", "--host", "npipe:////./pipe/podman-machine-default"]
-          def run(what, seconds=15, **more):
-              began = time.time()
-              try:
-                  r = subprocess.run(what, capture_output=True, timeout=seconds, **more)
-                  return f"exit {r.returncode}, {len(r.stdout)} bytes, {time.time()-began:.1f} s {r.stderr[:200]!r}"
-              except subprocess.TimeoutExpired as late: return f"STUCK after {seconds} s, {len(late.stdout or b'')} bytes came"
-          print(run(["docker", "version"]), flush=True)
-          def many(cli, count, size, command):
-              name = "probe"; subprocess.run(["podman", "rm", "-f", "-t", "0", name], capture_output=True, timeout=60)
-              subprocess.run(["podman", "run", "-d", "--name", name, os.environ["HPD_CONTAINER_IMAGE"], "sleep", "3600"], capture_output=True, timeout=60)
-              results = [None] * count
-              def one(i): results[i] = run([*cli, "exec", "-i", name, *command], 30, input=b"x" * size)
-              threads = [threading.Thread(target=one, args=(i,)) for i in range(count)]
-              [t.start() for t in threads]; [t.join() for t in threads]
-              print(cli[0], count, "at once,", size, "bytes,", command, "\n  ", "\n   ".join(results), flush=True)
-              print("   then docker ps:", run([*engine, "ps", "-q"]), "| podman ps:", run(["podman", "ps", "-q"]), flush=True)
-          for cli in (["podman"], engine):
-              for count, size, command in [(1, 10, ["cat"]), (1, 200_000, ["cat"]), (1, 2_000_000, ["sh", "-c", "cat > /dev/null"]), (1, 2_000_000, ["cat"]), (4, 2_000_000, ["cat"]), (4, 2_000_000, ["cat"])]:
-                  many(cli, count, size, command)
+      - working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
+        run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
       - if: matrix.part == 'tests'
         working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
+        run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~DockerEnvironmentTests&FullyQualifiedName!~AService_ConnectsToThePorts" --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - if: matrix.part == 'stuck'
+        working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
         run: |
-          dotnet build -f net11.0 -v q -clp:ErrorsOnly
-          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~DockerEnvironmentTests&FullyQualifiedName!~AService_ConnectsToThePorts" --blame-hang-timeout 3m --logger "console;verbosity=normal"
+          dotnet tool install -g dotnet-stack > /dev/null
+          ( timeout 300 dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~AService_ConnectsToThePorts" --logger "console;verbosity=normal" > out.txt 2>&1; echo "test ended $?" >> out.txt ) &
+          sleep 50; echo "== after 50 s"; tail -30 out.txt
+          docker='docker --host npipe:////./pipe/podman-machine-default'
+          echo "== docker ps"; timeout 15 $docker ps || echo STUCK
+          echo "== podman ps"; timeout 15 podman ps || echo STUCK
+          echo "== clients"; powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='docker.exe' or Name='testhost.exe'\" | ForEach-Object { '{0} {1}' -f \$_.ProcessId, \$_.CommandLine }"
+          echo "== in the machine"; timeout 40 podman machine ssh 'ps -eo pid,ppid,stat,wchan:25,args --forest | grep -v "\[" | tail -60; journalctl --no-pager -n 40 | cut -c1-200' || echo STUCK
+          id=$(powershell -NoProfile -Command "(Get-Process testhost).Id" | tr -d '\r' | head -1)
+          echo "== test $id"; timeout 60 dotnet-stack report -p "$id" | grep -v "System.Threading.*Wait\|^ *$" | head -150
+          sleep 45; echo "== end"; tail -40 out.txt

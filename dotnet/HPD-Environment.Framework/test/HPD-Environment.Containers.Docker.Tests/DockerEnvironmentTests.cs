@@ -15,6 +15,8 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
     protected override bool OffersPorts => true;
 
+    protected override bool CommandsRunOnWindows => false;
+
     protected override void RequireProvider()
     {
         Skip.If(string.IsNullOrWhiteSpace(Image), "Set HPD_CONTAINER_IMAGE to an image with a POSIX shell.");
@@ -400,6 +402,9 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
         Assert.Equal("made\n", File.ReadAllText(Path.Combine(Project, "made.txt")));
         Assert.Equal("same", File.ReadAllText(locked));
+        Assert.True(File.GetAttributes(locked).HasFlag(FileAttributes.ReadOnly));
+        // Windows deletes no file that is read-only.
+        File.SetAttributes(locked, FileAttributes.Normal);
         if (!OperatingSystem.IsWindows())
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute,
                 File.GetUnixFileMode(Path.Combine(Project, "run.sh")));
