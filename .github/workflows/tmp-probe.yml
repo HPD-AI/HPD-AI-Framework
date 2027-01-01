@@ -36,3 +36,4 @@ jobs:
       - run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0 --logger "console;verbosity=normal"
       - if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
+# 2
