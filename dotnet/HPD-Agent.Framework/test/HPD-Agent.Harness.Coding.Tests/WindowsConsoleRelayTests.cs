@@ -14,6 +14,7 @@ public sealed class WindowsConsoleRelayTests
         $client = [Net.Sockets.TcpClient]::new('127.0.0.1', [int]$args[$at + 1]); $stream = $client.GetStream()
         $asked = [byte[]]::new(4096); $count = $stream.Read($asked, 0, 4096)
         if ($args -contains '--early') { [Console]::Out.Write('early '); [Console]::Out.Flush(); [Threading.Thread]::Sleep(500) }
+        if ($args -contains '--silent') { $client.Close(); [Threading.Thread]::Sleep(5000); exit }
         function Say($text, $extra) {
           $bytes = [Text.Encoding]::UTF8.GetBytes("${extra}Content-Length: $([Text.Encoding]::UTF8.GetByteCount($text))`r`n`r`n$text")
           $stream.Write($bytes, 0, 9); $stream.Flush(); [Threading.Thread]::Sleep(50); $stream.Write($bytes, 9, $bytes.Length - 9); $stream.Flush()
@@ -49,10 +50,12 @@ public sealed class WindowsConsoleRelayTests
         said.IndexOf("terminated", StringComparison.Ordinal).Should().BePositive().And.BeLessThan(said.LastIndexOf("\"output\":\".", StringComparison.Ordinal));
     }
 
-    [WindowsOrPowerShellFact]
-    public async Task Who_connects_without_the_token_is_not_listened_to()
+    [WindowsOrPowerShellTheory]
+    [InlineData("--wrong")]
+    [InlineData("--silent")]
+    public async Task Who_connects_without_the_token_is_not_listened_to(string token)
     {
-        var (said, errors) = await RunAsync("--wrong", "--early");
+        var (said, errors) = await RunAsync(token, "--early");
 
         said.Should().BeEmpty();
         errors.Should().Be("Something else than the debugger connected.");
@@ -105,5 +108,14 @@ public sealed class WindowsOrPowerShellFactAttribute : FactAttribute
     public WindowsOrPowerShellFactAttribute()
     {
         if (Shell is null) Skip = "Needs PowerShell.";
+    }
+}
+
+/// <summary><see cref="WindowsOrPowerShellFactAttribute"/> with data.</summary>
+public sealed class WindowsOrPowerShellTheoryAttribute : TheoryAttribute
+{
+    public WindowsOrPowerShellTheoryAttribute()
+    {
+        if (WindowsOrPowerShellFactAttribute.Shell is null) Skip = "Needs PowerShell.";
     }
 }

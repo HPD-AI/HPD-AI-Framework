@@ -48,6 +48,7 @@ if (-not ((Get-Command dotnet -ErrorAction SilentlyContinue) -and ((dotnet --lis
     & "$work\dotnet-install.ps1" -Channel 11.0 -InstallDir "$work\dotnet" | Out-Null
     $env:DOTNET_ROOT = "$work\dotnet"
     $env:PATH = "$work\dotnet;$env:PATH"
+    if (-not ((Get-Command dotnet -ErrorAction SilentlyContinue) -and ((dotnet --list-sdks) -match '^11\.'))) { Stop-Here 'The .NET SDK could not be installed.' }
 }
 $env:DOTNET_NOLOGO = '1'; $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 

@@ -78,10 +78,12 @@ internal static class EnvironmentPrograms
                         if (await FileAsync(workspace, place, project + "/" + file, cancellationToken).ConfigureAwait(false) is { } path)
                             found.Add(path);
         if (onPath)
-            // Not where.exe, which lists folders and so finds nothing in those a sandbox was only let into.
+            // Not where.exe, which lists folders and so finds nothing in those a sandbox was only let into. The names have quotes, which cmd.exe
+            // would not understand in an argument.
             found.AddRange(Lines(await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
-                ["/d", "/c", $"for %i in ({string.Join(' ', names.SelectMany(WindowsNames))}) do @echo(%~$PATH:i"],
-                workspace.Paths.ToExecutionPath(start).Value, cancellationToken).ConfigureAwait(false)));
+                ["/d", "/c", "for %i in (%HPD_NAMES%) do @echo(%~$PATH:i"],
+                workspace.Paths.ToExecutionPath(start).Value, cancellationToken,
+                variables: new Dictionary<string, string?> { ["HPD_NAMES"] = string.Join(' ', names.SelectMany(WindowsNames).Select(static name => $"\"{name}\"")) }).ConfigureAwait(false)));
         return found;
     }
 

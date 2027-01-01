@@ -95,7 +95,10 @@ internal static class WindowsConsoleRelay
             $i = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($reads[0], $(if ($known) { $reads[1] } else { $never }), $(if ($known) { $reads[2] } else { $never }), $client))
             if ($i -eq 3) { break }
             if ($i -gt 0) { Pass $i; continue }
-            if ($reads[0].IsFaulted -or $reads[0].Result -le 0) { Drain; break }
+            if ($reads[0].IsFaulted -or $reads[0].Result -le 0) {
+              if (-not $known) { [Console]::Error.Write('Something else than the debugger connected.'); exit 1 }
+              Drain; break
+            }
             $count = $reads[0].Result
             $all = [byte[]]::new($rest.Length + $count)
             [Array]::Copy($rest, $all, $rest.Length); [Array]::Copy($buffers[0], 0, $all, $rest.Length, $count)

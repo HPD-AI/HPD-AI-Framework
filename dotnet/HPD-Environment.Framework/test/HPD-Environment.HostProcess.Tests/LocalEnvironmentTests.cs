@@ -130,6 +130,8 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         var result = await StartAsync("two words", "three");
 
         Assert.Equal("[two words][three]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+        result = await StartAsync("a=b;c", "!PATH!");
+        Assert.Equal("[a=b;c][!PATH!]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
         // cmd.exe would take what follows for a command of its own.
         await Assert.ThrowsAsync<ArgumentException>(() => StartAsync("one&whoami"));
 

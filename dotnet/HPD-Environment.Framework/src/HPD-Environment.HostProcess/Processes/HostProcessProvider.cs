@@ -616,14 +616,17 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     private static (string Executable, string CommandLine) WindowsCommandLine(string executable, IReadOnlyList<string> arguments)
     {
         var command = HostCommand.Resolve([executable, .. arguments]);
-        return (command[0], string.Join(" ", command.Select(QuoteWindowsArgument)));
+        bool batch = command is [_, _, _, "/c", "call", ..];
+        // A batch file takes an argument apart at these signs when it has no quotes.
+        return (command[0], string.Join(" ", command.Select((argument, index) =>
+            batch && index > 4 && argument.AsSpan().IndexOfAny("=,;") >= 0 ? AlwaysQuoteWindowsArgument(argument) : QuoteWindowsArgument(argument))));
     }
 
-    internal static string QuoteWindowsArgument(string argument)
-    {
-        if (argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"'))
-            return argument;
+    internal static string QuoteWindowsArgument(string argument) =>
+        argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c == '"') ? argument : AlwaysQuoteWindowsArgument(argument);
 
+    private static string AlwaysQuoteWindowsArgument(string argument)
+    {
         var quoted = new System.Text.StringBuilder().Append('"');
         int slashes = 0;
         foreach (char c in argument)
