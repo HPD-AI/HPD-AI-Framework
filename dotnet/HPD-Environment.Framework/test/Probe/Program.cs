@@ -10,6 +10,7 @@ using HPD.Environment.Sandboxing.Platforms.Windows;
 using Microsoft.Win32.SafeHandles;
 
 if (args[0] == "spec") { Console.WriteLine(Convert.ToBase64String(WindowsContainerSpecification.Write([@"C:\a b\ü", @"D:\x"], [@"C:\r"], [@"C:\", @"C:\Users", @"C:\Users\me"]))); return; }
+if (args[0] == "firefox") { Firefox.Run(); return; }
 switch (args[0])
 {
     case "stay": Thread.Sleep(60000); return; // also without anyone to listen to

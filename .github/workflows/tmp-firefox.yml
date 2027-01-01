@@ -1,0 +1,23 @@
+# Temporary: why Firefox ends in a container.
+name: tmp firefox
+on:
+  push:
+    branches: [hpd/loving-pasteur-78m725]
+    paths: [".github/workflows/tmp-firefox.yml"]
+permissions: { contents: read }
+concurrency: { group: tmp-firefox, cancel-in-progress: true }
+jobs:
+  firefox:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - run: |
+          dotnet publish dotnet/HPD-Environment.Framework/test/Probe -c Release -r win-arm64 --self-contained -o C:\probe
+          if ($LASTEXITCODE) { exit 1 }
+          $from = Get-Date
+          & C:\probe\hpd-sandbox-helper.exe firefox
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $from } -ErrorAction Ignore | Where-Object { $_.Message -match 'firefox' } | Select-Object -First 6 | ForEach-Object { "RESULT event $($_.ProviderName) $($_.Id): $($_.Message -replace '\s+', ' ')" }
