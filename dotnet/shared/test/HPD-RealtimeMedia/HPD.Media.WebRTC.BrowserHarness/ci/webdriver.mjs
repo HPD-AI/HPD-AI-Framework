@@ -32,11 +32,12 @@ const capabilities = {
   chrome: ({ binary, args, without }) => ({
     'goog:chromeOptions': {
       ...binary ? { binary } : {},
-      // The driver starts Chrome with these, which keep a page that is away as busy as one in front.
-      excludeSwitches: ['disable-background-timer-throttling', 'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding'],
+      // The driver starts Chrome with these, which keep a page that is away as busy as one in front. A window behind another is
+      // not away here: macOS says it is covered, and a bridge has a page in each of two windows.
+      excludeSwitches: ['disable-background-timer-throttling', 'disable-renderer-backgrounding'],
       // The fake camera and microphone without asking, sound without a click and into no device.
-      args: ['--headless=new', '--no-sandbox', '--no-first-run', '--window-size=1280,720', '--mute-audio', '--use-fake-device-for-media-stream',
-        '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...args].filter(arg => !without.includes(arg)),
+      args: ['--headless=new', '--no-sandbox', '--no-first-run', '--window-size=1280,720', '--mute-audio', '--disable-backgrounding-occluded-windows',
+        '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...args].filter(arg => !without.includes(arg)),
     },
   }),
   firefox: ({ binary }) => ({
