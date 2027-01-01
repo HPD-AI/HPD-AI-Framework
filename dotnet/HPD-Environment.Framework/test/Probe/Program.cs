@@ -32,7 +32,7 @@ switch (args[0])
     {
         var environment = new LocalEnvironment { Internet = SandboxInternet.Only("registry.npmjs.org", "github.com", "pypi.org") };
         var names = Directory.GetFiles(Tools, "*.cmd").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToArray();
-        foreach (var name in names) environment.Services[name] = new Tool { Sandbox = new() { Folders = [], Programs = [] }, Command = ["cmd.exe", "/d", "/c", $@"{Tools}\{name}.cmd"] };
+        foreach (var name in names) environment.Services[name] = new Tool { Sandbox = new() { Folders = [], Programs = [] }, Command = ["cmd.exe", "/d", "/c", $@"{Tools}\run.bat", name] };
         await using var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "probe" });
         var services = (await session.ForAgentAsync(new() { Files = AgentFileAccess.None, Services = [.. names] })).Services;
         foreach (var pair in names.Chunk(3))
@@ -59,7 +59,9 @@ switch (args[0])
         var start = new ProcessStartInfo(System.Environment.ProcessPath!) { UserName = args[1], UseShellExecute = false, WorkingDirectory = args[3], LoadUserProfile = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         var password = new SecureString(); foreach (var c in args[2]) password.AppendChar(c); start.Password = password;
         foreach (var a in args[3..].Prepend("inside")) start.ArgumentList.Add(a);
-        using var child = Process.Start(start)!;
+        Process? child = null;
+        for (var i = 0; child is null; i++)
+            try { child = Process.Start(start); } catch (Exception e) when (i < 5) { Console.WriteLine("start: " + e.Message); await Task.Delay(700); }
         child.StandardInput.Close();
         await Task.WhenAll(child.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput()), child.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError()));
         await child.WaitForExitAsync();
@@ -84,8 +86,10 @@ switch (args[0])
 
         using var identity = WindowsIdentity.GetCurrent();
         using var account = new WindowsLaunchSecurity.SecurityIdentifierHandle(identity.User!.Value);
+        WindowsLaunchSecurity.s_medium = args[2] == "medium";
         using var token = WindowsLaunchSecurity.CreateWriteRestrictedToken(account);
         using var boxed = WindowsRestrictedProcess.Start(token, program, command, folder, values);
+        boxed.StandardInput.Close();
         await Task.WhenAll(boxed.StandardOutput.CopyToAsync(Console.OpenStandardOutput()), boxed.StandardError!.CopyToAsync(Console.OpenStandardError()), boxed.WaitForExitAsync(default));
         return (int)(boxed.ReadExitCode() ?? -1);
     }
@@ -97,7 +101,7 @@ static void Report(string where, string name, string text, string end, Stopwatch
 {
     var good = text.Contains("PROBE-OK");
     var said = text.Replace("PROBE-OK", "").ReplaceLineEndings(" | ").Trim(' ', '|');
-    Console.WriteLine($"RESULT {where} {name}: {(good ? "works" : "FAILS")}{end} ({clock.ElapsedMilliseconds} ms) {said[Math.Max(0, said.Length - 260)..]}");
+    Console.WriteLine($"RESULT {where} {name}: {(good ? "works" : "FAILS")}{end} ({clock.ElapsedMilliseconds} ms) {said[Math.Max(0, said.Length - 420)..]}");
 }
 
 internal sealed record Tool : ServiceDefinition<IServiceSandbox>

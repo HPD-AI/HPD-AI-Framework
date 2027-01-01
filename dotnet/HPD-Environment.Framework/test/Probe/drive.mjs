@@ -7,13 +7,14 @@ const proxy = http.createServer(async (q, r) => {
   http.get(q.url, { headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }).on('error', () => r.destroy());
 }).on('connect', (q, s) => {
   const [h, p] = q.url.split(':'); s.on('error', () => {}); if (!allowed.includes(h)) return s.end('HTTP/1.1 403 Forbidden\r\n\r\n');
-  const o = net.connect(+p, h, () => { s.write('HTTP/1.1 200 OK\r\n\r\n'); o.pipe(s); s.pipe(o); }).on('error', () => s.destroy());
+  s.on('close', () => o.destroy()); const o = net.connect(+p, h, () => { s.write('HTTP/1.1 200 OK\r\n\r\n'); o.pipe(s); s.pipe(o); }).on('error', () => s.destroy());
 }).listen(18080, '127.0.0.1');
-const other = net.createServer(s => s.end('secret')).listen(18099, '127.0.0.1'); // another program of this machine
+const other = net.createServer(s => { s.on('error', () => {}); s.end('secret'); }).listen(18099, '127.0.0.1'); // another program of this machine
 let n = 0;
 function folder(account) { const f = `C:\\probe-work\\${account}-${n++}`; fs.mkdirSync(f, { recursive: true }); return f; }
 const grant = (f, account) => new Promise(ok => spawn('cmd', ['/d', '/c', `icacls ${f} /grant ${account}:(OI)(CI)M /q & icacls ${f} /setintegritylevel (OI)(CI)low /t /q`], { stdio: 'ignore' }).on('exit', ok));
 async function run(account, token, program, args) {
+  if (account === 'self') { const f = folder(account), c = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); return c; }
   const f = folder(account); await grant(f, account);
   const c = spawn(probe, ['as', account, password, f, token, program, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; c.folder = f;
   for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d);
@@ -29,7 +30,7 @@ if (process.argv[2] === 'tools') {
   const jobs = []; for (const [where, account] of [['control', null], ['account', 'hpdstrict'], ['account+token', 'hpdstrict'], ['account+loopback', 'hpdloop']]) if (!part || part.includes(where)) for (const t of names) jobs.push([where, account, t]);
   await Promise.all([0, 1, 2, 3].map(async () => { for (let j; j = jobs.shift();) {
     const [where, account, t] = j, file = 'C:\\Program Files\\probe\\' + t, from = Date.now(); let c;
-    if (account) c = await run(account, where.includes('token') ? 'restricted' : 'plain', 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', file]);
+    if (account) c = await run(account, where.includes('token') ? 'medium' : 'plain', 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', file]);
     else { c = spawn('cmd.exe', ['/d', '/c', file], { env: { ...process.env, LOCALAPPDATA: folder('control') } }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); }
     while (c.code === undefined && Date.now() - from < 30000) await sleep(100);
     const hangs = c.code === undefined; await stop(c); await sleep(100);
@@ -60,10 +61,10 @@ if (process.argv[2] === 'tools') {
       out.push('blocked fetch: ' + await js("fetch('https://www.iana.org/',{mode:'no-cors'}).then(()=>'REACHED',()=>'refused')"));
       if (!fox) { await go('chrome://sandbox/'); out.push('chrome://sandbox ' + String(await js('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 260)); }
       console.log(`RESULT ${label}: works (${Date.now() - from} ms) ${out.join('; ')}`);
-    } catch (e) { console.log(`RESULT ${label}: FAILS ${e.message} (${Date.now() - from} ms) ${out.join('; ')} ## ${tail(c.said)}`); }
+    } catch (e) { console.log(`RESULT ${label}: FAILS ${e.message} (${Date.now() - from} ms) ${out.join('; ')} ## profile: ${fs.existsSync(f + '\\p') ? fs.readdirSync(f + '\\p').slice(0, 6) : 'none'} ## ${c.said.replace(/\r?\n/g, ' | ').slice(0, 500)} ... ${tail(c.said)}`); }
     ws?.close(); await stop(c); await sleep(300);
   }
-  for (const [account, token] of [['hpdstrict', 'plain'], ['hpdstrict', 'restricted'], ['hpdloop', 'plain'], ['hpdloop', 'restricted']]) if (!part || part.includes(account + '/' + token))
-    for (const name of ['chrome', 'firefox']) for (const window of [false, true]) { await one(name, window, account, token, true); if (token === 'restricted') await one(name, window, account, token, false); }
+  for (const [account, token] of [['self', 'plain'], ['hpdstrict', 'plain'], ['hpdstrict', 'medium']]) if (!part || part.includes(account + '/' + token))
+    for (const name of ['chrome', 'edge', 'firefox']) for (const window of [false, true]) { await one(name, window, account, token, true); if (token === 'medium') await one(name, window, account, token, false); }
 }
 process.exit(0);
