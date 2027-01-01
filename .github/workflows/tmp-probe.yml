@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [refused, "tools drive", "tools home", "tools narrow", "browsers drive"]
+        what: [refused, "tools parents", "browsers parents shell,chrome", "browsers parents edge,firefox", "browsers drive chrome,edge,firefox open"]
     runs-on: windows-11-arm
     timeout-minutes: 13
     defaults: { run: { shell: pwsh } }
@@ -28,20 +28,21 @@ jobs:
           Copy-Item dotnet/HPD-Environment.Framework/test/Probe/*.mjs $to
           Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
           Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
+          if ('${{ matrix.what }}' -match 'shell') { $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --platform win64 --path C:\sh) | Select-Object -Last 1) -replace '^\S+ ', ''; Copy-Item -Recurse (Split-Path $shell) "$env:ProgramFiles\shell" }
           Set-Content "$env:USERPROFILE\probe-secret.txt" secret
           $v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"; "RESULT Windows $($v.DisplayVersion) $($v.CurrentBuild).$($v.UBR) home $env:USERPROFILE"
       - name: Refused
         if: matrix.what == 'refused'
         run: |
           $r = "$env:ProgramFiles\probe\refused.mjs"
-          node $r bash "C:\Program Files\Git\bin\bash.exe" -c "echo hi"
-          node $r dotnet "C:\Windows\System32\cmd.exe" /d /c "C:\Program Files\probe\dotnet-quiet.cmd"
-          node $r firefox "C:\Program Files\Mozilla Firefox\firefox.exe" --headless --no-remote --profile "@\p" --screenshot "@\s.png" about:blank
-          node $r firefox-real "C:\Program Files\Mozilla Firefox\firefox.exe" --headless --no-remote --profile "@\p" --screenshot "@\s.png" about:blank
-          node $r chrome-real "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --disable-gpu --user-data-dir=@\p --dump-dom about:blank
+          $env:QUIET = '1'
+          node $r ps "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "'hi'"
+          node $r ps-real "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "'hi'"
+          node $r pwsh "$((Get-Command pwsh).Source)" -NoProfile -NonInteractive -Command "'hi'"
+          node $r cmd-pipe "C:\Windows\System32\cmd.exe" /d /c "echo hi | findstr hi"
       - name: Try
         if: matrix.what != 'refused'
         run: |
-          $what, $part = '${{ matrix.what }}' -split ' ', 2
-          if ($what -eq 'browsers') { $env:PROBE_HOME = 'real' }
-          node "$env:ProgramFiles\probe\drive.mjs" $what $part
+          $what, $part, $names, $ui = '${{ matrix.what }}' -split ' '
+          if ($ui) { $env:PROBE_UI = $ui }
+          node "$env:ProgramFiles\probe\drive.mjs" $what $part $names

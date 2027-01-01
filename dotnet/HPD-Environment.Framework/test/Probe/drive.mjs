@@ -13,7 +13,7 @@ serve().listen(18080, '127.0.0.1'); serve().listen(60080, '127.0.0.1');
 const other = net.createServer(s => { s.on('error', () => {}); s.end('secret'); }).listen(18099, '127.0.0.1'); // another program of this machine
 let n = 0, srt;
 const where = process.argv[3] ?? '', kind = where.split(' ')[0]; // srt, srt+loopback, mxc
-const ours = /^(drive|narrow|home)$/.test(kind), base = kind === 'home' ? 'C:\\Users\\runneradmin\\probe-work' : 'C:\\probe-work';
+const ours = /^(drive|narrow|home|parents)$/.test(kind), base = kind === 'home' || kind === 'parents' ? 'C:\\Users\\runneradmin\\probe-work' : 'C:\\probe-work';
 if (/^(srt|mxc)/.test(kind)) {
   const config = { network: { allowedDomains: allowed, deniedDomains: [], ...(kind.includes('loopback') && { allowLocalBinding: true }), ...(process.argv[2] !== 'tools' && { httpProxyPort: 60080 }) }, filesystem: { denyRead: [], allowWrite: ['C:\\probe-work'], denyWrite: [] }, windows: { backend: kind === 'mxc' ? 'mxc' : 'srt-win', ...(kind !== 'mxc' && { srtWin: { path: 'C:\\srt\\node_modules\\@anthropic-ai\\sandbox-runtime\\vendor\\srt-win\\x64\\srt-win.exe' } }) } };
   fs.mkdirSync('C:\\probe-work', { recursive: true });
@@ -29,7 +29,7 @@ async function runSrt(f, program, args) {
 function folder(account) { const f = `${base}\\${account}-${n++}`; fs.mkdirSync(f, { recursive: true }); return f; }
 const grant = (f, account) => new Promise(ok => spawn('cmd', ['/d', '/c', `icacls ${f} /grant ${account}:(OI)(CI)M /q & icacls ${f} /setintegritylevel (OI)(CI)low /t /q`], { stdio: 'ignore' }).on('exit', ok));
 async function run(account, token, program, args, at = 0) {
-  if (ours) { const f = folder(account), c = spawn(probe, ['mxc', kind === 'narrow' ? 'narrow' : 'drive', f, at, program, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; c.folder = f; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); return c; }
+  if (ours) { const f = folder(account), c = spawn(probe, ['mxc', kind === 'home' ? 'drive' : kind, f, at, program, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; c.folder = f; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); return c; }
   if (account === 'self') { const f = folder(account), c = spawn(program, args, { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); return c; }
   const f = folder(account); if (srt) return runSrt(f, program, args); await grant(f, account);
   const c = spawn(probe, ['as', account, password, f, token, program, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); c.said = ''; c.folder = f;
@@ -53,16 +53,16 @@ if (process.argv[2] !== 'browsers') {
     console.log(`RESULT ${where} ${t.slice(0, -4)}: ${c.said.includes('PROBE-OK') ? 'works' : 'FAILS'}${hangs ? ' HANGS' : ''} (${Date.now() - from} ms) ${t.startsWith('dotnet') && !c.said.includes('PROBE-OK') ? c.said.replace(/\r?\n/g, ' | ').slice(0, 1000) : tail(c.said.replace('PROBE-OK', ''))}`);
   } }));
 } else {
-  const files = { chrome: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', firefox: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', edge: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' };
+  const files = { shell: 'C:\\Program Files\\shell\\chrome-headless-shell.exe', chrome: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', firefox: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', edge: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' };
   let port = 19200;
   async function one(name, window, account, token, own) {
     const label = `${name}${window ? ' window' : ''} ${account}/${token}${own ? '/own sandbox' : ''}`, at = port++, from = Date.now();
     const fox = name === 'firefox', f = `${base}\\${account}-${n}`, flags = [];
     if (fox) {
-      const wait = run; var prefs = `user_pref("network.proxy.type",1);user_pref("network.proxy.http","127.0.0.1");user_pref("network.proxy.http_port",${srt ? 60080 : ours ? 28080 : 18080});user_pref("network.proxy.ssl","127.0.0.1");user_pref("network.proxy.ssl_port",${srt ? 60080 : ours ? 28080 : 18080});user_pref("network.trr.mode",5);user_pref("browser.startup.page",0);user_pref("browser.aboutwelcome.enabled",false);user_pref("browser.launcherProcess.enabled",false);` + (own ? '' : 'user_pref("security.sandbox.content.level",0);user_pref("security.sandbox.gpu.level",0);user_pref("security.sandbox.socket.process.level",0);');
+      const wait = run; var prefs = `user_pref("network.proxy.type",1);user_pref("network.proxy.http","127.0.0.1");user_pref("network.proxy.http_port",${srt ? 60080 : ours ? 28080 : 18080});user_pref("network.proxy.ssl","127.0.0.1");user_pref("network.proxy.ssl_port",${srt ? 60080 : ours ? 28080 : 18080});user_pref("network.trr.mode",5);user_pref("browser.startup.page",0);user_pref("browser.aboutwelcome.enabled",false);user_pref("browser.launcherProcess.enabled",false);user_pref("layers.gpu-process.enabled",false);user_pref("media.rdd-process.enabled",false);user_pref("network.process.enabled",false);user_pref("app.update.disabledForTesting",true);` + (own ? '' : 'user_pref("security.sandbox.content.level",0);user_pref("security.sandbox.gpu.level",0);user_pref("security.sandbox.socket.process.level",0);');
       fs.mkdirSync(f + '\\p', { recursive: true }); fs.writeFileSync(f + '\\p\\user.js', prefs);
       flags.push('--remote-debugging-port', ours ? at + 1000 : at, '--profile', f + '\\p', '--no-remote', ...(ours ? ['--remote-allow-hosts', '127.0.0.1'] : []), ...(window ? [] : ['--headless']));
-    } else flags.push(`--remote-debugging-port=${ours ? at + 1000 : at}`, `--user-data-dir=${f}\\p`, '--proxy-server=http://127.0.0.1:' + (srt ? 60080 : ours ? 28080 : 18080), '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-breakpad', '--enable-logging=stderr', '--do-not-de-elevate', ...(window ? [] : ['--headless=new', '--disable-gpu']), ...(own ? [] : ['--no-sandbox']));
+    } else flags.push(`--remote-debugging-port=${ours ? at + 1000 : at}`, `--user-data-dir=${f}\\p`, '--proxy-server=http://127.0.0.1:' + (srt ? 60080 : ours ? 28080 : 18080), '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-breakpad', '--enable-logging=stderr', '--do-not-de-elevate', '--disable-features=DevToolsDebuggingRestrictions', ...(window ? [] : ['--headless=new', '--disable-gpu']), ...(own ? [] : ['--no-sandbox']));
     const c = await run(account, token, files[name], flags.map(String), at); let ws, out = [];
     try {
       let url = fox ? `ws://127.0.0.1:${at}/session` : null;
@@ -81,6 +81,6 @@ if (process.argv[2] !== 'browsers') {
     ws?.close(); await stop(c); await sleep(300);
   }
   for (const [account, token] of [...(srt || ours ? [[kind, 'theirs']] : []), ['self', 'plain'], ['hpdstrict', 'plain'], ['hpdstrict', 'medium']]) if (srt || ours ? account === kind : !part || part.includes(account + '/' + token))
-    for (const name of ['chrome', 'edge', 'firefox']) for (const window of [false, true]) { await one(name, window, account, token, true); if ((token === 'medium' || token === 'theirs')) await one(name, window, account, token, false); }
+    for (const name of (process.argv[4] ?? 'chrome,edge,firefox').split(',')) for (const window of [false, true]) { await one(name, window, account, token, true); if ((token === 'medium' || token === 'theirs')) await one(name, window, account, token, false); }
 }
 process.exit(0);

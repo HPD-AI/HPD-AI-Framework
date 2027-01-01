@@ -95,9 +95,16 @@ static ContainerRequest Request(string command, string files, string folder)
     values["DOTNET_EnableDiagnostics"] = "0";
     var policy = new FilesystemPolicy { ReadwritePaths = { folder } };
     if (files == "drive") { policy.ReadonlyPaths.Add(@"C:\"); policy.DeniedPaths.Add(@"C:\Users"); }
+    var inner = new Containment.ProcessContainer();
+    if (files == "parents")
+    {
+        inner.Filesystem = new();
+        for (var above = Path.GetDirectoryName(folder); above is not null; above = Path.GetDirectoryName(above)) inner.Filesystem.EnumeratePaths.Add(above);
+    }
+    if (System.Environment.GetEnvironmentVariable("PROBE_UI") == "open") inner.Ui = new() { Isolation = ProcessContainerUiIsolation.Desktop };
     return new(command)
     {
-        Containment = System.Environment.GetEnvironmentVariable("PROBE_CAPTURE") is null ? new Containment.Process() : new Containment.ProcessContainer { CaptureDenials = new() { Mode = CaptureDenialsMode.Block, OutputPath = folder + "-refused.json" } },
+        Containment = System.Environment.GetEnvironmentVariable("PROBE_CAPTURE") is null ? inner : new Containment.ProcessContainer { CaptureDenials = new() { Mode = CaptureDenialsMode.Block, OutputPath = folder + "-refused.json" } },
         Filesystem = policy, WorkingDirectory = folder, Environment = values,
         Network = new() { Egress = new() { Default = NetworkAction.Deny }, Ingress = new() { Default = NetworkAction.Deny, HostLoopback = NetworkAction.Deny } },
         Ui = new() { Disable = false, Clipboard = ClipboardPolicy.None, AllowInputInjection = false },
