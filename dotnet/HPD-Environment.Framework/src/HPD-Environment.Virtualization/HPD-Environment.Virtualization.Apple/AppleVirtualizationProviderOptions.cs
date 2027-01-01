@@ -6,7 +6,9 @@ namespace HPD.Environment.Virtualization.Apple;
 
 public sealed record AppleVirtualizationProviderOptions
 {
-    public string HelperPath { get; init; } = AppleVirtualizationProviderDescriptor.HelperExecutableName;
+    /// <summary>hpd-vz: the one that comes with the package, else the one on the <c>PATH</c>.</summary>
+    public string HelperPath { get; init; } =
+        HPD.Environment.Sandboxing.PackagedProgram.Find(AppleVirtualizationProviderDescriptor.HelperExecutableName) ?? AppleVirtualizationProviderDescriptor.HelperExecutableName;
     public IReadOnlyList<string> HelperArguments { get; init; } = Array.Empty<string>();
     public AppleVirtualizationHelperTransportMode HelperTransportMode { get; init; } = AppleVirtualizationHelperTransportMode.StdIo;
     public string? StateRoot { get; init; }

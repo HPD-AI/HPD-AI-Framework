@@ -65,9 +65,15 @@ jobs:
           PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
         run: python3 dotnet/eng/nuget/check-published-packages.py environment "$PACKAGE_VERSION"
 
+  programs:
+    needs: check-published
+    if: needs.check-published.outputs.complete != 'true'
+    uses: ./.github/workflows/native-programs.yml
+    secrets: inherit
+
   publish:
     runs-on: ubuntu-24.04
-    needs: [determine-version, check-published]
+    needs: [determine-version, check-published, programs]
     if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 60
     permissions:
@@ -98,6 +104,10 @@ jobs:
           dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root
           dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+
+      - name: Get the programs that the packages carry
+        uses: actions/download-artifact@v4
+        with: { pattern: programs-*, merge-multiple: true }
 
       - name: Pack HPD-Environment packages
         run: |
@@ -132,6 +142,9 @@ jobs:
                 -p:VersionPrefix="$VERSION_PREFIX"
             fi
           done
+
+      - name: Validate that the packages have the programs for Windows and macOS
+        run: bash dotnet/eng/nuget/check-native-programs.sh ./nupkg-environment HPD-Environment.HostProcess HPD-Environment.Virtualization.Apple
 
       - name: Validate that the sandbox package has hpd-sandbox-init
         run: |

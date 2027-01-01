@@ -83,7 +83,7 @@
         "type": "Project",
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.6.2, )",
-          "HPD-Events": "[0.9.8, )",
+          "HPD-Events": "[0.9.9, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.13, )",
           "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.13, )",
           "Microsoft.Extensions.Hosting.Abstractions": "[10.0.13, )",
@@ -206,7 +206,7 @@
       "hpd.payments.runtime": {
         "type": "Project",
         "dependencies": {
-          "HPD-Base": "[0.9.8, )",
+          "HPD-Base": "[0.9.9, )",
           "HPD.Payments.Contracts": "[0.1.0, )",
           "HPD.Payments.Persistence": "[0.1.0, )",
           "HPD.Payments.Primitives": "[0.1.0, )",

@@ -6,7 +6,7 @@
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
-    "apiVersion": "0.9.8",
+    "apiVersion": "0.9.9",
     "openApiVersion": "3.1.2"
   },
   "types": [

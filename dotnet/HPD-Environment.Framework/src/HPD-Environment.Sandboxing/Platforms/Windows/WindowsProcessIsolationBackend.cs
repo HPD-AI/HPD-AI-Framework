@@ -131,8 +131,8 @@ internal sealed class WindowsProcessIsolationBackend(
         if (missing.Count > 0)
         {
             logger.LogWarning(
-                "Sandboxes on this machine cannot use {Missing}. An administrator opens them once: run \"hpd-session-launcher sandbox setup\", or the script of WindowsSandboxSetup.",
-                string.Join(", nor ", missing));
+                "Sandboxes on this machine cannot use {Missing}. An administrator opens them once: run {Command}, or the script of WindowsSandboxSetup.",
+                string.Join(", nor ", missing), WindowsSandboxReadiness.Command);
         }
     }
 
