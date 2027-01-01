@@ -440,7 +440,7 @@ public sealed class TypeScriptSdkGenerator
 
         A dropped connection restarts ICE on the same call, with tries after 0.5, 1, 2 and then every 5 s for two
         minutes (`reconnect.limitMs`); then `state` is `failed`. Every signaling request for a call that exists
-        has 5 s and is then aborted, except one that starts over (below), which has 15 s. When the browser says it is online, or the page wakes or becomes visible with
+        has 5 s and is then aborted, except one that starts over (below), which has up to 15 s. When the browser says it is online, or the page wakes or becomes visible with
         a broken connection, the client waits 2 s for ICE and then tries at once. A server that answers a try with
         a refusal ends the tries. `restart()` gives up a try under way and starts its own.
 
@@ -475,7 +475,11 @@ public sealed class TypeScriptSdkGenerator
           with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
         - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
           and Safari 27.2, measured between two connections in one page.
-        - The CI has one call with Firefox and one with Safari. Nothing else is verified in them.
+        - Firefox: after a network was gone for some seconds, the call may come back as a new one (`restarted`)
+          where Chrome continues the old one. Firefox 161 fails a connection's encryption for good when its data
+          channel sends its 30 s heartbeat while an ICE restart has no path yet.
+        - Firefox 161 gathers no candidates in the second and later pages opened at `localhost`, so a call does not
+          connect there. Open the page at `127.0.0.1` while developing.
 
         ## What does not work
 

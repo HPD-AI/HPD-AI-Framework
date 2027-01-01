@@ -7,7 +7,7 @@ import type { WebRtcCandidate, WebRtcOfferResponse, WebRtcSectionKind } from './
 import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
 import { RealtimeMediaError } from './http.js';
 import { Playback } from './playback.js';
-import { NEW_CALL_LIMIT_MS, NegotiationQueue, REQUEST_LIMIT_MS, Reconnection, Requests } from './queue.js';
+import { NegotiationQueue, REQUEST_LIMIT_MS, Reconnection, Requests } from './queue.js';
 import {
   LocalSource, capture, captureAgain, constraintsFor, isGone, isRefusal, isStream, listDevices, openDevices, readPermission,
   recoverable, stopCaptured, trackOf,
@@ -1272,7 +1272,7 @@ export class RealtimeCall {
       // The offer that makes the call may take its time; one for a call there is may vanish on a dead network.
       const response = this.id === null
         ? await sendOffer(this.options, offer)
-        : await this.requests.run(gather, signal => sendOffer(this.options, offer, signal), how.restart_pc ? NEW_CALL_LIMIT_MS : REQUEST_LIMIT_MS);
+        : await this.requests.run(gather, signal => sendOffer(this.options, offer, signal), how.restart_pc ? this.requests.newCallLimit() : REQUEST_LIMIT_MS);
       return pc !== this.pc || this.closed ? null : { pc, response, offered };
     } catch (error) {
       if (this.closed && this.id !== null) {

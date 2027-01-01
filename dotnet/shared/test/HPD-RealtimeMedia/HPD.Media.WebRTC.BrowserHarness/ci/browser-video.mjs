@@ -29,7 +29,8 @@ const reader = option('reader', undefined, undefined);
 
 // What cannot run where, in one place. `feature` is what the page finds out about the browser (harness.features()), or what a
 // path finds out as it runs; its bars are not run only where that says false. An entry without one holds in every browser.
-const features = { microphone: !(process.platform === 'darwin' && process.env.CI && option('browser', undefined, undefined) === 'chrome') };
+const features = { microphone: !(process.platform === 'darwin' && process.env.CI && option('browser', undefined, undefined) === 'chrome'),
+  limitsRate: name !== 'safari' };
 const CANNOT_RUN = [
   { bar: /estimatedPlayoutTimestamp/, feature: 'estimatedPlayoutTimestamp', why: 'the browser reports no estimatedPlayoutTimestamp' },
   { bar: /^no freeze, HPD to|^the picture never freezes/, feature: 'freezeCount', why: 'the browser counts no freezes (freezeCount)' },
@@ -37,6 +38,7 @@ const CANNOT_RUN = [
   { bar: /^no audio gap, HPD to|^no gap in the voice, HPD to|^setReceiveVideo during/, feature: 'concealedSamples', why: 'the browser counts no concealed samples' },
   { path: '13', feature: 'hides', why: 'another tab in front does not hide a page of this browser under WebDriver' },
   { path: 'own', feature: 'microphone', why: 'Chrome on GitHub\'s Mac never answers a request for a microphone, a fake one either, and its sound stops with it' },
+  { path: '10', bar: /^no more is encoded/, feature: 'limitsRate', why: 'Safari takes a limit of its picture rate (maxFramerate), says that it has it, and encodes every picture' },
   { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
 ];
 setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)
@@ -674,9 +676,11 @@ async function nobodyReads() {
     const arrived = call.server.camera.filter(p => p[0] >= beforeAt);
     const asked = { followedAfterMs: small.value ? round(small.value[0] - wantAt, 0) : null, widths: [...new Set(arrived.map(p => p[3]))],
       encodedPerSecond: round((after.frames - before.frames) / seconds), arrivedPerSecond: round(arrived.length / seconds), scale: round(after.scale, 2), maxFrameRate: after.rate };
-    bar('320 wide at 10 pictures a second is what arrives', 'followed within 1 s; every picture 320 wide; 8 to 11 a second encoded and arriving', asked,
+    bar('320 wide at 10 pictures a second is what arrives', 'followed within 1 s; every picture 320 wide; 8 to 11 a second', asked,
       asked.followedAfterMs !== null && asked.followedAfterMs <= 1000 && asked.widths.join() === '320'
-        && asked.encodedPerSecond >= 8 && asked.encodedPerSecond <= 11 && asked.arrivedPerSecond >= 8 && asked.arrivedPerSecond <= 11);
+        && asked.arrivedPerSecond >= 8 && asked.arrivedPerSecond <= 11);
+    bar('no more is encoded than is asked for', '8 to 11 pictures a second', { encodedPerSecond: asked.encodedPerSecond },
+      asked.encodedPerSecond >= 8 && asked.encodedPerSecond <= 11);
     await call.control('want', 0);
     const full = await timeUntil(async () => { const sent = await call.run('sending'); return sent.scale === 1 && sent.rate === undefined && sent; });
     bar('wanting all of it again lifts the limits', 'within 1 s', { afterMs: full.ms }, full.ms !== null && full.ms <= 1000);
@@ -813,7 +817,10 @@ async function ownDevices() {
     from = Date.now();
     await during(5000);
     bar('the page goes on seeing HPD', 'at least 30 pictures in 5 s', { pictures: seenSince(own, from).length, width: pageWidth() }, seenSince(own, from).length >= 30);
+    // A call starts low: HPD's picture grows with what the link is found to carry, and only one that is larger can become smaller.
+    const grown = await until(() => pageWidth() > 320, 20000);
     const full = pageWidth();
+    bar('HPD\'s picture grows', 'over 320 wide within 20 s more', { ms: grown.ms, width: full }, grown.ms !== null);
 
     await run('camera', false);
     await during(2000);
@@ -1035,7 +1042,13 @@ async function outage(seconds, signaling, said, label) {
     };
     const rate = (from, to, way) => round((to[way] - from[way]) * 8 / (to.at - from.at), 0);
     const first = await bytes();
-    await call.during(5000);
+    const before = [];
+    for (let i = 0, last = first; i < 5; i++) {
+      await call.during(1000);
+      const now = await bytes();
+      before.push([rate(last, now, 'up'), rate(last, now, 'down')]);
+      last = now;
+    }
     const second = await bytes();
     const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down') };
     // The harness's call under this page's id.
@@ -1084,9 +1097,11 @@ async function outage(seconds, signaling, said, label) {
       bar(`${label}: the same call goes on, media both ways`, times, measured, backMs !== null && backMs <= limit && sameCall && restarted === 0);
       // Looked for from when the media is back, each second.
       let previous = await bytes(), best = { upKbps: 0, downKbps: 0 }, atMs = { up: null, down: null };
+      const after = [];
       for (const from = Date.now(); backMs !== null && Date.now() - from < 10000 && (atMs.up === null || atMs.down === null);) {
         await sleep(1000);
         const now = await bytes();
+        after.push([rate(previous, now, 'up'), rate(previous, now, 'down')]);
         for (const way of ['up', 'down']) {
           const kbps = rate(previous, now, way);
           best[`${way}Kbps`] = Math.max(best[`${way}Kbps`], kbps);
@@ -1096,6 +1111,7 @@ async function outage(seconds, signaling, said, label) {
       }
       bar(`${label}: the camera is at its bitrate again, both ways`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
         atMs.up !== null && atMs.down !== null);
+      note(`${label}: kbit/s up and down, each second`, { before, after });
     } else {
       bar(`${label}: a new call, media both ways, and the page is told`, times, measured, backMs !== null && backMs <= limit && !sameCall && restarted === 1);
     }

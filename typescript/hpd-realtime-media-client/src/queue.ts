@@ -71,7 +71,7 @@ export class NegotiationQueue {
 
 /** How long one signaling request may take once there is a call. */
 export const REQUEST_LIMIT_MS = 5000;
-/** The same for an offer that makes a new call in place of a lost one: the server gathers its candidates before it answers. */
+/** The most for an offer that makes a new call in place of a lost one: the server gathers its candidates before it answers. */
 export const NEW_CALL_LIMIT_MS = 15_000;
 /** How long the connection has to recover by itself after the browser says that something changed. */
 export const HINT_WAIT_MS = 2000;
@@ -95,6 +95,17 @@ export class Requests {
   private made = 0;
   /** The order of the newest ICE restart that was answered. */
   answered = 0;
+  /** Whether the last request got an answer, be it a refusal, and how many new calls were asked for in vain since one did. */
+  private heard = true;
+  private unheard = 0;
+
+  /**
+   * How long an offer that makes a new call may take. A server that was just heard has the whole time; on a network that is
+   * gone the first is given up like any other request, and each further one later, for a server that is slow.
+   */
+  newCallLimit(): number {
+    return this.heard ? NEW_CALL_LIMIT_MS : Math.min(NEW_CALL_LIMIT_MS, REQUEST_LIMIT_MS * ++this.unheard);
+  }
 
   /** How many requests were made; one made later has a higher order. */
   get count(): number {
@@ -115,7 +126,15 @@ export class Requests {
       if (restart) {
         this.answered = Math.max(this.answered, entry.order);
       }
+      this.heard = true;
+      this.unheard = 0;
       return result;
+    } catch (error) {
+      if (!(error instanceof GivenUp)) {
+        this.heard = error instanceof RealtimeMediaError && error.status !== undefined;
+        this.unheard = this.heard ? 0 : this.unheard;
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
       this.running.delete(entry);
@@ -288,6 +307,7 @@ export class Reconnection {
     this.running = true;
     this.immediate = false;
     this.tries++;
+    const began = Date.now();
     let answered = false;
     try {
       await this.call.restart();
@@ -310,7 +330,10 @@ export class Reconnection {
       this.schedule(0);
     } else {
       // An answered restart is given the long wait, so that ICE is not restarted while it checks the new paths.
-      const wait = this.waitBefore(answered ? 3 : this.tries);
+      // One that waited in vain for its answer has waited already.
+      const wait = answered
+        ? this.waitBefore(3)
+        : Math.max(this.policy.delayMs, this.waitBefore(this.tries) - (Date.now() - began));
       if (Date.now() - this.since + wait > this.policy.limitMs) {
         this.giveUp();
       } else {

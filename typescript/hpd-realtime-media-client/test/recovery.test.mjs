@@ -802,6 +802,33 @@ test('a connection whose encryption failed: a new call at the next try, though t
   assert.equal(call.state, 'connected');
 });
 
+test('a try that hung is followed at once, so that a network that is back is used within 6 s', async () => {
+  const { net } = await dropped('silent');
+  pc().setConnectionState('failed');
+  await pass(30_000);
+  for (let i = 3; i < net.times.length; i++) {
+    const apart = net.times[i] - net.times[i - 1];
+    assert.ok(apart >= 5000 && apart <= 6000, `${net.times}`);
+  }
+  assert.ok(net.times.length >= 5, `${net.times}`);
+});
+
+test('a new call asked for on a network that is gone: given up after 5, 10 and then 15 s, and the whole time once the server was heard', async () => {
+  const offers = [];
+  const { net } = await dropped(request => {
+    if (request.body.restart_pc) offers.push(Date.now() - net.since);
+    return new Promise(() => {});
+  });
+  for (const transceiver of pc().getTransceivers()) transceiver.sender.transport = { state: 'failed' };
+  pc().setConnectionState('failed');
+  await pass(70_000);
+  // The server was heard before the drop: the first has the whole time.
+  const apart = offers.slice(1).map((at, i) => at - offers[i]);
+  for (const [i, limit] of [15_000, 5000, 10_000, 15_000].entries()) {
+    assert.ok(apart[i] >= limit && apart[i] <= limit + 2100, `${i}: ${apart}`);
+  }
+});
+
 test('a server that gathers for longer than 5 s still gets to answer the offer that starts over', async () => {
   const { net, seen } = await dropped(request => request.body.restart_pc
     ? new Promise(resolve => setTimeout(() => resolve(answerTo(request)), 6000)) : refusal('unknown_call', 404));
