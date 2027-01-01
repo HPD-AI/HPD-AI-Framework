@@ -1,7 +1,6 @@
 namespace HPD.ML.Text;
 
 using System.Collections.Concurrent;
-using System.Runtime.ExceptionServices;
 using System.Text;
 
 /// <summary>
@@ -66,7 +65,7 @@ public sealed partial class TokenizerTrainer
     /// Counts the pieces of these texts. It can be called several times before training; how the texts are divided between
     /// the calls, and their order, changes nothing.
     /// </summary>
-    /// <param name="texts">Read once, a part at a time. Nulls are passed over.</param>
+    /// <param name="texts">Read once, a part at a time, on the calling thread. Nulls are passed over.</param>
     /// <param name="progress">Told how many texts of this call have been read.</param>
     /// <param name="cancellationToken">
     /// Stops with an <see cref="OperationCanceledException"/>. Only some of the texts have then been counted, so the trainer
@@ -83,53 +82,67 @@ public sealed partial class TokenizerTrainer
                 + "would not be what all the texts together give.");
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Not unlimited: every batch that is being counted holds texts and counts of its own.
+        var degree = Options.MaxDegreeOfParallelism > 0 ? Options.MaxDegreeOfParallelism : Environment.ProcessorCount;
         long read = 0;
         var gate = new Lock();
+        var readers = new ConcurrentBag<Reader>();
+        var counting = new Queue<Task>();
+
+        void Count(List<string> batch)
+        {
+            if (!readers.TryTake(out var reader))
+                reader = new Reader(Options);
+            reader.Read(batch, cancellationToken);
+            lock (gate)
+            {
+                var places = reader.Places;
+                places.Clear();
+                for (var i = 0; i < reader.Pieces.Pieces.Count; i++)
+                    places.Add(_pieces.Add(reader.Pieces.Pieces[i], reader.Pieces.Counts[i]));
+                if (Options.PhraseTokens > 0)
+                {
+                    var sequence = reader.Sequence.ToArray();
+                    for (var i = 0; i < sequence.Length; i++)
+                        if (sequence[i] != EndOfText)
+                            sequence[i] = places[sequence[i]];
+                    _texts.Add(sequence);
+                }
+
+                progress?.Report(new(TokenizerStage.Reading, read += batch.Count, 0, 0));
+            }
+
+            readers.Add(reader);
+        }
+
         _spoiled = true; // until all of them are in
         try
         {
-            Parallel.ForEach(
-                Partitioner.Create(Batches(texts, cancellationToken), EnumerablePartitionerOptions.NoBuffering),
-                new ParallelOptions
+            // The texts are read on this thread, and only counted on others. A sequence may depend on that: what
+            // File.ReadLines gives shares one open file with its copy for another thread, and can then be read only once.
+            foreach (var batch in Batches(texts, cancellationToken))
+            {
+                if (degree == 1)
                 {
-                    // Not unlimited: every thread that joins in holds texts and counts of its own.
-                    MaxDegreeOfParallelism = Options.MaxDegreeOfParallelism > 0
-                        ? Options.MaxDegreeOfParallelism
-                        : Environment.ProcessorCount,
-                    CancellationToken = cancellationToken
-                },
-                () => new Reader(Options),
-                (batch, _, reader) =>
-                {
-                    reader.Read(batch, cancellationToken);
-                    lock (gate)
-                    {
-                        var places = reader.Places;
-                        places.Clear();
-                        for (var i = 0; i < reader.Pieces.Pieces.Count; i++)
-                            places.Add(_pieces.Add(reader.Pieces.Pieces[i], reader.Pieces.Counts[i]));
-                        if (Options.PhraseTokens > 0)
-                        {
-                            var sequence = reader.Sequence.ToArray();
-                            for (var i = 0; i < sequence.Length; i++)
-                                if (sequence[i] != EndOfText)
-                                    sequence[i] = places[sequence[i]];
-                            _texts.Add(sequence);
-                        }
+                    Count(batch);
+                    continue;
+                }
 
-                        progress?.Report(new(TokenizerStage.Reading, read += batch.Count, 0, 0));
-                    }
+                if (counting.Count == degree)
+                    counting.Dequeue().GetAwaiter().GetResult();
+                counting.Enqueue(Task.Run(() => Count(batch)));
+            }
 
-                    return reader;
-                },
-                _ => { });
+            while (counting.TryDequeue(out var task))
+                task.GetAwaiter().GetResult();
         }
-        catch (AggregateException error)
+        finally
         {
-            var inner = error.Flatten().InnerExceptions;
-            ExceptionDispatchInfo.Throw(inner.FirstOrDefault(e => e is OperationCanceledException) ?? inner[0]);
+            // Also after a failure, nothing goes on counting once this returns.
+            Task.WaitAny(Task.WhenAll(counting));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         _spoiled = false;
     }
 

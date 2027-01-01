@@ -1,5 +1,7 @@
 namespace HPD.ML.Text.Tests;
 
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using HPD.ML.Abstractions;
@@ -403,6 +405,60 @@ public sealed class TokenizerTrainerTests : IDisposable
         var trainer = new TokenizerTrainer(Options(500));
         Assert.Equal("the disk", Assert.Throws<IOException>(() => trainer.Add(Broken())).Message);
         Assert.Throws<InvalidOperationException>(() => trainer.Train());
+    }
+
+    // What File.ReadLines gives can be read again, unless it is first asked for its lines on another thread than the one
+    // that made it: then the copy that the other thread gets closes the file that the original still holds.
+    [Theory]
+    [InlineData("the file")]
+    [InlineData("a query over the file")] // asks for the lines when the first one is wanted
+    [InlineData("two files")]             // and for those of the second one later still
+    public void WhatFileReadLinesGives_CanBeReadAgain(string what)
+    {
+        string[] first = Texts(31, 2000, 200), second = Texts(32, 2000, 200);
+        File.WriteAllLines(At("first"), first);
+        File.WriteAllLines(At("second"), second);
+
+        OnAFullStack(() =>
+        {
+            var one = File.ReadLines(At("first"));
+            var two = File.ReadLines(At("second"));
+            var texts = what switch
+            {
+                "the file" => one,
+                "a query over the file" => one.Where(line => line.Length >= 0),
+                _ => one.Concat(two)
+            };
+
+            var trainer = new TokenizerTrainer(Options(400, 20, cores: 4));
+            trainer.Add(texts);
+            trainer.Add(texts);
+            trainer.Add(two);
+        });
+    }
+
+    // A parallel loop runs on the thread that starts it until another one joins in, unless that thread has little stack
+    // left. Then the loop is put on another thread at once, so what depends on being there first fails every time.
+    private static void OnAFullStack(Action action)
+    {
+        Exception? failed = null;
+        var thread = new Thread(() =>
+        {
+            try { Deeper(); }
+            catch (Exception error) { failed = error; }
+        }, 1 << 20);
+        thread.Start();
+        thread.Join();
+        if (failed is not null)
+            ExceptionDispatchInfo.Throw(failed);
+
+        void Deeper()
+        {
+            if (RuntimeHelpers.TryEnsureSufficientExecutionStack())
+                Deeper();
+            else
+                action();
+        }
     }
 
     [Fact]
