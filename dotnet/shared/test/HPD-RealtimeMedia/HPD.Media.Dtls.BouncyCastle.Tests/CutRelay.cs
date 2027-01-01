@@ -32,6 +32,7 @@ internal sealed class CutRelay : IDisposable
     private IPEndPoint? call;
     private EndPoint? peer;
     private volatile bool cut;
+    private int requestsToLose;
     private volatile bool disposed;
 
     public CutRelay()
@@ -50,7 +51,7 @@ internal sealed class CutRelay : IDisposable
             new Thread(() => Receive(back, (buffer, length, _) =>
             {
                 Record(fromCall, buffer.AsSpan(0, length));
-                if (!cut && peer is { } to)
+                if (!cut && peer is { } to && !LosesRequest(buffer.AsSpan(0, length)))
                 {
                     front.SendTo(buffer.AsSpan(0, length), to);
                 }
@@ -60,6 +61,13 @@ internal sealed class CutRelay : IDisposable
         {
             thread.Start();
         }
+    }
+
+    /// <summary>Gets or sets how many of the call's next STUN requests are lost; everything else passes.</summary>
+    public int RequestsToLose
+    {
+        get => Volatile.Read(ref requestsToLose);
+        set => Volatile.Write(ref requestsToLose, value);
     }
 
     /// <summary>Drops everything, both ways, while true.</summary>
@@ -126,6 +134,18 @@ internal sealed class CutRelay : IDisposable
 
         front.Dispose();
         back.Dispose();
+    }
+
+    // A binding request (RFC 8489 section 5). Only the thread that receives from the call takes any.
+    private bool LosesRequest(ReadOnlySpan<byte> datagram)
+    {
+        if (datagram is not [0, 1, ..] || Volatile.Read(ref requestsToLose) <= 0)
+        {
+            return false;
+        }
+
+        Interlocked.Decrement(ref requestsToLose);
+        return true;
     }
 
     private static DatagramKind Kind(ReadOnlySpan<byte> datagram) => datagram switch

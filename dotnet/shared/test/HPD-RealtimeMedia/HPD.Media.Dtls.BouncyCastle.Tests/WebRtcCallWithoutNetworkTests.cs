@@ -96,6 +96,32 @@ public sealed class WebRtcCallWithoutNetworkTests
     }
 
     [Fact]
+    public async Task AFewConsentChecksLostInARow_DoNotStopTheMedia()
+    {
+        // As on a network that loses some of everything: the path works, and only three checks are lost one after another.
+        using var relay = new CutRelay();
+        await using var peer = new BrowserPeer(waits: true) { Offering = CutRelay.WithoutCandidates, Answering = relay.Redirect };
+        peer.AddAudio();
+        WebRtcCall call = await peer.OfferAsync(Options());
+        await peer.ConnectedAsync();
+        using var stop = new CancellationTokenSource();
+        Task sending = SendAsync(call.Audio.Outbound!, stop.Token);
+        await UntilAsync(() => relay.Count(DatagramKind.Rtp) > 20, Timeout);
+
+        relay.RequestsToLose = 3;
+        long started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(13))
+        {
+            Assert.True(call.State == CallState.Connected, $"{call.State} after {Stopwatch.GetElapsedTime(started).TotalSeconds:F1} s.");
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(0, relay.RequestsToLose);
+        stop.Cancel();
+        await sending;
+    }
+
+    [Fact]
     public async Task RestartsWhileTheNetworkIsGone_AreAnsweredAtOnce_AndTurnNothingOn()
     {
         using var relay = new CutRelay();
