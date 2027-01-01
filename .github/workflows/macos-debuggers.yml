@@ -1,0 +1,87 @@
+name: Debuggers on macOS
+
+# For the development branch only: which failures of the debuggers are the sandbox's? Each without it, then with it while macOS logs what it refuses.
+
+on:
+  push:
+    branches: [hpd/coding-tools-check]
+    paths: ['.github/workflows/macos-debuggers.yml']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  TESTS: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      HPD_REAL_TOOLS: debugpy,lldb-dap,codelldb,netcoredbg,biome
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Install
+        run: |
+          python $TESTS/RealTools/install.py
+          dirname "$(xcrun -f lldb-dap 2>/dev/null || xcrun -f clang)" >> "$GITHUB_PATH"
+      - name: What is there
+        run: |
+          DevToolsSecurity -status; csrutil status; id; xcode-select -p; which -a lldb-dap codelldb netcoredbg; file -L "$(which netcoredbg)" "$(which codelldb)"
+          find "$(xcode-select -p)" -name debugserver 2>/dev/null; find "$RUNNER_TEMP/coding-tools/codelldb" -name "debugserver*"
+      - name: Without a sandbox
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
+          printf '#include <stdio.h>\n\nint main(void)\n{\n    int value = 42;\n    printf("%%d\\n", value);\n    return 0;\n}\n' > main.c && cc -g -O0 main.c -o main
+          printf 'def run():\n    value = 42\n    print(value)\n\nrun()\n' > main.py
+          mkdir -p app && printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>' > app/App.csproj && printf 'var value = 42;\nSystem.Console.WriteLine(value);\nSystem.Console.WriteLine(value);\n' > app/Program.cs && dotnet build app -v q
+          cat > dap.py <<'END'
+          import json, subprocess, sys, threading, time, queue
+          name, source, line, launch, command = sys.argv[1], sys.argv[2], int(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5:]
+          p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE); said = queue.Queue(); n = 0; t0 = time.time()
+          def read():
+              while True:
+                  size = 0
+                  while (l := p.stdout.readline().strip()):
+                      if l.lower().startswith(b'content-length'): size = int(l.split(b':')[1])
+                  if not size: return said.put(None)
+                  said.put(json.loads(p.stdout.read(size)))
+          threading.Thread(target=read, daemon=True).start()
+          def ask(what, **arguments):
+              global n; n += 1; b = json.dumps({"seq": n, "type": "request", "command": what, "arguments": arguments}).encode()
+              p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(b) + b); p.stdin.flush()
+          ask("initialize", adapterID=name, clientID="t", linesStartAt1=True, columnsStartAt1=True, pathFormat="path")
+          result = "nothing within 40 s"; started = False
+          while time.time() - t0 < 40:
+              try: m = said.get(timeout=1)
+              except queue.Empty: continue
+              if m is None: result = "it ended: " + p.stderr.read().decode()[-400:]; break
+              if m["type"] == "response" and m["command"] == "initialize": ask("launch", **launch)
+              elif m["type"] == "response" and not m["success"]: result = f'{m["command"]} refused: {m.get("message")} {json.dumps(m.get("body"))[:300]}'; break
+              elif m.get("event") == "initialized": ask("setBreakpoints", source={"path": source}, breakpoints=[{"line": line}]); ask("configurationDone")
+              elif m.get("event") == "stopped": result = f'STOPPED ({m["body"].get("reason")})'; break
+              elif m.get("event") == "output": print("   ", m["body"]["output"].strip()[:200])
+          print(f"{name}: {result} after {time.time() - t0:.1f} s"); p.kill()
+          END
+          try() { python dap.py "$@" || true; }
+          try debugpy "$PWD/main.py" 3 "{\"program\":\"$PWD/main.py\",\"cwd\":\"$PWD\",\"console\":\"internalConsole\"}" python -m debugpy.adapter
+          try lldb-dap "$PWD/main.c" 6 "{\"program\":\"$PWD/main\",\"cwd\":\"$PWD\"}" lldb-dap
+          try codelldb "$PWD/main.c" 6 "{\"program\":\"$PWD/main\",\"cwd\":\"$PWD\"}" codelldb
+          try netcoredbg "$PWD/app/Program.cs" 2 "{\"program\":\"$(which dotnet)\",\"args\":[\"$PWD/app/bin/Debug/net10.0/App.dll\"],\"cwd\":\"$PWD/app\"}" netcoredbg --interpreter=vscode
+      - name: Build
+        run: cd $TESTS && dotnet build -f net11.0 -v q -clp:ErrorsOnly
+      - name: With the sandbox
+        run: |
+          sudo log stream --style compact --predicate 'eventMessage CONTAINS "deny("' > "$RUNNER_TEMP/deny.txt" 2>/dev/null &
+          sleep 3; cd $TESTS
+          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.AProgram_StopsAtALine" --logger "console;verbosity=normal" || true
+          sleep 3; echo "== refused by macOS"; grep -iE "lldb|debugserver|python|netcoredbg|dotnet|main|biome" "$RUNNER_TEMP/deny.txt" | sed -E 's/^.*(Sandbox: )/\1/; s/\([0-9]+\)//; s/[0-9a-f]{16,}//g' | sort | uniq -c | sort -rn | head -80
