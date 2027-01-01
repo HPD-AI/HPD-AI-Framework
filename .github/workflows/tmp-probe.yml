@@ -1,0 +1,19 @@
+# Temporary: can Windows 11 on x64 run in a virtual machine here, and how recent is Microsoft's trial version?
+name: tmp windows probe
+on:
+  push:
+    branches: [hpd/loving-pasteur-78m725]
+    paths: [".github/workflows/tmp-probe.yml"]
+permissions:
+  contents: read
+concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          ls -l /dev/kvm; grep -m1 "model name" /proc/cpuinfo; grep -cE "vmx|svm" /proc/cpuinfo; nproc; free -g | head -2; df -h / /mnt
+          page=$(curl -sL -m 30 "https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise")
+          echo "$page" | grep -oE 'https://go.microsoft.com/fwlink[^"]*' | sed 's/&amp;/\&/g' | sort -u > links; wc -l links
+          while read -r l; do f=$(curl -sIL -m 20 -o /dev/null -w '%{url_effective}' "$l"); case "$f" in *.iso*) echo "ISO $l -> $f $(curl -sI -m 20 "$f" | grep -i content-length)";; esac; done < links | grep -iE "en-us" | head
