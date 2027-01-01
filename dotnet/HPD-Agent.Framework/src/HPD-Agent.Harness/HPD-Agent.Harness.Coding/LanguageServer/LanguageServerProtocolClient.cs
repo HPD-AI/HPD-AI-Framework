@@ -36,6 +36,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     // Its beginning says what failed; what follows is often a stack trace.
     private const int MaxTrouble = 500;
     private volatile string? _trouble;
+    private string? _troubleToken;
     // What the server had published about a file before its last change.
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
     // The files whose opening the server has not answered yet, and since when.
@@ -1123,6 +1124,16 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     {
         if (parameters?["token"]?.ToJsonString() is not { } token || parameters["value"] is not JsonObject value)
             return;
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.ShowsTroubleAsWork))
+        {
+            if (value["title"]?.ToString().StartsWith("Error", StringComparison.Ordinal) == true)
+                _troubleToken = token;
+            if (token == _troubleToken)
+            {
+                _trouble = value["kind"]?.ToString() == "end" ? null : Shortened(value["message"]?.ToString()) ?? _trouble;
+                return;
+            }
+        }
         switch (value["kind"]?.ToString())
         {
             case "begin":
@@ -1161,8 +1172,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             HandleProgress(parameters);
             return;
         }
-        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) &&
-            (method == LanguageProtocolDescriptors.LogMessageNotification.Method || method == LanguageProtocolDescriptors.ShowMessageNotification.Method) &&
+        if ((method == LanguageProtocolDescriptors.LogMessageNotification.Method && _launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) ||
+             method == LanguageProtocolDescriptors.ShowMessageNotification.Method &&
+             (_launchDescriptor.Traits & (LanguageServerTraits.TellsWhenItCannotCheck | LanguageServerTraits.ShowsTroubleAsWork)) != 0) &&
             parameters?["type"]?.GetValue<int>() == 1 /* an error */ &&
             Shortened(parameters["message"]?.ToString()) is { } trouble)
         {

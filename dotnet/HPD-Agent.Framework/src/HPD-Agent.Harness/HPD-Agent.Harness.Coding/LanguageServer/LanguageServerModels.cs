@@ -215,6 +215,12 @@ public enum LanguageServerTraits
     /// do without writing there, and not without them.
     /// </summary>
     KeepsPartsInCache = 128,
+
+    /// <summary>
+    /// While it cannot load the project it reports no errors in the files, and shows that as work called "Error loading workspace", which ends when
+    /// the project loads again. When it could not even begin, for example without a compiler that runs, it says so in an error message to the user.
+    /// </summary>
+    ShowsTroubleAsWork = 256,
 }
 
 public sealed record LanguageServerLaunchDescriptor

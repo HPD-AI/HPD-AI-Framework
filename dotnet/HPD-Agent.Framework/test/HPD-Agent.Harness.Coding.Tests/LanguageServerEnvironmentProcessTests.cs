@@ -254,6 +254,8 @@ public sealed class LanguageServerEnvironmentProcessTests
     [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/showMessage", 1, "Could not load the project.")]
     [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/logMessage", 2, null)]
     [InlineData(LanguageServerTraits.None, "window/logMessage", 1, null)]
+    [InlineData(LanguageServerTraits.ShowsTroubleAsWork, "window/showMessage", 1, "Could not load the project.")]
+    [InlineData(LanguageServerTraits.ShowsTroubleAsWork, "window/logMessage", 1, null)]
     public async Task AServer_ThatTellsWhenItCannotCheck_IsQuoted(LanguageServerTraits traits, string method, int type, string? trouble)
     {
         var servers = FakeLanguageServer.ThatStarts((server, asked, message) =>
@@ -267,6 +269,28 @@ public sealed class LanguageServerEnvironmentProcessTests
         await OpenAsync(service);
 
         (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Trouble.Should().Be(trouble);
+    }
+
+    [Fact]
+    public async Task AServer_ThatShowsTroubleAsWork_IsQuotedUntilThatEnds_AndNotWaitedFor()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method == "textDocument/didOpen")
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"begin","title":"Error loading workspace","message":"go.mod:5: unknown directive"}}}""");
+            if (method == "textDocument/didChange")
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"end"}}}""");
+            if (method is "textDocument/didOpen" or "textDocument/didChange")
+                Publish(server, version: method == "textDocument/didOpen" ? 0 : 1, "");
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.ShowsTroubleAsWork);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Should()
+            .Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Trouble == "go.mod:5: unknown directive");
+
+        await ChangeAsync(service, version: 1);
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Trouble.Should().BeNull();
     }
 
     [Fact]
