@@ -722,8 +722,8 @@ public sealed class LanguageServerEnvironmentProcessTests
 
     [Theory]
     [InlineData(LanguageServerTraits.None, true)]
-    [InlineData(LanguageServerTraits.LosesSavedText, false)]
-    public async Task AServer_ThatLosesTheSavedText_IsNotToldOfSaving(LanguageServerTraits traits, bool told)
+    [InlineData(LanguageServerTraits.WantsOnlyTheText, false)]
+    public async Task AServer_ThatWantsOnlyTheText_IsNotToldThatItsFileWasSavedOrChanged(LanguageServerTraits traits, bool told)
     {
         var servers = FakeLanguageServer.ThatStarts(static (_, _, _) => { }, Pulls);
         await using var service = await ServiceAsync(servers, traits: traits);
@@ -732,7 +732,12 @@ public sealed class LanguageServerEnvironmentProcessTests
         await ChangeAsync(service, version: 1);
         await service.SaveDocumentAsync(new LanguageServerDocumentSaveRequest { Path = File, Uri = FileUri, Text = "text 1" });
 
-        servers.Started.Single().Messages.Any(static message => message.Method == "textDocument/didSave").Should().Be(told);
+        await service.NotifyWatchedFileChangedAsync(new LanguageServerWatchedFileChangeRequest { Path = File, Uri = FileUri, Kind = LanguageServerWatchedFileChangeKind.Changed });
+        await service.NotifyWatchedFileChangedAsync(new LanguageServerWatchedFileChangeRequest { Path = Root + "/b.fake", Uri = FileUri.Replace("a.fake", "b.fake"), Kind = LanguageServerWatchedFileChangeKind.Created });
+
+        var messages = servers.Started.Single().Messages;
+        messages.Any(static message => message.Method == "textDocument/didSave").Should().Be(told);
+        messages.Count(static message => message.Method == "workspace/didChangeWatchedFiles").Should().Be(told ? 2 : 1, "the other file is not open");
     }
 
     [Fact]

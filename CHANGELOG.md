@@ -228,6 +228,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - A language server that has just finished its work is no longer taken, for an instant, as one that has been idle for long. Its old answer, often "no errors", then counted as its last word.
 - A language server that does not answer the last question about a file in time is no longer taken at its word from before, which could be "no errors" from a time when it still read the project.
 - `elixir-ls` is waited for until its build is over, and the agent is told when there was none, for example without the project's packages (`LanguageServerTraits.TellsOfItsBuilds`). `kotlin-lsp` and `haskell-language-server` may pause while they load the project (`PausesWhileItLoads`).
+- `haskell-language-server` is told only the new text of a file it has open. When it also heard that the file was saved, it sometimes took back an error it had just found (`LanguageServerTraits.WantsOnlyTheText`, before `LosesSavedText`).
 - `kotlin-lsp` no longer passes a file as free of errors when it could not load the project: the agent is told what the server said (`LanguageServerTraits.TellsWhenItCannotCheck`).
 - A breakpoint that is set while the program is stopped may be named by a path in the project, as at the start. The debugger was given `main.rb` as it was, and found no such file.
 - `stopOnEntry` stops a Ruby program, which ran to its end before, and a Go program in its `main`, where before there was nothing to look at.

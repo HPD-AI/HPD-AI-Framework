@@ -264,7 +264,9 @@ public sealed class LanguageServerService : ILanguageServerService
     {
         await WithServersAsync(
             request.Path,
-            session => session.Client.DidChangeWatchedFilesAsync(request, cancellationToken),
+            session => session.Client.WantsOnlyTheText && request.Kind == LanguageServerWatchedFileChangeKind.Changed && session.OpenDocuments.ContainsKey(request.Uri)
+                ? ValueTask.CompletedTask
+                : session.Client.DidChangeWatchedFilesAsync(request, cancellationToken),
             cancellationToken).ConfigureAwait(false);
     }
 

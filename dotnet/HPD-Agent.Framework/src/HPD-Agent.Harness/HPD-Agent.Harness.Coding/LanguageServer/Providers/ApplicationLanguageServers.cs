@@ -151,5 +151,5 @@ public sealed class ErlangLanguageServer;
 [LanguageServerRootMarkers("gleam.toml")]
 [LanguageServerExecutable("gleam")]
 [LanguageServerArguments("lsp")]
-[LanguageServerTraits(LanguageServerTraits.LosesSavedText)]
+[LanguageServerTraits(LanguageServerTraits.WantsOnlyTheText)]
 public sealed class GleamLanguageServer;

@@ -184,10 +184,10 @@ public enum LanguageServerTraits
     NeedsUnixSockets = 2,
 
     /// <summary>
-    /// When it hears that a file was saved it takes the text from the disk again, and does not see that this is new when it was compiling meanwhile.
-    /// It is not told, and keeps the same text it got with the change.
+    /// Of a file it has open it is told only the new text, not that it was saved or changed on the disk. Such news at the wrong moment makes it
+    /// forget the text (gleam), or take back the errors it just found (haskell-language-server).
     /// </summary>
-    LosesSavedText = 4,
+    WantsOnlyTheText = 4,
 
     /// <summary>
     /// It reads a file when a question about it arrives, which can be before it applied the last change. It then answers for the old text, and keeps

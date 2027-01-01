@@ -363,9 +363,12 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         return (line, character);
     }
 
+    /// <summary>See <see cref="LanguageServerTraits.WantsOnlyTheText"/>.</summary>
+    public bool WantsOnlyTheText => _launchDescriptor.Traits.HasFlag(LanguageServerTraits.WantsOnlyTheText);
+
     public async ValueTask DidSaveAsync(LanguageServerDocumentSaveRequest request, CancellationToken cancellationToken)
     {
-        if (!Capabilities.Save || _launchDescriptor.Traits.HasFlag(LanguageServerTraits.LosesSavedText))
+        if (!Capabilities.Save || WantsOnlyTheText)
             return;
 
         var parameters = new DidSaveTextDocumentParams
