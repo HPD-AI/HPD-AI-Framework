@@ -54,6 +54,11 @@ jobs:
           "$env:USERPROFILE\scoop\shims" >> $env:GITHUB_PATH
       - name: Install the named tools
         run: python RealTools/install.py
+        # Without it GitHub's own limit for downloads is soon reached.
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: The debugger of Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: dirname "$(xcrun -f lldb-dap)" >> "$GITHUB_PATH"
       - name: What an administrator does once (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

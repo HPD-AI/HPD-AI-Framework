@@ -1,5 +1,6 @@
 namespace HPD.Environment.Containers.Docker.Tests;
 
+using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
 using HPD.Environment.ProviderConformance;
 using HPD.Environment.Runtime;
@@ -55,12 +56,13 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
             #!/bin/sh
             case "$*" in
               *" info "*) echo 'linux ["name=seccomp"]';;
-              *" image inspect "*) echo amd64;;
+              *" image inspect "*) echo ARCHITECTURE;;
               *" version "*) echo 'Podman Engine Conmon OCI Runtime (crun) Engine ';;
               *" create "*) echo made-up;;
               *" network "*) echo '"" is not supported: invalid network mode' >&2; exit 1;;
             esac
-            """.ReplaceLineEndings("\n"));
+            """.ReplaceLineEndings("\n")
+            .Replace("ARCHITECTURE", RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "amd64", StringComparison.Ordinal));
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(cli, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         await using var session = await OpenAsync(new DockerEnvironment("any")
