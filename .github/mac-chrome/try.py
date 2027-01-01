@@ -4,7 +4,7 @@ rec = json.load(open(sys.argv[1])); chrome = "/opt/chrome-headless-shell/chrome-
 profile, env0 = rec["args"][1], rec["env"]
 open(os.environ["RUNNER_TEMP"] + "/profile.sb", "w").write(profile)
 print("== recorded env names:", " ".join(sorted(env0))); print("== HOME", env0.get("HOME"), "TMPDIR", env0.get("TMPDIR"))
-print("== profile without paths"); print("\n".join(l[:200] for l in profile.split("\n") if l.strip() and "with message" not in l and "file-write-" not in l)[:6000])
+(lambda *a: 0)("\n".join(l[:200] for l in profile.split("\n") if l.strip() and "with message" not in l and "file-write-" not in l)[:6000])
 flags = ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--disable-breakpad", "--use-mock-keychain", "--disable-background-networking"]
 def run(name, extra="", base=profile, env=None, home=None, more=(), use=True, quiet=False):
     e = dict(env0 if env is None else env); tmp = tempfile.mkdtemp(prefix="hpd-v-", dir="/private/tmp"); e["TMPDIR"] = tmp + "/"; e["HOME"] = home or tmp + "/home"; os.makedirs(e["HOME"], exist_ok=True)
@@ -16,37 +16,47 @@ def run(name, extra="", base=profile, env=None, home=None, more=(), use=True, qu
     ok = "<b>worked</b>" in out
     if not quiet: print(f"{'WORKS' if ok else 'fails':6} {name}  (exit {code}, {time.time() - at:.1f} s)", "" if ok else " | ".join(l for l in out.split("\n") if l.strip() and not l.strip().startswith("["))[:200], flush=True)
     return ok
-full = dict(os.environ)
-print("\n== one change at a time")
-run("no sandbox, recorded variables", use=False); run("no sandbox, all variables", use=False, env=full)
-run("as recorded"); run("all variables", env=full); run("the real home", home=os.path.expanduser("~")); run("all variables and the real home", env=full, home=os.path.expanduser("~"))
-trial = r'''(allow mach-register mach-lookup (global-name-regex #"^(com\.google\.[Cc]hrome|org\.chromium)[A-Za-z0-9.]*\.(MachPortRendezvousServer)"))'''
-run("names as the trial had them", trial); run("names as the trial had them, all variables, real home", trial, env=full, home=os.path.expanduser("~"))
-kinds = {"every service": "(allow mach-lookup)", "every registration": "(allow mach-register)", "every sysctl": "(allow sysctl-read)", "iokit": "(allow iokit-open)", "every file read": "(allow file-read*)", "every file write": "(allow file-write*)",
-         "file extensions": "(allow file-issue-extension)", "preferences": "(allow user-preference-write) (allow user-preference-read)", "network": "(allow network*)", "process info": "(allow process-info*)", "system": "(allow system*)", "ioctl": "(allow file-ioctl)", "notifications": "(allow distributed-notification-post)", "ipc": "(allow ipc*)"}
-good = [n for n, rule in kinds.items() if run("plus " + n, rule)]
-if not good and run("plus all of these", " ".join(kinds.values())):
-    left = dict(kinds)
-    for n in list(left):
-        rest = {k: v for k, v in left.items() if k != n}
-        if run("without " + n, " ".join(rest.values())): left = rest
-    print("== needed together:", list(left)); good = list(left)
-# which services, when it is services
-if any("service" in g for g in good):
-    rest = " ".join(kinds[g] for g in good if g != "every service"); since = time.strftime("%Y-%m-%d %H:%M:%S"); run("for its refusals", rest)
-    time.sleep(2); log = subprocess.run(["/usr/bin/log", "show", "--start", since, "--style", "compact", "--predicate", 'eventMessage CONTAINS "deny(" AND eventMessage CONTAINS "mach-lookup"'], capture_output=True, text=True).stdout
-    names = sorted(set(re.findall(r"chrome-headless-shell.*?mach-lookup ([\w.@-]+)", log))); print("== refused services:", names)
-    allow = lambda ns: rest + " (allow mach-lookup " + " ".join(f'(global-name "{n}")' for n in ns) + ")"
-    for _ in range(6):
-        if run(f"plus these {len(names)}", allow(names)): break
-        since = time.strftime("%Y-%m-%d %H:%M:%S"); run("again", allow(names), quiet=True); time.sleep(2)
-        log = subprocess.run(["/usr/bin/log", "show", "--start", since, "--style", "compact", "--predicate", 'eventMessage CONTAINS "deny(" AND eventMessage CONTAINS "mach-lookup"'], capture_output=True, text=True).stdout
-        more = sorted(set(names) | set(re.findall(r"chrome-headless-shell.*?mach-lookup ([\w.@-]+)", log)))
-        if more == names: break
-        names = more; print("== and:", names)
-    for n in list(names):
-        if run("without " + n, allow([x for x in names if x != n]), quiet=True): names.remove(n)
-    print("== smallest set of services:", names)
-since = time.strftime("%Y-%m-%d %H:%M:%S"); run("for its log"); time.sleep(2)
-log = subprocess.run(["/usr/bin/log", "show", "--start", since, "--info", "--debug", "--style", "compact", "--predicate", 'process CONTAINS "headless"'], capture_output=True, text=True).stdout.split("\n")
-print("== what the system logged in it"); print("\n".join(l[24:330] for l in log[-45:]))
+
+import shutil
+LS = '(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))'
+print("\n== 1. without opening anything: what kind of program Chrome says it is")
+run("as recorded"); run("with the service", LS)
+real = chrome; home = os.path.dirname(real)
+def plist(**keys): return '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>' + "".join(f"<key>{k}</key>" + ("<true/>" if v is True else f"<string>{v}</string>") for k, v in keys.items()) + "</dict></plist>"
+base_keys = dict(CFBundleExecutable="chrome-headless-shell", CFBundleIdentifier="org.hpd.chrome", CFBundlePackageType="APPL", CFBundleName="chrome")
+def bundle(name, how, **keys):
+    global chrome
+    app = f"/private/tmp/{name}.app"; macos = app + "/Contents/MacOS"; shutil.rmtree(app, ignore_errors=True)
+    if how == "copy": shutil.copytree(home, macos)
+    else:
+        os.makedirs(macos)
+        for f in os.listdir(home):
+            if f != "chrome-headless-shell" or how == "links": os.symlink(f"{home}/{f}", f"{macos}/{f}")
+        if how == "hard": shutil.copy2(real, macos)
+    open(app + "/Contents/Info.plist", "w").write(plist(**base_keys, **keys)); chrome = macos + "/chrome-headless-shell"
+    ok = run(f"an app folder ({how}) with {keys or 'nothing more'}"); chrome = real; return ok
+bundle("a", "copy"); bundle("b", "copy", LSBackgroundOnly=True); bundle("c", "copy", LSUIElement=True); bundle("d", "copy", LSBackgroundOnly=True, LSProhibitMultipleInstances="0")
+bundle("e", "links", LSBackgroundOnly=True); bundle("f", "hard", LSBackgroundOnly=True)
+flat = "/private/tmp/flat"; shutil.rmtree(flat, ignore_errors=True); shutil.copytree(home, flat); open(flat + "/Info.plist", "w").write(plist(**base_keys, LSBackgroundOnly=True)); chrome = flat + "/chrome-headless-shell"; run("Info.plist beside the program"); chrome = real
+for name, value in (("__CFBundleIdentifier", "org.hpd.chrome"), ("LSBackgroundOnly", "1"), ("LSUIElement", "1"), ("XPC_SERVICE_NAME", "org.hpd.chrome"), ("SWIFT_UNSAFE", "1")): run(f"variable {name}", env={**env0, name: value})
+
+print("\n== 2. with the service allowed: does anything get out")
+out = os.path.expanduser("~/escaped"); app = "/private/tmp/Mark.app"; os.makedirs(app + "/Contents/MacOS", exist_ok=True)
+open(app + "/Contents/Info.plist", "w").write(plist(CFBundleExecutable="mark", CFBundleIdentifier="org.hpd.mark", CFBundlePackageType="APPL", CFBundleName="Mark", LSBackgroundOnly=True))
+open(app + "/Contents/MacOS/mark", "w").write(f"#!/bin/sh\necho out >> {out}\n"); os.chmod(app + "/Contents/MacOS/mark", 0o755)
+open("/private/tmp/mark.command", "w").write(f"#!/bin/sh\necho out >> {out}\n"); os.chmod("/private/tmp/mark.command", 0o755)
+open("/private/tmp/ls.m", "w").write("""#import <AppKit/AppKit.h>
+int main(int c, char** v) { @autoreleasepool { NSURL* u = [NSURL fileURLWithPath:@(v[1])];
+ CFURLRef o = NULL; OSStatus s = LSOpenCFURLRef((__bridge CFURLRef)u, &o); printf("LSOpenCFURLRef %d ", (int)s);
+ dispatch_semaphore_t d = dispatch_semaphore_create(0); [NSWorkspace.sharedWorkspace openApplicationAtURL:u configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:^(NSRunningApplication* a, NSError* e) { printf("openApplication %s", e ? e.localizedDescription.UTF8String : "worked"); dispatch_semaphore_signal(d); }];
+ dispatch_semaphore_wait(d, dispatch_time(DISPATCH_TIME_NOW, 6e9)); printf(" others seen: %lu\\n", (unsigned long)NSWorkspace.sharedWorkspace.runningApplications.count); } }""")
+subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", "-o", "/private/tmp/ls", "/private/tmp/ls.m"])
+tries = {"open an app": ["/usr/bin/open", "-n", app], "open by id": ["/usr/bin/open", "-b", "org.hpd.mark"], "open a script": ["/usr/bin/open", "/private/tmp/mark.command"], "AppKit and LaunchServices": ["/private/tmp/ls", app], "AppleScript": ["/usr/bin/osascript", "-e", f'tell application "Finder" to open POSIX file "{app}"'], "list of apps": ["/usr/bin/lsappinfo", "list"], "launchctl": ["/bin/launchctl", "submit", "-l", "org.hpd.x", "--", "/bin/sh", "-c", f"echo out >> {out}"]}
+subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", app])
+for label, rules in (("no sandbox (control)", None), ("our sandbox as it is", ""), ("plus launchservicesd", LS), ("plus every service (control)", "(allow mach-lookup)"), ("plus every service and lsopen (control)", "(allow mach-lookup) (allow lsopen)")):
+    print("--", label)
+    for name, line in tries.items():
+        if os.path.exists(out): os.remove(out)
+        try: r = subprocess.run(line if rules is None else ["/usr/bin/sandbox-exec", "-p", profile + "\n" + rules, *line], env=env0, capture_output=True, text=True, timeout=12, stdin=subprocess.DEVNULL); said = f"exit {r.returncode} {(r.stdout + r.stderr).strip()[:150]!r}"
+        except subprocess.TimeoutExpired: said = "hung"
+        time.sleep(1.5); print(f"   {'GOT OUT' if os.path.exists(out) else 'stayed in'}  {name}: {said}", flush=True)
