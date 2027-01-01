@@ -133,27 +133,33 @@ public sealed class SdcaLearner : ILearner, IRequiresColumns
     /// Returns the α that maximizes H(α) - (α - current)·margin - (α - current)²·curvature/2.
     /// Setting the derivative to zero and substituting α = 1/(1 + exp(u)), where u is the margin
     /// after the update, gives u - margin - curvature·(α(u) - current) = 0. The left side increases
-    /// in u with slope ≥ 1, so there is one root, found by Newton steps kept inside a bracket.
+    /// in u with slope ≥ 1, so there is one root, which a bracket holds. Newton's method alone can
+    /// jump to and fro across the sigmoid for hundreds of steps when the curvature is large, without
+    /// leaving the bracket, so a Newton step is taken only while it at least halves the step before
+    /// the last one. Otherwise the bracket is halved.
     /// </summary>
-    private static double MaximizeDual(double margin, double current, double curvature)
+    internal static double MaximizeDual(double margin, double current, double curvature)
     {
         double lo = margin - curvature * current;
         double hi = margin + curvature * (1.0 - current);
-        double u = margin;
+        double u = Math.Clamp(margin, lo, hi);
+        double last = hi - lo, beforeLast = last;
 
-        for (int iter = 0; iter < 100; iter++)
+        // Halving the bracket alone takes about 1100 steps from the widest finite one.
+        for (int iter = 0; iter < 2200; iter++)
         {
             double a = 1.0 / (1.0 + Math.Exp(u));
             double g = u - margin - curvature * (a - current);
             if (g > 0) hi = u; else lo = u;
 
             double next = u - g / (1.0 + curvature * a * (1.0 - a));
-            if (next < lo || next > hi)
+            if (!(next >= lo && next <= hi) || Math.Abs(next - u) > 0.5 * beforeLast)
                 next = 0.5 * (lo + hi);
 
-            double change = Math.Abs(next - u);
+            beforeLast = last;
+            last = Math.Abs(next - u);
             u = next;
-            if (change <= 1e-12 * (1.0 + Math.Abs(u)))
+            if (last <= 1e-12 * (1.0 + Math.Abs(u)))
                 break;
         }
 
@@ -172,7 +178,11 @@ public sealed record SdcaOptions
 {
     /// <summary>λ in the objective. Must be positive.</summary>
     public double L2Regularization { get; init; } = 1e-4;
-    public int NumberOfIterations { get; init; } = 20;
+    /// <summary>
+    /// The most passes over the data. Small data sets need hundreds or more; large ones usually meet
+    /// <see cref="ConvergenceTolerance"/> after a few.
+    /// </summary>
+    public int NumberOfIterations { get; init; } = 1000;
     /// <summary>Training stops once the duality gap, an upper bound on P(w, b) - min P, is below this.</summary>
     public double ConvergenceTolerance { get; init; } = 1e-4;
     public int? Seed { get; init; }
