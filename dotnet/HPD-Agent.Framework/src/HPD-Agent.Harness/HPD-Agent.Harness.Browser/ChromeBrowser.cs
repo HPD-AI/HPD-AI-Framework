@@ -38,6 +38,8 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
     {
         var sandbox = await start.OpenSandboxAsync(new()
         {
+            // On macOS its processes find each other by this name.
+            OwnMachNames = ["org.chromium.Chromium.MachPortRendezvousServer.*"],
             Processes =
             [
                 new()
