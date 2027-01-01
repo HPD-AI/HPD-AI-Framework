@@ -53,5 +53,10 @@ jobs:
           Copy-Item -Recurse (Split-Path $shell) "$env:ProgramFiles\chrome-headless-shell"
           $full = ((npx --yes '@puppeteer/browsers@2' install chrome@stable --path "$env:RUNNER_TEMP\c") | Select-Object -Last 1) -replace '^\S+ ', ''
           Copy-Item -Recurse (Split-Path $full) "$env:ProgramFiles\probe-chromium"
+          foreach ($w in '--headless=new','') {
+            $p = Start-Process 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' -PassThru -ArgumentList "$w --remote-debugging-port=9444 --user-data-dir=$env:RUNNER_TEMP\e$($w.Length) --no-first-run about:blank"
+            $a = 'none'; foreach ($i in 1..30) { Start-Sleep -Milliseconds 500; try { $a = (Invoke-WebRequest http://127.0.0.1:9444/json/version -TimeoutSec 2).Content -replace '\s+',' '; break } catch {} }
+            "PROBE control, Edge outside, port, [$w]: $a"; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          }
           dotnet restore src/HPD-Agent.EventPrecompiler
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~Probe --logger "console;verbosity=detailed"

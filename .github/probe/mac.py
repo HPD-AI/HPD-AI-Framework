@@ -54,31 +54,49 @@ def firefox(path, window, rules, more=()):
                 h = f.read(2); size = h[1] & 127; size = int.from_bytes(f.read(2), "big") if size == 126 else int.from_bytes(f.read(8), "big") if size == 127 else size; one = json.loads(f.read(size))
                 if one.get("id") == n: return one.get("result") or one
         v = ask("session.new", capabilities={})["capabilities"]; t = ask("browsingContext.getTree")["contexts"][0]["context"]; ask("browsingContext.navigate", context=t, url="data:text/html,<title>hi</title><b>x", wait="complete")
-        said = ask("script.evaluate", expression="document.title+' '+outerWidth+'x'+outerHeight", target={"context": t}, awaitPromise=True)["result"]["value"]; shot = len(ask("browsingContext.captureScreenshot", context=t).get("data", ""))
+        said = ask("script.evaluate", expression="document.title+' '+window.outerWidth+'x'+window.outerHeight", target={"context": t}, awaitPromise=True); said = said.get("result", said).get("value", said); shot = len(ask("browsingContext.captureScreenshot", context=t).get("data", ""))
         return True, f"Firefox {v['browserVersion']} ready {ready:.1f} s, {said}, picture {shot}"
     except Exception as e: return False, f"{type(e).__name__} {e} exit {p.poll()}: " + open(tmp + "/err", errors="replace").read()[-420:].replace("\n", " | ")
     finally: p.kill(); p.wait(); subprocess.run(["pkill", "-9", "-f", tmp])
 name = sys.argv[1]; path = APPS[name]; go = firefox if name == "firefox" else chromium; OWN = '(allow mach-register mach-lookup (global-name-regex #"^(com\\.google\\.Chrome|com\\.microsoft\\.edgemac|org\\.mozilla|org\\.chromium)"))'
 def say(what, r): print(f"{'WORKS' if r[0] else 'fails':6} {name:8} {what}: {r[1]}", flush=True); return r[0]
 if not os.path.exists(path): sys.exit(print("not installed:", path))
-BIG = "(allow mach-lookup) (allow mach-register) (allow iokit-open) (allow user-preference-write) (allow sysctl-read) (allow file-issue-extension) (allow distributed-notification-post) (allow file-ioctl) (allow ipc*) (allow process-info*)"
-def learn(window):
-    """The smallest set of services, when the rest is given."""
-    rest = BIG.replace("(allow mach-lookup) ", "") + " " + OWN + " (allow network* (local unix-socket) (remote unix-socket))"; names = set()
-    for _ in range(8):
-        since = time.strftime("%Y-%m-%d %H:%M:%S"); allow = rest + (" (allow mach-lookup " + " ".join(f'(global-name "{n}")' for n in sorted(names)) + ")" if names else "")
-        if go(path, window, allow)[0]: break
-        time.sleep(1.5); log = subprocess.run(["/usr/bin/log", "show", "--start", since, "--style", "compact", "--predicate", 'eventMessage CONTAINS "deny(" AND eventMessage CONTAINS "mach-lookup"'], capture_output=True, text=True).stdout
-        more = set(re.findall(r"deny\(\d+\) mach-lookup ([\w.@-]+)", log)) - names
-        if not more: return print("   did not learn, with", sorted(names))
-        names |= more
-    else: return print("   did not learn, with", sorted(names))
-    for n in sorted(names):
-        if go(path, window, rest + " (allow mach-lookup " + " ".join(f'(global-name "{x}")' for x in names - {n}) + ")")[0]: names.discard(n)
-    print("   the services it ends without:", sorted(names), flush=True)
+
+SOCK = "(allow network* (local unix-socket) (remote unix-socket))"
+LS, WS = '(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))', '(allow mach-lookup (global-name "com.apple.windowserver.active"))'
+PARTS = {"sockets": SOCK, "launchservicesd": LS, "windowserver": WS, "iokit": "(allow iokit-open)", "preferences": "(allow user-preference-write)", "sysctl": "(allow sysctl-read)", "extensions": "(allow file-issue-extension)", "notifications": "(allow distributed-notification-post)", "ioctl": "(allow file-ioctl)", "ipc": "(allow ipc*)", "process info": "(allow process-info*)", "register": "(allow mach-register)",
+         "other services": '(allow mach-lookup (global-name "com.apple.CoreServices.coreservicesd") (global-name "com.apple.tccd.system") (global-name "com.apple.system.notification_center") (global-name "com.apple.pasteboard.1") (global-name "com.apple.distributed_notifications@Uv3") (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.DiskArbitration.diskarbitrationd"))'}
+need = {}
 for window in (False, True):
     w = "window" if window else "headless"
-    if not say(w + ", no sandbox", go(path, window, None)): continue
-    if say(w + ", our sandbox", go(path, window, OWN)): continue
-    if say(w + ", our sandbox and Unix sockets", go(path, window, OWN + " (allow network* (local unix-socket) (remote unix-socket))")): continue
-    if say(w + ", our sandbox, sockets and every service and device", go(path, window, OWN + BIG + " (allow network* (local unix-socket) (remote unix-socket))")): learn(window)
+    if name == "firefox": say(w + ", no sandbox", go(path, window, None))
+    if say(w + ", our sandbox", go(path, window, OWN)): need[window] = []; continue
+    left = dict(PARTS)
+    if not say(w + ", with all parts", go(path, window, OWN + " ".join(left.values()))):
+        say(w + ", with all parts and every service", go(path, window, OWN + " ".join(left.values()) + "(allow mach-lookup)")); continue
+    for part in list(PARTS):
+        rest = {k: v for k, v in left.items() if k != part}
+        if go(path, window, OWN + " ".join(rest.values()))[0]: left = rest
+    need[window] = list(left); say(w + f", with only {list(left)}", go(path, window, OWN + " ".join(left.values())))
+if name == "chrome":
+    print("== does anything get out, each attempt with a mark of its own"); n = 0; found = []; reg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    def plist(**k): return '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>' + "".join(f"<key>{a}</key>" + ("<true/>" if v is True else f"<string>{v}</string>") for a, v in k.items()) + "</dict></plist>"
+    open("/private/tmp/ls.m", "w").write("""#import <AppKit/AppKit.h>
+int main(int c, char** v) { @autoreleasepool { [NSApplication sharedApplication]; NSURL* u = [NSURL fileURLWithPath:@(v[1])]; OSStatus s = LSOpenCFURLRef((__bridge CFURLRef)u, NULL); printf("LSOpen %d ", (int)s);
+ dispatch_semaphore_t d = dispatch_semaphore_create(0); [NSWorkspace.sharedWorkspace openApplicationAtURL:u configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:^(NSRunningApplication* a, NSError* e) { printf("open %ld ", (long)e.code); dispatch_semaphore_signal(d); }]; dispatch_semaphore_wait(d, dispatch_time(DISPATCH_TIME_NOW, 6e9));
+ NSArray* w = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID)); NSUInteger named = 0; for (NSDictionary* x in w) if ([x[(id)kCGWindowName] length]) named++; 
+ printf("windows %lu, with titles %lu, screen access %d, key access %d, apps %lu", (unsigned long)w.count, (unsigned long)named, CGPreflightScreenCaptureAccess(), CGPreflightPostEventAccess(), (unsigned long)NSWorkspace.sharedWorkspace.runningApplications.count); } }""")
+    subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", "-o", "/private/tmp/ls", "/private/tmp/ls.m"])
+    ways = {"open an app": lambda a, n, m: ["/usr/bin/open", "-n", a], "open a script": lambda a, n, m: ["/usr/bin/open", f"/private/tmp/mark{n}.command"], "AppKit": lambda a, n, m: ["/private/tmp/ls", a], "AppleScript": lambda a, n, m: ["/usr/bin/osascript", "-e", f'tell application "Finder" to open POSIX file "{a}"'], "launchctl": lambda a, n, m: ["/bin/launchctl", "submit", "-l", f"org.hpd.x{n}", "--", "/bin/sh", "-c", f"echo out > {m}"], "write it directly": lambda a, n, m: ["/bin/sh", "-c", f"echo out > {m}"]}
+    sets = {"no sandbox (control)": None, "our sandbox": "", "what headless needs": OWN + " ".join(PARTS[x] for x in need.get(False, [])), "what a window needs": OWN + " ".join(PARTS[x] for x in need.get(True, []))}
+    for label, rules in sets.items():
+        for _ in range(2):
+            for way, make in ways.items():
+                n += 1; mark = os.path.expanduser(f"~/mark{n}"); app = f"/private/tmp/Mark{n}.app"; os.makedirs(app + "/Contents/MacOS"); open(app + "/Contents/Info.plist", "w").write(plist(CFBundleExecutable="mark", CFBundleIdentifier=f"org.hpd.mark{n}", CFBundlePackageType="APPL", LSBackgroundOnly=True))
+                for f in (app + "/Contents/MacOS/mark", f"/private/tmp/mark{n}.command"): open(f, "w").write(f"#!/bin/sh\necho out > {mark}\n"); os.chmod(f, 0o755)
+                subprocess.run([reg, "-f", app]); line = make(app, n, mark)
+                try: r = subprocess.run(line if rules is None else ["/usr/bin/sandbox-exec", "-p", profile + "\n" + rules, *line], env=env0, capture_output=True, text=True, timeout=12, stdin=subprocess.DEVNULL); t = f"exit {r.returncode} " + (r.stdout[:120] if way == "AppKit" else "")
+                except subprocess.TimeoutExpired: t = "hung"
+                found.append((label, way, mark, t))
+    time.sleep(12)
+    for label, way, mark, t in found: print(f"   {'GOT OUT  ' if os.path.exists(mark) else 'stayed in'}  {label}: {way} ({t.strip()})")
