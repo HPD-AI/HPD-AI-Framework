@@ -181,6 +181,56 @@ public sealed class RoomConnectionTests
     }
 
     [Fact]
+    public async Task WhoHearsOfAParticipant_FindsTheRoomSo()
+    {
+        var heard = new ManualResetEventSlim();
+        var log = new SecondJoinLog(heard);
+        await using RoomHarness harness = await RoomHarness.StartAsync(o => o with { LoggerFactory = log });
+
+        // Two come with one update. The room is held between them: nobody may hear of the first yet, who is not in the list either.
+        await harness.Session.SendAsync(FakeRoom.Update(FakeRoom.Participant("PA_a", "alice"), FakeRoom.Participant("PA_b", "bob")));
+        await harness.NextEventAsync<LiveKitParticipantJoinedEvent>();
+        IReadOnlyList<LiveKitParticipantInfo> found = harness.Room.Participants;
+        heard.Set();
+
+        Assert.Equal(["alice", "bob"], found.Select(p => p.Identity).Order());
+        Assert.False(log.HeardTooEarly);
+    }
+
+    /// <summary>Holds the room's loop where it notes that bob joined: for 200 ms, or until somebody heard of alice.</summary>
+    private sealed class SecondJoinLog(ManualResetEventSlim heard) : Microsoft.Extensions.Logging.ILoggerFactory, Microsoft.Extensions.Logging.ILogger
+    {
+        public bool HeardTooEarly { get; private set; }
+
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => this;
+
+        public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+        {
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (eventId.Id == 5480 && formatter(state, exception).Contains("bob", StringComparison.Ordinal))
+            {
+                HeardTooEarly = heard.Wait(200);
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
     public async Task Subscriptions_FollowTheSelection_AndTheSource()
     {
         JoinResponse join = FakeRoom.Join(0, 0,

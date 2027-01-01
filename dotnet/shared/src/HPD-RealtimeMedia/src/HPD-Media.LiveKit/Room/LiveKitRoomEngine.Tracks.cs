@@ -132,11 +132,12 @@ internal sealed partial class LiveKitRoomEngine
             if (!wanted && track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Unsubscribed);
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Unsubscribed));
                 track.Mapped = null;
             }
         }
 
+        PublishRoom();
         await SendSubscriptionAsync(subscribe, true).ConfigureAwait(false);
         await SendSubscriptionAsync(unsubscribe, false).ConfigureAwait(false);
         foreach (RemoteTrackState track in started)
@@ -153,7 +154,7 @@ internal sealed partial class LiveKitRoomEngine
             }
         }
 
-        PublishRemoteTracks();
+        PublishRoom();
     }
 
     private async ValueTask SendSubscriptionAsync(Dictionary<string, List<string>> byParticipant, bool subscribe)
@@ -220,7 +221,7 @@ internal sealed partial class LiveKitRoomEngine
             {
                 LiveKitTrackEndReason reason = carried is null ? LiveKitTrackEndReason.Unsubscribed : LiveKitTrackEndReason.Replaced;
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, reason);
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
                 track.Mapped = null;
             }
         }
@@ -239,14 +240,14 @@ internal sealed partial class LiveKitRoomEngine
                     // resume): a receiver bound to the old SSRC would drop the new one, so the track is subscribed again.
                     LiveKitRemoteTrack restarted = track.Mapped;
                     LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, restarted.Mid, LiveKitTrackEndReason.Restarted);
-                    Emit(new LiveKitRemoteTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
+                    Hold(new LiveKitRemoteTrackUnsubscribedEvent(restarted, LiveKitTrackEndReason.Restarted));
                     track.Mapped = null;
                     MapTrack(track, mid);
                 }
             }
         }
 
-        PublishRemoteTracks();
+        PublishRoom();
     }
 
     private void MapTrack(RemoteTrackState track, string mid)
@@ -270,7 +271,7 @@ internal sealed partial class LiveKitRoomEngine
         track.Ssrcs = MediaSsrcs(transceiver.Negotiation);
         track.Mapped = new LiveKitRemoteTrack(track.Identity, track.ParticipantSid, track.Info, transceiver);
         LiveKitLog.RemoteTrackMapped(logger, track.Info.Sid, track.Identity, mid);
-        Emit(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
+        Hold(new LiveKitRemoteTrackSubscribedEvent(track.Mapped));
     }
 
     /// <summary>Whether the m-line's latest negotiation names the SSRCs the track was mapped with (an empty list names none to compare).</summary>
