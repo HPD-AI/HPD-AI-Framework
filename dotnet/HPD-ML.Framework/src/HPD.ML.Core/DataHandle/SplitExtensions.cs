@@ -57,7 +57,13 @@ public static class SplitExtensions
         public IReadOnlyList<(TableView Train, TableView Test)> FoldsFor(
             ILearner learner, int count = 5, SplitBy? by = null, int? seed = null)
         {
-            var columns = (learner as IHasGroups)?.GroupColumns ?? [];
+            return data.FoldsFor((learner as IHasGroups)?.GroupColumns ?? [], count, by, seed);
+        }
+
+        /// <summary>The folds that keep the groups in these columns together.</summary>
+        internal IReadOnlyList<(TableView Train, TableView Test)> FoldsFor(
+            IReadOnlyList<string> columns, int count, SplitBy? by, int? seed)
+        {
             if (columns.Count == 0)
                 return data.Folds(count, by, seed);
 

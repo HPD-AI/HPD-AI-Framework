@@ -38,12 +38,12 @@ public class FindBestTests
 
         var (best, winner) = learners.MinBy(l => l.X);
         Assert.Same(winner, result.Learner);
-        Assert.Equal(best, result.Best.Score);
-        Assert.Equal(best, result.Best.Settings["x"]);
+        Assert.Equal(best, result.BestOnSearchFolds.Score);
+        Assert.Equal(best, result.BestOnSearchFolds.Settings["x"]);
         Assert.Equal(6, winner.Seen.Count);
         Assert.Equal(Data.Xs(Data.Hundred), winner.Seen[5]);
         Assert.All(winner.Seen.Take(5), fold => Assert.Equal(80, fold.Length));
-        Assert.Same(result.Best, result.Trials[0]);
+        Assert.Same(result.BestOnSearchFolds, result.Trials[0]);
         Assert.Equal(20, result.Trials.Count);
     }
 
@@ -89,7 +89,7 @@ public class FindBestTests
     {
         var result = Find(t => Fake.Always(t.Number("x", 0.0, 1)), new() { MaxTrials = 30, Seed = 1, Goal = goal }, metric);
         var all = result.Trials.Select(t => (double)t.Settings["x"]!).ToList();
-        Assert.Equal(highest ? all.Max() : all.Min(), result.Best.Score);
+        Assert.Equal(highest ? all.Max() : all.Min(), result.BestOnSearchFolds.Score);
         Assert.Contains(result.Trials, t => t.Outcome == TrialOutcome.StoppedEarly);
     }
 
@@ -134,7 +134,7 @@ public class FindBestTests
         Assert.All(result.Trials.TakeLast(2), t => Assert.Equal((TrialOutcome.Failed, true, 1), (t.Outcome, t.Error is not null, t.Settings.Count)));
         Assert.Equal(how switch { "NaN" => "'RMSE' is NaN for fold 2, so this try cannot be compared with others.", "infinite" => "'RMSE' is -Infinity for fold 1, so this try cannot be compared with others.", _ => "bad" },
             result.Trials[^1].Error!.Message);
-        Assert.Equal(TrialOutcome.Finished, result.Best.Outcome);
+        Assert.Equal(TrialOutcome.Finished, result.BestOnSearchFolds.Outcome);
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public class FindBestTests
         var result = Find(t => Fake.Always(t.OneOf("a", 3, 1, 2) * (t.OneOf("b", true, false) ? 1 : 2)), new() { Seed = 1 });
         Assert.Equal(6, result.Trials.Count);
         Assert.Equal(6, result.Trials.Select(t => t.Settings.ToString()).Distinct().Count());
-        Assert.Equal("a = 1, b = True", result.Best.Settings.ToString());
+        Assert.Equal("a = 1, b = True", result.BestOnSearchFolds.Settings.ToString());
 
         Assert.Equal("no settings", Assert.Single(Find(_ => Fake.Always(1)).Trials).Settings.ToString());
     }
@@ -236,7 +236,7 @@ public class FindBestTests
         var told = new List<TrialResult>();
         var result = Find(t => Fake.Always(t.Number("x", 0.0, 1)), new() { MaxTrials = 12, Seed = 1, Progress = new Direct(told.Add) });
         Assert.Equal(Enumerable.Range(1, 12), told.Select(t => t.Number));
-        Assert.Contains(result.Best, told);
+        Assert.Contains(result.BestOnSearchFolds, told);
     }
 
     private sealed class Direct(Action<TrialResult> report) : IProgress<TrialResult>
@@ -247,7 +247,7 @@ public class FindBestTests
     [Fact]
     public void Settings_AreReadByName()
     {
-        var settings = Find(t => { t.Number("Rate", 0.0, 1, start: 0.25); t.OneOf<string?>("Kind", [null, "a"]); return Fake.Always(1); }, new() { MaxTrials = 1 }).Best.Settings;
+        var settings = Find(t => { t.Number("Rate", 0.0, 1, start: 0.25); t.OneOf<string?>("Kind", [null, "a"]); return Fake.Always(1); }, new() { MaxTrials = 1 }).BestOnSearchFolds.Settings;
         Assert.Equal("Rate = 0.25, Kind = null", settings.ToString());
         Assert.Equal("This try did not ask for 'Rat'. It asked for: Rate, Kind.", Assert.Throws<KeyNotFoundException>(() => settings["Rat"]).Message);
     }

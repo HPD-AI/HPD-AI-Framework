@@ -35,7 +35,7 @@ public sealed record MatrixFactorizationOptions
 /// Matrix factorization of ratings with alternating least squares. A rating is the average, plus a bias of the user and
 /// one of the item, plus the product of their factors.
 /// </summary>
-public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
+public sealed class MatrixFactorizationLearner : IPredictor, IRequiresColumns
 {
     private const int PatientRounds = 3;
 

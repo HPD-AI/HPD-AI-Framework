@@ -98,6 +98,9 @@ public class LearnerRoundTripTests
             | new OneHotEncodeLearner("Colour")
             | new LinearSvmLearner("IsPositive", "Inputs", new LinearSvmOptions { Seed = 1 }), Validation),
 
+        // A step with its own say on cross-fitting is the learner it holds, also alone.
+        Case("OrdinaryLeastSquares, cross-fit set", new OrdinaryLeastSquaresLearner("Target", "Inputs").CrossFit(folds: 3)),
+
         ("NeuralNetwork", typeof(NeuralNetworkLearner), Models.NeuralNetwork, null),
         // Training needs a native library that a test machine may not have.
         ("LightGbm regression, hand-made", typeof(LightGbmLearner), () => Models.Trees(TreeEnsembleScoringTransform.OutputMode.Regression, 1), null),

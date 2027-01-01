@@ -38,6 +38,19 @@ var newer = pipeline.Fit(newData, from: model);
 - Join steps collected in code with `steps.Aggregate((a, b) => a | b)`.
 - `data.Folds(5, seed: 1)` gives the parts for cross-validation.
 
+## Stacking
+
+A model says more about the rows it was trained on than about new ones. When a later learner reads what a predictor
+gives (`Score`, say), the pipeline cross-fits that step by itself: each training row's prediction comes from a model
+that did not see it, and the model that is kept is trained on all rows. Pipelines without this cost nothing extra.
+
+- Supervised learners (regression, classification, LightGBM, networks, recommendation) are cross-fitted. Clustering,
+  anomaly detection and transforms learn no label and are not. Make a learner of your own an `IPredictor`.
+- 5 folds, by the learners' groups, or else with the share of each class. `learner.CrossFit(folds: 10, seed: 1)`
+  changes it and `learner.WithoutCrossFit()` turns it off.
+- For rows in the order of time, say so: `learner.CrossFit(by: SplitBy.Time("Date"))`. The earliest rows are then left
+  out of what later steps train on.
+
 ## Memory
 
 You never have to dispose anything: tables, splits, predictions, answers and metrics are ordinary .NET memory, and a batch

@@ -12,8 +12,10 @@ using HPD.ML.Core;
 /// Supports online learning via InitialModel — resume training on new data. The model may come from any
 /// linear classifier trained on the same features; any other one is an error.
 /// </summary>
-public sealed class AveragedPerceptronLearner : IContinuableLearner, IRequiresColumns
+public sealed class AveragedPerceptronLearner : IContinuableLearner, IPredictor, IRequiresColumns
 {
+    string? IPredictor.ClassColumn(DataSchema inputSchema) => _labelColumn;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly AveragedPerceptronOptions _options;

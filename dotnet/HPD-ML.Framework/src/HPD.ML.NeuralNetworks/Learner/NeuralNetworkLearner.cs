@@ -6,8 +6,16 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 /// <summary>Trains a network. Created by <c>ILearner.NeuralNetwork(...)</c>, which documents it.</summary>
-internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColumns
+internal sealed class NeuralNetworkLearner : IContinuableLearner, IPredictor, IRequiresColumns
 {
+    string? IPredictor.ClassColumn(DataSchema inputSchema)
+        => Signature.Of(inputSchema, _label, _classes).Answer is Answer.YesNo or Answer.Class ? _label : null;
+
+    /// <summary>A fold neither reads nor writes the checkpoints of the fit on all rows.</summary>
+    ILearner IPredictor.ForFold() => _options.Checkpoints is null
+        ? this
+        : new NeuralNetworkLearner(_label, _create, _classes, _options with { Checkpoints = null }, _features, _train);
+
     private const int UsualEarlyStoppingRounds = 10;
 
     private readonly string _label;

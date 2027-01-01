@@ -24,7 +24,7 @@ public sealed record OlsOptions
 /// Ordinary Least Squares regression via L-BFGS with analytic gradients.
 /// Minimizes (Σ ½(w·x + b - y)² + ½·L2·|w|²) / n.
 /// </summary>
-public sealed class OrdinaryLeastSquaresLearner : ILearner, IRequiresColumns
+public sealed class OrdinaryLeastSquaresLearner : IPredictor, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;

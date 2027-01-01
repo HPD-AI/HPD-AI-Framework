@@ -25,7 +25,7 @@ public sealed record PoissonRegressionOptions
 /// Model: E[y] = exp(w·x + b), trained by minimizing Poisson negative log-likelihood.
 /// Useful for count data (insurance claims, event rates, healthcare).
 /// </summary>
-public sealed class PoissonRegressionLearner : ILearner, IRequiresColumns
+public sealed class PoissonRegressionLearner : IPredictor, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;

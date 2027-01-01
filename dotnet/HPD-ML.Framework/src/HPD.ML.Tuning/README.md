@@ -26,7 +26,7 @@ var result = Tuning.FindBest(train, t => ILearner.LightGbmRegression("Price", op
     new() { TimeLimit = TimeSpan.FromMinutes(10), Seed = 1 });
 
 result.Model.Apply(test);      // an ordinary model, trained on all rows of train
-Console.WriteLine(result.Best); // Try 33: 2.2746 (LearningRate = 0.03945, Leaves = 162)
+Console.WriteLine(result.BestOnSearchFolds); // Try 33: 2.2746 (LearningRate = 0.03945, Leaves = 162)
 ```
 
 - `t.Number` gives a number and `t.Whole` a whole number, from the lowest to the highest value.

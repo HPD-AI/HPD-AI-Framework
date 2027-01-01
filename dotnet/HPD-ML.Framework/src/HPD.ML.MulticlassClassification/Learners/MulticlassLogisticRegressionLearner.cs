@@ -9,8 +9,10 @@ using HPD.ML.Core;
 ///
 /// Objective: (-Σ log(probability of the right class) + ½·L2·|w|²) / n
 /// </summary>
-public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresColumns
+public sealed class MulticlassLogisticRegressionLearner : IPredictor, IRequiresColumns
 {
+    string? IPredictor.ClassColumn(DataSchema inputSchema) => _labelColumn;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly MulticlassLogisticRegressionOptions _options;
