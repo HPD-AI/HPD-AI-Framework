@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 30
     defaults: { run: { shell: bash, working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
     env:
-      HPD_REAL_TOOLS: codelldb
+      HPD_REAL_TOOLS: typescript,vue,astro,intelephense,marksman,biome
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -24,10 +24,16 @@ jobs:
         with: { python-version: "3.13" }
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
+      - shell: pwsh
+        run: |
+          $name = "node-v27.0.0-alpha.0.6.0-win-x64"
+          Invoke-WebRequest "https://nodejs.org/dist/v27.0.0-alpha.0.6.0/$name.zip" -OutFile "$env:RUNNER_TEMP\node.zip"
+          Expand-Archive "$env:RUNNER_TEMP\node.zip" "$env:RUNNER_TEMP\node27"
+          "$env:RUNNER_TEMP\node27\$name" >> $env:GITHUB_PATH
       - run: python RealTools/install.py
       - shell: pwsh
         run: |
           $tools = $env:HPD_REAL_TOOLS_FOLDERS -split ';' | Where-Object { $_ } | ForEach-Object { '--tools', $_ }
           dotnet run --project ../../../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -- sandbox setup @tools --yes
       - run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
-      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealDebuggerTests.AProgram|FullyQualifiedName~WindowsConsoleRelay" --logger "console;verbosity=detailed"
+      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.Recorded" --logger "console;verbosity=detailed"

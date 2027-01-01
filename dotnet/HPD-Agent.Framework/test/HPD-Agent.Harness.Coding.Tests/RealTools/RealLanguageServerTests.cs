@@ -52,6 +52,43 @@ public sealed class RealLanguageServerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_project.FullName, "bin", "used")));
     }
 
+    // TEMP-BEGIN
+    [RealToolTheory(List)]
+    [RealToolData(List)]
+    public async Task Recorded(string server, string place)
+    {
+        var test = Prepare(server, place);
+        Write("bin/tee.py", """
+            import os, subprocess, sys, threading, time
+            log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "log.txt"), "a", encoding="utf-8"); t0 = time.time(); lock = threading.Lock()
+            def note(who, data):
+                with lock: log.write(f"{time.time() - t0:.1f} {who} " + data.decode(errors="replace").replace("\r", "").replace("\n", " ")[:int(os.environ.get("TEE", "700"))] + "\n"); log.flush()
+            command = sys.argv[1:]
+            if os.name == "nt": command = ["cmd.exe", "/d", "/c", "call"] + command
+            p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            def pump(who, source, target, close):
+                while (data := os.read(source, 65536)):
+                    note(who, data)
+                    while data: data = data[os.write(target, data):]
+                note(who, b"closed")
+                if close: p.stdin.close()
+            threading.Thread(target=pump, args=(">", 0, p.stdin.fileno(), True), daemon=True).start()
+            e = threading.Thread(target=pump, args=("!", p.stderr.fileno(), 2, False)); e.start()
+            pump("<", p.stdout.fileno(), 1, False); e.join(); code = p.wait(); note("=", b"exit %d" % code); os._exit(code)
+            """);
+        if (OperatingSystem.IsWindows() && place == "here")
+            Write($"bin/{test.Program}.cmd", $"@echo off\r\npython3 \"%~dp0tee.py\" {test.Program} %*\r\n");
+        else if (Write($"bin/{test.Program}", $"#!/bin/sh\nexec python3 \"${{0%/*}}/tee.py\" {test.Program} \"$@\"\n") is var script && !OperatingSystem.IsWindows())
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        try { await EditAsync(server, test, RealTools.Environment(place, _project.FullName)); }
+        finally
+        {
+            var log = Path.Combine(_project.FullName, "bin", "log.txt");
+            Console.WriteLine($"TEMP {server}\n{(File.Exists(log) ? File.ReadAllText(log) : "no log")}\nTEMP-END");
+        }
+    }
+    // TEMP-END
+
     private async Task EditAsync(string server, Case test, ProvisionedEnvironment environment)
     {
         server = test.Server ?? server;
