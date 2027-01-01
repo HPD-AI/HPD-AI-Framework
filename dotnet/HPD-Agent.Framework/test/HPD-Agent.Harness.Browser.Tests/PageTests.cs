@@ -219,6 +219,10 @@ public sealed class PageTests(ITestOutputHelper output)
             await new Evaluating(hub, conversation, tab).RunAsync(BrowserAction.CloseTab, new(), stop);
         });
         wrong.Should().BeEmpty();
+
+        // Several open and close tabs of one browser at the same time.
+        await Parallel.ForEachAsync(Enumerable.Range(0, 24), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (_, stop) =>
+            await new Evaluating(hub, conversation, await conversation.OpenTabAsync(cancellationToken: stop)).RunAsync(BrowserAction.CloseTab, new(), stop));
     }
 
     /// <summary>Firefox does not always answer a script whose document is replaced while it runs.</summary>

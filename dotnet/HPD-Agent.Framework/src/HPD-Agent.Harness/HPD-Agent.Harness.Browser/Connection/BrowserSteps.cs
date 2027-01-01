@@ -51,6 +51,8 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
             }
         }
 
+        var changesTabs = step.Method is "browsingContext.create" or "browsingContext.close" or "browser.removeUserContext";
+        if (changesTabs) await hub.TabChange.WaitAsync(cancellationToken).ConfigureAwait(false);
         try { values.Last = await hub.Client.SendAsync(step.Method, parameters, session, cancellationToken: cancellationToken).ConfigureAwait(false); }
         catch (BrowserException refused) when (step.Repeat == StepRepeat.Events && hub.Client.End is null)
         {
@@ -58,6 +60,7 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
             hub.Unheard[(string)values["event"]!] = refused.Message;
             return;
         }
+        finally { if (changesTabs) hub.TabChange.Release(); }
 
         // A new tab: on CDP it is used once it was prepared, on BiDi at once.
         if (step.Method is "Target.createTarget" or "browsingContext.create")

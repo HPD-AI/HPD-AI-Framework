@@ -76,6 +76,12 @@ internal sealed class BrowserHub
     /// </summary>
     internal Task Replaced(string frame) => _documents.GetOrAdd(frame, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
+    /// <summary>
+    /// Held while a tab of a BiDi browser opens or closes. Firefox waits for the tab that was in front to go behind the new one, and opening fails
+    /// when that one is closed meanwhile, by whichever conversation.
+    /// </summary>
+    internal SemaphoreSlim TabChange { get; } = new(1, 1);
+
     internal BrowserTab? Tab(string id) => _tabs.GetValueOrDefault(id);
 
     internal void Forget(BrowserConversation conversation)
