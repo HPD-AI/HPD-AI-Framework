@@ -104,18 +104,76 @@ public class CrossValidatorTests
     }
 
     [Fact]
-    public void Evaluate_WithFeaturePipeline_AppliedToTrainAndTest()
+    public void Evaluate_WithStepsBeforeTheLearner_AppliesThemToTrainAndTest()
     {
         var data = MakeRegressionData(30);
-        // Identity pipeline — just verifies it doesn't crash
-        var pipeline = new IdentityTransform();
 
         var result = CrossValidator.Evaluate(
-            data, new MeanLearner(),
+            data, new IdentityTransform() | (ILearner)new MeanLearner(),
             new RegressionMetricsTransform(),
-            folds: 3, seed: 42, featurePipeline: pipeline);
+            folds: 3, seed: 42);
 
         Assert.Equal(3, result.Folds.Count);
+    }
+
+    /// <summary>
+    /// The labels are noise and every row has a key of its own, so no model can do better than the mean. An encoding of
+    /// the keys that has seen all rows knows every label, and looks perfect. Given as a learner it is fitted inside each
+    /// fold, and shows what it is worth.
+    /// </summary>
+    [Fact]
+    public void WhatIsLearnedBeforeTheLearner_IsFittedInsideEachFold()
+    {
+        var random = new Random(1);
+        var data = Table.From(
+            ("Key", Enumerable.Range(0, 200).Select(i => (long)i).ToArray()),
+            ("Label", Enumerable.Range(0, 200).Select(_ => random.NextDouble()).ToArray()));
+
+        double Error(ILearner learner) => TestHelper.CollectDouble(
+            CrossValidator.Evaluate(data, learner, new RegressionMetricsTransform(), folds: 4, seed: 3).AggregateMetrics, "Mean")[1];
+
+        // What the ready transform of the old featurePipeline could do: it saw the test rows.
+        var fittedOnAll = new KeyMeans().Fit(new LearnerInput(data)).Transform;
+        double leaked = Error(fittedOnAll | (ILearner)new Copy());
+        double honest = Error(new KeyMeans() | (ILearner)new Copy());
+
+        Assert.Equal(0, leaked, 1e-9);
+        Assert.True(honest > 0.05, $"{honest}");
+    }
+
+    /// <summary>The mean label of each key, as the score.</summary>
+    private sealed class KeyMeans : ILearner
+    {
+        public IObservable<ProgressEvent> Progress => new ProgressSubject();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(new DataField("Score", DataType.Float64));
+
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
+        {
+            var keys = input.TrainData.ReadDoubles("Key");
+            var labels = input.TrainData.ReadDoubles("Label");
+            var means = keys.Zip(labels).GroupBy(p => p.First).ToDictionary(g => g.Key, g => g.Average(p => p.Second));
+            return new Model(new Encode(means, labels.Average()), new EmptyParameters(), Contract: null);
+        }
+
+        private sealed class Encode(Dictionary<double, double> means, double mean) : ITransform
+        {
+            public TransformProperties Properties => new();
+            public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(new DataField("Score", DataType.Float64));
+
+            public IDataHandle Apply(IDataHandle input) => Table.From(
+                ("Key", input.ReadDoubles("Key")),
+                ("Label", input.ReadDoubles("Label")),
+                ("Score", input.ReadDoubles("Key").Select(k => means.GetValueOrDefault(k, mean)).ToArray()));
+        }
+    }
+
+    /// <summary>Learns nothing: the score that is there is the answer.</summary>
+    private sealed class Copy : ILearner
+    {
+        public IObservable<ProgressEvent> Progress => new ProgressSubject();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
+            => new Model(new IdentityTransform(), new EmptyParameters(), Contract: null);
     }
 
     [Fact]

@@ -13,13 +13,24 @@ public class ParquetTests
     }
 
     [Fact]
-    public void ParquetWriter_ThrowsNotImplemented()
+    public void ParquetWriter_WritesWhatIsReadBack()
     {
-        var data = HPD.ML.Core.Table.From(
-            ("V", new int[] { 1, 2, 3 }));
+        var folder = Directory.CreateTempSubdirectory("hpd-pq-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "output.parquet");
+            ParquetWriter.Write(HPD.ML.Core.Table.From(("V", new int[] { 1, 2, 3 })), path);
 
-        Assert.Throws<NotImplementedException>(() =>
-            ParquetWriter.Write(data, "output.parquet"));
+            var read = ParquetDataHandle.Create(path);
+            Assert.Equal(DataType.Int32, read.Schema["V"].Type);
+            using var batch = Assert.Single(read.Batches().ToList());
+            Assert.Equal([1, 2, 3], batch.Column<int>("V").Values.ToArray());
+            Assert.Equal([path], Directory.GetFiles(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

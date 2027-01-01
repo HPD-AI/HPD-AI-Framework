@@ -119,6 +119,20 @@ public sealed partial class ColumnData : IDisposable
         }
     }
 
+    /// <summary>The stored values of all rows of a column of a fixed width.</summary>
+    internal ReadOnlySpan<byte> AllBytes()
+    {
+        CheckLive();
+        int width = Type.Kind == DataKind.Vector ? Type.Element!.ByteWidth * Type.Size : Type.ByteWidth;
+        return _values!.Span<byte>().Slice(_offset * width, Length * width);
+    }
+
+    internal ReadOnlySpan<byte> SparseBytes(int from, int count)
+    {
+        CheckLive();
+        return _values!.Span<byte>().Slice(from, count);
+    }
+
     internal ReadOnlySpan<int> SparseIndices
     {
         get
@@ -307,6 +321,16 @@ public sealed partial class ColumnData : IDisposable
                 return kept.Retain();
             return moved[block] = new HeldBlock<byte>(block.Bytes[..block.Used].ToArray());
         }
+    }
+
+    /// <summary>Adds the pool memory that this column holds, which disposing its last holder gives back.</summary>
+    internal void PoolMemory(HashSet<Block> blocks)
+    {
+        foreach (var block in (ReadOnlySpan<Block?>)[_validity, _values, _offsets, _indices, _elementValidity, .. _data])
+            if (block is PooledBlock)
+                blocks.Add(block);
+        foreach (var child in Children)
+            child.PoolMemory(blocks);
     }
 
     public void Dispose()

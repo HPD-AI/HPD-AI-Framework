@@ -16,6 +16,8 @@ public sealed class BatchPool
     private readonly Dictionary<int, Stack<byte[]>> _free = [];
     private readonly bool _fillReturned;
     private long _budget, _used, _cached;
+    private readonly List<WeakReference<Holder>> _holders = [];
+    [ThreadStatic] private static bool _asking;
 
     /// <param name="budget">The most bytes that may be in use at once.</param>
     /// <param name="fillReturned">For tests: returned memory is filled with 0xDD, so that use after disposal shows.</param>
@@ -50,6 +52,31 @@ public sealed class BatchPool
         return reservation;
     }
 
+    /// <summary>
+    /// Registers something that holds memory of this pool and can give some back, such as by writing it to disk. It is
+    /// asked when a rent or reservation does not fit, again and again until it does or it gives 0.
+    /// </summary>
+    /// <param name="giveBack">
+    /// Called with the bytes that are wanted, to release memory of this pool, and gives about how much it released. It runs
+    /// on the thread that wants the memory, possibly on several at once and from within a call of its owner to the pool, so
+    /// it must not wait for a lock that may be held by someone who is asking the pool. While it runs, its own thread's
+    /// requests ask nobody.
+    /// </param>
+    /// <returns>
+    /// The registration: dispose it to end it. The pool does not keep it alive, so keep it as long as what it registers.
+    /// </returns>
+    public IDisposable WhenShort(Func<long, long> giveBack)
+    {
+        ArgumentNullException.ThrowIfNull(giveBack);
+        var holder = new Holder(this, giveBack);
+        lock (_gate)
+        {
+            _holders.RemoveAll(h => !h.TryGetTarget(out _));
+            _holders.Add(new(holder));
+        }
+        return holder;
+    }
+
     internal bool TryTake(long bytes)
     {
         if (Take(bytes))
@@ -59,7 +86,42 @@ public sealed class BatchPool
         // What was never disposed counts until it is collected.
         GC.Collect();
         GC.WaitForPendingFinalizers();
-        return Take(bytes);
+        return Take(bytes) || Ask(bytes);
+    }
+
+    private bool Ask(long bytes)
+    {
+        if (_asking)
+            return false;
+        Holder[] holders;
+        lock (_gate)
+            holders = [.. _holders.Select(h => h.TryGetTarget(out var holder) ? holder : null).OfType<Holder>()];
+        _asking = true;
+        try
+        {
+            // Again, while it gives something: what it let go of may still be held by someone who reads it.
+            foreach (var holder in holders)
+                do
+                    if (Take(bytes))
+                        return true;
+                while (holder.GiveBack(Math.Max(bytes - (Budget - Used), 1)) > 0);
+            return Take(bytes);
+        }
+        finally
+        {
+            _asking = false;
+        }
+    }
+
+    private sealed class Holder(BatchPool pool, Func<long, long> giveBack) : IDisposable
+    {
+        public Func<long, long> GiveBack => giveBack;
+
+        public void Dispose()
+        {
+            lock (pool._gate)
+                pool._holders.RemoveAll(h => !h.TryGetTarget(out var holder) || holder == this);
+        }
     }
 
     private bool Take(long bytes)
