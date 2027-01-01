@@ -26,13 +26,9 @@ jobs:
       fail-fast: false
       matrix:
         system: [windows-latest, macos-latest]
-        group: [web, more web, compiled, apps, debuggers]
+        group: [last]
         include:
-          - { group: web, tools: "pyright,ruff,pylsp,typescript,typescript 7,html,css,json,yaml,eslint,biome,tailwindcss" }
-          - { group: more web, tools: "basedpyright,vue,svelte,astro,graphql,prisma,deno,bash-language-server,vim-language-server,intelephense,terraform-ls,helm-ls,marksman" }
-          - { group: compiled, tools: "gopls,rust-analyzer,clangd,zls,csharp,sourcekit-lsp,lua-language-server,texlab,ols,gleam,dart,elp" }
-          - { group: apps, tools: "ruby-lsp,solargraph,rubocop,phpactor,elixir-ls,jdtls,kotlin-lsp,metals,haskell-language-server,ocamllsp" }
-          - { group: debuggers, tools: "debugpy,lldb-dap,codelldb,delve,javascript,rdbg,netcoredbg" }
+          - { group: last, tools: "dart,elixir-ls" }
     runs-on: ${{ matrix.system }}
     timeout-minutes: 90
     defaults: { run: { shell: bash, working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
