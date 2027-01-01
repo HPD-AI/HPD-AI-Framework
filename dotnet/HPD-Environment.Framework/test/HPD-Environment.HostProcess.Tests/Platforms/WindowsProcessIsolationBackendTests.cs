@@ -639,7 +639,19 @@ public sealed class WindowsProcessIsolationBackendTests
 
             // One that an ended process left behind goes with the next use.
             WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            File.WriteAllText(Path.Combine(WindowsWorkspaceGrant.JournalOf(folder.FullName), "ended.see"), "");
             WindowsFolderSight.Open(folder.FullName)!.Dispose();
+            Sees().Should().BeFalse();
+
+            // Another account's is none of ours, whoever comes and goes first.
+            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            var ours = WindowsFolderSight.Open(folder.FullName)!;
+            WindowsObjectAccess.Remove(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            Sees().Should().BeTrue("the other account has ended, and we have not");
+            WindowsObjectAccess.Add(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+            ours.Dispose();
+            Sees().Should().BeTrue("the other account still needs it");
+            WindowsObjectAccess.Remove(folder.FullName, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
             Sees().Should().BeFalse();
 
             // What an administrator opens stays, also when it is during a use.

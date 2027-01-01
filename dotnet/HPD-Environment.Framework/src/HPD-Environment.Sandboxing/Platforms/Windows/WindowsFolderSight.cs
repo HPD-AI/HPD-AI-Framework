@@ -7,7 +7,8 @@ using System.Runtime.Versioning;
 /// each folder above the one they work in whether it is a link.
 /// <para>
 /// It names the capability that all of ours have, and not the one AppContainer: Windows keeps programs of low integrity, as browsers start them,
-/// out of whatever names a single AppContainer, and these are the folders of the user. So the folder has one entry for all, which goes with the last.
+/// out of whatever names a single AppContainer, and these are the folders of the user. So the folder has one entry for all of an account, which
+/// goes with the last. Another account has its own, as neither can see whether the other still needs it.
 /// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -31,11 +32,24 @@ internal sealed class WindowsFolderSight : IDisposable
             return null;
         string journal = WindowsWorkspaceGrant.JournalOf(folder);
         using var gate = WindowsWorkspaceGrant.OpenGate(journal);
-        // One that an ended process left behind is used on, and goes with this use.
-        if (!WindowsObjectAccess.HasExactly(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes))
-            WindowsObjectAccess.Add(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+        // The entry is there as long as a use is written down. One that an ended process left behind is used on, and goes with this use.
+        bool ours = Directory.EnumerateFiles(journal, Uses).Any() &&
+            WindowsObjectAccess.HasExactly(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
         // Held open while it is in use, so one that can be opened belongs to a process that has ended.
-        var use = new FileStream(Path.Combine(journal, $"{Guid.NewGuid():N}.see"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        string file = Path.Combine(journal, $"{Guid.NewGuid():N}.see");
+        var use = new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            if (!ours)
+                WindowsObjectAccess.Add(folder, WindowsSandboxCapability.Sid, WindowsAccess.SeeAttributes);
+        }
+        catch
+        {
+            use.Dispose();
+            File.Delete(file);
+            throw;
+        }
+
         return new WindowsFolderSight(folder, journal, use);
     }
 
