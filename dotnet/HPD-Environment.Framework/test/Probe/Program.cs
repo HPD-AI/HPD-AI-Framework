@@ -30,7 +30,7 @@ switch (args[0])
 
     case "container":
     {
-        var environment = new LocalEnvironment { Internet = SandboxInternet.Only("registry.npmjs.org", "github.com", "pypi.org") };
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Only("registry.npmjs.org", "github.com", "pypi.org", "files.pythonhosted.org") };
         var names = Directory.GetFiles(Tools, "*.cmd").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToArray();
         foreach (var name in names) environment.Services[name] = new Tool { Sandbox = new() { Folders = [], Programs = [] }, Command = ["cmd.exe", "/d", "/c", $@"{Tools}\run.bat", name] };
         await using var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "probe" });
@@ -74,6 +74,8 @@ switch (args[0])
         var command = $"\"{program}\" " + string.Join(' ', args[4..].Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
         var values = System.Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value!, StringComparer.OrdinalIgnoreCase);
         foreach (var name in new[] { "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA" }) values[name] = folder;
+        foreach (var below in new[] { "Local", "LocalLow", "Roaming" }) Directory.CreateDirectory(Path.Combine(folder, "AppData", below));
+        values["LOCALAPPDATA"] = Path.Combine(folder, "AppData", "Local"); values["APPDATA"] = Path.Combine(folder, "AppData", "Roaming");
         foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) values[name] = "http://127.0.0.1:18080";
         if (args[2] == "plain")
         {

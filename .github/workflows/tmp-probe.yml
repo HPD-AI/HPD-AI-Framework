@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [container, "tools control,account", "tools account+token", "tools account+loopback", "browsers self/plain", "browsers hpdstrict/plain", "browsers hpdstrict/medium"]
+        what: [container, "tools control,account", "browsers hpdstrict/plain"]
     runs-on: windows-latest
     timeout-minutes: 11
     defaults: { run: { shell: pwsh } }
@@ -27,6 +27,8 @@ jobs:
           Copy-Item dotnet/HPD-Environment.Framework/test/Probe/tools/* $to
           Copy-Item dotnet/HPD-Environment.Framework/test/Probe/drive.mjs $to
           Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
+          Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
+          Set-Content "$env:USERPROFILE\probe-secret.txt" secret; "home: $env:USERPROFILE"
           node --version; node -p "'libuv ' + process.versions.uv"; python --version; git --version; whoami; (Get-CimInstance Win32_OperatingSystem).Caption
       - name: Container
         if: matrix.what == 'container'

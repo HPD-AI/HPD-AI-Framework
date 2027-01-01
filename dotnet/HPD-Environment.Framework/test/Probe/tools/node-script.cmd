@@ -1,4 +1,4 @@
 @echo off
-set D=%LOCALAPPDATA%\w%RANDOM%%RANDOM%
+set D=%TEMP%\w%RANDOM%%RANDOM%
 md "%D%" && cd /d "%D%"
-"C:\Program Files\nodejs\node.exe" "C:\Program Files\probe\hello.js" && echo PROBE-OK
+"C:\Program Files\probenode\node.exe" "C:\Program Files\probe\hello.js" && echo PROBE-OK

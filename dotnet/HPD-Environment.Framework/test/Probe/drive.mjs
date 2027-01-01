@@ -1,7 +1,7 @@
 // Temporary: runs outside, as the one who owns the machine. node drive.mjs tools|browsers
 import { spawn } from 'node:child_process'; import http from 'node:http'; import net from 'node:net'; import fs from 'node:fs'; import { setTimeout as sleep } from 'node:timers/promises';
 const probe = 'C:\\Program Files\\probe\\HPD-Environment.HostProcess.Tests.exe', password = process.env.PROBE_PASSWORD;
-const allowed = ['example.com', 'registry.npmjs.org', 'github.com', 'pypi.org'];
+const allowed = ['example.com', 'registry.npmjs.org', 'github.com', 'pypi.org', 'files.pythonhosted.org'];
 const proxy = http.createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x'); if (!allowed.includes(u.hostname)) { r.writeHead(403); return r.end('refused'); }
   http.get(q.url, { headers: q.headers }, a => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }).on('error', () => r.destroy());
@@ -31,7 +31,7 @@ if (process.argv[2] === 'tools') {
   await Promise.all([0, 1, 2, 3].map(async () => { for (let j; j = jobs.shift();) {
     const [where, account, t] = j, file = 'C:\\Program Files\\probe\\' + t, from = Date.now(); let c;
     if (account) c = await run(account, where.includes('token') ? 'medium' : 'plain', 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', file]);
-    else { c = spawn('cmd.exe', ['/d', '/c', file], { env: { ...process.env, LOCALAPPDATA: folder('control') } }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); }
+    else { c = spawn('cmd.exe', ['/d', '/c', file], { env: { ...process.env, TEMP: folder('control') } }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); }
     while (c.code === undefined && Date.now() - from < 30000) await sleep(100);
     const hangs = c.code === undefined; await stop(c); await sleep(100);
     console.log(`RESULT ${where} ${t.slice(0, -4)}: ${c.said.includes('PROBE-OK') ? 'works' : 'FAILS'}${hangs ? ' HANGS' : ''} (${Date.now() - from} ms) ${tail(c.said.replace('PROBE-OK', ''))}`);
