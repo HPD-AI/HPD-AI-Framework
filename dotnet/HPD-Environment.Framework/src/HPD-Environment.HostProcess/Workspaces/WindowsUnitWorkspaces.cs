@@ -126,10 +126,10 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             try
             {
                 foreach (var (path, writable) in roots)
-                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable));
+                    _grants.Add(new WindowsWorkspaceGrant(path, Profile.Sid, writable ? WindowsGrantKind.Write : WindowsGrantKind.Read));
                 foreach (string program in programs.Where(static program => !WindowsUnitPrograms.IsOpen(program)))
                 {
-                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, writable: false)); }
+                    try { _grants.Add(new WindowsWorkspaceGrant(program, Profile.Sid, WindowsGrantKind.Read)); }
                     catch (UnauthorizedAccessException error)
                     {
                         throw new SandboxRequestException(
@@ -137,11 +137,40 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
                             $"This user may not let sandboxes read '{program}', where a program is ({error.Message}). Copy it to a folder of the user's own.");
                     }
                 }
+
+                ShowFoldersAbove([.. roots.Select(static root => root.Path), .. programs]);
             }
             catch
             {
                 Dispose();
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Programs, Node.js first of all, ask of each folder above the one they work in whether it is a link. What this user may not open,
+        /// the top folders, an administrator opens once (<see cref="WindowsSandboxSetup"/>).
+        /// </summary>
+        private void ShowFoldersAbove(IReadOnlyList<string> granted)
+        {
+            var above = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in granted.Append(Path.Combine(Path.GetTempPath(), "x")))
+            {
+                for (string? folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)); folder is not null; folder = Path.GetDirectoryName(folder))
+                    above.Add(folder);
+            }
+
+            foreach (string folder in above.Where(folder => !granted.Any(path => WindowsSandboxWorkspace.ContainsDirectory(path, folder))))
+            {
+                try
+                {
+                    if (!WindowsObjectAccess.Has(folder, WindowsAccess.SeeAttributes, WindowsSandboxCapability.Sid, WindowsSandboxCapability.EveryAppContainer))
+                        _grants.Add(new WindowsWorkspaceGrant(folder, Profile.Sid, WindowsGrantKind.See));
+                }
+                catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+                {
+                    // Not this user's folder, or one on a drive without access entries.
+                }
             }
         }
 

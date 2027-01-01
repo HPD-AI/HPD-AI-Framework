@@ -198,7 +198,7 @@ public sealed class WindowsProcessIsolationBackendTests
                 .Cast<System.Security.AccessControl.FileSystemAccessRule>()
                 .Any(rule => OperatingSystem.IsWindows() && rule.IdentityReference.Equals(sid));
 
-            using (new WindowsWorkspaceGrant(root.FullName, current.Sid, writable: false))
+            using (new WindowsWorkspaceGrant(root.FullName, current.Sid, WindowsGrantKind.Read))
             {
                 File.Exists(journal).Should().BeFalse();
                 HasGrant(abandoned.Sid).Should().BeFalse();
@@ -822,12 +822,17 @@ public sealed class WindowsProcessIsolationBackendTests
         WindowsNetworkFence.Install(account, sublayer, ipv4, ipv6);
         try
         {
-            using (new WindowsNullDeviceGrant(identity.User!))
+            WindowsObjectAccess.Add(WindowsAccess.NullDevice, identity.User!, WindowsAccess.ReadAndWrite);
+            try
             {
                 (await CheckNullDeviceAsync(executable, token)).Should().Be(0);
                 string? git = System.Environment.GetEnvironmentVariable("HPD_WINDOWS_FENCE_TEST_GIT");
                 if (!string.IsNullOrWhiteSpace(git))
                     await CheckProvisionedGitAsync(git, token, identity.User!);
+            }
+            finally
+            {
+                WindowsObjectAccess.Remove(WindowsAccess.NullDevice, identity.User!);
             }
             (await CheckNullDeviceAsync(executable, token)).Should().Be(originalNullAccess);
             await CheckNativeProbeAsync(executable, token, "127.0.0.1", blocked: true);
