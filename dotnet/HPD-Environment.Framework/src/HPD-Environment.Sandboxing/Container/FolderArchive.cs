@@ -121,9 +121,12 @@ internal static class FolderArchive
             bool readOnly = OperatingSystem.IsWindows() && File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
             if (readOnly)
                 File.SetAttributes(path, FileAttributes.Normal);
-            File.Move(partial, path, overwrite: true);
-            if (readOnly)
-                File.SetAttributes(path, FileAttributes.ReadOnly);
+            try { File.Move(partial, path, overwrite: true); }
+            finally
+            {
+                if (readOnly)
+                    File.SetAttributes(path, FileAttributes.ReadOnly);
+            }
         }
         catch
         {
