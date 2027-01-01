@@ -13,6 +13,7 @@ public sealed class WindowsConsoleRelayTests
         if ($args -contains '--wrong') { $token = 'wrong' }
         $client = [Net.Sockets.TcpClient]::new('127.0.0.1', [int]$args[$at + 1]); $stream = $client.GetStream()
         $asked = [byte[]]::new(4096); $count = $stream.Read($asked, 0, 4096)
+        if ($args -contains '--early') { [Console]::Out.Write('early '); [Console]::Out.Flush(); [Threading.Thread]::Sleep(500) }
         function Say($text, $extra) {
           $bytes = [Text.Encoding]::UTF8.GetBytes("${extra}Content-Length: $([Text.Encoding]::UTF8.GetByteCount($text))`r`n`r`n$text")
           $stream.Write($bytes, 0, 9); $stream.Flush(); [Threading.Thread]::Sleep(50); $stream.Write($bytes, 9, $bytes.Length - 9); $stream.Flush()
@@ -51,7 +52,7 @@ public sealed class WindowsConsoleRelayTests
     [WindowsOrPowerShellFact]
     public async Task Who_connects_without_the_token_is_not_listened_to()
     {
-        var (said, errors) = await RunAsync("--wrong");
+        var (said, errors) = await RunAsync("--wrong", "--early");
 
         said.Should().BeEmpty();
         errors.Should().Be("Something else than the debugger connected.");

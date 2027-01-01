@@ -91,7 +91,8 @@ internal static class WindowsConsoleRelay
         $rest = [byte[]]::new(0); $known = $false
         try {
           for (;;) {
-            $i = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($reads[0], $reads[1], $reads[2], $client))
+            # Nothing is passed on before the debugger has shown the token.
+            $i = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($reads[0], $(if ($known) { $reads[1] } else { $never }), $(if ($known) { $reads[2] } else { $never }), $client))
             if ($i -eq 3) { break }
             if ($i -gt 0) { Pass $i; continue }
             if ($reads[0].IsFaulted -or $reads[0].Result -le 0) { Drain; break }
