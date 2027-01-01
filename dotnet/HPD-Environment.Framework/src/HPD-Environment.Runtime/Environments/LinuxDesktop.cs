@@ -6,7 +6,7 @@ using HPD.Environment.Contracts;
 /// A headless Linux desktop in a sandbox, on this machine and in a container alike. The script <c>hpd-desktop</c> starts its parts.
 /// </summary>
 /// <remarks>
-/// A sandbox's commands do not share a PID namespace, so the desktop and the apps that start with it are one service: the process ids D-Bus
+/// A sandbox's commands do not share a PID namespace, so the desktop and the apps that start with it are one process of it: the process ids D-Bus
 /// reports and the ones X11 windows carry then match. X11 and D-Bus are Unix sockets, which a sandbox otherwise forbids. Its own are in its
 /// private <c>/tmp</c>, and the script has them listen nowhere else.
 /// </remarks>
@@ -41,9 +41,9 @@ internal static class LinuxDesktop
                 UnixSockets = new UnixSocketAccessPolicy { AllowAll = true },
                 Environment = isolation.Environment with { InjectedVariables = variables },
             },
-            Services =
+            Processes =
             [
-                new SandboxServiceRequest
+                new SandboxProcessRequest
                 {
                     Name = "desktop",
                     Command =
@@ -55,7 +55,7 @@ internal static class LinuxDesktop
                     ],
                     ReadinessCommand = ["/bin/sh", script, "ready", "session"],
                     ReadinessTimeout = TimeSpan.FromSeconds(60),
-                    Restart = SandboxServiceRestart.Never,
+                    Restart = SandboxProcessRestart.Never,
                 },
             ],
         }, Home)

@@ -227,7 +227,7 @@ internal sealed class HostProcessCapabilityReporter
             OperatingSystem.IsWindows() ? CapabilityState.Supported : CapabilityState.Unsupported,
             OperatingSystem.IsWindows()
                 ? "The unit's processes share a desktop of their own in the window station, never shown."
-                : "Only Windows has desktops to give a unit (Linux units get their own display through services).");
+                : "Only Windows has desktops to give a unit (Linux units get their own display from processes).");
         AddSandboxFact(
             facts,
             StandardSandboxEnvironmentCapabilities.SessionAccount,
@@ -242,9 +242,9 @@ internal sealed class HostProcessCapabilityReporter
                         : "Linux units get a desktop of their own instead of another account's session.");
         AddSandboxFact(
             facts,
-            StandardSandboxEnvironmentCapabilities.Services,
+            StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
             isolation,
-            "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");
+            "Long-running processes are sandboxed sidecars, gated on readiness and restarted per policy.");
 
         foreach (CapabilityId unsupported in UnsupportedSandboxCapabilities())
         {

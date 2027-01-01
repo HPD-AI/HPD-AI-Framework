@@ -429,11 +429,11 @@ public sealed class DesktopConnectionTests
         }
 
         public static AgentConfig Agent(ComputerHarnessConfig settings, IChatClient model) => new AgentConfig { Name = "computer", MaxAgenticIterations = 8 }
-            .WithToolHarness<ComputerToolHarness>(o => o.Configure(settings)).UseEnvironment(e => e.Desktop("qa")).WithChatClient(model);
+            .WithToolHarness<ComputerToolHarness>(o => o.Configure(settings)).WithChatClient(model);
 
         /// <summary>One that can be stored and removed: its model comes from the provider.</summary>
         public static AgentConfig Guest() => new AgentConfig { Name = "guest", MaxAgenticIterations = 8 }
-            .WithToolHarness<ComputerToolHarness>().UseEnvironment(e => e.Desktop("qa")).WithProvider(ScriptedProvider.Key, "scripted-model");
+            .WithToolHarness<ComputerToolHarness>().WithProvider(ScriptedProvider.Key, "scripted-model");
 
         public Script Model(string agent) => new(opens ? [Two, Open] : [Two], Results[agent] = []);
 

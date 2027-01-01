@@ -3,7 +3,7 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent;
 
 /// <summary>
-/// The sandboxes, the desktops or the other parts of one <see cref="RuntimeEnvironment"/>. Application code adds to them while the runtime runs; an agent and a
+/// The sandboxes, the desktops or the services of one <see cref="RuntimeEnvironment"/>. Application code adds to them while the runtime runs; an agent and a
 /// web client cannot. What is created here lasts as long as the runtime, and gives nobody access: an agent or a run must name it.
 /// </summary>
 public sealed class RuntimeEnvironmentParts<TDefinition> where TDefinition : EnvironmentPartDefinition
@@ -45,7 +45,7 @@ public sealed class RuntimeEnvironmentParts<TDefinition> where TDefinition : Env
 /// <param name="Facts">What is known about it, by <see cref="EnvironmentFeatureFacts"/>.</param>
 public sealed record RuntimeEnvironmentPart(string Name, bool Declared, bool InUse, IReadOnlyDictionary<string, string> Facts);
 
-/// <summary>That a run, or work it left in the background, uses a sandbox and maybe a desktop and other parts. They are not deleted before it is disposed.</summary>
+/// <summary>That a run, or work it left in the background, uses a sandbox and maybe a desktop and services. They are not deleted before it is disposed.</summary>
 internal sealed class EnvironmentUse(RuntimeEnvironment environment, IReadOnlyList<EnvironmentPartRef> parts, string by) : IDisposable
 {
     internal IReadOnlyList<EnvironmentPartRef> Parts => parts;

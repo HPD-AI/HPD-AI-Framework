@@ -70,7 +70,7 @@ public partial class SmallWriter : Module
     private readonly MultiHeadAttention attention = new(heads: 2, causal: true, remember: 16);
     private readonly Dense output = new(12);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var y = x | meaning | places;
         return y + (y | attention) | output;

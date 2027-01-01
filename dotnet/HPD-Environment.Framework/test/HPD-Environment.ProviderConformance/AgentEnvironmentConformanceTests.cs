@@ -400,7 +400,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
             new() { Files = AgentFileAccess.For([new("missing", FolderAccess.ReadOnly)]) })));
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing, await RefusedAsync(session.ForAgentAsync(
             new() { Files = AgentFileAccess.For([new("fixed", FolderAccess.ReadWrite)]) })));
-        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, await RefusedAsync(session.ForAgentAsync(new() { Desktop = AgentPartChoice.Default })));
+        Assert.Equal(EnvironmentErrorCodes.FeatureMissing, await RefusedAsync(session.ForAgentAsync(new() { Desktop = AgentDesktopChoice.Default })));
         Assert.Equal(EnvironmentErrorCodes.SettingsInvalid, await RefusedAsync(session.ForAgentAsync(
             new() { Files = AgentFileAccess.None, Commands = true })));
     }
@@ -548,8 +548,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     /// <summary>What a tool gets from <see cref="ClockDefinition"/>.</summary>
-    private sealed class Clock(string saw) : IAsyncDisposable
+    private sealed class Clock(string saw, IAgentEnvironmentAccess? place = null) : IAsyncDisposable
     {
+        public IAgentEnvironmentAccess Place => place!;
         public string Saw => saw;
         public bool Disposed { get; private set; }
 
@@ -560,39 +561,39 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         }
     }
 
-    private sealed record ClockDefinition : CustomPartDefinition<Clock>
+    private sealed record ClockDefinition : ServiceDefinition<Clock>
     {
         public override string? Feature => "clock";
-        public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
+        public IReadOnlyList<SandboxProcessRequest> Processes { get; init; } = [];
 
-        public override async ValueTask<Clock> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default)
+        public override async ValueTask<Clock> StartAsync(IServiceStart start, CancellationToken cancellationToken = default)
         {
             if (Sandbox is null)
                 return new Clock(start.Name);
-            var access = await start.OpenSandboxAsync(new() { Services = Services }, cancellationToken);
+            var access = await start.OpenSandboxAsync(new() { Processes = Processes }, cancellationToken);
             var (_, output) = await RunAsync(access,
                 $"cat '{PathOf(access, "docs", "guide.txt")}'; echo changed > '{PathOf(access, "docs", "guide.txt")}'; echo folders {access.Files!.Folders.Count}");
-            return new Clock(output);
+            return new Clock(output, access);
         }
     }
 
-    private static AgentEnvironmentSettings Uses(params string[] parts) => new() { Files = AgentFileAccess.None, Parts = [.. parts] };
+    private static AgentEnvironmentSettings Uses(params string[] services) => new() { Files = AgentFileAccess.None, Services = [.. services] };
 
     [Fact]
-    public async Task APartOfTheApplicationsOwn_IsStartedOnce_AndSharedByTheAgentsGivenIt()
+    public async Task AServiceOfTheApplicationsOwn_IsStartedOnce_AndSharedByTheAgentsGivenIt()
     {
         var environment = Create(Project);
-        environment.Parts["wall"] = new ClockDefinition();
-        environment.Parts["wrist"] = new ClockDefinition();
-        Assert.Equal(["wall", "wrist"], environment.Features[EnvironmentFeatureIds.Parts]!.Parts.Select(part => part.Name));
+        environment.Services["wall"] = new ClockDefinition();
+        environment.Services["wrist"] = new ClockDefinition();
+        Assert.Equal(["wall", "wrist"], environment.Features[EnvironmentFeatureIds.Services]!.Parts.Select(part => part.Name));
         Assert.Equal(["wall", "wrist"], environment.Features["clock"]!.Parts.Select(part => part.Name));
 
         Clock clock;
         await using (var session = await OpenAsync(environment))
         {
-            Assert.Empty((await session.ForAgentAsync(new() { Files = AgentFileAccess.None })).Parts);
-            var one = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
-            var other = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
+            Assert.Empty((await session.ForAgentAsync(new() { Files = AgentFileAccess.None })).Services);
+            var one = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Services);
+            var other = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Services);
             Assert.Equal((typeof(Clock), false, false), (one.Type, one.Opened, await one.IsRunningAsync()));
 
             clock = Assert.IsType<Clock>(await one.OpenAsync());
@@ -607,49 +608,49 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
-    public async Task APart_WorksInASandboxOfItsOwn_AndHasEndedWhenThatHas()
+    public async Task AService_WorksInASandboxOfItsOwn_AndHasEndedWhenThatHas()
     {
         RequireProvider();
         var environment = TwoFolders();
-        environment.Parts["wall"] = new ClockDefinition { Sandbox = new() { Folders = ["docs"], ReadOnly = true } };
-        environment.Parts["broken"] = new ClockDefinition
+        environment.Services["wall"] = new ClockDefinition { Sandbox = new() { Folders = ["docs"], ReadOnly = true } };
+        environment.Services["broken"] = new ClockDefinition
         {
             Sandbox = new() { Folders = ["docs"] },
-            Services = [new() { Name = "stops", Command = ["/bin/sh", "-c", "sleep 1; exit 1"], Restart = SandboxServiceRestart.Never }],
+            Processes = [new() { Name = "stops", Command = ["/bin/sh", "-c", "until [ -e \"$TMPDIR/end\" ]; do sleep 0.1; done; exit 1"], Restart = SandboxProcessRestart.Never }],
         };
         await using var session = await OpenAsync(environment);
 
-        var part = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts);
+        var part = Assert.Single((await session.ForAgentAsync(Uses("wall"))).Services);
         var clock = (Clock)await part.OpenAsync();
         Assert.Contains("docs-content", clock.Saw);
         Assert.Contains("folders 1", clock.Saw);
         Assert.Equal("docs-content", File.ReadAllText(Path.Combine(Docs, "guide.txt")));
 
-        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Custom, "wall"));
+        await ((IEnvironmentManager)session).RestartAsync(new(EnvironmentPartKinds.Service, "wall"));
         Assert.True(clock.Disposed);
         Assert.False(await part.IsRunningAsync());
         Assert.Equal(EnvironmentErrorCodes.Lost, (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await part.OpenAsync())).Code);
-        Assert.NotSame(clock, await Assert.Single((await session.ForAgentAsync(Uses("wall"))).Parts).OpenAsync());
+        Assert.NotSame(clock, await Assert.Single((await session.ForAgentAsync(Uses("wall"))).Services).OpenAsync());
 
-        var broken = Assert.Single((await session.ForAgentAsync(Uses("broken"))).Parts);
-        await broken.OpenAsync();
+        var broken = Assert.Single((await session.ForAgentAsync(Uses("broken"))).Services);
+        await RunAsync(((Clock)await broken.OpenAsync()).Place, "touch \"$TMPDIR/end\"");
         for (var wait = System.Diagnostics.Stopwatch.StartNew(); await broken.IsRunningAsync() && wait.Elapsed < TimeSpan.FromSeconds(20);)
             await Task.Delay(50);
         Assert.False(await broken.IsRunningAsync());
     }
 
-    /// <summary>A part whose services listen at ports, and send back what they get. A file "end" in its temporary folder ends one.</summary>
-    protected sealed record EchoDefinition : CustomPartDefinition<IEnvironmentPartSandbox>
+    /// <summary>A service whose processes listen at ports, and send back what they get. A file "end" in its temporary folder ends one.</summary>
+    protected sealed record EchoDefinition : ServiceDefinition<IServiceSandbox>
     {
-        public IReadOnlyList<SandboxServiceRequest> Services { get; init; } = [];
+        public IReadOnlyList<SandboxProcessRequest> Processes { get; init; } = [];
 
         public bool UnixSockets { get; init; }
         public IReadOnlyList<string> OwnMachNames { get; init; } = [];
 
-        public override ValueTask<IEnvironmentPartSandbox> StartAsync(IEnvironmentPartStart start, CancellationToken cancellationToken = default) =>
-            start.OpenSandboxAsync(new() { Services = Services, UnixSockets = UnixSockets, OwnMachNames = OwnMachNames }, cancellationToken);
+        public override ValueTask<IServiceSandbox> StartAsync(IServiceStart start, CancellationToken cancellationToken = default) =>
+            start.OpenSandboxAsync(new() { Processes = Processes, UnixSockets = UnixSockets, OwnMachNames = OwnMachNames }, cancellationToken);
 
-        public static SandboxServiceRequest Service(string name, int port, string before = "") => new()
+        public static SandboxProcessRequest Process(string name, int port, string before = "") => new()
         {
             Name = name,
             Command =
@@ -678,19 +679,19 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
                 port.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ],
             Ports = [port],
-            Restart = SandboxServiceRestart.Never,
+            Restart = SandboxProcessRestart.Never,
         };
     }
 
-    /// <summary>Whether a sandbox has a network of its own that can be reached, so that services can offer ports.</summary>
+    /// <summary>Whether a sandbox has a network of its own that can be reached, so that processes can offer ports.</summary>
     protected virtual bool OffersPorts => OperatingSystem.IsLinux();
 
     protected static SandboxDefinition EchoSandbox => new() { Folders = [], Internet = SandboxInternet.Blocked };
 
-    protected static async Task<IEnvironmentPartSandbox> OpenEchoAsync(IEnvironmentSession session, string name = "echo") =>
-        (IEnvironmentPartSandbox)await Assert.Single((await session.ForAgentAsync(Uses(name))).Parts).OpenAsync();
+    protected static async Task<IServiceSandbox> OpenEchoAsync(IEnvironmentSession session, string name = "echo") =>
+        (IServiceSandbox)await Assert.Single((await session.ForAgentAsync(Uses(name))).Services).OpenAsync();
 
-    protected static async Task<string> EchoAsync(IEnvironmentPartSandbox sandbox, int port, string text)
+    protected static async Task<string> EchoAsync(IServiceSandbox sandbox, int port, string text)
     {
         await using var connection = await sandbox.ConnectAsync(port).AsTask().WaitAsync(TimeSpan.FromSeconds(20));
         await connection.WriteAsync(Encoding.UTF8.GetBytes(text));
@@ -702,17 +703,17 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     private void RequirePorts()
     {
         RequireProvider();
-        Skip.IfNot(OffersPorts, "No services with ports here.");
+        Skip.IfNot(OffersPorts, "No processes with ports here.");
     }
 
     [SkippableFact]
-    public async Task APart_ConnectsToThePortsItsServicesName_AndNobodyElseDoes()
+    public async Task AService_ConnectsToThePortsItsProcessesName_AndNobodyElseDoes()
     {
         RequirePorts();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition
         {
-            Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19515), EchoDefinition.Service("two", 19516)],
+            Sandbox = EchoSandbox, Processes = [EchoDefinition.Process("one", 19515), EchoDefinition.Process("two", 19516)],
         };
         await using var session = await OpenAsync(environment);
         var sandbox = await OpenEchoAsync(session);
@@ -739,17 +740,17 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
-    public async Task AConnection_EndsWithItsService_AndComesBackWhenThatDoes()
+    public async Task AConnection_EndsWithItsProcess_AndComesBackWhenThatDoes()
     {
         RequirePorts();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition { Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19515)] };
-        environment.Parts["again"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition { Sandbox = EchoSandbox, Processes = [EchoDefinition.Process("one", 19515)] };
+        environment.Services["again"] = new EchoDefinition
         {
-            Sandbox = EchoSandbox, Services = [EchoDefinition.Service("one", 19518) with { Restart = SandboxServiceRestart.Always }],
+            Sandbox = EchoSandbox, Processes = [EchoDefinition.Process("one", 19518) with { Restart = SandboxProcessRestart.Always }],
         };
         await using var session = await OpenAsync(environment);
-        IEnvironmentPartSandbox sandbox = await OpenEchoAsync(session), again = await OpenEchoAsync(session, "again");
+        IServiceSandbox sandbox = await OpenEchoAsync(session), again = await OpenEchoAsync(session, "again");
 
         foreach (var (ending, port) in new[] { (sandbox, 19515), (again, 19518) })
         {
@@ -771,7 +772,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
             }
         }
 
-        Assert.Equal(SandboxErrorCodes.ServiceNotReady,
+        Assert.Equal(SandboxErrorCodes.ProcessNotReady,
             (await Assert.ThrowsAsync<SandboxRequestException>(async () => await sandbox.ConnectAsync(19515))).Code);
     }
 
@@ -784,7 +785,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         try { environment = Create(Project, internet); }
         catch (ArgumentException) { throw new SkipException("Every sandbox here has a network of its own."); }
         Skip.If(environment.Internet != internet, "Every sandbox here has a network of its own.");
-        environment.Parts["echo"] = new EchoDefinition { Sandbox = new() { Folders = [] }, Services = [EchoDefinition.Service("one", 19519)] };
+        environment.Services["echo"] = new EchoDefinition { Sandbox = new() { Folders = [] }, Processes = [EchoDefinition.Process("one", 19519)] };
         await using var session = await OpenAsync(environment);
 
         Assert.Equal(EnvironmentErrorCodes.FeatureMissing,
@@ -794,28 +795,28 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     private static async Task<bool> IsMacAsync(IAgentEnvironmentAccess access) =>
         (await RunAsync(access, "uname")).Output.Trim() == "Darwin";
 
-    /// <summary>A service that sends back what it gets, and ends when its input does.</summary>
-    protected static SandboxServiceRequest PipeService(string name) => new()
+    /// <summary>A process that sends back what it gets, and ends when its input does.</summary>
+    protected static SandboxProcessRequest PipeProcess(string name) => new()
     {
         Name = name,
         Command = OperatingSystem.IsWindows()
             ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OpenStandardInput().CopyTo([Console]::OpenStandardOutput())"]
             : ["/bin/sh", "-c", "echo not-in-the-pipe >&2; exec cat"],
         Pipe = true,
-        Restart = SandboxServiceRestart.Never,
+        Restart = SandboxProcessRestart.Never,
     };
 
     [SkippableFact]
-    public async Task APart_HasAPipeToItsService_WhichEndsWithIt()
+    public async Task AService_HasAPipeToItsProcess_WhichEndsWithIt()
     {
         RequireSandbox();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition
         {
             Sandbox = EchoSandbox,
-            Services =
+            Processes =
             [
-                PipeService("one"),
+                PipeProcess("one"),
                 new()
                 {
                     Name = "two",
@@ -847,7 +848,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
-    public async Task TheApplicationsVariables_ReachNeitherCommandsNorParts()
+    public async Task TheApplicationsVariables_ReachNeitherCommandsNorServices()
     {
         RequireSandbox();
         string key = $"HPD_TEST_{Guid.NewGuid():N}";
@@ -855,24 +856,24 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         try
         {
             var environment = Create(Project);
-            environment.Parts["echo"] = new EchoDefinition
+            environment.Services["echo"] = new EchoDefinition
             {
                 Sandbox = EchoSandbox,
-                Services =
+                Processes =
                 [
-                    PipeService("one") with
+                    PipeProcess("one") with
                     {
                         Command = OperatingSystem.IsWindows()
                             ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", $"\"$env:OWN [$env:{key}]\"; [Console]::In.ReadLine()"]
                             : ["/bin/sh", "-c", $"echo \"$OWN [${key}]\"; read -r line"],
-                        Environment = new Dictionary<string, string> { ["OWN"] = "of-the-part" },
+                        Environment = new Dictionary<string, string> { ["OWN"] = "of-the-service" },
                     },
                 ],
             };
             await using var session = await OpenAsync(environment);
             await using var pipe = (await OpenEchoAsync(session)).OpenPipe("one");
             using var output = new StreamReader(pipe);
-            Assert.Equal("of-the-part []", await output.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.Equal("of-the-service []", await output.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)));
 
             var commands = (await session.ForAgentAsync(new())).Commands!;
             var result = await commands.Processes.RunAsync(new ProcessInvocationSpec
@@ -1033,13 +1034,13 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [SkippableFact]
-    public async Task AServiceThatStartsAgain_HasANewPipe()
+    public async Task AProcessThatStartsAgain_HasANewPipe()
     {
         RequireSandbox();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition
         {
-            Sandbox = EchoSandbox, Services = [PipeService("one") with { Restart = SandboxServiceRestart.Always }],
+            Sandbox = EchoSandbox, Processes = [PipeProcess("one") with { Restart = SandboxProcessRestart.Always }],
         };
         await using var session = await OpenAsync(environment);
         var sandbox = await OpenEchoAsync(session);
@@ -1060,27 +1061,27 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     [Fact]
-    public async Task APart_CanBeCreatedLater_AndDeleted()
+    public async Task AService_CanBeCreatedLater_AndDeleted()
     {
         var environment = Create(Project);
-        environment.Parts["wall"] = new ClockDefinition();
+        environment.Services["wall"] = new ClockDefinition();
         await using var session = await OpenAsync(environment);
         var manager = (IEnvironmentManager)session;
 
         await manager.CreateAsync("wrist", new ClockDefinition());
-        var clock = (Clock)await Assert.Single((await session.ForAgentAsync(Uses("wrist"))).Parts).OpenAsync();
-        await manager.DeleteAsync(new(EnvironmentPartKinds.Custom, "wrist"));
+        var clock = (Clock)await Assert.Single((await session.ForAgentAsync(Uses("wrist"))).Services).OpenAsync();
+        await manager.DeleteAsync(new(EnvironmentPartKinds.Service, "wrist"));
 
         Assert.True(clock.Disposed);
         Assert.Equal(["wall"], manager.Features["clock"]!.Parts.Select(part => part.Name));
         Assert.Equal(EnvironmentErrorCodes.PartDeclared, (await Assert.ThrowsAsync<AgentEnvironmentException>(
-            async () => await manager.DeleteAsync(new(EnvironmentPartKinds.Custom, "wall")))).Code);
+            async () => await manager.DeleteAsync(new(EnvironmentPartKinds.Service, "wall")))).Code);
         Assert.Equal(EnvironmentErrorCodes.PartExists, (await Assert.ThrowsAsync<AgentEnvironmentException>(
             async () => await manager.CreateAsync("wall", new ClockDefinition()))).Code);
     }
 
     [SkippableFact]
-    public async Task APartWhoseSandboxNamesAFolderNobodyHas_IsRefused()
+    public async Task AServiceWhoseSandboxNamesAFolderNobodyHas_IsRefused()
     {
         RequireProvider();
         await using var session = await OpenAsync(Create(Project));

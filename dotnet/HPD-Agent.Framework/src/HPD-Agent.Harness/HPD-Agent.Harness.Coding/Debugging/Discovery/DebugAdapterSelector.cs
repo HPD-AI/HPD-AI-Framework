@@ -39,7 +39,11 @@ public sealed record DebugAdapterSelectionContext
 public sealed record DebugAdapterSelectionCandidate(
     string AdapterId,
     DebugAdapterAvailability Availability,
-    int Score);
+    int Score)
+{
+    /// <summary>The programs the adapter is started with, one of which is needed.</summary>
+    public IReadOnlyList<string> Commands { get; init; } = [];
+}
 
 public sealed record DebugAdapterSelectionResult
 {
@@ -47,6 +51,49 @@ public sealed record DebugAdapterSelectionResult
     public DebugAdapterCatalogEntry? Entry { get; init; }
     public IDebugAdapterFactory? Factory { get; init; }
     public IReadOnlyList<DebugAdapterSelectionCandidate> Candidates { get; init; } = [];
+    /// <summary>Matching adapters the settings turn off.</summary>
+    public IReadOnlyList<string> TurnedOff { get; init; } = [];
+    /// <summary>Matching adapters that are used only when they are named or turned on in the settings.</summary>
+    public IReadOnlyList<string> OnlyByName { get; init; } = [];
+
+    /// <summary>The selected adapter; what is missing or turned off, in words, when there is none.</summary>
+    internal (DebugAdapterDescriptor Descriptor, IDebugAdapterFactory Factory) Require() => Kind switch
+    {
+        DebugAdapterSelectionKind.Available when Entry is not null && Factory is not null => (Entry.Descriptor, Factory),
+        DebugAdapterSelectionKind.NoMatch when TurnedOff.Count + OnlyByName.Count > 0 => throw new DebugStartPlanningException(
+            "adapter_turned_off",
+            "No debugger is turned on for this target." +
+            (TurnedOff.Count > 0 ? $" Turned off in the settings: {string.Join(", ", TurnedOff)}." : "") +
+            (OnlyByName.Count > 0 ? $" Used only when named as the adapter: {string.Join(", ", OnlyByName)}." : "")),
+        DebugAdapterSelectionKind.NoMatch => throw new DebugStartPlanningException(
+            "adapter_not_found", "There is no debugger for this target."),
+        DebugAdapterSelectionKind.Unavailable => throw new DebugStartPlanningException(
+            "adapter_unavailable",
+            "No debugger for this target can be used where the agent works. " + string.Join(" ", Candidates.Select(Explain))),
+        DebugAdapterSelectionKind.Ambiguous => throw new DebugStartPlanningException(
+            "adapter_ambiguous",
+            $"Several debuggers fit this target. Name one as the adapter: {string.Join(", ", Candidates.Select(static candidate => candidate.AdapterId))}."),
+        _ => throw new DebugStartPlanningException("adapter_unavailable", "Debug adapter selection failed.")
+    };
+
+    private static string Explain(DebugAdapterSelectionCandidate candidate)
+    {
+        var commands = string.Join(" or ", candidate.Commands.Select(static command => $"'{command}'"));
+        return candidate.AdapterId + ": " + candidate.Availability.SafeReasonCode switch
+        {
+            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "debugpy" =>
+                $"{commands} is missing or does not have the package debugpy, in the project's virtual environment and on the PATH.",
+            "ADAPTER_COMMAND_NOT_AVAILABLE" when candidate.AdapterId == "gdb" =>
+                $"{commands} was not found or was built without Python.",
+            Adapters.BuiltInBehavioralDebugAdapterFactory.CannotSeeProcesses =>
+                $"{commands} cannot see the processes here. A sandbox in a container needs Linux 6.12 or later, with Landlock, for it.",
+            "ADAPTER_COMMAND_NOT_AVAILABLE" =>
+                $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
+            "ADAPTER_PROBE_DENIED_BY_ENVIRONMENT_POLICY" => $"the environment's limits do not let {commands} start.",
+            "PROCESS_EXECUTION_BINDING_UNAVAILABLE" => "the environment does not run programs.",
+            _ => "it is not trusted here."
+        };
+    }
 }
 
 public sealed class DebugAdapterSelector(
@@ -62,7 +109,7 @@ public sealed class DebugAdapterSelector(
         ArgumentNullException.ThrowIfNull(context);
         var explicitSelection = !string.IsNullOrWhiteSpace(context.ExplicitAdapterId);
         var canonicalWorkspace = workspaceCanonicalizer.Canonicalize(
-            context.Resolution.WorkspaceRoot,
+            context.Resolution.ProjectDirectory ?? context.Resolution.WorkspaceRoot,
             context.Resolution.TargetPlatform);
         DebugAdapterCatalogEntry[] entries = explicitSelection
             ? catalog.TryGet(context.ExplicitAdapterId!, out var explicitEntry) &&
@@ -73,11 +120,16 @@ public sealed class DebugAdapterSelector(
         if (entries.Length == 0)
             return new() { Kind = DebugAdapterSelectionKind.NoMatch };
 
+        var turnedOff = new List<string>();
+        var onlyByName = new List<string>();
         var candidates = new List<(DebugAdapterCatalogEntry Entry, IDebugAdapterFactory Factory, DebugAdapterAvailability Availability, int Score)>();
         foreach (var entry in entries)
         {
             if (!IsEnabled(entry.Descriptor, context.Policy, explicitSelection))
+            {
+                (context.Policy.DisabledAdapters.Contains(entry.Descriptor.Id) ? turnedOff : onlyByName).Add(entry.Descriptor.Id);
                 continue;
+            }
             var factory = catalog.GetFactory(entry.Descriptor.Id);
             var trustDecision = trustPolicy.Evaluate(entry.Descriptor);
             var effectiveResolution = context.Resolution with { TrustDecision = trustDecision };
@@ -88,8 +140,7 @@ public sealed class DebugAdapterSelector(
                     factory,
                     new DebugAdapterAvailability(
                         DebugAdapterAvailabilityKind.Unavailable,
-                        SafeReasonCode: trustDecision.ReasonCode,
-                        InstallGuidanceId: entry.Descriptor.InstallGuidanceId),
+                        SafeReasonCode: trustDecision.ReasonCode),
                     Score(entry.Descriptor, context)));
                 continue;
             }
@@ -111,7 +162,7 @@ public sealed class DebugAdapterSelector(
             candidates.Add((entry, factory, availability, Score(entry.Descriptor, context)));
         }
         if (candidates.Count == 0)
-            return new() { Kind = DebugAdapterSelectionKind.NoMatch };
+            return new() { Kind = DebugAdapterSelectionKind.NoMatch, TurnedOff = turnedOff, OnlyByName = onlyByName };
 
         var ordered = candidates.OrderByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.Entry.Descriptor.Id, StringComparer.Ordinal).ToArray();
@@ -181,6 +232,7 @@ public sealed class DebugAdapterSelector(
         Entry = selected?.Entry,
         Factory = selected?.Factory,
         Candidates = candidates.Take(Math.Clamp(limit, 1, 32))
-            .Select(candidate => new DebugAdapterSelectionCandidate(candidate.Entry.Descriptor.Id, candidate.Availability, candidate.Score)).ToArray()
+            .Select(candidate => new DebugAdapterSelectionCandidate(candidate.Entry.Descriptor.Id, candidate.Availability, candidate.Score)
+                { Commands = candidate.Entry.Descriptor.CommandHints }).ToArray()
     };
 }

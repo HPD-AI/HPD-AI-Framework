@@ -161,6 +161,49 @@ public sealed class SessionWorkspaceToolTests
         }
     }
 
+    [RequiresBubblewrapFact]
+    public async Task Programs_are_found_in_the_project_first_also_through_links()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        string root = Directory.CreateTempSubdirectory("hpd-coding-programs-").FullName;
+        try
+        {
+            string part = Path.Combine(root, "packages", "part's own");
+            Link(Path.Combine(part, "node_modules/.bin/hpd-tool"), "../../tool.js");
+            await File.WriteAllTextAsync(Path.Combine(part, "tool.js"), "#!/bin/sh\n");
+            File.SetUnixFileMode(Path.Combine(part, "tool.js"), UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Link(Path.Combine(root, ".venv/bin/hpd-tool"), "/bin/sh");
+            Link(Path.Combine(root, ".venv/bin/ls"), "/bin/sh");
+            Link(Path.Combine(root, "bin/hpd-broken"), "/nowhere");
+            await File.WriteAllTextAsync(Path.Combine(root, ".venv/pyvenv.cfg"), "home = /usr/bin\n");
+            await using var opened = await OpenAsync(root);
+            var (workspace, execution) = Bindings(await opened.ForAgentAsync(new AgentEnvironmentSettings()));
+            string folder = workspace.WorkingDirectory is { } directory ? workspace.Paths.ToExecutionPath(directory).Value : root;
+            string start = folder + "/packages/part's own";
+
+            (await EnvironmentPrograms.FindAsync(execution, workspace, ["hpd-tool"], start, onPath: true, default))
+                .Should().Equal(start + "/node_modules/.bin/hpd-tool", folder + "/.venv/bin/hpd-tool");
+            (await EnvironmentPrograms.FindAsync(execution, workspace, ["ls"], start, onPath: true, default))
+                .Should().HaveCount(2).And.HaveElementAt(0, folder + "/.venv/bin/ls");
+            (await EnvironmentPrograms.FindAsync(execution, workspace, ["sh"], start, onPath: false, default)).Should().BeEmpty();
+            (await EnvironmentPrograms.FindAsync(execution, workspace, ["hpd-broken", "hpd-missing"], start, onPath: true, default))
+                .Should().BeEmpty();
+            (await EnvironmentPrograms.FindPythonEnvironmentAsync(execution, workspace, start, default))
+                .Should().Be((folder + "/.venv", folder + "/.venv/bin/python"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        static void Link(string path, string target)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.CreateSymbolicLink(path, target);
+        }
+    }
+
     private static ValueTask<IEnvironmentSession> OpenAsync(string folder) =>
         new LocalEnvironment(folder).OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
 

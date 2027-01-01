@@ -17,6 +17,32 @@ internal sealed class DebugAdapterStartException(
     public string AdapterId { get; } = adapterId;
     public string Phase { get; } = phase;
     public DebugAdapterDiagnosticSnapshot Diagnostics { get; } = diagnostics;
+
+    /// <summary>What went wrong, for the agent: the debugger's own words when it gave any.</summary>
+    public string Explain()
+    {
+        var during = Phase switch
+        {
+            "initialize" => "while it was starting up",
+            "launch" => "while it started the program",
+            "attach" => "while it attached to the program",
+            "configuration" => "while the breakpoints were set",
+            _ => "before it was running"
+        };
+        var said = Said(InnerException!);
+        if (said.Length == 0) said = Diagnostics.AdapterError ?? "";
+        if (said.Length == 0) said = Diagnostics.StandardError.Trim();
+        if (said.Length > 1000) said = said[..1000];
+        return $"The debugger '{AdapterId}' failed {during}. {said}".Trim();
+    }
+
+    private static string Said(Exception exception) => exception switch
+    {
+        DebugStartBoundaryException both => string.Join(" ", new[] { Said(both.LaunchException), Said(both.ConfigurationException) }.Distinct()).Trim(),
+        DebugAdapterRequestException refused => refused.Error.Explain(),
+        TimeoutException late => late.Message,
+        _ => ""
+    };
 }
 
 /// <summary>Complete authorized request to reserve and activate one semantic debug execution.</summary>

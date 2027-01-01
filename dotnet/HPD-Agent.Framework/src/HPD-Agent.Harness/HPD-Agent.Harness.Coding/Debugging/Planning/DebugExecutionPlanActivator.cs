@@ -371,6 +371,7 @@ internal sealed class DebugExecutionPlanActivator(
                 "The hosted execution plan targets a different execution unit.");
 
         IProcessInvocationHandle? process = null;
+        DebugSharedSandbox? shared = null;
         DebugOwnedProcessResource? owned = null;
         try
         {
@@ -380,10 +381,22 @@ internal sealed class DebugExecutionPlanActivator(
                 startup.CancelAfter(plan.Host.StartupTimeout);
                 try
                 {
-                    process = await processBinding.ProcessProvider.StartAsync(
-                        plan.Host.Invocation,
-                        output: null,
-                        startup.Token).ConfigureAwait(false);
+                    if (EnvironmentPrograms.OnWindows(processBinding))
+                    {
+                        // Processes see each other there, also from one sandbox to another of the same agent.
+                        process = await processBinding.ProcessProvider.StartAsync(
+                            plan.Host.Invocation,
+                            output: null,
+                            startup.Token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        shared = await DebugSharedSandbox.StartProgramAsync(
+                            processBinding.ProcessProvider,
+                            plan.Host.Invocation,
+                            startup.Token).ConfigureAwait(false);
+                        process = shared.Program;
+                    }
                 }
                 catch (OperationCanceledException) when (
                     !cancellationToken.IsCancellationRequested &&
@@ -487,6 +500,8 @@ internal sealed class DebugExecutionPlanActivator(
                 throw new DebugStartPlanningException(
                     "debug_adapter_method_mismatch",
                     "The hosted adapter returned a non-attach start method.");
+            if (shared is not null)
+                adapterPlan = adapterPlan with { ProcessExecution = processBinding with { ProcessProvider = shared } };
             return new DebugActivatedExecution
             {
                 AdapterPlan = adapterPlan,
@@ -738,12 +753,14 @@ internal sealed class DebugExecutionPlanActivator(
             WorkspaceRoot = adapter.CanonicalWorkingDirectory,
             EnvironmentId = adapter.EnvironmentId,
             EnvironmentRevision = adapter.EnvironmentRevision,
-            TargetPlatform = RuntimeInformation.RuntimeIdentifier,
+            TargetPlatform = runtime.ProcessExecution is { } process && EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = adapter.PolicyRevision,
             EndpointCatalogRevision = adapter.EndpointCatalogRevision,
             AuthorizationScope = adapter.AuthorizationScope,
             FilteredEnvironment = adapter.FilteredEnvironment,
             ProcessExecution = adapter.ProcessExecution,
+            Workspace = runtime.Workspace,
+            ProjectDirectory = adapter.ProjectDirectory,
             ProcessSandbox = runtime.ProcessSandbox,
             TrustDecision = adapter.TrustDecision
         };

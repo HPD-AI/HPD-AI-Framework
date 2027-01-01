@@ -75,7 +75,7 @@ public class SmallNetworkTests
         Assert.Equal(ElementType.Int8, types["table"]);
         Assert.Equal(ElementType.Float32, types["places.table"]);
         Assert.Equal(ElementType.Float32, types["last.scale"]);
-        Assert.Equal(ElementType.Int4, types["blocks[0].attention.inputs"]);
+        Assert.Equal(ElementType.Int4, types["blocks[0].attention.query"]);
     }
 
     [Theory]

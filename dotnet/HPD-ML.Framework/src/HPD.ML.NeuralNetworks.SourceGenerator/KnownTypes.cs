@@ -29,6 +29,12 @@ internal sealed class KnownTypes
     public bool IsPart(ITypeSymbol? type) => type.Inherits(Module) || type.Inherits(Stored);
     public bool IsTensor(ITypeSymbol type) => type.Is(Tensor);
 
+    /// <summary>A Compute(Tensor x) or Compute(Columns columns): the ones that Module.Forward already calls.</summary>
+    public bool IsOfModule(IMethodSymbol method) => method.Parameters.Length == 1 && (IsTensor(method.Parameters[0].Type) || method.Parameters[0].Type.Is(Columns));
+
+    /// <summary>A Compute with inputs of its own, which gets a Forward written around it. An override has the one of what it overrides.</summary>
+    public bool NeedsForward(IMethodSymbol method) => method is { Name: "Compute", MethodKind: MethodKind.Ordinary, IsStatic: false, IsOverride: false } && !IsOfModule(method);
+
     /// <summary>Code that takes or gives a Tensor describes a computation, and runs again for every new input shape.</summary>
     public bool Computes(ISymbol? code) => code switch
     {

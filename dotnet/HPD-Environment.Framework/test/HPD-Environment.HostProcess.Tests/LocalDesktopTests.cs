@@ -7,7 +7,7 @@ using HPD.Environment.Runtime;
 /// <summary>Desktops of <see cref="LocalEnvironment"/>, on real ones where this machine has the parts of one.</summary>
 public sealed class LocalDesktopTests : IDisposable
 {
-    private static readonly AgentEnvironmentSettings Qa = new() { Desktop = AgentPartChoice.Named("qa") };
+    private static readonly AgentEnvironmentSettings Qa = new() { Desktop = AgentDesktopChoice.Named("qa") };
 
     // Not under /tmp: a desktop has a private one.
     private readonly string _root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "desktops", Guid.NewGuid().ToString("N"))).FullName;
@@ -81,12 +81,12 @@ public sealed class LocalDesktopTests : IDisposable
         var nothing = new AgentEnvironmentSettings { Commands = false };
 
         Assert.Null((await session.ForAgentAsync(nothing)).Desktop);
-        var granted = (await session.ForAgentAsync(nothing with { Desktop = AgentPartChoice.Named("qa") })).Desktop!;
+        var granted = (await session.ForAgentAsync(nothing with { Desktop = AgentDesktopChoice.Named("qa") })).Desktop!;
         Assert.Equal("qa", granted.Name);
         Assert.Null(granted.Opened);
         Assert.Null(granted.Running);
         var missing = await Assert.ThrowsAsync<AgentEnvironmentException>(async () =>
-            await session.ForAgentAsync(nothing with { Desktop = AgentPartChoice.Default }));
+            await session.ForAgentAsync(nothing with { Desktop = AgentDesktopChoice.Default }));
         Assert.Equal(EnvironmentErrorCodes.PartMissing, missing.Code);
         Assert.Contains("qa", missing.Message);
     }
@@ -101,9 +101,9 @@ public sealed class LocalDesktopTests : IDisposable
         var limited = new AgentEnvironmentSettings { Commands = false, Files = AgentFileAccess.None };
 
         var refused = await Assert.ThrowsAsync<AgentEnvironmentException>(async () =>
-            await session.ForAgentAsync(limited with { Desktop = AgentPartChoice.Named("qa") }));
+            await session.ForAgentAsync(limited with { Desktop = AgentDesktopChoice.Named("qa") }));
         Assert.Equal(EnvironmentErrorCodes.LimitNotEnforceable, refused.Code);
-        Assert.NotNull((await session.ForAgentAsync(limited with { Desktop = AgentPartChoice.Named("bare") })).Desktop);
+        Assert.NotNull((await session.ForAgentAsync(limited with { Desktop = AgentDesktopChoice.Named("bare") })).Desktop);
     }
 
     [Fact]
@@ -153,6 +153,8 @@ public sealed class LocalDesktopTests : IDisposable
         Assert.Same(one, idle.Running);
         Assert.Equal([project], one.Folders);
         Assert.Contains("window id", await ShellAsync(one, "xprop -root _NET_SUPPORTING_WM_CHECK"));
+        // Each app has shared memory of its own, whose numbers the display would take for another app's.
+        Assert.Equal("RENDER", await ShellAsync(one, "xprop -root > /dev/null && xdpyinfo | grep -o -w -e RENDER -e MIT-SHM"));
         await WaitForAsync(Path.Combine(project, "it's first"), one.Home!);
         Assert.False(File.Exists(Path.Combine(project, "second")));
         Assert.Equal("[\"a:b\"] :99", await ShellAsync(one, "echo $HPD_TOLD $DISPLAY", ("HPD_TOLD", "[\"a:b\"]")));
@@ -181,7 +183,7 @@ public sealed class LocalDesktopTests : IDisposable
 
         var opened = await Task.WhenAll(
             (await session.ForAgentAsync(Qa)).Desktop!.OpenAsync().AsTask(),
-            (await session.ForAgentAsync(Qa with { Desktop = AgentPartChoice.Named("other") })).Desktop!.OpenAsync().AsTask());
+            (await session.ForAgentAsync(Qa with { Desktop = AgentDesktopChoice.Named("other") })).Desktop!.OpenAsync().AsTask());
 
         Assert.NotEqual(opened[0].Id, opened[1].Id);
         await ShellAsync(opened[0], "xprop -root -f HPD_MARK 8s -set HPD_MARK here");
@@ -201,7 +203,7 @@ public sealed class LocalDesktopTests : IDisposable
         var first = await access.OpenAsync();
         var shared = await first.AttachAsync((_, _) => ValueTask.FromResult(new Shared()));
 
-        await ((OpenDesktop)first).Sandbox.StopServicesAsync();
+        await ((OpenDesktop)first).Sandbox.StopProcessesAsync();
 
         Assert.False(await first.IsRunningAsync());
         Assert.Equal(EnvironmentErrorCodes.Lost,

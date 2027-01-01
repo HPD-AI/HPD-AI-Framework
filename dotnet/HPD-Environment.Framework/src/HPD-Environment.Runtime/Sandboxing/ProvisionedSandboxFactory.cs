@@ -36,8 +36,8 @@ public sealed record EnvironmentSandboxBackendDefinition
     public Func<SandboxCapabilitiesQuery, ProviderCapabilityReport, ProviderCapabilityReport>?
         RefineCapabilities { get; init; }
 
-    /// <summary>Receives service output and supervision diagnostics.</summary>
-    public Action<string>? ServiceDiagnostics { get; init; }
+    /// <summary>Receives process output and supervision diagnostics.</summary>
+    public Action<string>? ProcessDiagnostics { get; init; }
 }
 
 /// <summary>
@@ -67,11 +67,11 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
     public static ProvisionedSandboxFactory Compose(
         ISandboxProvisioningProvider provider,
         SandboxProvisioningPlan plan,
-        Action<string>? serviceDiagnostics = null) =>
-        new(Define(provider, plan, serviceDiagnostics));
+        Action<string>? processDiagnostics = null) =>
+        new(Define(provider, plan, processDiagnostics));
 
     private static EnvironmentSandboxBackendDefinition Define(
-        IProviderModule provider, SandboxProvisioningPlan plan, Action<string>? serviceDiagnostics) => new()
+        IProviderModule provider, SandboxProvisioningPlan plan, Action<string>? processDiagnostics) => new()
         {
             Module = provider,
             EnforcementLocation = plan.EnforcementLocation,
@@ -79,7 +79,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             RefineCapabilities = (_, report) => plan.RefineCapabilities?.Invoke(report) ?? report,
             UnitSpecFactory = (_, host) => plan.CreateUnit?.Invoke(host) ?? new ExecutionUnitSpec { PreferredHost = host },
             ActivationSpecFactory = plan.Activation is { } activation ? _ => activation : null,
-            ServiceDiagnostics = serviceDiagnostics,
+            ProcessDiagnostics = processDiagnostics,
         };
 
     /// <summary>Component that enforces the policy.</summary>
@@ -154,7 +154,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         SandboxProvisioningPlan plan,
         SandboxSessionRequest request,
         CancellationToken cancellationToken) =>
-        CreateSessionAsync(Define(_definition.Module, plan, _definition.ServiceDiagnostics), request, cancellationToken);
+        CreateSessionAsync(Define(_definition.Module, plan, _definition.ProcessDiagnostics), request, cancellationToken);
 
     private async ValueTask<ProvisionedSandbox> CreateSessionAsync(
         EnvironmentSandboxBackendDefinition definition,
@@ -189,7 +189,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             host.Metadata.Scope,
             host.Metadata.Generation);
         ResourceRef<ExecutionUnit>? unitRef = null;
-        SandboxServiceSupervisor? services = null;
+        SandboxProcessSupervisor? processes = null;
         var projections = new List<SandboxWorkspaceProjection>();
         var attachments = new List<WorkspaceFileStoreAttachment>();
         try
@@ -223,19 +223,19 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         cancellationToken)
                     .ConfigureAwait(false);
             TargetHandle<ExecutionUnit> target = unit.Status.Handle!.Value;
-            if (request.Services.Count > 0)
+            if (request.Processes.Count > 0)
             {
                 // After the unit and its workspaces exist, before the session is returned.
-                services = await SandboxServiceSupervisor.StartAsync(
+                processes = await SandboxProcessSupervisor.StartAsync(
                         processProvider,
                         target,
                         request.Isolation,
-                        request.Services,
-                        definition.ServiceDiagnostics,
+                        request.Processes,
+                        definition.ProcessDiagnostics,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
-            return new ProvisionedSandbox(_runtime, unitRef.Value, projections, attachments, services)
+            return new ProvisionedSandbox(_runtime, unitRef.Value, projections, attachments, processes)
             {
                 ProviderId = ProviderId,
                 EnforcementLocation = definition.EnforcementLocation,
@@ -251,8 +251,8 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         }
         catch
         {
-            if (services is not null)
-                await services.DisposeAsync().ConfigureAwait(false);
+            if (processes is not null)
+                await processes.DisposeAsync().ConfigureAwait(false);
             await CleanupFailedSessionAsync(
                     unitRef,
                     projections,

@@ -568,6 +568,9 @@ internal sealed partial class Agent : IAsyncDisposable
     /// <summary>Whether a harness of the agent, or a part its definition names, uses the runtime's environment. A run of one that does not never opens it.</summary>
     internal bool UsesEnvironment { get; set; }
 
+    /// <summary>The features of an environment that its harnesses cannot work without.</summary>
+    internal IReadOnlyList<string> NeedsOfEnvironment { get; set; } = [];
+
     /// <summary>The environment a run works in, or null when the agent has no tools for one. A place the run names must exist either way.</summary>
     private RuntimeEnvironment? EnvironmentFor(RunPlace place, AgentRunConfig run)
     {
@@ -3956,7 +3959,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 (environmentUse, replacedParts) = await environment.BindAsync(
                     beforeTurnContext.RuntimeCapabilities,
                     thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
-                    Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+                    Config, NeedsOfEnvironment, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
 
             foreach (var replaced in replacedParts)
             {
@@ -3968,7 +3971,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         HPD.Environment.Contracts.EnvironmentPartKinds.Desktop =>
                             "The desktop you worked on before ended, and you now have a new one. The windows and apps that were open are gone, and so is " +
                             "what was not saved in one of its folders. Look at it again before you act on it.",
-                        HPD.Environment.Contracts.EnvironmentPartKinds.Custom =>
+                        HPD.Environment.Contracts.EnvironmentPartKinds.Service =>
                             $"'{replaced.PartName}', which your tools used before, ended, and you now have a new one. What it had not saved is gone.",
                         _ => "The sandbox you worked in before ended, and you now have a new one. Its folders are the same, but files outside them, " +
                             "programs that were installed, and commands that were still running are gone. Work you had not saved in a folder must be done again.",
@@ -5425,7 +5428,7 @@ internal sealed partial class Agent : IAsyncDisposable
                         if (state.IsTerminated) break;
 
                         if (environment is not null)
-                            await environment.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+                            await environment.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, NeedsOfEnvironment, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
                     }
                     else
                     {

@@ -42,10 +42,11 @@ public partial class ChurnNet : Module
 {
     readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 }
 ```
 
+- What the network computes is written in `Compute`. It is called through `Forward`, which the library has.
 - `Dense(16)` gives 16 new numbers per row, each a weighted sum of all numbers that come in.
 - `Relu` replaces everything below 0 by 0. Without such a step in between, several layers can do no more than one.
 - The last layer gives one number, because there is one question: did this customer leave?
@@ -100,7 +101,8 @@ var priced = ILearner.NeuralNetwork("Price", () => new ChurnNet(), options: opti
 ```
 
 An *epoch* goes through all rows once. The *rate* (learning rate) is the size of the steps: too large and training breaks down, too
-small and it takes long. The same `Seed` and data give the same model.
+small and it takes long. The same `Seed` and data give the same model. On a GPU with the PJRT engine that costs some speed,
+and `Repeatable = false` gives it up: see that package.
 
 ### The recipe
 
@@ -233,14 +235,14 @@ keep in their `memory`, and the best weights. So:
 
 ### Several columns
 
-Give `Forward` a parameter for each column. The parameter `photo` reads the column `Photo`:
+Give `Compute` a parameter for each column. The parameter `photo` reads the column `Photo`:
 
 ```csharp
 public partial class HouseNet : Module
 {
     readonly Dense look = new(16), know = new(16), output = new(1);
 
-    public Tensor Forward(Tensor photo, Tensor facts) => Look(photo | Flatten) + Know(facts) | Relu | output;
+    private Tensor Compute(Tensor photo, Tensor facts) => Look(photo | Flatten) + Know(facts) | Relu | output;
 }
 ```
 
@@ -272,7 +274,7 @@ public partial class Residual(int size) : Module
     readonly Dense inner = new(size), back = new(size);
     readonly Weight amount = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x) => x + (x | inner | Relu | back) * amount.Of(size);
+    protected override Tensor Compute(Tensor x) => x + (x | inner | Relu | back) * amount.Of(size);
 }
 
 public partial class DeepNet(int size, int depth) : Module
@@ -280,7 +282,7 @@ public partial class DeepNet(int size, int depth) : Module
     readonly Dense start = new(size), output = new(1);
     readonly Residual[] middle = [.. Enumerable.Range(0, depth).Select(_ => new Residual(size))];
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x |= start;
         foreach (var layer in middle) x |= layer;
@@ -292,6 +294,118 @@ public partial class DeepNet(int size, int depth) : Module
 `amount.Of(size)` says how many numbers there are. Layers and weights are found in fields and properties, in arrays, lists and
 dictionaries of them, and in base classes.
 
+You write `Compute`, and a layer is called with `Forward`, as in `inner.Forward(x)`, or with `|`. `Forward` notes which layer, and which
+call of it, computes each value, so that the layers can still be told apart in the recorded computation. So do not declare a `Forward`
+of your own, and do not call the `Compute` of another layer: the build reports both. A layer with more inputs declares a `Compute` with
+them, such as `private Tensor Compute(Tensor x, Tensor mask)`, and the build writes the `Forward` for it.
+
+## An operation of your own
+
+When the built-in operations cannot say what you mean, write one. You give what it takes and gives, its C#, and its
+gradient; it then works in a network like a built-in one.
+
+```csharp
+public static partial class MyOperations
+{
+    /// <summary>The product of each row of a with the same row of b.</summary>
+    [Operation("rk, rk -> r", Adds = "k")]
+    public static partial Tensor RowDot(Tensor a, Tensor b);
+
+    static void RowDotCpu(ReadOnlySpan<float> a, ReadOnlySpan<float> b, Span<float> result, int r, int k)
+    {
+        for (int row = 0; row < r; row++)
+        {
+            float sum = 0;
+            for (int i = row * k; i < (row + 1) * k; i++)
+                sum += a[i] * b[i];
+            result[row] = sum;
+        }
+    }
+
+    static (Tensor?, Tensor?) RowDotGradient(Tensor a, Tensor b, Tensor output, Tensor gradient)
+        => (Tensor.Reshape(gradient, -1, 1) * b, Tensor.Reshape(gradient, -1, 1) * a);
+}
+```
+
+```csharp
+MyOperations.RowDotOperation.Check();   // the gradient, and what may be cut, tried on made-up numbers
+var similarity = new Step(x => [MyOperations.RowDot(x[0], x[1])]);
+```
+
+- **The shape** has a letter for each axis. Axes with one letter have one size.
+- **`Adds`** names axes along which parts of the work add up. An axis of the output needs no naming: cut there, the results
+  lie side by side. This is what lets several devices, and several cores, share the work. `Check` tries it.
+- **`...Cpu`** takes each input, the output, and an `int` for each axis whose size it wants. Rows may come in parts, so take
+  sizes from these. It may run on several threads at once.
+- **`...Gradient`** gives one gradient for each input, or `NoGradient = true` says that there is none.
+
+The build checks that all of this fits together. Without the attribute, `new TensorOperation(...)` declares the same.
+
+It runs on the built-in engine, and on XLA's plugin for the processor. **For an NVIDIA GPU**, give its code in CUDA too:
+a `const string RowDotCuda` beside the method, and `Threads = "r"` in the attribute to say how many threads it starts.
+
+```csharp
+public static partial class MyGpuOperations
+{
+    [Operation("n -> n", NoGradient = true, Threads = "n")]
+    public static partial Tensor Halved(Tensor x);
+
+    static void HalvedCpu(ReadOnlySpan<float> x, Span<float> result)
+    {
+        for (int i = 0; i < x.Length; i++)
+            result[i] = x[i] * 0.5f;
+    }
+
+    const string HalvedCuda = """
+        extern "C" __global__ void kernel(const float* x, float* result, int n)
+        {
+            int i = blockIdx.x * blockDim.x + threadIdx.x;
+            if (i < n)
+                result[i] = x[i] * 0.5f;
+        }
+        """;
+
+    const string HalvedMetal = """
+        uint i = thread_position_in_grid.x;
+        output[i] = input0[i] * 0.5f;
+        """;
+}
+```
+
+The kernel is named `kernel` and takes each input, the output, and an `int` for every axis of the shape, in the order in
+which the shape first names them. NVIDIA's runtime compiler (NVRTC) compiles it when it first runs; `pip install jax[cuda12]`
+brings it, or set `HPD_ML_NVRTC`. `Check` compares it with your C# when the installed engine runs on the GPU. It has been run on an NVIDIA T4.
+
+**For a Mac's graphics processor**, give a `const string HalvedMetal` with the same `Threads`. It is the body of the kernel
+alone, as MLX takes it: `input0`, `input1` and so on, `output`, and each axis as a constant of its name. It has been run on a Mac with Apple silicon. A step whose operation has no code for the GPU it runs on is refused.
+
+**Or write no GPU code.** With `Gpu = true` your C# is translated into both when the program is built:
+
+```csharp
+public static partial class MyPlainOperations
+{
+    [Operation("n -> n", NoGradient = true, Gpu = true)]
+    public static partial Tensor Clipped(Tensor x);
+
+    static void ClippedCpu(ReadOnlySpan<float> x, Span<float> result)
+    {
+        for (int i = 0; i < result.Length; i++)
+            result[i] = MathF.Max(-1f, MathF.Min(1f, x[i]));
+    }
+}
+```
+
+This is for work that one loop over the output does, each turn alone, since each turn becomes a thread:
+
+- The body is local values, then one `for (int i = 0; i < ...; i++)`. It ends at the length of the output or of an input, a
+  size, or a product of sizes.
+- A turn writes only `result[i]`, and changes only values declared inside the loop.
+- It uses `float`, `int` and `bool`, `if`, `for`, `continue`, `break` in an inner loop, and the usual methods of `MathF`.
+
+Anything else does not build, and the message is on the line that has it. It is not for fast matrix work, which needs
+tiles of memory that a plain loop says nothing about. A GPU does not check places: reading past the end of an input gives
+a wrong number there, not an error, so run `Check` on your C# first.
+
 ## Another way to learn
 
 The *loss* says how wrong an answer is. Training makes it smaller. Override `Loss` to count mistakes differently, or `TrainStep` to
@@ -302,7 +416,7 @@ public partial class CarefulNet : Module
 {
     readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 
     // Missing a customer who leaves is three times as bad as a false alarm.
     protected override Tensor Loss(Tensor predicted, Tensor target)
@@ -332,6 +446,15 @@ public class Slowing(float rate) : Optimizer
 ```csharp
 var slowing = new NetworkOptions { Optimizer = () => new Slowing(0.1f) };
 ```
+
+For classes, the target is not one number for each class but the number of the right class of each row: scores of
+`[rows, classes]` and a target of `[rows]`. `Losses.Classes` takes that, in your own `Loss` and in your own step. It also
+takes more places than rows, such as scores of `[rows, length, words]` with the next word numbers as `[rows, length]`,
+and averages over the places. A class number of `-1` marks a place without an answer, such as the padding after a short
+text: it adds nothing and is not counted; if no place has an answer, the loss is 0. No list of 1s and 0s is ever made,
+so a loss over 50,000 words takes no memory for them. Class numbers travel as floats, which are exact up to 16,777,216
+classes. Where the right answer is a share of each class instead (distillation, mixed classes), use
+`Losses.Probabilities(predicted, shares)`, whose target has the shape of the prediction.
 
 For amounts, a `Loss` of your own gets both the prediction and the target in the units of the label, such as euros. In a
 `TrainStep`, both are scaled, so that 0 is the average, and `trainer.LossOf` turns them into euros for your `Loss`.
@@ -407,6 +530,13 @@ var learnInParts = new Step(x =>
 // ... learnInParts.Run(batch["Features"], batch.Target, i % 4 == 3 ? 1f : 0f);
 ```
 
+One update of `falling` is that of one batch with all the rows added up since the last: a weight that only some of the
+batches used counts with a gradient of 0 for the others and is changed with the rest, and a weight that none of them used
+stays. Steps that share an optimizer add up into the same update, and each takes all its gradients in one call of `Update`.
+
+**A run that fails** (it throws) changes no weight and nothing that the optimizer remembers, so it can be run again. If the
+step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from its start.
+
 Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
 a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint
 holds them. The loss of the events is the one that `Gradients.Of` was given.
@@ -447,7 +577,7 @@ public partial class Conv1D(int filters, int size = 3, int dilation = 1) : Modul
     private readonly Weight weights = new(), bias = new(Start.Zeros);
 
     // rows, channels, length. An odd size keeps the length.
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         int reach = dilation * (size / 2);
         var images = Pad(Reshape(x, x.Shape[0], x.Shape[1], 1, x.Shape[2]), 3, reach, reach);
@@ -475,7 +605,7 @@ public partial class Writer : Module
     readonly MultiHeadAttention attention = new(heads: 4, causal: true, remember: 256);
     readonly Dense output = new(1000);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var y = x | meaning | places;
         return y + (y | attention) | output;
@@ -492,6 +622,13 @@ A `Generator` does this for you. It works on word numbers, not yet on text:
 var generator = new Generator(new Gpt2(words: 100, positions: 64, width: 32, layers: 2, heads: 4), new() { Temperature = 0.8f, TopP = 0.9f, MaxNewTokens = 200, EndTokens = [0] });
 foreach (int id in generator.Run([5, 17, 3])) { }
 ```
+
+It reads the prompt in as few runs as its length allows: as many full chunks of `PromptChunk` words (32) as there are,
+and what is left in pieces whose lengths are powers of two. So an engine that compiles a program for each shape compiles
+at most six for prompts of any length.
+
+`step.ReorderCaches(2, 2, 0)` gives each row what another row remembered, for a search of your own that goes on from the
+best of several texts. To write on several GPUs, give the `Generator` a placement (see the Pjrt package).
 
 Without a temperature it takes the likeliest word every time. `GenerationOptions` also has penalties for repeats, banned and
 forced words and several answers to one prompt, and `generator.Filters` takes an `ITokenFilter` of your own. It stops
@@ -569,7 +706,7 @@ complete.
 | `HPDNN002` | A setting cannot be saved | Use only numbers, text and true/false after the class name. Create layers in fields |
 | `HPDNN003` | A setting is in another place, such as `public int Size { get; set; }` | Write it after the class name: `partial class Net(int size) : Module` |
 | `HPDNN004` | The class is generic, `file`, or inside another class | Make it an ordinary class |
-| `HPDNN005` | There is no `Forward` | Write `public override Tensor Forward(Tensor x)`, or one with a parameter for each column |
+| `HPDNN005` | There is no `Compute` | Write `protected override Tensor Compute(Tensor x)`, or one with a parameter for each column |
 | `HPDNN006` | A warning: a loop runs a step and changes a variable that the step reads. The step only sees the first value | Give the variable to `Run` |
 | `HPDNN007` | The type of a field says that it holds layers, but not where, such as `Lazy<Dense>`, a set, or a class of yours that is not a `Module` | Use fields, arrays, lists and dictionaries, or make that class a `Module` |
 | `HPDNN008` | A layer is `static` | Remove `static` |
@@ -577,6 +714,14 @@ complete.
 | `HPDNN010` | `Mean(x)` could be your layer `mean` or the function | Write `mean.Forward(x)` or `Tensor.Mean(x)` |
 | `HPDNN011` | The network computes with a value that can be set after it is created. A loaded model would not have it | Make it `readonly`, and let a setting after the class name decide |
 | `HPDNN012` | Two engine packages are referenced, `-Pjrt` and `-Mlx` | Remove one of them |
+| `HPDNN013` | The shape of an `[Operation]` cannot be read | Write it like `"rk, kn -> rn"` |
+| `HPDNN014` | The method of an `[Operation]` is not the partial method that the build can write | `static partial Tensor`, one `Tensor` for each input |
+| `HPDNN015` | The operation has no `...Cpu`, or one that does not fit | Each input, the output, then the sizes it needs |
+| `HPDNN016` | The operation has no `...Gradient`, or one that does not fit | Write it, or say `NoGradient = true` |
+| `HPDNN017` | The GPU code of an operation cannot be used | A `const string ...Cuda` or `...Metal`, and `Threads` naming axes of the shape |
+| `HPDNN018` | `Gpu = true`, but the C# cannot be translated | Write it as one loop over the output, or give the CUDA or Metal yourself |
+| `HPDNN019` | The `Compute` of another layer is called, or one's own from a training step, a loss or what others can call | Call `Forward` |
+| `HPDNN020` | A network declares a `Forward` of its own | Name it `Compute`. The build writes the `Forward` |
 
 Some layers only show up while the program runs. For a list of layers in a field of type `object`, training in a pipeline and `network.Save`
 stop with an error. For a layer inside an object of yours that you only know by its interface or base type, or one that a function has

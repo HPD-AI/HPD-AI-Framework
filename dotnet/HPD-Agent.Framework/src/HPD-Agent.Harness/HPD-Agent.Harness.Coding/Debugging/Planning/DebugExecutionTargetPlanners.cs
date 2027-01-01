@@ -39,29 +39,10 @@ internal sealed class DebugExecutionPlannerServices(
             TargetKind = targetKind,
             MatchedRootMarkers = context.Evidence.MatchedMarkers,
             ProjectMarkerFingerprint = context.Evidence.Fingerprint,
-            Resolution = resolution
+            Resolution = resolution,
+            Policy = context.Adapters
         }, cancellationToken).ConfigureAwait(false);
-        var (descriptor, factory) = selection.Kind switch
-        {
-            DebugAdapterSelectionKind.Available
-                when selection.Entry is not null && selection.Factory is not null =>
-                (selection.Entry.Descriptor, selection.Factory),
-            DebugAdapterSelectionKind.NoMatch =>
-                throw new DebugStartPlanningException(
-                    "adapter_not_found",
-                    "No trusted debug adapter matches the target."),
-            DebugAdapterSelectionKind.Unavailable =>
-                throw new DebugStartPlanningException(
-                    "adapter_unavailable",
-                    "Matching debug adapters are unavailable."),
-            DebugAdapterSelectionKind.Ambiguous =>
-                throw new DebugStartPlanningException(
-                    "adapter_ambiguous",
-                    "Multiple debug adapters match the target."),
-            _ => throw new DebugStartPlanningException(
-                "adapter_unavailable",
-                "Debug adapter selection failed.")
-        };
+        var (descriptor, factory) = selection.Require();
         return (descriptor, factory, resolution with
         {
             TrustDecision = trustPolicy.Evaluate(descriptor)
@@ -82,12 +63,14 @@ internal sealed class DebugExecutionPlannerServices(
             WorkspaceRoot = context.CanonicalWorkspacePath,
             EnvironmentId = process.EnvironmentId,
             EnvironmentRevision = process.EnvironmentRevision,
-            TargetPlatform = RuntimeInformation.RuntimeIdentifier,
+            TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             EndpointCatalogRevision = 0,
             AuthorizationScope = authorizationScope,
             FilteredEnvironment = ImmutableDictionary<string, string?>.Empty,
             ProcessExecution = process,
+            Workspace = context.RuntimeWorkspace,
+            ProjectDirectory = context.CanonicalTargetPath,
             ProcessSandbox = context.Runtime.ProcessSandbox,
             TrustDecision = new DebugAdapterTrustDecision
             {
@@ -466,31 +449,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
                         StopProcessTree = true,
                         StopOnRunCancellation = true
                     },
-                    Isolation = new ProcessIsolationPolicy
-                    {
-                        Mode = ProcessIsolationMode.Isolated,
-                        Network = new NetworkEgressPolicy
-                        {
-                            Mode = NetworkEgressMode.Filtered,
-                            AllowedDomains =
-                            [
-                                new DomainRule
-                                {
-                                    Pattern = "localhost",
-                                    Kind = DomainRuleKind.Localhost,
-                                    Reason = "debug-ready-loopback",
-                                },
-                            ],
-                            RequireProxyMediation = false,
-                        },
-                        Interactive = ProcessInteractivePolicy.Default with
-                        {
-                            AllowStdin = true,
-                            AllowLocalBinding = true,
-                        },
-                        Degradation =
-                            ProcessIsolationDegradationPolicy.FailClosed,
-                    },
+                    Isolation = DebugRuntimeBinding.Limits(context.Runtime.ProcessSandbox),
                     Io = ProcessIoSpec.Default with
                     {
                         StandardOutput = ProcessOutputSpec.CaptureAndStream with

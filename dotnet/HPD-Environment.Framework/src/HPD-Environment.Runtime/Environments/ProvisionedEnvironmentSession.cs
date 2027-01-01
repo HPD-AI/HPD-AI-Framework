@@ -8,7 +8,7 @@ internal sealed class ProvisionedEnvironmentSession(
     IReadOnlyDictionary<string, FolderDefinition> folders,
     IReadOnlyDictionary<string, SandboxDefinition> declaredSandboxes,
     IReadOnlyDictionary<string, DesktopDefinition> declaredDesktops,
-    IReadOnlyDictionary<string, CustomPartDefinition> declaredParts) : IEnvironmentSession, IEnvironmentManager, IAgentCompanionHost
+    IReadOnlyDictionary<string, ServiceDefinition> declaredServices) : IEnvironmentSession, IEnvironmentManager, IAgentCompanionHost
 {
     private static readonly SandboxDefinition DefaultSandbox = new();
 
@@ -22,9 +22,9 @@ internal sealed class ProvisionedEnvironmentSession(
     private volatile IReadOnlyDictionary<string, PartSlot<DesktopDefinition, OpenDesktop>> _desktops =
         declaredDesktops.ToDictionary(
             static desktop => desktop.Key, static desktop => new PartSlot<DesktopDefinition, OpenDesktop>(desktop.Value), StringComparer.Ordinal);
-    private volatile IReadOnlyDictionary<string, PartSlot<CustomPartDefinition, OpenCustomPart>> _parts =
-        declaredParts.ToDictionary(
-            static part => part.Key, static part => new PartSlot<CustomPartDefinition, OpenCustomPart>(part.Value), StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, PartSlot<ServiceDefinition, OpenService>> _services =
+        declaredServices.ToDictionary(
+            static service => service.Key, static service => new PartSlot<ServiceDefinition, OpenService>(service.Value), StringComparer.Ordinal);
 
     /// <summary>What failed, by the rights of a sandbox or the kind and name of another part.</summary>
     private readonly ConcurrentDictionary<object, EnvironmentPartHealth> _failed = [];
@@ -47,9 +47,9 @@ internal sealed class ProvisionedEnvironmentSession(
             var sandbox = SandboxOf(settings.Sandbox ?? EnvironmentPartNames.Default);
             var (rights, commands) = Resolve(settings, sandbox);
             var desktop = DesktopFor(settings, sandbox, rights);
-            var parts = PartsFor(settings);
+            var services = ServicesFor(settings);
             if (rights.Folders.Count == 0 && !commands)
-                return new Access(rights.Sandbox, null, null, desktop, parts);
+                return new Access(rights.Sandbox, null, null, desktop, services);
 
             if (await SlotAsync(rights, sandbox, cancellationToken).ConfigureAwait(false) is not { } slot)
                 continue;
@@ -70,7 +70,7 @@ internal sealed class ProvisionedEnvironmentSession(
 
                 slot.Unit ??= await OpenUnitAsync(rights, sandbox, slot, cancellationToken).ConfigureAwait(false);
                 _failed.TryRemove(rights, out _);
-                return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, parts);
+                return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, services);
             }
             finally
             {
@@ -143,7 +143,7 @@ internal sealed class ProvisionedEnvironmentSession(
         catch (Exception error)
         {
             await companion.DisposeAsync().ConfigureAwait(false);
-            if (error is SandboxRequestException { Code: SandboxErrorCodes.ServiceNotReady })
+            if (error is SandboxRequestException { Code: SandboxErrorCodes.ProcessNotReady })
                 throw new AgentEnvironmentException(EnvironmentErrorCodes.CompanionFailed, $"'{request.Name}' did not start: {error.Message}", error);
             if (IsRefusal(error))
                 throw NotEnforceable(error);
@@ -171,7 +171,7 @@ internal sealed class ProvisionedEnvironmentSession(
                 if (!_ended)
                 {
                     _unit = await open().ConfigureAwait(false);
-                    _pipe = _unit.Sandbox.OpenPipe(ProvisionedEnvironment.CompanionService);
+                    _pipe = _unit.Sandbox.OpenPipe(ProvisionedEnvironment.CompanionProcess);
                 }
             }
             finally { _gate.Release(); }
@@ -189,7 +189,7 @@ internal sealed class ProvisionedEnvironmentSession(
         }
 
         private string? EndOf(ProvisionedUnit unit) =>
-            unit.Sandbox.Services?.Services.SingleOrDefault() is { State: SandboxServiceState.Failed or SandboxServiceState.Stopped } status
+            unit.Sandbox.LongRunning?.Processes.SingleOrDefault() is { State: SandboxProcessState.Failed or SandboxProcessState.Stopped } status
                 ? $"'{name}' {status.Message ?? "ended"}" : null;
 
         public async ValueTask DisposeAsync()
@@ -272,7 +272,7 @@ internal sealed class ProvisionedEnvironmentSession(
     public EnvironmentFeatures Features => environment.Describe(
         _sandboxes,
         _desktops.ToDictionary(static desktop => desktop.Key, static desktop => desktop.Value.Definition, StringComparer.Ordinal),
-        _parts.ToDictionary(static part => part.Key, static part => part.Value.Definition, StringComparer.Ordinal));
+        _services.ToDictionary(static service => service.Key, static service => service.Value.Definition, StringComparer.Ordinal));
 
     public async ValueTask CreateAsync(string name, EnvironmentPartDefinition part, CancellationToken cancellationToken = default)
     {
@@ -296,11 +296,11 @@ internal sealed class ProvisionedEnvironmentSession(
                     environment.CheckCreated(name, desktop, _desktops.Select(static other => KeyValuePair.Create(other.Key, other.Value.Definition)));
                     _desktops = With(_desktops, name, new(desktop));
                     break;
-                case CustomPartDefinition custom:
-                    if (_parts.ContainsKey(name))
+                case ServiceDefinition service:
+                    if (_services.ContainsKey(name))
                         throw Exists();
-                    environment.CheckCreated(name, custom);
-                    _parts = With(_parts, name, new(custom));
+                    environment.CheckCreated(name, service);
+                    _services = With(_services, name, new(service));
                     break;
                 default:
                     throw Fixed(part.Kind);
@@ -353,8 +353,8 @@ internal sealed class ProvisionedEnvironmentSession(
                 case EnvironmentPartKinds.Desktop:
                     _desktops = Taken(_desktops, declaredDesktops.ContainsKey(part.Name));
                     break;
-                case EnvironmentPartKinds.Custom:
-                    _parts = Taken(_parts, declaredParts.ContainsKey(part.Name));
+                case EnvironmentPartKinds.Service:
+                    _services = Taken(_services, declaredServices.ContainsKey(part.Name));
                     break;
                 default:
                     throw Fixed(part.Kind);
@@ -410,7 +410,7 @@ internal sealed class ProvisionedEnvironmentSession(
         $"A {kind} cannot be changed while the environment is open. " + (kind == EnvironmentPartKinds.Folder
             ? "Add another environment that has the folder."
             : kind == EnvironmentPartKinds.Program ? "Declare it in code, or add another environment that has it."
-            : "Sandboxes, desktops and parts of your own can."));
+            : "Sandboxes, desktops and services can."));
 
     private static Dictionary<string, T> With<T>(IReadOnlyDictionary<string, T> parts, string name, T part) =>
         new(parts, StringComparer.Ordinal) { [name] = part };
@@ -457,7 +457,7 @@ internal sealed class ProvisionedEnvironmentSession(
         List<Exception> failures = [];
         foreach (var companion in companions)
             await companion.EndAsync(failures).ConfigureAwait(false);
-        foreach (var slot in _desktops.Values.Concat<IPartSlot>(_parts.Values))
+        foreach (var slot in _desktops.Values.Concat<IPartSlot>(_services.Values))
             await slot.CloseAsync(delete: false, failures).ConfigureAwait(false);
 
         foreach (var slot in slots)
@@ -580,12 +580,12 @@ internal sealed class ProvisionedEnvironmentSession(
             $"The agent's settings or its sandbox limit its access to {what}, but desktop '{name}' has more, and an agent can use everything on its desktop.");
     }
 
-    private IReadOnlyList<IAgentEnvironmentPart> PartsFor(AgentEnvironmentSettings settings)
+    private IReadOnlyList<IAgentService> ServicesFor(AgentEnvironmentSettings settings)
     {
-        var parts = _parts;
-        return settings.Parts is not { Count: > 0 } names ? [] : names.Select(name => parts.TryGetValue(name, out var slot)
-            ? new AgentPart(this, name, slot)
-            : throw Missing(EnvironmentPartKinds.Custom, name, parts.Keys)).ToArray();
+        var known = _services;
+        return settings.Services is not { Count: > 0 } names ? [] : names.Select(name => known.TryGetValue(name, out var slot)
+            ? new AgentService(this, name, slot)
+            : throw Missing(EnvironmentPartKinds.Service, name, known.Keys)).ToArray();
     }
 
     private static AgentEnvironmentException Missing(string kind, string name, IEnumerable<string> known)
@@ -596,7 +596,7 @@ internal sealed class ProvisionedEnvironmentSession(
     }
 
     internal static IAgentEnvironmentAccess Grant(
-        string name, ProvisionedSandbox sandbox, bool commands, bool escape, IAgentDesktop? desktop, IReadOnlyList<IAgentEnvironmentPart> parts) => new Access(
+        string name, ProvisionedSandbox sandbox, bool commands, bool escape, IAgentDesktop? desktop, IReadOnlyList<IAgentService> services) => new Access(
         name,
         sandbox.Workspace is { } workspace
             ? new EnvironmentFileAccess
@@ -626,11 +626,11 @@ internal sealed class ProvisionedEnvironmentSession(
             }
             : null,
         desktop,
-        parts);
+        services);
 
     private sealed record Access(
         string Sandbox, EnvironmentFileAccess? Files, EnvironmentCommandAccess? Commands, IAgentDesktop? Desktop,
-        IReadOnlyList<IAgentEnvironmentPart> Parts) : IAgentEnvironmentAccess;
+        IReadOnlyList<IAgentService> Services) : IAgentEnvironmentAccess;
 
     private sealed class AgentDesktop(
         ProvisionedEnvironmentSession session, string name, PartSlot<DesktopDefinition, OpenDesktop> slot) : IAgentDesktop
@@ -655,13 +655,13 @@ internal sealed class ProvisionedEnvironmentSession(
     private Task<OpenDesktop> StartDesktopAsync(ProvisionedPlace place, string name, DesktopDefinition desktop, CancellationToken cancellationToken) =>
         environment.OpenDesktopAsync(place, name, desktop, cancellationToken);
 
-    private Task<OpenCustomPart> StartPartAsync(ProvisionedPlace place, string name, CustomPartDefinition part, CancellationToken cancellationToken) =>
-        environment.OpenPartAsync(place, name, part, cancellationToken);
+    private Task<OpenService> StartServiceAsync(ProvisionedPlace place, string name, ServiceDefinition service, CancellationToken cancellationToken) =>
+        environment.OpenServiceAsync(place, name, service, cancellationToken);
 
-    private sealed class AgentPart(
-        ProvisionedEnvironmentSession session, string name, PartSlot<CustomPartDefinition, OpenCustomPart> slot) : IAgentEnvironmentPart
+    private sealed class AgentService(
+        ProvisionedEnvironmentSession session, string name, PartSlot<ServiceDefinition, OpenService> slot) : IAgentService
     {
-        private OpenCustomPart? _opened;
+        private OpenService? _opened;
 
         public string Name => name;
         public Type Type => slot.Definition.Type;
@@ -669,15 +669,15 @@ internal sealed class ProvisionedEnvironmentSession(
 
         public async ValueTask<object> OpenAsync(CancellationToken cancellationToken = default)
         {
-            var part = await session.OpenAsync(name, slot, session.StartPartAsync, cancellationToken).ConfigureAwait(false);
-            if (Interlocked.CompareExchange(ref _opened, part, null) is { } used && used != part)
+            var service = await session.OpenAsync(name, slot, session.StartServiceAsync, cancellationToken).ConfigureAwait(false);
+            if (Interlocked.CompareExchange(ref _opened, service, null) is { } used && used != service)
                 throw new AgentEnvironmentException(
-                    EnvironmentErrorCodes.Lost, $"Part '{name}' ended while the agent worked with it. The next run gets a new one.");
-            return part.Value;
+                    EnvironmentErrorCodes.Lost, $"Service '{name}' ended while the agent worked with it. The next run gets a new one.");
+            return service.Value;
         }
 
         public async ValueTask<bool> IsRunningAsync(CancellationToken cancellationToken = default) =>
-            Volatile.Read(ref _opened) is { } part && await part.FindEndAsync(cancellationToken).ConfigureAwait(false) is null;
+            Volatile.Read(ref _opened) is { } service && await service.FindEndAsync(cancellationToken).ConfigureAwait(false) is null;
     }
 
     private interface IPartSlot
@@ -686,7 +686,7 @@ internal sealed class ProvisionedEnvironmentSession(
         ValueTask CloseAsync(bool delete, List<Exception> failures);
     }
 
-    /// <summary>A desktop or a part of the application's own, started or not.</summary>
+    /// <summary>A desktop or a service, started or not.</summary>
     private sealed class PartSlot<TDefinition, TOpen>(TDefinition definition) : IPartSlot
         where TDefinition : EnvironmentPartDefinition where TOpen : class, IOpenPart
     {

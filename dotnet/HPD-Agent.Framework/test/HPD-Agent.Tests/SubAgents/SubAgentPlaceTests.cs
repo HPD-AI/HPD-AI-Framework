@@ -44,7 +44,7 @@ public sealed class SubAgentPlaceTests
             .WithEnvironment(new NamesOnly())
             .AddEnvironment("docs", new NamesOnly())
             .AddEnvironment("gpu", new NamesOnly())
-            .AddAgent("parent", new AgentConfig { Name = "parent", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }, Security = new() { Approval = AgentApprovalPolicy.AutoApprove } }.WithToolHarness<PlacedSubAgents>().UseEnvironment(e => e.On("gpu")))
+            .AddAgent("parent", new AgentConfig { Name = "parent", Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() }, Security = new() { Approval = AgentApprovalPolicy.AutoApprove } }.WithToolHarness<PlacedSubAgents>().UseEnvironment("gpu"))
             .BuildAsync();
         using var started = runtime.Subscribe<MessageTurnStartedEvent>(turn => places.Enqueue(turn.Place ?? RunPlace.Default));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -80,7 +80,7 @@ public sealed class PlacedSubAgents
 
     [SubAgent]
     public static SubAgent Settled() => SubAgent.FromConfig("place/settled", "settled", "Has its own place.",
-        new AgentConfig { Name = "settled" }.UseEnvironment(e => e.On("docs")));
+        new AgentConfig { Name = "settled" }.UseEnvironment("docs"));
 
     [SubAgent]
     public static SubAgent Copy() => SubAgent.FromParent("place/copy", "copy", "A copy of its parent.", SubAgentContextPolicy.Fresh);

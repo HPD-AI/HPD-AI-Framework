@@ -96,7 +96,7 @@ public sealed class DebugModelFacingTests
             }));
 
         failure.Kind.Should().Be("mutation_rejected");
-        failure.Message.Should().Contain("advertises 'setVariable' support");
+        failure.Message.Should().Contain("The debugger refused 'setVariable': not writable");
         failure.Message.Should().Contain("writable location");
     }
 

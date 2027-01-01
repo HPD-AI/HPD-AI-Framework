@@ -3,7 +3,7 @@ namespace HPD.ML.NeuralNetworks.SourceGenerator.Tests;
 /// <summary>Everything that is learned must be found, wherever a network keeps it.</summary>
 public class LayerTests
 {
-    private const string Pass = "public override Tensor Forward(Tensor x) => x;";
+    private const string Pass = "protected override Tensor Compute(Tensor x) => x;";
     private static string[] PartsOf(string body, string more = "") => Build.Good($"public partial class Net : Module {{ {body} {Pass} }} {more}").Create("Net").Parts();
 
     [Theory]
@@ -33,7 +33,7 @@ public class LayerTests
     [Fact]
     public void FindsALayerBehindAnInterface()
     {
-        const string more = "public interface IBlock { } public partial class Block : Module, IBlock { readonly Weight w = new(); public override Tensor Forward(Tensor x) => x; }";
+        const string more = "public interface IBlock { } public partial class Block : Module, IBlock { readonly Weight w = new(); protected override Tensor Compute(Tensor x) => x; }";
         Assert.Equal(["a.w", "b[0].w"], PartsOf("readonly IBlock a = new Block(); readonly List<IBlock> b = [new Block()];", more));
         Assert.Equal(["(IHas).Kept.w"], Build.Good(
             $"public partial class Net : Module, IHas {{ Block IHas.Kept {{ get; }} = new(); {Pass} }} public interface IHas {{ Block Kept {{ get; }} }} {more}").Create("Net").Parts());
@@ -42,14 +42,14 @@ public class LayerTests
     [Fact]
     public void FindsPartsOfAClassInSeveralFiles() => Assert.Equal(["a", "b"], Build.Good(
         "namespace Shop; public partial class Net : Module { readonly Weight a = new(); }",
-        "namespace Shop { partial class Net { readonly Weight b = new(); public override Tensor Forward(Tensor x) => x; } }").Create("Shop.Net").Parts());
+        "namespace Shop { partial class Net { readonly Weight b = new(); protected override Tensor Compute(Tensor x) => x; } }").Create("Shop.Net").Parts());
 
     [Fact]
     public void FindsPartsOfBaseClasses()
     {
         var build = Build.Good("""
             public abstract partial class Common : Module { protected readonly Weight w = new(); readonly Dense hidden = new(3); protected Tensor Start(Tensor x) => Hidden(x); }
-            public partial class Middle(int size) : Common { new readonly Weight w = new(); readonly Embedding table = new(size, size); public override Tensor Forward(Tensor x) => Start(x); }
+            public partial class Middle(int size) : Common { new readonly Weight w = new(); readonly Embedding table = new(size, size); protected override Tensor Compute(Tensor x) => Start(x); }
             public partial class Last(bool deep) : Middle(deep ? 8 : 4) { new readonly Weight w = new(); }
             """);
         // The same field name in base and derived class gives different names, so no weight takes the place of another.
@@ -63,7 +63,7 @@ public class LayerTests
             namespace First { public abstract partial class Net : Common { protected readonly Weight w = new(); } }
             namespace Second { public abstract partial class Net : First.Net { new protected readonly Weight w = new(); } }
             public abstract partial class Common : Module { protected readonly Embedding Head = new(2, 2); }
-            public partial class Head : Common { readonly Weight table = new(); public override Tensor Forward(Tensor x) => x; }
+            public partial class Head : Common { readonly Weight table = new(); protected override Tensor Compute(Tensor x) => x; }
             public interface IOne { Weight W { get; } }
             public interface ITwo { Weight W { get; } }
             public partial class Net : Second.Net, IOne, ITwo
@@ -71,7 +71,7 @@ public class LayerTests
                 new readonly Weight w = new();
                 Weight IOne.W { get; } = new();
                 Weight ITwo.W { get; } = new();
-                public override Tensor Forward(Tensor x)
+                protected override Tensor Compute(Tensor x)
                 {
                     foreach (var part in new[] { ((First.Net)this).First(), ((Second.Net)this).Second(), w, ((IOne)this).W, ((ITwo)this).W }) x = x * 2f + part.Of(1);
                     return Sum(x, 1);
@@ -116,7 +116,7 @@ public class LayerTests
     public void ALayerThatOnlyTrainingFindsIsAnErrorThere(string body)
     {
         string place = "Lost" + Math.Abs(body.GetHashCode());
-        var build = Build.Trainable(place, $"public partial class Net : Module {{ {body} public override Tensor Forward(Tensor x) => x | Lost; }}", "new Net()");
+        var build = Build.Trainable(place, $"public partial class Net : Module {{ {body} protected override Tensor Compute(Tensor x) => x | Lost; }}", "new Net()");
         Assert.Contains("but its type does not say so, and they would not be saved",
             Assert.Throws<InvalidOperationException>(() => build.Shop("Train", place, "never written")).Message);
         var network = build.Create($"{place}.Net");
@@ -128,7 +128,7 @@ public class LayerTests
     [Fact]
     public void FindsPartsOfABaseClassInAnotherProject()
     {
-        var library = Build.Named("BaseLibrary", ["namespace Lib; public abstract partial class Common : Module { readonly Weight w = new(); } public partial class Full(int n) : Common { readonly Weight v = new(); public override Tensor Forward(Tensor x) => x * n; }"]);
+        var library = Build.Named("BaseLibrary", ["namespace Lib; public abstract partial class Common : Module { readonly Weight w = new(); } public partial class Full(int n) : Common { readonly Weight v = new(); protected override Tensor Compute(Tensor x) => x * n; }"]);
         var app = Build.Named("BaseApp", ["public partial class Net() : Lib.Full(3) { readonly Weight w = new(); }"], library);
         Assert.Empty(app.Messages);
         Assert.Equal(["w", "Full/v", "Net/w"], app.Create("Net").Again().Parts());
@@ -161,14 +161,14 @@ public class LayerTests
         Build.Bad("HPDNN008", $"public partial class Net : Module {{ {field} {Pass} }}"));
 
     [Theory]
-    [InlineData("public override Tensor Forward(Tensor x) { var layer = [|new Dense(3)|]; return layer.Forward(x); }", "Dense")]
-    [InlineData("public override Tensor Forward(Tensor x) => x * [|new Weight()|].Of(1);", "Weight")]
-    [InlineData("public override Tensor Forward(Tensor x) => x | [|new Dense(3)|];", "Dense")]
-    [InlineData("Dense? late; public override Tensor Forward(Tensor x) => x | (late ??= [|new(3)|]);", "Dense")]
-    [InlineData("public override Tensor Forward(Tensor x) => Helper(x); static Tensor Helper(Tensor x) => x | [|new Dense(3)|];", "Dense")]
-    [InlineData("readonly Func<Tensor, Tensor> f = x => x | [|new Dense(3)|]; public override Tensor Forward(Tensor x) => f(x);", "Dense")]
-    [InlineData("readonly Func<Tensor, Tensor> f = [|new Dense(3)|].Forward; public override Tensor Forward(Tensor x) => f(x);", "Dense")]
-    [InlineData("Dense Layer => [|new(3)|]; public override Tensor Forward(Tensor x) => x | Layer;", "Dense")]
+    [InlineData("protected override Tensor Compute(Tensor x) { var layer = [|new Dense(3)|]; return layer.Forward(x); }", "Dense")]
+    [InlineData("protected override Tensor Compute(Tensor x) => x * [|new Weight()|].Of(1);", "Weight")]
+    [InlineData("protected override Tensor Compute(Tensor x) => x | [|new Dense(3)|];", "Dense")]
+    [InlineData("Dense? late; protected override Tensor Compute(Tensor x) => x | (late ??= [|new(3)|]);", "Dense")]
+    [InlineData("protected override Tensor Compute(Tensor x) => Helper(x); static Tensor Helper(Tensor x) => x | [|new Dense(3)|];", "Dense")]
+    [InlineData("readonly Func<Tensor, Tensor> f = x => x | [|new Dense(3)|]; protected override Tensor Compute(Tensor x) => f(x);", "Dense")]
+    [InlineData("readonly Func<Tensor, Tensor> f = [|new Dense(3)|].Forward; protected override Tensor Compute(Tensor x) => f(x);", "Dense")]
+    [InlineData("Dense Layer => [|new(3)|]; protected override Tensor Compute(Tensor x) => x | Layer;", "Dense")]
     public void ALayerThatIsCreatedWhileComputingIsAnError(string body, string type) => Assert.Equal(
         $"This {type} is created while the network computes, so its weights would be lost. Create it in a field, as in 'readonly {type} name = new(...);', and use the field here.",
         Build.Bad("HPDNN009", $"public partial class Net : Module {{ {body} }}"));
@@ -187,7 +187,7 @@ public class LayerTests
             public Net() => Grow();
             void Grow() => more.Add(new Weight());
             static Weight Make() => new Weight();
-            public override Tensor Forward(Tensor x) => x;
+            protected override Tensor Compute(Tensor x) => x;
         }
         """).Create("Net").Parts());
 }

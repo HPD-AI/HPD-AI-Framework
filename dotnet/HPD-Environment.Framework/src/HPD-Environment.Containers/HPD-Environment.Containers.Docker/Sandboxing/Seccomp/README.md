@@ -8,6 +8,8 @@ with few changes, for the container that holds an environment's sandboxes and de
   removed.
 - It allows `mount`, `mount_setattr`, `umount2` and `pivot_root`, with which a sandbox gets its view of the files. The kernel allows these
   calls only in a namespace of the process's own.
+- It allows `pidfd_getfd` without `CAP_SYS_PTRACE`, with which a sandbox's first process connects the sockets of its command. The kernel
+  asks for the same rights as for `ptrace`, which the default profile allows.
 
 It is never used with `--privileged` or `--cap-add`.
 

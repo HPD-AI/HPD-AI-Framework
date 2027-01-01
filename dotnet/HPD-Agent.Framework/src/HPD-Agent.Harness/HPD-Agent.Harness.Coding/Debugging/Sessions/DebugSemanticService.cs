@@ -343,8 +343,8 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.ScopesRequest,
             new ScopesArguments { FrameId = frameId }, cancellationToken).ConfigureAwait(false);
         var scopes = response.Scopes.Take(64).Select(scope => new DebugSemanticScope(
-            Bound(scope.Name, 1024)!, session.Projections.CreateSuspensionToken(
-                threadId, frameId, "variables", scope.VariablesReference),
+            Bound(scope.Name, 1024)!, session.Projections.CreateVariablesToken(
+                threadId, frameId, scope.VariablesReference, scope.NamedVariables, scope.IndexedVariables),
             scope.NamedVariables, scope.IndexedVariables, scope.Expensive,
             scope.Source is { } source && (source.SourceReference is > 0 || !string.IsNullOrWhiteSpace(source.Path))
                 ? session.Projections.CreateSourceToken(threadId, frameId, source) : null)).ToArray();
@@ -366,14 +366,20 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         var context = ContinuationContext(tree, session, "variables",
             $"reference={variablesToken};filter={filter ?? "all"};pageSize={pageSize}", generation);
         var start = continuationToken is null ? 0 : tree.Continuations.Resolve(continuationToken, context).AdapterOffset;
-        var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.VariablesRequest,
-            new VariablesArguments { VariablesReference = reference, Filter = filter, Start = start, Count = pageSize }, cancellationToken).ConfigureAwait(false);
+        // Some adapters refuse to be asked for more entries than there are.
+        var left = session.Projections.EntryCount(variablesToken, filter) is { } count ? Math.Max(0, count - start) : (long?)null;
+        var response = left == 0
+            ? new VariablesResponseBody { Variables = [] }
+            : await session.Protocol.SendAsync(DebugProtocolDescriptors.VariablesRequest,
+                new VariablesArguments
+                {
+                    VariablesReference = reference, Filter = filter, Start = start, Count = Math.Min(pageSize, left ?? pageSize)
+                }, cancellationToken).ConfigureAwait(false);
         var items = response.Variables.Take(pageSize).Select(variable => new DebugSemanticVariable(
             Bound(variable.Name, 1024)!, Bound(variable.Value, 16 * 1024)!, Bound(variable.@Type, 1024),
             Bound(variable.EvaluateName, 4096), variable.VariablesReference > 0
-                ? threadId > 0
-                    ? session.Projections.CreateSuspensionToken(threadId, frameId, "variables", variable.VariablesReference)
-                    : session.Projections.CreateSessionToken("variables", variable.VariablesReference)
+                ? session.Projections.CreateVariablesToken(
+                    threadId, frameId, variable.VariablesReference, variable.NamedVariables, variable.IndexedVariables)
                 : null,
             variable.NamedVariables, variable.IndexedVariables,
             string.IsNullOrWhiteSpace(variable.MemoryReference) ? null
@@ -386,7 +392,7 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
                     : session.Projections.CreateSessionToken("location", variable.ValueLocationReference.Value)
                 : null)).ToArray();
         var nextOffset = checked(start + items.Length);
-        var next = items.Length == pageSize ? tree.Continuations.Create(context, new(nextOffset)) : null;
+        var next = items.Length == pageSize && left != pageSize ? tree.Continuations.Create(context, new(nextOffset)) : null;
         var variables = new DebugSemanticVariables(items, next);
         session.Projections.CacheVariables(variablesToken, variables);
         return variables;
@@ -438,8 +444,8 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
             artifact = await tree.Artifacts.WriteTextAsync(response.Result, "debug-evaluation", "evaluation",
                 session.AdapterPlan.AdapterId, session.SessionId, 4 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
         return new(inline, Bound(response.@Type, 1024),
-            response.VariablesReference > 0 ? session.Projections.CreateSuspensionToken(
-                threadId, frameId, "variables", response.VariablesReference) : null,
+            response.VariablesReference > 0 ? session.Projections.CreateVariablesToken(
+                threadId, frameId, response.VariablesReference, response.NamedVariables, response.IndexedVariables) : null,
             response.NamedVariables, response.IndexedVariables,
             string.IsNullOrWhiteSpace(response.MemoryReference) ? null
                 : session.Projections.CreateSuspensionTextToken(threadId, frameId, "memory", response.MemoryReference),
@@ -1184,7 +1190,8 @@ internal sealed class DebugSemanticService(DebugSessionManager manager)
         string? memoryReference, int? valueLocationReference)
         => new(BoundUtf8(value, 64 * 1024), Bound(type, 1024),
             variablesReference is > 0
-                ? session.Projections.CreateSuspensionToken(threadId, frameId, "variables", variablesReference.Value) : null,
+                ? session.Projections.CreateVariablesToken(
+                    threadId, frameId, variablesReference.Value, namedVariables, indexedVariables) : null,
             namedVariables, indexedVariables,
             string.IsNullOrWhiteSpace(memoryReference) ? null
                 : threadId > 0

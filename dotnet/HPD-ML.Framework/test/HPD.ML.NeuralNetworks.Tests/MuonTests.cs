@@ -162,7 +162,7 @@ internal sealed partial class OneWeight(string shape) : Module
 {
     private readonly Weight weights = new();
 
-    public override Tensor Forward(Tensor x) => x * weights.Of([.. shape.Split(',').Select(int.Parse)]);
+    protected override Tensor Compute(Tensor x) => x * weights.Of([.. shape.Split(',').Select(int.Parse)]);
 }
 
 internal sealed partial class WordsAndMatrix : Module
@@ -170,7 +170,7 @@ internal sealed partial class WordsAndMatrix : Module
     private readonly Embedding words = new(5, 3);
     private readonly Dense output = new(2);
 
-    public override Tensor Forward(Tensor x) => x | words | output;
+    protected override Tensor Compute(Tensor x) => x | words | output;
 
     /// <summary>The table, the bias and the matrix of the output.</summary>
     public Tensor[] Look()

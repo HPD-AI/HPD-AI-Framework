@@ -106,7 +106,7 @@ namespace Shop;
 public partial class Matters : Module
 {
     readonly Weight amount = new(Start.Ones);
-    public override Tensor Forward(Tensor x) => x * amount.Of(x.Shape[^1]);
+    protected override Tensor Compute(Tensor x) => x * amount.Of(x.Shape[^1]);
 }
 
 public partial class PriceNet(int size, bool deep) : Module
@@ -115,7 +115,7 @@ public partial class PriceNet(int size, bool deep) : Module
     readonly Dense[] middle = deep ? [new(size), new(size)] : [new(size)];
     readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x = Matters(x);
         foreach (var layer in middle) x = x | layer | Relu;
@@ -226,7 +226,7 @@ public partial class PostNet(int words) : Module
     readonly Conv2D look = new(4);
     readonly Dense output = new(1);
 
-    public Tensor Forward(Tensor photo, Tensor words) => Concat(1, photo | flip | look | Relu | Flatten, Mean(Meaning(words), 1) | Flatten) | output;
+    private Tensor Compute(Tensor photo, Tensor words) => Concat(1, photo | flip | look | Relu | Flatten, Mean(Meaning(words), 1) | Flatten) | output;
 }
 EOF
   project TrainGallery Exe "$framework" "<ProjectReference Include=\"../Gallery/Gallery.csproj\" />$(package HPD-ML-Serialization-Zip)"
@@ -242,7 +242,7 @@ using HPD.ML.Text;
 var data = Table.Posts();
 var model = (ITransform.LoadImage("File", width: 4, height: 4)
     | ILearner.Words("Text", max: 10)
-    | ILearner.NeuralNetwork("Price", () => new PostNet(10), features: ["Photo", "Words"], options: new() { Epochs = 60, LearningRate = 0.01f }))
+    | ILearner.NeuralNetwork("Price", () => new PostNet(10), features: ["Photo", "Words"], options: new() { Epochs = 60, Rate = 0.01f }))
     .Fit(data);
 model.Save(args[0]);
 Table.Show(model, data);

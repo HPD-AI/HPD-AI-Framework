@@ -39,7 +39,7 @@ public class RecordedTests
             table.Append("\n## Its kernels\n\nThe first of them that accepts an operation is taken.\n\n");
             table.Append("| Kernel | Operations | Element types |\n|---|---|---|\n");
             var steps = Engines.Operations.SelectMany(Cases.Every).SelectMany(c => c.WithGradients.Steps).Where(s => s.Inputs.Length > 0)
-                .Concat(TernaryTests.Steps).Concat(SmallWeightTests.Steps).ToArray();
+                .Concat(TernaryTests.Steps).Concat(SmallWeightTests.Steps).Concat(UserSteps.All).ToArray();
             foreach (var kernel in Kernels.All)
             {
                 var takes = steps.Where(s => kernel.Accepts(s, Processor.Here)).ToArray();
@@ -108,7 +108,7 @@ public class RecordedTests
         SameAs("Bits.txt", now.ToString());
 
         static bool UsesTheCLibrary(Graph graph)
-            => graph.Steps.Any(t => t.Op is Op.Exp or Op.Log or Op.Tanh or Op.Sigmoid or Op.Cos or Op.Sin or Op.Power
+            => graph.Steps.Any(t => t.Op is Op.Exp or Op.Log or Op.Tanh or Op.Sigmoid or Op.Cos or Op.Sin or Op.Power or Op.ClassLoss or Op.ClassLossBack
                 || (t.Loop is { } loop && (UsesTheCLibrary(loop.Going) || UsesTheCLibrary(loop.Body))));
     }
 }

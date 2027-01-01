@@ -37,7 +37,7 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
     public bool AllowEscape { get; init; } = true;
 
     /// <summary>
-    /// More of the application's variables for what runs in this environment, by name: <c>Variables = { "JAVA_HOME" }</c>. Commands, parts,
+    /// More of the application's variables for what runs in this environment, by name: <c>Variables = { "JAVA_HOME" }</c>. Commands, services,
     /// desktops and tool servers have only the ones every program needs, such as <c>PATH</c> and <c>HOME</c>, because the others often hold keys.
     /// </summary>
     public ICollection<string> Variables => _variables;
@@ -68,7 +68,7 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
 
     protected override string? RejectPorts(SandboxInternet internet) =>
         OperatingSystem.IsLinux() ? base.RejectPorts(internet)
-        : "on this system a sandbox has no network of its own that can be reached. Use " + nameof(SandboxServiceRequest.Pipe) +
+        : "on this system a sandbox has no network of its own that can be reached. Use " + nameof(SandboxProcessRequest.Pipe) +
             ", or an environment that is a container or a virtual machine.";
 
     protected override string? RejectFolder(string name, FolderDefinition folder) =>

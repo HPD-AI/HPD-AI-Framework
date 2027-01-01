@@ -14,14 +14,14 @@ public partial class LineNet(int classes) : Module
     readonly Conv2D look = new(8);
     readonly Dense output = new(classes);
 
-    public override Tensor Forward(Tensor x) => x | flip | look | Relu | (p => MaxPool(p, 4)) | Flatten | output;
+    protected override Tensor Compute(Tensor x) => x | flip | look | Relu | (p => MaxPool(p, 4)) | Flatten | output;
 }
 
 public partial class OnlyFlip : Module
 {
     readonly RandomFlip flip = new();
 
-    public override Tensor Forward(Tensor x) => x | flip;
+    protected override Tensor Compute(Tensor x) => x | flip;
 }
 
 public sealed class TrainingTests : IDisposable
@@ -290,7 +290,7 @@ public partial class FlatNet : Module
 {
     readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | Flatten | output;
+    protected override Tensor Compute(Tensor x) => x | Flatten | output;
 }
 
 /// <summary>Gives the first number of a photo, after the flip.</summary>
@@ -299,5 +299,5 @@ public partial class FirstPixel : Module
     readonly RandomFlip flip = new();
     readonly Weight one = new(Start.Ones);
 
-    public override Tensor Forward(Tensor x) => (x | flip | Flatten)[.., ..1] * one.Of(1);
+    protected override Tensor Compute(Tensor x) => (x | flip | Flatten)[.., ..1] * one.Of(1);
 }

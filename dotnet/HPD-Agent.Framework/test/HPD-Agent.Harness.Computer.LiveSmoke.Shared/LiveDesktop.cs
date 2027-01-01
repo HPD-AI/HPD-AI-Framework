@@ -31,7 +31,7 @@ internal sealed class LiveDesktop : IAsyncDisposable
         var session = await environment.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "computer-smoke" });
         try
         {
-            var access = await session.ForAgentAsync(new AgentEnvironmentSettings { Commands = false, Desktop = AgentPartChoice.Named(Name) });
+            var access = await session.ForAgentAsync(new AgentEnvironmentSettings { Commands = false, Desktop = AgentDesktopChoice.Named(Name) });
             var desktop = await access.Desktop!.OpenAsync();
             var options = new ComputerHostOptions { HelperPath = helper, StartTimeout = startTimeout ?? TimeSpan.FromSeconds(20), Diagnostics = line => Console.Error.Write(line) };
             return new LiveDesktop(session, desktop, await DesktopConnection.OfAsync(desktop, new Services(options), default));

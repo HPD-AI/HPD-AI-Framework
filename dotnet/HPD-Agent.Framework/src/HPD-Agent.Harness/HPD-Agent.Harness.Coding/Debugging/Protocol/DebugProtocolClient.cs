@@ -52,6 +52,19 @@ public sealed record DebugAdapterError
     public bool ShowUser { get; init; }
     public string? ApprovedUrl { get; init; }
     public string? UrlLabel { get; init; }
+
+    /// <summary>The adapter's own words for the refusal, at most 1000 characters.</summary>
+    public string Explain()
+    {
+        var words = Format;
+        if (words is not null)
+            foreach (var (name, value) in Variables) words = words.Replace("{" + name + "}", value, StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(words)) words = ResponseMessage;
+        if (string.IsNullOrWhiteSpace(words)) words = "it gave no reason";
+        words = words.Trim();
+        if (words == "notStopped") words = "the program is running, and has to stop first, at a breakpoint or with the action pause";
+        return $"The debugger refused '{Command}': {(words.Length > 1000 ? words[..1000] : words)}";
+    }
 }
 
 public sealed class DebugAdapterRequestException(DebugAdapterError error)

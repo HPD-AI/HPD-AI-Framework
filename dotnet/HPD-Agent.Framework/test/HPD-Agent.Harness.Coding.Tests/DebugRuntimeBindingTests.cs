@@ -99,11 +99,11 @@ public sealed class DebugRuntimeBindingTests
         var process = new ProbeProcessProvider();
         var descriptor = Descriptor() with { Id = "debugpy", CommandHints = ["python"] };
 
-        var result = await new EnvironmentDebugAdapterToolResolver().ResolveAsync(
-            descriptor,
-            Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
+        var result = await new HPD.Agent.ToolHarness.Coding.Debugging.Adapters.DebugPyAdapterFactory(
+                new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))
+            .ProbeAsync(descriptor, Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
 
-        result.Available.Should().BeTrue();
+        result.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
         process.LastSpec!.Command.Arguments.Should().Equal(
             "-I",
             "-c",
@@ -298,7 +298,7 @@ public sealed class DebugRuntimeBindingTests
     [InlineData(DebugAdapterToolSearchScope.PackageManaged)]
     [InlineData(DebugAdapterToolSearchScope.ManagedAssembly)]
     [InlineData(DebugAdapterToolSearchScope.GlobalCommand)]
-    public void Configured_search_policy_materializes_every_approved_scope_immutably(DebugAdapterToolSearchScope scope)
+    public async Task Configured_search_policy_materializes_every_approved_scope_immutably(DebugAdapterToolSearchScope scope)
     {
         var launchArguments = new[] { "before" };
         var policy = new ConfiguredDebugAdapterToolSearchPolicy([new()
@@ -312,8 +312,8 @@ public sealed class DebugRuntimeBindingTests
         }]);
         launchArguments[0] = "after";
 
-        var candidate = policy.GetApprovedCandidates(Descriptor(),
-            Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted)).Single();
+        var candidate = (await policy.GetApprovedCandidatesAsync(Descriptor(),
+            Resolution(Execution(new ProbeProcessProvider()), DebugAdapterTrustLevel.Trusted))).Single();
 
         candidate.SearchScope.Should().Be(scope);
         candidate.LaunchArguments.Should().Equal("before");
@@ -375,7 +375,7 @@ public sealed class DebugRuntimeBindingTests
         };
         var delve = new DelveAdapterFactory(standard);
         await delve.ProbeAsync(delveDescriptor, resolution);
-        process.LastSpec!.Command.Arguments.Should().Equal("version");
+        process.Specs[0].Command.Arguments.Should().Equal("version");
         var delvePlan = await delve.CreateLaunchPlanAsync(delveDescriptor, new()
         {
             Resolution = resolution,
@@ -404,6 +404,27 @@ public sealed class DebugRuntimeBindingTests
         codeLldbPlan.Transport.Kind.Should().Be(DebugAdapterTransportKind.EnvironmentTcpServer);
         codeLldbPlan.Transport.Arguments.Should().Equal("--port", "0");
         javaScriptPlan.Transport.DynamicEndpointMode.Should().Be(DebugDynamicEndpointMode.AppendSelectedPortAndLoopbackHost);
+    }
+
+    /// <summary>A sandbox in a container on an older Linux: the debugger is there and starts, but would not find its program.</summary>
+    [Theory]
+    [InlineData(typeof(GdbAdapterFactory), true)]
+    [InlineData(typeof(NetCoreDbgAdapterFactory), true)]
+    [InlineData(typeof(LldbDapAdapterFactory), true)]
+    [InlineData(typeof(CodeLldbAdapterFactory), true)]
+    [InlineData(typeof(DelveAdapterFactory), true)]
+    [InlineData(typeof(DebugPyAdapterFactory), false)]
+    [InlineData(typeof(JavaScriptDebugAdapterFactory), false)]
+    public async Task Debuggers_of_native_programs_are_refused_where_proc_has_other_numbers(Type factory, bool refused)
+    {
+        var process = new ProbeProcessProvider { ShellExitCode = 1 };
+        var adapter = (IDebugAdapterFactory)Activator.CreateInstance(
+            factory, new StandardDebugAdapterFactory(new EnvironmentDebugAdapterToolResolver()))!;
+
+        var availability = await adapter.ProbeAsync(Descriptor(), Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
+
+        availability.Kind.Should().Be(refused ? DebugAdapterAvailabilityKind.Unavailable : DebugAdapterAvailabilityKind.Available);
+        availability.SafeReasonCode.Should().Be(refused ? "ADAPTER_CANNOT_SEE_PROCESSES" : null);
     }
 
     private static DebugAdapterDescriptor Descriptor() => new()
@@ -477,16 +498,18 @@ public sealed class DebugRuntimeBindingTests
         public int RunCount { get; private set; }
         public int StartCount { get; private set; }
         public IProcessOutputSink? StartOutputSink { get; private set; }
-        public ProcessInvocationSpec? LastSpec { get; private set; }
+        public List<ProcessInvocationSpec> Specs { get; } = [];
+        public ProcessInvocationSpec? LastSpec => Specs.LastOrDefault();
+        public int ShellExitCode { get; init; }
         public IReadOnlyList<ProcessViolation> Violations { get; init; } = [];
 
         public ValueTask<ProcessInvocationResult> RunAsync(ProcessInvocationSpec spec, IProcessOutputSink? output = null, CancellationToken cancellationToken = default)
         {
             RunCount++;
-            LastSpec = spec;
+            Specs.Add(spec);
             return ValueTask.FromResult(new ProcessInvocationResult
             {
-                ExitCode = 0,
+                ExitCode = spec.Command.FileName == "sh" ? ShellExitCode : 0,
                 CompletionKind = ProcessCompletionKind.Exited,
                 Violations = Violations,
                 Output = new ProcessCapturedOutput
@@ -501,7 +524,7 @@ public sealed class DebugRuntimeBindingTests
         public ValueTask<IProcessInvocationHandle> StartAsync(ProcessInvocationSpec spec, IProcessOutputSink? output = null, CancellationToken cancellationToken = default)
         {
             StartCount++;
-            LastSpec = spec;
+            Specs.Add(spec);
             StartOutputSink = output;
             return ValueTask.FromResult<IProcessInvocationHandle>(new EmptyInvocationHandle(spec));
         }
@@ -539,9 +562,10 @@ public sealed class DebugRuntimeBindingTests
 
     private sealed class FixedSearchPolicy(params DebugAdapterToolCandidate[] candidates) : IDebugAdapterToolSearchPolicy
     {
-        public IReadOnlyList<DebugAdapterToolCandidate> GetApprovedCandidates(
+        public ValueTask<IReadOnlyList<DebugAdapterToolCandidate>> GetApprovedCandidatesAsync(
             DebugAdapterDescriptor descriptor,
-            DebugAdapterResolutionContext context) => candidates;
+            DebugAdapterResolutionContext context,
+            CancellationToken cancellationToken = default) => new(candidates);
     }
 
     private sealed class FixedEndpointResolver(AuthorizedDebugEndpointDescriptor endpoint) : IDebugEndpointResolver

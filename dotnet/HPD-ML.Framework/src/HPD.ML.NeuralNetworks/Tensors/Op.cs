@@ -67,5 +67,41 @@ internal enum Op
     /// The floats that a stored matrix in 8 or 4 bits stands for (<see cref="SmallWeights"/>), and of floats the floats
     /// themselves. The built-in engine lets MatMul, MatMulTransposed and Take read a stored matrix as it is.
     /// </summary>
-    Widen
+    Widen,
+
+    /// <summary>
+    /// The class loss of every place of the class numbers, which are the second input: LogSumExp of the line of scores of
+    /// the first input at that place, less the score of the class. A class number of -1 marks a place without an answer,
+    /// which gives 0; one that is not whole, below -1 or not below the number of classes fails the run.
+    /// </summary>
+    ClassLoss,
+
+    /// <summary>
+    /// The gradient of <see cref="ClassLoss"/> for the scores: at each place, the third input times Softmax of the line,
+    /// less 1 at the class. A place without an answer gives a line of 0.
+    /// </summary>
+    ClassLossBack,
+
+    /// <summary>One that a <see cref="TensorOperation"/> declares. What it means is in its <see cref="UserOperation"/>.</summary>
+    User,
+
+    // Only in what <see cref="Planner"/> makes for several devices that run one program together.
+
+    /// <summary>
+    /// The same value spread over the devices in another way, as <see cref="Tensor.Moving"/> says. How the numbers get
+    /// there, the engine chooses.
+    /// </summary>
+    Move,
+
+    /// <summary>The value with 0 in the places of padding, which are part of no value, so that it can be added up.</summary>
+    Clear
+}
+
+internal static class Ops
+{
+    /// <summary>
+    /// What moves numbers between devices. <see cref="Planner"/> puts these into what each device runs, after gradients are
+    /// found: no step records them, no engine for one device computes them, and they have no gradient.
+    /// </summary>
+    public static readonly Op[] BetweenDevices = [Op.Move, Op.Clear];
 }

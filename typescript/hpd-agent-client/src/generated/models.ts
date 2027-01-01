@@ -864,7 +864,7 @@ export interface EnvironmentSettings {
   files?: unknown;
   commands?: boolean | null;
   desktop?: unknown;
-  parts?: Array<string> | null;
+  services?: Array<string> | null;
   internet?: "inherit" | "blocked" | null;
 }
 
@@ -10432,7 +10432,7 @@ export interface InlineHPDAgentMessageTurnStartedEventEnvironment {
   files?: unknown;
   commands?: boolean | null;
   desktop?: unknown;
-  parts?: Array<string> | null;
+  services?: Array<string> | null;
   internet?: "inherit" | "blocked" | null;
 }
 
@@ -19619,7 +19619,7 @@ export interface InlineSubAgentRunConfigCollectionItemDescendantDefaultsEnvironm
   files?: unknown;
   commands?: boolean | null;
   desktop?: unknown;
-  parts?: Array<string> | null;
+  services?: Array<string> | null;
   internet?: "inherit" | "blocked" | null;
 }
 
@@ -20009,7 +20009,7 @@ export interface InlineSubAgentRunConfigCollectionItemEnvironment {
   files?: unknown;
   commands?: boolean | null;
   desktop?: unknown;
-  parts?: Array<string> | null;
+  services?: Array<string> | null;
   internet?: "inherit" | "blocked" | null;
 }
 
@@ -20887,7 +20887,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   files?: unknown;
   commands?: boolean | null;
   desktop?: unknown;
-  parts?: Array<string> | null;
+  services?: Array<string> | null;
   internet?: "inherit" | "blocked" | null;
 }
 

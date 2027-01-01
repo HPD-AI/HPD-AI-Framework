@@ -2384,7 +2384,8 @@ $@"    /// <summary>
                 resourceArguments += "context.GetCanonicalWorkspaceIdentity(), ";
             if (entry.HarnessConfigurationExpression is not null)
             {
-                sb.AppendLine($"                        Config = {entry.SettingsDefinitionFqn},");
+                if (entry.SettingsDefinitionFqn is not null)
+                    sb.AppendLine($"                        Config = {entry.SettingsDefinitionFqn},");
                 sb.AppendLine($"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}({resourceArguments}{entry.HarnessConfigurationExpression}))");
             }
             else if (entry.ServicesOwned)
@@ -2581,8 +2582,10 @@ $@"    /// <summary>
             var sectionParameter = projectionConstructor?.Parameters.LastOrDefault();
             if (projectionConstructor is not null)
             {
-                var identity = GetMiddlewareIdentity(namedType);
-                if (string.IsNullOrWhiteSpace(identity))
+                var readsHarness = HarnessConfigurationEmitter.IsHarnessConfig(
+                    semanticModel.GetDeclaredSymbol(classDecl) as INamedTypeSymbol, ConfigType(sectionParameter!)!);
+                var identity = readsHarness ? null : GetMiddlewareIdentity(namedType);
+                if (!readsHarness && string.IsNullOrWhiteSpace(identity))
                 {
                     diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG002", "Missing middleware identity",
                         "ToolHarness '{0}' middleware '{1}' must declare an explicit middleware identity.",
@@ -2590,7 +2593,7 @@ $@"    /// <summary>
                     continue;
                 }
                 var middlewareTypeName = namedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var definition = "global::HPD.Agent.Generated." +
+                var definition = readsHarness ? null : "global::HPD.Agent.Generated." +
                     HarnessConfigurationEmitter.MiddlewareDefinitionName(middlewareTypeName.Replace("global::", "")) + ".Definition";
                 var configTypeName = ConfigType(sectionParameter!)!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var configSymbol = ConfigType(sectionParameter!)!;
@@ -2600,7 +2603,9 @@ $@"    /// <summary>
                         HarnessConfigurationEmitter.PlainWithRunMembers(namedType, configSymbol)));
                     continue;
                 }
-                var expression = $"context.CreateMiddlewareConfig<{configTypeName}>({definition})" +
+                var expression = (readsHarness
+                        ? $"context.CreateHarnessConfig<{configTypeName}>()"
+                        : $"context.CreateMiddlewareConfig<{configTypeName}>({definition})") +
                     (HarnessConfigurationEmitter.IsPlain(sectionParameter!) ? ".AgentDefaults" : "");
                 string? resourceInterface = null; string? resourceImplementation = null;
                 if (resourceConstructors.Length == 1)

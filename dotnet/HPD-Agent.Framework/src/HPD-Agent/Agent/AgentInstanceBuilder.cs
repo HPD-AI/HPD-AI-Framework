@@ -1732,8 +1732,10 @@ internal sealed partial class AgentInstanceBuilder
                     Context: new SkillSourceContext(_config.Name, pair.Key, null, _serviceProvider)))),
                 _ownedCapabilitySources);
         agent.SetToolHarnessInspections(InspectSelectedHarnesses());
-        agent.UsesEnvironment = CreateSelectedHarnessCatalog().Values.Any(static factory =>
-            factory.RequiredEnvironmentFeatures.Count + factory.OptionalEnvironmentFeatures.Count > 0) || _config.Environment?.Parts is { Count: > 0 };
+        var harnesses = CreateSelectedHarnessCatalog().Values;
+        agent.NeedsOfEnvironment = harnesses.SelectMany(static factory => factory.RequiredEnvironmentFeatures).Distinct(StringComparer.Ordinal).ToArray();
+        agent.UsesEnvironment = agent.NeedsOfEnvironment.Count > 0 || harnesses.Any(static factory => factory.OptionalEnvironmentFeatures.Count > 0) ||
+            _config.Environment?.Services is { Count: > 0 };
         agent.SetHarnessConfigurationCatalog(_harnessConfigurationCatalog ?? new(_builtAgentToken));
         agent.SetHarnessOwnerLifetime(_harnessOwnerLifetime);
         agent.SetSubAgentDeclarationCatalog(_subAgentDeclarationCatalog);

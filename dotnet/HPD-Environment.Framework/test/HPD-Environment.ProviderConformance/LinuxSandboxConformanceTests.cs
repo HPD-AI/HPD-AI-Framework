@@ -53,14 +53,14 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
     {
         RequireLinuxSandbox();
         var environment = Create(Project);
-        environment.Parts["echo"] = new EchoDefinition
+        environment.Services["echo"] = new EchoDefinition
         {
             Sandbox = EchoSandbox,
-            Services =
+            Processes =
             [
-                EchoDefinition.Service("honest", 19515),
+                EchoDefinition.Process("honest", 19515),
                 // It puts a link where its own port is, once the port was found to answer.
-                EchoDefinition.Service("other", 19516, "(sleep 1; rm /dev/hpd/ports/19516; ln -s 19515 /dev/hpd/ports/19516) & "),
+                EchoDefinition.Process("other", 19516, "(sleep 1; rm /dev/hpd/ports/19516; ln -s 19515 /dev/hpd/ports/19516) & "),
             ],
         };
         await using var session = await OpenAsync(environment);
@@ -83,10 +83,10 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         const string Listen =
             "perl -e 'use Socket; socket(S, PF_UNIX, SOCK_STREAM, 0) or die $!; bind(S, sockaddr_un(\"/tmp/own\")) or die $!; listen(S, 5); $| = 1; print \"ready\\n\"; sleep 60'";
         var environment = Create(Project);
-        environment.Parts["with"] = new EchoDefinition { Sandbox = EchoSandbox with { Folders = null }, UnixSockets = true };
-        environment.Parts["without"] = new EchoDefinition { Sandbox = EchoSandbox };
+        environment.Services["with"] = new EchoDefinition { Sandbox = EchoSandbox with { Folders = null }, UnixSockets = true };
+        environment.Services["without"] = new EchoDefinition { Sandbox = EchoSandbox };
         await using var session = await OpenAsync(environment);
-        IEnvironmentPartSandbox with = await OpenEchoAsync(session, "with"), without = await OpenEchoAsync(session, "without");
+        IServiceSandbox with = await OpenEchoAsync(session, "with"), without = await OpenEchoAsync(session, "without");
         Skip.If((await RunAsync(with, "command -v perl")).Exit != 0, "The image has no perl.");
 
         await using var listening = await StartAsync(with, Listen);
@@ -94,7 +94,21 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal("in", (await RunAsync(with, Knock("/tmp/own"))).Output);
         Assert.Equal("project-content", (await RunAsync(with, $"cat '{PathOf(with, "default", "code.txt")}'")).Output);
         Assert.StartsWith("out: ", (await RunAsync(without, Knock("/tmp/own"))).Output);
-        Assert.Contains("ermission denied", (await RunAsync(without, Listen)).Output);
+        // Without it only what one process starts can.
+        await using var alone = await StartAsync(without, Listen);
+        await WaitForAsync(alone, "ready");
+        Assert.Equal("out: Connection refused", (await RunAsync(without, Knock("/tmp/own"))).Output);
+    }
+
+    /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>
+    [SkippableFact]
+    public async Task ACommand_RunsAProgramItPutInTmp()
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var access = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal((0, "works\n"), await RunAsync(access, "printf '#!/bin/sh\necho works\n' > /tmp/built && chmod +x /tmp/built && /tmp/built"));
     }
 
     [SkippableFact]
@@ -104,15 +118,15 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         await using var session = await OpenAsync(Create(Project));
         var first = await session.ForAgentAsync(new AgentEnvironmentSettings());
         var second = await session.ForAgentAsync(new AgentEnvironmentSettings { Files = AgentFileAccess.ReadOnly });
-        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; exec sleep 60");
+        await using var held = await StartAsync(first, "NOTE=se''cret; export NOTE; echo ready; until [ -e done ]; do sleep 0.05; done; exit 5");
         await WaitForAsync(held, "ready");
 
         var (_, output) = await RunAsync(second, "for p in /proc/[0-9]*; do tr '\\0' '\\n' < $p/environ; ls $p/cwd/; done; kill -9 -1");
 
         Assert.DoesNotContain("secret", output);
         Assert.Equal(0, (await RunAsync(second, "true")).Exit);
-        await held.StopAsync(new ProcessStopRequest(StopKind.Kill));
-        Assert.NotEqual(0, (await held.WaitAsync()).ExitCode);
+        await File.WriteAllTextAsync(Path.Combine(Project, "done"), "");
+        Assert.Equal(5, (await held.WaitAsync()).ExitCode);
     }
 
     [SkippableFact]

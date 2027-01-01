@@ -12,7 +12,7 @@ public sealed partial class TernaryNet(int width) : Module
     private readonly LayerNorm evenFirst = new(), evenSecond = new();
     private readonly Dense middle = new(width, ternary: true), another = new(width, ternary: true);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var h = x | first | evenFirst | Relu | middle | evenSecond | Relu;
         return h | another | Relu | last;
@@ -27,7 +27,7 @@ public sealed partial class TernaryWriter : Module
     private readonly MultiHeadAttention attention = new(heads: 2, causal: true, remember: 16, ternary: true);
     private readonly Dense output = new(12);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         var y = x | meaning | places | even;
         return y + attention.Forward(y) | output;
@@ -143,7 +143,7 @@ public class TernaryNetworkTests
         Tensor input = new(Op.Input, [rows, inner]), ternary = new(Op.Weight, [inner, columns]) { Type = ElementType.Ternary };
         var frozen = new Weights();
         frozen.Add(ternary, Ternary.Pack(numbers["weights"].Data!, inner));
-        var program = new CpuEngine().Compile(new([input], [ByteMatMul(input, ternary)], [ternary])).Prepare(frozen);
+        var program = new CpuEngine().Compile(new Graph([input], [ByteMatMul(input, ternary)], [ternary])).Prepare(frozen);
         // The bias is 0 before any training.
         Near(program.Run([x])[0], trained);
 
@@ -203,7 +203,7 @@ public class TernaryNetworkTests
             }
             // The saved format is that of the layer: its weights are still only used with Multiply.
             var ternary = loaded.Numbers().Where(n => n.Name.StartsWith("attention.", StringComparison.Ordinal)).ToList();
-            Assert.Equal(2, ternary.Count);
+            Assert.Equal(4, ternary.Count);
             Assert.All(ternary, n => Assert.Equal(WeightFormat.Ternary, Assert.IsType<Weight>(n.Stored).Format));
         }
         finally

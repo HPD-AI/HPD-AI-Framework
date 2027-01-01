@@ -13,13 +13,13 @@ public sealed class EnvironmentSettingsTests
     [Fact]
     public void TheBuilder_WritesWhatADefinitionStores()
     {
-        var config = new AgentConfig().UseEnvironment(e => e.On("box").In("gpu").Files("project").Files("docs", readOnly: true).Commands()
-            .Use("db").Use("cache", "db").NoInternet());
+        var config = new AgentConfig().UseEnvironment("box", e => e.Sandbox("gpu").Files("project").Files("docs", readOnly: true).Commands()
+            .Services("db").Services("cache", "db").NoInternet());
 
         var json = JsonSerializer.SerializeToElement(config, HPDJsonContext.Default.AgentConfig).GetProperty("environment");
 
         Assert.Equal(
-            """{"name":"box","sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"parts":["cache","db"],"internet":"blocked"}""",
+            """{"name":"box","sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true,"services":["cache","db"],"internet":"blocked"}""",
             JsonSerializer.Serialize(json));
         Assert.Equal(config.Environment, Settings.FromJson<EnvironmentSettings>(json));
     }
@@ -28,8 +28,8 @@ public sealed class EnvironmentSettingsTests
     [InlineData("""{"files":"all"}""")]
     [InlineData("""{"files":{"docs":"write"}}""")]
     [InlineData("""{"desktop":1}""")]
-    [InlineData("""{"parts":"db"}""")]
-    [InlineData("""{"parts":[""]}""")]
+    [InlineData("""{"services":"db"}""")]
+    [InlineData("""{"services":[""]}""")]
     [InlineData("""{"internet":"open"}""")]
     [InlineData("""{"image":"debian"}""")]
     public void AValueThatIsNotOne_IsRefused(string json) =>
@@ -60,8 +60,8 @@ public sealed class EnvironmentSettingsTests
         Assert.False(asked.Commands);
         Assert.Equal(AgentInternetAccess.Blocked, asked.Internet);
 
-        var taken = Resolve(new() { Commands = true, Desktop = AgentPartChoice.Named("qa") },
-            new() { Commands = false, Internet = AgentInternetAccess.Blocked, Desktop = AgentPartChoice.None });
+        var taken = Resolve(new() { Commands = true, Desktop = AgentDesktopChoice.Named("qa") },
+            new() { Commands = false, Internet = AgentInternetAccess.Blocked, Desktop = AgentDesktopChoice.None });
         Assert.False(taken.Commands);
         Assert.Equal(AgentInternetAccess.Blocked, taken.Internet);
         Assert.Null(taken.Desktop!.Value.Name);
@@ -71,18 +71,60 @@ public sealed class EnvironmentSettingsTests
     }
 
     [Fact]
-    public void ARunKeepsOnlyThePartsItsAgentHas()
+    public void ARunKeepsOnlyTheServicesItsAgentHas()
     {
-        Assert.Equal<string>(["db"], Resolve(new() { Parts = ["db", "cache"] }, new() { Parts = ["db", "mail"] }).Parts!);
-        Assert.Equal<string>(["db"], Resolve(new() { Parts = ["db"] }, new()).Parts!);
-        Assert.Empty(Resolve(new() { Parts = ["db"] }, new() { Parts = [] }).Parts!);
+        Assert.Equal<string>(["db"], Resolve(new() { Services = ["db", "cache"] }, new() { Services = ["db", "mail"] }).Services!);
+        Assert.Equal<string>(["db"], Resolve(new() { Services = ["db"] }, new()).Services!);
+        Assert.Empty(Resolve(new() { Services = ["db"] }, new() { Services = [] }).Services!);
         // A definition that names none gives none.
-        Assert.Null(Resolve(new(), new() { Parts = ["db"] }).Parts);
+        Assert.Null(Resolve(new(), new() { Services = ["db"] }).Services);
+    }
+
+    public static TheoryData<EnvironmentSettings?, string[], string?, string[]?> Needs => new()
+    {
+        // The only one of its kind, and the one named "default" of several.
+        { null, ["office"], "office", ["db"] },
+        { null, ["office", "default"], "default", ["db"] },
+        // Nobody can know which one of several is meant.
+        { null, ["office", "qa"], null, ["db"] },
+        // What is written holds exactly.
+        { new() { Desktop = AgentDesktopChoice.None, Services = [] }, ["office"], null, [] },
+        { new() { Desktop = AgentDesktopChoice.Named("qa"), Services = ["mail"] }, ["office", "qa"], "qa", ["mail"] },
+        { new() { Files = AgentFileAccess.ReadOnly }, ["office"], "office", ["db"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Needs))]
+    public void WhatAHarnessNeeds_IsGivenWhenTheDefinitionDoesNotMentionIt(EnvironmentSettings? definition, string[] desktops, string? desktop, string[]? services)
+    {
+        var offered = new EnvironmentFeatures([Of(EnvironmentFeatureIds.Desktop, desktops), Of("database", "db"), Of("mail", "one", "two"), Of(EnvironmentFeatureIds.Services, "db", "one", "two")]);
+
+        var given = EnvironmentSettings.WithNeeds(definition, [EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Desktop, "database", "mail", "missing"], offered);
+
+        Assert.Equal(desktop, given.Desktop?.Name);
+        Assert.Equal(services, given.Services?.ToArray());
+        Assert.Equal(definition?.Files, given.Files);
+        // Without a harness that needs something, nothing is given.
+        Assert.Equal(definition ?? new(), EnvironmentSettings.WithNeeds(definition, [EnvironmentFeatureIds.Files], offered));
+
+        static EnvironmentFeature Of(string id, params string[] parts) => new(id) { Parts = parts.Select(static part => new EnvironmentFeaturePart(part)).ToArray() };
+    }
+
+    [Fact]
+    public void ARunTakesAway_WhatAHarnessWasGiven()
+    {
+        var offered = new EnvironmentFeatures([new(EnvironmentFeatureIds.Desktop) { Parts = [new("office")] }, new("database") { Parts = [new("db")] }]);
+        var given = EnvironmentSettings.WithNeeds(null, [EnvironmentFeatureIds.Desktop, "database"], offered);
+
+        Assert.Equal(("office", 1), (Resolve(given, new()).Desktop?.Name, Resolve(given, new()).Services!.Count));
+        var taken = Resolve(given, new() { Desktop = AgentDesktopChoice.None, Services = [] });
+        Assert.Null(taken.Desktop!.Value.Name);
+        Assert.Empty(taken.Services!);
     }
 
     [Fact]
     public void ARunCannotChooseADesktop() =>
-        Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Desktop = AgentPartChoice.Named("qa") }));
+        Assert.Throws<AgentRunConfigurationException>(() => Resolve(new(), new() { Desktop = AgentDesktopChoice.Named("qa") }));
 
     [Fact]
     public void AHigherLayer_CannotUndoWhatALowerOneTookAway()

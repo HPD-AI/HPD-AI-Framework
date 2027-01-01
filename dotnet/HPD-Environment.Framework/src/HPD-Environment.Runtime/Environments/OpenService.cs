@@ -2,15 +2,15 @@ namespace HPD.Environment.Runtime;
 
 using HPD.Environment.Contracts;
 
-/// <summary>A desktop or a part of the application's own that was started.</summary>
+/// <summary>A desktop or a service that was started.</summary>
 internal interface IOpenPart : IAsyncDisposable
 {
     /// <summary>Why it has ended; null while it runs.</summary>
     ValueTask<string?> FindEndAsync(CancellationToken cancellationToken);
 }
 
-/// <summary>A started <see cref="CustomPartDefinition"/> and the sandbox it opened.</summary>
-internal sealed class OpenCustomPart(string name, object value, ProvisionedUnit? unit) : IOpenPart
+/// <summary>A started <see cref="ServiceDefinition"/> and the sandbox it opened.</summary>
+internal sealed class OpenService(string name, object value, ProvisionedUnit? unit) : IOpenPart
 {
     private int _closed;
 
@@ -24,9 +24,9 @@ internal sealed class OpenCustomPart(string name, object value, ProvisionedUnit?
             return null;
         if (await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false) is { } reason)
             return reason;
-        return unit.Sandbox.Services?.Services.FirstOrDefault(static service =>
-            service.State is SandboxServiceState.Failed or SandboxServiceState.Stopped) is { } ended
-            ? $"Its service '{ended.Name}' {ended.Message ?? "ended"}."
+        return unit.Sandbox.LongRunning?.Processes.FirstOrDefault(static process =>
+            process.State is SandboxProcessState.Failed or SandboxProcessState.Stopped) is { } ended
+            ? $"Its process '{ended.Name}' {ended.Message ?? "ended"}."
             : null;
     }
 
@@ -50,6 +50,6 @@ internal sealed class OpenCustomPart(string name, object value, ProvisionedUnit?
         }
         catch (Exception error) { failures.Add(error); }
         if (failures.Count > 0)
-            throw new AggregateException($"Part '{name}' did not close cleanly.", failures);
+            throw new AggregateException($"Service \'{name}' did not close cleanly.", failures);
     }
 }

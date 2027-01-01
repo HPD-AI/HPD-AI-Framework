@@ -16,7 +16,7 @@ public sealed partial class AgentEnvironmentSettingsTests
     [InlineData("""{"files":"readOnly"}""")]
     [InlineData("""{"files":"none","commands":false,"internet":"inherit"}""")]
     [InlineData("""{"sandbox":"gpu","files":{"docs":"readOnly","project":"readWrite"},"commands":true}""")]
-    [InlineData("""{"desktop":true,"parts":["cache","db"],"internet":"blocked"}""")]
+    [InlineData("""{"desktop":true,"services":["cache","db"],"internet":"blocked"}""")]
     [InlineData("""{"desktop":"qa"}""")]
     public void SettingsKeepTheirSavedForm(string json)
     {

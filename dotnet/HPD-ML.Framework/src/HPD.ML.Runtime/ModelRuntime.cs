@@ -137,7 +137,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         try
         {
             path = System.IO.Path.GetFullPath(path);
-            var (model, version, bytes) = await ReadAsync(path, ct).ConfigureAwait(false);
+            var (model, version, bytes) = await ReadAsync(name, path, ct).ConfigureAwait(false);
             var entry = Loaded(name, path, model, version, bytes, options);
 
             // A name that is loaded for the first time, with the file it was first loaded with before, serves what it was
@@ -239,7 +239,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         const string Way = "Put the file back, or call Remove for the name to forget it and serve the file it is loaded with.";
         if (!File.Exists(record.Path))
             throw new InvalidOperationException($"Model '{name}' was serving '{record.Path}', which is gone. {Way}");
-        var (model, version, bytes) = await ReadAsync(record.Path, ct).ConfigureAwait(false);
+        var (model, version, bytes) = await ReadAsync(name, record.Path, ct).ConfigureAwait(false);
         if (version != record.Version)
             throw new InvalidOperationException($"Model '{name}' was serving '{record.Path}', which has changed since. {Way}");
         return Loaded(name, record.Path, model, version, bytes, options);
@@ -471,7 +471,7 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         {
             if (entry.Model is { } already)
                 return already;
-            var (model, version, _) = await ReadAsync(entry.Path, ct).ConfigureAwait(false);
+            var (model, version, _) = await ReadAsync(entry.Name, entry.Path, ct).ConfigureAwait(false);
             if (version != entry.Version)
                 throw new ModelChangedException(
                     $"Model '{entry.Name}' was unloaded, and '{entry.Path}' has changed since. Load it again to serve the new file.");
@@ -491,11 +491,17 @@ public sealed partial class ModelRuntime : IAsyncDisposable
         }
     }
 
-    private async Task<(IModel Model, string Version, long Bytes)> ReadAsync(string path, CancellationToken ct)
+    private async Task<(IModel Model, string Version, long Bytes)> ReadAsync(string name, string path, CancellationToken ct)
     {
         byte[] file = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
         var model = await Task.Run(
-            () => _serializer.Load(new LoadRequest(new ZipFormat(), new ReadOnlySequence<byte>(file))), ct).ConfigureAwait(false);
+            () =>
+            {
+                var read = _serializer.Load(new LoadRequest(new ZipFormat(), new ReadOnlySequence<byte>(file)));
+                return _options.Prepare is not { } prepare
+                    ? read
+                    : prepare(name, read) ?? throw new InvalidOperationException("Prepare gave no model. Give the one it got.");
+            }, ct).ConfigureAwait(false);
         using var archive = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
         return (model, Convert.ToHexStringLower(SHA256.HashData(file)), archive.Entries.Sum(e => e.Length));
     }

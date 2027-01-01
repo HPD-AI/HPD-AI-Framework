@@ -90,7 +90,7 @@ public sealed class SeenRefsTests
     {
         await using var runtime = await new AgentRuntimeBuilder()
             .WithEnvironment(new FakeEnvironment(new FakeDesktop()))
-            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().UseEnvironment(e => e.Desktop("qa")).WithChatClient(new Quiet()))
+            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().WithChatClient(new Quiet()))
             .BuildAsync();
         var session = (await runtime.CreateSessionAsync()).SessionId;
         var named = RefNumbers.Shared.Elements + 1_000_000;
@@ -133,7 +133,7 @@ public sealed class SeenRefsTests
         static Task<AgentRuntime> Resumable(string root) => new AgentRuntimeBuilder()
             .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance).WithSessionStore(Store(root))
             .WithEnvironment(new FakeEnvironment(new FakeDesktop()))
-            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().UseEnvironment(e => e.Desktop("qa")).WithChatClient(new Quiet()))
+            .AddAgent("computer", new AgentConfig { Name = "computer" }.WithToolHarness<ComputerToolHarness>().WithChatClient(new Quiet()))
             .BuildAsync();
     }
 

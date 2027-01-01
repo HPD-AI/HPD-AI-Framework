@@ -4,22 +4,22 @@ using System.Threading.Channels;
 using HPD.Environment.Contracts;
 
 /// <summary>
-/// The input and output of one running service, for the one that owns it. A service that writes faster than its owner reads has to wait, as at
+/// The input and output of one running process, for the one that owns it. A process that writes faster than its owner reads has to wait, as at
 /// any pipe.
 /// </summary>
-internal sealed class ServicePipe
+internal sealed class ProcessPipe
 {
     private const int MostUnread = 64;
 
-    private readonly string _service;
+    private readonly string _name;
     private readonly Channel<ReadOnlyMemory<byte>> _output = Channel.CreateBounded<ReadOnlyMemory<byte>>(MostUnread);
     private readonly TaskCompletionSource<IProcessInvocationHandle> _process = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ReadOnlyMemory<byte> _rest;
     private int _taken;
 
-    public ServicePipe(string service)
+    public ProcessPipe(string name)
     {
-        _service = service;
+        _name = name;
         Owner = new CarriedConnection(ReadAsync, WriteAsync, CloseAsync);
     }
 
@@ -27,7 +27,7 @@ internal sealed class ServicePipe
 
     /// <summary>The owner's side, which there is one of.</summary>
     public Stream Take() => Interlocked.Exchange(ref _taken, 1) == 0 ? Owner : throw new SandboxRequestException(
-        SandboxErrorCodes.RequestInvalid, $"The pipe of service '{_service}' was opened already, and there is one.");
+        SandboxErrorCodes.RequestInvalid, $"The pipe of process '{_name}' was opened already, and there is one.");
 
     public void Started(IProcessInvocationHandle process) => _process.TrySetResult(process);
 
@@ -40,7 +40,7 @@ internal sealed class ServicePipe
         while (await _output.Writer.WaitToWriteAsync(cancellationToken).ConfigureAwait(false) && !_output.Writer.TryWrite(bytes));
     }
 
-    /// <summary>No more comes from the service. What it wrote before can still be read.</summary>
+    /// <summary>No more comes from the process. What it wrote before can still be read.</summary>
     public void End()
     {
         _output.Writer.TryComplete();
@@ -73,11 +73,11 @@ internal sealed class ServicePipe
         catch (Exception error) when (error is IOException or InvalidOperationException ||
             error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            throw new IOException($"Service '{_service}' has ended, or reads no more.", error);
+            throw new IOException($"Process '{_name}' has ended, or reads no more.", error);
         }
     }
 
-    // The service sees the end of its input, and what it still writes is dropped.
+    // The process sees the end of its input, and what it still writes is dropped.
     private async Task CloseAsync()
     {
         _output.Writer.TryComplete();

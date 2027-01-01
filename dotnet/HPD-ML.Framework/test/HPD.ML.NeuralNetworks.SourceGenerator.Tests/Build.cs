@@ -30,7 +30,7 @@ internal sealed class Build
         => CSharpCompilation.Create(name, [.. files.Prepend(usings).Select((f, i) => CSharpSyntaxTree.ParseText(f, Language, $"/src/File{i}.cs"))],
             [.. Platform, .. references], new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator()], parseOptions: Language,
+    public static GeneratorDriver Driver(bool track = false) => CSharpGeneratorDriver.Create([new ModuleGenerator().AsSourceGenerator(), new OperationGenerator().AsSourceGenerator()], parseOptions: Language,
         driverOptions: new(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: track));
 
     public static Build Of(params string[] files) => Named($"Test{Interlocked.Increment(ref _count)}", files);
@@ -39,8 +39,8 @@ internal sealed class Build
     {
         var compilation = Compile(name, files, references: [.. references.Select(r => MetadataReference.CreateFromImage(r.Emit()))]);
         var driver = Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var problems);
-        Assert.Null(driver.GetRunResult().Results.Single().Exception);
-        var found = output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer()]).GetAllDiagnosticsAsync().Result;
+        Assert.All(driver.GetRunResult().Results, result => Assert.Null(result.Exception));
+        var found = output.WithAnalyzers([new LostLayerAnalyzer(), new ChangedVariableAnalyzer(), new ScopeAnalyzer()]).GetAllDiagnosticsAsync().Result;
         Assert.DoesNotContain(found, d => d.Id == "AD0001"); // An analyzer that threw.
         return new((CSharpCompilation)output, [.. problems.Concat(found).Where(d => d.Severity >= DiagnosticSeverity.Warning).OrderBy(d => d.Location.SourceSpan.Start)],
             string.Join("\n", driver.GetRunResult().GeneratedTrees), references);

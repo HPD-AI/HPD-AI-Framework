@@ -8,7 +8,7 @@ public partial class Importance : Module
 {
     readonly Weight amount = new(Start.Ones);
 
-    public override Tensor Forward(Tensor x) => x * amount.Of(x.Shape[^1]);
+    protected override Tensor Compute(Tensor x) => x * amount.Of(x.Shape[^1]);
 }
 
 /// <summary>A network with a setting, and with a layer of its own.</summary>
@@ -17,7 +17,7 @@ public partial class ChurnNet(int size) : Module
     readonly Importance importance = new();
     readonly Dense hidden = new(size), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | importance | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | importance | hidden | Relu | output;
 }
 
 /// <summary>The same network inside another one, with its own loss and its own training step.</summary>
@@ -25,7 +25,7 @@ public partial class CarefulNet : Module
 {
     readonly ChurnNet inner = new(16);
 
-    public override Tensor Forward(Tensor x) => x | inner;
+    protected override Tensor Compute(Tensor x) => x | inner;
 
     protected override Tensor Loss(Tensor predicted, Tensor target)
     {

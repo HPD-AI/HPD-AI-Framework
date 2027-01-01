@@ -33,7 +33,9 @@ public class LearnerTests
     public void Classes_FromPhotos()
     {
         var test = Made.Photos(150, 2);
-        var model = Fits.Photos(new() { Epochs = 8, Seed = 1 }).Fit(Made.Photos(300, 1));
+        // Training on these few photos swings from step to step until about the 10th epoch: a change in the last bit of the
+        // loss moves the part that is right after 8 of them anywhere from a half to all. After 12 it is all.
+        var model = Fits.Photos(new() { Epochs = 12, Seed = 1 }).Fit(Made.Photos(300, 1));
         Assert.Equal("Score Single[3], PredictedLabel UInt32", Outputs(model, test));
         Assert.InRange(Fits.PartRight<int>(model, test, "Kind"), 0.8, 1);
         Assert.All(Made.Scores(model.Apply(test)).Chunk(3), p => Assert.Equal(1, p.Sum(), 1e-4));

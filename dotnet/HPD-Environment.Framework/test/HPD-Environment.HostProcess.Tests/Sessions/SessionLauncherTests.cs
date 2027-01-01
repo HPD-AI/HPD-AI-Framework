@@ -221,7 +221,8 @@ public sealed class SessionLauncherTests : IAsyncLifetime
     public async Task A_session_invocation_stops_gracefully()
     {
         if (OperatingSystem.IsWindows()) return;
-        await using var handle = new HostProcessSessionInvocationHandle(Spec("sleep 30 & wait"), null, SocketPath);
+        // The signal reaches the sleep as well as the shell. When the sleep ends first, a single wait returns, and the shell would end by itself.
+        await using var handle = new HostProcessSessionInvocationHandle(Spec("sleep 30 & while :; do wait; done"), null, SocketPath);
         await handle.StartAsync(CancellationToken.None);
         await Task.Delay(300);
         await handle.StopAsync(new ProcessStopRequest(StopKind.GracefulThenKill, GracePeriod: TimeSpan.FromSeconds(5)));

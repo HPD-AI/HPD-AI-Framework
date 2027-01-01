@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- MoveTests runs a program of its own on the devices, which takes pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
     <DefineConstants>$(DefineConstants);HPD_ML_PJRT</DefineConstants>
   </PropertyGroup>
@@ -32,6 +34,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\HPD.ML.NeuralNetworks.TestOperations\HPD.ML.NeuralNetworks.TestOperations.csproj" />
+    <!-- Layers as a user writes them, with their rules for splitting. -->
+    <ProjectReference Include="..\HPD.ML.NeuralNetworks.Outside\HPD.ML.NeuralNetworks.Outside.csproj" />
+    <ProjectReference Include="..\..\src\HPD.ML.Runtime\HPD.ML.Runtime.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.Pjrt\HPD.ML.NeuralNetworks.Pjrt.csproj" />
     <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks\HPD.ML.NeuralNetworks.csproj" />
   </ItemGroup>

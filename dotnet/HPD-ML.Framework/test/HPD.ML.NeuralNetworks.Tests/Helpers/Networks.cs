@@ -13,7 +13,7 @@ internal sealed partial class Linear : Module
 {
     private readonly Weight weights = new(Start.Zeros);
 
-    public override Tensor Forward(Tensor x) => MatMul(x, weights.Of(x.Shape[^1], 1));
+    protected override Tensor Compute(Tensor x) => MatMul(x, weights.Of(x.Shape[^1], 1));
 }
 
 /// <summary>Learns the size of the error, not its square.</summary>
@@ -21,7 +21,7 @@ internal sealed partial class SizeOfError : Module
 {
     private readonly Linear linear = new();
 
-    public override Tensor Forward(Tensor x) => x | linear;
+    protected override Tensor Compute(Tensor x) => x | linear;
 
     protected override Tensor Loss(Tensor predicted, Tensor target)
     {
@@ -36,7 +36,7 @@ internal sealed partial class Unmasked : Module
     private readonly Embedding meaning = new(12, 4);
     private readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => Tanh(Mean(x | meaning, 1)) | Flatten | output;
+    protected override Tensor Compute(Tensor x) => Tanh(Mean(x | meaning, 1)) | Flatten | output;
 }
 
 /// <summary>Several amounts at once.</summary>
@@ -44,7 +44,7 @@ internal sealed partial class Amounts(int count) : Module
 {
     private readonly Dense hidden = new(8), output = new(count);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Tanh | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Tanh | output;
 }
 
 /// <summary>What people write by mistake.</summary>
@@ -54,7 +54,7 @@ internal sealed partial class Mistaken(string mistake) : Module
     private readonly Dense output = new(1);
     private readonly Func<Tensor, Tensor> hiding = Hide();
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         switch (mistake)
         {
@@ -85,7 +85,7 @@ internal sealed partial class SquaredByHand : Module
 {
     private readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 
     protected override Tensor Loss(Tensor predicted, Tensor target) => Losses.Amount(predicted, target);
 }
@@ -95,7 +95,7 @@ internal sealed partial class Clipped : Module
 {
     private readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | hidden | Relu | output;
+    protected override Tensor Compute(Tensor x) => x | hidden | Relu | output;
 
     protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
     {
@@ -110,7 +110,7 @@ internal sealed partial class Ending(int size, string function) : Module
 {
     private readonly Dense output = new(size);
 
-    public override Tensor Forward(Tensor x)
+    protected override Tensor Compute(Tensor x)
     {
         x |= output;
         return function switch
@@ -132,7 +132,7 @@ internal sealed partial class OwnSigmoid : Module
 {
     private readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => x * 0.01f | output | Sigmoid;
+    protected override Tensor Compute(Tensor x) => x * 0.01f | output | Sigmoid;
 
     protected override Tensor Loss(Tensor predicted, Tensor target) => Losses.Amount(predicted, target);
 }
@@ -142,7 +142,7 @@ internal sealed partial class ManyWords : Module
     private readonly Embedding meaning = new(5000, 2);
     private readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => Mean(x | meaning, 1) | Flatten | output;
+    protected override Tensor Compute(Tensor x) => Mean(x | meaning, 1) | Flatten | output;
 }
 
 /// <summary>Forgets the update.</summary>
@@ -150,7 +150,7 @@ internal sealed partial class NeverUpdates : Module
 {
     private readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | output;
+    protected override Tensor Compute(Tensor x) => x | output;
 
     protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer) => trainer.LossOf(this, Forward(x), target);
 }
@@ -160,7 +160,7 @@ public partial class ComparesItself : Module
 {
     readonly Dense hidden = new(16), output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | Hidden | Tanh | Output;
+    protected override Tensor Compute(Tensor x) => x | Hidden | Tanh | Output;
 
     protected override Tensor TrainStep(Columns x, Tensor target, Trainer trainer)
     {
@@ -175,7 +175,7 @@ public partial class CountsZeros : Module
 {
     readonly Dense output = new(1);
 
-    public override Tensor Forward(Tensor x) => x | Output;
+    protected override Tensor Compute(Tensor x) => x | Output;
 
     protected override Tensor? Loss(Tensor predicted, Tensor target) => Mean(1f - Where(target * target, 1f, 0f)) + Sum(predicted) * 0f;
 }
@@ -187,7 +187,7 @@ internal sealed partial class Tied : Module
 
     public Tied() => first = again = new(3);
 
-    public override Tensor Forward(Tensor x) => x | first | Tanh | again | output;
+    protected override Tensor Compute(Tensor x) => x | first | Tanh | again | output;
 }
 
 /// <summary>How the code of <see cref="Changing"/> reads now. A test sets it, as if somebody edited the class.</summary>
@@ -203,5 +203,5 @@ internal sealed partial class Changing : Module
     private readonly Dense output = new(1);
     private readonly Dense? extra = CodeOfChanging.HasExtra ? new(1) : null;
 
-    public override Tensor Forward(Tensor x) => CodeOfChanging.UsesExtra ? (x | output) + (x | extra!) : x | output;
+    protected override Tensor Compute(Tensor x) => CodeOfChanging.UsesExtra ? (x | output) + (x | extra!) : x | output;
 }

@@ -293,8 +293,8 @@ public sealed partial class AgentRuntimeBuilder
     /// <summary>
     /// Sets the environment the runtime's agents work in: their folders, commands and desktops. It is opened when an agent
     /// first needs it (<see cref="AgentRuntime.Environment"/>), and the runtime closes what it opened; the object given here stays the
-    /// application's. Each agent says what it uses with <see cref="AgentConfigEnvironmentExtensions.UseEnvironment"/>.
-    /// <see cref="AddEnvironment"/> adds more places.
+    /// application's. An agent gets what its tool harnesses need; <c>UseEnvironment</c> on its definition gives it less, or puts it in another of the
+    /// runtime's places, which <see cref="AddEnvironment"/> adds.
     /// </summary>
     public AgentRuntimeBuilder WithEnvironment(HPD.Environment.Contracts.IAgentEnvironment environment)
     {
@@ -305,7 +305,7 @@ public sealed partial class AgentRuntimeBuilder
 
     /// <summary>
     /// Adds an environment beside the one of <see cref="WithEnvironment"/>, such as a container with another image. Agents work in it when their
-    /// definition names it: <c>UseEnvironment(e =&gt; e.On("gpu"))</c>.
+    /// definition names it: <c>UseEnvironment("gpu")</c>.
     /// </summary>
     public AgentRuntimeBuilder AddEnvironment(string name, HPD.Environment.Contracts.IAgentEnvironment environment)
     {

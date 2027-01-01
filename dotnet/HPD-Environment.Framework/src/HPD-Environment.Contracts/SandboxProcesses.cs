@@ -1,7 +1,7 @@
 namespace HPD.Environment.Contracts;
 
-/// <summary>How a service is restarted when it exits.</summary>
-public enum SandboxServiceRestart
+/// <summary>How a process is restarted when it exits.</summary>
+public enum SandboxProcessRestart
 {
     Never,
 
@@ -13,10 +13,10 @@ public enum SandboxServiceRestart
 }
 
 /// <summary>
-/// A long-lived process a sandbox starts when it opens and keeps running. Environment does not know
-/// what a service does: a display server, a window manager and a computer-use helper are all just services.
+/// A long-lived process a sandbox starts when it opens and keeps running. The environment does not know
+/// what it does: a display server, a window manager and a computer-use helper are all the same to it.
 /// </summary>
-public sealed record SandboxServiceRequest
+public sealed record SandboxProcessRequest
 {
     /// <summary>Unique within the unit; used in status and diagnostics.</summary>
     public required string Name { get; init; }
@@ -24,7 +24,7 @@ public sealed record SandboxServiceRequest
     /// <summary>Executable and arguments, run inside the unit.</summary>
     public required IReadOnlyList<string> Command { get; init; }
 
-    /// <summary>Extra environment for this service only.</summary>
+    /// <summary>Extra environment for this process only.</summary>
     public IReadOnlyDictionary<string, string> Environment { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -35,7 +35,7 @@ public sealed record SandboxServiceRequest
     public string? WorkingDirectory { get; init; }
 
     /// <summary>
-    /// The ports of 127.0.0.1 it listens at that whoever opened the sandbox may connect to, each offered by one service of the sandbox only.
+    /// The ports of 127.0.0.1 it listens at that whoever opened the sandbox may connect to, each offered by one process of the sandbox only.
     /// It is ready when all of them answer. Nothing else can reach a port of a sandbox with a network of its own.
     /// </summary>
     public IReadOnlyList<int> Ports { get; init; } = [];
@@ -47,23 +47,23 @@ public sealed record SandboxServiceRequest
     /// </summary>
     public bool Pipe { get; init; }
 
-    public SandboxServiceRestart Restart { get; init; } = SandboxServiceRestart.OnFailure;
+    public SandboxProcessRestart Restart { get; init; } = SandboxProcessRestart.OnFailure;
 
-    /// <summary>Restarts allowed before the service is marked <see cref="SandboxServiceState.Failed"/>.</summary>
+    /// <summary>Restarts allowed before the process is marked <see cref="SandboxProcessState.Failed"/>.</summary>
     public int MaxRestarts { get; init; } = 5;
 
     /// <summary>How long the readiness command may take to succeed. Defaults to 30 seconds.</summary>
     public TimeSpan? ReadinessTimeout { get; init; }
 
     /// <summary>
-    /// Run repeatedly inside the unit until it exits 0. Without one, and without <see cref="Ports"/> or <see cref="Pipe"/>, the service is ready once it has
+    /// Run repeatedly inside the unit until it exits 0. Without one, and without <see cref="Ports"/> or <see cref="Pipe"/>, the process is ready once it has
     /// started and not exited within a short settle interval.
     /// </summary>
     public IReadOnlyList<string>? ReadinessCommand { get; init; }
 }
 
-/// <summary>Lifecycle of one service.</summary>
-public enum SandboxServiceState
+/// <summary>Lifecycle of one process.</summary>
+public enum SandboxProcessState
 {
     Starting,
     Ready,
@@ -72,22 +72,22 @@ public enum SandboxServiceState
     Stopped,
 }
 
-/// <summary>Observed state of one service.</summary>
-public sealed record SandboxServiceStatus(
+/// <summary>Observed state of one process.</summary>
+public sealed record SandboxProcessStatus(
     string Name,
-    SandboxServiceState State,
+    SandboxProcessState State,
     int Restarts,
     int? LastExitCode = null,
     string? Message = null,
     DateTimeOffset? ChangedAt = null);
 
-/// <summary>Services a session owns, for the Agent side to surface.</summary>
-public interface ISandboxServiceMonitor
+/// <summary>Processes a session owns, for the Agent side to surface.</summary>
+public interface ISandboxProcessMonitor
 {
-    IReadOnlyList<SandboxServiceStatus> Services { get; }
+    IReadOnlyList<SandboxProcessStatus> Processes { get; }
 
-    /// <summary>Raised after any service changes state or restart count.</summary>
-    event Action<SandboxServiceStatus>? ServiceChanged;
+    /// <summary>Raised after any process changes state or restart count.</summary>
+    event Action<SandboxProcessStatus>? ProcessChanged;
 }
 
 /// <summary>Stable error codes for sandbox requests (proposal §7).</summary>
@@ -95,7 +95,7 @@ public static class SandboxErrorCodes
 {
     public const string CapabilityUnsupported = "sandbox_capability_unsupported";
     public const string RequestInvalid = "sandbox_request_invalid";
-    public const string ServiceNotReady = "sandbox_service_not_ready";
+    public const string ProcessNotReady = "sandbox_process_not_ready";
     public const string UnitExited = "sandbox_unit_exited";
 }
 
