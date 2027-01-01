@@ -58,10 +58,10 @@ public class SeatbeltProfileBuilderTests
             Directory.CreateSymbolicLink(link, folder);
 
             // On macOS the folder for temporary files is behind a link.
-            var real = OperatingSystem.IsMacOS() && !folder.StartsWith("/private", StringComparison.Ordinal) ? "/private" + folder : folder;
+            var real = OperatingSystem.IsMacOS() && Directory.Exists("/private" + folder) ? "/private" + folder : folder;
             var closed = new SeatbeltProfileBuilder("t").WithNetwork(false).AllowWrite("/tmp").AllowUnixSocketsIn(link).Build();
 
-            var inside = $"(regex #\"^{real.Replace(".", "\\.")}/[^/]+$\")";
+            var inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(real)}/[^/]+$\")";
             Assert.Contains($"(allow network-outbound (remote unix-socket {inside}))", closed);
             var guard = closed.IndexOf($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))", StringComparison.Ordinal);
             Assert.True(guard > closed.LastIndexOf("(allow file-write", StringComparison.Ordinal), "the last rule that fits is the one that counts");

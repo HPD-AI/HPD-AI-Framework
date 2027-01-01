@@ -123,13 +123,13 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "Batch files are for Windows.");
         string file = Path.Combine(Project, name);
-        File.WriteAllText(file, "@echo off\r\necho %~1 %~2\r\n");
+        File.WriteAllText(file, "@echo off\r\necho [%~1][%~2]\r\n");
         await using var session = await OpenAsync(Create(Project));
         var commands = (await session.ForAgentAsync(new())).Commands!;
 
         var result = await StartAsync("two words", "three");
 
-        Assert.Equal("two words three", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
+        Assert.Equal("[two words][three]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
         // cmd.exe would take what follows for a command of its own.
         await Assert.ThrowsAsync<ArgumentException>(() => StartAsync("one&whoami"));
 

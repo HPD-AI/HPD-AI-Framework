@@ -6,8 +6,8 @@ namespace HPD.Agent.ToolHarness.Coding;
 /// </summary>
 internal static class ExecutionPaths
 {
-    /// <summary>Whether a full path is one of Linux or macOS while the application runs on Windows.</summary>
-    private static bool IsForeign(string path) => OperatingSystem.IsWindows() && path.StartsWith('/');
+    /// <summary>Whether a full path is one of Linux or macOS while the application runs on Windows, where two slashes begin the name of another computer.</summary>
+    private static bool IsForeign(string path) => OperatingSystem.IsWindows() && path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal);
 
     /// <summary>The path without <c>.</c> and <c>..</c>.</summary>
     /// <param name="path">A full path, or one in <paramref name="directory"/>.</param>

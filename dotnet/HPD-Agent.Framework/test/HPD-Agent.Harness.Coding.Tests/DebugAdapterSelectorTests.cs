@@ -235,7 +235,7 @@ public sealed class DebugAdapterSelectorTests
 
         Refusal(missing).Kind.Should().Be("adapter_unavailable");
         Refusal(missing).Message.Should().Contain("delve: 'dlv' was not found or does not start").And.Contain("node_modules/.bin");
-        Refusal(broken).Message.Should().Contain("delve: 'dlv' is there and does not start.");
+        Refusal(broken).Message.Should().Contain("delve: 'dlv' does not start: its file is missing or broken.");
         Refusal(off).Message.Should().Contain("Turned off in the settings: first.").And.Contain("Used only when named as the adapter: second.");
         Refusal(named).Kind.Should().Be("adapter_turned_off");
         available.ProbeCount.Should().Be(0);

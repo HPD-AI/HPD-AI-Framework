@@ -192,10 +192,12 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
         var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
         var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
 
-        await fixture.Starter.Transport!.FeedProtocolAsync("42\r\nContent-Length: 2\r\n\r\n{}"u8.ToArray());
+        await fixture.Starter.Transport!.FeedDiagnosticAsync(Enumerable.Repeat((byte)'x', 3000).ToArray());
+        await Task.Delay(100);
+        await fixture.Starter.Transport.FeedProtocolAsync("42\r\nContent-Length: 2\r\n\r\n{}"u8.ToArray());
 
         (await FluentActions.Awaiting(() => observed.WaitAsync(TimeSpan.FromSeconds(10))).Should().ThrowAsync<InvalidOperationException>())
-            .WithMessage("The debugger 'fixture' ended unexpectedly. Something that is not its protocol came with its messages: 42*");
+            .WithMessage("The debugger 'fixture' ended unexpectedly. Something that is not its protocol came with its messages: 42*xxx");
     }
 
     [Fact]

@@ -87,6 +87,7 @@ public sealed class ExecutionPathsTests
         Assert.Equal(@"C:\app", ExecutionPaths.Directory(@"C:\app\App.csproj"));
         Assert.True(ExecutionPaths.Same(@"C:\App\x", @"c:\app\X"));
         Assert.False(ExecutionPaths.Same("/workspace/A", "/workspace/a"));
+        Assert.True(ExecutionPaths.Same("//server/share/app.py", @"\\server\share\app.py"));
         Assert.True(ExecutionPaths.IsWithin("c:/users/me/app/sub", @"C:\Users\me\App"));
         Assert.False(ExecutionPaths.IsWithin(@"C:\Users\me\App2", @"C:\Users\me\App"));
     }

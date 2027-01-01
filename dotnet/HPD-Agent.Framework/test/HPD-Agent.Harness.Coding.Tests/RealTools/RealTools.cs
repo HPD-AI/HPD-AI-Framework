@@ -18,6 +18,9 @@ internal static class RealTools
 {
     internal static string? Image => Setting("HPD_REAL_TOOLS_IMAGE");
 
+    /// <summary>Where the engine listens, when it is not at a usual place or there are several: <c>HPD_CONTAINER_ENGINE_SOCKET</c>.</summary>
+    private static string? Engine => Setting("HPD_CONTAINER_ENGINE_SOCKET");
+
     internal static bool IsNamed(string name) =>
         Setting("HPD_REAL_TOOLS") is { } named && named.Split(',', StringSplitOptions.TrimEntries) is var names && (names is ["all"] || names.Contains(name));
 
@@ -32,7 +35,7 @@ internal static class RealTools
     }
 
     internal static ProvisionedEnvironment Environment(string place, string folder) => place == "container"
-        ? new DockerEnvironment(Image!, folder)
+        ? new DockerEnvironment(Image!, folder) { Engine = new() { EngineSocketPath = Engine } }
         : Local(folder);
 
     /// <summary>
@@ -65,7 +68,8 @@ internal static class RealTools
     /// </summary>
     internal static void Run(string line, string directory, string place)
     {
-        var start = place == "container" ? new ProcessStartInfo("docker", ["run", "--rm", "-v", $"{directory}:/workspace", "-w", "/workspace", Image!, "sh", "-c", line])
+        string[] engine = Engine is { } path ? ["--host", path.StartsWith('/') ? "unix://" + path : "npipe://" + path.Replace('\\', '/')] : [];
+        var start = place == "container" ? new ProcessStartInfo("docker", [.. engine, "run", "--rm", "-v", $"{directory}:/workspace", "-w", "/workspace", Image!, "sh", "-c", line])
             : OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", "/d /c " + line) : new ProcessStartInfo("sh", ["-c", line]);
         start.WorkingDirectory = directory;
         start.RedirectStandardOutput = start.RedirectStandardError = true;

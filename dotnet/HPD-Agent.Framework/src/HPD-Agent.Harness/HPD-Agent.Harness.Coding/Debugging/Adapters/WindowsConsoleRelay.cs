@@ -78,9 +78,10 @@ internal static class WindowsConsoleRelay
           Show $categories[$i] ([string]::new($characters, 0, $decoders[$i].GetChars($buffers[$i], 0, $count, $characters, 0)))
           $reads[$i] = $streams[$i].ReadAsync($buffers[$i], 0, 65536)
         }
-        # What the program has written by now.
+        # What the program has written by now. Something it started may go on writing, and is not waited for.
         function Drain {
-          for (;;) {
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while ($clock.ElapsedMilliseconds -lt 2000) {
             $i = [Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($reads[1], $reads[2]), 200)
             if ($i -lt 0) { return }
             Pass ($i + 1)

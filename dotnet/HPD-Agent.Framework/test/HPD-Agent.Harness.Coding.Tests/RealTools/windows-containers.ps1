@@ -21,7 +21,8 @@ function Say([Parameter(ValueFromPipeline)] $line) {
         Add-Content $result $text -Encoding UTF8
     }
 }
-function Stop-Here($why) { Say "STOPPED: $why"; exit 1 }
+$builder = ''
+function Stop-Here($why) { if ($builder) { docker rm -f $builder 2>&1 | Out-Null }; Say "STOPPED: $why"; exit 1 }
 function Run($what, [scriptblock] $command) {
     Say "== $what"
     $began = Get-Date
@@ -54,14 +55,14 @@ $programs = "$root\dotnet\HPD-Environment.Framework\src\HPD-Environment.Sandboxi
 if (-not (Test-Path "$programs\helpers\linux-$architecture\hpd-sandbox-helper")) {
     # They are Linux programs, so a container builds them.
     git -C $root -c core.autocrlf=false archive -o "$work\source.tar" HEAD
-    docker rm -f hpd-build 2>&1 | Out-Null
+    $builder = "hpd-build-$([Guid]::NewGuid().ToString('N'))"
     $build = "apt-get update -qq && apt-get install -y -qq clang lld xz-utils > /dev/null && mkdir /build && tar -xf /source.tar -C /build && " +
         "cd /build/dotnet/HPD-Environment.Framework && bash eng/build-sandbox-helper.sh $architecture && tar -C src/HPD-Environment.Sandboxing.Programs -cf /helpers.tar helpers"
-    Run 'What runs sandboxes in a container: image' { docker create --name hpd-build mcr.microsoft.com/dotnet/sdk:11.0 bash -c $build }
-    Run 'What runs sandboxes in a container: source' { docker cp "$work\source.tar" hpd-build:/source.tar }
-    Run 'What runs sandboxes in a container: build' { docker start -a hpd-build }
-    Run 'What runs sandboxes in a container: result' { docker cp hpd-build:/helpers.tar "$work\helpers.tar" }
-    docker rm -f hpd-build 2>&1 | Out-Null
+    Run 'What runs sandboxes in a container: image' { docker create --name $builder mcr.microsoft.com/dotnet/sdk:11.0 bash -c $build }
+    Run 'What runs sandboxes in a container: source' { docker cp "$work\source.tar" "${builder}:/source.tar" }
+    Run 'What runs sandboxes in a container: build' { docker start -a $builder }
+    Run 'What runs sandboxes in a container: result' { docker cp "${builder}:/helpers.tar" "$work\helpers.tar" }
+    docker rm -f $builder 2>&1 | Out-Null
     Run 'What runs sandboxes in a container: unpack' { & "$env:SystemRoot\System32\tar.exe" -C $programs -xf "$work\helpers.tar" }
 }
 
@@ -94,7 +95,9 @@ Test 'The environment' "$root\dotnet\HPD-Environment.Framework\test\HPD-Environm
 $env:DOCKER_HOST = $host_
 # An engine that hangs does not answer this either.
 $question = Start-Process docker -ArgumentList 'ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers' -PassThru -NoNewWindow -RedirectStandardOutput "$work\left.txt"
+$null = $question.Handle # without it there is no exit code
 if (-not $question.WaitForExit(60000)) { $question.Kill(); Say 'The engine no longer answers.'; $failed++ }
+elseif ($question.ExitCode) { Say 'The engine did not say which containers are left.'; $failed++ }
 elseif ($left = Get-Content "$work\left.txt") { Say "Containers left behind: $left"; $failed++ }
 Say "DONE: $(if ($failed) { "$failed part(s) with failures" } else { 'everything passed' }). Please send the file $result"
 exit $failed

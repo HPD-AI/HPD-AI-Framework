@@ -292,13 +292,15 @@ public sealed class LanguageServerEnvironmentProcessTests
         (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Trouble.Should().Be(trouble);
     }
 
-    [Fact]
-    public async Task AServer_ThatShowsTroubleAsWork_IsQuotedUntilThatEnds_AndNotWaitedFor()
+    [Theory]
+    [InlineData(""" "message":"go.mod:5: unknown directive", """, "go.mod:5: unknown directive")]
+    [InlineData("", "Error loading workspace")]
+    public async Task AServer_ThatShowsTroubleAsWork_IsQuotedUntilThatEnds_AndNotWaitedFor(string message, string trouble)
     {
-        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        var servers = FakeLanguageServer.ThatStarts((server, method, _) =>
         {
             if (method == "textDocument/didOpen")
-                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"begin","title":"Error loading workspace","message":"go.mod:5: unknown directive"}}}""");
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"begin",""" + message + """ "title":"Error loading workspace"}}}""");
             if (method == "textDocument/didChange")
                 server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"end"}}}""");
             if (method is "textDocument/didOpen" or "textDocument/didChange")
@@ -308,7 +310,7 @@ public sealed class LanguageServerEnvironmentProcessTests
         await OpenAsync(service);
 
         (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Should()
-            .Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Trouble == "go.mod:5: unknown directive");
+            .Match<LanguageServerDiagnosticSet>(set => !set.Partial && set.Trouble == trouble);
 
         await ChangeAsync(service, version: 1);
         (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Trouble.Should().BeNull();
@@ -342,19 +344,22 @@ public sealed class LanguageServerEnvironmentProcessTests
     public async Task AServer_ThatNeedsLongForItsFirstAnswer_IsWaitedFor_ButNotEveryTime()
     {
         DateTimeOffset? asked = null;
-        var silent = false;
+        bool silent = false, answered = false;
         var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
         {
             if (method != "textDocument/diagnostic" || silent)
                 return;
             asked ??= DateTimeOffset.UtcNow;
-            if (DateTimeOffset.UtcNow - asked > TimeSpan.FromSeconds(6))
-                server.Answer(message, """{"kind":"full","items":[]}""");
+            if (DateTimeOffset.UtcNow - asked <= TimeSpan.FromSeconds(6))
+                return;
+            server.Answer(message, """{"kind":"full","items":[]}""");
+            answered = true;
         }, """{"textDocumentSync":{"openClose":true,"change":1},"diagnosticProvider":{}}""");
         await using var service = await ServiceAsync(servers);
         await OpenAsync(service);
 
-        (await AskAsync(service, version: 0)).Should().NotContain(static set => set.Partial);
+        (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Partial.Should().BeFalse();
+        answered.Should().BeTrue();
 
         silent = true;
         await ChangeAsync(service, version: 1);

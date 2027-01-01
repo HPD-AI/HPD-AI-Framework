@@ -1138,7 +1138,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 _troubleToken = token;
             if (token == _troubleToken)
             {
-                _trouble = value["kind"]?.ToString() == "end" ? null : Shortened(value["message"]?.ToString()) ?? _trouble;
+                _trouble = value["kind"]?.ToString() == "end" ? null : Shortened(value["message"]?.ToString()) ?? _trouble ?? Shortened(value["title"]?.ToString());
                 return;
             }
         }

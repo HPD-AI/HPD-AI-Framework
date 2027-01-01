@@ -14,6 +14,13 @@ public sealed class EngineSocketTests
     public void AnEngine_IsNamedAsItsCommandLineTakesIt(string path, string address) => Assert.Equal(address, EngineSocket.Address(path));
 
     [Theory]
+    [InlineData("/var/run/docker.sock", "unix:///var/run/docker.sock", "/var/run/docker.sock")]
+    [InlineData(Shared, "npipe:////./pipe/docker_engine", Shared)]
+    public void WhatIsSaidToAnEngine_NamesTheOneThatRuns(string path, string address, string mounted) => Assert.Equal(
+        ["--host", address, mounted + ":/x"],
+        DockerContainersProcessProvider.RewriteArguments(["--host", "unix:///run/hpd/engine/docker.sock", "/run/hpd/engine/docker.sock:/x"], "docker", path));
+
+    [Theory]
     [InlineData(Shared, Shared)]
     [InlineData(Desktop, Desktop, Shared)]
     [InlineData(Podman, Podman, Shared)]

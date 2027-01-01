@@ -627,12 +627,16 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         return translated;
     }
 
-    private IReadOnlyList<string> RewriteArguments(
+    internal static IReadOnlyList<string> RewriteArguments(
         IReadOnlyList<string> arguments,
         string docker,
         string socket) =>
         arguments.Select(argument =>
             argument.Replace(
+                    "unix:///run/hpd/engine/docker.sock",
+                    EngineSocket.Address(socket),
+                    StringComparison.Ordinal)
+                .Replace(
                     "/run/hpd/engine/docker.sock",
                     socket,
                     StringComparison.Ordinal)

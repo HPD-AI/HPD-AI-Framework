@@ -22,6 +22,7 @@ public sealed class WindowsConsoleRelayTests
         $line = [Text.Encoding]::UTF8.GetBytes("42 ""$([char]0xe9)""`n"); $out.Write($line, 0, $line.Length); $out.Flush()
         $last = [Text.Encoding]::UTF8.GetBytes('the last'); $out.Write($last, 0, $last.Length); $out.Flush()
         Say '{"seq":2,"type":"event","event":"terminated"}'
+        if ($args -contains '--busy') { for ($i = 0; $i -lt 100; $i++) { $out.WriteByte(46); $out.Flush(); [Threading.Thread]::Sleep(50) } }
         $count = $stream.Read($asked, 0, 4096)
         """;
 
@@ -36,6 +37,15 @@ public sealed class WindowsConsoleRelayTests
             Frame("""{"seq":1,"type":"response","command":"initialize"}""") +
             Frame(Output("42 \\u0022\\u00e9\\u0022\\u000athe last")) +
             Frame("""{"seq":2,"type":"event","event":"terminated"}"""));
+    }
+
+    [WindowsOrPowerShellFact]
+    public async Task The_end_of_a_program_is_told_also_while_something_it_started_goes_on_writing()
+    {
+        var (said, errors) = await RunAsync("--busy");
+
+        errors.Should().BeEmpty();
+        said.IndexOf("terminated", StringComparison.Ordinal).Should().BePositive().And.BeLessThan(said.LastIndexOf("\"output\":\".", StringComparison.Ordinal));
     }
 
     [WindowsOrPowerShellFact]

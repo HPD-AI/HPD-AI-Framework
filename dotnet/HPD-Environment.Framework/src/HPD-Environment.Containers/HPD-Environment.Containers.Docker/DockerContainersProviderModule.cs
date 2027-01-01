@@ -180,6 +180,8 @@ public static class DockerContainersProviderDescriptor
                 new PlatformSpec("macos", "x64"),
                 new PlatformSpec("linux", "arm64"),
                 new PlatformSpec("linux", "x64"),
+                new PlatformSpec("windows", "arm64"),
+                new PlatformSpec("windows", "x64"),
             ],
             GuestPlatforms = [],
             Discovery =

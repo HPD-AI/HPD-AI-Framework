@@ -29,6 +29,7 @@ public sealed class DebugRuntimeBindingTests
         binding.SessionId.Should().Be("session-1");
         binding.ThreadId.Should().Be("thread-1");
         binding.ProcessExecution!.ProcessProvider.Should().BeSameAs(process);
+        binding.ProcessSandbox.Mode.Should().Be(ProcessIsolationMode.Isolated, "nobody set any limits");
         binding.State.IsAvailable.Should().BeTrue();
         binding.State.Invalidate("ENVIRONMENT_LOST").Should().BeTrue();
         binding.State.Invalidate("SECOND_REASON").Should().BeFalse();

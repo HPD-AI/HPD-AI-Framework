@@ -62,13 +62,14 @@ internal static class FolderArchive
             }
         }
 
-        // The writer itself takes a file for a special one when Windows has not marked it for a backup, as many that are read-only.
+        // The writer itself takes a file for a special one when Windows has not marked it for a backup, as many that are read-only. Windows does not
+        // know which files are programs, so all of them can be started.
         async Task WriteFileAsync(string file, string name)
         {
             await using var content = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
             await tar.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, name)
             {
-                DataStream = content, ModificationTime = File.GetLastWriteTimeUtc(file),
+                DataStream = content, ModificationTime = File.GetLastWriteTimeUtc(file), Mode = (UnixFileMode)0b111_101_101,
             }, cancellationToken).ConfigureAwait(false);
         }
     }

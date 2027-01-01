@@ -470,9 +470,10 @@ internal static class DebugTerminalRecordFactory
                 session?.AdapterStartMethod ?? tree.Authorization.AdapterStartMethod,
             AdapterId = session?.AdapterPlan.AdapterId ?? tree.Authorization.AdapterId,
             FinalStatus = finalStatus,
-            AdapterErrors = finalStatus == "Faulted" && $"{session?.Protocol.Broke} {session?.Protocol.AdapterDiagnostics.StandardError}".Trim() is { Length: > 0 } errors
-                ? errors[^Math.Min(errors.Length, 1000)..]
-                : null,
+            AdapterErrors = finalStatus == "Faulted" && session?.Protocol.AdapterDiagnostics.StandardError is var errors &&
+                $"{session?.Protocol.Broke} {errors?[^Math.Min(errors.Length, 1000)..]}".Trim() is { Length: > 0 } said
+                    ? said
+                    : null,
             ExitCode = session?.ExitCode,
             StartedAt = session?.CreatedAt ?? DateTimeOffset.UtcNow,
             CompletedAt = DateTimeOffset.UtcNow,

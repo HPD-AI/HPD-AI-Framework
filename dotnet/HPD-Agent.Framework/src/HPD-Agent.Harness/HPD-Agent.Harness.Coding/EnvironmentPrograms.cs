@@ -163,8 +163,12 @@ internal static class EnvironmentPrograms
     /// The version of Node, when it hangs as soon as it starts a program and reads what that says. It makes a named pipe then, and before version 27
     /// not where a sandbox on Windows lets it: it is refused, and tries again without end. Null when it does not, or when there is no Node.
     /// </summary>
+    /// <param name="processes">Where the programs run.</param>
+    /// <param name="directory">The directory they start in.</param>
+    /// <param name="variables">What the program that runs on Node starts with, which can name another Node.</param>
+    /// <param name="cancellationToken">Cancels the question.</param>
     internal static async ValueTask<string?> FindHangingNodeAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+        RuntimeProcessExecutionBinding processes, string directory, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
     {
         if (!ArePipesForbidden(processes))
             return null;
@@ -176,7 +180,7 @@ internal static class EnvironmentPrograms
                 : null;
 
         ValueTask<string> AskAsync(string expression) => RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
-            ["/d", "/c", $"node -p {expression}"], directory, cancellationToken, limited: false);
+            ["/d", "/c", $"node -p {expression}"], directory, cancellationToken, limited: false, variables);
     }
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
@@ -307,14 +311,20 @@ internal static class EnvironmentPrograms
 
     private static async ValueTask<string> RunAsync(
         RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
-        bool limited = true)
+        bool limited = true, IReadOnlyDictionary<string, string>? variables = null)
     {
         ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
             new ProcessInvocationSpec
             {
                 Target = processes.ExecutionTarget,
                 Role = ProcessRole.Sidecar,
-                Command = new ProcessCommandSpec { FileName = program, Arguments = arguments, WorkingDirectory = directory },
+                Command = new ProcessCommandSpec
+                {
+                    FileName = program,
+                    Arguments = arguments,
+                    WorkingDirectory = directory,
+                    Environment = (variables ?? new Dictionary<string, string>()).ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value),
+                },
                 Limits = limited ? new ProcessLimitSpec(ProcessCount: 4, MemoryBytes: 64L * 1024 * 1024) : null, // too little for Node
                 Io = new ProcessIoSpec
                 {

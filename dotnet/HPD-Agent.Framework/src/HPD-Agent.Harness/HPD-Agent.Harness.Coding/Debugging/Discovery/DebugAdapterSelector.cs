@@ -100,7 +100,7 @@ public sealed record DebugAdapterSelectionResult
             StandardDebugAdapterFactory.CannotUseSockets =>
                 $"{commands} needs Unix sockets, which programs may not use here.",
             "ADAPTER_DOES_NOT_START" =>
-                $"{commands} is there and does not start.",
+                $"{commands} does not start: its file is missing or broken.",
             "ADAPTER_COMMAND_NOT_AVAILABLE" =>
                 $"{commands} was not found or does not start, in the project ({EnvironmentPrograms.Places}) and on the PATH.",
             "ADAPTER_DID_NOT_ANSWER" =>
