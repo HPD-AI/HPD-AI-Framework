@@ -68,7 +68,7 @@
     let out = drawn(e, '::before');
     for (const n of kids(e)) {
       if (kind(n) === 3) out += n.data;
-      else if (kind(n) === 1 && !hidden(n)) {
+      else if (kind(n) === 1 && (!hidden(n) || hidden(e) && visible(n, { visibilityProperty: true }))) {
         const part = nameOf(n, roleOf(n), seen, true);
         out += inlineBox(n) ? part : ` ${part} `;
       }
@@ -200,7 +200,7 @@
 
     function walk(e, from) {
       const t = tag(e);
-      if (/^(script|style|template|noscript|head|link|meta|title|desc|metadata|defs|symbol|clipPath|mask|source|track)$/.test(t) || attr(e, 'aria-hidden') === 'true') return null;
+      if (/^(script|style|template|noscript|head|link|meta|title|desc|metadata|defs|symbol|clipPath|mask|source|track)$/.test(t) || attr(e, 'aria-hidden') === 'true' && !from.mute) return null;
       if (t === 'br') return { text: ' ', space: true };
       const style = styleOf(e);
       // A box or button that is hidden, and has no label, belongs to the thing around it that is pressed.
@@ -235,7 +235,7 @@
       if (!faint && !away && node.sight && (fixed || is(e, LAYER) || test(e, ':popover-open') || test(e, T.states.modal))) { node.modal = test(e, T.states.modal); layers.push(node); }
       if (is(e, 'iframe, frame')) { if (away || faint) return null; node.role = 'webarea'; node.name ||= attr(e, 'name') || ''; node.states ||= []; node.frame = true; return node; }
       if (OWN_LIMITS.test(t)) return node.role ? node : null;
-      const pass = { cut: inner, faint, cursor: style.cursor, scrolled: fixed ? scrolls : from.scrolled || scrolls, inert, box, sight: node.sight };
+      const pass = { cut: inner, faint, cursor: style.cursor, scrolled: fixed ? scrolls : from.scrolled || scrolls, inert, box, sight: node.sight, mute: from.mute };
       // The words of a field's label are its name already. A field that is hidden is used through its label.
       const field = t === 'label' ? e.control : null;
       if (field && shown && is(field, 'input[type=checkbox], input[type=radio], input[type=file]') && hidden(field) && !is(field, 'input[type=file]')) return { ...control(field, box, node.sight, inert), block: node.block };
@@ -257,12 +257,14 @@
           node.kids.push({ text: k.data, box: at, sight, pre: node.pre });
         } else if (kind(k) === 1) {
           let c;
+          if (attr(k, 'aria-hidden') === 'true' && !from.mute) { if (!quiet) node.kids.push({ mute: k }); continue; }
           try { c = walk(k, pass); } catch { c = null; }   // one element that cannot be read is no reason to read none
           if (!c) continue;
           if (prop(e, 'ownerSVGElement') || t === 'svg') node.kids.push({ text: ' ', space: true });
           node.kids.push(c);
         }
       }
+      if (node.kids.some(k => k.mute)) node.kids = node.kids.map(k => k.mute ? shownAll(k.mute, e, node.kids, pass) : k).filter(Boolean);
       if (!quiet && words(after)) node.kids.push({ text: after, box, sight: node.sight });
       const fields = node.kids.filter(k => k.ofOuter);
       if (fields.length) {
@@ -277,10 +279,32 @@
       if (t.includes('-') && !quiet && !shadow(e) && (box.x1 - box.x0) * (box.y1 - box.y0) > 1000) return { ...node, role: 'group', name: t, states: [], sealed: true };
       return null;
     }
+
+    /**
+     * What a page takes out for those who listen is often there for those who look: a price, whose words for listening stand beside it out of sight.
+     * The better words are shown then. What nobody says otherwise is shown as it is when it is short and really can be seen.
+     */
+    function shownAll(e, around, siblings, pass) {
+      const key = letters(e.textContent), twin = key && [...childrenOf(around)].find(c => c !== e && letters(c.textContent) === key);
+      if (e.textContent.length > 80 || !visible(e, { visibilityProperty: true, opacityProperty: true })) return null;
+      const said = n => n.text !== undefined ? n.text : (n.name || '') + ' ' + (n.kids || []).map(said).join(' ');
+      if (key && letters(siblings.filter(k => !k.mute).map(said).join(' ')).includes(key)) return null;
+      const box = boxOf(e), flat = box.x1 - box.x0 < 2 || box.y1 - box.y0 < 2;
+      if (twin && !flat) return { text: words(twin.textContent), box, sight: pass.sight && !clip(box, pass.cut).empty };
+      let c;
+      try { c = walk(e, { ...pass, mute: true }); } catch { return null; }
+      const parts = []; (function all(n) { if (!n) return; if (n.control) { const to = attr(n.e, 'href'); if (!to || ![...document.querySelectorAll('a[href]')].some(a => a !== n.e && attr(a, 'href') === to && !closest(a, '[aria-hidden=true]'))) parts.push(n); } else if (n.text !== undefined) { if (!n.space && letters(n.text)) parts.push(n); } else n.kids.forEach(all); })(c);
+      const there = parts.filter(n => { if (!n.sight) return false; const b = n.box, top = at(document, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); return top && inside(n.e || e, top); });
+      if (!there.length || /icon|symbol|awesome/i.test(styleOf(e).fontFamily)) return null;
+      return { e, role: null, box, sight: true, block: false, kids: there };
+    }
+
     const tree = walk(root, from);
     if (tree) markFront(tree, layers, screen);
     return tree;
   }
+
+  const letters = s => words(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
   // ------------------------------------------------------------------ writing: lines, each with its place
 
@@ -293,12 +317,20 @@
     const lines = [];
     const controls = n => (n.e && n.role && n.control ? 1 : 0) + (n.kids || []).reduce((s, k) => s + controls(k), 0);
     const options = e => { const all = [...e.options].map(o => words(o.label)), text = all.join(' | '); return all.length > 1 && all.length <= 12 && text.length <= T.nameChars ? `(options: ${text})` : `(${all.length} options)`; };
+    /** What can be read on a control that is called something else: "Notifications", and its name is "You must be signed in". */
+    const reads = n => {
+      if (!n.control || !contents.has(n.role)) return '';
+      const all = k => k.text !== undefined ? k.text : k.control ? '' : (k.kids || []).map(all).join(k.block ? ' ' : '');
+      const text = words(n.kids.map(all).join(' ')), name = new Set(n.name.split(/\s+/).map(letters));
+      return text.split(/\s+/).some(w => letters(w) && !name.has(letters(w))) && letters(text) !== letters(n.name) ? (text.length > 60 ? text.slice(0, 60).trimEnd() + '…' : text) : '';
+    };
     const say = n => {                 // one element, as the computer harness writes one
       const states = (n.states || []).filter(s => s !== 'secure');
       let value = valueOf(n.e, n.role);
       const whole = n.cutName ? n.name.slice(0, 60).trimEnd() + '…' : n.name;
       let out = refOf(n.e) + ' ' + n.role + (n.name ? ' ' + quote(whole) : '') + (states.length ? ` [${states.join(', ')}]` : '');
       if (n.guessed) out += ' (looks clickable)';
+      if (reads(n)) out += ` (shows ${quote(reads(n))})`;
       if (!n.name && tag(n.e) !== 'canvas' && (n.role === 'image' || (n.control && !is(n.e, 'input:not([type=image]), select, textarea') && !/^(cell|columnheader|rowheader)$/.test(n.role)))) { const hint = words(hintOf(n.e)); out += hint ? ` (no name, perhaps ${quote(hint)})` : ' (no name)'; }
       if (n.sealed) return out + ' (its inside cannot be read)';
       if (is(n.e, 'input[type=file]')) out += ' (takes files)';
@@ -331,7 +363,7 @@
           if (!n.name && (n.control || large(n))) return null;
           if (n.role === 'image') return n.name ? `[image ${quote(n.name)}]` : '';
           const states = n.states;
-          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refOf(n.e)}${states.length ? ' ' + states.join(', ') : ''}]`;
+          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refOf(n.e)}${states.length ? ' ' + states.join(', ') : ''}${reads(n) ? ` shows ${quote(reads(n))}` : ''}]`;
         }
       }
       let out = '', blocks = 0;
