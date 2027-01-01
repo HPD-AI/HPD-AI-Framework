@@ -153,7 +153,7 @@ internal sealed class DebugSessionProjections
             }
             else throw new InvalidOperationException($"Unsupported DAP loadedSource reason '{Bound(body.Reason, 64)}'.");
             checked { _sourceGeneration++; }
-            InvalidateTokensLocked(static token => token.Kind == "source" && token.ThreadId == 0);
+            InvalidateTokensLocked(static token => token.Kind == "source" && token.ThreadId is null);
         }
     }
 
@@ -217,9 +217,8 @@ internal sealed class DebugSessionProjections
             }
             else
             {
-                if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
                 AdvanceThreadLocked(threadId);
-                InvalidateTokensLocked(token => token.ThreadId == threadId || token.ThreadId == 0);
+                InvalidateTokensLocked(token => token.ThreadId == threadId || token.ThreadId is null);
             }
             return SnapshotGenerationsLocked();
         }
@@ -234,17 +233,16 @@ internal sealed class DebugSessionProjections
                 foreach (var id in _threadGenerations.Keys.ToArray()) AdvanceThreadLocked(id);
                 InvalidateTokensLocked(static _ => true);
             }
-            else if (threadId is > 0)
+            else if (threadId is { } stopped)
             {
-                AdvanceThreadLocked(threadId.Value);
-                InvalidateTokensLocked(token => token.ThreadId == threadId.Value || token.ThreadId == 0);
+                AdvanceThreadLocked(stopped);
+                InvalidateTokensLocked(token => token.ThreadId == stopped || token.ThreadId is null);
             }
         }
     }
 
     public void ObserveThreadRemoved(int threadId)
     {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
         lock (_gate)
         {
             AdvanceThreadLocked(threadId);
@@ -269,27 +267,22 @@ internal sealed class DebugSessionProjections
         }
     }
 
-    public string CreateSuspensionToken(int threadId, int? frameId, string kind, int adapterReference = 0)
+    public string CreateSuspensionToken(int? threadId, int? frameId, string kind, int adapterReference = 0)
     {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         lock (_gate)
         {
             if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
             var token = Guid.NewGuid().ToString("N");
-            _threadGenerations.TryGetValue(threadId, out var threadGeneration);
-            var frameGeneration = frameId is { } id && _frameGenerations.TryGetValue((threadId, id), out var value) ? value : 0;
-            _tokens[token] = new(threadId, frameId, kind, adapterReference, null, null, threadGeneration, frameGeneration);
+            _tokens[token] = new(threadId, frameId, kind, adapterReference, null, null, ThreadGenerationLocked(threadId), FrameGenerationLocked(threadId, frameId));
             return token;
         }
     }
 
     /// <summary>A token for a scope or a value with entries. The adapter may say how many of them have a name and how many a number.</summary>
-    public string CreateVariablesToken(int threadId, int? frameId, int adapterReference, int? named, int? indexed)
+    public string CreateVariablesToken(int? threadId, int? frameId, int adapterReference, int? named, int? indexed)
     {
-        var token = threadId > 0
-            ? CreateSuspensionToken(threadId, frameId, "variables", adapterReference)
-            : CreateSessionToken("variables", adapterReference);
+        var token = CreateSuspensionToken(threadId, frameId, "variables", adapterReference);
         lock (_gate)
             if (_tokens.TryGetValue(token, out var created))
                 _tokens[token] = created with { Named = named, Indexed = indexed };
@@ -308,20 +301,7 @@ internal sealed class DebugSessionProjections
             };
     }
 
-    public string CreateSessionToken(string kind, int adapterReference)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
-        if (adapterReference <= 0) throw new ArgumentOutOfRangeException(nameof(adapterReference));
-        lock (_gate)
-        {
-            if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
-            var token = Guid.NewGuid().ToString("N");
-            _tokens[token] = new(0, null, kind, adapterReference, null, null, _allGeneration, 0);
-            return token;
-        }
-    }
-
-    public string CreateSessionTextToken(string kind, string adapterText)
+    public string CreateSuspensionTextToken(int? threadId, int? frameId, string kind, string adapterText)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentException.ThrowIfNullOrWhiteSpace(adapterText);
@@ -329,28 +309,12 @@ internal sealed class DebugSessionProjections
         {
             if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
             var token = Guid.NewGuid().ToString("N");
-            _tokens[token] = new(0, null, kind, 0, adapterText, null, _allGeneration, 0);
+            _tokens[token] = new(threadId, frameId, kind, 0, adapterText, null, ThreadGenerationLocked(threadId), FrameGenerationLocked(threadId, frameId));
             return token;
         }
     }
 
-    public string CreateSuspensionTextToken(int threadId, int? frameId, string kind, string adapterText)
-    {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
-        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
-        ArgumentException.ThrowIfNullOrWhiteSpace(adapterText);
-        lock (_gate)
-        {
-            if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
-            var token = Guid.NewGuid().ToString("N");
-            _threadGenerations.TryGetValue(threadId, out var threadGeneration);
-            var frameGeneration = frameId is { } id && _frameGenerations.TryGetValue((threadId, id), out var value) ? value : 0;
-            _tokens[token] = new(threadId, frameId, kind, 0, adapterText, null, threadGeneration, frameGeneration);
-            return token;
-        }
-    }
-
-    public string CreateSourceToken(int threadId, int? frameId, Source source)
+    public string CreateSourceToken(int? threadId, int? frameId, Source source)
     {
         ArgumentNullException.ThrowIfNull(source);
         var reference = source.SourceReference.GetValueOrDefault();
@@ -360,10 +324,8 @@ internal sealed class DebugSessionProjections
         {
             if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
             var token = Guid.NewGuid().ToString("N");
-            _threadGenerations.TryGetValue(threadId, out var threadGeneration);
-            var frameGeneration = frameId is { } id && _frameGenerations.TryGetValue((threadId, id), out var value) ? value : 0;
             _tokens[token] = new(threadId, frameId, "source", reference, source.Path,
-                source.AdapterData?.Clone(), threadGeneration, frameGeneration);
+                source.AdapterData?.Clone(), ThreadGenerationLocked(threadId), FrameGenerationLocked(threadId, frameId));
             return token;
         }
     }
@@ -385,18 +347,15 @@ internal sealed class DebugSessionProjections
         }
     }
 
-    public string CreateDataBreakpointToken(int threadId, int? frameId, string dataId)
+    public string CreateDataBreakpointToken(int? threadId, int? frameId, string dataId)
     {
-        if (threadId <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
         ArgumentException.ThrowIfNullOrWhiteSpace(dataId);
         lock (_gate)
         {
             if (_tokens.Count >= MaximumTokens) RemoveTokenLocked(_tokens.Keys.First());
             var token = Guid.NewGuid().ToString("N");
-            _threadGenerations.TryGetValue(threadId, out var threadGeneration);
-            var frameGeneration = frameId is { } id && _frameGenerations.TryGetValue((threadId, id), out var value) ? value : 0;
             _tokens[token] = new(threadId, frameId, "dataBreakpoint", 0,
-                dataId, null, threadGeneration, frameGeneration);
+                dataId, null, ThreadGenerationLocked(threadId), FrameGenerationLocked(threadId, frameId));
             return token;
         }
     }
@@ -410,7 +369,7 @@ internal sealed class DebugSessionProjections
                     "The data-breakpoint discovery expired.");
     }
 
-    public string ResolveTextToken(string token, string expectedKind, out int threadId, out int? frameId)
+    public string ResolveTextToken(string token, string expectedKind, out int? threadId, out int? frameId)
     {
         _ = ResolveSuspensionToken(token, expectedKind, out threadId, out frameId);
         lock (_gate)
@@ -419,7 +378,7 @@ internal sealed class DebugSessionProjections
                     "The debugger text reference expired.");
     }
 
-    public int ResolveSuspensionToken(string token, string expectedKind, out int threadId, out int? frameId)
+    public int ResolveSuspensionToken(string token, string expectedKind, out int? threadId, out int? frameId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedKind);
@@ -429,11 +388,7 @@ internal sealed class DebugSessionProjections
                 !string.Equals(value.Kind, expectedKind, StringComparison.Ordinal))
                 throw new DebugSemanticException(DebugSemanticFailureReason.ReferenceExpired,
                     "The debugger reference is unknown, expired, or has the wrong kind.");
-            var threadGeneration = value.ThreadId == 0 ? _allGeneration :
-                _threadGenerations.TryGetValue(value.ThreadId, out var currentThread) ? currentThread : 0;
-            var frameGeneration = value.FrameId is { } id &&
-                _frameGenerations.TryGetValue((value.ThreadId, id), out var currentFrame) ? currentFrame : 0;
-            if (threadGeneration != value.ThreadGeneration || frameGeneration != value.FrameGeneration)
+            if (!IsCurrentLocked(value))
             {
                 RemoveTokenLocked(token);
                 throw new DebugSemanticException(DebugSemanticFailureReason.ReferenceExpired,
@@ -449,11 +404,7 @@ internal sealed class DebugSessionProjections
     {
         lock (_gate)
         {
-            if (!_tokens.TryGetValue(token, out var value)) return false;
-            var threadGeneration = value.ThreadId == 0 ? _allGeneration :
-                _threadGenerations.TryGetValue(value.ThreadId, out var currentThread) ? currentThread : 0;
-            var frameGeneration = value.FrameId is { } id && _frameGenerations.TryGetValue((value.ThreadId, id), out var frame) ? frame : 0;
-            return threadGeneration == value.ThreadGeneration && frameGeneration == value.FrameGeneration;
+            return _tokens.TryGetValue(token, out var value) && IsCurrentLocked(value);
         }
     }
 
@@ -493,7 +444,7 @@ internal sealed class DebugSessionProjections
 
     public void CacheStackFrames(int threadId, long suspensionEpoch, IReadOnlyList<StackFrame> frames)
     {
-        if (threadId <= 0 || suspensionEpoch <= 0) throw new ArgumentOutOfRangeException(nameof(threadId));
+        if (suspensionEpoch <= 0) throw new ArgumentOutOfRangeException(nameof(suspensionEpoch));
         ArgumentNullException.ThrowIfNull(frames);
         lock (_gate)
             _stackFrames[threadId] = new(suspensionEpoch, frames.Take(64).Select(frame => new DebugStackFrameSnapshot(
@@ -640,6 +591,14 @@ internal sealed class DebugSessionProjections
             (frameId is null || token.FrameId == frameId));
     }
 
+    private bool IsCurrentLocked(SuspensionToken token) =>
+        token.ThreadGeneration == ThreadGenerationLocked(token.ThreadId) && token.FrameGeneration == FrameGenerationLocked(token.ThreadId, token.FrameId);
+
+    private long ThreadGenerationLocked(int? threadId) => threadId is { } id ? _threadGenerations.GetValueOrDefault(id) : _allGeneration;
+
+    private long FrameGenerationLocked(int? threadId, int? frameId) =>
+        threadId is { } thread && frameId is { } frame ? _frameGenerations.GetValueOrDefault((thread, frame)) : 0;
+
     private void AdvanceThreadLocked(int threadId)
     {
         _threadGenerations.TryGetValue(threadId, out var generation);
@@ -689,8 +648,9 @@ internal sealed class DebugSessionProjections
         => value is null ? null : value[..Math.Min(value.Length, maximum)];
 
     private sealed record MemoryRange(string Reference, long Offset, long Count);
+    /// <param name="ThreadId">None for what belongs to the whole session. An adapter may number its threads from 0.</param>
     private sealed record SuspensionToken(
-        int ThreadId, int? FrameId, string Kind, int AdapterReference, string? AdapterText, JsonElement? AdapterData,
+        int? ThreadId, int? FrameId, string Kind, int AdapterReference, string? AdapterText, JsonElement? AdapterData,
         long ThreadGeneration, long FrameGeneration, int? Named = null, int? Indexed = null);
     private sealed record StackCache(long SuspensionEpoch, IReadOnlyList<DebugStackFrameSnapshot> Frames);
 }

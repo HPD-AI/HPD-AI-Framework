@@ -537,7 +537,8 @@ public sealed class CodingEnvironmentTests : IDisposable
             if (!inTheBackground)
                 await WaitAsync(token);
             else
-                await context.StartOperationAsync("wait", null, new AgentOperationNotificationPolicy(), async (_, stop) =>
+                // Told that it has ended, the agent would go on, in the sandbox that is to be deleted.
+                await context.StartOperationAsync("wait", null, new AgentOperationNotificationPolicy { IncludeTerminal = false }, async (_, stop) =>
                 {
                     await WaitAsync(stop);
                     return new AgentOperationCompletion("waited");

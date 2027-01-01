@@ -15,7 +15,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerExcludeRootMarkers("deno.json", "deno.jsonc")]
 public sealed partial class TypeScriptLanguageServer : ILanguageServerProvider
 {
-    public string ConfigurationIdentity => "typescript-language-server:v1";
+    public string ConfigurationIdentity => "typescript-language-server:v2";
 
     private static readonly StaticCommandLanguageServerProvider RootProvider = new(
         ["package.json", "tsconfig.json", "jsconfig.json", "package-lock.json", "bun.lockb", "bun.lock", "pnpm-lock.yaml", "yarn.lock"],
@@ -36,7 +36,13 @@ public sealed partial class TypeScriptLanguageServer : ILanguageServerProvider
             .FindNodeModuleAsync("typescript/lib/tsserver.js", context.Root, cancellationToken)
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(tsserver))
-            return null;
+        {
+            // Since version 7 the compiler is the language server too.
+            if (await context.ToolResolver.FindNodeModuleAsync("typescript/lib/getExePath.js", context.Root, cancellationToken).ConfigureAwait(false) is null ||
+                await context.ToolResolver.FindLocalBinAsync("tsc", context.Root, cancellationToken).ConfigureAwait(false) is not { } compiler)
+                return null;
+            return new LanguageServerLaunchDescriptor { FileName = compiler, Arguments = ["--lsp", "--stdio"], WorkingDirectory = context.Root };
+        }
 
         var executable = await context.ToolResolver
             .FindExecutableAsync("typescript-language-server", context.Root, cancellationToken)

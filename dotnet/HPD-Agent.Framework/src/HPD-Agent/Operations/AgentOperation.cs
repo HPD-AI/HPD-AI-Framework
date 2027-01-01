@@ -123,7 +123,11 @@ public sealed record AgentOperationNotificationPolicy
 public sealed record AgentOperationCompletion(
     string? Summary,
     IReadOnlyList<string>? ArtifactReferences = null,
-    ToolResultPayload? ResultPayload = null);
+    ToolResultPayload? ResultPayload = null)
+{
+    /// <summary>Gets whether the model already read of this end in the answer to a call of its own. It is not notified of it once more.</summary>
+    public bool AlreadyAnswered { get; init; }
+}
 
 /// <summary>Contains a sanitized terminal operation failure.</summary>
 /// <param name="Code">The stable machine-readable failure code.</param>

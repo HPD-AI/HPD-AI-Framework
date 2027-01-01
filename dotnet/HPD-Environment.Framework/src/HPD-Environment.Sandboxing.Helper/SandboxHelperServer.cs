@@ -21,9 +21,10 @@ internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
     private readonly SandboxIsolationManager _manager = new(new LinuxSandboxHost
     {
         Bubblewrap = Path.Combine(programs, "bwrap"),
+        UserMapper = Path.Combine(programs, "hpd-sandbox-run"),
         Init = Path.Combine(programs, LinuxSandboxInit.FileName),
         InContainer = true,
-    });
+    }, new ContainerLog());
     private readonly ConcurrentDictionary<string, OpenSandbox> _sandboxes = new(StringComparer.Ordinal);
 
     public async Task ServeAsync(string socketPath, CancellationToken cancellationToken)

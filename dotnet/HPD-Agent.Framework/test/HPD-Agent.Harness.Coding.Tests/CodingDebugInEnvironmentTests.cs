@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using HPD.Agent.Permissions;
 using HPD.Agent.Tests.Shared;
 using HPD.Agent.ToolHarness.Coding.Tests;
@@ -9,7 +6,6 @@ using HPD.Environment.Containers.Docker;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
-using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.Harness.Coding.Tests;
 
@@ -113,9 +109,9 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
         Assert.True(model.Finished, all);
     }
 
-    private async Task<Debugging> RunAsync(string adapter, object target, string source, int line, ProvisionedEnvironment? environment)
+    private async Task<ScriptedDebugger> RunAsync(string adapter, object target, string source, int line, ProvisionedEnvironment? environment)
     {
-        var model = new Debugging(new
+        var model = new ScriptedDebugger(new
         {
             action = "launch", target, adapterId = adapter, initialConfiguration = new { sourceBreakpoints = new[] { new { path = source, line } } }
         });
@@ -147,77 +143,6 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
         Assert.True(process.ExitCode == 0, error);
     }
 
-    /// <summary>A model that starts a debugger, waits until it stops, looks, continues, and waits until the program has ended.</summary>
-    private sealed class Debugging(object launch) : IChatClient
-    {
-        private int _calls;
-        private string? _tree;
-        private bool _continued;
-
-        internal List<string> Results { get; } = [];
-        internal string? Stop { get; private set; }
-        internal bool Finished { get; private set; }
-
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var last = messages.Last().Contents.OfType<FunctionResultContent>().LastOrDefault();
-            if (last is { CallId: var id } && id.StartsWith("debug", StringComparison.Ordinal))
-                Results.Add(last.Result?.ToString() ?? "");
-            if (options?.Tools?.Any(static tool => tool.Name == "Debug") != true)
-            {
-                yield return Update($"open-{_calls++}", nameof(CodingToolHarness), new { });
-                yield break;
-            }
-
-            if (await NextAsync(cancellationToken) is { } request)
-                yield return Update($"debug-{_calls++}", "Debug", new { request });
-            else
-                yield return new() { Contents = [new TextContent("done")], FinishReason = ChatFinishReason.Stop };
-        }
-
-        private async Task<object?> NextAsync(CancellationToken cancellationToken)
-        {
-            if (Results.Count == 0) return launch;
-            var result = Results[^1];
-            if (_tree is null)
-            {
-                _tree = Regex.Match(result, "debug_tree_id=\"([^\"]+)\"") is { Success: true } tree ? tree.Groups[1].Value : null;
-                return _tree is null ? null : new { action = "inspectStop", debugTreeId = _tree };
-            }
-
-            if (_continued)
-            {
-                Finished = Regex.IsMatch(result, "terminated|exited|terminal", RegexOptions.IgnoreCase);
-                if (Finished || Results.Count > 40) return null;
-                await Task.Delay(250, cancellationToken);
-                return new { action = "getStatus", debugTreeId = _tree };
-            }
-
-            if (result.Contains("success=\"true\"", StringComparison.Ordinal))
-            {
-                Stop = result;
-                _continued = true;
-                return new { action = "continue", debugTreeId = _tree, threadId = int.Parse(Regex.Match(result, "thread_id=\"(\\d+)\"").Groups[1].Value) };
-            }
-
-            if (Results.Count > 40) return null;
-            await Task.Delay(250, cancellationToken);
-            return new { action = "inspectStop", debugTreeId = _tree };
-        }
-
-        private static ChatResponseUpdate Update(string id, string name, object args) => new()
-        {
-            Contents = [new FunctionCallContent(id, name, JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(args)))],
-            FinishReason = ChatFinishReason.ToolCalls
-        };
-
-        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
-    }
-
     /// <summary>Needs a Docker engine and HPD_DEBUG_IMAGE: an image with gdb, and with Python 3.12 that has debugpy.</summary>
     private sealed class ContainerFactAttribute : DebuggerFactAttribute
     {
@@ -226,6 +151,7 @@ public sealed class CodingDebugInEnvironmentTests : IDisposable
         public ContainerFactAttribute(params string[] programs) : base(programs)
         {
             if (string.IsNullOrWhiteSpace(Image) || !File.Exists("/var/run/docker.sock")) Skip = "Needs a Docker engine and HPD_DEBUG_IMAGE.";
+            if (programs.Contains("gcc") && !OperatingSystem.IsLinux()) Skip = "The compiler of this machine makes no programs for a container.";
         }
     }
 

@@ -1038,7 +1038,20 @@ public enum ProcessIoState { Unknown, Open, InputClosed, OutputClosed, Closed }
 public readonly record struct ProcessSignal(string Name);
 public sealed record ProcessStopRequest(StopKind Kind, string? Reason = null, TimeSpan? GracePeriod = null);
 public sealed record ProcessInvocationResult { public ResourceId<ProcessInvocation>? ProcessId { get; init; } public int? SystemProcessId { get; init; } public string? ProviderProcessId { get; init; } public int? ExitCode { get; init; } public required ProcessCompletionKind CompletionKind { get; init; } public DateTimeOffset? StartedAt { get; init; } public DateTimeOffset? ExitedAt { get; init; } public TimeSpan? Duration { get; init; } public required ProcessCapturedOutput Output { get; init; } public IReadOnlyList<ProcessViolation> Violations { get; init; } = Array.Empty<ProcessViolation>(); public IReadOnlyList<Condition> Diagnostics { get; init; } = Array.Empty<Condition>(); }
-public enum ProcessCompletionKind { Completed, Exited, FailedToStart, TimedOut, Cancelled, Stopped, Killed, Faulted }
+/// <summary>How a process ended. Every provider means the same by it.</summary>
+public enum ProcessCompletionKind
+{
+    /// <summary>By itself, with exit code 0.</summary>
+    Completed,
+    /// <summary>By itself, with another exit code or one that is not known.</summary>
+    Exited,
+    FailedToStart,
+    TimedOut,
+    Cancelled,
+    Stopped,
+    Killed,
+    Faulted,
+}
 public sealed record ProcessCapturedOutput { public required ProcessStreamOutput Stdout { get; init; } public required ProcessStreamOutput Stderr { get; init; } public bool MergedStandardError { get; init; } public bool OutputDrainTimedOut { get; init; } public TimeSpan OutputDrainTimeout { get; init; } }
 public sealed record ProcessStreamOutput { public ReadOnlyMemory<byte> CapturedBytes { get; init; } public long BytesObserved { get; init; } public long BytesCaptured { get; init; } public long BytesDiscarded { get; init; } public bool Truncated { get; init; } }
 public sealed record ProcessViolation(string Type, string Message, string? Path = null);

@@ -225,6 +225,20 @@ public sealed class SandboxProcessSupervisorTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task A_check_that_can_be_made_again_is_not_named_when_the_time_is_over()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");
+        string check = Path.Combine(_root, "check");
+        var waits = Sh("waits", "while :; do sleep 0.1; done") with { ReadinessCommand = [check], ReadinessTimeout = TimeSpan.FromSeconds(3) };
+        var start = StartAsync(waits);
+        await Task.Delay(500);
+        File.CreateSymbolicLink(check, "/usr/bin/false");
+
+        var late = async () => await start;
+        (await late.Should().ThrowAsync<SandboxRequestException>()).Which.Message.Should().Contain("was not ready").And.NotContain("could not be checked");
+    }
+
+    [SkippableFact]
     public async Task Readiness_timeout_fails_with_the_not_ready_code_and_stops_the_process()
     {
         Skip.If(OperatingSystem.IsWindows(), "POSIX shell processes.");

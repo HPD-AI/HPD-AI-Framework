@@ -1274,7 +1274,7 @@ public partial class CodingToolHarness
                 "Background command was not found for this session."));
         }
 
-        background.SuppressFinalStateNotification("handled-by-foreground-stop");
+        background.StopIsAnswered = true;
 
         if (background.Status == ExecuteCommandProcessOperationStatus.Running)
             await background.Process.StopAsync(

@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 using Microsoft.Extensions.DependencyInjection;
 using HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
@@ -53,21 +54,20 @@ public sealed class DebugAdapterRuntimeInfrastructureTests
     }
 
     [Fact]
-    public async Task Availability_cache_invalidation_is_environment_and_endpoint_revision_scoped()
+    public async Task Availability_cache_invalidation_is_environment_scoped()
     {
         var cache = new DebugAdapterAvailabilityCache();
         var calls = 0;
         ValueTask<DebugAdapterAvailability> Probe(CancellationToken _) =>
             ValueTask.FromResult(new DebugAdapterAvailability(DebugAdapterAvailabilityKind.Available, Version: (++calls).ToString()));
 
-        await cache.GetOrProbeAsync(Key(environment: "env-a", endpointRevision: 1), Probe);
-        await cache.GetOrProbeAsync(Key(environment: "env-b", endpointRevision: 1), Probe);
+        await cache.GetOrProbeAsync(Key(environment: "env-a"), Probe);
+        await cache.GetOrProbeAsync(Key(environment: "env-b"), Probe);
         cache.InvalidateEnvironment("env-a");
-        await cache.GetOrProbeAsync(Key(environment: "env-a", endpointRevision: 1), Probe);
-        cache.InvalidateEndpointCatalog(2);
-        await cache.GetOrProbeAsync(Key(environment: "env-b", endpointRevision: 2), Probe);
+        await cache.GetOrProbeAsync(Key(environment: "env-a"), Probe);
+        await cache.GetOrProbeAsync(Key(environment: "env-b"), Probe);
 
-        calls.Should().Be(4);
+        calls.Should().Be(3);
     }
 
     [Fact]
@@ -149,6 +149,7 @@ public sealed class DebugAdapterRuntimeInfrastructureTests
         if (secondStopProperty is not null)
             value.GetProperty(secondStopProperty).GetBoolean().Should().BeTrue();
         if (adapterId == "delve") value.GetProperty("mode").GetString().Should().Be("debug");
+        if (adapterId == "lldb-dap") value.GetProperty("disableASLR").GetBoolean().Should().BeFalse("a container does not allow it");
         if (adapterId == "javascript") value.GetProperty("type").GetString().Should().Be("pwa-node");
     }
 
@@ -217,9 +218,8 @@ public sealed class DebugAdapterRuntimeInfrastructureTests
 
     private static DebugAdapterAvailabilityCacheKey Key(
         string adapter = "fixture",
-        string environment = "env",
-        long endpointRevision = 1) => new(
-            adapter, "package", environment, 1, "linux-x64", "/workspace", "markers", 1, "trust-1", endpointRevision);
+        string environment = "env") => new(
+            adapter, "package", environment, 1, "linux-x64", "/workspace", "markers", 1, "trust-1", ProcessIsolationMode.Isolated, NetworkEgressMode.Blocked);
 
     private sealed class ManualTimeProvider : TimeProvider
     {

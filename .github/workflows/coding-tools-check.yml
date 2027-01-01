@@ -1,0 +1,50 @@
+name: Coding tools check
+
+# The language servers and debuggers of the coding harness, each with the real program and through the harness, on Windows and macOS.
+# The lists are test/HPD-Agent.Harness.Coding.Tests/RealTools/*.json: they say how a tool is installed on each system and what it has to find.
+#
+# Only by hand. Expected time, not measured yet: 10 minutes to build, then 1 to 3 minutes for each tool, most of it installing.
+# Name a few tools rather than all: a macOS minute costs as much as ten Linux minutes, a Windows minute as much as two.
+
+on:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Where to run
+        type: choice
+        options: [windows-latest, macos-latest]
+        required: true
+      tools:
+        description: "Names from the lists, with commas: pyright,gopls,debugpy"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  check:
+    name: ${{ inputs.tools }} (${{ inputs.system }})
+    runs-on: ${{ inputs.system }}
+    timeout-minutes: 60
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
+    env:
+      HPD_REAL_TOOLS: ${{ inputs.tools }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.x" }
+      - name: Install the named tools
+        run: python RealTools/install.py
+      - name: Build
+        run: dotnet build -f net11.0
+      - name: Check them
+        run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests" --logger "console;verbosity=normal"

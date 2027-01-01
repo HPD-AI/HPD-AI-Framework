@@ -24,6 +24,12 @@ internal static class DebugAdapterGeneratorDiagnostics
     public static readonly DiagnosticDescriptor ExplicitStandardFactory = Create("HPDDBG017", "Shared standard factory must be implicit", "Debug adapter declaration '{0}' must omit DebugAdapterFactory when using StandardDebugAdapterFactory");
     public static readonly DiagnosticDescriptor MissingProgramKinds = Create("HPDDBG018", "Missing debug adapter program kinds", "Debug adapter declaration '{0}' must declare at least one concrete program kind");
     public static readonly DiagnosticDescriptor UnsupportedProgramKinds = Create("HPDDBG019", "Unsupported debug adapter program flags", "Debug adapter declaration '{0}' contains unsupported program-kind bits '{1}'");
+    public static readonly DiagnosticDescriptor PortInArgumentHints = Create("HPDDBG020", "Port outside DebugAdapterPort", "Debug adapter declaration '{0}' names a port in the argument hint '{1}'; a debugger that listens says so with DebugAdapterPort");
+    public static readonly DiagnosticDescriptor UnsupportedPortRelay = Create("HPDDBG021", "Unsupported debug port relay", "Debug adapter declaration '{0}' has the unsupported port relay '{1}'");
+    public static readonly DiagnosticDescriptor PortNotFree = Create("HPDDBG022", "Debug port must be chosen by the debugger", "Debug adapter declaration '{0}' must ask for port 0, so that the debugger chooses a free one");
+    public static readonly DiagnosticDescriptor PortOpenToOthers = Create("HPDDBG023", "Debug port must be local", "Debug adapter declaration '{0}' must listen on 127.0.0.1, so that no other machine can connect");
+    public static readonly DiagnosticDescriptor UnsupportedNeeds = Create("HPDDBG024", "Unsupported debug adapter needs", "Debug adapter declaration '{0}' contains unsupported needs '{1}'");
+    public static readonly DiagnosticDescriptor InvalidProbe = Create("HPDDBG025", "Invalid debug adapter probe", "Debug adapter declaration '{0}' has a probe without arguments, or with a blank or NUL-containing one");
 
     private static DiagnosticDescriptor Create(string id, string title, string message) => new(
         id, title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true);

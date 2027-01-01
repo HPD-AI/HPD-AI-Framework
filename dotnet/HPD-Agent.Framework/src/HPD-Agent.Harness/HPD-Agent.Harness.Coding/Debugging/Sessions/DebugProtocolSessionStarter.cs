@@ -80,23 +80,32 @@ internal sealed class DebugProtocolSessionStarter(
             }
             transport = null;
             session.State.Transition(DebugSessionStatus.Initializing);
-            var order = adapterPlan.StartsAtOnce ? new BreakpointsFirst() : null;
+            var order = new StartOrder { BreakpointsFirst = adapterPlan.StartsAtOnce };
             var coordinator = new DebugConfigurationCoordinator(
-                ct => ConfigureAsync(session, breakpoints, breakpointPolicy, order, ct), lifetime);
+                ct => ConfigureAsync(session, breakpoints, adapterPlan.EntryFunction, breakpointPolicy, order, ct), lifetime);
             registerHandlers(session, tree, coordinator, request);
 
-            session.Capabilities = await session.Protocol.InitializeAsync(
-                initializePolicy.Create(adapterPlan.AdapterId, request.InitializeFeatures),
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                session.Capabilities = await session.Protocol.InitializeAsync(
+                    initializePolicy.Create(adapterPlan.AdapterId, request.InitializeFeatures),
+                    cancellationToken).ConfigureAwait(false);
+                order.Initialized.TrySetResult();
+            }
+            finally
+            {
+                order.Initialized.TrySetCanceled(CancellationToken.None);
+            }
             session.State.Transition(DebugSessionStatus.Configuring);
-            phase = adapterPlan.Method == DebugAdapterStartMethod.Attach
+            var attaches = adapterPlan.AttachesToStart || adapterPlan.Method == DebugAdapterStartMethod.Attach;
+            phase = attaches
                 ? "attach"
                 : "launch";
             var startTask = coordinator.RunLaunchAsync(async ct =>
             {
-                if (order is not null)
+                if (order.BreakpointsFirst)
                     await order.Set.Task.WaitAsync(TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
-                Task start = adapterPlan.Method == DebugAdapterStartMethod.Attach
+                Task start = attaches
                     ? session.Protocol.SendAsync(
                         DebugProtocolDescriptors.AttachRequest,
                         DebugProtocolArgumentComposer.Attach(adapterPlan.Arguments, restartData),
@@ -108,14 +117,13 @@ internal sealed class DebugProtocolSessionStarter(
                             adapterPlan.Arguments, noDebug: false, restartData),
                         ct,
                         TimeSpan.FromSeconds(30)).AsTask();
-                order?.Asked.TrySetResult();
+                order.Asked.TrySetResult();
                 await start.ConfigureAwait(false);
             }, cancellationToken);
             await coordinator.AwaitStartBoundaryAsync(cancellationToken).ConfigureAwait(false);
             await startTask.ConfigureAwait(false);
             phase = "configuration";
-            if (session.State.Status == DebugSessionStatus.Configuring)
-                session.State.Transition(DebugSessionStatus.Running);
+            session.State.ObserveConfigured();
 
             tree.AddSession(session);
             if (parentSessionId is not null &&
@@ -162,25 +170,31 @@ internal sealed class DebugProtocolSessionStarter(
     private static async Task ConfigureAsync(
         DebugSession session,
         DebugDesiredBreakpointSnapshot breakpoints,
+        string? entryFunction,
         DebugInitialBreakpointPolicy breakpointPolicy,
-        BreakpointsFirst? order,
+        StartOrder order,
         CancellationToken cancellationToken)
     {
         try
         {
+            // An adapter says that it is ready for breakpoints right behind its answer to the first request, which may not have been taken in yet.
+            await order.Initialized.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // It may say so before it was told what to start, and refuse them until then.
+            if (!order.BreakpointsFirst)
+                await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             await DebugBreakpointProtocolApplier.ApplyAllAsync(
-                session, breakpoints, cancellationToken).ConfigureAwait(false);
+                session, breakpoints, cancellationToken, entryFunction).ConfigureAwait(false);
             EnsureBreakpointPolicy(
                 breakpointPolicy,
                 session.AdapterBreakpoints.Snapshot);
         }
         catch (Exception exception)
         {
-            order?.Set.TrySetException(exception);
+            order.Set.TrySetException(exception);
             throw;
         }
 
-        if (order is not null)
+        if (order.BreakpointsFirst)
         {
             order.Set.TrySetResult();
             await order.Asked.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -195,15 +209,17 @@ internal sealed class DebugProtocolSessionStarter(
                 cancellationToken).ConfigureAwait(false);
         }
         catch (DebugAdapterRequestException exception)
-            when (order is not null && exception.Error.ResponseMessage == "notStopped")
+            when (order.BreakpointsFirst && exception.Error.ResponseMessage == "notStopped")
         {
             // The program already runs, with its breakpoints: an adapter that starts at once was not waiting for this.
         }
     }
 
-    /// <summary>Breakpoints, then the start, then the end of the configuration: for an adapter that starts at once.</summary>
-    private sealed class BreakpointsFirst
+    /// <summary>The start is asked for, then come the breakpoints; or, for an adapter that starts at once, the other way round.</summary>
+    private sealed class StartOrder
     {
+        internal required bool BreakpointsFirst { get; init; }
+        internal TaskCompletionSource Initialized { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Set { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

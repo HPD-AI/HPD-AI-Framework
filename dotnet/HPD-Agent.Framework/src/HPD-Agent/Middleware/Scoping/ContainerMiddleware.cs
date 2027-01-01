@@ -347,6 +347,11 @@ public class ContainerMiddleware : IAgentMiddleware
             if (group is not null && string.IsNullOrEmpty(toolCall.Name))
                 continue;
 
+            // Opening one again changes nothing. What counts as an expansion or a recovery is taken out of the messages, and a model that does
+            // not see its call and the answer makes the same call again. A tool may be named like its container.
+            if (IsOpen(currentState, toolCall.Name) && !_itemToContainerMap.ContainsKey(toolCall.Name))
+                continue;
+
             // 1. Standard Expansion Check (Is it a container?)
             // We use the existing DetectContainers logic just for this single tool call
             var turnTools = currentState.TurnCapabilityFunctions.IsDefaultOrEmpty
@@ -586,7 +591,12 @@ public class ContainerMiddleware : IAgentMiddleware
         if (state?.RecoveredFunctionCalls is not { } recoveredCalls ||
             !recoveredCalls.TryGetValue(context.CallId, out var recovery) ||
             recovery is null)
-            return Task.CompletedTask; // Not a recovered call
+        {
+            // An open container is no longer among the tools. "Not found" would tell the model nothing about what to call instead.
+            if (state is not null && context.Invocation?.FunctionName is { } name && IsOpen(state, name))
+                context.SetUnknownTargetResult($"'{name}' is a group of tools and is open already. {CallOneOf(name)}", "container_already_expanded");
+            return Task.CompletedTask;
+        }
 
         // The target is still unknown to this call: the call ends UnknownTarget, but the model is told the
         // capability is now visible and to retry. This replaces the "not found" text without blocking the call.
@@ -599,13 +609,22 @@ public class ContainerMiddleware : IAgentMiddleware
                 $"'{recovery.ContainerName}' was expanded for qualified call '{recovery.FunctionName}'. " +
                 "Retry the revealed function with its original arguments.",
             RecoveryType.ContainerWithArguments =>
-                $"Container '{recovery.ContainerName}' was expanded. " +
-                "Retry the intended function with its arguments.",
+                $"'{recovery.ContainerName}' is a group of tools and takes no arguments. It is open now. {CallOneOf(recovery.ContainerName)}",
             _ => "The requested capability was made visible. Retry the tool call with its original arguments."
         }, "collapsed_target_recovered");
         return Task.CompletedTask;
     }
 
+
+    private bool IsOpen(ContainerMiddlewareState state, string name) => _knownContainerNames.Contains(name) && state.ExpandedContainers.Contains(name);
+
+    private string CallOneOf(string container)
+    {
+        var tools = _itemToContainerMap.Where(item => item.Value == container).Select(static item => item.Key).Order(StringComparer.Ordinal).ToArray();
+        return tools.Length > 0
+            ? $"Call the tool you want by its own name, with its arguments: {string.Join(", ", tools)}."
+            : "Call the tool you want by its own name, with its arguments.";
+    }
 
     //═════════════════════════════════════════════════════════════════════════════════════════════════
     // AFTER FUNCTION: Transform container expansion messages

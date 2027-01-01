@@ -1,5 +1,6 @@
 namespace HPDOS.ToolHarnesses.Middleware;
 
+using System.Text.Json.Nodes;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPD.Agent.Middleware;
@@ -9,7 +10,9 @@ public sealed class StaticCommandLanguageServerProvider(
     string executable,
     IReadOnlyList<string>? arguments = null,
     IReadOnlyList<string>? excludeMarkers = null,
-    IReadOnlyDictionary<string, string>? environment = null) : ILanguageServerProvider
+    IReadOnlyDictionary<string, string>? environment = null,
+    string? settings = null,
+    LanguageServerTraits traits = LanguageServerTraits.None) : ILanguageServerProvider
 {
     private readonly IReadOnlyList<string> _markers = markers;
     private readonly IReadOnlyList<string> _excludeMarkers = excludeMarkers ?? [];
@@ -22,7 +25,9 @@ public sealed class StaticCommandLanguageServerProvider(
         Encode(excludeMarkers ?? []),
         Encode((environment ?? new Dictionary<string, string>())
             .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
-            .Select(static pair => $"{pair.Key.Length}:{pair.Key}{pair.Value.Length}:{pair.Value}"))
+            .Select(static pair => $"{pair.Key.Length}:{pair.Key}{pair.Value.Length}:{pair.Value}")),
+        Encode([settings ?? string.Empty]),
+        traits.ToString()
     });
 
     public async ValueTask<string?> ResolveRootAsync(
@@ -112,14 +117,22 @@ public sealed class StaticCommandLanguageServerProvider(
             FileName = resolved,
             Arguments = arguments ?? [],
             Environment = environment ?? new Dictionary<string, string>(StringComparer.Ordinal),
-            WorkingDirectory = context.Root
+            WorkingDirectory = context.Root,
+            Traits = traits
         };
     }
 
     public ValueTask<LanguageServerInitialization> CreateInitializationAsync(
         LanguageServerInitializationContext context,
         CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(new LanguageServerInitialization());
+        => ValueTask.FromResult(new LanguageServerInitialization
+        {
+            WorkspaceConfiguration = settings is null
+                ? new Dictionary<string, object?>(StringComparer.Ordinal)
+                : JsonNode.Parse(settings)!.AsObject()
+                    .Where(section => !context.Options.WorkspaceConfiguration.ContainsKey(section.Key))
+                    .ToDictionary(static section => section.Key, static section => (object?)section.Value, StringComparer.Ordinal)
+        });
 
     private static string Encode(IEnumerable<string> values) =>
         string.Concat(values.Select(static value => $"{value.Length}:{value}"));
@@ -222,7 +235,7 @@ internal sealed class MissingToolNotes(ILanguageServerToolResolver tools) : ILan
 
     public async ValueTask<string?> FindNodeModuleAsync(string modulePath, string root, CancellationToken cancellationToken = default) =>
         Note(await tools.FindNodeModuleAsync(modulePath, root, cancellationToken).ConfigureAwait(false),
-            $"The project does not have the package '{modulePath.Split('/')[0]}' in node_modules.");
+            $"The project does not have the package '{string.Join('/', modulePath.Split('/').Take(modulePath[0] == '@' ? 2 : 1))}' in node_modules.");
 
     public async ValueTask<string?> FindLocalBinAsync(string name, string root, CancellationToken cancellationToken = default) =>
         Note(await tools.FindLocalBinAsync(name, root, cancellationToken).ConfigureAwait(false),

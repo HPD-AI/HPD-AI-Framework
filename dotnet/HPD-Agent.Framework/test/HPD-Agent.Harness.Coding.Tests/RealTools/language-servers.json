@@ -1,0 +1,1079 @@
+{
+  "pyright": {
+    "program": "pyright-langserver",
+    "install": {
+      "all": [
+        "npm install -g pyright"
+      ]
+    },
+    "version": "pyright --version",
+    "files": {
+      "pyproject.toml": "",
+      "main.py": "def double(value: int) -> int:\n    return value * 2\n\nprint(double(21))\n"
+    },
+    "file": "main.py",
+    "right": "double(21)",
+    "wrong": "double(\"21\")",
+    "says": "not assignable"
+  },
+  "basedpyright": {
+    "program": "basedpyright-langserver",
+    "install": {
+      "all": [
+        "npm install -g basedpyright"
+      ]
+    },
+    "version": "basedpyright --version",
+    "files": {
+      "pyproject.toml": "",
+      "main.py": "def double(value: int) -> int:\n    return value * 2\n\nprint(double(21))\n"
+    },
+    "file": "main.py",
+    "right": "double(21)",
+    "wrong": "double(\"21\")",
+    "says": "not assignable"
+  },
+  "ruff": {
+    "program": "ruff",
+    "install": {
+      "all": [
+        "python3 -m pip install ruff"
+      ]
+    },
+    "version": "ruff --version",
+    "files": {
+      "pyproject.toml": "",
+      "main.py": "value = 42\nprint(value)\n"
+    },
+    "file": "main.py",
+    "right": "print(value)",
+    "wrong": "print(valeu)",
+    "says": "Undefined name"
+  },
+  "gopls": {
+    "program": "gopls",
+    "install": {
+      "all": [
+        "go install golang.org/x/tools/gopls@latest"
+      ]
+    },
+    "version": "gopls version",
+    "files": {
+      "go.mod": "module example\n\ngo 1.22\n",
+      "main.go": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar value int = 42\n\tfmt.Println(value)\n}\n"
+    },
+    "file": "main.go",
+    "right": "int = 42",
+    "wrong": "int = \"42\"",
+    "says": "cannot use"
+  },
+  "typescript": {
+    "program": "typescript-language-server",
+    "install": {
+      "all": [
+        "npm install -g typescript-language-server"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "typescript-language-server --version",
+    "files": {
+      "package.json": "{ \"devDependencies\": { \"typescript\": \"^5.9.0\" } }\n",
+      "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true } }\n",
+      "main.ts": "const value: number = 42;\nconsole.log(value);\n"
+    },
+    "file": "main.ts",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  },
+  "html": {
+    "program": "vscode-html-language-server",
+    "install": {
+      "all": [
+        "npm install -g vscode-langservers-extracted"
+      ]
+    },
+    "version": "npm ls -g vscode-langservers-extracted",
+    "files": {
+      "package.json": "{ \"name\": \"example\", \"private\": true }\n",
+      "index.html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <title>Example</title>\n  <style>\n    p { color: red; }\n  </style>\n  <script>\n    const value = 42;\n    console.log(value);\n  </script>\n</head>\n<body>\n  <p>Hello</p>\n</body>\n</html>\n"
+    },
+    "file": "index.html",
+    "right": "value = 42;",
+    "wrong": "value = ;",
+    "says": "Expression expected"
+  },
+  "css": {
+    "program": "vscode-css-language-server",
+    "install": {
+      "all": [
+        "npm install -g vscode-langservers-extracted"
+      ]
+    },
+    "version": "npm ls -g vscode-langservers-extracted",
+    "files": {
+      "package.json": "{ \"name\": \"example\", \"private\": true }\n",
+      "site.css": "body {\n  color: red;\n}\n"
+    },
+    "file": "site.css",
+    "right": "color: red;",
+    "wrong": "color red;",
+    "says": "colon expected"
+  },
+  "json": {
+    "program": "vscode-json-language-server",
+    "install": {
+      "all": [
+        "npm install -g vscode-langservers-extracted"
+      ]
+    },
+    "version": "npm ls -g vscode-langservers-extracted",
+    "files": {
+      "package.json": "{ \"name\": \"example\", \"private\": true }\n",
+      "data.json": "{\n  \"name\": \"example\",\n  \"size\": 42\n}\n"
+    },
+    "file": "data.json",
+    "right": "\"size\": 42",
+    "wrong": "\"size\": forty",
+    "says": "Value expected"
+  },
+  "yaml": {
+    "program": "yaml-language-server",
+    "install": {
+      "all": [
+        "npm install -g yaml-language-server"
+      ]
+    },
+    "prepare": [
+      "git init"
+    ],
+    "version": "npm ls -g yaml-language-server",
+    "files": {
+      "compose.yaml": "services:\n  web:\n    image: nginx\n    ports: [\"80:80\"]\n"
+    },
+    "file": "compose.yaml",
+    "right": "image: nginx",
+    "wrong": "image: nginx: 1",
+    "says": "Nested mappings"
+  },
+  "eslint": {
+    "program": "vscode-eslint-language-server",
+    "install": {
+      "all": [
+        "npm install -g vscode-langservers-extracted"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "npm ls -g vscode-langservers-extracted",
+    "files": {
+      "package.json": "{ \"type\": \"module\", \"devDependencies\": { \"eslint\": \"^9.0.0\", \"@eslint/js\": \"^9.0.0\" } }\n",
+      "eslint.config.js": "import js from \"@eslint/js\";\n\nexport default [js.configs.recommended];\n",
+      "main.js": "const value = 42;\nexport const double = value * 2;\n"
+    },
+    "file": "main.js",
+    "right": "value * 2",
+    "wrong": "valeu * 2",
+    "says": "is not defined"
+  },
+  "biome": {
+    "program": "biome",
+    "install": {
+      "all": [
+        "npm install -g @biomejs/biome"
+      ]
+    },
+    "version": "biome --version",
+    "files": {
+      "biome.json": "{}\n",
+      "main.js": "const value = 42;\nexport const double = value * 2;\n"
+    },
+    "file": "main.js",
+    "right": "value * 2",
+    "wrong": "value * ;",
+    "says": "Expected an expression"
+  },
+  "tailwindcss": {
+    "program": "tailwindcss-language-server",
+    "install": {
+      "all": [
+        "npm install -g @tailwindcss/language-server"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "npm ls -g @tailwindcss/language-server",
+    "files": {
+      "package.json": "{ \"devDependencies\": { \"tailwindcss\": \"^3.4.0\" } }\n",
+      "tailwind.config.js": "module.exports = {\n  content: [\"./*.html\"],\n};\n",
+      "site.css": "@tailwind utilities;\n\n.button {\n  @apply font-bold;\n  color: theme('colors.red.500');\n}\n"
+    },
+    "file": "site.css",
+    "right": "colors.red.500",
+    "wrong": "colors.rde.500",
+    "says": "does not exist"
+  },
+  "vue": {
+    "program": "typescript-language-server",
+    "install": {
+      "all": [
+        "npm install -g typescript-language-server"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "typescript-language-server --version",
+    "files": {
+      "package.json": "{ \"dependencies\": { \"vue\": \"^3.5.0\" }, \"devDependencies\": { \"@vue/typescript-plugin\": \"^3.0.0\", \"typescript\": \"^5.9.0\" } }\n",
+      "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"module\": \"ESNext\", \"moduleResolution\": \"Bundler\", \"target\": \"ESNext\", \"noEmit\": true } }\n",
+      "App.vue": "<script setup lang=\"ts\">\nconst value: number = 42;\n</script>\n\n<template>\n  <p>{{ value }}</p>\n</template>\n"
+    },
+    "file": "App.vue",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  },
+  "svelte": {
+    "program": "svelteserver",
+    "install": {
+      "all": [
+        "npm install -g svelte-language-server"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "npm ls -g svelte-language-server",
+    "files": {
+      "package.json": "{ \"type\": \"module\", \"devDependencies\": { \"svelte\": \"^5.0.0\", \"typescript\": \"^5.9.0\" } }\n",
+      "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true, \"module\": \"ESNext\", \"moduleResolution\": \"Bundler\", \"target\": \"ESNext\", \"noEmit\": true } }\n",
+      "App.svelte": "<script lang=\"ts\">\n  const value: number = 42;\n</script>\n\n<p>{value}</p>\n"
+    },
+    "file": "App.svelte",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  },
+  "astro": {
+    "program": "astro-ls",
+    "install": {
+      "all": [
+        "npm install -g @astrojs/language-server"
+      ]
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "npm ls -g @astrojs/language-server",
+    "files": {
+      "package.json": "{ \"type\": \"module\", \"dependencies\": { \"astro\": \"^5.0.0\" }, \"devDependencies\": { \"typescript\": \"^5.9.0\" } }\n",
+      "tsconfig.json": "{ \"extends\": \"astro/tsconfigs/strict\" }\n",
+      "astro.config.mjs": "import { defineConfig } from \"astro/config\";\n\nexport default defineConfig({});\n",
+      "src/pages/index.astro": "---\nconst value: number = 42;\n---\n\n<p>{value}</p>\n"
+    },
+    "file": "src/pages/index.astro",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  },
+  "graphql": {
+    "program": "graphql-lsp",
+    "install": {
+      "all": [
+        "npm install -g graphql graphql-language-service-cli"
+      ]
+    },
+    "version": "npm ls -g graphql-language-service-cli",
+    "files": {
+      ".graphqlrc.yml": "schema: schema.graphql\ndocuments: queries.graphql\n",
+      "schema.graphql": "type Query {\n  name: String\n}\n",
+      "queries.graphql": "query Name {\n  name\n}\n"
+    },
+    "file": "queries.graphql",
+    "right": "  name\n",
+    "wrong": "  nmae\n",
+    "says": "Cannot query field"
+  },
+  "prisma": {
+    "program": "prisma-language-server",
+    "install": {
+      "all": [
+        "npm install -g @prisma/language-server"
+      ]
+    },
+    "version": "npm ls -g @prisma/language-server",
+    "files": {
+      "schema.prisma": "datasource db {\n  provider = \"sqlite\"\n}\n\ngenerator client {\n  provider = \"prisma-client\"\n  output   = \"./generated\"\n}\n\nmodel User {\n  id   Int    @id\n  name String\n}\n"
+    },
+    "file": "schema.prisma",
+    "right": "name String",
+    "wrong": "name Strin",
+    "says": "neither a built-in type"
+  },
+  "deno": {
+    "program": "deno",
+    "install": {
+      "all": [
+        "npm install -g deno"
+      ]
+    },
+    "version": "deno --version",
+    "files": {
+      "deno.json": "{}\n",
+      "main.ts": "const value: number = 42;\nconsole.log(value);\n"
+    },
+    "file": "main.ts",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable"
+  },
+  "bash-language-server": {
+    "program": "bash-language-server",
+    "install": {
+      "linux": [
+        "npm install -g bash-language-server",
+        "sudo apt-get install -y shellcheck"
+      ],
+      "macos": [
+        "npm install -g bash-language-server",
+        "brew install shellcheck"
+      ],
+      "windows": [
+        "npm install -g bash-language-server",
+        "winget install --id koalaman.shellcheck -e"
+      ]
+    },
+    "prepare": [
+      "git init"
+    ],
+    "version": "bash-language-server --version",
+    "files": {
+      "run.sh": "#!/bin/bash\nif [ \"$#\" -gt 0 ]; then\n  echo \"$1\"\nfi\n"
+    },
+    "file": "run.sh",
+    "right": "\"$#\" -gt 0 ]",
+    "wrong": "\"$#\" -gt 0",
+    "says": "Couldn't parse this test expression"
+  },
+  "vim-language-server": {
+    "program": "vim-language-server",
+    "install": {
+      "all": [
+        "npm install -g vim-language-server"
+      ]
+    },
+    "prepare": [
+      "git init"
+    ],
+    "version": "npm ls -g vim-language-server",
+    "files": {
+      "plugin.vim": "function! Double(value) abort\n  return a:value * 2\nendfunction\n"
+    },
+    "file": "plugin.vim",
+    "right": "a:value * 2",
+    "wrong": "a:value * ",
+    "says": "unexpected token"
+  },
+  "intelephense": {
+    "program": "intelephense",
+    "install": {
+      "all": [
+        "npm install -g intelephense"
+      ]
+    },
+    "version": "npm ls -g intelephense",
+    "files": {
+      "composer.json": "{}\n",
+      "main.php": "<?php\n\nfunction double(int $value): int\n{\n    return $value * 2;\n}\n\necho double(21);\n"
+    },
+    "file": "main.php",
+    "right": "echo double(21);",
+    "wrong": "echo duoble(21);",
+    "says": "Undefined function"
+  },
+  "terraform-ls": {
+    "program": "terraform-ls",
+    "install": {
+      "linux": [
+        "curl -fsSLO https://releases.hashicorp.com/terraform-ls/0.39.1/terraform-ls_0.39.1_linux_amd64.zip",
+        "sudo unzip -o terraform-ls_0.39.1_linux_amd64.zip terraform-ls -d /usr/local/bin"
+      ],
+      "macos": [
+        "brew install hashicorp/tap/terraform-ls"
+      ],
+      "windows": [
+        "curl -fsSLO https://releases.hashicorp.com/terraform-ls/0.39.1/terraform-ls_0.39.1_windows_amd64.zip",
+        "tar -xf terraform-ls_0.39.1_windows_amd64.zip terraform-ls.exe"
+      ]
+    },
+    "version": "terraform-ls version",
+    "files": {
+      "main.tf": "variable \"name\" {\n  type = string\n}\n\noutput \"greeting\" {\n  value = \"Hello ${var.name}\"\n}\n"
+    },
+    "file": "main.tf",
+    "right": "var.name}",
+    "wrong": "var.nmae}",
+    "says": "No declaration found"
+  },
+  "helm-ls": {
+    "program": "helm_ls",
+    "install": {
+      "linux": [
+        "sudo curl -fL https://github.com/mrjosh/helm-ls/releases/latest/download/helm_ls_linux_amd64 -o /usr/local/bin/helm_ls",
+        "sudo chmod +x /usr/local/bin/helm_ls"
+      ],
+      "macos": [
+        "brew install helm-ls"
+      ],
+      "windows": [
+        "scoop bucket add extras",
+        "scoop install extras/helm-ls"
+      ]
+    },
+    "version": "helm_ls version",
+    "files": {
+      "Chart.yaml": "apiVersion: v2\nname: example\nversion: 0.1.0\n",
+      "values.yaml": "name: example\n",
+      "templates/config.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Values.name }}\n"
+    },
+    "file": "templates/config.yaml",
+    "right": ".Values.name }}",
+    "wrong": ".Values.name }",
+    "says": "unexpected .* in operand"
+  },
+  "marksman": {
+    "program": "marksman",
+    "install": {
+      "linux": [
+        "sudo snap install marksman"
+      ],
+      "macos": [
+        "brew install marksman"
+      ],
+      "windows": [
+        "curl -fL https://github.com/artempyanykh/marksman/releases/latest/download/marksman.exe -o marksman.exe"
+      ]
+    },
+    "prepare": [
+      "git init"
+    ],
+    "version": "marksman --version",
+    "files": {
+      "README.md": "# Example\n\nSee [[guide]].\n",
+      "guide.md": "# Guide\n\nText.\n"
+    },
+    "file": "README.md",
+    "right": "[[guide]]",
+    "wrong": "[[giude]]",
+    "says": "non-existent document"
+  },
+  "pylsp": {
+    "program": "pylsp",
+    "install": {
+      "all": [
+        "python3 -m pip install \"python-lsp-server[all]\""
+      ]
+    },
+    "version": "pylsp --version",
+    "files": {
+      "pyproject.toml": "",
+      "main.py": "value = 42\nprint(value)\n"
+    },
+    "file": "main.py",
+    "right": "print(value)",
+    "wrong": "print(valeu)",
+    "says": "undefined name"
+  },
+  "typescript 7": {
+    "program": "tsc",
+    "install": {
+      "all": []
+    },
+    "prepare": [
+      "npm install --no-audit --no-fund"
+    ],
+    "version": "npx tsc --version",
+    "files": {
+      "package.json": "{ \"devDependencies\": { \"typescript\": \"^7.1.0\" } }\n",
+      "tsconfig.json": "{ \"compilerOptions\": { \"strict\": true } }\n",
+      "main.ts": "const value: number = 42;\nconsole.log(value);\n"
+    },
+    "file": "main.ts",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "not assignable",
+    "server": "typescript"
+  },
+  "jdtls": {
+    "prepare": [
+      "mvn -q -B dependency:go-offline compile"
+    ],
+    "program": "jdtls",
+    "install": {
+      "linux": [
+        "brew install jdtls"
+      ],
+      "macos": [
+        "brew install jdtls"
+      ],
+      "windows": [
+        "scoop install jdtls"
+      ]
+    },
+    "version": "jdtls --help",
+    "files": {
+      "pom.xml": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>example</groupId>\n  <artifactId>example</artifactId>\n  <version>1.0</version>\n  <properties>\n    <maven.compiler.release>21</maven.compiler.release>\n    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n  </properties>\n  <build>\n    <pluginManagement>\n      <plugins>\n        <plugin><artifactId>maven-clean-plugin</artifactId><version>3.5.0</version></plugin>\n        <plugin><artifactId>maven-resources-plugin</artifactId><version>3.3.1</version></plugin>\n        <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.14.0</version></plugin>\n        <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.3</version></plugin>\n        <plugin><artifactId>maven-jar-plugin</artifactId><version>3.4.2</version></plugin>\n        <plugin><artifactId>maven-install-plugin</artifactId><version>3.1.4</version></plugin>\n        <plugin><artifactId>maven-deploy-plugin</artifactId><version>3.1.4</version></plugin>\n      </plugins>\n    </pluginManagement>\n  </build>\n</project>\n",
+      "src/main/java/example/Main.java": "package example;\n\npublic class Main {\n    public static void main(String[] args) {\n        int value = 42;\n        System.out.println(value);\n    }\n}\n"
+    },
+    "file": "src/main/java/example/Main.java",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "cannot convert from String to int"
+  },
+  "kotlin-lsp": {
+    "prepare": [
+      "mvn -q -B compile"
+    ],
+    "program": "kotlin-lsp",
+    "install": {
+      "linux": [
+        "brew install JetBrains/utils/kotlin-lsp"
+      ],
+      "macos": [
+        "brew install JetBrains/utils/kotlin-lsp"
+      ],
+      "windows": [
+        "Download the zip from https://github.com/Kotlin/kotlin-lsp/releases, unpack it, and put a kotlin-lsp.cmd that starts its bin\\intellij-server on the PATH"
+      ]
+    },
+    "version": "kotlin-lsp --version",
+    "files": {
+      "pom.xml": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>example</groupId>\n  <artifactId>example</artifactId>\n  <version>1.0</version>\n  <properties>\n    <kotlin.version>2.2.0</kotlin.version>\n    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n  </properties>\n  <dependencies>\n    <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>${kotlin.version}</version></dependency>\n  </dependencies>\n  <build>\n    <sourceDirectory>src/main/kotlin</sourceDirectory>\n    <plugins>\n      <plugin>\n        <groupId>org.jetbrains.kotlin</groupId>\n        <artifactId>kotlin-maven-plugin</artifactId>\n        <version>${kotlin.version}</version>\n        <executions><execution><id>compile</id><goals><goal>compile</goal></goals></execution></executions>\n      </plugin>\n    </plugins>\n  </build>\n</project>\n",
+      "src/main/kotlin/Main.kt": "fun main() {\n    val value: Int = 42\n    println(value)\n}\n"
+    },
+    "file": "src/main/kotlin/Main.kt",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Initializer type mismatch"
+  },
+  "metals": {
+    "program": "metals",
+    "install": {
+      "all": [
+        "cs install metals"
+      ]
+    },
+    "version": "metals --version",
+    "files": {
+      "build.sbt": "scalaVersion := \"3.3.7\"\n",
+      "project/build.properties": "sbt.version=1.11.7\n",
+      "src/main/scala/Main.scala": "@main def run(): Unit =\n  val value: Int = 42\n  println(value)\n"
+    },
+    "file": "src/main/scala/Main.scala",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Found:.*Required: Int"
+  },
+  "ruby-lsp": {
+    "prepare": [
+      "bundle install"
+    ],
+    "program": "ruby-lsp",
+    "install": {
+      "all": [
+        "gem install ruby-lsp"
+      ]
+    },
+    "version": "ruby-lsp --version",
+    "files": {
+      "Gemfile": "source \"https://rubygems.org\"\n",
+      "main.rb": "def double(value)\n  value * 2\nend\n\nputs double(21)\n"
+    },
+    "file": "main.rb",
+    "right": "double(21)",
+    "wrong": "double(21",
+    "says": "expected a `\\)`"
+  },
+  "solargraph": {
+    "program": "solargraph",
+    "install": {
+      "all": [
+        "gem install solargraph"
+      ]
+    },
+    "version": "solargraph --version",
+    "files": {
+      "Gemfile": "source \"https://rubygems.org\"\n",
+      "main.rb": "def double(value)\n  value * 2\nend\n\nputs double(21)\n"
+    },
+    "file": "main.rb",
+    "right": "double(21)",
+    "wrong": "double(21",
+    "says": "unexpected token"
+  },
+  "rubocop": {
+    "program": "rubocop",
+    "install": {
+      "all": [
+        "gem install rubocop"
+      ]
+    },
+    "version": "rubocop --version",
+    "files": {
+      "Gemfile": "source \"https://rubygems.org\"\n",
+      ".rubocop.yml": "AllCops:\n  NewCops: enable\n",
+      "main.rb": "def double(value)\n  value * 2\nend\n\nputs double(21)\n"
+    },
+    "file": "main.rb",
+    "right": "double(21)",
+    "wrong": "double(21",
+    "says": "unexpected token|expected a"
+  },
+  "phpactor": {
+    "program": "phpactor",
+    "install": {
+      "linux": [
+        "curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar",
+        "chmod +x ~/.local/bin/phpactor"
+      ],
+      "macos": [
+        "curl -Lo ~/.local/bin/phpactor https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar",
+        "chmod +x ~/.local/bin/phpactor"
+      ],
+      "windows": [
+        "none"
+      ]
+    },
+    "version": "phpactor --version",
+    "files": {
+      "composer.json": "{ \"autoload\": { \"psr-4\": { \"Example\\\\\": \"src/\" } } }\n",
+      "src/Greeter.php": "<?php\n\nnamespace Example;\n\nfinal class Greeter\n{\n    public function greet(string $name): string\n    {\n        return $this->text($name);\n    }\n\n    private function text(string $name): string\n    {\n        return 'Hello, ' . $name;\n    }\n}\n"
+    },
+    "file": "src/Greeter.php",
+    "right": "$this->text(",
+    "wrong": "$this->txet(",
+    "says": "Method \"txet\" does not exist"
+  },
+  "elixir-ls": {
+    "program": "elixir-ls",
+    "install": {
+      "linux": [
+        "brew install elixir-ls"
+      ],
+      "macos": [
+        "brew install elixir-ls"
+      ],
+      "windows": [
+        "scoop install elixir-ls"
+      ]
+    },
+    "version": "elixir-ls --version",
+    "files": {
+      "mix.exs": "defmodule Example.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :example, version: \"0.1.0\", elixir: \"~> 1.15\"]\n  end\nend\n",
+      "lib/example.ex": "defmodule Example do\n  def double(value) do\n    value * 2\n  end\nend\n"
+    },
+    "file": "lib/example.ex",
+    "right": "value * 2",
+    "wrong": "valeu * 2",
+    "says": "undefined variable \"valeu\""
+  },
+  "expert": {
+    "program": "expert",
+    "install": {
+      "linux": [
+        "brew install expert"
+      ],
+      "macos": [
+        "brew install expert"
+      ],
+      "windows": [
+        "gh release download --repo expert-lsp/expert --pattern expert_windows_amd64.exe --output expert.exe"
+      ]
+    },
+    "version": "expert --version",
+    "files": {
+      "mix.exs": "defmodule Example.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :example, version: \"0.1.0\", elixir: \"~> 1.15\"]\n  end\nend\n",
+      "lib/example.ex": "defmodule Example do\n  def double(value) do\n    value * 2\n  end\nend\n"
+    },
+    "file": "lib/example.ex",
+    "right": "value * 2",
+    "wrong": "valeu * 2",
+    "says": "undefined variable \"valeu\""
+  },
+  "erlang-ls": {
+    "program": "erlang_ls",
+    "install": {
+      "linux": [
+        "brew install erlang_ls"
+      ],
+      "macos": [
+        "brew install erlang_ls"
+      ],
+      "windows": [
+        "scoop install erlang-ls"
+      ]
+    },
+    "version": "erlang_ls --version",
+    "files": {
+      "rebar.config": "{erl_opts, [debug_info]}.\n",
+      "src/example.app.src": "{application, example, [{vsn, \"0.1.0\"}, {applications, [kernel, stdlib]}]}.\n",
+      "src/example.erl": "-module(example).\n-export([double/1]).\n\ndouble(Value) ->\n    Value * 2.\n"
+    },
+    "file": "src/example.erl",
+    "right": "Value * 2",
+    "wrong": "Valeu * 2",
+    "says": "'Valeu' is unbound"
+  },
+  "elp": {
+    "program": "elp",
+    "install": {
+      "linux": [
+        "brew install erlang-language-platform"
+      ],
+      "macos": [
+        "brew install erlang-language-platform"
+      ],
+      "windows": [
+        "none"
+      ]
+    },
+    "version": "elp version",
+    "files": {
+      "rebar.config": "{erl_opts, [debug_info]}.\n",
+      "src/example.app.src": "{application, example, [{vsn, \"0.1.0\"}, {applications, [kernel, stdlib]}]}.\n",
+      "src/example.erl": "-module(example).\n-export([double/1]).\n\ndouble(Value) ->\n    Value * 2.\n"
+    },
+    "file": "src/example.erl",
+    "right": "Value * 2",
+    "wrong": "Valeu * 2",
+    "says": "'Valeu' is unbound"
+  },
+  "gleam": {
+    "program": "gleam",
+    "install": {
+      "linux": [
+        "brew install gleam"
+      ],
+      "macos": [
+        "brew install gleam"
+      ],
+      "windows": [
+        "scoop install gleam"
+      ]
+    },
+    "version": "gleam --version",
+    "prepare": [
+      "gleam build"
+    ],
+    "files": {
+      "gleam.toml": "name = \"example\"\nversion = \"1.0.0\"\n\n[dependencies]\ngleam_stdlib = \">= 0.44.0 and < 2.0.0\"\n",
+      "src/example.gleam": "import gleam/io\n\nfn greeting() -> String {\n  \"Hello\"\n}\n\npub fn main() {\n  io.println(greeting())\n}\n"
+    },
+    "file": "src/example.gleam",
+    "right": "\"Hello\"",
+    "wrong": "42",
+    "says": "Type mismatch"
+  },
+  "dart": {
+    "program": "dart",
+    "install": {
+      "linux": [
+        "brew install dart-sdk"
+      ],
+      "macos": [
+        "brew install dart-sdk"
+      ],
+      "windows": [
+        "choco install dart-sdk"
+      ]
+    },
+    "version": "dart --version",
+    "prepare": [
+      "dart pub get"
+    ],
+    "files": {
+      "pubspec.yaml": "name: example\nenvironment:\n  sdk: ^3.0.0\n",
+      "bin/example.dart": "void main() {\n  int value = 42;\n  print(value);\n}\n"
+    },
+    "file": "bin/example.dart",
+    "right": "= 42",
+    "wrong": "= '42'",
+    "says": "can't be assigned to a variable of type 'int'"
+  },
+  "haskell-language-server": {
+    "prepare": [
+      "cabal build"
+    ],
+    "program": "haskell-language-server-wrapper",
+    "install": {
+      "all": [
+        "ghcup install ghc --set recommended",
+        "ghcup install cabal",
+        "ghcup install hls"
+      ]
+    },
+    "version": "haskell-language-server-wrapper --version",
+    "files": {
+      "example.cabal": "cabal-version: 2.4\nname: example\nversion: 0.1.0.0\n\nexecutable example\n    main-is: Main.hs\n    build-depends: base\n    hs-source-dirs: app\n    default-language: Haskell2010\n",
+      "app/Main.hs": "module Main where\n\nvalue :: Int\nvalue = 42\n\nmain :: IO ()\nmain = print value\n"
+    },
+    "file": "app/Main.hs",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Couldn't match type|No instance for"
+  },
+  "ocamllsp": {
+    "prepare": [
+      "dune build"
+    ],
+    "program": "ocamllsp",
+    "install": {
+      "all": [
+        "opam install ocaml-lsp-server"
+      ]
+    },
+    "version": "ocamllsp --version",
+    "files": {
+      "dune-project": "(lang dune 3.0)\n",
+      "dune": "(executable (name main))\n",
+      "main.ml": "let value : int = 42\nlet () = print_int value\n"
+    },
+    "file": "main.ml",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "This constant has type string"
+  },
+  "csharp": {
+    "program": "csharp-ls",
+    "install": {
+      "all": [
+        "dotnet tool install --global csharp-ls"
+      ]
+    },
+    "prepare": [
+      "dotnet restore"
+    ],
+    "version": "csharp-ls --version",
+    "files": {
+      "App.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net10.0</TargetFramework>\n    <Nullable>enable</Nullable>\n    <ImplicitUsings>enable</ImplicitUsings>\n  </PropertyGroup>\n\n</Project>\n",
+      "Program.cs": "int value = 42;\nConsole.WriteLine(value);\n"
+    },
+    "file": "Program.cs",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Cannot implicitly convert type 'string' to 'int'"
+  },
+  "rust-analyzer": {
+    "program": "rust-analyzer",
+    "install": {
+      "all": [
+        "rustup component add rust-analyzer"
+      ]
+    },
+    "version": "rust-analyzer --version",
+    "files": {
+      "Cargo.toml": "[package]\nname = \"example\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n",
+      "src/main.rs": "fn main() {\n    let value: i32 = 42;\n    println!(\"{value}\");\n}\n"
+    },
+    "file": "src/main.rs",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "mismatched types|expected i32, found"
+  },
+  "clangd": {
+    "program": "clangd",
+    "install": {
+      "linux": [
+        "sudo apt-get install -y clangd"
+      ],
+      "macos": [
+        "brew install llvm"
+      ],
+      "windows": [
+        "winget install --exact --id LLVM.LLVM"
+      ]
+    },
+    "version": "clangd --version",
+    "files": {
+      "CMakeLists.txt": "cmake_minimum_required(VERSION 3.16)\nproject(example C)\nadd_executable(example main.c)\n",
+      "main.c": "#include <stdio.h>\n\nint main(void) {\n    int value = 42;\n    printf(\"%d\\n\", value);\n    return 0;\n}\n"
+    },
+    "file": "main.c",
+    "right": "value);",
+    "wrong": "valeu);",
+    "says": "undeclared identifier 'valeu'"
+  },
+  "zls": {
+    "program": "zls",
+    "install": {
+      "linux": [
+        "brew install zig zls"
+      ],
+      "macos": [
+        "brew install zig zls"
+      ],
+      "windows": [
+        "winget install --exact --id zig.zig",
+        "winget install --exact --id zigtools.zls"
+      ]
+    },
+    "version": "zls --version",
+    "files": {
+      "build.zig": "const std = @import(\"std\");\n\npub fn build(b: *std.Build) void {\n    const target = b.standardTargetOptions(.{});\n    const optimize = b.standardOptimizeOption(.{});\n\n    const exe = b.addExecutable(.{\n        .name = \"example\",\n        .root_module = b.createModule(.{\n            .root_source_file = b.path(\"src/main.zig\"),\n            .target = target,\n            .optimize = optimize,\n        }),\n    });\n    b.installArtifact(exe);\n}\n",
+      "src/main.zig": "const std = @import(\"std\");\n\npub fn main() void {\n    const value: u32 = 42;\n    std.debug.print(\"{d}\\n\", .{value});\n}\n"
+    },
+    "file": "src/main.zig",
+    "right": ".{value}",
+    "wrong": ".{valeu}",
+    "says": "use of undeclared identifier 'valeu'"
+  },
+  "ols": {
+    "program": "ols",
+    "install": {
+      "linux": [
+        "brew install odin ols"
+      ],
+      "macos": [
+        "brew install odin ols"
+      ]
+    },
+    "version": "ols version",
+    "files": {
+      "ols.json": "{\n  \"$schema\": \"https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json\",\n  \"enable_semantic_tokens\": true\n}\n",
+      "main.odin": "package main\n\nimport \"core:fmt\"\n\nmain :: proc() {\n\tvalue: int = 42\n\tfmt.println(value)\n}\n"
+    },
+    "file": "main.odin",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Cannot convert .* to 'int'"
+  },
+  "nixd": {
+    "program": "nixd",
+    "install": {
+      "linux": [
+        "nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nixd"
+      ],
+      "macos": [
+        "nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nixd"
+      ]
+    },
+    "version": "nixd --version",
+    "files": {
+      "flake.nix": "{\n  description = \"Example\";\n\n  outputs = { self }:\n    let\n      value = 42;\n    in\n    {\n      answer = value;\n    };\n}\n"
+    },
+    "file": "flake.nix",
+    "right": "= value;",
+    "wrong": "= valeu;",
+    "says": "undefined variable `valeu`"
+  },
+  "nil": {
+    "program": "nil",
+    "install": {
+      "linux": [
+        "nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nil"
+      ],
+      "macos": [
+        "nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nil"
+      ]
+    },
+    "version": "nil --version",
+    "files": {
+      "flake.nix": "{\n  description = \"Example\";\n\n  outputs = { self }:\n    let\n      value = 42;\n    in\n    {\n      answer = value;\n    };\n}\n"
+    },
+    "file": "flake.nix",
+    "right": "= value;",
+    "wrong": "= valeu;",
+    "says": "Undefined name"
+  },
+  "lua-language-server": {
+    "program": "lua-language-server",
+    "install": {
+      "linux": [
+        "brew install lua-language-server"
+      ],
+      "macos": [
+        "brew install lua-language-server"
+      ],
+      "windows": [
+        "winget install --exact --id LuaLS.lua-language-server"
+      ]
+    },
+    "version": "lua-language-server --version",
+    "files": {
+      ".luarc.json": "{\n  \"runtime.version\": \"Lua 5.4\"\n}\n",
+      "main.lua": "local value = 42\nprint(value)\n"
+    },
+    "file": "main.lua",
+    "right": "print(value)",
+    "wrong": "print(value",
+    "says": "Missed symbol `\\)`"
+  },
+  "texlab": {
+    "program": "texlab",
+    "install": {
+      "linux": [
+        "brew install texlab"
+      ],
+      "macos": [
+        "brew install texlab"
+      ]
+    },
+    "version": "texlab --version",
+    "files": {
+      ".latexmkrc": "$pdf_mode = 1;\n",
+      "main.tex": "\\documentclass{article}\n\n\\begin{document}\n\n\\section{Fruit}\n\n\\begin{itemize}\n  \\item Apples\n  \\item Pears\n\\end{itemize}\n\n\\end{document}\n"
+    },
+    "file": "main.tex",
+    "right": "\\end{itemize}",
+    "wrong": "\\end{enumerate}",
+    "says": "Mismatched environment",
+    "line": 7
+  },
+  "sourcekit-lsp": {
+    "program": "sourcekit-lsp",
+    "install": {
+      "linux": [
+        "curl -O https://download.swift.org/swiftly/linux/swiftly-x86_64.tar.gz",
+        "tar zxf swiftly-x86_64.tar.gz",
+        "./swiftly init --assume-yes"
+      ],
+      "macos": [
+        "xcode-select --install"
+      ],
+      "windows": [
+        "winget install --exact --id Swift.Toolchain"
+      ]
+    },
+    "version": "swift --version",
+    "files": {
+      "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\n\nlet package = Package(\n    name: \"example\",\n    targets: [\n        .executableTarget(name: \"example\")\n    ]\n)\n",
+      "Sources/example/main.swift": "let value: Int = 42\nprint(value)\n"
+    },
+    "file": "Sources/example/main.swift",
+    "right": "= 42",
+    "wrong": "= \"42\"",
+    "says": "Cannot convert value of type 'String' to specified type 'Int'"
+  },
+  "tlaplus": {
+    "program": "tlapm_lsp",
+    "install": {
+      "linux": [
+        "curl -fL https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz | sudo tar -xz -C /opt",
+        "sudo ln -s /opt/tlapm/bin/tlapm_lsp /usr/local/bin/tlapm_lsp"
+      ]
+    },
+    "version": "tlapm_lsp --version",
+    "files": {
+      "Example.tla": "---- MODULE Example ----\nTHEOREM 1 = 1\n====\n"
+    },
+    "file": "Example.tla",
+    "right": "1 = 1",
+    "wrong": "1 = = 1",
+    "says": "."
+  }
+}

@@ -120,10 +120,10 @@ public sealed class DebugSessionProjectionTests
     public void Module_source_and_memory_changes_revoke_only_affected_reference_families()
     {
         var projections = new DebugSessionProjections(TestRuntimeWorkspace.Create(Path.GetTempPath()));
-        var module = projections.CreateSessionTextToken("module", "m1");
-        var source = projections.CreateSourceToken(0, null, new Source { SourceReference = 7 });
-        var memory = projections.CreateSessionTextToken("memory", "mem");
-        var instruction = projections.CreateSessionTextToken("instruction", "0x1");
+        var module = projections.CreateSuspensionTextToken(null, null, "module", "m1");
+        var source = projections.CreateSourceToken(null, null, new Source { SourceReference = 7 });
+        var memory = projections.CreateSuspensionTextToken(null, null, "memory", "mem");
+        var instruction = projections.CreateSuspensionTextToken(null, null, "instruction", "0x1");
         projections.TrackMemoryRange("mem", 0, 4);
 
         projections.ObserveModule(new ModuleEventBody { Reason = "new", Module = Module("m1", "new") });

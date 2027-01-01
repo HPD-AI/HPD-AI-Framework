@@ -17,11 +17,8 @@ public static class DebuggingServiceCollectionExtensions
         services.TryAddSingleton<StandardDebugAdapterFactory>();
         services.TryAddSingleton<DebugPyAdapterFactory>();
         services.TryAddSingleton<GdbAdapterFactory>();
-        services.TryAddSingleton<NetCoreDbgAdapterFactory>();
-        services.TryAddSingleton<LldbDapAdapterFactory>();
-        services.TryAddSingleton<CodeLldbAdapterFactory>();
         services.TryAddSingleton<DelveAdapterFactory>();
-        services.TryAddSingleton<JavaScriptDebugAdapterFactory>();
+        services.TryAddSingleton<RubyDebugAdapterFactory>();
         services.TryAddSingleton<IDebugAdapterToolSearchPolicy, CatalogCommandDebugAdapterToolSearchPolicy>();
         services.TryAddSingleton<IDebugAdapterToolResolver, EnvironmentDebugAdapterToolResolver>();
         services.TryAddTransient<IDebugTerminalRecordStore, DebugTerminalRecordStore>();
@@ -31,7 +28,6 @@ public static class DebuggingServiceCollectionExtensions
         services.TryAddSingleton<IDebugWorkspaceCanonicalizer, LexicalDebugWorkspaceCanonicalizer>();
         services.TryAddSingleton<IWorkspaceRootMarkerResolver, WorkspaceRootMarkerResolver>();
         services.TryAddSingleton<IDebugAdapterConfigurationComposer, BuiltInDebugAdapterConfigurationComposer>();
-        services.TryAddSingleton<IDebugEndpointResolver, DenyAllDebugEndpointResolver>();
         services.TryAddSingleton<IDebugAdapterCatalogFailurePolicy, FailStartupDebugAdapterCatalogFailurePolicy>();
         services.TryAddSingleton<DebugAdapterSelector>();
         services.TryAddSingleton<DebugInitializePolicy>();

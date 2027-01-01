@@ -187,7 +187,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             {
                 FileName = command.FileName,
                 Arguments = command.ArgumentList,
-                Environment = WithHome(spec.Command, WithPrograms(
+                Environment = WithHome(spec, WithPrograms(
                     MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs)),
             },
             ProviderExtensions = spec.ProviderExtensions.Concat(plan.ProviderExtensions).ToArray(),
@@ -207,10 +207,11 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
     }
 
     /// <summary>
-    /// The sandbox's temporary folder as the home of a process that asks for it. On Windows an AppContainer has its own folders already.
+    /// The sandbox's temporary folder as the home of a process that asks for it, or whose view has no home folder. On Windows an AppContainer
+    /// has its own folders already.
     /// </summary>
-    private static IReadOnlyDictionary<string, string?> WithHome(ProcessCommandSpec command, IReadOnlyDictionary<string, string?> environment) =>
-        !command.TemporaryHome || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
+    private static IReadOnlyDictionary<string, string?> WithHome(ProcessInvocationSpec spec, IReadOnlyDictionary<string, string?> environment) =>
+        (!spec.Command.TemporaryHome && spec.Isolation.Filesystem.RootView != FilesystemRootView.SystemOnly) || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
             ? environment
             : new Dictionary<string, string?>(environment, StringComparer.Ordinal)
             {
@@ -337,11 +338,11 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     private static readonly HashSet<string> BasicVariables = OperatingSystem.IsWindows()
         ? new(StringComparer.OrdinalIgnoreCase)
         {
-            "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
+            "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMSPEC", "DOTNET_ROOT", "HOMEDRIVE", "HOMEPATH", "JAVA_HOME", "LOCALAPPDATA",
             "NUMBER_OF_PROCESSORS", "OS", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
             "PROGRAMW6432", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
         }
-        : new(StringComparer.Ordinal) { "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER" };
+        : new(StringComparer.Ordinal) { "DOTNET_ROOT", "HOME", "JAVA_HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER" };
 
     private static readonly StringComparer VariableNames = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 

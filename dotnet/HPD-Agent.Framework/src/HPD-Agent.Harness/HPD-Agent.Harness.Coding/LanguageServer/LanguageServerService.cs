@@ -150,12 +150,11 @@ public sealed class LanguageServerService : ILanguageServerService
         LanguageServerDocumentOpenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
         var opened = false;
         var diagnostics = new List<LanguageServerDiagnosticSet>();
         var positionEncoding = request.PositionEncoding;
 
-        foreach (var session in sessions)
+        await WithServersAsync(request.Path, async session =>
         {
             positionEncoding = session.Client.Capabilities.PositionEncoding;
             if (session.OpenDocuments.TryGetValue(request.Uri, out var existing) &&
@@ -163,7 +162,7 @@ public sealed class LanguageServerService : ILanguageServerService
             {
                 diagnostics.AddRange(session.Client.CurrentDiagnostics.Where(set => set.Path == request.Path));
                 opened = true;
-                continue;
+                return;
             }
 
             if (session.OpenDocuments.TryRemove(request.Uri, out existing))
@@ -175,12 +174,12 @@ public sealed class LanguageServerService : ILanguageServerService
 
             var document = new OpenDocumentState(request.LanguageId, request.Version, request.Text);
             await session.Client.DidOpenAsync(
-                request with { PositionEncoding = positionEncoding },
+                request with { PositionEncoding = positionEncoding, LanguageId = GetLanguageId(session.Definition, Path.GetExtension(request.Path)) },
                 cancellationToken).ConfigureAwait(false);
             session.OpenDocuments[request.Uri] = document;
             opened = true;
             diagnostics.AddRange(session.Client.CurrentDiagnostics.Where(set => set.Path == request.Path));
-        }
+        }, cancellationToken).ConfigureAwait(false);
 
         return new LanguageServerOpenResult
         {
@@ -198,13 +197,27 @@ public sealed class LanguageServerService : ILanguageServerService
         LanguageServerDocumentChangeRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
         var diagnostics = new List<LanguageServerDiagnosticSet>();
 
-        foreach (var session in sessions)
+        await WithServersAsync(request.Path, async session =>
         {
+            // One that was started after the file was opened, such as again, has not seen it.
             if (!session.OpenDocuments.TryGetValue(request.Uri, out var existing))
-                continue;
+            {
+                await session.Client.DidOpenAsync(
+                    new LanguageServerDocumentOpenRequest
+                    {
+                        Path = request.Path,
+                        Uri = request.Uri,
+                        LanguageId = GetLanguageId(session.Definition, Path.GetExtension(request.Path)),
+                        Text = request.Text,
+                        Version = request.Version,
+                        PositionEncoding = session.Client.Capabilities.PositionEncoding
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                session.OpenDocuments[request.Uri] = new OpenDocumentState(request.LanguageId, request.Version, request.Text);
+                return;
+            }
 
             await session.Client.DidChangeAsync(request, existing.Text, cancellationToken).ConfigureAwait(false);
             session.OpenDocuments[request.Uri] = existing with
@@ -213,7 +226,7 @@ public sealed class LanguageServerService : ILanguageServerService
                 Text = request.Text
             };
             diagnostics.AddRange(session.Client.CurrentDiagnostics.Where(set => set.Path == request.Path));
-        }
+        }, cancellationToken).ConfigureAwait(false);
 
         return new LanguageServerChangeResult
         {
@@ -227,63 +240,55 @@ public sealed class LanguageServerService : ILanguageServerService
         LanguageServerDocumentSaveRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        foreach (var session in sessions)
+        await WithServersAsync(request.Path, async session =>
         {
             if (session.OpenDocuments.ContainsKey(request.Uri))
                 await session.Client.DidSaveAsync(request, cancellationToken).ConfigureAwait(false);
-        }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask CloseDocumentAsync(
         LanguageServerDocumentCloseRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        foreach (var session in sessions)
+        await WithServersAsync(request.Path, async session =>
         {
             if (session.OpenDocuments.TryRemove(request.Uri, out _))
                 await session.Client.DidCloseAsync(request, cancellationToken).ConfigureAwait(false);
-        }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask NotifyWatchedFileChangedAsync(
         LanguageServerWatchedFileChangeRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
-        foreach (var session in sessions)
-            await session.Client.DidChangeWatchedFilesAsync(request, cancellationToken).ConfigureAwait(false);
+        await WithServersAsync(
+            request.Path,
+            session => session.Client.WantsOnlyTheText && request.Kind == LanguageServerWatchedFileChangeKind.Changed && session.OpenDocuments.ContainsKey(request.Uri)
+                ? ValueTask.CompletedTask
+                : session.Client.DidChangeWatchedFilesAsync(request, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<IReadOnlyList<LanguageServerDiagnosticSet>> GetDiagnosticsAsync(
         LanguageServerDiagnosticRequest request,
         CancellationToken cancellationToken = default)
     {
-        var sessions = await EnsureClientsForDocumentAsync(request.Path, cancellationToken).ConfigureAwait(false);
         var diagnostics = new List<LanguageServerDiagnosticSet>();
-        foreach (var session in sessions)
+        var silent = await WithServersAsync(request.Path, async session =>
         {
-            var stopwatch = Stopwatch.StartNew();
-            try
-            {
-                var pulled = await session.Client.PullDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
-                diagnostics.AddRange(pulled.Where(set => set.Path == request.Path));
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                diagnostics.Add(new LanguageServerDiagnosticSet
-                {
-                    Path = request.Path,
-                    ServerId = session.Definition.Id,
-                    Source = LanguageServerDiagnosticSource.DocumentPull,
-                    ReceivedAt = DateTimeOffset.UtcNow,
-                    Partial = true
-                });
-            }
-
-            stopwatch.Stop();
-        }
+            var pulled = await session.Client.PullDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
+            diagnostics.AddRange(pulled.Where(set => set.Path == request.Path).Select(set => set with { Trouble = session.Client.Trouble }));
+        }, cancellationToken).ConfigureAwait(false);
+        diagnostics.AddRange(silent.Select(session => new LanguageServerDiagnosticSet
+        {
+            Path = request.Path,
+            ServerId = session.Definition.Id,
+            Source = LanguageServerDiagnosticSource.DocumentPull,
+            ReceivedAt = DateTimeOffset.UtcNow,
+            Partial = true,
+            Trouble = session.Client.Trouble
+        }));
 
         return diagnostics;
     }
@@ -292,6 +297,43 @@ public sealed class LanguageServerService : ILanguageServerService
     {
         foreach (var client in _clients.Values)
             await client.Client.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks each server of the file. What goes wrong with a server is not the tool call's fault and does not fail it.
+    /// </summary>
+    /// <returns>The servers that run and did not do it. One that ended is recorded as unavailable instead.</returns>
+    private async ValueTask<IReadOnlyList<ClientSession>> WithServersAsync(
+        string path,
+        Func<ClientSession, ValueTask> use,
+        CancellationToken cancellationToken)
+    {
+        var failed = new List<ClientSession>();
+        foreach (var session in await EnsureClientsForDocumentAsync(path, cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                await use(session).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+                exception is IOException or InvalidOperationException or NotSupportedException or TimeoutException or OperationCanceledException)
+            {
+                if (session.Client.Ended is { } ended)
+                    await DropAsync(session, ended).ConfigureAwait(false);
+                else
+                    failed.Add(session);
+            }
+        }
+        return failed;
+    }
+
+    /// <summary>Lets go of a server that ended. It is started again after a while and not at once: it may end every time.</summary>
+    private async ValueTask DropAsync(ClientSession session, string reason)
+    {
+        if (!_clients.TryRemove(new KeyValuePair<string, ClientSession>(CreateClientKey(session.Definition.Id, session.Root), session)))
+            return;
+        RecordUnavailable(session.Definition.Id, session.Root, reason, again: true);
+        await session.Client.DisposeAsync().ConfigureAwait(false);
     }
 
     private async ValueTask<IReadOnlyList<ClientSession>> EnsureClientsForDocumentAsync(
@@ -315,12 +357,16 @@ public sealed class LanguageServerService : ILanguageServerService
         CancellationToken cancellationToken)
     {
         var key = CreateClientKey(candidate.Definition.Id, candidate.Root);
-        if (_clients.TryGetValue(key, out var existing))
-            return existing;
-
         var unavailableKey = CreateUnavailableKey(candidate.Definition.Id, candidate.Root);
+        if (_clients.TryGetValue(key, out var existing))
+        {
+            if (existing.Client.Ended is not { } ended)
+                return existing;
+            await DropAsync(existing, ended).ConfigureAwait(false);
+        }
+
         if (_unavailable.TryGetValue(unavailableKey, out var unavailable) &&
-            (!unavailable.NotFound || DateTimeOffset.UtcNow - unavailable.LastAttemptedAt < LookAgainAfter))
+            (!unavailable.TryAgain || DateTimeOffset.UtcNow - unavailable.LastAttemptedAt < LookAgainAfter))
             return null;
 
         var startup = _startupTasks.GetOrAdd(key, _ => StartClientAsync(candidate, key, unavailableKey, cancellationToken));
@@ -367,7 +413,13 @@ public sealed class LanguageServerService : ILanguageServerService
 
             if (launch is null)
             {
-                RecordUnavailable(candidate, unavailableKey, tools.Explain(), notFound: true);
+                RecordUnavailable(candidate.Definition.Id, candidate.Root, tools.Explain(), again: true);
+                return null;
+            }
+            if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } processes &&
+                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, cancellationToken).ConfigureAwait(false))
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
                 return null;
             }
 
@@ -399,7 +451,15 @@ public sealed class LanguageServerService : ILanguageServerService
                 initialization,
                 _processExecution,
                 _workspace);
-            await client.StartAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await client.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
             var session = new ClientSession(candidate.Definition, candidate.Root, client);
             _clients[key] = session;
             _unavailable.TryRemove(unavailableKey, out _);
@@ -412,7 +472,7 @@ public sealed class LanguageServerService : ILanguageServerService
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or TimeoutException or OperationCanceledException)
         {
-            RecordUnavailable(candidate, unavailableKey, ex.Message);
+            RecordUnavailable(candidate.Definition.Id, candidate.Root, ex.Message);
             return null;
         }
         finally
@@ -457,15 +517,15 @@ public sealed class LanguageServerService : ILanguageServerService
         return (launch with { Environment = variables }, initialization with { WorkspaceConfiguration = configuration });
     }
 
-    private void RecordUnavailable(ResolvedLanguageServerCandidate candidate, string unavailableKey, string reason, bool notFound = false)
+    private void RecordUnavailable(string serverId, string root, string reason, bool again = false)
     {
-        _unavailable[unavailableKey] = new LanguageServerUnavailableServer
+        _unavailable[CreateUnavailableKey(serverId, root)] = new LanguageServerUnavailableServer
         {
-            ServerId = candidate.Definition.Id,
-            Root = candidate.Root,
+            ServerId = serverId,
+            Root = root,
             ConfigVersion = _options.ConfigVersion,
             Reason = reason,
-            NotFound = notFound,
+            TryAgain = again,
             LastAttemptedAt = DateTimeOffset.UtcNow
         };
     }

@@ -44,6 +44,7 @@ internal sealed class AgentOperationNotificationAdapter : IDisposable
             operation.Address.AgentId, evt.SessionId, evt.ThreadId, evt.ThreadExecutionId);
 
         var excluded = terminal && !policy.IncludeTerminal ? AgentNotificationSuppressionReasons.TerminalDisabled
+            : terminal && operation.Completion is { AlreadyAnswered: true } ? AgentNotificationSuppressionReasons.AlreadyAnswered
             : inputRequired && !policy.IncludeInputRequired ? AgentNotificationSuppressionReasons.InputRequiredDisabled
             : !terminal && !inputRequired && !policy.IncludeProgress ? AgentNotificationSuppressionReasons.ProgressDisabled
             : null;

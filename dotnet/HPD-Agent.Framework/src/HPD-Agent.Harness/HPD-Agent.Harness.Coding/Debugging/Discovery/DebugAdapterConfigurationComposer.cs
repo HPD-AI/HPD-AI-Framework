@@ -53,18 +53,42 @@ public sealed class BuiltInDebugAdapterConfigurationComposer : IDebugAdapterConf
         {
             writer.WriteStartObject();
             writer.WriteString("request", "launch");
-            if (descriptor.Id == "javascript") writer.WriteString("type", "pwa-node");
-            if (descriptor.Id == "rdbg") writer.WriteString("type", "rdbg");
+            if (descriptor.Id == "javascript")
+            {
+                writer.WriteString("type", "pwa-node");
+                writer.WriteString("console", "internalConsole");
+                writer.WriteString("outputCapture", "std");
+                // One program is one session here.
+                writer.WriteBoolean("autoAttachChildProcesses", false);
+            }
+            if (descriptor.Id == "rdbg")
+            {
+                writer.WriteString("type", "rdbg");
+                // It and its client name the files alike. Otherwise it knows none, and refuses every breakpoint in one.
+                writer.WriteBoolean("localfs", true);
+            }
             if (descriptor.Id == "debugpy")
             {
                 writer.WriteBoolean("justMyCode", false);
                 writer.WriteString("console", "internalConsole");
             }
+            if (descriptor.Id == "lldb-dap")
+            {
+                // It fixes the program's addresses otherwise, which a container does not allow.
+                writer.WriteBoolean("disableASLR", false);
+                writer.WriteStartArray("initCommands");
+                writer.WriteStringValue("settings set target.disable-aslr false");
+                writer.WriteEndArray();
+            }
             if (descriptor.Id == "delve")
+            {
+                // The program's output comes with the protocol, and not into the debugger's own.
+                writer.WriteString("outputMode", "remote");
                 writer.WriteString("mode",
                     configuration.SemanticTargetKind is DebugTargetKind.ProjectDirectory or DebugTargetKind.SourceFile
                         ? "debug"
                         : "exec");
+            }
             writer.WriteString("program", configuration.Target);
             writer.WriteString("cwd", configuration.WorkingDirectory);
             if (configuration.Arguments is { } arguments)
@@ -112,7 +136,12 @@ public sealed class BuiltInDebugAdapterConfigurationComposer : IDebugAdapterConf
             writer.WriteStartObject();
             writer.WriteString("request", "attach");
             if (descriptor.Id == "javascript") writer.WriteString("type", "pwa-node");
-            if (descriptor.Id == "rdbg") writer.WriteString("type", "rdbg");
+            if (descriptor.Id == "rdbg")
+            {
+                writer.WriteString("type", "rdbg");
+                // It and its client name the files alike. Otherwise it knows none, and refuses every breakpoint in one.
+                writer.WriteBoolean("localfs", true);
+            }
             if (descriptor.Id == "debugpy") writer.WriteBoolean("justMyCode", false);
             if (descriptor.Id == "delve") writer.WriteString("mode", "local");
             writer.WriteString("cwd", configuration.WorkingDirectory);
@@ -187,7 +216,6 @@ public static class DebugAdapterSemanticPlanExtensions
         DebugAdapterDescriptor descriptor,
         DebugAdapterResolutionContext resolution,
         DebugSemanticAttachConfiguration configuration,
-        string? endpointId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -197,7 +225,6 @@ public static class DebugAdapterSemanticPlanExtensions
         {
             Resolution = resolution,
             ProcessId = configuration.ProcessId,
-            EndpointId = endpointId,
             WorkingDirectory = configuration.WorkingDirectory,
             Configuration = adapterConfiguration
         }, cancellationToken);

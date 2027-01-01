@@ -4,10 +4,12 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging;
 
 internal static class DebugBreakpointProtocolApplier
 {
+    /// <param name="entryFunction">Where the program stops at its start. It is no breakpoint of the agent's, and is not kept as one.</param>
     public static async Task ApplyAllAsync(
         DebugSession session,
         DebugDesiredBreakpointSnapshot desired,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? entryFunction = null)
     {
         foreach (var group in desired.Source.GroupBy(x => x.Path, StringComparer.Ordinal))
         {
@@ -27,20 +29,23 @@ internal static class DebugBreakpointProtocolApplier
             session.AdapterBreakpoints.ReplaceSource(group.Key, group.ToArray(), response.Breakpoints);
         }
 
-        if (!desired.Function.IsEmpty)
+        if (!desired.Function.IsEmpty || entryFunction is not null)
         {
+            var entry = entryFunction is null || desired.Function.Any(x => x.Name == entryFunction && x.Condition is null && x.HitCondition is null)
+                ? []
+                : new[] { new DebugFunctionBreakpoint(entryFunction) };
             Require(session.Capabilities?.SupportsFunctionBreakpoints == true, "function");
             var response = await session.Protocol.SendAsync(DebugProtocolDescriptors.SetFunctionBreakpointsRequest,
                 new SetFunctionBreakpointsArguments
                 {
-                    Breakpoints = desired.Function.Select(x => new FunctionBreakpoint
+                    Breakpoints = desired.Function.Concat(entry).Select(x => new FunctionBreakpoint
                     {
                         Name = x.Name,
                         Condition = x.Condition,
                         HitCondition = x.HitCondition
                     }).ToList()
                 }, cancellationToken).ConfigureAwait(false);
-            session.AdapterBreakpoints.ReplaceFunction(desired.Function, response.Breakpoints);
+            session.AdapterBreakpoints.ReplaceFunction(desired.Function, [.. response.Breakpoints.Take(desired.Function.Length)]);
         }
 
         if (!desired.Exception.IsEmpty)

@@ -212,6 +212,8 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "create", "--pull", "never",
             "--label", $"io.hpd.provider={DockerContainersProviderDescriptor.ProviderId.Value}",
             "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev",
+            // On the disk, for what the sandboxes write in their home folders. It is removed with the container.
+            "--volume", "/var/tmp",
             "--network", "none",
             "--security-opt", "no-new-privileges",
             "--security-opt", "seccomp=" + SecurityProfiles.WriteSeccomp(state.WorkloadStateRoot, "container-sandbox.json"),
