@@ -189,7 +189,9 @@ export function bridgePaths(tools) {
           bar(`the voice arrives, ${direction}`, 'its tone, louder than 300', { amplitude: loud(voice, VOICE), samples: voice.length }, loud(voice, VOICE) > 300);
         } else {
           const beeps = other.shown.beeps.filter(at => at >= early.at);
-          bar(`the voice arrives, ${direction}`, 'a beep a second', { beeps: beeps.length }, beeps.length >= 15);
+          // A page that draws slower beeps less often: its beeps are at its pictures. One may be on its way at either end.
+          const made = a.shown.own.beeps.filter(at => at >= early.at && at < late.at).length;
+          bar(`the voice arrives, ${direction}`, 'every beep made, but for one at each end', { beeps: beeps.length, made }, made >= 8 && beeps.length >= made - 2);
         }
         bar(`the screen's sound arrives, ${direction}`, 'its tone, louder than 300', { amplitude: loud(sound, SCREEN_SOUND), samples: sound.length }, loud(sound, SCREEN_SOUND) > 300);
       }
@@ -244,6 +246,7 @@ export function bridgePaths(tools) {
       const heard = now.phoneHeard.slice(-20);
       bar('the voice passes, browser to phone', '440 Hz at >= 15 dB', { medianSnrDb: round(median(heard.map(h => h[1])), 1), amplitude: round(median(heard.map(h => h[2])), 0) },
         heard.length >= 10 && median(heard.map(h => h[1])) >= 15);
+      note('the bridge', now.statistics);
       const page = await a.heard('remote', Date.now() - 3000);
       bar('the voice passes, phone to browser', '600 Hz, louder than 300', { amplitude: loud(page, PHONE) }, loud(page, PHONE) > 300);
       const sent = video(await a.report(), 'outbound-rtp');
@@ -388,9 +391,15 @@ export function bridgePaths(tools) {
 
       await post('/net/cut?media=true&signaling=false');
       if (said) await a.run('network', false);
-      await sleep(25000);
+      await sleep(5000);
+      const dark = await bytes();
+      await sleep(20000);
       await a.collect();
       await b.collect();
+      const stillDark = await bytes();
+      // The other page goes on getting the last picture once a second.
+      bar(`${label}: nothing reaches the page while it is cut`, '0 bytes of pictures from 5 s on', { down: stillDark.down - dark.down, toTheOther: stillDark.across - dark.across },
+        stillDark.down === dark.down);
       await post('/net/cut?media=false&signaling=false');
       const mendedAt = Date.now();
       if (said) await a.run('network', true);

@@ -307,11 +307,10 @@ internal sealed class BridgeHarness : ICallBridgeTap
             {
                 short[] window = held.Take(frame.Format.SampleRate / 5).ToArray();
                 held.RemoveRange(0, window.Length / 2);
-                (double snr, double amplitude) = SipBridge.SineSnr(window, frame.Format.SampleRate, 440);
+                (double snr, double amplitude) = SipBridge.OwnTone(window, frame.Format.SampleRate, 440);
                 lock (gate)
                 {
-                    // Silence has no ratio, and JSON has no infinity.
-                    phoneHeard.Add([Now(), double.IsFinite(snr) ? snr : -120, amplitude]);
+                    phoneHeard.Add([Now(), snr, amplitude]);
                 }
             }
         }

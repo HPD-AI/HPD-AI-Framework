@@ -612,36 +612,14 @@ internal sealed class VideoProbe(Call call, bool readCameraAtStart)
                 short[] l = [.. left.Take(rate / 5)], r = [.. right.Take(rate / 5)];
                 left.RemoveRange(0, rate / 10);
                 right.RemoveRange(0, rate / 10);
-                (double leftSnr, double leftOwn) = OwnTone(l, rate, PageLeft);
-                (double rightSnr, double rightOwn) = OwnTone(r, rate, PageRight);
+                (double leftSnr, double leftOwn) = SipBridge.OwnTone(l, rate, PageLeft);
+                (double rightSnr, double rightOwn) = SipBridge.OwnTone(r, rate, PageRight);
                 windows.Add(
                 [
                     now, leftSnr, Math.Round(leftOwn), Math.Round(SipBridge.SineSnr(l, rate, PageRight).Amplitude),
                     rightSnr, Math.Round(rightOwn), Math.Round(SipBridge.SineSnr(r, rate, PageLeft).Amplitude)
                 ]);
             }
-        }
-
-        // A browser may play a tone a little faster or slower than it was made, which against the exact frequency would count as
-        // noise (video-watch.js, tone): it is looked for within 0.5 %, to 0.05 Hz.
-        private static (double Snr, double Amplitude) OwnTone(short[] samples, int rate, double frequency)
-        {
-            double low = frequency * 0.995, high = frequency * 1.005;
-            while (high - low > 0.05)
-            {
-                double third = (high - low) / 3;
-                if (SipBridge.SineSnr(samples, rate, low + third).Snr < SipBridge.SineSnr(samples, rate, high - third).Snr)
-                {
-                    low += third;
-                }
-                else
-                {
-                    high -= third;
-                }
-            }
-
-            (double snr, double amplitude) = SipBridge.SineSnr(samples, rate, (low + high) / 2);
-            return (double.IsFinite(snr) ? Math.Round(snr, 2) : -99, amplitude);
         }
 
         public object Status(CallAudio audio, int windowSince, int beepSince) => new

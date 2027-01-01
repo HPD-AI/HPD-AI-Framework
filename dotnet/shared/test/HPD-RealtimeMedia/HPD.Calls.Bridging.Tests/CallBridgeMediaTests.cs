@@ -367,6 +367,65 @@ public sealed class CallBridgeMediaTests
     }
 
     [Fact]
+    public async Task PicturesThatLeaveAtOnce_KeepTheSpacingTheyWereCapturedWith()
+    {
+        var time = new TestTimeProvider();
+        var leases = new Leases();
+        await using var a = new MediaCall("a", leases, time);
+        await using var b = new MediaCall("b", leases, time);
+        b.Voice.Sent.Hold = true;
+        await using CallBridge bridge = await StartAsync(a, b);
+
+        a.Voice.Say(1000);
+        a.Camera.Show(1, 1005);
+        await TickAsync(time, bridge);
+        b.Voice.Sent.Send();
+        await UntilAsync(() => b.Camera.Count == 1, () => time.Advance(PairClock.Tick));
+
+        // Two more are held for a sound that leaves late: they leave together.
+        a.Voice.Say(1020);
+        a.Voice.Say(1040);
+        a.Voice.Say(1060);
+        await UntilAsync(() => b.Voice.Sent.Frames == 4);
+        a.Camera.Show(2, 1038);
+        a.Camera.Show(3, 1071);
+        await TickAsync(time, bridge);
+        Assert.Equal(1, b.Camera.Count);
+        for (int i = 0; i < 3; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(20));
+            b.Voice.Sent.Send();
+        }
+
+        await UntilAsync(() => b.Camera.Count == 3, () => time.Advance(PairClock.Tick));
+        TimeSpan[] stamps = [.. b.Camera.SentCaptureTimes.Select(stamp => stamp!.Value)];
+        Assert.InRange((stamps[2] - stamps[1]).TotalMilliseconds, 30, 40);
+    }
+
+    [Fact]
+    public void Spacing_FollowsADelayThatGrows_AndBeginsAnewAfterAPause()
+    {
+        var spacing = new CallBridgeLane.PictureSpacing();
+        static TimeSpan Ms(double value) => TimeSpan.FromMilliseconds(value);
+        Assert.Equal(Ms(3000), spacing.Place(Ms(1000), Ms(3000)));
+
+        // Three that were held up leave together, the last one on time.
+        Assert.InRange(spacing.Place(Ms(1033), Ms(3100)), Ms(3033), Ms(3038));
+        Assert.InRange(spacing.Place(Ms(1067), Ms(3100)), Ms(3067), Ms(3073));
+        Assert.Equal(Ms(3100), spacing.Place(Ms(1100), Ms(3100)));
+
+        // 100 ms more from here on: followed within two seconds, and never stamped later than it leaves.
+        for (int i = 1; i <= 60; i++)
+        {
+            TimeSpan now = Ms(3200 + (33 * i)), stamp = spacing.Place(Ms(1100 + (33 * i)), now);
+            Assert.InRange(now - stamp, TimeSpan.Zero, Ms(100));
+            Assert.True(i < 60 || now - stamp < Ms(5));
+        }
+
+        Assert.Equal(Ms(9000), spacing.Place(Ms(3200), Ms(9000)));
+    }
+
+    [Fact]
     public async Task APicture_WaitsNeitherForASoundThatIsDroppedNorForOneThatPaused_AndHalfASecondAtMost()
     {
         var time = new TestTimeProvider();

@@ -36,6 +36,8 @@ internal sealed class CallBridgeLane
     private bool wrote;
     private int offs;
 
+    private readonly PictureSpacing spacing = new();
+
     private IAudioSink? chain;
     private Heard? heard;
     private AudioFormat chainInput;
@@ -361,7 +363,7 @@ internal sealed class CallBridgeLane
                 // Asked again under the gate: an end that comes after this finds the picture written.
                 if (fromPicture.State.CanReceive)
                 {
-                    taken = to.TryWrite(toPicture, pair.Stamp(picture));
+                    taken = to.TryWrite(toPicture, Stamp(picture));
                     if (taken)
                     {
                         wrote = true;
@@ -377,6 +379,17 @@ internal sealed class CallBridgeLane
                 picture.Dispose();
             }
         }
+    }
+
+    // On the machine's clock, as the sound is, and with the spacing of its capture.
+    private OwnedVideoFrame Stamp(in OwnedVideoFrame picture)
+    {
+        TimeSpan now = clock.GetElapsedTime(0, clock.GetTimestamp());
+        return new()
+        {
+            Frame = picture.Frame with { CaptureTime = picture.Frame.CaptureTime is { } captured ? spacing.Place(captured, now) : now },
+            Lease = picture.Lease
+        };
     }
 
     // The chain for frames in this format, built on first use or when the format changes; null when it cannot be converted.
@@ -471,6 +484,31 @@ internal sealed class CallBridgeLane
             {
                 pair.Written(end - TimeSpan.FromTicks(heldTicks), duration);
             }
+        }
+    }
+
+    /// <summary>
+    /// Gives pictures that leave the spacing they were captured with. Several may leave at once, because they arrived so or waited
+    /// for the same sound; stamped with the time now, the sender would take them for a source that is too fast and skip some.
+    /// </summary>
+    internal sealed class PictureSpacing
+    {
+        /// <summary>A picture later than this beside the ones before it is not late but the first of a new time, as after a pause.</summary>
+        public static readonly TimeSpan LongestLateness = TimeSpan.FromMilliseconds(250);
+
+        // From a picture's capture to when it leaves, for the ones that are not late.
+        private TimeSpan? usual;
+
+        /// <summary>Gets the time the picture is to be stamped with: the time now, less how late it is beside the ones before it.</summary>
+        public TimeSpan Place(TimeSpan captured, TimeSpan now)
+        {
+            TimeSpan transit = now - captured;
+
+            // Follows a longer way slowly, as when the sound that is waited for is held longer.
+            usual = usual is { } before && transit >= before && transit - before <= LongestLateness
+                ? before + ((transit - before) / 16)
+                : transit;
+            return captured + usual.Value;
         }
     }
 

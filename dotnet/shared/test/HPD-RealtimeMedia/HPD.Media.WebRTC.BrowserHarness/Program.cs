@@ -759,6 +759,30 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         return (present.Count == 0 ? null : present[present.Count / 2], present.Count, samples.Length / (double)rate);
     }
 
+    /// <summary>
+    /// <see cref="SineSnr"/> at the tone's own frequency. A browser may play a tone a little faster or slower than it was made, which
+    /// against the exact frequency would count as noise (video-watch.js, tone): it is looked for within 0.5 %, to 0.05 Hz.
+    /// </summary>
+    internal static (double Snr, double Amplitude) OwnTone(short[] samples, int rate, double frequency)
+    {
+        double low = frequency * 0.995, high = frequency * 1.005;
+        while (high - low > 0.05)
+        {
+            double third = (high - low) / 3;
+            if (SineSnr(samples, rate, low + third).Snr < SineSnr(samples, rate, high - third).Snr)
+            {
+                low += third;
+            }
+            else
+            {
+                high -= third;
+            }
+        }
+
+        (double snr, double amplitude) = SineSnr(samples, rate, (low + high) / 2);
+        return (double.IsFinite(snr) ? Math.Round(snr, 2) : -99, amplitude);
+    }
+
     /// <summary>The SNR (dB) of a window against its least-squares sinusoid at <paramref name="frequency"/> plus DC, and the fitted amplitude.</summary>
     internal static (double Snr, double Amplitude) SineSnr(ReadOnlySpan<short> samples, int rate, double frequency)
     {
