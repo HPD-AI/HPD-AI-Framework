@@ -14,6 +14,7 @@ internal static partial class WindowsLaunchSecurity
     private const uint JobListAttribute = 0x0002000D;
     private const uint HandleListAttribute = 0x00020002;
     private const uint SecurityCapabilitiesAttribute = 0x00020009;
+    private const uint SecurityEnvironmentAttribute = 0x00020023;
     private const uint UseStandardHandles = 0x100;
     private const uint CapabilityEnabled = 0x4;
     private const uint DesktopAllAccess = 0x01FF;
@@ -29,14 +30,16 @@ internal static partial class WindowsLaunchSecurity
         IReadOnlyDictionary<string, string> environment,
         WindowsStandardHandles? standardHandles = null,
         WindowsAppContainerProfile? appContainer = null,
-        string? sharedDesktop = null)
+        string? sharedDesktop = null,
+        WindowsContainer? container = null)
     {
-        // A restricted token or an AppContainer confines the process. Neither is allowed only to place a trusted
+        // A restricted token, an AppContainer or a container confines the process. None is allowed only to place a trusted
         // process (the desktop unit's computer helper) on a unit's shared desktop.
-        if (token is not null && appContainer is not null)
-            throw new ArgumentException("Supply either a restricted token or an AppContainer profile, not both.");
-        if (token is null && appContainer is null && sharedDesktop is null)
-            throw new ArgumentException("Supply a restricted token, an AppContainer profile, or a shared desktop.");
+        int confined = (token is null ? 0 : 1) + (appContainer is null ? 0 : 1) + (container is null ? 0 : 1);
+        if (confined > 1)
+            throw new ArgumentException("Supply a restricted token, an AppContainer profile or a container, and only one of them.");
+        if (confined == 0 && sharedDesktop is null)
+            throw new ArgumentException("Supply a restricted token, an AppContainer profile, a container, or a shared desktop.");
         if (!Path.IsPathFullyQualified(executable) || !Path.IsPathFullyQualified(workingDirectory))
             throw new ArgumentException("The executable and working directory must be absolute paths.");
         if (commandLine.Contains('\0'))
@@ -65,7 +68,7 @@ internal static partial class WindowsLaunchSecurity
             // Attach the job at creation so a host crash cannot strand a suspended child.
             nuint bytes = 0;
             int attributeCount = standardHandles is null ? 1 : 2;
-            if (appContainer is not null)
+            if (appContainer is not null || container is not null)
                 attributeCount++;
             InitializeProcThreadAttributeList(IntPtr.Zero, attributeCount, 0, ref bytes);
             if (bytes == 0)
@@ -75,6 +78,7 @@ internal static partial class WindowsLaunchSecurity
             ProcessInformation child;
             bool initialized = false;
             bool jobRetained = false;
+            bool containerRetained = false;
             try
             {
                 initialized = InitializeProcThreadAttributeList(attributes, attributeCount, 0, ref bytes);
@@ -87,6 +91,16 @@ internal static partial class WindowsLaunchSecurity
                     (IntPtr)(&jobHandle), (nuint)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the Windows launch job.");
+                }
+
+                IntPtr containerHandle = IntPtr.Zero;
+                if (container is not null)
+                {
+                    container.DangerousAddRef(ref containerRetained);
+                    containerHandle = container.DangerousGetHandle();
+                    if (!UpdateProcThreadAttribute(attributes, 0, SecurityEnvironmentAttribute,
+                        (IntPtr)(&containerHandle), (nuint)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the container of a Windows process.");
                 }
 
                 // The streams and their client handles stay alive until process creation completes.
@@ -164,6 +178,8 @@ internal static partial class WindowsLaunchSecurity
                 Marshal.FreeHGlobal(attributes);
                 if (jobRetained)
                     job.DangerousRelease();
+                if (containerRetained)
+                    container!.DangerousRelease();
             }
 
             using var thread = new SafeFileHandle(child.Thread, ownsHandle: true);
