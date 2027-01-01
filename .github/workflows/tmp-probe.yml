@@ -1,28 +1,50 @@
-# Temporary: how programs in a container end, and the tests of the local environment in one.
+# Temporary: the tests of the local environment in Windows 11 on x64, in a virtual machine.
 name: tmp windows probe
 on:
   push:
     branches: [hpd/loving-pasteur-78m725]
     paths: [".github/workflows/tmp-probe.yml"]
-permissions: { contents: read }
+permissions:
+  contents: read
 concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
 jobs:
-  tests:
-    strategy: { fail-fast: false, matrix: { machine: [windows-11-arm, windows-latest] } }
-    name: tests ${{ matrix.machine }}
-    runs-on: ${{ matrix.machine }}
-    timeout-minutes: 9
-    defaults: { run: { working-directory: dotnet, shell: bash } }
-    env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1" }
+  payload:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: "10.0.x\n11.0.x" }
-      - run: >-
-          dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
-          -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
-      - run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0 --logger "console;verbosity=normal"
-      - if: ${{ !cancelled() }}
-        run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
-# 2
-# 3
+      - run: |
+          mkdir C:\p | Out-Null
+          dotnet run --file dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs -- --output-root dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+          dotnet publish dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -c Release -f net10.0 -o C:\p\tests; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") C:\p\pyprobe
+          Copy-Item -Recurse (Split-Path (Get-Command node).Source) C:\p\probenode
+          Copy-Item -Recurse "$env:ProgramFiles\Git" C:\p\Git
+          Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile i.ps1; ./i.ps1 -Channel 10.0 -InstallDir C:\p\dotnet
+          node --version; tar.exe -czf payload.tgz -C C:\p .; (Get-Item payload.tgz).Length / 1MB
+      - uses: actions/upload-artifact@v4
+        with: { name: payload, path: payload.tgz, retention-days: 1, compression-level: 0 }
+  vm:
+    needs: payload
+    strategy: { fail-fast: false, matrix: { machine: [a, b] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: payload, path: www }
+      - name: Windows
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf genisoimage socat imagemagick >/dev/null
+          curl -sSL --retry 3 -o win.iso "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"; ls -l win.iso
+          mkdir cd shots; cp dotnet/HPD-Environment.Framework/test/Probe/vm/{autounattend.xml,start.ps1,run.ps1,tests.ps1} cd/
+          sed -i "s/@PASSWORD@/Aa1$(openssl rand -hex 10)/g" cd/autounattend.xml
+          genisoimage -quiet -J -r -V SETUP -o setup.iso cd
+          (cd www && nohup python3 ../dotnet/HPD-Environment.Framework/test/Probe/vm/host.py > ../host.log 2>&1 &)
+          bash dotnet/HPD-Environment.Framework/test/Probe/vm/vm.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.machine }}", path: shots, retention-days: 3 }
