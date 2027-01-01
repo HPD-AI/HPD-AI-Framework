@@ -149,7 +149,7 @@ internal static class Escapes
         {
             ("default", null), // as most programs make one
             ("docker", $"D:P(A;;GA;;;BA)(A;;GA;;;SY)(A;;GA;;;{user})"), // the engine: administrators and its group
-            ("ssh", "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019b;;;AU)"), // the agent with the keys: whoever is logged in
+            ("ssh", $"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x12019b;;;AU)(A;;GA;;;{user})"), // the agent with the keys: whoever is logged in
             ("everyone", "D:P(A;;GA;;;WD)"),
             ("everyone-low", "D:P(A;;GA;;;WD)S:(ML;;NW;;;LW)"),
             ("open", "D:P(A;;GA;;;WD)(A;;GA;;;AC)S:(ML;;NW;;;LW)"), // the control: open to sandboxes on purpose

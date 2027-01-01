@@ -14,8 +14,8 @@ try {
   if (Test-Path C:\Users\Public\works) { Say 'finished'; curl.exe -s -X POST "$there/done"; return }
 
   $round = 1 + [int](Get-Content C:\round -ErrorAction SilentlyContinue); Set-Content C:\round $round
-  if ($round -gt 3) { Say 'MXC does not start, also with the updates'; curl.exe -s -X POST "$there/done"; return }
-  Say "MXC does not start yet: looking for updates, round $round"
+  if ($round -gt 3) { Say 'no folders by name only, also with the updates'; curl.exe -s -X POST "$there/done"; return }
+  Say "MXC does not have all of it yet: looking for updates, round $round"
   $session = New-Object -ComObject Microsoft.Update.Session
   $found = $session.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Software' and IsHidden=0").Updates
   $wanted = New-Object -ComObject Microsoft.Update.UpdateColl

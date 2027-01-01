@@ -7,6 +7,7 @@ on:
 permissions:
   contents: read
 concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
+# second round: before and after the updates
 jobs:
   payload:
     runs-on: windows-latest

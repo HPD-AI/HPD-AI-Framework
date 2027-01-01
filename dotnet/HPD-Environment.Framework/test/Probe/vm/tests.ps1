@@ -7,9 +7,10 @@ function Try-It($name, [scriptblock]$what) {
 New-Item -ItemType Directory -Force C:\probe-work | Out-Null
 $said = Try-It 'info' { "administrator: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))"; & $probe info }
 if ($said -notmatch 'start 1: \d+ ms, 0, hi') { return }
-[void](Try-It 'tools' { & $node "$env:ProgramFiles\probe\drive.mjs" tools parents })
+$all = $said -match '"BaseContainerSupportsEnumeratePaths":true'; $mode = if ($all) { 'parents' } else { 'drive' }
+[void](Try-It 'tools' { & $node "$env:ProgramFiles\probe\drive.mjs" tools $mode })
 [void](Try-It 'ways out' { & $probe escapes })
-[void](Try-It 'browsers' { & $node "$env:ProgramFiles\probe\drive.mjs" browsers parents shell,edge })
+[void](Try-It 'browsers' { & $node "$env:ProgramFiles\probe\drive.mjs" browsers $mode shell,edge })
 $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 foreach ($n in 'first', 'second') { [void](Try-It "powershell $n" { & $node "$env:ProgramFiles\probe\refused.mjs" "ps$n" $ps -NoProfile -NonInteractive -Command "cmd /c echo hi | Select-String hi" }) }
-Set-Content C:\Users\Public\works yes
+if ($all) { Set-Content C:\Users\Public\works yes }
