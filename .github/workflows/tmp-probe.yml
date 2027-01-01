@@ -1,0 +1,50 @@
+# Temporary: what sandboxes of Windows let a program open that belongs to others, and today's one with the administrator's step.
+name: tmp windows probe
+on:
+  push:
+    branches: [hpd/loving-pasteur-78m725]
+    paths: [".github/workflows/tmp-probe.yml"]
+permissions:
+  contents: read
+concurrency: { group: tmp-windows-probe, cancel-in-progress: true }
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: mxc, on: windows-11-arm, rid: win-arm64, from: . }
+          - { what: appcontainer, on: windows-latest, rid: win-x64, from: theirs }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.what == 'appcontainer'
+        with: { ref: 222a9d90d36378db89ad0d59581a0fdd819b4a8c, path: theirs }
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - name: Prepare
+        run: |
+          $to = "$env:ProgramFiles\probe"; $test = "dotnet/HPD-Environment.Framework/test"
+          if ('${{ matrix.what }}' -eq 'appcontainer') { Copy-Item -Recurse $test/Prepared theirs/$test/Prepared; Copy-Item $test/Probe/Attack.cs theirs/$test/Prepared; $project = "theirs/$test/Prepared" } else { $project = "$test/Probe" }
+          dotnet publish $project -c Release -r ${{ matrix.rid }} --self-contained -o "$to"
+          Copy-Item $test/Probe/tools/* $to
+          Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
+          Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
+          "RESULT node $(node --version)"
+      - name: Container
+        if: matrix.what == 'mxc'
+        timeout-minutes: 5
+        run: '& "$env:ProgramFiles\probe\probe.exe" attacks'
+      - name: AppContainer
+        if: matrix.what == 'appcontainer'
+        timeout-minutes: 11
+        run: |
+          $probe = "$env:ProgramFiles\probe\probe.exe"
+          & $probe attacks not-prepared
+          & $probe script | Set-Content -Encoding UTF8 setup.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup.ps1; "RESULT the step ended with $LASTEXITCODE"
+          & $probe attacks prepared
+          & $probe tools prepared
