@@ -45,9 +45,8 @@ public readonly struct Named<T> where T : class
 /// has changed is which optimizer it was, with which settings.
 /// </para>
 /// <para>
-/// <b>What is not saved:</b> caches, which are emptied by loading; the code of your steps and networks; and what an
-/// optimizer of your own keeps in fields rather than in its <see cref="Optimizer.Memory"/>, of which only the class name
-/// is checked. Where your loop is, such as which batch comes next, is yours to say, as progress.
+/// <b>What is not saved:</b> caches, which are emptied by loading; the code of your steps, networks and optimizers; and
+/// what an optimizer of your own changes in fields rather than in its <see cref="Optimizer.Memory"/>. Where your loop is, such as which batch comes next, is yours to say, as progress.
 /// </para>
 /// </remarks>
 public sealed class TrainingState

@@ -32,7 +32,7 @@ public sealed class ModuleGenerator : IIncrementalGenerator
     }
 
     /// <summary>File names of generated code must differ in more than case, so 'RNN' and 'Rnn' also get a different number.</summary>
-    private static string FileName(string network) => $"{network}.{network.Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619)):x8}.g.cs";
+    internal static string FileName(string network) => $"{network}.{network.Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619)):x8}.g.cs";
 
     private static References ReadReferences(Compilation compilation, CancellationToken cancel)
     {

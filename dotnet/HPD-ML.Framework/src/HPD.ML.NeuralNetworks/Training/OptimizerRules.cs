@@ -55,10 +55,11 @@ public sealed class OptimizerRules
     internal static void CheckInside(Optimizer optimizer)
     {
         if (optimizer is IRuledOptimizer)
-            throw new ArgumentException("An optimizer made with Optimizer.For cannot be one of the optimizers of another. Write all rules in one.");
+            throw new ArgumentException(
+                "An optimizer made with Optimizer.For cannot be one of the optimizers of another, or inside one. Write all rules in one.");
         if (optimizer.OnlyUsedRows)
             throw new ArgumentException(
-                "Set onlyUsedRows on Optimizer.For, and not OnlyUsedRows on one of the optimizers in it: it is said once for all.");
+                "Set OnlyUsedRows on the outer optimizer (onlyUsedRows of Optimizer.For), and not on one inside it: it is said once for all.");
     }
 }
 
@@ -66,13 +67,16 @@ public sealed class OptimizerRules
 internal interface IRuledOptimizer;
 
 /// <summary>Rules that have not met a network. It only gives the optimizer that has.</summary>
-internal sealed class UnboundOptimizer<TNet>(Optimizer otherwise, Action<OptimizerRules, TNet> use) : Optimizer, IRuledOptimizer
+internal sealed class UnboundOptimizer<TNet>(Optimizer otherwise, Action<OptimizerRules, TNet> use)
+    : Optimizer(otherwise.Given), IRuledOptimizer
     where TNet : Module
 {
     // For as long as the network is there.
     private readonly ConditionalWeakTable<Module, BoundOptimizer> _bound = [];
 
     private protected override string Named => $"Optimizer.For<{typeof(TNet).Name}>, otherwise {otherwise.Description}";
+
+    protected override string RecordedSettings => ""; // Named says it all
 
     private protected override Optimizer Bind(Module network)
     {
@@ -101,14 +105,15 @@ internal sealed class UnboundOptimizer<TNet>(Optimizer otherwise, Action<Optimiz
 internal sealed class BoundOptimizer : Optimizer, IRuledOptimizer
 {
     private readonly Module _network;
-    private readonly Optimizer _otherwise;
 
     // Each weight once, in the order of the network, with its name and its optimizer, which is null if it is frozen.
     private readonly OrderedDictionary<Weight, (string Name, Optimizer? By)> _assigned = [];
 
+    // Its own rate, the one told in the progress, is that of otherwise.
     public BoundOptimizer(Module network, Optimizer otherwise, OptimizerRules rules)
+        : base(otherwise.Given, [.. rules.Rules.Select(r => r.By).OfType<Optimizer>().Append(otherwise).Distinct()])
     {
-        (_network, _otherwise) = (network, otherwise);
+        _network = network;
         var parts = new ModuleParts();
         network.Describe(parts);
         var names = new OrderedDictionary<Weight, string>();
@@ -174,6 +179,8 @@ internal sealed class BoundOptimizer : Optimizer, IRuledOptimizer
             .GroupBy(a => a.By?.Description ?? "frozen")
             .Select(g => $"{g.Key} for {string.Join(", ", g.Select(a => a.Name))}"));
 
+    protected override string RecordedSettings => ""; // Named says it all
+
     public override string ToString()
         => string.Join(Environment.NewLine, _assigned.Select(a => $"{a.Value.Name}: {DescriptionOf(a.Key)}"));
 
@@ -193,19 +200,9 @@ internal sealed class BoundOptimizer : Optimizer, IRuledOptimizer
 
     private Optimizer By(Weight weight) => _assigned[weight].By!;
 
-    private IEnumerable<Optimizer> All => _assigned.Values.Select(a => a.By).OfType<Optimizer>().Append(_otherwise).Distinct();
-
-    internal override void Plan(long steps)
-    {
-        foreach (var optimizer in All)
-            optimizer.Plan(steps);
-    }
-
-    // The one told in the progress.
-    internal override Tensor? RateAt(Tensor count) => _otherwise.RateAt(count);
-
-    private protected override bool TakesRows(Weight weight) => By(weight).CanTakeRows(weight);
+    // Each weight has one of those inside, and only that one is asked.
+    internal override bool CanTakeRows(Weight weight) => By(weight).CanTakeRows(weight);
 
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
-        => By(memory.Weight).NewWeight(weight, gradient, memory);
+        => Next(By(memory.Weight), weight, gradient, memory);
 }

@@ -14,11 +14,9 @@ namespace HPD.ML.NeuralNetworks;
 /// Added to the root of the kept squares before dividing by it, so that a weight whose gradients are near 0 takes no large
 /// steps. Above 0.
 /// </param>
-public sealed class Adam(
-    Rate? rate = null, float slow = 0.9f, float decay = 0, float slowSize = 0.999f, float epsilon = 1e-8f) : Optimizer
+public sealed partial class Adam(
+    Rate? rate = null, float slow = 0.9f, float decay = 0, float slowSize = 0.999f, float epsilon = 1e-8f) : Optimizer(rate ?? 0.01f)
 {
-    private readonly Rate rate = rate ?? 0.01f;
-
     private readonly float slow = slow is >= 0 and < 1
         ? slow
         : throw new ArgumentOutOfRangeException(nameof(slow), slow, "Adam keeps a part from 0 to below 1. 0.9 is usual.");
@@ -35,24 +33,6 @@ public sealed class Adam(
         ? epsilon
         : throw new ArgumentOutOfRangeException(nameof(epsilon), epsilon, "Epsilon must be above 0. 1e-8 is usual.");
 
-    private long _steps; // of the run, from the ordinary loop
-
-    private Rate Now => _steps == 0 ? rate : rate.Over(_steps);
-
-    private protected override string Named
-        => FormattableString.Invariant($"Adam with rate {Now} and slow {slow:R}") +
-           (decay == 0 ? "" : FormattableString.Invariant($" and decay {decay:R}")) +
-           (slowSize == 0.999f ? "" : FormattableString.Invariant($" and slow size {slowSize:R}")) +
-           (epsilon == 1e-8f ? "" : FormattableString.Invariant($" and epsilon {epsilon:R}"));
-
-    internal override void Plan(long steps)
-    {
-        _steps = steps;
-        _ = Now; // so that a schedule that does not fit the run is refused before it starts
-    }
-
-    internal override Tensor RateAt(Tensor count) => Now.IsOneNumber ? Now.Peak : Now.At(count);
-
     protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
     {
         var mean = memory["mean"] = memory["mean"] * slow + gradient * (1 - slow);
@@ -64,7 +44,6 @@ public sealed class Adam(
         var step = Fair(mean, slow) / (Tensor.Sqrt(Fair(size, slowSize)) + epsilon);
         if (decay > 0 && memory.Decays)
             step += weight * decay;
-        var now = Now;
-        return weight - (now.IsOneNumber ? step * now.Peak : step * now.At(memory.Count));
+        return weight - step * memory.Rate;
     }
 }

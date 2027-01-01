@@ -20,7 +20,7 @@ public sealed class SplitLayerTests : IDisposable
     /// bias of the keys or of a bias before BatchNorm, makes steps of full size, in another direction on every number of
     /// devices.
     /// </summary>
-    private sealed class Momentum : Optimizer
+    private sealed class Momentum() : Optimizer(0.05f)
     {
         protected override Tensor Next(Tensor weight, Tensor gradient, Memory memory)
         {
@@ -207,6 +207,8 @@ public sealed class SplitLayerTests : IDisposable
     // One after another, so that the second takes what the first left on each device.
     [InlineData("out, then in", "batch", "own")]
     [InlineData("out, then in", "group", "muon")]
+    [InlineData("out", "batch", "sgd")]
+    [InlineData("out, then in", "group", "sgd")]
     public void Convolutions_SplitByChannels_Train(string how, string norm, string optimizer)
     {
         if (PjrtTests.Missing() is not null)
@@ -259,6 +261,7 @@ public sealed class SplitLayerTests : IDisposable
             {
                 "adam" => new Adam(0.01f),
                 "muon" => new Muon(0.01f),
+                "sgd" => new Sgd(0.05f, momentum: 0.9f),
                 _ => new Momentum()
             };
             var learn = new Step(

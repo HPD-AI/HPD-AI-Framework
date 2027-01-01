@@ -50,6 +50,15 @@ internal static class Errors
     public static readonly DiagnosticDescriptor OwnForward = Error("HPDNN020",
         "'{0}' declares a 'Forward' of its own, which would skip the call of the module. Name it 'Compute': the build writes the 'Forward' that calls it.");
 
+    public static readonly DiagnosticDescriptor OptimizerNotPartial = Optimizer("HPDNN021",
+        "Write 'partial class {0}', and not 'file', so that the build can record its settings");
+    public static readonly DiagnosticDescriptor OptimizerBadSetting = Optimizer("HPDNN022",
+        "The settings of '{0}' cannot be recorded, because its parameter '{1}' is of type {2}. Use a number, text, true/false, an enum, a Rate or an Optimizer.");
+    public static readonly DiagnosticDescriptor OptimizerSettingElsewhere = Optimizer("HPDNN023",
+        "Write the settings of '{0}' after its name, as in 'partial class {0}({1}) : Optimizer', so that they are recorded");
+
+    private static DiagnosticDescriptor Optimizer(string id, string text) => new(id, "This optimizer cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
+
     private static DiagnosticDescriptor Operation(string id, string text) => new(id, "This operation cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);
 
     private static DiagnosticDescriptor Error(string id, string text) => new(id, "This network cannot be built", text, "HPD.ML", DiagnosticSeverity.Error, true);

@@ -8,7 +8,7 @@ namespace HPD.ML.NeuralNetworks;
 /// <para>Steps are counted from 1. During warmup, step t of w has the rate peak × t / w. After it, with p the part of the
 /// way from step w to the last step n, (t − w) / (n − w), a cosine gives peak × (1 + cos(π p)) / 2 and a line gives
 /// peak × (1 − p). The last step, and every step after it, has the rate 0.</para>
-/// <para>Inside <see cref="Adam"/>, the step of a weight is the number of updates that it has had. So a step that was not
+/// <para>Inside an <see cref="Optimizer"/>, the step of a weight is the number of updates that it has had. So a step that was not
 /// applied does not move the schedule, and a checkpoint holds where it is.</para>
 /// </remarks>
 public sealed record Rate
