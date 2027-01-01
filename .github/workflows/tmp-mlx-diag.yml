@@ -20,9 +20,11 @@ jobs:
             10.0.x
             11.0.x
       - uses: ./dotnet/HPD-ML.Framework/eng/mlx
-      - name: Measure
+      - name: MLX tests, and the memory test again and again
         run: |
-          export HPD_ML_MLX="$PWD/artifacts/mlx/osx-arm64" HPD_ML_MLX_GPU=1 HPD_DIAG="$RUNNER_TEMP/diag.txt"
-          dotnet test test/HPD.ML.NeuralNetworks.Mlx.Tests -c Release -f net10.0 --filter "FullyQualifiedName~MlxRecomputeTests.Diagnose" || true
-          sysctl -n machdep.cpu.brand_string hw.memsize
-          cat "$HPD_DIAG"
+          export HPD_ML_MLX="$PWD/artifacts/mlx/osx-arm64" HPD_ML_MLX_GPU=1
+          project=test/HPD.ML.NeuralNetworks.Mlx.Tests
+          for f in net10.0 net11.0; do dotnet test $project -c Release -f $f; done
+          for i in 1 2 3 4 5 6 7 8; do
+            dotnet test $project -c Release -f net10.0 --no-build --filter FullyQualifiedName~MlxRecomputeTests
+          done
