@@ -12,12 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [container, "tools control,account", "tools srt", "tools srt+loopback", "browsers srt", "tools mxc", "pages mxc"]
+        what: ["tools srt", "tools srt+loopback", "browsers srt"]
         on: [windows-latest]
         include:
           - { what: "tools mxc", on: windows-11-arm }
+          - { what: "pages mxc", on: windows-11-arm }
+          - { what: "pages control", on: windows-11-arm }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 11
+    timeout-minutes: 13
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4

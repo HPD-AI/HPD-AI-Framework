@@ -14,7 +14,7 @@ const other = net.createServer(s => { s.on('error', () => {}); s.end('secret'); 
 let n = 0, srt;
 const where = process.argv[3] ?? '', kind = where.split(' ')[0]; // srt, srt+loopback, mxc
 if (/^(srt|mxc)/.test(kind)) {
-  const config = { network: { allowedDomains: allowed, deniedDomains: [], ...(kind.includes('loopback') && { allowLocalBinding: true }), ...(process.argv[2] !== 'tools' && { httpProxyPort: 60080 }) }, filesystem: { denyRead: [], allowWrite: ['C:\\probe-work'], denyWrite: [] }, windows: { backend: kind === 'mxc' ? 'mxc' : 'srt-win' } };
+  const config = { network: { allowedDomains: allowed, deniedDomains: [], ...(kind.includes('loopback') && { allowLocalBinding: true }), ...(process.argv[2] !== 'tools' && { httpProxyPort: 60080 }) }, filesystem: { denyRead: [], allowWrite: ['C:\\probe-work'], denyWrite: [] }, windows: { backend: kind === 'mxc' ? 'mxc' : 'srt-win', ...(kind !== 'mxc' && { srtWin: { path: 'C:\\srt\\node_modules\\@anthropic-ai\\sandbox-runtime\\vendor\\srt-win\\x64\\srt-win.exe' } }) } };
   fs.mkdirSync('C:\\probe-work', { recursive: true });
   try { srt = (await import('file:///C:/srt/node_modules/@anthropic-ai/sandbox-runtime/dist/index.js')).SandboxManager; await srt.initialize(config); console.log('RESULT ' + kind + ' initialized'); }
   catch (e) { console.log(`RESULT ${kind} DOES NOT START HERE: ${e.code ?? ''} ${e.message}`.replace(/\r?\n/g, ' | ').slice(0, 900)); process.exit(0); }
@@ -35,14 +35,14 @@ async function run(account, token, program, args) {
   c.on('exit', x => c.code = x); return c;
 }
 const stop = c => new Promise(ok => c.code !== undefined ? ok() : !c.pid ? (c.kill?.(), ok()) : spawn('taskkill', ['/pid', c.pid, '/t', '/f'], { stdio: 'ignore' }).on('exit', ok));
-globalThis.setTimeout(() => { console.log('RESULT stopped: out of time'); process.exit(0); }, 300000);
+globalThis.setTimeout(() => { console.log('RESULT stopped: out of time'); process.exit(0); }, 420000);
 const part = process.argv[3]?.split(',');
 const tail = s => s.replace(/\r?\n/g, ' | ').slice(-330);
 
 if (process.argv[2] !== 'browsers') {
   const names = fs.readdirSync('C:\\Program Files\\probe').filter(x => x.endsWith('.cmd') && x.startsWith('page-') === (process.argv[2] === 'pages')).sort();
   const jobs = []; for (const [where, account] of [[kind, srt ? kind : null], ['control', null], ['account', 'hpdstrict'], ['account+token', 'hpdstrict'], ['account+loopback', 'hpdloop']]) if (!part || part.includes(where)) for (const t of names) jobs.push([where, account, t]);
-  await Promise.all([0, 1, 2, 3].map(async () => { for (let j; j = jobs.shift();) {
+  await Promise.all((kind === 'mxc' ? [0] : [0, 1, 2, 3]).map(async () => { for (let j; j = jobs.shift();) {
     const [where, account, t] = j, file = 'C:\\Program Files\\probe\\' + t, from = Date.now(); let c;
     if (account) c = await run(account, where.includes('token') ? 'medium' : 'plain', 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', file]);
     else { c = spawn('cmd.exe', ['/d', '/c', file], { env: { ...process.env, TEMP: folder('control') } }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); }
