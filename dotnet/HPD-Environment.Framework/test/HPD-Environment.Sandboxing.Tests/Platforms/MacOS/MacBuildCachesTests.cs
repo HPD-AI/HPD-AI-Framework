@@ -43,11 +43,11 @@ public sealed class MacBuildCachesTests : IDisposable
     public void Go_HasItsOwnModules_OnlyWhereItCanGetThem()
     {
         Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
-        Assert.True(Variables().ContainsKey("GOMODCACHE"));
-        Assert.False(Variables(internet: false).ContainsKey("GOMODCACHE"));
-        Assert.False(Variables(internet: true, ("GOPRIVATE", "git.example.com")).ContainsKey("GOMODCACHE"));
+        Assert.True(Variables().ContainsKey("GOPATH"));
+        Assert.False(Variables(internet: false).ContainsKey("GOPATH"));
+        Assert.False(Variables(internet: true, ("GOPRIVATE", "git.example.com")).ContainsKey("GOPATH"));
         InHome("Library/Application Support/go/env", "GOPROXY=https://proxy.example.com\n");
-        Assert.False(Variables().ContainsKey("GOMODCACHE"));
+        Assert.False(Variables().ContainsKey("GOPATH"));
         Assert.True(Variables().ContainsKey("GOCACHE"));
     }
 
@@ -56,7 +56,7 @@ public sealed class MacBuildCachesTests : IDisposable
     {
         Skip.If(OperatingSystem.IsWindows(), "Windows has no such folders.");
         string unit = SandboxPrivateTemp.Create();
-        string module = Directory.CreateDirectory(Path.Combine(SandboxPrivateTemp.Caches(unit), "go-mod", "x@v1")).FullName;
+        string module = Directory.CreateDirectory(Path.Combine(SandboxPrivateTemp.Caches(unit), "go", "pkg", "mod", "x@v1")).FullName;
         File.WriteAllText(Path.Combine(module, "x.go"), "package x");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(module, UnixFileMode.UserRead | UnixFileMode.UserExecute);

@@ -32,7 +32,7 @@ public sealed class MacBuildToolsTests(ITestOutputHelper output)
                 results = await BuildTools.RunAsync(access, project.FullName);
                 output.WriteLine(BuildTools.Report(results));
                 Assert.Contains("/hpd-unit-", caches);
-                Assert.True(Directory.Exists(Path.Combine(caches, "go-mod")), caches);
+                Assert.True(Directory.Exists(Path.Combine(caches, "go", "pkg", "mod")), caches);
             }
 
             Assert.False(Directory.Exists(caches));

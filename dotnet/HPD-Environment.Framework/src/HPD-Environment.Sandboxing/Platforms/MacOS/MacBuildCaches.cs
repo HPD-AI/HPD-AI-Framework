@@ -36,9 +36,10 @@ internal static class MacBuildCaches
         if (!folder.Any(char.IsWhiteSpace) && !home.Any(char.IsWhiteSpace))
             variables["MAVEN_ARGS"] = repository;
 
-        // Go cannot read a second cache, so it gets one of its own only where it can fill it.
+        // Go cannot read a second cache, so it gets one of its own only where it can fill it. All of its folder, as it keeps the checksums of modules
+        // beside them.
         if (internet && GoIsAsInstalled(home, ask))
-            variables["GOMODCACHE"] = In("go-mod");
+            variables["GOPATH"] = In("go");
 
         return variables;
 
