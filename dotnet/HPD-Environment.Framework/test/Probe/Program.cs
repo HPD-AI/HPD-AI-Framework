@@ -70,8 +70,9 @@ for (int i = 0; i < 2; i++)
 return;
 static bool Ended(SafeProcessHandle p, int ms) => N.WaitForSingleObject(p, (uint)ms) == 0;
 
+
 string Make(string name) { string f = Path.Combine(Base, name); Directory.CreateDirectory(f); File.WriteAllText(Path.Combine(f, "r.txt"), "r"); return f; }
-WindowsContainer New(string folder) => WindowsContainer.Create([folder], [home, read], [Base, @"C:\Users\runneradmin", @"C:\Users", @"C:\"]);
+WindowsContainer New(string folder) => WindowsContainer.Create([folder], [home], [Base, @"C:\Users\runneradmin", @"C:\Users", @"C:\"]);
 WindowsRestrictedProcess Start(WindowsContainer c, string folder, string program, string line, string? desktop = null)
 {
     if (!program.Contains('\\')) program = Path.Combine(System.Environment.SystemDirectory, program);
