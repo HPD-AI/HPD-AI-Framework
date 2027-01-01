@@ -77,7 +77,11 @@ public sealed record NetworkOptions
     /// </summary>
     public int? EarlyStoppingRounds { get; init; }
 
-    /// <summary>Another way to change the weights than <see cref="Adam"/>.</summary>
+    /// <summary>
+    /// Another way to change the weights than <see cref="Adam"/>. Make a new one in every call. For parts of the network
+    /// that are changed differently or not at all, give <c>() => Optimizer.For&lt;MyNetwork&gt;(...)</c>: the fit looks the
+    /// rules up in its network by itself.
+    /// </summary>
     public Func<Optimizer>? Optimizer { get; init; }
 
     /// <summary>
