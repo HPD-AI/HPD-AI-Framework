@@ -31,6 +31,21 @@ public sealed class FolderArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task AScript_CanBeStartedWhereItComesOut()
+    {
+        string from = Directory.CreateDirectory(Path.Combine(_root, "from")).FullName, script = Path.Combine(from, "gradlew");
+        await File.WriteAllTextAsync(script, "#!/bin/sh");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(script, (UnixFileMode)0b111_101_101);
+        using var archive = new MemoryStream();
+        Assert.Empty(await FolderArchive.WriteAsync(from, archive));
+        archive.Position = 0;
+
+        await using var tar = new TarReader(archive);
+        Assert.Equal((UnixFileMode)0b111_101_101, (await tar.GetNextEntryAsync())!.Mode);
+    }
+
+    [Fact]
     public async Task AnEmptyFolder_IsAnArchiveToo()
     {
         string from = Directory.CreateDirectory(Path.Combine(_root, "from")).FullName;

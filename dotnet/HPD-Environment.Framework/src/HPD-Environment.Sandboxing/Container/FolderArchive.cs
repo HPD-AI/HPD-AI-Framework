@@ -51,12 +51,26 @@ internal static class FolderArchive
                 {
                     try
                     {
-                        await tar.WriteEntryAsync(entry.FullName, path, cancellationToken).ConfigureAwait(false);
+                        if (OperatingSystem.IsWindows())
+                            await WriteFileAsync(entry.FullName, path).ConfigureAwait(false);
+                        else
+                            await tar.WriteEntryAsync(entry.FullName, path, cancellationToken).ConfigureAwait(false);
                         empty = false;
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException) { leftOut.Add($"{path} ({error.Message})"); }
                 }
             }
+        }
+
+        // The writer itself takes a file for a special one when Windows has not marked it for a backup, as many that are read-only. Windows does not
+        // know which files are programs, so all of them can be started.
+        async Task WriteFileAsync(string file, string name)
+        {
+            await using var content = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
+            await tar.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, name)
+            {
+                DataStream = content, ModificationTime = File.GetLastWriteTimeUtc(file), Mode = (UnixFileMode)0b111_101_101,
+            }, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -104,7 +118,16 @@ internal static class FolderArchive
                 await write(file).ConfigureAwait(false);
             File.SetLastWriteTimeUtc(partial, entry.ModificationTime.UtcDateTime);
             SetMode(partial, entry.Mode);
-            File.Move(partial, path, overwrite: true);
+            // Windows replaces no file that is read-only.
+            bool readOnly = OperatingSystem.IsWindows() && File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
+            if (readOnly)
+                File.SetAttributes(path, FileAttributes.Normal);
+            try { File.Move(partial, path, overwrite: true); }
+            finally
+            {
+                if (readOnly)
+                    File.SetAttributes(path, FileAttributes.ReadOnly);
+            }
         }
         catch
         {

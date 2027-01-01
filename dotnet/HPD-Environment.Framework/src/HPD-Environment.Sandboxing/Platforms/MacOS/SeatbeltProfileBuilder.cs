@@ -81,6 +81,17 @@ public sealed class SeatbeltProfileBuilder
         "security.mac.lockdown_mode_state",
         "sysctl.proc_cputype",
         "vm.loadavg",
+
+        // What a debugger asks about the processor and the system, and .NET about the memory.
+        "hw.cpu64bit_capable",
+        "hw.cpusubtype",
+        "kern.iossupportversion",
+        "kern.memorystatus_level",
+        "machdep.virtual_address_size",
+        "security.mac.amfi.developer_mode_status",
+        "sysctl.proc_native",
+        "sysctl.proc_translated",
+        "vm.swapusage",
     ];
 
     private static readonly string[] AllowedSysctlPrefixes =
@@ -105,6 +116,7 @@ public sealed class SeatbeltProfileBuilder
     private readonly HashSet<string> _allowedUnixSockets = [];
     private readonly HashSet<string> _allowedMachLookups = [];
     private readonly HashSet<string> _ownMachNames = [];
+    private string? _socketFolder;
     private string? _unitFolder;
     private bool _networkAllowed = true;
     private int? _httpProxyPort;
@@ -300,6 +312,17 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Allows Unix sockets directly in this folder, which is the sandbox's own, and not in the folders in it. So programs of the sandbox reach each
+    /// other, and nobody else: a socket of somebody else cannot be moved there either.
+    /// </summary>
+    /// <param name="folder">A folder that is there.</param>
+    public SeatbeltProfileBuilder AllowUnixSocketsIn(string folder)
+    {
+        _socketFolder = RealPath(folder);
+        return this;
+    }
+
+    /// <summary>
     /// Closes the temporary folders of other units, which are beside this one: a sandbox may write in the folder that holds them all.
     /// </summary>
     /// <param name="folder">This unit's own folder, which is there (<see cref="SandboxPrivateTemp"/>).</param>
@@ -397,6 +420,8 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine("(allow process-info* (target same-sandbox))");
         _profile.AppendLine("(allow signal (target same-sandbox))");
         _profile.AppendLine("(allow mach-priv-task-port (target same-sandbox))");
+        // A debugger may debug what it started, and nothing that runs outside or in another sandbox.
+        _profile.AppendLine("(allow system-debug (target same-sandbox))");
         _profile.AppendLine();
         _profile.AppendLine("; User preferences");
         _profile.AppendLine("(allow user-preference-read)");
@@ -674,6 +699,9 @@ public sealed class SeatbeltProfileBuilder
 
     private void AddUnixSocketRules()
     {
+        if (_socketFolder is not null && !_allowAllUnixSockets)
+            AddSocketFolderRules(_socketFolder);
+
         if (!_allowAllUnixSockets && _allowedUnixSockets.Count == 0)
             return;
 
@@ -703,6 +731,35 @@ public sealed class SeatbeltProfileBuilder
                 _profile.AppendLine($"(allow network-outbound (remote unix-socket {EscapePath(normalized)}))");
             }
         }
+    }
+
+    // The rules go by where a socket is when it is used, and the sandbox may write where others have theirs, such as /tmp. So no socket may be moved
+    // there, alone or with its folder: one that arrives in a folder is not directly in this one, and cannot be moved up. And neither this folder nor
+    // one above it may be exchanged for another. Nor may one of its own be moved out, where a program could take it for the one of somebody else.
+    // A hard link to a socket is refused by macOS itself: these rules would let one in, as its name is inside.
+    private void AddSocketFolderRules(string folder)
+    {
+        string inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";
+        _profile.AppendLine();
+        _profile.AppendLine("; Unix sockets of its own");
+        _profile.AppendLine("(allow system-socket (socket-domain AF_UNIX))");
+        _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket {inside}))");
+        _profile.AppendLine($"(allow network-outbound (remote unix-socket {inside}))");
+        _profile.AppendLine($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))");
+        _profile.AppendLine("(deny file-write-create file-write-unlink");
+        for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
+            _profile.AppendLine($"  (literal {EscapePath(place)})");
+        _profile.AppendLine(")");
+    }
+
+    /// <summary>The path without links, as the system has it when it asks the profile: on macOS /var and /tmp are links.</summary>
+    private static string RealPath(string path)
+    {
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (Path.GetDirectoryName(path) is not { } parent)
+            return path;
+        path = Path.Combine(RealPath(parent), Path.GetFileName(path));
+        return Directory.ResolveLinkTarget(path, returnFinalTarget: true) is { } target ? RealPath(target.FullName) : path;
     }
 
     private void AddGuiSessionRules()

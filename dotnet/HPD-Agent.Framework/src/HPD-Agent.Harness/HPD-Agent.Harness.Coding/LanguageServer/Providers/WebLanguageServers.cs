@@ -45,6 +45,7 @@ public sealed class YamlLanguageServer;
 [LanguageServerExecutable("vscode-eslint-language-server")]
 [LanguageServerArguments("--stdio")]
 [LanguageServerSettings("""{"":{"validate":"on","run":"onType","nodePath":null,"workingDirectory":{"mode":"location"},"experimental":{"useFlatConfig":false},"problems":{},"rulesCustomizations":[]}}""")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class EslintLanguageServer;
 
 /// <summary>Provides Biome diagnostics through its LSP proxy.</summary>
@@ -90,6 +91,7 @@ public sealed partial class VueLanguageServer : ILanguageServerProvider
             return null;
         return launch with
         {
+            Traits = LanguageServerTraits.StartsProgramsFromNode,
             InitializationOptions = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["tsserver"] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["path"] = tsserver },

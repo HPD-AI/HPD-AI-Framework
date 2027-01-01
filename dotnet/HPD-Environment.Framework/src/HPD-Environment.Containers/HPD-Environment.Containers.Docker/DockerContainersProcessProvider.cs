@@ -270,7 +270,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         if (container.EngineSocketPath is { } socket)
-            environment["DOCKER_HOST"] = $"unix://{socket}";
+            environment["DOCKER_HOST"] = EngineSocket.Address(socket);
         return environment;
     }
 
@@ -611,7 +611,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         var translated = new List<string>
         {
             "--host",
-            $"unix://{state.CurrentEngineSocketPath}",
+            EngineSocket.Address(state.CurrentEngineSocketPath),
             "run",
             "--rm",
             "--network",
@@ -627,42 +627,33 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         return translated;
     }
 
-    private IReadOnlyList<string> RewriteArguments(
+    internal static IReadOnlyList<string> RewriteArguments(
         IReadOnlyList<string> arguments,
         string docker,
         string socket) =>
-        arguments.Select(argument =>
-            argument.Replace(
-                    "/run/hpd/engine/docker.sock",
-                    socket,
-                    StringComparison.Ordinal)
-                .Replace(
-                    "/usr/bin/docker",
-                    docker,
-                    StringComparison.Ordinal))
+        // All at once, so that what is put in is not itself replaced.
+        arguments.Select(argument => System.Text.RegularExpressions.Regex.Replace(
+                argument,
+                "unix:///run/hpd/engine/docker\\.sock|/run/hpd/engine/docker\\.sock|/usr/bin/docker",
+                found => found.Value[0] == 'u' ? EngineSocket.Address(socket) : found.Value == "/usr/bin/docker" ? docker : socket))
             .ToArray();
 
-    private string ResolveDockerCli()
-    {
-        string[] candidates = string.IsNullOrWhiteSpace(
-            state.Options.DockerCliPath)
-            ?
-            [
-                "/usr/local/bin/docker",
-                "/opt/homebrew/bin/docker",
-                "/usr/bin/docker",
-            ]
-            : [Path.GetFullPath(state.Options.DockerCliPath)];
-        return candidates.FirstOrDefault(File.Exists) ??
-            throw new InvalidOperationException(
-                "DockerContainers.DockerCliUnavailable: configure DockerCliPath or install the Docker CLI in a supported location.");
-    }
+    private string ResolveDockerCli() => DockerContainersCli.ResolvePath(state.Options);
 
     private string ResolveDockerComposeCli()
     {
         string[] candidates = string.IsNullOrWhiteSpace(
             state.Options.DockerComposeCliPath)
+            ? OperatingSystem.IsWindows()
             ?
+            [
+                DockerContainersCli.InProgramFiles(@"Docker\Docker\resources\cli-plugins\docker-compose.exe"),
+                Path.Combine(
+                    System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+                    @"Programs\DockerDesktop\resources\cli-plugins\docker-compose.exe"),
+                DockerContainersCli.InProgramFiles(@"Docker\cli-plugins\docker-compose.exe"),
+            ]
+            :
             [
                 "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose",
                 "/usr/local/lib/docker/cli-plugins/docker-compose",
@@ -848,10 +839,7 @@ internal sealed class DockerContainersProcessOperation :
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        start.Environment.Clear();
-        start.Environment["PATH"] =
-            "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
-        start.Environment["HOME"] = _state.WorkloadStateRoot;
+        DockerContainersCli.SetEnvironment(start, _state.WorkloadStateRoot);
         if (_command.IsReviewedHostCommand)
         {
             foreach ((string key, string value) in _command.Environment)
@@ -859,8 +847,7 @@ internal sealed class DockerContainersProcessOperation :
         }
         else
         {
-            start.Environment["DOCKER_HOST"] =
-                $"unix://{_state.CurrentEngineSocketPath}";
+            start.Environment["DOCKER_HOST"] = EngineSocket.Address(_state.CurrentEngineSocketPath);
             if (_command.DockerConfigDirectory is { } dockerConfig)
                 start.Environment["DOCKER_CONFIG"] = dockerConfig;
             if (Spec.Command.Environment.Count != 0)
