@@ -12,16 +12,43 @@ internal static class DockerContainersCli
     {
         string[] candidates = string.IsNullOrWhiteSpace(
             options.DockerCliPath)
-            ?
-            [
-                "/usr/local/bin/docker",
-                "/opt/homebrew/bin/docker",
-                "/usr/bin/docker",
-            ]
+            ? OperatingSystem.IsWindows()
+                ? [
+                    InProgramFiles(@"Docker\Docker\resources\bin\docker.exe"),
+                    InProgramFiles(@"Docker\docker.exe"),
+                    Path.Combine(System.Environment.SystemDirectory, "docker.exe"),
+                ]
+                : ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/usr/bin/docker"]
             : [Path.GetFullPath(options.DockerCliPath)];
         return candidates.FirstOrDefault(File.Exists) ??
             throw new InvalidOperationException(
                 "DockerContainers.DockerCliUnavailable: configure DockerCliPath or install the Docker CLI in a supported location.");
+    }
+
+    public static string InProgramFiles(string path) =>
+        Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), path);
+
+    /// <summary>
+    /// Gives the program nothing of this process's environment but what every program needs, and <paramref name="home"/> as the user's folder, so
+    /// that the user's own settings and logins for the engine are not used.
+    /// </summary>
+    public static void SetEnvironment(ProcessStartInfo start, string home)
+    {
+        start.Environment.Clear();
+        if (!OperatingSystem.IsWindows())
+        {
+            start.Environment["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
+            start.Environment["HOME"] = home;
+            return;
+        }
+
+        string windows = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows);
+        start.Environment["PATH"] = System.Environment.SystemDirectory;
+        start.Environment["SystemRoot"] = windows;
+        start.Environment["ProgramFiles"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles);
+        start.Environment["ProgramData"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData);
+        start.Environment["USERPROFILE"] = home;
+        start.Environment["TEMP"] = start.Environment["TMP"] = home;
     }
 
     /// <summary>The configured socket, or the only one at a well-known place.</summary>
@@ -36,7 +63,7 @@ internal static class DockerContainersCli
         if (socketPath is not null)
         {
             result.Add("--host");
-            result.Add($"unix://{socketPath}");
+            result.Add(EngineSocket.Address(socketPath));
         }
         result.AddRange(arguments);
         return result;
@@ -180,16 +207,9 @@ internal static class DockerContainersCli
             WorkingDirectory = options.WorkloadStateRoot ??
                 Path.GetTempPath(),
         };
-        start.Environment.Clear();
-        start.Environment["PATH"] =
-            "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
-        start.Environment["HOME"] =
-            options.WorkloadStateRoot ?? Path.GetTempPath();
+        SetEnvironment(start, start.WorkingDirectory);
         if (socketPath is not null)
-        {
-            start.Environment["DOCKER_HOST"] =
-                $"unix://{socketPath}";
-        }
+            start.Environment["DOCKER_HOST"] = EngineSocket.Address(socketPath);
         foreach (string argument in
                  EngineArguments(socketPath, arguments))
         {

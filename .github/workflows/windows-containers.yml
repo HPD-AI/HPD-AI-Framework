@@ -1,0 +1,98 @@
+name: Containers on Windows
+
+# DockerEnvironment on a Windows machine, with Podman's engine for Linux containers: its own tests, and some language servers and debuggers.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hpd/coding-tools-check]
+    paths:
+      - .github/workflows/windows-containers.yml
+      - dotnet/HPD-Environment.Framework/src/HPD-Environment.Containers/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-containers
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  sandbox-programs:
+    name: What runs sandboxes in a container
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 11.0.x }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld && dotnet/HPD-Environment.Framework/eng/build-sandbox-helper.sh x64
+      - run: tar -C dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs -cf helpers.tar helpers
+      - uses: actions/upload-artifact@v4
+        with: { name: sandbox-programs, path: helpers.tar, retention-days: 1 }
+
+  windows:
+    name: Linux containers (Windows, Podman)
+    needs: sandbox-programs
+    # It has a version of WSL that Podman can use; windows-2022 has not.
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    env:
+      HPD_CONTAINER_IMAGE: docker.io/library/alpine:3.20
+      HPD_CONTAINER_ENGINE_SOCKET: \\.\pipe\podman-machine-default
+      HPD_REAL_TOOLS_IMAGE: localhost/hpd-real-tools:latest
+      HPD_REAL_TOOLS: pyright,basedpyright,ruff,pylsp,typescript,html,css,json,yaml,eslint,biome,bash-language-server,gopls,clangd,debugpy,gdb,delve,rdbg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/download-artifact@v4
+        with: { name: sandbox-programs }
+      - run: tar -C dotnet/HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs -xf helpers.tar
+      - name: An engine for Linux containers
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # The one that is there is for Windows containers, and has the pipe docker_engine.
+          Stop-Service docker
+          gh release download --repo containers/podman --pattern '*remote-release-windows_amd64.zip'
+          tar -xf (Get-ChildItem *windows_amd64.zip).Name
+          $bin = (Get-ChildItem -Recurse -Filter podman.exe | Select-Object -First 1).DirectoryName
+          "$bin" >> $env:GITHUB_PATH; $env:PATH = "$bin;$env:PATH"
+          podman machine init --rootful --cpus 3 --memory 8192
+          podman machine start
+          docker version; docker info
+      - name: An image with the tools
+        run: |
+          mkdir image && cat > image/Dockerfile <<'END'
+          FROM docker.io/library/golang:1 AS go
+          RUN GOBIN=/out go install golang.org/x/tools/gopls@latest && GOBIN=/out go install github.com/go-delve/delve/cmd/dlv@latest
+          FROM docker.io/library/node:22-trixie
+          COPY --from=go /usr/local/go /usr/local/go
+          COPY --from=go /out/ /usr/local/bin/
+          ENV PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          RUN apt-get update && apt-get install -y --no-install-recommends gdb clangd make gcc libc6-dev git shellcheck python3-pip ruby ruby-dev
+          RUN npm install -g pyright basedpyright typescript-language-server vscode-langservers-extracted yaml-language-server @biomejs/biome bash-language-server
+          RUN pip install --break-system-packages debugpy ruff "python-lsp-server[all]" && gem install debug
+          END
+          podman build -q -t hpd-real-tools image
+          podman pull -q "$HPD_CONTAINER_IMAGE"
+      - name: The environment's own tests
+        working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
+        run: dotnet test -f net11.0 --logger "console;verbosity=normal"
+      - name: Language servers and debuggers in a container
+        if: ${{ !cancelled() }}
+        working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests
+        run: |
+          dotnet build -f net11.0 -v q -clp:ErrorsOnly
+          dotnet test -f net11.0 --no-build --filter "(FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.A)&DisplayName~container" --logger "console;verbosity=normal"
+      - name: No container left behind
+        if: ${{ !cancelled() }}
+        run: test -z "$(docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers)"

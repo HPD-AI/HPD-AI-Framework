@@ -1,6 +1,5 @@
 namespace HPD.Environment.Containers.Docker;
 
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -80,27 +79,11 @@ internal sealed class DockerCompatibleEngineProbe(
 
     internal string ResolveSocketPath()
     {
-        string user = System.Environment.GetFolderPath(
-            System.Environment.SpecialFolder.UserProfile);
-        string? runtime = System.Environment.GetEnvironmentVariable(
-            "XDG_RUNTIME_DIR");
-        string[] candidates =
-        [
-            Path.Combine(user, ".docker", "run", "docker.sock"),
-            string.IsNullOrWhiteSpace(runtime)
-                ? string.Empty
-                : Path.Combine(runtime, "docker.sock"),
-            string.IsNullOrWhiteSpace(runtime)
-                ? string.Empty
-                : Path.Combine(runtime, "podman", "podman.sock"),
-            "/var/run/docker.sock",
-            "/run/docker.sock",
-        ];
         return SelectSocketPath(
             options.EngineSocketPath,
             options.EnableWellKnownSocketDiscovery,
-            candidates,
-            File.Exists);
+            EngineSocket.WellKnown(),
+            EngineSocket.Exists);
     }
 
     internal static string SelectSocketPath(
@@ -144,7 +127,7 @@ internal sealed class DockerCompatibleEngineProbe(
     /// <summary><c>/var/run</c> is a link to <c>/run</c> on most Linux systems, so one socket has two paths.</summary>
     private static string WithoutLinkedFolders(string path)
     {
-        if (Path.GetDirectoryName(path) is not { } folder)
+        if (EngineSocket.IsPipe(path) || Path.GetDirectoryName(path) is not { } folder)
             return path;
         folder = WithoutLinkedFolders(folder);
         try
@@ -160,6 +143,8 @@ internal sealed class DockerCompatibleEngineProbe(
 
     private static string CanonicalSocketPath(string path)
     {
+        if (EngineSocket.IsPipe(path))
+            return path;
         string fullPath = Path.GetFullPath(path);
         try
         {
@@ -188,26 +173,7 @@ internal sealed class DockerCompatibleEngineProbe(
     {
         using var handler = new SocketsHttpHandler
         {
-            ConnectCallback = async (_, token) =>
-            {
-                var socket = new Socket(
-                    AddressFamily.Unix,
-                    SocketType.Stream,
-                    ProtocolType.Unspecified);
-                try
-                {
-                    await socket.ConnectAsync(
-                            new UnixDomainSocketEndPoint(socketPath),
-                            token)
-                        .ConfigureAwait(false);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            },
+            ConnectCallback = (_, token) => EngineSocket.ConnectAsync(socketPath, token),
         };
         using var client = new HttpClient(handler)
         {

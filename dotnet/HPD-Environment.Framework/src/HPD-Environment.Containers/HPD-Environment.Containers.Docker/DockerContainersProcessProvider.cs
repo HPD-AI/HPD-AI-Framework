@@ -270,7 +270,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         if (container.EngineSocketPath is { } socket)
-            environment["DOCKER_HOST"] = $"unix://{socket}";
+            environment["DOCKER_HOST"] = EngineSocket.Address(socket);
         return environment;
     }
 
@@ -611,7 +611,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
         var translated = new List<string>
         {
             "--host",
-            $"unix://{state.CurrentEngineSocketPath}",
+            EngineSocket.Address(state.CurrentEngineSocketPath),
             "run",
             "--rm",
             "--network",
@@ -642,27 +642,19 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
                     StringComparison.Ordinal))
             .ToArray();
 
-    private string ResolveDockerCli()
-    {
-        string[] candidates = string.IsNullOrWhiteSpace(
-            state.Options.DockerCliPath)
-            ?
-            [
-                "/usr/local/bin/docker",
-                "/opt/homebrew/bin/docker",
-                "/usr/bin/docker",
-            ]
-            : [Path.GetFullPath(state.Options.DockerCliPath)];
-        return candidates.FirstOrDefault(File.Exists) ??
-            throw new InvalidOperationException(
-                "DockerContainers.DockerCliUnavailable: configure DockerCliPath or install the Docker CLI in a supported location.");
-    }
+    private string ResolveDockerCli() => DockerContainersCli.ResolvePath(state.Options);
 
     private string ResolveDockerComposeCli()
     {
         string[] candidates = string.IsNullOrWhiteSpace(
             state.Options.DockerComposeCliPath)
+            ? OperatingSystem.IsWindows()
             ?
+            [
+                DockerContainersCli.InProgramFiles(@"Docker\Docker\resources\cli-plugins\docker-compose.exe"),
+                DockerContainersCli.InProgramFiles(@"Docker\cli-plugins\docker-compose.exe"),
+            ]
+            :
             [
                 "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose",
                 "/usr/local/lib/docker/cli-plugins/docker-compose",
@@ -848,10 +840,7 @@ internal sealed class DockerContainersProcessOperation :
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        start.Environment.Clear();
-        start.Environment["PATH"] =
-            "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
-        start.Environment["HOME"] = _state.WorkloadStateRoot;
+        DockerContainersCli.SetEnvironment(start, _state.WorkloadStateRoot);
         if (_command.IsReviewedHostCommand)
         {
             foreach ((string key, string value) in _command.Environment)
@@ -859,8 +848,7 @@ internal sealed class DockerContainersProcessOperation :
         }
         else
         {
-            start.Environment["DOCKER_HOST"] =
-                $"unix://{_state.CurrentEngineSocketPath}";
+            start.Environment["DOCKER_HOST"] = EngineSocket.Address(_state.CurrentEngineSocketPath);
             if (_command.DockerConfigDirectory is { } dockerConfig)
                 start.Environment["DOCKER_CONFIG"] = dockerConfig;
             if (Spec.Command.Environment.Count != 0)

@@ -240,6 +240,10 @@ internal sealed class DockerContainersCapabilityReporter(
             string.Equals(
                 host.OperatingSystem,
                 "linux",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(
+                host.OperatingSystem,
+                "windows",
                 StringComparison.OrdinalIgnoreCase);
         CapabilityState available = supported
             ? CapabilityState.Supported
@@ -291,7 +295,7 @@ internal sealed class DockerContainersCapabilityReporter(
                             : CapabilityState.Degraded,
                     OperatingSystem.IsLinux()
                         ? "The selected local engine executes workloads in Linux containers sharing the Linux host kernel."
-                        : "The container engine may execute Linux workloads in an engine-managed VM; direct macOS kernel sharing is not claimed."),
+                        : "The container engine may execute Linux workloads in an engine-managed VM; sharing this machine's kernel is not claimed."),
                 Fact(
                     DockerContainersProviderDescriptor.HardwareVirtualizationCapability,
                     ProviderContractKind.RuntimeHost,

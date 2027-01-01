@@ -199,6 +199,11 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
     private async Task<string> CreateAsync(string image, ResourceQuotaPolicy resources, CancellationToken cancellationToken)
     {
+        string engine = await DockerAsync(["info", "--format", "{{.OSType}} {{json .SecurityOptions}}"], Quick, cancellationToken).ConfigureAwait(false);
+        if (engine.StartsWith("windows", StringComparison.OrdinalIgnoreCase))
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "This container engine runs Windows containers, and sandboxes need Linux containers. Switch it to those (in Docker Desktop: 'Switch to Linux containers').");
         Architecture architecture;
         try { architecture = await ArchitectureAsync().ConfigureAwait(false); }
         catch (InvalidOperationException error) when (error.Message.Contains("No such image", StringComparison.OrdinalIgnoreCase))
@@ -220,7 +225,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "--volume", Volume(SandboxPrograms.Find(architecture), SandboxPrograms.Inside, readOnly: true),
             "--volume", Volume(DesktopScript.HostPath, DesktopScript.InContainer, readOnly: true),
         ];
-        if (await HasAppArmorAsync(cancellationToken).ConfigureAwait(false))
+        if (engine.Contains("name=apparmor", StringComparison.Ordinal))
             arguments.AddRange(["--security-opt", $"apparmor={state.Options.SandboxAppArmorProfile}"]);
         foreach (var folder in definition.Folders)
         {
@@ -257,10 +262,6 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
                 SandboxErrorCodes.RequestInvalid, $"'{source}' cannot be mounted, because the engine gives ':' and ',' in a path another meaning.");
         return $"{source}:{path}:{(readOnly ? "ro" : "rw")}";
     }
-
-    private async Task<bool> HasAppArmorAsync(CancellationToken cancellationToken) =>
-        (await DockerAsync(["info", "--format", "{{json .SecurityOptions}}"], Quick, cancellationToken).ConfigureAwait(false))
-        .Contains("name=apparmor", StringComparison.Ordinal);
 
     private async Task StartAsync(string container, CancellationToken cancellationToken)
     {
