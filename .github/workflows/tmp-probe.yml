@@ -1,0 +1,64 @@
+name: tmp probe
+on:
+  push:
+    branches: ['hpd/loving-pasteur-78m725']
+    paths: ['.github/workflows/tmp-probe.yml']
+permissions: { contents: read }
+jobs:
+  edge:
+    strategy: { fail-fast: false, matrix: { machine: [windows-11-arm, windows-latest], part: [1, 2, 3] } }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 25
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - name: Patch
+        shell: python
+        run: |
+          import re
+          B='src/HPD-Agent.Harness/HPD-Agent.Harness.Browser/Connection/BrowserClient.cs'; t=open(B,encoding='utf-8-sig').read().replace('\r\n','\n')
+          def r(a,b):
+              global t
+              assert t.count(a)==1,a; t=t.replace(a,b)
+          r('    private long _last;\n','''    private long _last;
+              private long _heardAt = System.Environment.TickCount64, _heardCount;
+              private readonly ConcurrentQueue<string> _log = new();
+              private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+              private void Log(string s) { _log.Enqueue($"{Clock.ElapsedMilliseconds} {s}"); while (_log.Count > 4000) _log.TryDequeue(out _); }
+              private static int _told;
+              private async Task TellAsync(string method, string? session, long id)
+              {
+                  if (Interlocked.Increment(ref _told) > 1) return;
+                  void P(string s) => Console.WriteLine("PROBE " + (s.Length > 900 ? s[..900] : s));
+                  P($"STUCK {method} id {id} session {session}; last heard {System.Environment.TickCount64 - _heardAt} ms ago, {_heardCount} messages; waiting: {string.Join(", ", _waiting.Select(w => w.Key + " " + w.Value.Method))}");
+                  foreach (var l in _log.Where(l => session is not null && l.Contains(session)).TakeLast(40)) P("of it: " + l);
+                  foreach (var l in _log.TakeLast(60)) P("all: " + l);
+                  async Task Ask(string m, string p, string? s) { try { P($"ask {m} {s} => " + await SendAsync(m, System.Text.Encoding.UTF8.GetBytes(p), s, TimeSpan.FromSeconds(4))); } catch (Exception e) { P($"ask {m} {s} => {e.Message}"); } }
+                  await Ask("Browser.getVersion", "{}", null);
+                  await Ask("SystemInfo.getProcessInfo", "{}", null);
+                  await Ask("Target.getTargets", "{}", null);
+                  if (session is not null) { await Ask("Target.getTargetInfo", "{}", session); await Ask("Page.getFrameTree", "{}", session); await Ask("Runtime.runIfWaitingForDebugger", "{}", session); await Ask("Page.getFrameTree", "{}", session); await Ask("Page.bringToFront", "{}", session); await Ask("Page.getFrameTree", "{}", session); }
+                  await Task.Delay(8000);
+                  await Ask("SystemInfo.getProcessInfo", "{}", null);
+                  if (session is not null) await Ask("Page.getFrameTree", "{}", session);
+              }
+          ''')
+          r("            var message = Write(id, method, parameters, session);\n","            var message = Write(id, method, parameters, session);\n            Log($\"> {id} {method} {session}\");\n")
+          r("        catch (TimeoutException)\n        {\n            throw","        catch (TimeoutException)\n        {\n            if (within is null) await TellAsync(method, session, id);\n            throw")
+          r("    private void Take(ReadOnlySpan<byte> message)\n    {\n","    private void Take(ReadOnlySpan<byte> message)\n    {\n        _heardAt = System.Environment.TickCount64; _heardCount++; Log(\"< \" + System.Text.Encoding.UTF8.GetString(message[..Math.Min(message.Length, 260)]));\n")
+          open(B,'w',encoding='utf-8').write(t)
+
+
+      - name: Repeat
+        env:
+          HPD_TEST_EDGE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 2>&1 | grep -E "error|Elapsed" | head
+          for i in $(seq 1 14); do
+            dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter 'FullyQualifiedName~PageTests&DisplayName~edge' --logger "console;verbosity=detailed" < /dev/null > "$RUNNER_TEMP/$i" 2>&1
+            echo "== $i $(grep -cE '^ *Passed HPD' "$RUNNER_TEMP/$i") passed; $(grep -E '^ *(Passed|Failed) HPD' "$RUNNER_TEMP/$i" | sed -E 's/.*Tests\.//' | tr '\n' ';')"
+            if grep -q "PROBE STUCK" "$RUNNER_TEMP/$i"; then grep "PROBE" "$RUNNER_TEMP/$i" | head -170; break; fi
+          done
