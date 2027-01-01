@@ -12,6 +12,7 @@ using Microsoft.Win32.SafeHandles;
 if (args[0] == "spec") { Console.WriteLine(Convert.ToBase64String(WindowsContainerSpecification.Write([@"C:\a b\ü", @"D:\x"], [@"C:\r"], [@"C:\", @"C:\Users", @"C:\Users\me"]))); return; }
 switch (args[0])
 {
+    case "stay": Thread.Sleep(60000); return; // also without anyone to listen to
     case "listen":
         var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); Console.WriteLine(((IPEndPoint)l.LocalEndpoint).Port);
         using (var pipe = new NamedPipeServerStream("probe-" + args[1], PipeDirection.Out, 4))
@@ -39,13 +40,13 @@ Console.WriteLine($"RESULT features 0x{WindowsContainer.Supported():X}, enough: 
 
 if (args[0] == "owner") // starts one, says its number, and is ended without a chance to clean up
 {
-    string f = Make("owner"); var mine = New(f); var child = Start(mine, f, me, "listen owner");
+    string f = Make("owner"); var mine = New(f); var child = Start(mine, f, me, "stay");
     Console.WriteLine(child.ProcessId); Console.Out.Flush(); Thread.Sleep(60000); return;
 }
 string one = Make("one");
 foreach (string how in new[] { "close the job", "terminate the job", "close the container", "kill the process", "close the container, then the job" })
 {
-    var c = New(one); var p = Start(c, one, me, "listen " + Guid.NewGuid().ToString("N")); new StreamReader(p.StandardOutput).ReadLine();
+    var c = New(one); Console.WriteLine($"RESULT name {c.Name}"); var p = Start(c, one, me, "listen " + Guid.NewGuid().ToString("N")); new StreamReader(p.StandardOutput).ReadLine();
     var job = (SafeFileHandle)typeof(WindowsRestrictedProcess).GetField("_job", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
     bool asked = N.IsProcessInJob(p.Process, job, out bool inside); string extra = "";
     byte[] info = new byte[48]; if (N.QueryInformationJobObject(job, 1, info, 48, out _)) extra = $"total {BitConverter.ToInt32(info, 36)} active {BitConverter.ToInt32(info, 40)}";
@@ -79,7 +80,7 @@ WindowsRestrictedProcess Start(WindowsContainer c, string folder, string program
     var v = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["TEMP"] = folder, ["TMP"] = folder, ["USERPROFILE"] = folder, ["LOCALAPPDATA"] = folder, ["APPDATA"] = folder };
     foreach (var n in new[] { "SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "PATH", "ProgramData", "ProgramFiles" }) v[n] = System.Environment.GetEnvironmentVariable(n)!;
     v["PSModulePath"] = @"C:\Windows\System32\WindowsPowerShell\v1.0\Modules;C:\Program Files\WindowsPowerShell\Modules";
-    return WindowsRestrictedProcess.Start(null, program, $"\"{program}\" {line}", folder, v, mergeStandardError: true, sharedDesktop: desktop, container: c);
+    return WindowsRestrictedProcess.Start(null, program, $"\"{program}\" {line}", folder, v, mergeStandardError: true, sharedDesktop: desktop, confinement: c);
 }
 string Run(WindowsContainer c, string folder, string program, string line, string? desktop = null)
 {
