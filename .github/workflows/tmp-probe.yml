@@ -11,7 +11,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { machine: [windows-11-arm, windows-latest] } }
     name: tests ${{ matrix.machine }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 25
+    timeout-minutes: 9
     defaults: { run: { working-directory: dotnet, shell: bash } }
     env: { DOTNET_CLI_TELEMETRY_OPTOUT: "1" }
     steps:
