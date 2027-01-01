@@ -44,7 +44,7 @@ jobs:
           "$bin" >> $env:GITHUB_PATH; $env:PATH = "$bin;$env:PATH"
           podman machine init --rootful --cpus 3 --memory 8192
           podman machine start
-          docker version; docker info
+          docker --host npipe:////./pipe/podman-machine-default info
       - name: An image with the tools
         # Docker's own command builds with a part of the engine that Podman has not.
         run: mkdir image && podman build -q -t docker.io/library/hpd-real-tools -f dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests/RealTools/tools.Dockerfile image
