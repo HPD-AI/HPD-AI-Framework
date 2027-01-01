@@ -31,15 +31,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private Stream? _stdin;
     private EnvironmentProcessOutputStream? _stdout;
     private volatile string? _ended;
-    // What the server says it works on, and since when.
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _work = new(StringComparer.Ordinal);
+    private readonly LanguageServerWork _work = new();
     private bool _ready;
-    // When work was announced that has not ended yet, and the last pieces that have. What was found in one is published right after it.
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _announced = new(StringComparer.Ordinal);
     // Its beginning says what failed; what follows is often a stack trace.
     private const int MaxTrouble = 500;
     private volatile string? _trouble;
-    private volatile IReadOnlyList<(DateTimeOffset Began, DateTimeOffset Ended)> _done = [];
     // What the server had published about a file before its last change.
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
     // The files whose opening the server has not answered yet, and since when.
@@ -486,7 +482,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var now = DateTimeOffset.UtcNow;
             // What it answered while it still read the project is not its last word. But for some every question is a piece of work: one that began
             // between a question and its answer is a reason to ask again only once.
-            var done = _done.Where(work => work.Ended > askedAt).ToArray();
+            var done = _work.Done.Where(work => work.Ended > askedAt).ToArray();
             var other = done.Any(work => work.Began <= askedAt || work.Began > answeredAt);
             var worked = done.Length > 0 && (other || !askedForItsOwnWork) && !IsWorking(request, pulled);
             askedForItsOwnWork |= worked && !other;
@@ -510,7 +506,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var answered = pulled || pushed;
             // What it found while it still works is worth fixing at once; that it found nothing is not worth much yet.
             var working = IsWorking(request, answered);
-            var workEnded = _done is [.., var last] ? last.Ended : DateTimeOffset.MinValue;
+            var workEnded = _work.Done is [.., var last] ? last.Ended : DateTimeOffset.MinValue;
             var quiet = Quiet(request, pulled, pushedAt);
             if (answered && (!working && !unanswered || HasErrors(request)) && now - Later(workEnded, pulled ? request.StartedAt : pushedAt ?? now) >= quiet)
             {
@@ -538,7 +534,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     /// the project. Later only what it began after the change matters to a file it answered for: some read a big project for minutes.
     /// </summary>
     private bool IsWorking(LanguageServerDiagnosticRequest request, bool answered) =>
-        _work.Values.Any(began => !_ready || !answered || began >= request.StartedAt);
+        _work.Open.Any(began => !_ready || !answered || began >= request.StartedAt);
 
     /// <summary>How long the server has to be quiet before what it said counts as its last word on this version of the file.</summary>
     private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled, DateTimeOffset? pushedAt) =>
@@ -1123,7 +1119,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private JsonNode? HandleAnnouncedWork(JsonNode? parameters)
     {
         if (parameters?["token"]?.ToJsonString() is { } token)
-            _announced[token] = DateTimeOffset.UtcNow;
+            _work.Announce(token);
         return null;
     }
 
@@ -1134,21 +1130,15 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         switch (value["kind"]?.ToString())
         {
             case "begin":
-                _work[token] = DateTimeOffset.UtcNow;
+                _work.Begin(token);
                 break;
             case "report":
-                _work.TryAdd(token, DateTimeOffset.MinValue);
+                _work.Report(token);
                 break;
             case "end":
-                EndWork(token);
+                _work.End(token);
                 break;
         }
-    }
-
-    private void EndWork(string token)
-    {
-        _work.TryRemove(token, out var began);
-        _done = [.. _done.TakeLast(15), (_announced.TryRemove(token, out var announced) ? announced : began, DateTimeOffset.UtcNow)];
     }
 
     private void HandleBuild(string method, JsonNode? parameters)
@@ -1156,12 +1146,12 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         const string Build = "build";
         if (method == LanguageProtocolDescriptors.LogMessageNotification.Method &&
             parameters?["message"]?.ToString().StartsWith("Starting build", StringComparison.Ordinal) == true)
-            _work[Build] = DateTimeOffset.UtcNow;
+            _work.Begin(Build);
         else if (method == "telemetry/event" && parameters?["name"]?.ToString() is "build" or "build_error")
         {
             // A build that did not take place, for example without the project's packages, leaves every file without errors.
             _trouble = Shortened(parameters["properties"]?["elixir_ls.build_error"]?.ToString());
-            EndWork(Build);
+            _work.End(Build);
         }
     }
 
