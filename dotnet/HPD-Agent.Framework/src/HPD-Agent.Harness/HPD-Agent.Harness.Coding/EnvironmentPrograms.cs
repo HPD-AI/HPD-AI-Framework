@@ -112,15 +112,24 @@ internal static class EnvironmentPrograms
         """;
 
     /// <summary>
-    /// The variables that give a program a place for its cache, when the usual one cannot be written; none when it can. Compilers, and the language
-    /// servers and debuggers that use them, fail without one.
+    /// The variables that language servers, debuggers and the compilers they use need for the sandbox they are in: a place for the cache when the
+    /// usual one cannot be written, as they fail without one.
     /// </summary>
-    internal static async ValueTask<IReadOnlyDictionary<string, string>> CacheVariablesAsync(
+    internal static async ValueTask<IReadOnlyDictionary<string, string>> VariablesAsync(
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
-        !OnWindows(processes) &&
+        OnWindows(processes) ? WindowsVariables(processes.Isolation) :
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
             // Go asks for its own on macOS.
             ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Node looks for links in every folder above a script, and ends when a sandbox does not let it look at the drive. With these it takes the path
+    /// as it is.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> WindowsVariables(ProcessIsolationPolicy isolation) =>
+        isolation.Mode is ProcessIsolationMode.Isolated
+            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and

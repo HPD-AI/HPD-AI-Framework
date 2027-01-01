@@ -34,7 +34,6 @@ jobs:
 
   windows:
     name: look
-    strategy: { fail-fast: false, matrix: { part: [stuck, tests] } }
     needs: sandbox-programs
     # It has a version of WSL that Podman can use; windows-2022 has not.
     runs-on: windows-2025
@@ -69,22 +68,21 @@ jobs:
           podman machine start
           docker version; docker info
       - run: podman pull -q "$HPD_CONTAINER_IMAGE"
-      - working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
-        run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
-      - if: matrix.part == 'tests'
-        working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
-        run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~DockerEnvironmentTests&FullyQualifiedName!~AService_ConnectsToThePorts" --blame-hang-timeout 3m --logger "console;verbosity=normal"
-      - if: matrix.part == 'stuck'
-        working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests
+      - shell: python
         run: |
-          dotnet tool install -g dotnet-stack > /dev/null
-          ( timeout 300 dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~AService_ConnectsToThePorts" --logger "console;verbosity=normal" > out.txt 2>&1; echo "test ended $?" >> out.txt ) &
-          sleep 50; echo "== after 50 s"; tail -30 out.txt
-          docker='docker --host npipe:////./pipe/podman-machine-default'
-          echo "== docker ps"; timeout 15 $docker ps || echo STUCK
-          echo "== podman ps"; timeout 15 podman ps || echo STUCK
-          echo "== clients"; powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='docker.exe' or Name='testhost.exe'\" | ForEach-Object { '{0} {1}' -f \$_.ProcessId, \$_.CommandLine }"
-          echo "== in the machine"; timeout 40 podman machine ssh 'ps -eo pid,ppid,stat,wchan:25,args --forest | grep -v "\[" | tail -60; journalctl --no-pager -n 40 | cut -c1-200' || echo STUCK
-          id=$(powershell -NoProfile -Command "(Get-Process testhost).Id" | tr -d '\r' | head -1)
-          echo "== test $id"; timeout 60 dotnet-stack report -p "$id" | grep -v "System.Threading.*Wait\|^ *$" | head -150
-          sleep 45; echo "== end"; tail -40 out.txt
+          import subprocess, time, os
+          engine = ["docker", "--host", "npipe:////./pipe/podman-machine-default"]
+          def run(what, seconds=25, **more):
+              began = time.time()
+              try:
+                  r = subprocess.run(what, capture_output=True, timeout=seconds, **more)
+                  return f"exit {r.returncode}, said {r.stdout[:80]!r}, {time.time()-began:.1f} s {r.stderr[:200]!r}"
+              except subprocess.TimeoutExpired as late: return f"STUCK after {seconds} s, said {(late.stdout or b'')[:80]!r}"
+          print(run(["podman", "version"]), run(["podman", "machine", "ssh", "conmon --version"]), flush=True)
+          subprocess.run(["podman", "run", "-d", "--name", "probe", os.environ["HPD_CONTAINER_IMAGE"], "sleep", "3600"], capture_output=True, timeout=60)
+          for cli in (["podman"], engine):
+              for size in (50_000, 500_000, 2_000_000):
+                  for wait in (0, 3):
+                      print(cli[0], size, "bytes, read after", wait, "s:", run([*cli, "exec", "-i", "probe", "sh", "-c", f"sleep {wait}; wc -c"], input=b"x" * size), flush=True)
+          print("docker ps:", run([*engine, "ps", "-q"]), flush=True)
+          print(run(["podman", "machine", "ssh", "journalctl --no-pager | grep -c 'Failed to write to fd container stdin'"]))

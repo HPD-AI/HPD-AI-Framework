@@ -2,6 +2,7 @@ using System.Text;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using HPD.Environment.Contracts;
+using HPD.Agent.Middleware;
 using HPD.Agent.Security;
 
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
@@ -193,7 +194,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
             {
                 var result = await context.ProcessExecution.ProcessProvider.RunAsync(
                     CreateProbeSpec(
-                        context.ProcessExecution.ExecutionTarget,
+                        context.ProcessExecution,
                         candidate,
                         context.WorkspaceRoot,
                         context.ProcessSandbox),
@@ -228,17 +229,20 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
     }
 
     private static ProcessInvocationSpec CreateProbeSpec(
-        TargetHandle<ExecutionUnit> target,
+        RuntimeProcessExecutionBinding processes,
         DebugAdapterToolCandidate candidate,
         string workspaceRoot,
         ProcessIsolationPolicy processSandbox) => new()
     {
-        Target = target,
+        Target = processes.ExecutionTarget,
         Command = new ProcessCommandSpec
         {
             FileName = candidate.Command,
             Arguments = candidate.ProbeArguments,
-            WorkingDirectory = workspaceRoot
+            WorkingDirectory = workspaceRoot,
+            Environment = EnvironmentPrograms.OnWindows(processes)
+                ? EnvironmentPrograms.WindowsVariables(processSandbox).ToDictionary(static pair => pair.Key, static pair => (string?)pair.Value)
+                : new Dictionary<string, string?>(),
         },
         Io = new ProcessIoSpec
         {
