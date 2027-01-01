@@ -12,6 +12,8 @@ internal static class WindowsSandboxReadiness
         var missing = new List<string>();
         if (!Has(WindowsAccess.NullDevice, WindowsAccess.ReadAndWrite))
             missing.Add("the null device (NUL), which git and Python open");
+        if (!Has(WindowsAccess.MountPoints, WindowsAccess.SeeAttributes))
+            missing.Add("the names of drives, by which git finds the folder it is in");
         string system = Path.GetPathRoot(System.Environment.SystemDirectory)!;
         string users = Path.GetDirectoryName(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)) ?? system;
         foreach (string folder in new[] { system, users }.Distinct(StringComparer.OrdinalIgnoreCase))

@@ -17,6 +17,9 @@ internal static class WindowsAccess
     public const int SeeAttributes = 0x00100080;
 
     public const string NullDevice = @"\\.\NUL";
+
+    /// <summary>It knows which drive a folder is on. Windows asks it when a program wants the full name of a folder it has open.</summary>
+    public const string MountPoints = @"\\.\MountPointManager";
 }
 
 /// <summary>

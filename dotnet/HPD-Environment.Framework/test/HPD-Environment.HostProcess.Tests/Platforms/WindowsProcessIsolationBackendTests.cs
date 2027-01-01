@@ -638,7 +638,8 @@ public sealed class WindowsProcessIsolationBackendTests
             string existing = Path.Combine(root, "existing.txt");
             File.WriteAllText(existing, "original");
             string renamed = Path.Combine(workspace, "renamed.txt");
-            string commandLine = $"\"{shell}\" /d /c \"echo %HPD_TEST_VALUE% > \"{allowed}\" & echo appended >> \"{allowed}\" & move /y \"{allowed}\" \"{renamed}\" & echo denied > \"{denied}\" & echo changed > \"{existing}\"\"";
+            string said = Path.Combine(workspace, "said.txt");
+            string commandLine = $"\"{shell}\" /d /c \"echo %HPD_TEST_VALUE% > \"{allowed}\" & echo appended >> \"{allowed}\" & move /y \"{allowed}\" \"{renamed}\" > \"{said}\" 2>&1 & echo denied > \"{denied}\" & echo changed > \"{existing}\"\"";
             var environment = LaunchEnvironment();
             environment["HPD_TEST_VALUE"] = "ok";
             var child = WindowsLaunchSecurity.StartRestrictedProcess(token, job, shell, commandLine, workspace,
@@ -649,7 +650,7 @@ public sealed class WindowsProcessIsolationBackendTests
             WaitForSingleObject(process, 10_000).Should().Be(0);
             GetExitCodeProcess(process, out uint exitCode).Should().BeTrue();
             exitCode.Should().BeLessThan(0x80000000);
-            File.Exists(allowed).Should().BeFalse();
+            File.Exists(allowed).Should().BeFalse("moving it said: {0}", File.ReadAllText(said).Replace('{', '(').Trim());
             File.ReadAllLines(renamed).Select(line => line.Trim()).Should().Equal("ok", "appended");
             File.Exists(denied).Should().BeFalse();
             File.ReadAllText(existing).Should().Be("original");

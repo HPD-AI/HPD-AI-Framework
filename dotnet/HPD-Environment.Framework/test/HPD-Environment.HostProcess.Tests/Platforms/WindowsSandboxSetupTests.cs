@@ -21,7 +21,7 @@ public sealed class WindowsSandboxSetupTests
         Assert.Contains(WindowsSandboxSetup.Capability, script, StringComparison.Ordinal);
         Assert.DoesNotContain("S-1-15-2-1", script, StringComparison.Ordinal);
         Assert.Contains(@"icacls.exe 'C:\Users\it''s me\tools' /grant", script, StringComparison.Ordinal);
-        foreach (string part in new[] { "sandbox-null-device.ps1", "sandbox-folders.txt", "Null device for HPD sandboxes", @"\\.\NUL" })
+        foreach (string part in new[] { "sandbox-devices.ps1", "sandbox-folders.txt", "Devices for HPD sandboxes", @"\\.\NUL", @"\\.\MountPointManager" })
         {
             Assert.Contains(part, script, StringComparison.Ordinal);
             Assert.Contains(part, WindowsSandboxSetup.RemoveScript(), StringComparison.Ordinal);
@@ -45,7 +45,8 @@ public sealed class WindowsSandboxSetupTests
         if (!OperatingSystem.IsWindows())
             return;
         // Not where Windows lets every AppContainer read, as Program Files, but in a folder of its own.
-        string python = System.Environment.GetEnvironmentVariable("PATH")!.Split(';').First(folder => File.Exists(Path.Combine(folder, "python.exe")));
+        string[] tools = [.. new[] { "python.exe", "node.exe" }.Select(program =>
+            System.Environment.GetEnvironmentVariable("PATH")!.Split(';').First(folder => File.Exists(Path.Combine(folder, program))))];
         var project = Directory.CreateDirectory(Path.Combine(
             System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), $"hpd-tools-{Guid.NewGuid():N}"));
         try
@@ -58,21 +59,21 @@ public sealed class WindowsSandboxSetupTests
 
             var before = WindowsSandboxSetup.Missing();
             string unprepared = await ReportAsync(project.FullName);
-            string setup = await PowerShellAsync(WindowsSandboxSetup.Script([python]));
+            string setup = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
             string prepared, again;
             IReadOnlyList<string> missing;
             try
             {
                 missing = WindowsSandboxSetup.Missing();
                 prepared = await ReportAsync(project.FullName);
-                again = await PowerShellAsync(WindowsSandboxSetup.Script([python]));
+                again = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
             }
             finally
             {
                 setup += await PowerShellAsync(WindowsSandboxSetup.RemoveScript());
             }
 
-            string all = $"Before: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}";
+            string all = $"Tools: {string.Join("; ", tools)}\nBefore: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}";
             Assert.True(before.Count > 0 && missing.Count == 0 && WindowsSandboxSetup.Missing().Count == before.Count, all);
             Assert.True(prepared.Contains("nul: 0", StringComparison.Ordinal) && prepared.Contains("git version", StringComparison.Ordinal) &&
                 prepared.Contains("init: 0", StringComparison.Ordinal) && prepared.Contains("commit: 0", StringComparison.Ordinal) &&

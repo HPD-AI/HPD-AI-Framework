@@ -8,7 +8,8 @@ namespace HPD.Environment.HostProcess;
 /// The one step on Windows that needs an administrator: it opens to our sandboxes what Windows keeps from every AppContainer and what
 /// developer tools cannot do without. Without it the sandbox holds just the same, but git, Node.js and much of Python end at once in it.
 /// <list type="number">
-/// <item>The null device, to read and to write. Windows forgets this when it restarts, so a task sets it at each start.</item>
+/// <item>The null device, to read and to write, and the device that knows the names of the drives, only to ask it. Windows forgets this when it
+/// restarts, so a task sets it at each start.</item>
 /// <item>The attributes of each drive's top folder and of the folder with the users: that they are there, not what is in them. The folders
 /// below them, down to a project, a sandbox opens itself.</item>
 /// <item>Folders with tools, if some are named, to read and to run.</item>
@@ -20,7 +21,7 @@ public static class WindowsSandboxSetup
     /// <summary>The identity that the entries name.</summary>
     public static string Capability => WindowsSandboxCapability.Value;
 
-    private const string TaskName = "Null device for HPD sandboxes";
+    private const string TaskName = "Devices for HPD sandboxes";
 
     // Windows PowerShell changes the entries of a folder only together with everything below it, and those of a device not at all.
     private const string Entries = """
@@ -74,7 +75,7 @@ public static class WindowsSandboxSetup
     private const string Common = """
         $ErrorActionPreference = 'Stop'
         $dir = Join-Path $env:ProgramFiles 'HPD'
-        $atStart = Join-Path $dir 'sandbox-null-device.ps1'
+        $atStart = Join-Path $dir 'sandbox-devices.ps1'
         $read = Join-Path $dir 'sandbox-folders.txt'
         $seen = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -in 'NTFS', 'ReFS' } | ForEach-Object { $_.Name })
         $seen += (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
@@ -90,19 +91,21 @@ public static class WindowsSandboxSetup
                 throw new ArgumentException($"'{tool}' is not the full path of a folder with tools.", nameof(tools));
         }
 
-        string nullDevice = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"[HpdEntries]::Set('{WindowsAccess.NullDevice}', '{Capability}', {WindowsAccess.ReadAndWrite})");
+        string devices = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+            [HpdEntries]::Set('{WindowsAccess.NullDevice}', '{Capability}', {WindowsAccess.ReadAndWrite})
+            [HpdEntries]::Set('{WindowsAccess.MountPoints}', '{Capability}', {WindowsAccess.SeeAttributes})
+            """);
         var s = new StringBuilder();
         s.AppendLine("# Opens to HPD's sandboxes what developer tools need on Windows. Safe to run again.");
         s.AppendLine(Common);
         s.AppendLine($"$capability = '{Capability}'");
         s.AppendLine(Entries);
         s.AppendLine();
-        s.AppendLine("# 1. The null device, now and at each start of Windows, which forgets it.");
-        s.AppendLine(nullDevice);
+        s.AppendLine("# 1. The null device, and to ask for the names of the drives: now and at each start of Windows, which forgets it.");
+        s.AppendLine(devices);
         s.AppendLine("New-Item -ItemType Directory -Force -Path $dir | Out-Null");
         s.AppendLine("$script = \"Add-Type -TypeDefinition @'`n$entries`n'@`n\" + @'");
-        s.AppendLine(nullDevice);
+        s.AppendLine(devices);
         s.AppendLine("'@");
         s.AppendLine("Set-Content -Path $atStart -Value $script -Encoding UTF8");
         s.AppendLine("$action = New-ScheduledTaskAction -Execute \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -Argument \"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `\"$atStart`\"\"");
@@ -141,6 +144,7 @@ public static class WindowsSandboxSetup
         s.AppendLine(Entries);
         s.AppendLine($"Unregister-ScheduledTask -TaskPath '\\HPD\\' -TaskName '{TaskName}' -Confirm:$false -ErrorAction SilentlyContinue");
         s.AppendLine($"[HpdEntries]::Set('{WindowsAccess.NullDevice}', $capability, 0)");
+        s.AppendLine($"[HpdEntries]::Set('{WindowsAccess.MountPoints}', $capability, 0)");
         s.AppendLine("foreach ($folder in $seen) { [HpdEntries]::Set($folder, $capability, 0) }");
         s.AppendLine("if (Test-Path $read) {");
         s.AppendLine("  foreach ($folder in Get-Content -Encoding UTF8 $read) {");
