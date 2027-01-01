@@ -107,8 +107,8 @@ public sealed record ServiceSandboxRequest
 
     /// <summary>
     /// Whether its programs are apps, which on macOS end when they cannot register with the system, and with windows when they cannot reach
-    /// its window server. They can then read the names of the running apps, and with windows the titles of the others' too, and use Unix
-    /// sockets in their own temporary folder. They still cannot start anything outside the sandbox, see the screen or press keys. Windows
+    /// its window server. They can then read the names of the running apps and how the machine is connected, with windows the titles of the
+    /// others' too, and use Unix sockets in their own temporary folder. They still cannot start anything outside the sandbox, see the screen or press keys. Windows
     /// appear on the user's screen there, as they do on Windows, where this changes nothing else. It has no effect on other systems, or in a
     /// container or a virtual machine.
     /// </summary>

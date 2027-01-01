@@ -30,18 +30,19 @@ jobs:
           mkdir "$RUNNER_TEMP/shim"; cat > "$RUNNER_TEMP/shim/sandbox-exec" <<'PY'
           #!/usr/bin/env python3
           import os, sys
-          a = sys.argv[1:]; a[1] += "\n" + os.environ.get("HPD_EXTRA", open("/private/tmp/extra").read())
+          extra = open("/private/tmp/extra").read(); a = sys.argv[1:]; a[1] += "\n" + extra.replace("; quiet", "")
+          if "quiet" in extra: os.environ["OS_ACTIVITY_MODE"] = "disable"
           os.execv("/usr/bin/sandbox-exec", ["sandbox-exec", *a])
           PY
           chmod +x "$RUNNER_TEMP/shim/sandbox-exec"; export PATH="$RUNNER_TEMP/shim:$PATH"
           dotnet restore src/HPD-Agent.EventPrecompiler > /dev/null; dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 < /dev/null 2>&1 | tail -3
-          CONFIG='(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'; WS='(allow mach-lookup (global-name "com.apple.windowserver.active"))'
-          all=("" "$CONFIG" "$CONFIG $WS" "(allow mach-lookup)"); names=("as it is" "configd" "configd, windowserver" "every service")
+          DIAG='(allow mach-lookup (global-name "com.apple.diagnosticd"))'; LSD='(allow mach-lookup (global-name "com.apple.lsd.modifydb"))'
+          all=("" "; quiet" "$DIAG" "; quiet $DIAG"); names=("as it is" "no activity log" "diagnosticd" "both")
           for i in ${{ matrix.half }}; do
             echo "${all[$i]}" > /private/tmp/extra; echo "#### ${names[$i]}"; from=$(date '+%Y-%m-%d %H:%M:%S')
             perl -e 'alarm 300; exec @ARGV' dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter "DisplayName~A_browser_as" --logger "console;verbosity=detailed" < /dev/null > "$RUNNER_TEMP/log" 2>&1 || true
-            grep -E "^ +(Passed|Failed) HPD|^ *(connected|double)|Why:" "$RUNNER_TEMP/log" | cut -c1-500
-            log show --start "$from" --style compact --predicate 'eventMessage CONTAINS "deny(" AND (eventMessage CONTAINS "firefox" OR eventMessage CONTAINS "Chrome" OR eventMessage CONTAINS "Edge" OR eventMessage CONTAINS "plugin")' | grep -oE '[A-Za-z ().-]+\([0-9]+\) deny\([0-9]\) [a-z-]+\*? [^ ]+' | sed -E 's/\([0-9]+\)//; s/[0-9]{3,}/N/g' | sort | uniq -c | sort -rn | head -45
+            grep -E "^ +(Passed|Failed) HPD|^ *(connected|double)|Why:" "$RUNNER_TEMP/log" | cut -c1-500; grep -A3 'Error Message' "$RUNNER_TEMP/log" | grep -vE 'not set|Error Message|^--' | cut -c1-300 | sort -u | head -8
+            log show --start "$from" --style compact --predicate 'eventMessage CONTAINS "deny(" AND (eventMessage CONTAINS "firefox" OR eventMessage CONTAINS "Chrome" OR eventMessage CONTAINS "Edge" OR eventMessage CONTAINS "plugin")' | grep -oE '[A-Za-z ().-]+\([0-9]+\) deny\([0-9]\) [a-z-]+\*? [^ ]+' | sed -E 's/\([0-9]+\)//; s/[0-9]{3,}/N/g' | sort | uniq -c | sort -rn | head -8
           done
   windows:
     runs-on: windows-latest
@@ -55,5 +56,12 @@ jobs:
         working-directory: dotnet/HPD-Agent.Framework
         env: { HPD_PROBE: "1", HPD_TEST_FIREFOX: 'C:\Program Files\Mozilla Firefox\firefox.exe' }
         run: |
+          python - <<'PY'
+          import re
+          d = open(r"C:\Program Files\Mozilla Firefox\xul.dll", "rb").read()
+          for w in ("pipe\\", "LOCAL\\"):
+              for m in re.finditer(re.escape(w.encode("utf-16-le")), d):
+                  print("PROBE xul", d[max(0, m.start() - 24):m.end() + 60].decode("utf-16-le", "replace").encode("ascii", "replace").decode())
+          PY
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~Probe --logger "console;verbosity=detailed" | grep -E "PROBE|Passed|Failed|error"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~Probe --logger "console;verbosity=detailed" || true

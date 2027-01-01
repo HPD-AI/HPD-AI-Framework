@@ -740,6 +740,8 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine();
         _profile.AppendLine("; Apps");
         _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.coreservices.launchservicesd\"))");
+        // How the machine is connected; asked again every second while it is refused. Changing it needs an administrator.
+        _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\"))");
         _profile.AppendLine("(allow sysctl-read)");
         if (_appFolder is not null)
         {

@@ -38,7 +38,8 @@ public abstract record ChromiumBrowser : BrowserService
         ];
         var sandbox = await start.OpenSandboxAsync(new()
         {
-            Apps = Window ? SandboxApps.WithWindows : place == Place.Mac && !IsShell(path) ? SandboxApps.WithoutWindows : SandboxApps.None,
+            // Headless, a full browser asks macOS's window server for the clock of its screen, and crashes without an answer.
+            Apps = IsShell(path) ? SandboxApps.None : SandboxApps.WithWindows,
             // On macOS its processes find each other by such a name.
             OwnMachNames = [.. MachNames.Select(static name => name + ".MachPortRendezvousServer.*")],
             Processes =
