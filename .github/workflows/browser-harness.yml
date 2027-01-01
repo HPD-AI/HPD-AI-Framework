@@ -2,7 +2,8 @@ name: Browser harness
 
 #   vocabulary  the generated browser vocabulary is up to date, and the tests that need no browser pass
 #   linux       Chrome, chrome-headless-shell and Firefox; Chrome in a sandbox on the machine, and in a container
-#   macos       chrome-headless-shell in a sandbox on the machine, which there is the only one that starts, and Firefox
+#   macos       chrome-headless-shell in a sandbox on the machine, which there is the only one that starts.
+#               Not Firefox, which no service starts yet: started by a test there, it froze the machine
 #
 # The push trigger is limited to the development branch, because workflow_dispatch cannot start a workflow until its file is on the
 # default branch; remove it when this lands on main.
@@ -110,7 +111,7 @@ jobs:
         run: |
           shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
           sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
-          /opt/chrome-headless-shell/chrome-headless-shell --version; ls -d /Applications/Firefox.app || true
+          /opt/chrome-headless-shell/chrome-headless-shell --version
       - name: Restore
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
@@ -137,7 +138,3 @@ jobs:
         if: always()
         run: |
           eng/run-live-test.sh "A_Chrome_that_dies"
-      - name: Firefox
-        if: always()
-        run: |
-          eng/run-live-test.sh "Firefox_through"
