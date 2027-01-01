@@ -17,6 +17,7 @@ internal sealed class PlanReader : IBatchReader
     private readonly List<(StepNode Node, int[] From, int[] To, DataSchema Schema)> _steps = [];
     private readonly List<Expr<bool>> _pushed = [];
     private readonly ulong _data;
+    private readonly ulong? _version = 0;
     private readonly CancellationTokenSource _stop = new();
 
     // A source in blocks.
@@ -97,6 +98,7 @@ internal sealed class PlanReader : IBatchReader
                 OrderKind.FullShuffle => Math.Max(_starts[^1], 1),
                 _ => 0
             };
+            _version = _scan.Version;
             _data = SeededRandom.Key(_scan.Identity, (ulong)_starts[^1], (ulong)order.Kind, (ulong)order.Seed, (ulong)order.Epoch, (ulong)_window);
         }
 
@@ -106,12 +108,21 @@ internal sealed class PlanReader : IBatchReader
                 throw new InvalidOperationException(
                     "The position was saved over other data or in another order. The files may have changed, or the seed, epoch " +
                     "or window differ. Read with the same data and Order, or start without a position.");
+            if (_version is null)
+                throw new InvalidOperationException(
+                    "This data cannot tell whether it has changed since the position was saved. Name its version yourself " +
+                    "(for Parquet, ParquetOptions.Version), or start without a position.");
+            if (from.Version != _version)
+                throw new InvalidOperationException(
+                    "The files have been written since the position was saved, or their version is named differently. If they " +
+                    "are copies of the same files, keep their write times or name their version yourself (for Parquet, " +
+                    "ParquetOptions.Version, when saving and when resuming); otherwise start without a position.");
             (_row, _taken, _count) = (from.Row, from.Taken, from.Batches);
             _next = _row;
         }
     }
 
-    public ReadPosition Position => new(_data, _row, _taken, _count);
+    public ReadPosition Position => new(_data, _version, _row, _taken, _count);
 
     private ulong Key(ulong identity, ulong window)
         => SeededRandom.Key(identity, (ulong)_options.Order.Seed, (ulong)_options.Order.Epoch, window);

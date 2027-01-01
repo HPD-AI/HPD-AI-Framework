@@ -91,17 +91,19 @@ public sealed class OptimizerRulesTests
         Assert.Same(bound, rules.Of(net));
         Assert.Same(bound, bound.Of(net));
         Assert.NotSame(bound, rules.Of(new ThreeLayers()));
-        string plain = typeof(Plain).FullName!;
+        string plain = typeof(Plain).FullName! + " with rate 1, rate 1";
         Assert.Equal(
             [
-                "encoder.weights: frozen", "encoder.bias: frozen", "middle.weights: Adam with rate 0.2 and slow 0.9",
-                "middle.bias: Adam with rate 0.2 and slow 0.9", $"head.weights: {plain}", $"head.bias: {plain}"
+                "encoder.weights: frozen", "encoder.bias: frozen", $"middle.weights: {Usual("0.2")}",
+                $"middle.bias: {Usual("0.2")}", $"head.weights: {plain}", $"head.bias: {plain}"
             ],
             bound.ToString().Split(Environment.NewLine));
         var adam = new Adam();
         Assert.Same(adam, adam.Of(net));
-        Assert.Equal("Adam with rate 0.01 and slow 0.9", adam.ToString());
+        Assert.Equal(Usual("0.01"), adam.ToString());
     }
+
+    private static string Usual(string rate) => $"Adam with rate {rate}, slow 0.9, decay 0, slowSize 0.999, epsilon 1E-08";
 
     [Fact]
     public void ClipTotal_IsOfTheGradientsThatAreNotFrozen()
@@ -331,8 +333,8 @@ public sealed class OptimizerRulesTests
             Assert.Equal(at, Of(net.First)[0], 1e-6);
         }
 
-        Assert.Equal("Adam with rate 0.5 and slow 0.5 and slow size 0.8 and epsilon 0.1", adam.ToString());
-        Assert.Equal("Adam with rate 0.01 and slow 0.9", new Adam(slowSize: 0.999f, epsilon: 1e-8f).ToString());
+        Assert.Equal("Adam with rate 0.5, slow 0.5, decay 0, slowSize 0.8, epsilon 0.1", adam.ToString());
+        Assert.Equal(Usual("0.01"), new Adam(slowSize: 0.999f, epsilon: 1e-8f).ToString());
         Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(slowSize: 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(slowSize: -0.1f));
         Assert.Throws<ArgumentOutOfRangeException>(() => new Adam(epsilon: 0));

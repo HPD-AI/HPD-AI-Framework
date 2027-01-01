@@ -1,9 +1,16 @@
 namespace HPD.ML.NeuralNetworks;
 
+using System.ComponentModel;
+using System.Globalization;
 using System.Numerics;
 
-/// <summary>How a gradient changes a weight. Write your own by overriding <see cref="Next"/>.</summary>
+/// <summary>How a gradient changes a weight. Write your own by overriding <see cref="Next(Tensor, Tensor, Memory)"/>.</summary>
 /// <remarks>
+/// <para>
+/// Write it as a <c>partial</c> class with its settings after the name, as in
+/// <c>partial class Mine(Rate rate, float keep) : Optimizer(rate)</c>: the build records them, so that a checkpoint is
+/// not gone on from with other settings.
+/// </para>
 /// <para>Keep what changes from update to update in <see cref="Memory"/>, not in fields: only that is saved in a checkpoint.</para>
 /// <para>To change different parts of a network in different ways, or some not at all, use <see cref="For"/>.</para>
 /// </remarks>
@@ -11,6 +18,35 @@ public abstract class Optimizer
 {
     // In the order of first use, which is the order they are added up in.
     private OrderedDictionary<Weight, Memory> _memory = [];
+
+    private readonly Rate _rate;
+    private readonly Optimizer[] _inside;
+    private long _steps; // of the run, from the ordinary loop
+
+    /// <summary>The rate and the optimizers inside this one.</summary>
+    /// <param name="rate">The size of the steps. <see cref="Next(Tensor, Tensor, Memory)"/> gets it as <see cref="Memory.Rate"/>.</param>
+    /// <param name="inside">
+    /// The optimizers that this one hands weights on to, with <see cref="Next(Optimizer, Tensor, Tensor, Memory)"/>.
+    /// </param>
+    protected Optimizer(Rate rate, params Optimizer[] inside)
+    {
+        ArgumentNullException.ThrowIfNull(rate);
+        ArgumentNullException.ThrowIfNull(inside);
+        foreach (var optimizer in inside)
+        {
+            ArgumentNullException.ThrowIfNull(optimizer, nameof(inside));
+            OptimizerRules.CheckInside(optimizer);
+        }
+        (_rate, _inside) = (rate, [.. inside]);
+    }
+
+    /// <summary>The optimizers that were given to the constructor.</summary>
+    protected IReadOnlyList<Optimizer> Inside => _inside;
+
+    /// <summary>The rate as it was given, without the number of steps of a run.</summary>
+    internal Rate Given => _rate;
+
+    private Rate Now => _steps == 0 ? _rate : _rate.Over(_steps);
 
     /// <summary>
     /// Different optimizers, or none, for different parts of networks of one class:
@@ -76,7 +112,7 @@ public abstract class Optimizer
     /// direction, does not let its sizes fade, and takes no weight decay from it. <see cref="Memory.Count"/> stays one
     /// count for the whole weight, and counts every update.
     /// <para>
-    /// <see cref="Next"/> then gets the used rows alone, as a table of them, and so do its memory and the gradients. One
+    /// <see cref="Next(Tensor, Tensor, Memory)"/> then gets the used rows alone, as a table of them, and so do its memory and the gradients. One
     /// row may be there several times. So it must treat each row by itself.
     /// </para>
     /// </remarks>
@@ -96,28 +132,54 @@ public abstract class Optimizer
     /// <summary>Whether <see cref="Update"/> changes this weight, or leaves it as it is. Throws if it knows nothing of it.</summary>
     internal virtual bool Trains(Weight weight) => true;
 
-    internal bool CanTakeRows(Weight weight) => TakesRows(weight);
+    internal virtual bool CanTakeRows(Weight weight) => TakesRows(weight) && _inside.All(i => i.CanTakeRows(weight));
 
-    /// <summary>The new numbers of a weight, for an optimizer that hands some weights on to another.</summary>
-    internal Tensor NewWeight(Tensor weight, Tensor gradient, Memory memory) => Next(weight, gradient, memory);
+    /// <summary>Its class, its rate, its settings and the optimizers inside it.</summary>
+    private protected virtual string Named
+    {
+        get
+        {
+            var type = GetType();
+            string name = type.Assembly == typeof(Optimizer).Assembly ? type.Name : type.ToString();
+            return $"{name} with rate {Now}{RecordedSettings}{string.Concat(_inside.Select(i => $", inside it ({i.Description})"))}";
+        }
+    }
 
-    /// <summary>Its class, and for <see cref="Adam"/> also its settings.</summary>
-    private protected virtual string Named => GetType().FullName!;
+    /// <summary>
+    /// The settings, as a checkpoint records them. The build writes this for a partial class, from the parameters after
+    /// its name: do not write it yourself.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected virtual string RecordedSettings => "";
 
-    /// <summary>Whether <see cref="Next"/> can work on the used rows of this table alone.</summary>
-    private protected virtual bool TakesRows(Weight weight) => true;
+    /// <summary>One setting of <see cref="RecordedSettings"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected static string Recorded(string name, object? value)
+        => string.Create(CultureInfo.InvariantCulture, $", {name} {(value is string text ? $"\"{text}\"" : value ?? "none")}");
 
-    /// <summary>Whether <see cref="Muon"/> works on this weight: a matrix or the filters of a layer that multiplies.</summary>
-    private protected static bool Multiplies(Weight weight)
+    /// <summary>
+    /// Whether, with <see cref="OnlyUsedRows"/>, <see cref="Next(Tensor, Tensor, Memory)"/> can work on the used rows of
+    /// this table alone. Say false where it needs all of it together. The optimizers inside this one are asked too.
+    /// </summary>
+    protected virtual bool TakesRows(Weight weight) => true;
+
+    /// <summary>Whether this is a matrix, or the filters, of a layer that multiplies by them: what <see cref="Muon"/> works on.</summary>
+    protected static bool Multiplies(Weight weight)
         => Decays(weight) && weight.Leaf!.Sizes.Length is 2 or 4 && !weight.LookedUp;
 
     private static bool Decays(Weight weight) => weight.Declared.Varies && weight.Leaf!.Sizes.Length >= 2;
 
     /// <summary>The ordinary loop says how many updates the run has.</summary>
-    internal virtual void Plan(long steps) { }
+    internal void Plan(long steps)
+    {
+        _steps = steps;
+        _ = Now; // so that a schedule that does not fit the run is refused before it starts
+        foreach (var optimizer in _inside)
+            optimizer.Plan(steps);
+    }
 
-    /// <summary>The rate at an update, or null if that cannot be said.</summary>
-    internal virtual Tensor? RateAt(Tensor count) => null;
+    /// <summary>The rate at an update.</summary>
+    internal Tensor RateAt(Tensor count) => Now.At(count);
 
     /// <summary>Changes every weight that has a gradient. The rest of the step sees the new weights.</summary>
     /// <remarks>
@@ -257,7 +319,7 @@ public abstract class Optimizer
             if (gradient.Lines is { } lines)
             {
                 var before = Tensor.Take(all, lines);
-                var next = memory.OnRows(lines, () => Next(before, gradient.Numbers, memory), out var remembered);
+                var next = memory.OnRows(lines, () => NewWeight(before, gradient.Numbers, memory), out var remembered);
                 if (!next.Sizes.SequenceEqual(before.Sizes))
                     throw new InvalidOperationException($"Next got a weight of {before}, and must give the same shape, not {next}.");
                 WriteRows(recording, weight, apply is null ? next : Tensor.Where(apply, next, before), gradient);
@@ -266,7 +328,7 @@ public abstract class Optimizer
             }
             else
             {
-                var next = Next(all, gradient.Numbers, memory);
+                var next = NewWeight(all, gradient.Numbers, memory);
                 recording.Write(weight, apply is null ? next : Tensor.Where(apply, next, all));
             }
             if (due is null)
@@ -348,6 +410,40 @@ public abstract class Optimizer
     /// <summary>The new numbers of a weight.</summary>
     protected abstract Tensor Next(Tensor weight, Tensor gradient, Memory memory);
 
+    /// <summary>
+    /// The new numbers that an optimizer inside this one gives a weight, at its own rate. It shares the memory of the
+    /// weight with this one, so hand a weight on as a whole, or remember under other names than it does.
+    /// </summary>
+    /// <param name="inner">One of the optimizers that were given to the constructor.</param>
+    /// <param name="weight">The numbers of the weight.</param>
+    /// <param name="gradient">Their gradient, which you may have changed.</param>
+    /// <param name="memory">What is remembered about the weight.</param>
+    protected Tensor Next(Optimizer inner, Tensor weight, Tensor gradient, Memory memory)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        ArgumentNullException.ThrowIfNull(memory);
+        if (!_inside.Contains(inner))
+            throw new ArgumentException(
+                "This optimizer is not one inside that one. Give it to the base constructor, as in ': Optimizer(rate, inner)', " +
+                "so that it is planned and recorded with it.", nameof(inner));
+        return inner.NewWeight(weight, gradient, memory);
+    }
+
+    // Next, with the rate of this optimizer in the memory.
+    private Tensor NewWeight(Tensor weight, Tensor gradient, Memory memory)
+    {
+        var outer = memory.By;
+        memory.By = this;
+        try
+        {
+            return Next(weight, gradient, memory);
+        }
+        finally
+        {
+            memory.By = outer;
+        }
+    }
+
     /// <summary>What the optimizer remembers about one weight, by name. It starts at 0 and has the shape of the weight.</summary>
     public sealed class Memory
     {
@@ -370,6 +466,12 @@ public abstract class Optimizer
 
         internal Weight Weight => _weight;
 
+        // Whose Next is running.
+        internal Optimizer? By { get; set; }
+
+        /// <summary>The rate of this update: that of the optimizer whose Next is running, at <see cref="Count"/>.</summary>
+        public Tensor Rate => (By ?? throw new InvalidOperationException("The rate can only be read inside Next.")).RateAt(Count);
+
         /// <summary>Whether gradients of this weight have been added up, as rows or as a whole.</summary>
         internal bool AddsUpBatches => _byRows is not null;
 
@@ -386,10 +488,10 @@ public abstract class Optimizer
         /// Whether weight decay works on this weight: a matrix or table that the layer said starts with numbers that
         /// differ, whatever <see cref="Stored.Start"/> says now.
         /// </summary>
-        internal bool Decays => Optimizer.Decays(_weight);
+        public bool Decays => Optimizer.Decays(_weight);
 
         /// <summary>Whether <see cref="Muon"/> works on this weight: a matrix or the filters of a layer that multiplies.</summary>
-        internal bool Multiplies => Optimizer.Multiplies(_weight);
+        public bool Multiplies => Optimizer.Multiplies(_weight);
 
         /// <summary>What an update changes, so that a step that is not applied leaves it. Not the added up gradients.</summary>
         internal IEnumerable<Stored> Lasting
