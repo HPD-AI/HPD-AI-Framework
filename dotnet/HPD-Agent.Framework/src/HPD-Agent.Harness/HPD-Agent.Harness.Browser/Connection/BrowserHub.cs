@@ -178,9 +178,19 @@ internal sealed class BrowserTab(string id, string? session)
     /// <exception cref="BrowserException">It was closed, or its page crashed.</exception>
     public async Task UseAsync(CancellationToken cancellationToken)
     {
+        if (!await IsReadyAsync(BrowserTiming.Command, cancellationToken).ConfigureAwait(false))
+            throw new BrowserException(Refusal.DeliveryUncertain, "The tab did not answer in time. Nothing was done in it.");
+    }
+
+    /// <summary>Whether commands can be sent to it within this time.</summary>
+    /// <exception cref="BrowserException">It was closed, or its page crashed.</exception>
+    public async Task<bool> IsReadyAsync(TimeSpan within, CancellationToken cancellationToken)
+    {
         if (_gone is { } before) throw before;
-        await _ready.Task.WaitAsync(BrowserTiming.Command, cancellationToken).ConfigureAwait(false);
+        try { await _ready.Task.WaitAsync(within, cancellationToken).ConfigureAwait(false); }
+        catch (TimeoutException) { return false; }
         if (_gone is { } now) throw now;
+        return true;
     }
 
     internal void Ready(Exception? error)

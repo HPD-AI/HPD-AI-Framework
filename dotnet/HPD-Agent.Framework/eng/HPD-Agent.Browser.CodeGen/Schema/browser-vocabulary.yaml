@@ -291,7 +291,7 @@ actions:
         - { harness: allowed_url }
         - { send: Target.createTarget, to: browser, params: { url: "about:blank", browserContextId: $context }, experimental: true }
         - { uses: navigate, if: has_address }
-      note: "The tab's session comes with target_attached, and prepare_tab runs before the address is opened."
+      note: "The tab's session comes with target_attached, and prepare_tab runs before the address is opened. Now and then the process of a new tab never answers, while the browser goes on (Edge 159 on Windows, 1 of 46 runs): nothing has happened in it, so it is closed and another one opened (new_tab_ms)."
     bidi:
       steps:
         - { harness: allowed_url }
@@ -1031,4 +1031,5 @@ timing:   # guesses until measured
   wait_ms: 3000        # as Act's wait for an element
   load_ms: 15000
   command_ms: 20000
+  new_tab_ms: 5000     # an empty tab that says nothing for so long is closed and another one opened, twice at most (W47)
   drag_moves: 5

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HPD.Agent.ToolHarness.Browser.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Browser.Connection;
@@ -65,13 +66,35 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
         // A new tab: on CDP it is used once it was prepared, on BiDi at once.
         if (step.Method is "Target.createTarget" or "browsingContext.create")
         {
-            var id = values.Last.GetProperty(step.Method == "Target.createTarget" ? "targetId" : "context").GetString()!;
-            var opened = await FindAsync(id, cancellationToken).ConfigureAwait(false);
+            BrowserTab opened;
+            for (var again = NewTabs; ; again--)
+            {
+                opened = await FindAsync(values.Last.GetProperty(step.Method == "Target.createTarget" ? "targetId" : "context").GetString()!, cancellationToken).ConfigureAwait(false);
+                if (again == 0) await opened.UseAsync(cancellationToken).ConfigureAwait(false);
+                else if (!await opened.IsReadyAsync(BrowserTiming.NewTab, cancellationToken).ConfigureAwait(false))
+                {
+                    // The process of a new tab can hang while the browser goes on. Nothing has happened in it, so another one takes its place.
+                    opened.End("it never answered");
+                    _ = LeaveAsync(opened.Id);
+                    values.Last = await hub.Client.SendAsync(step.Method, parameters, session, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+                break;
+            }
+
             conversation?.Add(opened);
             Use(opened, values);
-            values["frame"] = id;
-            await opened.UseAsync(cancellationToken).ConfigureAwait(false);
+            values["frame"] = opened.Id;
         }
+    }
+
+    /// <summary>How often another tab is opened in place of one that never answered.</summary>
+    private const int NewTabs = 2;
+
+    private async Task LeaveAsync(string tab)
+    {
+        try { await hub.Client.SendAsync("Target.closeTarget", System.Text.Encoding.UTF8.GetBytes($"{{\"targetId\":{JsonSerializer.Serialize(tab)}}}")).ConfigureAwait(false); }
+        catch (BrowserException) { /* it goes with the conversation */ }
     }
 
     /// <summary>The event that tells of a tab can come after the answer that names it.</summary>

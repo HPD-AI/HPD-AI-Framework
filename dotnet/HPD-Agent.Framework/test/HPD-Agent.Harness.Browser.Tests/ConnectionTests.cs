@@ -200,6 +200,20 @@ public class ConnectionTests
         browser.Methods.Should().Contain("Browser.setDownloadBehavior", "downloads are off until they are allowed");
     }
 
+    /// <summary>Edge on Windows, now and then: one new tab says nothing while the browser goes on.</summary>
+    [Fact]
+    public async Task A_new_tab_that_never_answers_is_replaced_before_anything_is_opened_in_it()
+    {
+        var browser = new FakeBrowser(static (self, m) => m.TryGetProperty("sessionId", out var s) && s.ValueEquals("S1") ? null : Chrome(self, m));
+        await using var conversation = await (await BrowserHub.ForAsync(browser)).OpenConversationAsync();
+        var tab = await conversation.OpenTabAsync("https://example.com/");
+        tab.Id.Should().Be("T2");
+        conversation.Tabs.Should().Equal(tab);
+        SentTo(browser, "S1").Should().Equal("Page.enable");
+        SentTo(browser, "S2").Should().EndWith("Page.navigate").And.ContainSingle(static m => m == "Page.navigate");
+        lock (browser.Sent) browser.Sent.Single(static m => m.GetProperty("method").ValueEquals("Target.closeTarget")).GetProperty("params").GetProperty("targetId").GetString().Should().Be("T1");
+    }
+
     [Fact]
     public async Task A_worker_is_only_let_go_and_a_frame_is_prepared()
     {
