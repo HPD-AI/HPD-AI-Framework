@@ -618,9 +618,9 @@ public sealed class LanguageServerService : ILanguageServerService
                 CodingWorkspacePathAccess.Resolve(
                     _workspace,
                     path);
-            return _workspace.Paths
+            return ExecutionPaths.Full(_workspace.Paths
                 .ToExecutionPath(logical)
-                .Value;
+                .Value);
         }
         throw new InvalidOperationException(
             "Language services require a configured workspace binding.");

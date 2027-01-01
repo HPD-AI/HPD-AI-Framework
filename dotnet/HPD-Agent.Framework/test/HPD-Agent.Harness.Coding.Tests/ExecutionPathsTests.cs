@@ -21,6 +21,20 @@ public sealed class ExecutionPathsTests
             Assert.Equal(new Uri(path).AbsoluteUri, uri);
     }
 
+    /// <summary>A language server writes the address of a file in its own way, and its answer has to be known as one for that file.</summary>
+    [Theory]
+    [InlineData("file:///workspace/a%281%29%2Bb.py", "/workspace/a(1)+b.py")]
+    [InlineData("file:///workspace/%C3%BCn%C3%AF/./x.py", "/workspace/ünï/x.py")]
+    [InlineData("untitled:Untitled-1", null)]
+    [InlineData("jdt://contents/rt.jar/String.class", null)]
+    [InlineData("no address", null)]
+    public void AnotherSpellingOfAnAddress_IsTheSameFile(string uri, string? path)
+    {
+        Assert.Equal(path, ExecutionPaths.FromUri(uri));
+        if (path is not null)
+            Assert.Equal(path, ExecutionPaths.FromUri(ExecutionPaths.ToUri(path)));
+    }
+
     [Theory]
     [InlineData("/workspace/app/App.csproj")]
     [InlineData("/App.csproj")]
@@ -50,7 +64,9 @@ public sealed class ExecutionPathsTests
     {
         if (!OperatingSystem.IsWindows())
             return;
-        Assert.Equal("file:///C:/my%20project/a.py", ExecutionPaths.ToUri(@"C:\my project\a.py"));
+        Assert.Equal("file:///C:/my%20project/a.py", ExecutionPaths.ToUri(@"c:\my project\a.py"));
+        foreach (string uri in new[] { "file:///c%3A/my%20project/a.py", "file:///c:/my%20project/a.py", "file:///C%3A/my%20project/a.py" })
+            Assert.Equal(@"C:\my project\a.py", ExecutionPaths.FromUri(uri));
         Assert.Equal(@"C:\app\bin\App.dll", ExecutionPaths.Full(@"bin\App.dll", @"C:\app"));
         Assert.Equal(@"C:\app", ExecutionPaths.Directory(@"C:\app\App.csproj"));
         Assert.True(ExecutionPaths.Same(@"C:\App\x", @"c:\app\X"));

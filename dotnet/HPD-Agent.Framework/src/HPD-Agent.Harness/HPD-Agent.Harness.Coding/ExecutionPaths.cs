@@ -14,7 +14,11 @@ internal static class ExecutionPaths
     /// <param name="directory">A full path.</param>
     public static string Full(string path, string? directory = null) =>
         IsForeign(directory ?? path) || IsForeign(path) ? Unix.Full(path, directory)
-        : directory is null ? Path.GetFullPath(path) : Path.GetFullPath(path, directory);
+        : WithDrive(directory is null ? Path.GetFullPath(path) : Path.GetFullPath(path, directory));
+
+    // Windows takes both, and programs write both. A path has to be known again by its text.
+    private static string WithDrive(string path) =>
+        path.Length > 1 && path[1] == ':' && OperatingSystem.IsWindows() ? char.ToUpperInvariant(path[0]) + path[1..] : path;
 
     /// <summary>The folder a full path is in; null for the root.</summary>
     public static string? Directory(string path) => IsForeign(path) ? Unix.Directory(path) : Path.GetDirectoryName(path);
@@ -28,7 +32,14 @@ internal static class ExecutionPaths
         Full(left), Full(right), OperatingSystem.IsWindows() && !IsForeign(left) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>The address of a file or folder, as language servers and editors name it.</summary>
-    public static string ToUri(string path) => IsForeign(path) ? Unix.ToUri(path) : new Uri(Path.GetFullPath(path)).AbsoluteUri;
+    public static string ToUri(string path) => IsForeign(path) ? Unix.ToUri(path) : new Uri(Full(path)).AbsoluteUri;
+
+    /// <summary>
+    /// The path of such an address; null when it is none of a file. There are several for one file: some programs also write characters as numbers
+    /// that need not be, such as the colon of a drive.
+    /// </summary>
+    public static string? FromUri(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var address) && address.IsFile ? Full(address.LocalPath) : null;
 
     /// <summary>The same on a system whose paths begin with a slash, whatever this one is.</summary>
     internal static class Unix

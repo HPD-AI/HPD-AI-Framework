@@ -1191,9 +1191,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(uri))
             return;
 
-        var path = TryGetPathFromUri(uri);
+        var path = ExecutionPaths.FromUri(uri);
         if (path is null)
             return;
+        uri = ExecutionPaths.ToUri(path); // as the harness writes it
 
         _opened.TryRemove(uri, out _);
         var version = parameters?["version"]?.GetValue<int?>();
@@ -1463,13 +1464,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             foreach (var related in relatedDocuments)
             {
-                var relatedPath = TryGetPathFromUri(related.Key);
+                var relatedPath = ExecutionPaths.FromUri(related.Key);
                 if (relatedPath is null)
                     continue;
 
                 if (related.Value?["kind"]?.GetValue<string>() == "unchanged")
                 {
-                    if (_pullDiagnostics.TryGetValue(related.Key, out var existingRelated))
+                    if (_pullDiagnostics.TryGetValue(ExecutionPaths.ToUri(relatedPath), out var existingRelated))
                     {
                         sets.Add(existingRelated with
                         {
@@ -1524,11 +1525,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(uri))
                 continue;
 
-            var path = TryGetPathFromUri(uri);
+            var path = ExecutionPaths.FromUri(uri);
             if (path is null)
                 continue;
 
-            diagnosticSetsByUri[uri] = new LanguageServerDiagnosticSet
+            diagnosticSetsByUri[ExecutionPaths.ToUri(path)] = new LanguageServerDiagnosticSet
             {
                 Path = path,
                 ServerId = _serverId,
@@ -1663,18 +1664,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             DiagnosticIdentifier = (capabilities?["diagnosticProvider"] as JsonObject)?["identifier"]?.GetValue<string>(),
             WorkspaceDiagnostics = capabilities?["diagnosticProvider"]?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false
         };
-    }
-
-    private static string? TryGetPathFromUri(string uri)
-    {
-        try
-        {
-            return new Uri(uri).LocalPath;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }
 

@@ -232,6 +232,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - Where programs may open no port, as in a sandbox on macOS, debugpy is refused in words. The first start of a debugger may take 30 seconds.
 - On macOS debuggers work in a sandbox without a container: they may debug what they started, and nothing outside or in another sandbox. Programs of a sandbox can use Unix sockets directly in its folder for temporary files, and no socket can be moved there or from there.
 - A language server gets up to 15 seconds for its first answer, such as ESLint in a folder that a container has mounted from Windows.
+- The answers of many language servers were lost on Windows, among them pyright, ESLint and bash: they write the drive of a file in another way.
 - While a broken `go.mod`, or a `go` that does not run, keeps gopls from checking a Go project, the agent is told so, and not that its files have no errors.
 - Language servers and the .NET debugger work in a container on Windows. The container's paths were taken for paths of the current drive, and the agent was told nothing.
 - A copied folder on Windows can have files that are read-only or not marked for a backup.
