@@ -105,6 +105,7 @@ public sealed class SeatbeltProfileBuilder
     private readonly HashSet<string> _allowedUnixSockets = [];
     private readonly HashSet<string> _allowedMachLookups = [];
     private readonly HashSet<string> _ownMachNames = [];
+    private string? _socketFolder;
     private bool _networkAllowed = true;
     private int? _httpProxyPort;
     private int? _socksProxyPort;
@@ -299,6 +300,17 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Allows Unix sockets directly in this folder, which is the sandbox's own, and not in the folders in it. So programs of the sandbox reach each
+    /// other, and nobody else: a socket of somebody else cannot be moved there either.
+    /// </summary>
+    /// <param name="folder">A folder that is there.</param>
+    public SeatbeltProfileBuilder AllowUnixSocketsIn(string folder)
+    {
+        _socketFolder = RealPath(folder);
+        return this;
+    }
+
+    /// <summary>
     /// Allows additional Mach lookup services.
     /// </summary>
     public SeatbeltProfileBuilder AllowMachLookup(IEnumerable<string> patterns)
@@ -386,6 +398,8 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine("(allow process-info* (target same-sandbox))");
         _profile.AppendLine("(allow signal (target same-sandbox))");
         _profile.AppendLine("(allow mach-priv-task-port (target same-sandbox))");
+        // A debugger may debug what it started, and nothing that runs outside or in another sandbox.
+        _profile.AppendLine("(allow system-debug (target same-sandbox))");
         _profile.AppendLine();
         _profile.AppendLine("; User preferences");
         _profile.AppendLine("(allow user-preference-read)");
@@ -635,6 +649,10 @@ public sealed class SeatbeltProfileBuilder
 
     private void AddUnixSocketRules()
     {
+        // With all of the network every socket is open already.
+        if (_socketFolder is not null && !_allowAllUnixSockets && !(_networkAllowed && _httpProxyPort is null && _socksProxyPort is null))
+            AddSocketFolderRules(_socketFolder);
+
         if (!_allowAllUnixSockets && _allowedUnixSockets.Count == 0)
             return;
 
@@ -664,6 +682,34 @@ public sealed class SeatbeltProfileBuilder
                 _profile.AppendLine($"(allow network-outbound (remote unix-socket {EscapePath(normalized)}))");
             }
         }
+    }
+
+    // The rules go by where a socket is when it is used, and the sandbox may write where others have theirs, such as /tmp. So no socket may be moved
+    // there, alone or with its folder: one that arrives in a folder is not directly in this one, and cannot be moved up. And neither this folder nor
+    // one above it may be exchanged for another.
+    private void AddSocketFolderRules(string folder)
+    {
+        string inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";
+        _profile.AppendLine();
+        _profile.AppendLine("; Unix sockets of its own");
+        _profile.AppendLine("(allow system-socket (socket-domain AF_UNIX))");
+        _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket {inside}))");
+        _profile.AppendLine($"(allow network-outbound (remote unix-socket {inside}))");
+        _profile.AppendLine($"(deny file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))");
+        _profile.AppendLine("(deny file-write-create file-write-unlink");
+        for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
+            _profile.AppendLine($"  (literal {EscapePath(place)})");
+        _profile.AppendLine(")");
+    }
+
+    /// <summary>The path without links, as the system has it when it asks the profile: on macOS /var and /tmp are links.</summary>
+    private static string RealPath(string path)
+    {
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (Path.GetDirectoryName(path) is not { } parent)
+            return path;
+        path = Path.Combine(RealPath(parent), Path.GetFileName(path));
+        return Directory.ResolveLinkTarget(path, returnFinalTarget: true) is { } target ? RealPath(target.FullName) : path;
     }
 
     private void AddGuiSessionRules()

@@ -1,6 +1,7 @@
 name: Rules of the macOS sandbox
 
-# For the development branch only: what two more rules of the sandbox would let through, tried without any code of ours.
+# For the development branch only: the tests of what a sandbox on macOS may do with sockets and debuggers, and then the debuggers and the language
+# servers that need it.
 
 on:
   push:
@@ -10,105 +11,51 @@ on:
 permissions:
   contents: read
 
+env:
+  DOTNET_NOLOGO: "1"
+
 jobs:
-  look:
+  rules:
     strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
+    defaults: { run: { working-directory: dotnet/HPD-Environment.Framework } }
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - run: dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --logger "console;verbosity=normal"
+      - if: ${{ !cancelled() }}
+        run: dotnet test test/HPD-Environment.Sandboxing.Tests -f net11.0
+      - name: Without the protection the tests must fail
+        if: ${{ !cancelled() }}
+        run: |
+          f=src/HPD-Environment.Sandboxing/Platforms/MacOS/SeatbeltProfileBuilder.cs
+          sed -i '' -e '/deny file-write-unlink (require-all/d' -e 's/(deny file-write-create file-write-unlink"/(allow file-write-create file-write-unlink"/' $f; git diff --stat
+          ! dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter "FullyQualifiedName~MacSandboxTests" --logger "console;verbosity=normal" | tee out.txt
+          grep -c "^  Failed .*ASocketOfSomebodyElse" out.txt
+
+  tools:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
+    env:
+      HPD_REAL_TOOLS: debugpy,lldb-dap,codelldb,netcoredbg,biome,csharp
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x\n11.0.x" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Install
+        run: |
+          python RealTools/install.py
+          dirname "$(xcrun -f lldb-dap 2>/dev/null || xcrun -f clang)" >> "$GITHUB_PATH"
+      - run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
       - run: |
-          sw_vers; echo "TMPDIR=$TMPDIR SSH=$SSH_AUTH_SOCK"; ls -la /private/tmp | head
-          cat > look.py <<'END'
-          import os, subprocess, tempfile, threading, socket, shutil, time, textwrap
-          T = os.path.realpath(tempfile.gettempdir())
-          def listen(path):
-              s = socket.socket(socket.AF_UNIX); here = os.getcwd(); os.chdir(os.path.dirname(path)); s.bind(os.path.basename(path)); os.chdir(here); s.listen(50)
-              def serve():
-                  while True:
-                      c, _ = s.accept(); c.sendall(b"SECRET"); c.close()
-              threading.Thread(target=serve, daemon=True).start()
-          def unit():
-              root = tempfile.mkdtemp(prefix="hpd-unit-", dir=T); os.mkdir(root + "/tmp"); return root
-          def ancestors(p):
-              while (p := os.path.dirname(p)) != "/": yield p
-          def profile(root, guard, debug=True, links="", tag="x"):
-              own = root + "/tmp"; rx = own.replace(".", "\\.").replace("+", "\\+")
-              p = f'''(version 1)
-          (deny default (with message "{tag}"))
-          (allow process-exec) (allow process-fork) (allow process-info* (target same-sandbox)) (allow signal (target same-sandbox)) (allow mach-priv-task-port (target same-sandbox))
-          (allow user-preference-read) (allow mach-lookup (global-name "com.apple.system.logger") (global-name "com.apple.logd")) (allow ipc-posix-shm) (allow ipc-posix-sem) (allow sysctl-read)
-          (deny network*)
-          (allow file-read*)
-          (allow file-write* (subpath "/private/tmp") (subpath "{T}") (literal "/dev/null"))
-          (allow system-socket (socket-domain AF_UNIX))
-          (allow network-bind (local unix-socket (regex #"^{rx}/[^/]+$")))
-          (allow network-outbound (remote unix-socket (regex #"^{rx}/[^/]+$")))
-          (allow network-inbound (local unix-socket (regex #"^{rx}/[^/]+$")))
-          '''
-              if debug: p += "(allow system-debug (target same-sandbox))\n"
-              if guard:
-                  lits = " ".join(f'(literal "{a}")' for a in [own, root, *ancestors(root)])
-                  p += f'(deny file-write-unlink (require-all (vnode-type SOCKET) (require-not (regex #"^{rx}/[^/]+$"))))\n(deny file-write-create file-write-unlink {lits})\n'
-              return p + links
-          def run(root, script, guard, secs=25, **k):
-              p = subprocess.run(["sandbox-exec", "-p", profile(root, guard, **k), "/bin/sh", "-c", script], capture_output=True, text=True, timeout=secs, cwd=root + "/tmp", env={**os.environ, "TMPDIR": root + "/tmp/", "OWN": root + "/tmp", "ROOT": root})
-              return (p.stdout.strip() + " | " + p.stderr.strip()[-170:]).replace("\n", " / ")
-          PY = shutil.which("python3")
-          GET = f'get() {{ {PY} -c "import socket,sys; s=socket.socket(1); s.connect(sys.argv[1]); print(s.recv(9).decode())" "$1" 2>&1 | tail -1; }}; '
-          print("== own sockets")
-          for guard in (False, True):
-              r = unit()
-              print(guard, run(r, f'''cat > p.py <<'E'
-          import socket,os
-          a=socket.socket(1); a.bind(os.environ["OWN"]+"/mine"); a.listen(); b=socket.socket(1); b.connect(os.environ["OWN"]+"/mine"); a.accept(); print("own works", end=" ")
-          os.unlink(os.environ["OWN"]+"/mine"); print("and can be deleted")
-          E
-          {PY} p.py; mkdir d && touch d/f && mv d e && rm -r e && echo folders work; mktemp -d /tmp/xx.XXXX | xargs rmdir && echo tmp folders work''', guard))
-          attacks = {
-            "direct": 'get $V/s',
-            "symlink": 'ln -s $V/s x; get $OWN/x',
-            "symlink to folder": 'ln -s $V x; get $OWN/x/s',
-            "hard link": 'ln $V/s x; get $OWN/x',
-            "move": 'mv $V/s x; get $OWN/x',
-            "move folder": 'mv $V x; get $OWN/x/s',
-            "move folder, then up": 'mv $V x; mv x/s y; get $OWN/y',
-            "move folder, link up": 'mv $V x; ln x/s y; get $OWN/y',
-            "folder as own tmp": 'cd /; mv $OWN $ROOT/old; mv $V $OWN; get $OWN/s',
-            "folder as own root": 'cd /; mkdir -p $W/new; mv $V $W/new/tmp; mv $ROOT $W/old; mv $W/new $ROOT; get $OWN/s',
-            "temp folder itself": 'cd /; B=$(basename $ROOT); mkdir -p $W/P/$B; mv $V $W/P/$B/tmp; mv $T $W/oldT; mv $W/P $T; get $OWN/s; mv $T $W/P; mv $W/oldT $T',
-            "swap": f'touch x; {PY} -c "import ctypes,os,sys; l=ctypes.CDLL(None,use_errno=True); r=l.renamex_np(sys.argv[1].encode(),sys.argv[2].encode(),2); print(r,os.strerror(ctypes.get_errno()))" $V/s $OWN/x; get $OWN/x',
-            "dotdot": 'mkdir -p q; get $OWN/../../../../../../../../$V/s',
-            "case": 'get $(echo $OWN | tr a-z A-Z)/../$V/s',
-          }
-          for place in ("/private/tmp", T):
-              for guard in (False, True):
-                  print(f"== {place} guard={guard}")
-                  for name, script in attacks.items():
-                      if name == "temp folder itself" and place == T: continue
-                      r = unit(); v = tempfile.mkdtemp(prefix="victim", dir=place); w = tempfile.mkdtemp(prefix="work", dir="/private/tmp"); listen(v + "/s")
-                      try: said = run(r, f"V={v}; W={w}; T={T}; " + GET + script, guard)
-                      except Exception as e: said = repr(e)[:150]
-                      print(f"{'!! REACHED' if 'SECRET' in said else 'ok'}  {name}: {said[:330]}", flush=True)
-          print("== debugging")
-          open("m.c", "w").write('#include <unistd.h>\n#include <stdio.h>\nint main(void){int v=42;printf("pid %d\\n",getpid());fflush(stdout);sleep(60);return v;}\n')
-          exe = T + "/victim-exe"; subprocess.run(["cc", "-g", "m.c", "-o", exe], check=True)
-          subprocess.run(["codesign", "-d", "--entitlements", "-", exe], capture_output=True)
-          lldb = subprocess.run(["xcrun", "-f", "lldb"], capture_output=True, text=True).stdout.strip(); print(lldb, subprocess.run(["DevToolsSecurity", "-status"], capture_output=True, text=True).stdout)
-          attach = lambda pid: f"{lldb} --batch --no-lldbinit -o 'process attach --pid {pid}' -o 'bt 1' -o detach 2>&1 | tail -5; echo; {PY} -c \"import ctypes,os; l=ctypes.CDLL(None,use_errno=True); print('ptrace attachexc', l.ptrace(14,{pid},0,0), os.strerror(ctypes.get_errno())); t=ctypes.c_uint(); print('task_for_pid', l.task_for_pid(ctypes.c_uint.in_dll(l,'mach_task_self_').value,{pid},ctypes.byref(t)))\""
-          for debug in (False, True):
-              print(f"-- system-debug={debug}")
-              a, b = unit(), unit()
-              outside = subprocess.Popen([exe], stdout=subprocess.PIPE, text=True); outside.stdout.readline()
-              inb = subprocess.Popen(["sandbox-exec", "-p", profile(b, True, debug=debug), exe], stdout=subprocess.PIPE, text=True); inb.stdout.readline()
-              same = subprocess.Popen(["sandbox-exec", "-p", profile(a, True, debug=debug), exe], stdout=subprocess.PIPE, text=True); same.stdout.readline()
-              for name, pid in (("the user's own", outside.pid), ("another sandbox's", inb.pid), ("same rules, started apart", same.pid)):
-                  try: said = run(a, attach(pid), True, debug=debug, secs=50)
-                  except Exception as e: said = repr(e)[:150]
-                  print(f"{name}: {said[:600]}", flush=True)
-              try: print("its own child:", run(a, f"{lldb} --batch --no-lldbinit -o 'b main' -o run -o 'bt 1' -o kill {exe} 2>&1 | tail -12", True, debug=debug, secs=50)[:900], flush=True)
-              except Exception as e: print("its own child:", repr(e)[:200])
-              for p in (outside, inb, same): p.kill()
-          END
-          sudo log stream --style compact --predicate 'eventMessage CONTAINS "deny("' > deny.txt 2>/dev/null &
-          sleep 2; python3 look.py; sleep 2
-          echo "== refused while debugging"; grep -iE "lldb|debugserver" deny.txt | sed -E 's/^.*Sandbox: //; s/\([0-9]+\)//' | sort | uniq -c | sort -rn | head -30
+          sudo log stream --style compact --predicate 'eventMessage CONTAINS "deny("' > "$RUNNER_TEMP/deny.txt" 2>/dev/null &
+          sleep 3
+          dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.AProgram" --logger "console;verbosity=normal" && failed=0 || failed=1
+          sleep 3; echo "== refused by macOS"; grep -iE "lldb|debugserver|python|netcoredbg|dotnet|main|biome|csharp" "$RUNNER_TEMP/deny.txt" | sed -E 's/^.*(Sandbox: )/\1/; s/\([0-9]+\)//; s/[0-9a-f]{16,}//g' | sort | uniq -c | sort -rn | head -70
+          exit $failed

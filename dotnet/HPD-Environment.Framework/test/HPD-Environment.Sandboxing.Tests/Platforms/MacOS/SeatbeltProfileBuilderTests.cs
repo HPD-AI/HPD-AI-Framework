@@ -46,6 +46,33 @@ public class SeatbeltProfileBuilderTests
     }
 
     [Fact]
+    public void AllowUnixSocketsIn_OpensOneFolder_AndKeepsTheSocketsOfOthersOut()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // paths of macOS
+        var root = Directory.CreateTempSubdirectory("hpd.sockets-");
+        try
+        {
+            var link = Path.Combine(root.FullName, "link");
+            var folder = root.CreateSubdirectory("real").FullName;
+            Directory.CreateSymbolicLink(link, folder);
+
+            var closed = new SeatbeltProfileBuilder("t").WithNetwork(false).AllowWrite("/tmp").AllowUnixSocketsIn(link).Build();
+
+            var inside = $"(regex #\"^{folder.Replace(".", "\\.")}/[^/]+$\")";
+            Assert.Contains($"(allow network-outbound (remote unix-socket {inside}))", closed);
+            var guard = closed.IndexOf($"(deny file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))", StringComparison.Ordinal);
+            Assert.True(guard > closed.LastIndexOf("(allow file-write", StringComparison.Ordinal), "the last rule that fits is the one that counts");
+            Assert.Contains($"  (literal \"{folder}\")\n  (literal \"{root.FullName}\")", closed);
+            Assert.DoesNotContain("unix-socket", new SeatbeltProfileBuilder("t").WithNetwork(true).AllowUnixSocketsIn(link).Build());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Build_IncludesLogTag()
     {
         var builder = new SeatbeltProfileBuilder("my-log-tag-123");
