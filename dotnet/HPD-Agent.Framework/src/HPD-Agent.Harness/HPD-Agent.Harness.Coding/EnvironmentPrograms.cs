@@ -127,16 +127,26 @@ internal static class EnvironmentPrograms
             }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
-    // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself.
+    // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
+    // reached: Linux refuses the one, macOS the other.
     private const string SocketScript = """
         if command -v perl >/dev/null; then
-          perl -MSocket -MErrno=EACCES,EPERM -e 'socket(my $s, AF_UNIX, SOCK_STREAM, 0) || ($! != EACCES && $! != EPERM) || print "/forbidden\n"' && exit 0
+          perl -MIO::Socket::UNIX -MErrno=EACCES,EPERM -e '
+        my $path = ($ENV{TMPDIR} || "/tmp") . "/hpd-$$.sock";
+        my $here = IO::Socket::UNIX->new(Local => $path, Listen => 1);
+        my $there = $here && IO::Socket::UNIX->new(Peer => $path);
+        print "/forbidden\n" if !$there && ($! == EACCES || $! == EPERM);
+        unlink $path' 2>/dev/null && exit 0
         fi
         if command -v python3 >/dev/null; then
           python3 -c '
-        import socket
-        try: socket.socket(socket.AF_UNIX).close()
-        except PermissionError: print("/forbidden")' && exit 0
+        import os, socket, tempfile
+        path = os.path.join(tempfile.gettempdir(), "hpd-%d.sock" % os.getpid())
+        try:
+            here = socket.socket(socket.AF_UNIX); here.bind(path); here.listen(); socket.socket(socket.AF_UNIX).connect(path)
+        except PermissionError: print("/forbidden")
+        except OSError: pass
+        if os.path.exists(path): os.unlink(path)' && exit 0
         fi
         if command -v node >/dev/null; then
           node -e 'const path = require("path").join(require("os").tmpdir(), `hpd-${process.pid}.sock`);
