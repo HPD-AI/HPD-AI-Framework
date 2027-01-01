@@ -205,10 +205,13 @@ public sealed class TuiApplication : IDisposable, ITuiDispatcher
         var readiness = _renderer.WaitUntilWritableAsync(cancellationToken).AsTask();
         while (!readiness.IsCompleted)
         {
-            var input = mailbox.WaitToReadAsync(cancellationToken).AsTask();
+            // Ended with this turn: one that is left waiting would take the signal of what comes later.
+            using var turn = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var input = mailbox.WaitToReadAsync(turn.Token).AsTask();
             if (await Task.WhenAny(readiness, input).ConfigureAwait(false) == readiness)
-                break;
-            await input.ConfigureAwait(false);
+                await turn.CancelAsync().ConfigureAwait(false);
+            try { await input.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
             _ = await DrainEventsAsync(mailbox).ConfigureAwait(false);
         }
         await readiness.ConfigureAwait(false);
