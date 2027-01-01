@@ -40,9 +40,8 @@ jobs:
         if: startsWith(matrix.what, 'prepared')
         run: |
           dotnet build theirs/dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -o C:\launcher -v q | Select-Object -Last 2
-          $setup = { & (Get-Item C:\launcher\hpd-session-launcher.exe) sandbox setup --tools "$env:ProgramFiles\probenode" --tools "$env:ProgramFiles\pyprobe" --yes 2>&1 | ForEach-Object { "RESULT set-up: $_" } }
-          "RESULT set-up from PowerShell 7 as it is"; & $setup; "RESULT ended $LASTEXITCODE"
-          if ($LASTEXITCODE -ne 0) { Remove-Item Env:PSModulePath; "RESULT set-up without the module path of PowerShell 7"; & $setup; "RESULT ended $LASTEXITCODE" }
+          $setup = { & (Get-Item C:\launcher\hpd-session-launcher.exe) sandbox setup --yes 2>&1 | ForEach-Object { "RESULT set-up: $_" } }
+          & $setup; "RESULT ended $LASTEXITCODE"
       - name: Try
         run: |
           $probe = "$env:ProgramFiles\probe\probe.exe"
