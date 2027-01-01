@@ -35,8 +35,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
     public long? MemoryLimit(int device) => Limit ?? Library.MemoryLimit(device);
 
     /// <summary>
-    /// Called before what may fail on a device: "compile", "upload" of a frozen weight and "rows", a write of rows of a
-    /// table. What it throws is that failure, for the tests.
+    /// Called before what may fail on a device: "compile", "upload" of a frozen weight, "run" of a program of a step, when
+    /// what it writes over counts as taken, and "rows", a write of rows of a table. What it throws is that failure, for
+    /// the tests.
     /// </summary>
     internal Action<string>? Before { get; set; }
 
@@ -169,7 +170,11 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             foreach (var program in plan.Programs)
                 foreach (int weight in program.Weights)
                     _held[weight] = !frozen.TryGet(Graph.Weights[weight], out _);
-            _groups = [.. plan.Programs.Select(program => new Group(engine, plan, program, frozen))];
+            // From the last to the first: what may fail after a weight has been written over decides whether it may be.
+            _groups = new Group[plan.Programs.Length];
+            var later = new Later();
+            for (int p = _groups.Length - 1; p >= 0; p--)
+                _groups[p] = new(engine, plan, plan.Programs[p], frozen, later);
             Kernels = [.. _groups.SelectMany(g => g.Kernels)];
         }
 
@@ -200,7 +205,6 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
             var made = new nint[_groups.Length][]; // the results of each program, for each of its devices
             var ready = new nint[_groups.Length][]; // and what each of them will put into the held values
-            bool done = false;
             for (int i = 0; i < _held.Length; i++)
                 if (_held[i])
                     ((PjrtHeld)held[i]!).Enter();
@@ -213,7 +217,17 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     _groups[p].Prepare(held, outputs, made[p], ready[p] = _groups[p].Room());
                 for (int p = 0; p < _groups.Length; p++)
                     _groups[p].Commit(held, made[p], ready[p]);
-                done = true;
+            }
+            catch (Exception error)
+            {
+                // What was written in place is lost.
+                bool lost = false;
+                for (int p = 0; p < _groups.Length; p++)
+                    if (made[p] is not null)
+                        lost |= _groups[p].Lose(held);
+                if (lost)
+                    throw new PjrtException($"{error.Message} {PjrtHeld.Lost}", error);
+                throw;
             }
             finally
             {
@@ -223,9 +237,6 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                         _groups[p].Discard(prepared);
                     if (made[p] is not { } results)
                         continue;
-                    // What was written in place is lost.
-                    if (!done)
-                        _groups[p].Lose(held);
                     for (int i = 0; i < _groups[p].Made; i++)
                         if (results[i] != 0)
                             _library.Destroy(results[i]);
@@ -238,6 +249,16 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                 GC.KeepAlive(this);
             }
         }
+    }
+
+    /// <summary>What runs after the program that is being made ready, while the programs of a plan are made.</summary>
+    private sealed class Later
+    {
+        /// <summary>Whether a check or a user's operation may still refuse the run.</summary>
+        public bool MayRefuse;
+
+        /// <summary>The held values of the step that are read.</summary>
+        public readonly HashSet<int> Reads = [];
     }
 
     /// <summary>
@@ -254,8 +275,13 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         /// <param name="Arguments">What it is given.</param>
         /// <param name="Results">The place of each result, without the flag of the checks, which is last if there are any.</param>
         /// <param name="Done">The places that nothing reads after it.</param>
+        /// <param name="Donated">
+        /// The arguments whose memory it takes: the weights, by the update that writes each, and the result that is there
+        /// afterwards.
+        /// </param>
         private sealed record Program(
-            PjrtExecutable Executable, (From From, int Index)[] Arguments, int[] Results, IReadOnlyList<string> Checks, int[] Done);
+            PjrtExecutable Executable, (From From, int Index)[] Arguments, int[] Results, IReadOnlyList<string> Checks, int[] Done,
+            (int Argument, int Update, int Result)[] Donated);
 
         private readonly bool _repeatable;
         private readonly PjrtEngine _engine;
@@ -271,11 +297,11 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
         private readonly Layout[] _stored; // of each weight, what a device keeps
         private readonly Memory[] _memory; // and where
         // And their places; for one by rows, the writer and the sizes of the part of the table that it writes.
-        private readonly (Update Update, int Value, int Rows, bool InPlace, int[] Part, PjrtExecutable? Writer)[] _updates;
+        private readonly (Update Update, int Value, int Rows, bool InPlace, bool Donated, int[] Part, PjrtExecutable? Writer)[] _updates;
         private readonly bool[] _aside; // of each place, whether what is put there goes to the computer's memory until read
         private readonly int _places;
 
-        public Group(PjrtEngine engine, Plan plan, GroupProgram program, Weights frozen)
+        public Group(PjrtEngine engine, Plan plan, GroupProgram program, Weights frozen, Later later)
         {
             (_engine, _library, _program, _graph, _repeatable) = (engine, engine.Library, program, program.Graph, plan.Repeatable);
             (_mesh, _devices) = (program.Mesh, program.Devices);
@@ -305,6 +331,16 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     ];
                 else if (graph.Weights[i].Type != ElementType.Float32)
                     throw new NotSupportedException($"The PJRT engine takes {graph.Weights[i].Type} weights only frozen.");
+
+            // The weights that may be written over. Not those kept in the computer's memory, of which a device has only a
+            // copy for the run, nor those that a later program reads.
+            bool[] donate =
+            [
+                .. each.Updates.Select(u => u.Donate && u.Rows is null && _weights[u.Weight] is null
+                    && _memory[u.Weight] == Memory.Device && u.Value != each.Weights[u.Weight]
+                    && !later.Reads.Contains(program.Weights[u.Weight]))
+            ];
+            each = Gated(each, donate);
 
             // What the program as a whole gives, each in its place.
             var targets = new List<Tensor>(each.Outputs);
@@ -353,9 +389,11 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                 _aside[place[value]] = true;
 
             var inPlace = new bool[updates.Count];
-            var programs = new List<Program>();
+            var donated = new bool[updates.Count];
+            var written = new (StableHlo.Module Module, (From, int)[] Arguments, int[] Results, int[] Done, (int, int, int)[] Donated)[stretches.Length];
             var calls = new HashSet<UserOperation>();
-            for (int s = 0; s < stretches.Length; s++)
+            // From the last to the first, as in Later.
+            for (int s = stretches.Length - 1; s >= 0; s--)
             {
                 var stretch = stretches[s];
                 var parameters = new List<StableHlo.Parameter>();
@@ -405,9 +443,34 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     inPlace[u] = true;
                 }
 
-                var module = StableHlo.Write(
-                    parameters, results, stretch.Steps, [.. stretch.Gives.Where(rows.ContainsKey).Select(r => (r, rows[r]))],
+                var taking = new List<(int Argument, int Update, int Result)>();
+                var whole = parameters.ToList();
+                if (!later.MayRefuse)
+                    for (int u = 0; u < updates.Count; u++)
+                    {
+                        var (update, value, _, _) = updates[u];
+                        var weight = each.Weights[update.Weight];
+                        int result = into.IndexOf(value), argument = parameters.FindIndex(p => p.Tensor == weight);
+                        if (!donate[u] || result < 0 || argument < 0 || _aside[value]
+                            || stretches.Skip(s + 1).Any(after => after.Takes.Contains(weight)))
+                            continue;
+                        parameters[argument] = new(weight, Alias: result, Keep: true);
+                        taking.Add((argument, u, result));
+                    }
+
+                StableHlo.Module Write(IReadOnlyList<StableHlo.Parameter> given) => StableHlo.Write(
+                    given, results, stretch.Steps, [.. stretch.Gives.Where(rows.ContainsKey).Select(r => (r, rows[r]))],
                     scales, _mesh, stretch.Waits);
+                var module = Write(parameters);
+                // A user's operation may refuse the numbers while the program runs: then nothing is written over.
+                if (module.Calls.Count > 0 && taking.Count > 0)
+                {
+                    module = Write(whole);
+                    taking.Clear();
+                }
+                foreach (var (_, u, _) in taking)
+                    donated[u] = true;
+                later.MayRefuse |= module.Checks.Count > 0 || module.Calls.Count > 0;
                 calls.UnionWith(module.Calls);
                 foreach (var operation in module.Calls)
                     engine.Library.TakeUserOperation(operation);
@@ -419,12 +482,18 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                                     && !stretches.Skip(s + 1).Any(later => later.Takes.Contains(t)))
                         .Select(t => place[t])
                 ];
-                programs.Add(new(engine.Executable(module.Text, _devices, plan.Repeatable), [.. arguments], [.. into], module.Checks, done));
+                written[s] = (module, [.. arguments], [.. into], done, [.. taking]);
             }
-            _programs = [.. programs];
+            later.Reads.UnionWith(program.Weights);
+            _programs =
+            [
+                .. written.Select(w => new Program(
+                    engine.Executable(w.Module.Text, _devices, plan.Repeatable), w.Arguments, w.Results, w.Module.Checks, w.Done,
+                    w.Donated))
+            ];
             _updates =
             [
-                .. updates.Select((u, i) => (u.Update, u.Value, u.Rows, inPlace[i], each.Weights[u.Update.Weight].Sizes, u.Writer))
+                .. updates.Select((u, i) => (u.Update, u.Value, u.Rows, inPlace[i], donated[i], each.Weights[u.Update.Weight].Sizes, u.Writer))
             ];
             Kernels = [.. graph.Steps.Where(s => s.Inputs.Length > 0).Select(s => (s, "xla"))];
         }
@@ -496,6 +565,12 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             Array.Clear(got);
             try
             {
+                // Whether each weight that is written over is this run's alone. If another run reads it, the program gets a
+                // copy to write over, and what is held stays for that one.
+                Span<bool> alone = stackalloc bool[program.Donated.Length];
+                for (int i = 0; i < alone.Length; i++)
+                    alone[i] = Target(held, program.Donated[i].Update).Give();
+
                 for (int d = 0; d < _devices.Length; d++)
                     for (int a = 0; a < count; a++)
                     {
@@ -521,6 +596,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                                 break;
                             case From.Weight:
                                 arguments[next] = At(held, i, d, out owned[next]);
+                                for (int k = 0; k < alone.Length; k++)
+                                    if (program.Donated[k].Argument == a && !alone[k])
+                                        arguments[next] = owned[next] = _library.Copy(arguments[next], _devices[d], Memory.Device);
                                 break;
                             case From.Scale:
                                 arguments[next] = _weights[i]![d].Scale!.DangerousGetHandle();
@@ -541,6 +619,10 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
 
                 // From here on, what is written in place may be lost.
                 made[index] = results;
+                for (int i = 0; i < alone.Length; i++)
+                    if (alone[i])
+                        Target(held, program.Donated[i].Update).Spend();
+                _engine.Before?.Invoke("run");
                 fixed (nint* a = arguments, r = got)
                     _library.Execute(program.Executable, _devices.Length, a, count, r, gives);
 
@@ -550,7 +632,19 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     int code = 0;
                     _library.Read(got[gives - 1], new Span<int>(ref code));
                     if (code > 0)
+                    {
+                        // What was written over holds what it held, and goes back.
+                        Span<nint> back = stackalloc nint[_devices.Length];
+                        for (int i = 0; i < alone.Length; i++)
+                        {
+                            if (!alone[i])
+                                continue;
+                            for (int d = 0; d < _devices.Length; d++)
+                                (back[d], got[d * gives + program.Donated[i].Result]) = (got[d * gives + program.Donated[i].Result], 0);
+                            Take(held, _updates[program.Donated[i].Update].Update.Weight, back);
+                        }
                         throw new ArgumentOutOfRangeException(null, program.Checks[code - 1]);
+                    }
                 }
                 for (int d = 0; d < _devices.Length; d++)
                     for (int r = 0; r < program.Results.Length; r++)
@@ -582,11 +676,61 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             }
         }
 
-        public void Lose(Held held)
+        /// <summary>
+        /// Where an update that is written over is not to be applied, the program itself gives the old numbers. What is
+        /// computed from such new numbers for another update of the same guard, such as a weight from what Adam remembers
+        /// of it, is computed from what is kept: that is the same where both are applied, and discarded where not. So the
+        /// new numbers need no room of their own beside the old ones.
+        /// </summary>
+        private static Graph Gated(Graph graph, bool[] donate)
         {
-            foreach (var (update, _, _, inPlace, _, _) in _updates)
-                if (inPlace)
-                    ((PjrtHeld)held[_program.Weights[update.Weight]]!).Clear();
+            var updates = graph.Updates.ToArray();
+            var order = graph.Steps.Index().ToDictionary(s => s.Item, s => s.Index);
+            var kept = new Dictionary<int, Dictionary<Tensor, Tensor>>(); // by guard
+            foreach (int i in Enumerable.Range(0, updates.Length).Where(i => donate[i] && updates[i].Guard >= 0)
+                         .OrderBy(i => order.GetValueOrDefault(updates[i].Value, -1)))
+            {
+                var update = updates[i];
+                if (!kept.TryGetValue(update.Guard, out var done))
+                    kept[update.Guard] = done = [];
+                var value = done.Count == 0 || done.ContainsKey(update.Value) ? update.Value : Graph.Replace(done, update.Value)[0];
+                var guard = graph.Outputs[update.Guard];
+                // 0 times a number is 0, or NaN where it is not finite.
+                updates[i] = update with { Value = Tensor.Where(Tensor.Equal(guard * 0f, 0f), value, graph.Weights[update.Weight]) };
+                done.TryAdd(update.Value, updates[i].Value);
+            }
+            return new(graph.Inputs, graph.Outputs, graph.Weights, updates) { Summed = graph.Summed };
+        }
+
+        private PjrtHeld Target(Held held, int update) => (PjrtHeld)held[_program.Weights[_updates[update].Update.Weight]]!;
+
+        /// <summary>New numbers of a weight, all of them or its parts, which its held value owns from here on.</summary>
+        private void Take(Held held, int weight, ReadOnlySpan<nint> buffers)
+        {
+            var target = (PjrtHeld)held[_program.Weights[weight]]!;
+            var layout = _stored[weight];
+            var memory = _memory[weight];
+            if (layout.IsWhole)
+                target.Take(buffers, _devices, memory, memory);
+            else
+                target.TakeParts(buffers, _graph.Weights[weight].Sizes, _mesh, layout, _devices, memory, memory);
+        }
+
+        /// <summary>
+        /// After a run that failed: empties what was written in place, and gives up the weights that it had started to
+        /// write over. Whether any of those were lost.
+        /// </summary>
+        public bool Lose(Held held)
+        {
+            bool lost = false;
+            for (int u = 0; u < _updates.Length; u++)
+            {
+                if (_updates[u].InPlace)
+                    Target(held, u).Clear();
+                if (_updates[u].Donated)
+                    lost |= Target(held, u).LoseIfSpent();
+            }
+            return lost;
         }
 
         /// <summary>A device's part of an input, with 0 in its padding.</summary>
@@ -648,8 +792,9 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             int count = _devices.Length;
             for (int u = 0; u < _updates.Length; u++)
             {
-                var (update, value, rows, _, part, writer) = _updates[u];
-                if (update.Guard >= 0 && !float.IsFinite(Guard(update.Guard, outputs, results)))
+                var (update, value, rows, _, donated, part, writer) = _updates[u];
+                // What was written over holds the old numbers where the update is not applied, and always goes back.
+                if (!donated && update.Guard >= 0 && !float.IsFinite(Guard(update.Guard, outputs, results)))
                     continue;
                 var made = ready.AsSpan(u * count, count);
                 var there = _aside[value] ? Memory.Host : Memory.Device;
@@ -750,7 +895,7 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
             Span<nint> lines = stackalloc nint[count], numbers = stackalloc nint[count];
             for (int u = 0; u < _updates.Length; u++)
             {
-                var (update, value, rows, _, _, writer) = _updates[u];
+                var (update, value, rows, _, _, _, writer) = _updates[u];
                 var made = ready.AsSpan(u * count, count);
                 if (made[0] == 0)
                     continue;
@@ -768,10 +913,8 @@ internal sealed class PjrtEngine(string? plugin = null, ProgramCache? cache = nu
                     }
                     target.TakeRows(made, sizes, _mesh, layout, _devices, lines, numbers, update.Rows!.Length);
                 }
-                else if (layout.IsWhole)
-                    target.Take(made, _devices, memory, memory);
                 else
-                    target.TakeParts(made, sizes, _mesh, layout, _devices, memory, memory);
+                    Take(held, update.Weight, made);
                 made.Clear();
             }
         }
@@ -804,8 +947,17 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
                && Devices.AsSpan().SequenceEqual(devices);
     }
 
-    private readonly Lock _reading = new();
+    /// <summary>What is said of weights that are lost.</summary>
+    public const string Lost =
+        "The run that failed had started to write over the weights, states and what optimizers remember, so these are " +
+        "lost. Load them again from a file, such as with TrainingState.Load or Module.Load, or start a new network and " +
+        "optimizer. A step made with keepOnFailure: true keeps them when a run fails, and needs more memory.";
+
+    private readonly object _reading = new();
     private int _runs; // how many are reading what is here
+    private int _giver; // the thread of the run that a program writes over these buffers for, or 0
+    private bool _spent; // a program has been started that takes them
+    private bool _lost;
     private readonly nint[] _buffers = new nint[library.Devices]; // all of it: 0 where it is not, or not as it is now
     private readonly nint[] _parts = new nint[library.Devices];
     private Spread? _spread; // how the parts are cut; null if there are none
@@ -911,14 +1063,60 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     public void Enter()
     {
         lock (_reading)
+        {
+            while (_giver != 0)
+                Monitor.Wait(_reading);
             _runs++;
+        }
     }
 
     public void Leave()
     {
         lock (_reading)
             if (--_runs == 0)
+            {
                 Retired();
+                if (_giver != 0)
+                {
+                    _giver = 0;
+                    Monitor.PulseAll(_reading);
+                }
+            }
+    }
+
+    /// <summary>
+    /// For a run that has entered, and whose program writes over these buffers: whether no other run reads them. If so,
+    /// none does until it has left.
+    /// </summary>
+    public bool Give()
+    {
+        lock (_reading)
+        {
+            if (_runs > 1)
+                return false;
+            _giver = Environment.CurrentManagedThreadId;
+            return true;
+        }
+    }
+
+    /// <summary>A program that takes the buffers is being started: they count again once new numbers are given.</summary>
+    public void Spend()
+    {
+        lock (_reading)
+            _spent = true;
+    }
+
+    /// <summary>Gives up the numbers if a program has been started that takes them, and none were given back.</summary>
+    public bool LoseIfSpent()
+    {
+        lock (_reading)
+        {
+            if (!_spent)
+                return false;
+            Forget();
+            _lost = true;
+            return true;
+        }
     }
 
     private void Retired()
@@ -1009,6 +1207,8 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
 
     private void Written()
     {
+        if (_lost)
+            throw new InvalidOperationException(Lost);
         if (!_written)
             throw new InvalidOperationException("Nothing was written into this held value yet.");
     }
@@ -1063,7 +1263,7 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     private void Forget()
     {
         Release();
-        (_read, _stored, _written, _zero) = (null, null, true, false);
+        (_read, _stored, _written, _zero, _spent, _lost) = (null, null, true, false, false, false);
     }
 
     // A held value is as large for as long as it lives, so .NET is told of each buffer once.
@@ -1130,6 +1330,9 @@ internal sealed class PjrtHeld(PjrtLibrary library, int length) : IHeldValue
     {
         lock (_reading)
         {
+            // Not while a program of another thread writes over them.
+            while (_giver != 0 && _giver != Environment.CurrentManagedThreadId)
+                Monitor.Wait(_reading);
             var numbers = Numbers();
             // Numbers that someone keeps are never written over.
             if (keep && numbers == _spare)

@@ -11,7 +11,16 @@ using System.Globalization;
 /// Random numbers are computed from the seed and from how often the step has run; inside the loop of a fit, from the epoch
 /// and how often it has run in it.
 /// A <see cref="Cache"/> keeps what it holds from run to run, except inside a fit: there every run starts with empty ones.
-/// A run that fails changes no weight and no state, and if it was to write into a cache, empties all caches of the step.
+/// <para>
+/// A run that fails because of what it was given, such as a class number that is no class, changes no weight and no state.
+/// Neither does any other run that fails, on the processor and MLX engines. The PJRT engine, which GPUs use, writes the
+/// new weights, states and what optimizers remember over the old ones, so that a device does not need room for both. If
+/// a run fails there for another reason after it has started to write, such as a device that fails, they are lost: the
+/// error says so, and reading, saving or training them throws until they are loaded again, such as with
+/// <see cref="TrainingState.Load"/>. Make the step with <c>keepOnFailure: true</c> to have every failed run change
+/// nothing, for the memory of a second copy of all that it changes.
+/// </para>
+/// <para>A run that fails and was to write into a cache empties all caches of the step.</para>
 /// With several devices, each holds its part of it, such as the heads of an attention that is split.
 /// A run whose gradients are not finite is not applied: the weights, states and what optimizers remember stay what they
 /// were, though the rest of that run already saw the new ones. After 10 such updates in a row, <see cref="Run(Values[])"/> throws.
@@ -36,9 +45,15 @@ using System.Globalization;
 /// the next, and so, over many updates, the weights: of two fits with one seed, of steps that are computed again, and of
 /// runs on one device and on several. The other engines give the same bits either way.
 /// </param>
+/// <param name="keepOnFailure">
+/// Whether a run that fails always leaves weights, states and what optimizers remember as they were. With false, as it is
+/// unless you say true, the PJRT engine writes the new numbers over the old ones, which saves the memory of a second copy
+/// of them, and a run that fails after it has started to write loses them: see the remarks. The other engines keep them
+/// either way.
+/// </param>
 public sealed class Step(
     Func<Tensor[], Tensor[]> body, bool training = true, int seed = 0, Precision precision = Precision.Float32,
-    Placement? placement = null, bool repeatable = true)
+    Placement? placement = null, bool repeatable = true, bool keepOnFailure = false)
 {
     private readonly PlacementMap? _placement = Bound(placement);
     // Two threads may be the first to use a network, and only one may decide the shapes and the first weights.
@@ -405,7 +420,7 @@ public sealed class Step(
             .. changed.Select(i =>
                 recording.ByRows.TryGetValue(used[i], out var rows) && rows.All == recording.Now[used[i]]
                     ? new Update(i, rows.Numbers, rows.Lines, Guard: GuardOf(used[i]))
-                    : new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]))),
+                    : new Update(i, recording.Now[used[i]], Guard: GuardOf(used[i]), Donate: !keepOnFailure)),
             .. caches.Index().Where(c => c.Item.Value.Now != c.Item.Value.Leaf)
                 .Select(c => new Update(used.Length + c.Index, c.Item.Value.Now, InPlace: true))
         ];

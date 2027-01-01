@@ -606,8 +606,24 @@ One update of `falling` is that of one batch with all the rows added up since th
 batches used counts with a gradient of 0 for the others and is changed with the rest, and a weight that none of them used
 stays. Steps that share an optimizer add up into the same update, and each takes all its gradients in one call of `Update`.
 
-**A run that fails** (it throws) changes no weight and nothing that the optimizer remembers, so it can be run again. If the
-step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from its start.
+**A run that fails** (it throws) because of what it was given, such as a class number that is no class, changes no weight
+and nothing that the optimizer remembers, so it can be run again. So does any failed run on the processor and MLX engines.
+If the step writes into caches, as when text is read word by word, all its caches are emptied, and the text is read from
+its start.
+
+**On the PJRT engine, which GPUs use, a run that fails for another reason can lose the weights.** To train without room for
+a second copy of every weight, state and what the optimizer remembers, it writes the new numbers over the old ones. If
+the device fails while it does (or runs out of memory then, or the write of a table's rows fails), the error says that they
+are lost, and reading, saving or training them throws from there on. Nothing is ever filled with zeros in their place.
+Load them again from a file, with `TrainingState.Load` or `Module.Load`, or start again. If you would rather spend the
+memory and have every failed run change nothing, say so to the step:
+
+```csharp
+var careful = new Step(body, keepOnFailure: true);
+```
+
+Weights that a placement keeps in the computer's memory are not written over, and neither are any in a step that calls an
+operation of your own, which may refuse its numbers.
 
 Steps that are not applied are left out here too, `learnInParts.Skipped` counts them, and after 10 updates in a row `Run` throws. Inside
 a fit the progress events come as for the ordinary loop. Added up gradients are part of the optimizer's memory, so a checkpoint

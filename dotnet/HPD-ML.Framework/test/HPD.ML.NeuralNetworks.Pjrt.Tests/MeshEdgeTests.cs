@@ -598,7 +598,7 @@ public sealed class MeshMemoryTests
 
     public enum Kept { Devices, PiecesInTheComputer, AddedUp }
 
-    private (Step Step, Action<int> Run) Training(int devices, Kept kept, bool usedRows = true)
+    private (Step Step, Action<int> Run) Training(int devices, Kept kept, bool usedRows = true, bool keepOnFailure = false)
     {
         var (words, dense) = (new Embedding(30, 8), new Dense(3));
         var network = new Together(words, dense);
@@ -618,7 +618,7 @@ public sealed class MeshMemoryTests
                 adam.Update(Gradients.Of(loss), apply: kept == Kept.AddedUp ? x[1] : null, rows: 8);
                 return [loss];
             },
-            seed: 3, placement: placement);
+            seed: 3, placement: placement, keepOnFailure: keepOnFailure);
         return (step, run => step.Run(new Values([.. Enumerable.Range(run, 16).Select(i => (float)(i * 7 % 30))], 8, 2), run % 2));
     }
 
@@ -636,7 +636,7 @@ public sealed class MeshMemoryTests
             var (meter, stop) = _engine.Measure();
             using (stop)
             {
-                var (step, run) = Training(devices, kept);
+                var (step, run) = Training(devices, kept, keepOnFailure: true);
                 for (int i = 0; i < 6; i++)
                     run(i);
                 // The rows that wait grow by the eights, and are gone after each update; runs alike are compared.
@@ -658,6 +658,62 @@ public sealed class MeshMemoryTests
                     run(i);
                 Assert.InRange(meter.Live, 1, early);
                 GC.KeepAlive(step);
+            }
+        }
+    }
+
+    /// <summary>A step made as it is by default: what a run that failed on a device had, and gave up, is freed.</summary>
+    [Fact]
+    public void MemoryDoesNotGrow_ByRunsThatLoseTheWeights_AndLoadThemAgain()
+    {
+        if (PjrtTests.Missing() is not null)
+            return;
+        using var used = Engine.Use(_engine);
+        foreach (int devices in new[] { 1, 2, 4 }.Where(n => n <= _engine.Devices))
+        {
+            var (words, dense) = (new Embedding(30, 8), new Dense(3));
+            var network = new Together(words, dense);
+            var mesh = Mesh.Over(Devices.First(devices)).Axis(out var all);
+            var placement = Placement.For<Together>(mesh, (p, _) => p.Rows(all)).Of(network);
+            var adam = new Adam(0.05f);
+            var (meter, stop) = _engine.Measure();
+            using (stop)
+            {
+                var step = new Step(x =>
+                {
+                    var difference = dense.Forward(Reshape(words.Forward(x[0]), 8, 16)) - 1f;
+                    var loss = Mean(difference * difference);
+                    adam.Update(Gradients.Of(loss));
+                    return [loss];
+                }, seed: 3, placement: placement);
+                var state = new TrainingState(network) { Optimizers = [adam], Steps = [step] };
+                var ids = new Values([.. Enumerable.Range(0, 16).Select(i => (float)(i * 7 % 30))], 8, 2);
+                string path = Path.GetTempFileName();
+                try
+                {
+                    step.Run(ids);
+                    state.Save(path);
+                    long early = 0;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        _engine.Before = now =>
+                        {
+                            if (now == "run")
+                                throw new PjrtException("Says the test.");
+                        };
+                        Assert.Throws<PjrtException>(() => step.Run(ids));
+                        _engine.Before = null;
+                        state.Load(path);
+                        step.Run(ids);
+                        if (i == 1)
+                            early = meter.Live;
+                    }
+                    Assert.InRange(meter.Live, 1, early);
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
             }
         }
     }
