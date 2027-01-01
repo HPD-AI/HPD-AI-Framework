@@ -21,15 +21,15 @@ public static class ImageExtensions
 
     extension(IDataHandle)
     {
-        /// <summary>The names of all photos in a folder, and in folders inside it, in the column <c>File</c>.</summary>
-        public static IDataHandle LoadImageFolder(string folder) => ImageFolder.Load(folder);
+        /// <summary>The names of all photos in a folder, and in folders inside it, in the column <c>File</c>. Dispose it.</summary>
+        public static Table LoadImageFolder(string folder) => ImageFolder.Load(folder);
 
         /// <summary>
         /// The names of photos in the column <c>File</c>, and in <c>Class</c> the number of the folder they are in.
         /// </summary>
         /// <param name="folder">Has a folder for each class, such as <c>cats</c> and <c>dogs</c>.</param>
         /// <param name="classes">The names of those folders, in alphabetical order. The first is class 0.</param>
-        public static IDataHandle LoadImageFolder(string folder, out string[] classes)
+        public static Table LoadImageFolder(string folder, out string[] classes)
         {
             classes = ImageFolder.ClassesOf(folder);
             return ImageFolder.Load(folder, classes);
@@ -38,7 +38,7 @@ public static class ImageExtensions
         /// <summary>The same for more photos of classes that you know, such as those to measure a model with.</summary>
         /// <param name="folder">Has a folder for each class, or for some of them.</param>
         /// <param name="classes">The first is class 0.</param>
-        public static IDataHandle LoadImageFolder(string folder, IReadOnlyList<string> classes) => ImageFolder.Load(folder, classes);
+        public static Table LoadImageFolder(string folder, IReadOnlyList<string> classes) => ImageFolder.Load(folder, classes);
     }
 }
 

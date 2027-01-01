@@ -24,8 +24,8 @@ public class BinNormalizeTests
         var data = TestHelper.Data(("V", new float[] { 1, 2 }));
         var transform = new BinNormalizeTransform("V", [[1.5f]], outputColumnName: "Binned");
         var result = transform.Apply(data);
-        Assert.NotNull(result.Schema.FindByName("V"));
-        Assert.NotNull(result.Schema.FindByName("Binned"));
+        Assert.NotNull(result.Schema.Find("V"));
+        Assert.NotNull(result.Schema.Find("Binned"));
     }
 
     [Fact]

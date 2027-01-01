@@ -48,6 +48,11 @@ public sealed class TrainingTests : IDisposable
         }
     }
 
+    private static Table LargePhotos(int[] shape, LargeValue[] photos)
+        => Table.From(
+            ("Photo", ColumnData.Large(DataType.Vector(DataType.Float32, shape), photos)),
+            ("Price", ColumnData.From<float>(new float[photos.Length])));
+
     private static ILearner Pipeline(string[] classes, int epochs = 30)
         => ITransform.LoadImage("File", width: 16, height: 16)
             | ILearner.NeuralNetwork("Class", () => new LineNet(classes.Length), classes: classes.Length, features: ["Photo"], options: new() { Epochs = epochs, Seed = 1 })
@@ -55,11 +60,8 @@ public sealed class TrainingTests : IDisposable
 
     private static List<(string Label, float[] Score)> Answers(IModel model, IDataHandle data)
     {
-        var answers = new List<(string, float[])>();
-        using var cursor = model.Apply(data).GetCursor(["PredictedLabel", "Score"]);
-        while (cursor.MoveNext())
-            answers.Add((cursor.Current.GetValue<string>("PredictedLabel"), cursor.Current.GetValue<float[]>("Score")));
-        return answers;
+        using var table = model.Apply(data).ToTable(new() { Columns = ["PredictedLabel", "Score"] });
+        return [.. table.ReadTexts("PredictedLabel").Zip(table.ReadValues("Score"), (label, score) => (label!, (float[])score!))];
     }
 
     [Fact]
@@ -82,8 +84,11 @@ public sealed class TrainingTests : IDisposable
 
         // One photo alone, and also one that is not in a file.
         string one = Path.Combine(_folder.Path, "test/standing/03.jpg");
-        Assert.Equal(answers[11].Score, loaded.PredictOne(("File", one)).GetValue<float[]>("Score"));
-        Assert.Equal(answers[11].Score, loaded.PredictOne(("File", File.ReadAllBytes(one))).GetValue<float[]>("Score"));
+        foreach (object given in new object[] { one, File.ReadAllBytes(one) })
+        {
+            using var predicted = loaded.PredictOne(("File", given));
+            Assert.Equal(answers[11].Score, (float[])predicted["Score"].GetValue(0)!);
+        }
     }
 
     [Fact]
@@ -103,9 +108,7 @@ public sealed class TrainingTests : IDisposable
     public void PhotosAreReadPerBatch_AndNotKeptWhenThereIsNoRoom()
     {
         var reads = new int[6];
-        var data = new InMemoryDataHandle(
-            new SchemaBuilder().AddColumn("Photo", FieldType.Vector<float>(1, 2, 2)).AddColumn("Price", FieldType.Scalar<float>()).Build(),
-            new() { ["Photo"] = reads.Select((_, i) => (LateValue)new Counted(reads, i)).ToArray(), ["Price"] = new float[6] });
+        using var data = LargePhotos([1, 2, 2], [.. reads.Select((_, i) => new Counted(reads, i))]);
 
         foreach (var (room, perRow) in new[] { (0L, 3), (6 * 4 * sizeof(float), 1), (6 * 4 * sizeof(float) - 1, 3) })
         {
@@ -130,7 +133,7 @@ public sealed class TrainingTests : IDisposable
         }
     }
 
-    private sealed class Counted(int[] reads, int row) : LateValue
+    private sealed class Counted(int[] reads, int row) : LargeValue
     {
         public override object Read()
         {
@@ -165,11 +168,10 @@ public sealed class TrainingTests : IDisposable
     {
         SaveLines("a", 2, seed: 1);
         var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "a"), out var classes);
-        var all = Pipeline(classes, epochs: 1).Fit(photos).Apply(photos).Materialize();
-        using var cursor = all.GetCursor(["Photo"]);
-        Assert.True(cursor.MoveNext());
-        Assert.True(cursor.Current.TryGetValue<LateValue>("Photo", out _));
-        Assert.Equal(3 * 16 * 16, cursor.Current.GetValue<float[]>("Photo").Length);
+        using var all = Pipeline(classes, epochs: 1).Fit(photos).Apply(photos).ToTable();
+        var kept = all.Batches[0]["Photo"];
+        Assert.Equal(DataKind.Large, kept.Type.Kind);
+        Assert.Equal(3 * 16 * 16, ((float[])kept.GetValue(0)!).Length);
     }
 
     [Fact]
@@ -188,27 +190,32 @@ public sealed class TrainingTests : IDisposable
     }
 
     [Fact]
-    public void Predicting_GivesTheRowsBeforeADamagedPhoto_AndPredictOneReadsOnce()
+    public void Predicting_GivesTheBatchesBeforeADamagedPhoto_AndPredictOneReadsOnce()
     {
         SaveLines("a", 20, seed: 1);
         var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "a"), out var classes);
         var model = Pipeline(classes, epochs: 1).Fit(photos);
         var expected = Answers(model, photos);
         File.WriteAllText(Path.Combine(_folder.Path, "a/lying/07.png"), "");
-        using var cursor = model.Apply(photos).GetCursor(["Score"]);
-        for (int i = 0; i < 7; i++)
+        // A block is predicted as a whole, so the damaged photo costs the rows of its block and no earlier ones.
+        using var blocks = photos.ToTable(new() { BatchRows = 7 });
+        int given = 0;
+        string message = Assert.Throws<InvalidOperationException>(() =>
         {
-            Assert.True(cursor.MoveNext());
-            Assert.Equal(expected[i].Score, cursor.Current.GetValue<float[]>("Score"));
-        }
-        string message = Assert.Throws<InvalidOperationException>(() => { cursor.MoveNext(); }).Message;
+            foreach (var batch in model.Apply(blocks).Batches(new() { Columns = ["Score"], BatchRows = 7 }))
+                using (batch)
+                    for (int i = 0; i < batch.Rows; i++, given++)
+                        Assert.Equal(expected[given].Score, (float[])batch["Score"].GetValue(i)!);
+        }).Message;
+        Assert.Equal(7, given);
         Assert.Contains("in row 8:", message);
 
         var reads = new int[1];
-        var data = new InMemoryDataHandle(
-            new SchemaBuilder().AddColumn("Photo", FieldType.Vector<float>(1, 2, 2)).AddColumn("Price", FieldType.Scalar<float>()).Build(),
-            new() { ["Photo"] = new[] { new float[4] }, ["Price"] = new float[1] });
-        ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], options: new() { Epochs = 1 }).Fit(data).PredictOne(("Photo", new Counted(reads, 0)));
+        using var data = Table.From(
+            ("Photo", ColumnData.From<float>(new float[4], DataType.Vector(DataType.Float32, 1, 2, 2))),
+            ("Price", ColumnData.From<float>(new float[1])));
+        ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], options: new() { Epochs = 1 }).Fit(data)
+            .PredictOne(("Photo", new Counted(reads, 0))).Dispose();
         Assert.Equal(1, reads[0]);
     }
 
@@ -216,16 +223,13 @@ public sealed class TrainingTests : IDisposable
     public void Predicting_ReadsSeveralPhotosAtOnce()
     {
         var together = new Barrier(2);
-        var data = new InMemoryDataHandle(
-            new SchemaBuilder().AddColumn("Photo", FieldType.Vector<float>(3, 200, 200)).AddColumn("Price", FieldType.Scalar<float>()).Build(),
-            new() { ["Photo"] = new LateValue[] { new Meeting(together), new Meeting(together) }, ["Price"] = new float[2] });
+        using var data = LargePhotos([3, 200, 200], [new Meeting(together), new Meeting(together)]);
         int cores = Cores.Count;
         Cores.Count = 2;
         try
         {
             var model = ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], options: new() { Epochs = 1 }).Fit(data);
-            using var cursor = model.Apply(data).GetCursor(["Score"]);
-            Assert.True(cursor.MoveNext() && cursor.MoveNext());
+            Assert.Equal(2, model.Apply(data).ReadValues("Score").Length);
         }
         finally
         {
@@ -234,7 +238,7 @@ public sealed class TrainingTests : IDisposable
     }
 
     /// <summary>Waits until another one is read at the same time.</summary>
-    private sealed class Meeting(Barrier together) : LateValue
+    private sealed class Meeting(Barrier together) : LargeValue
     {
         public override object Read()
             => together.SignalAndWait(TimeSpan.FromSeconds(30)) ? new float[3 * 200 * 200] : throw new TimeoutException("It was read alone.");
@@ -275,14 +279,12 @@ public sealed class TrainingTests : IDisposable
         }
         Assert.InRange(mirrored, 70, 130);
 
-        var data = new InMemoryDataHandle(
-            new SchemaBuilder().AddColumn("Photo", FieldType.Vector<float>(2, 2, 3)).AddColumn("Price", FieldType.Scalar<float>()).Build(),
-            new() { ["Photo"] = numbers.Chunk(12).ToArray(), ["Price"] = new float[Photos] });
+        using var data = Table.From(
+            ("Photo", ColumnData.From<float>(numbers, DataType.Vector(DataType.Float32, 2, 2, 3))),
+            ("Price", ColumnData.From<float>(new float[Photos])));
         var model = ILearner.NeuralNetwork("Price", () => new FirstPixel(), features: ["Photo"], train: (n, _) =>
             new Step(x => [Mean(x[0] | n)]).Run(input)).Fit(data);
-        using var cursor = model.Apply(data).GetCursor(["Score"]);
-        for (int photo = 0; cursor.MoveNext(); photo++)
-            Assert.Equal(photo * 12f, cursor.Current.GetValue<float>("Score"));
+        Assert.Equal(Enumerable.Range(0, Photos).Select(photo => photo * 12f), model.Apply(data).ReadSingles("Score"));
     }
 }
 

@@ -135,8 +135,10 @@ public static class PipelineExtensions
                         : null;
                     var one = value is LargeValue ? new LargeValue[1] : new object?[1];
                     one.SetValue(value, 0);
+                    // A large value stays one, also where the model was trained on the values themselves.
+                    var held = trained?.Find(name)?.Type ?? DataType.Bytes;
                     columns[i] = (name, value is LargeValue
-                        ? ColumnData.FromArray(one, trained?.Find(name)?.Type ?? DataType.Large(DataType.Bytes))
+                        ? ColumnData.FromArray(one, held.Kind == DataKind.Large ? held : DataType.Large(held))
                         : ColumnData.FromArray(one, type));
                 }
             }

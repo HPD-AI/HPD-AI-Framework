@@ -27,12 +27,9 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Text)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column(_outputColumnName, FieldType.Vector<float>(_options.MaxFeatures)));
-        return new Schema(columns, inputSchema.Level);
-    }
+    /// <summary>The number of features is known only after fitting.</summary>
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => inputSchema.With(new DataField(_outputColumnName, DataType.List(DataType.Float32)));
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
@@ -41,18 +38,16 @@ public sealed class TextFeaturizeLearner : ILearner, IRequiresColumns
         var docFreq = new Dictionary<string, int>();
         int totalDocs = 0;
 
-        using var cursor = input.TrainData.GetCursor([_columnName]);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var text = cursor.Current.GetValue<string>(_columnName) ?? "";
-            var tokens = Tokenize(text, _options);
-            var ngrams = ExtractNgrams(tokens, _options);
-            var unique = new HashSet<string>(ngrams);
-            foreach (var ng in unique)
-                docFreq[ng] = docFreq.GetValueOrDefault(ng) + 1;
-            totalDocs++;
-        }
+        foreach (var batch in input.TrainData.Batches(new() { Columns = [_columnName] }, ct))
+            using (batch)
+                foreach (var text in batch.ReadTexts(_columnName))
+                {
+                    var tokens = Tokenize(text ?? "", _options);
+                    var unique = new HashSet<string>(ExtractNgrams(tokens, _options));
+                    foreach (var ng in unique)
+                        docFreq[ng] = docFreq.GetValueOrDefault(ng) + 1;
+                    totalDocs++;
+                }
 
         var topFeatures = docFreq
             .OrderByDescending(kv => kv.Value)
@@ -126,27 +121,34 @@ public sealed class TextFeaturizeTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Text)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column(_outputColumnName, FieldType.Vector<float>(_featureIndex.Count)));
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Output);
+
+    private DataField Output => new(_outputColumnName,
+        _featureIndex.Count > 0 ? DataType.Vector(DataType.Float32, _featureIndex.Count) : DataType.List(DataType.Float32));
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_outputColumnName, _columnName, row =>
+    {
+        var output = Output;
+        return input.Compute([output], [_columnName], batch =>
         {
+            var texts = batch.ReadTexts(_columnName);
+            int width = _featureIndex.Count;
+            var vectors = new float[texts.Length * width];
             var counts = new Dictionary<string, int>();
-            var tokens = TextFeaturizeLearner.Tokenize(row.GetValue<string>(_columnName) ?? "", _options);
-            foreach (var term in TextFeaturizeLearner.ExtractNgrams(tokens, _options))
-                counts[term] = counts.GetValueOrDefault(term) + 1;
+            for (int row = 0; row < texts.Length; row++)
+            {
+                counts.Clear();
+                var tokens = TextFeaturizeLearner.Tokenize(texts[row] ?? "", _options);
+                foreach (var term in TextFeaturizeLearner.ExtractNgrams(tokens, _options))
+                    counts[term] = counts.GetValueOrDefault(term) + 1;
 
-            var vector = new float[_featureIndex.Count];
-            foreach (var (term, count) in counts)
-                if (_featureIndex.TryGetValue(term, out int index))
-                    vector[index] = (float)(count * _idfWeights[index]);
-            return vector;
-        }));
+                foreach (var (term, count) in counts)
+                    if (_featureIndex.TryGetValue(term, out int index))
+                        vectors[row * width + index] = (float)(count * _idfWeights[index]);
+            }
+            return [ColumnSteps.Floats(output.Type, vectors, null, texts.Length, width)];
+        });
+    }
 }
 
 public sealed record TextFeaturizeOptions

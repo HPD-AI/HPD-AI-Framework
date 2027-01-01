@@ -24,10 +24,20 @@ public sealed class LoadImageTransform : ITransform, IRequiresColumns
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(Column, ColumnKind.File)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-        => OutputColumn.AddTo(inputSchema, new Column(Output, FieldType.Vector<float>(3, Height, Width)));
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(Added);
+
+    private DataType Numbers => DataType.Vector(DataType.Float32, 3, Height, Width);
+
+    private DataField Added => new(Output, DataType.Large(Numbers));
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One<object?>(
-            Output, Column, row => new Photo(LateValue.Of(row, Column), Width, Height)));
+        => input.Compute([Added], [Column], batch =>
+        {
+            var column = batch[Column];
+            var photos = new Photo[batch.Rows];
+            for (int row = 0; row < photos.Length; row++)
+                // Bytes that are themselves read later are left unread.
+                photos[row] = new(column.Type.Kind == DataKind.Large ? column.Large()[row] : column.GetValue(row), Width, Height);
+            return [ColumnData.Large(Numbers, photos)];
+        });
 }

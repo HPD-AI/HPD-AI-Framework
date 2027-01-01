@@ -25,14 +25,18 @@ public sealed class MissingValueIndicateTransform : ITransform, IRequiresColumns
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var columns = inputSchema.Columns.ToList();
-        columns.Add(new Column(_indicatorColumnName, FieldType.Scalar<bool>()));
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => inputSchema.With(Output);
+
+    private DataField Output => new(_indicatorColumnName, DataType.Bool);
 
     public IDataHandle Apply(IDataHandle input)
-        => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema), ComputedColumns.One(_indicatorColumnName, _columnName,
-            row => MissingValueReplaceTransform.IsMissing(row.GetValue<object>(_columnName))));
+        => input.Compute([Output], [_columnName], batch =>
+        {
+            var column = batch[_columnName];
+            var missing = new bool[batch.Rows];
+            for (int row = 0; row < missing.Length; row++)
+                missing[row] = ColumnSteps.IsMissing(column, row);
+            return [ColumnData.From<bool>(missing)];
+        });
 }

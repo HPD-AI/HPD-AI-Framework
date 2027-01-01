@@ -30,14 +30,14 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _selectedColumns.Select(name => new ColumnRequirement(name));
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
-    {
-        var keep = new HashSet<string>(_selectedColumns) { _labelColumn };
-        var columns = inputSchema.Columns.Where(c => keep.Contains(c.Name)).ToList();
-        return new Schema(columns, inputSchema.Level);
-    }
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
+        => new(inputSchema.Fields.Where(Stays)) { Level = inputSchema.Level };
 
-    public IDataHandle Apply(IDataHandle input) => new ColumnsDataHandle(input, this.OutputSchemaFor(input.Schema));
+    public IDataHandle Apply(IDataHandle input)
+        => new SelectNode(input, this.OutputSchemaFor(input.Schema),
+            [.. Enumerable.Range(0, input.Schema.Count).Where(i => Stays(input.Schema[i]))]);
+
+    private bool Stays(DataField field) => field.Name == _labelColumn || _selectedColumns.Contains(field.Name);
 }
 
 /// <summary>
@@ -68,7 +68,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _featureColumns.Append(_labelColumn).Select(name => new ColumnRequirement(name, ColumnKind.Number));
 
-    public ISchema GetOutputSchema(ISchema inputSchema)
+    public DataSchema GetOutputSchema(DataSchema inputSchema)
         // Which features are kept depends on the data, so every candidate is still possible here.
         => new MutualInfoFeatureSelectionTransform(_labelColumn, _featureColumns)
             .GetOutputSchema(inputSchema);
@@ -78,19 +78,11 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         input.RefuseInitialModel(this);
 
         // Collect all feature + label values
-        var featureValues = _featureColumns.ToDictionary(c => c, _ => new List<float>());
-        var labelValues = new List<float>();
+        using var table = input.TrainData.ToTable(new() { Columns = [.. _featureColumns.Append(_labelColumn).Distinct()] }, ct);
+        var featureValues = _featureColumns.ToDictionary(c => c, c => table.ReadSingles(c, MissingNumbers.NaN, ct));
+        var labelValues = table.ReadSingles(_labelColumn, MissingNumbers.NaN, ct);
 
-        using var cursor = input.TrainData.GetCursor([.. _featureColumns, _labelColumn]);
-        while (cursor.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            foreach (var col in _featureColumns)
-                featureValues[col].Add(cursor.Current.GetValue<float>(col));
-            labelValues.Add(cursor.Current.GetValue<float>(_labelColumn));
-        }
-
-        int n = labelValues.Count;
+        int n = labelValues.Length;
         if (n == 0)
         {
             var transform = new MutualInfoFeatureSelectionTransform(_labelColumn, Array.Empty<string>());
@@ -124,16 +116,16 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         return new Model(result, new MutualInfoParameters(selectedScores), input.TrainData.Schema);
     }
 
-    internal static int[] Discretize(List<float> values, int numBins)
+    internal static int[] Discretize(IReadOnlyList<float> values, int numBins)
     {
-        var sorted = values.ToList();
-        sorted.Sort();
+        float[] sorted = [.. values];
+        Array.Sort(sorted);
 
         var edges = new float[numBins - 1];
         for (int i = 0; i < edges.Length; i++)
         {
-            int idx = (int)((i + 1.0) / numBins * sorted.Count);
-            idx = Math.Min(idx, sorted.Count - 1);
+            int idx = (int)((i + 1.0) / numBins * sorted.Length);
+            idx = Math.Min(idx, sorted.Length - 1);
             edges[i] = sorted[idx];
         }
 
