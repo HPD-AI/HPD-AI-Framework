@@ -60,6 +60,7 @@ public sealed class LldbDapAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("codelldb")]
+[DebugAdapterFactory(typeof(CodeLldbAdapterFactory))]
 [DebugAdapterDisabledByDefault]
 [DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers)]
 [DebugAdapterProbe("--help")]
