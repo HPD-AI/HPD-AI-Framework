@@ -18,6 +18,9 @@ public sealed class CallBridgeLeg : IDisposable
     /// <summary>Gets the call.</summary>
     public Call Call { get; }
 
+    /// <summary>Gets the clock the call is paced with, which the clock of a pair measures its limits by.</summary>
+    public TimeProvider TimeProvider => Call.Clock;
+
     /// <summary>Takes the call for one bridge; null while another has it.</summary>
     public static CallBridgeLeg? TryClaim(Call call)
     {

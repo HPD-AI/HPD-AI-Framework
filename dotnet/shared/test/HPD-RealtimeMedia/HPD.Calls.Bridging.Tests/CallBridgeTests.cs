@@ -5,9 +5,9 @@ using HPD.Calls;
 using HPD.Audio.Primitives;
 using Xunit.Abstractions;
 
-namespace HPD.Audio.Bridging.Tests;
+namespace HPD.Calls.Bridging.Tests;
 
-public sealed class AudioBridgeTests(ITestOutputHelper log)
+public sealed class CallBridgeTests(ITestOutputHelper log)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private const double Amplitude = 0.5 * 32767;
@@ -17,11 +17,11 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2));
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        await using CallBridge bridge = await StartConnectedAsync(browser, phone);
 
         const int frames = 50;
         FeedTone(browser, frames, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.FirstToSecondFrames == frames);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.Frames == frames);
 
         short[] output = phone.Sent.Samples();
         Assert.All(phone.Sent.FrameFormats, format => Assert.Equal(Formats.Pcm(8000, 1), format));
@@ -36,11 +36,11 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2));
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        await using CallBridge bridge = await StartConnectedAsync(browser, phone);
 
         const int frames = 50;
         FeedTone(phone, frames, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.SecondToFirstFrames == frames);
+        await WaitUntilAsync(() => bridge.Statistics.SecondToFirst.Voice.Frames == frames);
 
         short[] output = browser.Sent.Samples();
         Assert.All(browser.Sent.FrameFormats, format => Assert.Equal(Formats.Pcm(48000, 2), format));
@@ -62,11 +62,11 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2));
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        await using CallBridge bridge = await StartConnectedAsync(browser, phone);
 
         FeedTone(browser, 10, 1000);
         FeedTone(phone, 10, 1000);
-        await WaitUntilAsync(() => bridge.Statistics is { FirstToSecondFrames: 10, SecondToFirstFrames: 10 });
+        await WaitUntilAsync(() => bridge.Statistics is { FirstToSecond.Voice.Frames: 10, SecondToFirst.Voice.Frames: 10 });
 
         Assert.Equal(0, phone.Sent.Samples().Length % 160);
         Assert.Equal(0, browser.Sent.Samples().Length % (960 * 2));
@@ -77,7 +77,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var stereo = new FakeCall("stereo", Formats.Pcm(16000, 2));
         var mono = new FakeCall("mono", Formats.Pcm(16000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(stereo, mono);
+        await using CallBridge bridge = await StartConnectedAsync(stereo, mono);
 
         short[] frame = new short[320 * 2];
         for (int i = 0; i < 320; i++)
@@ -87,7 +87,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         }
 
         stereo.Receive(frame, 320);
-        await WaitUntilAsync(() => bridge.Statistics.FirstToSecondFrames == 1);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.Frames == 1);
 
         short[] output = mono.Sent.Samples();
         Assert.Equal(320, output.Length);
@@ -102,11 +102,11 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var stereo = new FakeCall("stereo", Formats.Pcm(16000, 2));
         var mono = new FakeCall("mono", Formats.Pcm(16000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(stereo, mono);
+        await using CallBridge bridge = await StartConnectedAsync(stereo, mono);
 
         short[] frame = Enumerable.Range(0, 320).Select(i => (short)(i * 97 - 15000)).ToArray();
         mono.Receive(frame, 320);
-        await WaitUntilAsync(() => bridge.Statistics.SecondToFirstFrames == 1);
+        await WaitUntilAsync(() => bridge.Statistics.SecondToFirst.Voice.Frames == 1);
 
         short[] output = stereo.Sent.Samples();
         Assert.Equal(640, output.Length);
@@ -122,11 +122,11 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(a, b);
+        await using CallBridge bridge = await StartConnectedAsync(a, b);
 
         short[] frame = Enumerable.Range(0, 160).Select(i => (short)(i * 200 - 16000)).ToArray();
         a.Receive(frame, 160);
-        await WaitUntilAsync(() => bridge.Statistics.FirstToSecondFrames == 1);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.Frames == 1);
 
         Assert.Equal(frame, b.Sent.Samples());
     }
@@ -137,18 +137,18 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2));
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
         phone.Sent.QueuedDuration = TimeSpan.FromMilliseconds(250);
-        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        await using CallBridge bridge = await StartConnectedAsync(browser, phone);
 
         FeedTone(browser, 10, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.DroppedForLatency == 10);
-        Assert.Equal(0, bridge.Statistics.FirstToSecondFrames);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.DroppedForLatency == 10);
+        Assert.Equal(0, bridge.Statistics.FirstToSecond.Voice.Frames);
         Assert.Equal(0, phone.Sent.Frames);
 
         // A carrier leg's steady queue: its 100 ms playout lead plus a frame in flight.
         phone.Sent.QueuedDuration = TimeSpan.FromMilliseconds(120);
         FeedTone(browser, 10, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.FirstToSecondFrames == 10);
-        Assert.Equal(10, bridge.Statistics.DroppedForLatency);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.Frames == 10);
+        Assert.Equal(10, bridge.Statistics.FirstToSecond.Voice.DroppedForLatency);
         Assert.True(phone.Sent.Frames > 0);
     }
 
@@ -158,10 +158,10 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
         b.Sent.QueuedDuration = TimeSpan.FromMilliseconds(100);
-        await using AudioBridge bridge = await StartConnectedAsync(a, b, new AudioBridgeOptions { MaxQueuedLatency = TimeSpan.FromMilliseconds(60) });
+        await using CallBridge bridge = await StartConnectedAsync(a, b, new CallBridgeOptions { MaxQueuedLatency = TimeSpan.FromMilliseconds(60) });
 
         FeedTone(a, 5, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.DroppedForLatency == 5, () => $"{bridge.Statistics} sent {b.Sent.Frames} a {a.State} b {b.State} completion {bridge.Completion.Status} {bridge.Completion.Exception}");
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.DroppedForLatency == 5, () => $"{bridge.Statistics} sent {b.Sent.Frames} a {a.State} b {b.State} completion {bridge.Completion.Status} {bridge.Completion.Exception}");
         Assert.Equal(0, b.Sent.Frames);
     }
 
@@ -170,7 +170,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(48000, 2));
-        await using AudioBridge bridge = await StartConnectedAsync(a, b);
+        await using CallBridge bridge = await StartConnectedAsync(a, b);
 
         await WaitUntilAsync(() => a.Sent.Clears == 1 && b.Sent.Clears == 1);
     }
@@ -181,7 +181,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1), canSendDtmf: true);
         var callbacks = new List<DtmfEvent>();
-        await using AudioBridge bridge = await StartConnectedAsync(a, b, new AudioBridgeOptions { DtmfReceived = (_, e) => callbacks.Add(e) });
+        await using CallBridge bridge = await StartConnectedAsync(a, b, new CallBridgeOptions { DtmfReceived = (_, e) => callbacks.Add(e) });
 
         a.ReceiveDtmf(DtmfDigit.Five, TimeSpan.FromMilliseconds(160));
         a.ReceiveDtmf(DtmfDigit.Pound, TimeSpan.FromMilliseconds(10));
@@ -201,7 +201,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1), canSendDtmf: true);
         var browser = new FakeCall("browser", Formats.Pcm(48000, 2), canSendDtmf: false);
         var callbacks = new List<(Call Call, DtmfDigit Digit)>();
-        await using AudioBridge bridge = await StartConnectedAsync(phone, browser, new AudioBridgeOptions
+        await using CallBridge bridge = await StartConnectedAsync(phone, browser, new CallBridgeOptions
         {
             DtmfReceived = (call, e) => { lock (callbacks) { callbacks.Add((call, e.Digit)); } }
         });
@@ -233,9 +233,9 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1), canSendDtmf: true);
         int callbacks = 0;
-        await using AudioBridge bridge = await StartConnectedAsync(a, b, new AudioBridgeOptions
+        await using CallBridge bridge = await StartConnectedAsync(a, b, new CallBridgeOptions
         {
-            Dtmf = AudioBridgeDtmf.Drop,
+            Dtmf = CallBridgeDtmf.Drop,
             DtmfReceived = (_, _) => Interlocked.Increment(ref callbacks)
         });
 
@@ -255,7 +255,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(48000, 2));
-        AudioBridge bridge = await StartConnectedAsync(a, b);
+        CallBridge bridge = await StartConnectedAsync(a, b);
         FakeCall ending = firstEnds ? a : b;
         FakeCall other = firstEnds ? b : a;
 
@@ -274,7 +274,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
-        AudioBridge bridge = await StartConnectedAsync(a, b);
+        CallBridge bridge = await StartConnectedAsync(a, b);
 
         a.FailToConnect();
         await bridge.Completion.WaitAsync(Timeout);
@@ -288,7 +288,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
-        AudioBridge bridge = await StartConnectedAsync(a, b, new AudioBridgeOptions { HangUpTogether = false });
+        CallBridge bridge = await StartConnectedAsync(a, b, new CallBridgeOptions { HangUpTogether = false });
 
         await a.HangUpAsync(CallEnd.RemoteHungUp);
         await bridge.Completion.WaitAsync(Timeout);
@@ -304,9 +304,9 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(48000, 2));
-        AudioBridge bridge = await StartConnectedAsync(a, b);
+        CallBridge bridge = await StartConnectedAsync(a, b);
         FeedTone(a, 2, 1000);
-        await WaitUntilAsync(() => bridge.Statistics.FirstToSecondFrames == 2);
+        await WaitUntilAsync(() => bridge.Statistics.FirstToSecond.Voice.Frames == 2);
 
         await bridge.StopAsync().AsTask().WaitAsync(Timeout);
 
@@ -321,12 +321,12 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         a.Receive(new short[160], 160);
         Assert.True(a.Audio.Inbound!.TryRead(out AudioFrame frame));
         Assert.Equal(160, frame.SamplesPerChannel);
-        Assert.Equal(2, bridge.Statistics.FirstToSecondFrames);
+        Assert.Equal(2, bridge.Statistics.FirstToSecond.Voice.Frames);
 
         // The legs still work and a second bridge can take over.
-        await using AudioBridge again = AudioBridge.Start(a, b);
+        await using CallBridge again = CallBridge.Start(a, b);
         a.Receive(new short[160], 160);
-        await WaitUntilAsync(() => again.Statistics.FirstToSecondFrames == 1);
+        await WaitUntilAsync(() => again.Statistics.FirstToSecond.Voice.Frames == 1);
         await a.HangUpAsync();
         await b.HangUpAsync();
     }
@@ -336,7 +336,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
-        AudioBridge bridge = await StartConnectedAsync(a, b);
+        CallBridge bridge = await StartConnectedAsync(a, b);
 
         await bridge.DisposeAsync();
 
@@ -350,7 +350,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(48000, 2));
-        Task run = AudioBridge.RunAsync(a, b);
+        Task run = CallBridge.RunAsync(a, b);
 
         a.Connect();
         await Task.Delay(100);
@@ -373,7 +373,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
-        AudioBridge bridge = AudioBridge.Start(a, b);
+        CallBridge bridge = CallBridge.Start(a, b);
 
         b.Connect();
         a.FailToConnect();
@@ -392,7 +392,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         a.Connect();
         b.Connect();
         using var cancel = new CancellationTokenSource();
-        Task run = AudioBridge.RunAsync(a, b, cancellationToken: cancel.Token);
+        Task run = CallBridge.RunAsync(a, b, cancellationToken: cancel.Token);
         await WaitUntilAsync(() => a.Sent.Clears == 1);
 
         await cancel.CancelAsync();
@@ -413,7 +413,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         a.Connect();
         b.Connect();
         using var cancel = new CancellationTokenSource();
-        Task run = AudioBridge.RunAsync(a, b, cancellationToken: cancel.Token);
+        Task run = CallBridge.RunAsync(a, b, cancellationToken: cancel.Token);
         await WaitUntilAsync(() => a.Sent.Clears == 1);
 
         ValueTask hangingUp = a.HangUpAsync(CallEnd.RemoteHungUp);
@@ -432,7 +432,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
     {
         var browser = new FakeCall("browser", Formats.Pcm(8000, 1));
         var phone = new FakeCall("phone", Formats.Pcm(8000, 1));
-        await using AudioBridge bridge = await StartConnectedAsync(browser, phone);
+        await using CallBridge bridge = await StartConnectedAsync(browser, phone);
         FeedTone(browser, 5, 1000);
         FeedTone(phone, 5, 1000);
         await WaitUntilAsync(() => browser.Sent.Frames == 5 && phone.Sent.Frames == 5);
@@ -441,7 +441,7 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         FeedTone(browser, 5, 1000);
         FeedTone(phone, 5, 1000);
         // The direction that still works goes on; the other one carries nothing.
-        await WaitUntilAsync(() => bridge.Statistics.SecondToFirstFrames == 10 && bridge.Statistics.FirstToSecondFrames == (canReceive ? 10 : 5));
+        await WaitUntilAsync(() => bridge.Statistics.SecondToFirst.Voice.Frames == 10 && bridge.Statistics.FirstToSecond.Voice.Frames == (canReceive ? 10 : 5));
         Assert.False(bridge.Completion.IsCompleted);
         Assert.Equal(canSend ? 10 : 5, browser.Sent.Frames);
         Assert.Equal(canReceive ? 10 : 5, phone.Sent.Frames);
@@ -460,48 +460,45 @@ public sealed class AudioBridgeTests(ITestOutputHelper log)
         var a = new FakeCall("a", Formats.Pcm(8000, 1));
         var b = new FakeCall("b", Formats.Pcm(8000, 1));
 
-        Assert.Throws<ArgumentNullException>(() => AudioBridge.Start(null!, b));
-        Assert.Throws<ArgumentNullException>(() => AudioBridge.Start(a, null!));
-        Assert.Throws<ArgumentException>(() => AudioBridge.Start(a, a));
+        Assert.Throws<ArgumentNullException>(() => CallBridge.Start(null!, b));
+        Assert.Throws<ArgumentNullException>(() => CallBridge.Start(a, null!));
+        Assert.Throws<ArgumentException>(() => CallBridge.Start(a, a));
 
         var noInbound = new FakeCall("sink", Formats.Pcm(8000, 1), inboundSink: new NullViewSink());
-        Assert.Equal("first", Assert.Throws<ArgumentException>(() => AudioBridge.Start(noInbound, b)).ParamName);
-
-        var notReceiving = new FakeCall("send-only", Formats.Pcm(8000, 1), canReceive: false);
-        Assert.Equal("second", Assert.Throws<ArgumentException>(() => AudioBridge.Start(a, notReceiving)).ParamName);
-
-        var notSending = new FakeCall("receive-only", Formats.Pcm(8000, 1), canSend: false);
-        Assert.Equal("second", Assert.Throws<ArgumentException>(() => AudioBridge.Start(a, notSending)).ParamName);
+        Assert.Equal("first", Assert.Throws<ArgumentException>(() => CallBridge.Start(noInbound, b)).ParamName);
 
         var oddRate = new FakeCall("odd", Formats.Pcm(11025, 1));
-        Assert.Throws<ArgumentException>(() => AudioBridge.Start(a, oddRate));
+        Assert.Throws<ArgumentException>(() => CallBridge.Start(a, oddRate));
 
         var sixChannels = new FakeCall("surround", Formats.Pcm(48000, 6));
-        Assert.Throws<ArgumentException>(() => AudioBridge.Start(a, sixChannels));
+        Assert.Throws<ArgumentException>(() => CallBridge.Start(a, sixChannels));
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => AudioBridge.Start(a, b, new AudioBridgeOptions { MaxQueuedLatency = TimeSpan.Zero }));
-        await Assert.ThrowsAsync<ArgumentException>(() => AudioBridge.RunAsync(a, notSending));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CallBridge.Start(a, b, new CallBridgeOptions { MaxQueuedLatency = TimeSpan.Zero }));
+        await Assert.ThrowsAsync<ArgumentException>(() => CallBridge.RunAsync(a, oddRate));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CallBridge.Start(a, b, new CallBridgeOptions { Media = (CallBridgeMedia)64 }));
     }
 
     [Fact]
     public void Options_HaveTheDocumentedDefaults()
     {
-        var options = new AudioBridgeOptions();
+        var options = new CallBridgeOptions();
 
         Assert.Equal(HPD.Audio.Resampling.AudioResamplerQuality.LowLatency, options.Quality);
         Assert.Equal(TimeSpan.FromMilliseconds(200), options.MaxQueuedLatency);
-        Assert.Equal(AudioBridgeDtmf.ForwardWhenSupported, options.Dtmf);
+        Assert.Equal(CallBridgeDtmf.ForwardWhenSupported, options.Dtmf);
         Assert.Null(options.DtmfReceived);
         Assert.True(options.HangUpTogether);
+        Assert.Equal(CallBridgeMedia.All, options.Media);
+        Assert.Null(options.Tap);
     }
 
     private static double ExpectedDb => 20 * Math.Log10(Amplitude / Math.Sqrt(2));
 
-    private static async Task<AudioBridge> StartConnectedAsync(FakeCall first, FakeCall second, AudioBridgeOptions? options = null)
+    private static async Task<CallBridge> StartConnectedAsync(FakeCall first, FakeCall second, CallBridgeOptions? options = null)
     {
         first.Connect();
         second.Connect();
-        AudioBridge bridge = AudioBridge.Start(first, second, options);
+        CallBridge bridge = CallBridge.Start(first, second, options);
         await WaitUntilAsync(() => first.Sent.Clears == 1 && second.Sent.Clears == 1);
         return bridge;
     }

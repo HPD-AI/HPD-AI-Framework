@@ -8,7 +8,7 @@
 // then POST /dtmf/send?digits=9 makes HPD send "9" (RFC 4733) and the page detects 852 + 1477 Hz in the played audio.
 // SIP bridge scenario (design 12.4 of T-S7): --sip 127.0.0.1:5060 [--sip-extension bridge-test] [--recording <wav>]
 // adds a SIP endpoint (AddSip) beside the browser routes, so its calls run through the same handler. Each browser call then dials sip:<extension>@<peer> through it (From
-// "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with AudioBridge. The page's "Run SIP
+// "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with CallBridge. The page's "Run SIP
 // bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
 // /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
 // page's "1234#" (RFC 4733 from Chrome, forwarded by the bridge as RFC 4733), then sends it back followed by '#'.
@@ -32,9 +32,9 @@ using System.Reflection;
 using System.Text.Json;
 using HPD.Calls.Rtp;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
-using HPD.Audio.Bridging;
 using HPD.Audio.Rtp;
 using HPD.Calls.LiveKit;
 using HPD.Calls.Sip;
@@ -63,6 +63,7 @@ string sipExtension = "bridge-test";
 string? recording = null;
 double lossRate = -1;
 int lossSeed = 1;
+int? sendQueueMs = null;
 Uri? liveKit = null;
 string? liveKitClient = null;
 for (int i = 0; i < args.Length - 1; i++)
@@ -81,6 +82,8 @@ for (int i = 0; i < args.Length - 1; i++)
         case "--sip-extension": sipExtension = args[++i]; break;
         case "--recording": recording = args[++i]; break;
         case "--loss": lossRate = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
+        // How long a picture may wait in the send queue of /video/offer calls (V-S8 design M6).
+        case "--send-queue": sendQueueMs = int.Parse(args[++i]); break;
         case "--loss-seed": lossSeed = int.Parse(args[++i]); break;
         case "--livekit": liveKit = new Uri(args[++i]); break;
         case "--livekit-client": liveKitClient = args[++i]; break;
@@ -114,8 +117,13 @@ WebRtcCall? offered = null;
 // The video routes carry video (libvpx from the bundled package); every other route's calls are audio only.
 var videoCalls = new VideoCalls();
 using var shaped = new ShapedSignaling(address);
-WebRtcCallOptions videoOptions = options with { Video = RealtimeMediaDefaults.Video };
-RtpVideoOptions sharp = RealtimeMediaDefaults.Video;
+WebRtcCallOptions videoOptions = options with
+{
+    Video = sendQueueMs is { } queued
+        ? RealtimeMediaDefaults.Video with { Send = RealtimeMediaDefaults.Video.Send with { MaxSendQueue = TimeSpan.FromMilliseconds(queued) } }
+        : RealtimeMediaDefaults.Video
+};
+RtpVideoOptions sharp = videoOptions.Video!;
 WebRtcCallOptions sharpOptions = options with
 {
     Video = sharp with
@@ -125,11 +133,13 @@ WebRtcCallOptions sharpOptions = options with
     }
 };
 
+var bridges = new BridgeHarness();
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
 ICallsBuilder audioCalls = builder.Services
     .AddCalls((call, ct) => call switch
     {
+        WebRtcCall browser when bridges.Armed => bridges.RunAsync(browser, ct),
         WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
@@ -176,6 +186,9 @@ app.MapGet("/video/status", async (string id, int? camera, int? screen, int? win
 app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
     ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
     : Results.NotFound());
+app.MapPost("/bridge/arm", async (bool? phone) => Results.Json(await bridges.ArmAsync(phone ?? false), videoJson));
+app.MapGet("/bridge/status", (int? handed, int? heard) => Results.Json(bridges.Status(handed ?? 0, heard ?? 0), videoJson));
+app.MapPost("/bridge/play", (string side, int hertz, int milliseconds) => Results.Json(bridges.Play(side, hertz, milliseconds), videoJson));
 app.MapPost("/video/reads", (int camera) =>
 {
     videoCalls.ReadCameraAtStart = camera != 0;
@@ -524,7 +537,7 @@ internal sealed class Probe(PacketLoss? loss)
 
 /// <summary>
 /// The SIP bridge scenario: a <see cref="SipEndpoint"/> added beside the browser routes; each browser call dials the PBX extension and
-/// is bridged to it with <see cref="AudioBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
+/// is bridged to it with <see cref="CallBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
 /// received, and the SNR of the browser's tone in the PBX's recording.
 /// </summary>
 internal sealed class SipBridge(IPAddress address, string peer, string extension, string? recording)
@@ -537,7 +550,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     private SipEndpoint? endpoint;
     private WebRtcCall? browser;
     private SipCall? sip;
-    private AudioBridge? bridge;
+    private CallBridge? bridge;
     private DateTimeOffset started;
     private TimeSpan? sipSetup;
     private string? error;
@@ -584,7 +597,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             _ = Task.Run(() => ReadDigitsAsync(placed, pbxDigits, cancellationToken));
             // The bridge waits for both legs to connect, converts 48 kHz Opus to 8 kHz G.711 and back, and forwards DTMF
             // (RFC 4733 in, RFC 4733 out) to the leg that can send it.
-            AudioBridge started = AudioBridge.Start(call, placed);
+            CallBridge started = CallBridge.Start(call, placed);
             lock (gate)
             {
                 bridge = started;
@@ -637,10 +650,10 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             status["sipSendPayloadType"] = sip?.GetPipeline(sip.Audio)?.MediaMap.PrimarySendPayloadType;
             if (bridge is { } running)
             {
-                AudioBridgeStatistics statistics = running.Statistics;
-                status["browserToSipFrames"] = statistics.FirstToSecondFrames;
-                status["sipToBrowserFrames"] = statistics.SecondToFirstFrames;
-                status["droppedForLatency"] = statistics.DroppedForLatency;
+                CallBridgeStatistics statistics = running.Statistics;
+                status["browserToSipFrames"] = statistics.FirstToSecond.Voice.Frames;
+                status["sipToBrowserFrames"] = statistics.SecondToFirst.Voice.Frames;
+                status["droppedForLatency"] = statistics.FirstToSecond.Voice.DroppedForLatency + statistics.SecondToFirst.Voice.DroppedForLatency;
                 status["dtmfForwarded"] = statistics.DtmfForwarded;
                 status["dtmfNotForwarded"] = statistics.DtmfNotForwarded;
             }

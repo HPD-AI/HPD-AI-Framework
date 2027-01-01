@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using HPD.Calls;
 using HPD.Audio.Primitives;
 
-namespace HPD.Audio.Bridging.Tests;
+namespace HPD.Calls.Bridging.Tests;
 
 internal static class Formats
 {

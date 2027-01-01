@@ -19,7 +19,7 @@ internal static class InteropVideo
 
     /// <summary>Joins with video codecs, subscribing to what agents publish.</summary>
     public static Task<InteropParticipant> JoinAsync(
-        Uri url, string room, string identity, ITestOutputHelper output, bool relayOnly = false) =>
+        Uri url, string room, string identity, ITestOutputHelper output, bool relayOnly = false, bool screenSound = false) =>
         InteropParticipant.JoinAsync(url, room, identity, output, options =>
         {
             var agent = new LiveKitTrackSubscription { Participants = p => p.Kind == LiveKitParticipantKind.Agent };
@@ -35,7 +35,11 @@ internal static class InteropVideo
                     },
                     IcePolicy = relayOnly ? IceGatheringPolicy.RelayOnly : options.PeerConnection.IcePolicy
                 },
-                Subscriptions = new LiveKitSubscriptions { Audio = agent, Video = agent }
+                Subscriptions = new LiveKitSubscriptions
+                {
+                    Audio = screenSound ? agent with { Sources = [LiveKitTrackSource.Microphone, LiveKitTrackSource.ScreenShareAudio] } : agent,
+                    Video = agent
+                }
             };
         });
 
@@ -105,8 +109,27 @@ internal static class InteropVideo
         }
     }
 
+    /// <summary>Counts the pictures that a sink takes.</summary>
+    public sealed class Counted(IVideoFrameSink sink) : IVideoFrameSink
+    {
+        private int count;
+
+        public int Count => Volatile.Read(ref count);
+
+        public bool TryWrite(in VideoFrame frame)
+        {
+            if (!sink.TryWrite(frame))
+            {
+                return false;
+            }
+
+            Interlocked.Increment(ref count);
+            return true;
+        }
+    }
+
     /// <summary>One picture that arrived.</summary>
-    public readonly record struct Arrived(long At, int Width, int Height);
+    public readonly record struct Arrived(long At, int Width, int Height, byte Luma = 0, TimeSpan? CaptureTime = null);
 
     /// <summary>What arrives of one video, with the time of each picture.</summary>
     public sealed class Sink : IOwnedVideoFrameSink
@@ -131,7 +154,9 @@ internal static class InteropVideo
             {
                 luma = frame.Frame.Y.Data.Span[0];
                 width = frame.Frame.Format.Width;
-                arrived.Enqueue(new Arrived(Stopwatch.GetTimestamp(), frame.Frame.Format.Width, frame.Frame.Format.Height));
+                arrived.Enqueue(new Arrived(
+                    Stopwatch.GetTimestamp(), frame.Frame.Format.Width, frame.Frame.Format.Height, frame.Frame.Y.Data.Span[0],
+                    frame.Frame.CaptureTime));
                 Interlocked.Increment(ref count);
             }
 
@@ -218,6 +243,10 @@ internal static class InteropVideo
         private readonly CancellationTokenSource stop = new();
         private VideoPipeline pipeline = null!;
         private Task writing = Task.CompletedTask;
+        private Counted written = null!;
+
+        /// <summary>Gets how many pictures the pipeline has taken.</summary>
+        public int Written => written.Count;
 
         public static async Task<Source> StartAsync(
             InteropParticipant participant, LiveKitTrackSource source, VideoFrame[] pictures, string? stream = null)
@@ -244,7 +273,8 @@ internal static class InteropVideo
                 MediaMap = Map(track.Transceiver),
                 Codecs = RealtimeMediaDefaults.Video.Codecs
             });
-            sending.writing = WriteAsync(sending.pipeline.OutboundVideo!, pictures, sending.stop.Token);
+            sending.written = new Counted(sending.pipeline.OutboundVideo!);
+            sending.writing = WriteAsync(sending.written, pictures, sending.stop.Token);
             return sending;
         }
 

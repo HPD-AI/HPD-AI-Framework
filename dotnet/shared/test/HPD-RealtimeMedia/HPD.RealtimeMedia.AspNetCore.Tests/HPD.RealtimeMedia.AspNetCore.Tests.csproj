@@ -31,7 +31,7 @@
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia.AspNetCore\HPD-RealtimeMedia.AspNetCore.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-RealtimeMedia\HPD-RealtimeMedia.csproj" />
     <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Carriers.Twilio\HPD-Calls.Carriers.Twilio.csproj" />
-    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Audio.Bridging\HPD-Audio.Bridging.csproj" />
+    <ProjectReference Include="..\..\..\src\HPD-RealtimeMedia\src\HPD-Calls.Bridging\HPD-Calls.Bridging.csproj" />
   </ItemGroup>
 
   <ItemGroup>

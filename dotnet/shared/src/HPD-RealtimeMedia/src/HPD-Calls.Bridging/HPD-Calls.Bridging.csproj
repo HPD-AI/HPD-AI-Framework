@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>HPD.Calls.Bridging</RootNamespace>
+    <AssemblyName>HPD.Calls.Bridging</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Calls.Bridging</PackageId>
+    <Description>Joins two HPD realtime media calls of any kind: CallBridge passes the voice, the camera, the shared screen and its sound from each call to the other, converting and keeping sound and picture in step, forwards DTMF, bounds latency, and ends both calls together.</Description>
+    <PackageTags>hpd;audio;video;calls;bridge;realtime-media</PackageTags>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HPD-Calls\HPD-Calls.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Primitives\HPD-Audio.Primitives.csproj" />
+    <ProjectReference Include="..\HPD-Audio.Resampling\HPD-Audio.Resampling.csproj" />
+    <ProjectReference Include="..\HPD-Video.Primitives\HPD-Video.Primitives.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD.Calls.Bridging.Tests" />
+  </ItemGroup>
+
+</Project>

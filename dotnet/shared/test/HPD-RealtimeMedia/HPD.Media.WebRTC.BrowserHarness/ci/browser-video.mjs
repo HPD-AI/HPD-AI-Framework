@@ -16,6 +16,7 @@ import { readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { bar, currentPath, harnessDll, longestGap, median, note, option, outDir, pageStalls, post, psnrOf,
   round, runPath, setCannotRun, sleep, startHarness, summarise, timeUntil, watchStalls } from './common.mjs';
+import { bridgePaths } from './bridge-paths.mjs';
 import { BROWSERS, driverLog, launch } from './webdriver.mjs';
 
 const name = option('browser', 'BROWSER_NAME', 'chrome');
@@ -35,9 +36,9 @@ const CANNOT_RUN = [
   { bar: /^no freeze, HPD to|^the picture never freezes/, feature: 'freezeCount', why: 'the browser counts no freezes (freezeCount)' },
   { bar: /^time frozen, HPD to/, feature: 'totalFreezesDuration', why: 'the browser times no freezes (totalFreezesDuration)' },
   { bar: /^no audio gap, HPD to|^no gap in the voice, HPD to|^setReceiveVideo during/, feature: 'concealedSamples', why: 'the browser counts no concealed samples' },
+  { bar: /^the screen's sound arrives/, feature: 'clientScreenSound', why: 'the client asks getDisplayMedia for the picture only' },
   { path: '13', feature: 'hides', why: 'another tab in front does not hide a page of this browser under WebDriver' },
   { path: 'own', feature: 'microphone', why: 'Chrome on GitHub\'s Mac never answers a request for a microphone, a fake one either, and its sound stops with it' },
-  { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
 ];
 setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)
   && (entry.bar === undefined || (what !== undefined && entry.bar.test(what)))
@@ -1116,10 +1117,10 @@ const all = [
   ['14', '25 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
   }],
-  ['14b', '25 s without a network, in a bridge', async () => {}],
   ['15', '60 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(60, signaling, said);
-  }]];
+  }],
+  ...bridgePaths({ Name, WIDTH, HEIGHT, network, open, features, base: () => base, browser: () => browser })];
 
 const started = Date.now();
 let version = null;
@@ -1139,7 +1140,9 @@ try {
     const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
     for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
   });
-  harness = await startHarness(['--size', size]);
+  // --send-queue <ms> tries another MaxSendQueue than the default (bridge paths, M6).
+  const sendQueue = option('send-queue', undefined, undefined);
+  harness = await startHarness(['--size', size, ...(sendQueue ? ['--send-queue', sendQueue] : [])]);
   base = harness.base;
   browser = await launch(name, { driver: option('driver', undefined, undefined), binary: option('binary', 'BROWSER_BINARY', undefined) });
   version = browser.version;

@@ -4,7 +4,7 @@
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
 // Dial and bridge: a browser call over WebRTC places a phone call with ICallDialer and is
-// bridged to it with AudioBridge. The same code dials a SIP address, a number through a SIP trunk,
+// bridged to it with CallBridge. The same code dials a SIP address, a number through a SIP trunk,
 // or a number through Twilio; the route comes from configuration.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/dial-and-bridge.cs
@@ -38,8 +38,8 @@
 // /guides/choose-a-route
 
 using System.Net;
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.RealtimeMedia.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -99,16 +99,16 @@ sealed class Bridge(ICallDialer dialer, IConfiguration configuration) : ICallHan
                 : $"Phone call failed: {phone.Failure}"),
             TaskScheduler.Default);
 
-        var options = new AudioBridgeOptions
+        var options = new CallBridgeOptions
         {
             // Each key crosses as DTMF: RFC 4733 from Chrome, then the phone route's own way, and back.
-            Dtmf = AudioBridgeDtmf.ForwardWhenSupported,
+            Dtmf = CallBridgeDtmf.ForwardWhenSupported,
             DtmfReceived = (leg, dtmf) => Console.WriteLine($"{(leg == call ? "Browser" : "Phone")} pressed {DtmfDigits.ToChar(dtmf.Digit)} (not forwarded)")
         };
 
         // Returns when either side hangs up, after hanging up the other. A phone call that fails
         // ends the bridge and the browser call.
-        await AudioBridge.RunAsync(call, phone, options, ct);
+        await CallBridge.RunAsync(call, phone, options, ct);
         Console.WriteLine($"Bridge ended: browser {call.End}, phone {phone.End} {phone.Failure}");
     }
 }
