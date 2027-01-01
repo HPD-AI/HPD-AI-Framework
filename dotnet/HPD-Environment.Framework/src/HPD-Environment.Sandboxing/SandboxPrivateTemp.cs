@@ -46,7 +46,8 @@ internal static class SandboxPrivateTemp
     {
         if (!OperatingSystem.IsWindows())
             LinuxHomeLayer.Delete(root);
-        if (!OperatingSystem.IsWindows())
+        // A program of the unit could have put a link in its place.
+        if (!OperatingSystem.IsWindows() && new DirectoryInfo(root).LinkTarget is null)
             OpenForDeletion(Caches(root));
         try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
         catch (IOException) { }

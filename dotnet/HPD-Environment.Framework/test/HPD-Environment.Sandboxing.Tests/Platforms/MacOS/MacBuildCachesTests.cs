@@ -73,5 +73,16 @@ public sealed class MacBuildCachesTests : IDisposable
         SandboxPrivateTemp.Delete(unit);
 
         Assert.False(Directory.Exists(unit));
+
+        // A link in its place is deleted, and what it leads to stays as it is.
+        string other = InHome("other/caches");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(other, UnixFileMode.UserRead | UnixFileMode.GroupRead);
+        Directory.CreateSymbolicLink(unit, Path.GetDirectoryName(other)!);
+        SandboxPrivateTemp.Delete(unit);
+        Assert.False(Path.Exists(unit));
+        Assert.True(Directory.Exists(other));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.GroupRead, File.GetUnixFileMode(other));
     }
 }

@@ -163,7 +163,9 @@ public class SeatbeltProfileBuilderTests
 
         int closed = profile.IndexOf("(require-all (regex #\"^/opt/t/hpd-unit-\") (require-not (subpath \"/opt/t/hpd-unit-me\")))", StringComparison.Ordinal);
         Assert.True(closed > profile.LastIndexOf("(allow file-write", StringComparison.Ordinal), profile);
-        Assert.Contains("(literal \"/opt/t\")", profile);
+        string kept = profile[profile.IndexOf("(deny file-write-create file-write-unlink", StringComparison.Ordinal)..];
+        Assert.Contains("(literal \"/opt/t/hpd-unit-me\")", kept);
+        Assert.Contains("(literal \"/opt/t\")", kept);
     }
 
     [Fact]
