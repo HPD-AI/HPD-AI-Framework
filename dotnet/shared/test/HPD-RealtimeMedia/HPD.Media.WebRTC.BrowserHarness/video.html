@@ -362,6 +362,9 @@
         await call.stopScreenShare();
         share?.stop();
       },
+      // The sound sections' tracks as they are sent.
+      sharing: () => call.peerConnection.getTransceivers().filter(t => t.sender.track?.kind === 'audio')
+        .map(t => [t.mid, t.currentDirection, t.sender.track.readyState, t.sender.track.muted, t.sender.track.enabled]),
       // What is being shared now, as the browser describes it.
       shared: () => ({
         sending: call.peerConnection.getTransceivers().flatMap(t => t.sender.track?.readyState === 'live' ? [t.sender.track.kind] : []),

@@ -54,6 +54,8 @@ async function connectPage(options, screen) {
     options.getDisplayMedia = async () => {
       const shared = pattern(2).stream;
       const context = new AudioContext({ sampleRate: 48000 });
+      // Not held: what the page reports of it must not keep it alive.
+      window.__sharing = new WeakRef(context);
       void context.resume();
       const oscillator = new OscillatorNode(context, { frequency: screen });
       const destination = new MediaStreamAudioDestinationNode(context, { channelCount: 2 });
@@ -168,6 +170,10 @@ export function bridgePaths(tools) {
       const early = { a: await a.report(), b: await b.report(), at: Date.now(), status: await status() };
       await both(20000);
       const late = { a: await a.report(), b: await b.report(), at: Date.now(), status: await status() };
+      // Where a shared sound that is missing at the other page got lost: at its page, on the way to HPD, or in the bridge.
+      const shares = one => one.page.evaluate(() => ({ context: window.__sharing?.deref()?.state ?? 'collected', track: window.harness.sharing() }));
+      const sent = report => report.rows.filter(r => r.type === 'outbound-rtp' && r.kind === 'audio').map(r => [r.mid, r.packetsSent]);
+      note('the shared sound at its page', { first: { ...await shares(a), sent: sent(late.a) }, second: { ...await shares(b), sent: sent(late.b) } });
       for (const leg of ['first', 'second']) {
         const diff = f => f(late.status[leg]) - f(early.status[leg]);
         note(`pictures of the ${leg} call that its sender skipped`, { camera: diff(c => c.camera.skippedFrames), screen: diff(c => c.screen.skippedFrames) });
