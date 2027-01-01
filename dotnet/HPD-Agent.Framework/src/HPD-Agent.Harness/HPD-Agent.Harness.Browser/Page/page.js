@@ -3,11 +3,18 @@
 (T) => {
   const words = s => (s || '').replace(/\s+/g, ' ').trim();
   const roles = new Set(T.roles), ariaRoles = new Set(T.ariaRoles), contents = new Set(T.contents), fold = new Set(T.fold), areas = new Set(T.areas), inLine = new Set(T.inLine);
+  // A form answers to the names of its fields: with a field called "matches", form.matches is that field. So nothing is asked of an element directly.
+  const call = (of, name) => { const f = of.prototype[name]; return (e, ...a) => f.apply(e, a); };
+  const get = (of, name) => { const f = Object.getOwnPropertyDescriptor(of.prototype, name).get; return e => e && f.call(e); };
+  const is = call(Element, 'matches'), attr = call(Element, 'getAttribute'), has = call(Element, 'hasAttribute'), visible = call(Element, 'checkVisibility'), rectOf = call(Element, 'getBoundingClientRect');
+  const rootOf = call(Node, 'getRootNode'), tag = get(Element, 'localName'), shadow = get(Element, 'shadowRoot'), childrenOf = get(Element, 'children'), nodesOf = get(Node, 'childNodes'), parent = get(Node, 'parentElement');
+  const closest = (e, css) => e && Element.prototype.closest.call(e, css);
   const styleOf = (e, part) => e.ownerDocument.defaultView.getComputedStyle(e, part);
-  const up = e => e.assignedSlot || e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null);
-  const kids = e => e.shadowRoot ? e.shadowRoot.childNodes : e.localName === 'slot' && e.assignedNodes().length ? e.assignedNodes() : e.childNodes;
+  const up = e => e.assignedSlot || parent(e) || (rootOf(e) instanceof ShadowRoot ? rootOf(e).host : null);
+  const kids = e => shadow(e) ? shadow(e).childNodes : tag(e) === 'slot' && e.assignedNodes().length ? e.assignedNodes() : nodesOf(e);
   const CONTROL = 'a[href], area[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable]:not([contenteditable=false])';
-  const focusable = e => e.matches(CONTROL + ', iframe, [tabindex]') && !e.matches(':disabled');
+  const inside = (outer, e) => { for (let p = e; p; p = up(p)) if (p === outer) return true; return false; };
+  const focusable = e => is(e, CONTROL + ', iframe, [tabindex]') && !is(e, ':disabled');
 
   // ------------------------------------------------------------------ what an element is
 
@@ -15,26 +22,29 @@
   function hidden(e) {
     let box = e;                       // display: contents has no box of its own, and what it holds is shown all the same
     while (box && styleOf(box).display === 'contents') box = up(box);
-    if (box && !box.checkVisibility({ visibilityProperty: true })) return true;
-    for (let p = e; p; p = up(p)) if (p.getAttribute('aria-hidden') === 'true') return true;
+    if (box && !visible(box, { visibilityProperty: true })) return true;
+    for (let p = e; p; p = up(p)) if (attr(p, 'aria-hidden') === 'true') return true;
     return false;
   }
 
   const GLOBAL = ['atomic', 'busy', 'controls', 'current', 'describedby', 'description', 'details', 'dropeffect', 'flowto', 'grabbed', 'keyshortcuts', 'label', 'labelledby', 'live', 'owns', 'relevant', 'roledescription'].map(a => 'aria-' + a);
 
-  function roleOf(e) {
-    const given = e.getAttribute('role');
+  let known = new WeakMap();           // the roles of one reading
+  const roleOf = e => { let r = known.get(e); if (r === undefined) known.set(e, r = findRole(e)); return r; };
+
+  function findRole(e) {
+    const given = attr(e, 'role');
     if (given) {
       const word = given.toLowerCase().split(/\s+/).find(r => ariaRoles.has(r));
-      if (word && !((word === 'none' || word === 'presentation') && (focusable(e) || GLOBAL.some(a => e.hasAttribute(a)))))
+      if (word && !((word === 'none' || word === 'presentation') && (focusable(e) || GLOBAL.some(a => has(e, a)))))
         return word in T.aria ? T.aria[word] : roles.has(word) ? word : 'group';
     }
     for (const row of T.html) {
-      if (!e.matches(row.css)) continue;
+      if (!is(e, row.css)) continue;
       if (row.role === null) return null;
-      if (row.if === 'not_in_section' && e.parentElement?.closest('article, aside, main, nav, section')) return null;
+      if (row.if === 'not_in_section' && closest(parent(e), 'article, aside, main, nav, section')) return null;
       if (row.if === 'named' && !nameOf(e, row.role)) return null;
-      if (row.if === 'outermost_editable' && e.parentElement?.isContentEditable) return null;
+      if (row.if === 'outermost_editable' && parent(e)?.isContentEditable) return null;
       return row.role;
     }
     return null;
@@ -46,7 +56,7 @@
     const alt = /^"(?:[^"\\]|\\.)*"\s*\/\s*"((?:[^"\\]|\\.)*)"/.exec(c);
     return alt ? alt[1] : c.replace(/^"|"$/g, '');
   };
-  const inlineBox = e => /^(inline|contents|ruby)/.test(styleOf(e).display) && e.localName !== 'br';
+  const inlineBox = e => /^(inline|contents|ruby)/.test(styleOf(e).display) && tag(e) !== 'br';
 
   function contentOf(e, seen) {
     let out = drawn(e, '::before');
@@ -63,41 +73,41 @@
   function nameOf(e, role, seen = new Set(), inside = false) {
     if (seen.has(e)) return '';
     seen.add(e);
-    if (!seen.labelledby && e.hasAttribute('aria-labelledby')) {
-      const from = e.getAttribute('aria-labelledby').split(/\s+/).filter(Boolean).map(i => e.getRootNode().getElementById(i)).filter(Boolean);
-      const text = words(from.map(x => { const s = new Set(); s.labelledby = true; return x === e ? words(e.getAttribute('aria-label') || contentOf(e, s)) : nameOf(x, roleOf(x), s, true); }).join(' '));
+    if (!seen.labelledby && has(e, 'aria-labelledby')) {
+      const from = attr(e, 'aria-labelledby').split(/\s+/).filter(Boolean).map(i => rootOf(e).getElementById(i)).filter(Boolean);
+      const text = words(from.map(x => { const s = new Set(); s.labelledby = true; return x === e ? words(attr(e, 'aria-label') || contentOf(e, s)) : nameOf(x, roleOf(x), s, true); }).join(' '));
       if (text) return text;
     }
-    if (inside && e.matches('input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio], [type=password]), textarea')) return words(e.value);
-    if (inside && e.localName === 'select') return words([...e.selectedOptions].map(o => o.label).join(' '));
-    const label = words(e.getAttribute('aria-label'));
+    if (inside && is(e, 'input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio], [type=password]), textarea')) return words(e.value);
+    if (inside && tag(e) === 'select') return words([...e.selectedOptions].map(o => o.label).join(' '));
+    const label = words(attr(e, 'aria-label'));
     if (label) return label;
     let native = '';
-    if (e.matches('input[type=button], input[type=submit], input[type=reset]')) native = e.value || { submit: 'Submit', reset: 'Reset' }[e.type] || '';
-    else if (e.matches('img, area, input[type=image]')) native = e.getAttribute('alt') || '';
+    if (is(e, 'input[type=button], input[type=submit], input[type=reset]')) native = e.value || { submit: 'Submit', reset: 'Reset' }[e.type] || '';
+    else if (is(e, 'img, area, input[type=image]')) native = attr(e, 'alt') || '';
     if (!native && e.labels?.length) native = [...e.labels].map(l => words(contentOf(l, new Set([...seen, e])))).join(' ');
-    const child = { fieldset: 'legend', table: 'caption', figure: 'figcaption', svg: 'title' }[e.localName];
-    if (child) { const c = [...e.children].find(x => x.localName === child); if (c) native = words(contentOf(c, seen)) || words(c.textContent); }
-    if (/^(option|optgroup)$/.test(e.localName)) native = e.label || '';
+    const child = { fieldset: 'legend', table: 'caption', figure: 'figcaption', svg: 'title' }[tag(e)];
+    if (child) { const c = [...childrenOf(e)].find(x => tag(x) === child); if (c) native = words(contentOf(c, seen)) || words(c.textContent); }
+    if (/^(option|optgroup)$/.test(tag(e))) native = e.label || '';
     if (words(native)) return words(native);
     if (inside || contents.has(role)) { const text = words(contentOf(e, seen)); if (text) return text; }
-    return words(e.getAttribute('title')) || words(e.getAttribute('placeholder'));
+    return words(attr(e, 'title')) || words(attr(e, 'placeholder'));
   }
 
   function statesOf(e) {
     const out = [];
-    for (const state in T.states) { try { if (e.matches(T.states[state])) out.push(state); } catch { /* a selector this browser does not have */ } }
+    for (const state in T.states) { try { if (is(e, T.states[state])) out.push(state); } catch { /* a selector this browser does not have */ } }
     return out;
   }
 
   /** What a field holds. Undefined when it has no value, null when it must not be read. */
   function valueOf(e, role) {
-    if (e.matches(T.states.secure)) return null;
-    if (e.localName === 'select') return [...e.selectedOptions].map(o => words(o.label)).join(', ');
-    if (e.matches('input[type=file]')) return [...e.files].map(f => f.name).join(', ');
-    if (e.matches('input:not([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio]), textarea, progress, meter')) return String(e.value);
+    if (is(e, T.states.secure) || (is(e, 'input, textarea') && !/^(none)?$/.test(styleOf(e).webkitTextSecurity || ''))) return null;
+    if (tag(e) === 'select') return [...e.selectedOptions].map(o => words(o.label)).join(', ');
+    if (is(e, 'input[type=file]')) return [...e.files].map(f => f.name).join(', ');
+    if (is(e, 'input:not([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio]), textarea, progress, meter')) return String(e.value);
     if (role === 'textbox' && e.isContentEditable) return e.innerText;
-    return e.getAttribute('aria-valuetext') ?? e.getAttribute('aria-valuenow') ?? undefined;
+    return attr(e, 'aria-valuetext') ?? attr(e, 'aria-valuenow') ?? undefined;
   }
 
   // ------------------------------------------------------------------ refs: a number for an element, for as long as this document lives
@@ -114,90 +124,144 @@
   // ------------------------------------------------------------------ reading: the page as a tree of what a person sees
 
   const clip = (r, c) => { const x0 = Math.max(r.x0, c.x0), y0 = Math.max(r.y0, c.y0), x1 = Math.min(r.x1, c.x1), y1 = Math.min(r.y1, c.y1); return { x0, y0, x1, y1, empty: x1 - x0 < 1 || y1 - y0 < 1 }; };
-  const boxOf = e => { const r = e.getBoundingClientRect(); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
-  const clickable = (e, style, above) => (style.cursor === 'pointer' && above !== 'pointer') || e.hasAttribute('onclick') || (e.hasAttribute('tabindex') && e.tabIndex >= 0);
+  const boxOf = e => { const r = rectOf(e); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
+  const clickable = (e, style, above) => (style.cursor === 'pointer' && above !== 'pointer') || has(e, 'onclick') || (has(e, 'tabindex') && e.tabIndex >= 0);
 
-  const hasControl = n => !!(n.e && n.role && (n.guessed || n.e.matches(CONTROL) || n.frame)) || (n.kids || []).some(hasControl);
+  const hasControl = n => !!(n.e && n.role && (n.guessed || n.control || n.frame)) || (n.kids || []).some(hasControl);
+  const at = (doc, x, y) => { let t = doc.elementFromPoint(x, y); while (t && shadow(t)) { const i = shadow(t).elementFromPoint(x, y); if (!i || i === t) break; t = i; } return t; };
+  const LAYER = '[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip], [role=tree], [role=grid]';
+  const test = (e, css) => { try { return is(e, css); } catch { return false; } };      // a selector this browser does not have
 
   /**
-   * Marks the fixed boxes that have something of the page behind them: words, a picture or what can be used. A side bar beside the page has nothing
-   * behind it, and a low bar along the top, under which a page scrolls, is a part of every page.
+   * Marks what lies over the page: a fixed box, a popover or an open list or dialog, when it is on top where it is and has words, a picture or what can
+   * be used behind it. A side bar beside the page has nothing behind it, and a low bar along the top, under which a page scrolls, is a part of every page.
    */
-  function markFront(tree, fixed, screen) {
-    for (const node of fixed) {
-      const r = clip(node.box, screen), high = r.y1 - r.y0;
-      if (r.empty || (r.x1 - r.x0) * high < T.frontPercent / 100 * screen.x1 * screen.y1 || (r.y0 <= 0 && high < screen.y1 / 4)) continue;
-      let top = node.e.ownerDocument.elementFromPoint((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
-      if (!top || !node.e.contains(top)) continue;             // it is itself behind something, or lets through what is pressed
-      const behind = n => n !== node && !n.over && (n.sight && (n.text !== undefined || (n.e && n.role && (n.role === 'image' || n.e.matches(CONTROL)))) && !clip(n.box, r).empty || (n.kids || []).some(behind));
-      if (behind(tree)) node.over = true;
+  function markFront(tree, layers, screen) {
+    for (const node of layers) {
+      const r = clip(node.box, screen), high = r.y1 - r.y0, modal = node.modal;
+      if (r.empty) continue;
+      const own = modal || is(node.e, LAYER) || test(node.e, ':popover-open');
+      if (!own && ((r.x1 - r.x0) * high < T.frontPercent / 100 * screen.x1 * screen.y1 || (r.y0 <= 0 && high < screen.y1 / 4))) continue;
+      const top = at(document, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+      if (!top || !inside(node.e, top)) { node.under = true; continue; }          // it is itself behind something, or lets through what is pressed
+      const behind = n => n !== node && (!n.over || n.modal) && (n.sight && (n.text !== undefined || (n.e && n.role && (n.role === 'image' || n.control))) && !clip(n.box, r).empty || (n.kids || []).some(behind));
+      if (modal || behind(tree) || layers.some(m => m.over && m.modal && !clip(m.box, r).empty && !inside(m.e, node.e))) node.over = true;
     }
   }
 
-  function read(root, screen) {
-    const fixed = [];
-    const walk = (e, from) => {
-      if (/^(script|style|template|noscript|head|link|meta|title|source|track)$/.test(e.localName) || e.getAttribute('aria-hidden') === 'true') return null;
+  const NO_NAME = new Set(['row', 'cell', 'columnheader', 'rowheader']);       // their words are shown where they are
+  const OWN_LIMITS = /^(select|textarea|math|canvas|video|audio|img|input|object|embed|br)$/;
+
+  function read(root, screen, unseen) {
+    const layers = [];
+    const from = { cut: screen, faint: false, cursor: 'auto', scrolled: false, inert: false };
+    const control = (e, box, sight, inert) => {
+      const role = roleOf(e), states = statesOf(e);
+      if (inert && !states.includes('disabled')) states.push('disabled');
+      return { e, role, control: true, box, sight, block: false, name: nameOf(e, role), states, kids: [] };
+    };
+
+    function walk(e, from) {
+      const t = tag(e);
+      if (/^(script|style|template|noscript|head|link|meta|title|desc|metadata|defs|symbol|clipPath|mask|source|track)$/.test(t) || attr(e, 'aria-hidden') === 'true') return null;
+      if (t === 'br') return { text: ' ', space: true };
       const style = styleOf(e);
-      if (style.display === 'none' || (style.contentVisibility === 'hidden')) return null;
-      const shown = style.visibility === 'visible', faint = from.faint || style.opacity === '0';
-      const box = boxOf(e), bare = style.display === 'contents';
+      if (style.display === 'none' || style.contentVisibility === 'hidden')
+        // A field for files is often hidden behind a button of the site's. It is what takes the file.
+        return is(e, 'input[type=file]') ? { ...control(e, from.box, from.sight, from.inert), hidden: true } : null;
+      const shown = style.visibility === 'visible', faint = from.faint || +style.opacity < 0.05 || parseFloat(style.fontSize) === 0;
+      const box = boxOf(e), bare = style.display === 'contents', size = box.x1 > box.x0 && box.y1 > box.y0;
+      const fixed = style.position === 'fixed', inert = from.inert || has(e, 'inert');
       // What is out of a box that cuts or scrolls its contents is not in sight, wherever it would be drawn.
-      const cut = style.position === 'fixed' ? screen : from.cut;
-      const seen = bare ? { empty: true } : clip(box, cut);
-      const inner = bare || (style.overflowX === 'visible' && style.overflowY === 'visible') || e === e.ownerDocument.documentElement || e === e.ownerDocument.body ? cut : clip(box, cut);
-      let role = shown ? roleOf(e) : null, guessed = false;
-      if (shown && !role && clickable(e, style, from.cursor)) { role = 'button'; guessed = true; }
-      const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) || e.localName === 'br', pre: /^pre/.test(style.whiteSpace), kids: [] };
-      if (role && !(faint && !e.matches(CONTROL))) { node.states = statesOf(e); node.name = nameOf(e, role); }
-      else node.role = null;
-      if (e.matches('iframe, frame')) { node.role = 'webarea'; node.name ||= ''; node.states ||= []; node.frame = true; return node; }
-      if (/^(select|textarea|svg|math|canvas|video|audio|img|input|object|embed)$/.test(e.localName)) return node.role || node.kids.length ? node : null;
-      // The words of a field's label are its name already.
-      if (e.localName === 'label' && e.control && !e.querySelector('a[href], button') && !hidden(e.control) && words(e.textContent) && nameOf(e.control, roleOf(e.control)).includes(words(e.textContent)))
-        return e.contains(e.control) ? walk(e.control, { cut: inner, faint, cursor: style.cursor }) : null;
-      const pass = { cut: inner, faint, cursor: style.cursor };
+      const cut = fixed ? screen : from.cut, root = e === document.documentElement || e === document.body;
+      const seen = bare || unseen ? { empty: true } : clip(box, cut);
+      const open = bare || root || (style.overflowX === 'visible' && style.overflowY === 'visible');
+      const scrolls = !open && /auto|scroll/.test(style.overflowY) && e.scrollHeight > e.clientHeight + 4 && e.clientHeight > 40;
+      const inner = open ? cut : clip(box, cut);
+      // Put above or to the left of the page, where nobody can scroll to. In a box that scrolls it is only not in sight.
+      const away = size && !(from.scrolled && !fixed) && (fixed ? box.y1 <= 0 || box.x1 <= 0 : box.y1 + window.scrollY <= 0 || box.x1 + window.scrollX <= 0);
+      let role = shown && !away ? roleOf(e) : null, guessed = false;
+      if (shown && !away && !role && t !== 'svg' && clickable(e, style, from.cursor)) { role = 'button'; guessed = true; }
+      if (scrolls && !role && !guessed) role = 'scrollarea';
+      const isControl = is(e, CONTROL);
+      const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) && !e.ownerSVGElement, pre: /^pre/.test(style.whiteSpace), kids: [] };
+      if (role && !(faint && !isControl)) {
+        node.control = isControl || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
+        node.states = statesOf(e);
+        if (inert && node.control && !node.states.includes('disabled')) node.states.push('disabled');
+        node.name = NO_NAME.has(role) && !has(e, 'aria-label') && !has(e, 'aria-labelledby') ? '' : nameOf(e, role);
+        if (scrolls) node.scroll = [Math.round(Math.abs(e.scrollTop) / e.clientHeight * 10) / 10 + 1, Math.round(e.scrollHeight / e.clientHeight * 10) / 10];
+      } else node.role = null;
+      if (!faint && !away && node.sight && (fixed || is(e, LAYER) || test(e, ':popover-open') || test(e, T.states.modal))) { node.modal = test(e, T.states.modal); layers.push(node); }
+      if (is(e, 'iframe, frame')) { if (away || faint) return null; node.role = 'webarea'; node.name ||= ''; node.states ||= []; node.frame = true; return node; }
+      if (OWN_LIMITS.test(t)) return node.role ? node : null;
+      const pass = { cut: inner, faint, cursor: style.cursor, scrolled: fixed ? scrolls : from.scrolled || scrolls, inert, box, sight: node.sight };
+      // The words of a field's label are its name already. A field that is hidden is used through its label.
+      const field = t === 'label' ? e.control : null;
+      if (field && shown && is(field, 'input[type=checkbox], input[type=radio], input[type=file]') && hidden(field) && !is(field, 'input[type=file]')) return { ...control(field, box, node.sight, inert), block: node.block };
+      if (field && !Element.prototype.querySelector.call(e, 'a[href], button') && !hidden(field) && words(e.textContent) && nameOf(field, roleOf(field)).includes(words(e.textContent)))
+        return inside(e, field) ? walk(field, pass) : null;
+      const quiet = !shown || faint || away;
       const before = drawn(e, '::before'), after = drawn(e, '::after');
-      if (shown && !faint && words(before)) node.kids.push({ text: before, box, sight: node.sight });
-      for (const k of kids(e)) {
+      if (!quiet && words(before)) node.kids.push({ text: before, box, sight: node.sight });
+      const closed = t === 'details' && !has(e, 'open') ? childrenOf(e) && [...childrenOf(e)].find(c => tag(c) === 'summary') : undefined;
+      for (const k of closed !== undefined ? [closed].filter(Boolean) : kids(e)) {
         if (k.nodeType === 3) {
-          if (!shown || faint) continue;
+          if (quiet) continue;
           if (!/\S/.test(k.data)) { if (k.data && node.kids.length) node.kids.push({ text: ' ', space: true }); continue; }
           let at = box, sight = node.sight;
           if (sight && box.y1 - box.y0 > 40 || bare) {     // a long text, or one among blocks: its own place
-            const range = e.ownerDocument.createRange(); range.selectNodeContents(k); const r = range.getBoundingClientRect();
-            at = { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; sight = !clip(at, inner).empty;
+            const range = document.createRange(); range.selectNodeContents(k); const r = range.getBoundingClientRect();
+            at = { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; sight = !unseen && !clip(at, inner).empty;
           }
           node.kids.push({ text: k.data, box: at, sight, pre: node.pre });
-        } else if (k.nodeType === 1) { const c = walk(k, pass); if (c) node.kids.push(c); }
+        } else if (k.nodeType === 1) {
+          let c;
+          try { c = walk(k, pass); } catch { c = null; }   // one element that cannot be read is no reason to read none
+          if (!c) continue;
+          if (e.ownerSVGElement || t === 'svg') node.kids.push({ text: ' ', space: true });
+          node.kids.push(c);
+        }
       }
-      if (shown && !faint && words(after)) node.kids.push({ text: after, box, sight: node.sight });
+      if (!quiet && words(after)) node.kids.push({ text: after, box, sight: node.sight });
       // What only looks clickable and holds what really is, is a frame around it.
       if (guessed && node.role && node.kids.some(hasControl)) { node.role = null; node.guessed = false; }
-      if (style.position === 'fixed' && node.sight) fixed.push(node);
-      return node.role || node.kids.some(k => !k.space) ? node : null;
-    };
-    const tree = walk(root, { cut: screen, faint: false, cursor: 'auto' });
-    if (tree) markFront(tree, fixed, screen);
+      if (node.role || node.kids.some(k => !k.space)) return node;
+      // An element of the site's own making that shows something and has nothing to read keeps its inside to itself.
+      if (t.includes('-') && !quiet && !shadow(e) && (box.x1 - box.x0) * (box.y1 - box.y0) > 1000) return { ...node, role: 'group', name: t, states: [], sealed: true };
+      return null;
+    }
+    const tree = walk(root, from);
+    if (tree) markFront(tree, layers, screen);
     return tree;
   }
 
   // ------------------------------------------------------------------ writing: lines, each with its place
 
+  // The page's own words must not look like a line or a ref of ours.
+  const plain = s => s.replace(/\[(?=[^\]\n]*\be\d+\b[^\]\n]*\])/g, '(');
+  const line = s => /^\W*(e\d+ |row: |… \d|in front of the page|\(the rest)/.test(s) ? `text ${quote(s)}` : s;
   const quote = s => '"' + (s.length > T.nameChars ? s.slice(0, T.nameChars).trimEnd() + '…' : s).replace(/"/g, "'") + '"';
 
-  function write(tree) {
+  function write(tree, modal) {
     const lines = [];
-    const controls = n => (n.e && n.role && n.e.matches(CONTROL) ? 1 : 0) + (n.kids || []).reduce((s, k) => s + controls(k), 0);
+    const controls = n => (n.e && n.role && n.control ? 1 : 0) + (n.kids || []).reduce((s, k) => s + controls(k), 0);
+    const options = e => { const all = [...e.options].map(o => words(o.label)), text = all.join(' | '); return all.length > 1 && all.length <= 12 && text.length <= T.nameChars ? `(options: ${text})` : `(${all.length} options)`; };
     const say = n => {                 // one element, as the computer harness writes one
       const states = (n.states || []).filter(s => s !== 'secure');
       let value = valueOf(n.e, n.role);
       let out = refOf(n.e) + ' ' + n.role + (n.name ? ' ' + quote(n.name) : '') + (states.length ? ` [${states.join(', ')}]` : '');
       if (n.guessed) out += ' (looks clickable)';
+      if (n.sealed) return out + ' (its inside cannot be read)';
+      if (is(n.e, 'input[type=file]')) out += ' (takes files)';
+      if (n.scroll) out += ` (screen ${n.scroll[0]} of ${n.scroll[1]})`;
+      const many = attr(n.e, 'aria-rowcount') || attr(n.e, 'aria-setsize');
+      if (many > 0 && /^(table|grid|tree|list|listbox)$/.test(n.role)) out += ` (${many} rows in all)`;
       if (value === null) out += n.e.value ? ' (secret, filled in)' : ' (secret, empty)';
       else if (value !== undefined && n.role !== 'image') { value = words(value); out += ' = ' + quote(value); }
-      if (n.e.localName === 'canvas') out += ' (drawn: only a screenshot shows it)';
-      if (n.e.localName === 'select') out += ` (${n.e.options.length} options)`;
+      if (tag(n.e) === 'canvas') out += ' (drawn: only a screenshot shows it)';
+      if (tag(n.e) === 'select') out += ' ' + options(n.e);
+      if (n.control && test(n.e, ':user-invalid') && n.e.validationMessage) out += ` (refused: ${quote(words(n.e.validationMessage))})`;
       return out;
     };
 
@@ -207,14 +271,14 @@
     const wordsOnly = new Set(['text', 'term', 'note']);       // the words are enough, without saying what they are
     function inline(n, top) {          // the node as part of a line, or null when it needs lines of its own
       if (n.space) return ' ';
-      if (n.text !== undefined) return n.pre && /\n\s*\S/.test(n.text.trim()) ? null : n.text.replace(/\s+/g, ' ');
-      if (!top && n.block && n.e.localName !== 'br' && !n.role && n.kids.filter(k => !k.space).length > 1 && n.kids.some(k => k.block)) return null;
+      if (n.text !== undefined) return n.pre && /\n\s*\S/.test(n.text.trim()) ? null : plain(n.text.replace(/\s+/g, ' '));
+      if (!top && n.block && tag(n.e) !== 'br' && !n.role && n.kids.filter(k => !k.space).length > 1 && n.kids.some(k => k.block)) return null;
       if (n.role && !top && !fold.has(n.role)) {
         if (!inLine.has(n.role)) return null;
         if (!wordsOnly.has(n.role)) {
           const inner = n.kids.some(k => hasControl(k));
           if (inner || valueOf(n.e, n.role) !== undefined) return null;
-          if (n.e.localName === 'canvas') return null;
+          if (tag(n.e) === 'canvas') return null;
           if (n.role === 'image') return n.name ? `[image ${quote(n.name)}]` : '';
           const states = n.states;
           return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refOf(n.e)}${states.length ? ' ' + states.join(', ') : ''}]`;
@@ -228,25 +292,24 @@
         if (part === null) return null;
         out = join(out, k.block ? ` ${part} ` : part);
       }
-      if (blocks > 1 && n.kids.filter(k => k.block && k.e?.localName !== 'br').length > 1 && !top?.cells) return null;
+      if (blocks > 1 && n.kids.filter(k => k.block && tag(k.e) !== 'br').length > 1 && !top?.cells) return null;
       return out;
     }
     const cut = s => s.length > T.nameChars ? s.slice(0, T.nameChars).trimEnd() + '…' : s;
     const sight = n => n.sight || (n.kids || []).some(sight);
     const span = n => { let y0 = n.box?.y0 ?? Infinity, y1 = n.box?.y1 ?? -Infinity; if (!n.role) for (const k of n.kids || []) { const s = span(k); y0 = Math.min(y0, s[0]); y1 = Math.max(y1, s[1]); } return [y0, y1]; };
     const add = (depth, text, n, more) => { const [y0, y1] = span(n); lines.push({ depth, text, y0, y1, sight: sight(n), controls: controls(n), ...more }); };
-    const away = l => l.y1 + window.scrollY <= 0;       // put above the page, for who comes by keyboard
 
     const front = [];
     function lay(n, depth) {
       if (n.space) return;
       if (n.over && !front.includes(n)) { front.push(n); return; }
-      if (n.text !== undefined) { const t = n.pre ? n.text.replace(/\s+$/, '').replace(/^\n+/, '') : words(n.text); if (t) add(depth, n.pre && t.includes('\n') ? 'text:\n' + t : t, n); return; }
+      if (n.text !== undefined) { const t = n.pre ? n.text.replace(/\s+$/, '').replace(/^\n+/, '') : words(n.text); if (t) add(depth, n.pre && t.includes('\n') ? 'text:\n' + plain(t).replace(/^/gm, '| ') : line(plain(t)), n); return; }
       const r = n.role;
       if (!r) return run(n.kids, depth);
       if (n.frame) return add(depth, say(n), n, { frame: refOf(n.e) });
       if (r === 'heading') {
-        const level = +(n.e.getAttribute('aria-level') || n.e.localName[1]) || 2;
+        const level = +(attr(n.e, 'aria-level') || tag(n.e)[1]) || 2;
         add(depth, `${refOf(n.e)} heading ${quote(n.name || '')} = "${level}"`, n, { heading: level });
         for (const k of n.kids) inside(k, depth + 1);
         return;
@@ -259,11 +322,11 @@
         return;
       }
       if (fold.has(r) || /^(text|cell|columnheader|rowheader|definition|term|status|note)$/.test(r)) {
-        const text = inline(n, true);
+        const own = n.kids.filter(k => !k.space), text = r !== 'listitem' && own.length && own.every(k => k.control) ? null : inline(n, true);
         if (text !== null && (!n.name || r !== 'group')) {
           const t = words(text); if (!t) return;
           const mark = r === 'listitem' ? '- ' : r === 'columnheader' || r === 'rowheader' ? r + ' ' : r === 'status' ? refOf(n.e) + ' status: ' : '';
-          return add(depth, mark + t, n);
+          return add(depth, mark ? mark + t : line(t), n);
         }
         if (!n.name || /^(listitem|cell|definition|term|paragraph|text)$/.test(r)) {
           if (r !== 'listitem') return run(n.kids, depth);
@@ -273,15 +336,15 @@
         }
       }
       const states = n.states.length, nothing = !n.name && !states && valueOf(n.e, r) === undefined;
-      if (nothing && r === 'image' && n.e.localName !== 'canvas') return;
+      if (nothing && r === 'image' && tag(n.e) !== 'canvas') return;
       add(depth, say(n), n, { area: areas.has(r) });
-      if (whole(n) || n.e.matches('input, select, textarea')) { for (const k of n.kids) inside(k, depth + 1); return; }
+      if (whole(n) || is(n.e, 'input, select, textarea')) { for (const k of n.kids) inside(k, depth + 1); return; }
       run(n.kids, depth + 1);
     }
 
     /** In what has its name from its contents, only what can be used on its own. */
     function inside(n, depth) {
-      if (n.e && n.role && (n.guessed || n.e.matches(CONTROL) || n.frame)) { if (!(n.guessed)) lay(n, depth); return; }
+      if (n.e && n.role && (n.guessed || n.control || n.frame)) { if (!(n.guessed)) lay(n, depth); return; }
       for (const k of n.kids || []) inside(k, depth);
     }
 
@@ -289,12 +352,12 @@
     function run(list, depth) {
       let text = '', from = [];
       const end = () => {
-        const line = words(text), nodes = from;
+        const said = words(text), nodes = from;
         text = ''; from = [];
-        if (!line) return;
+        if (!said) return;
         if (nodes.every(n => n.role && !wordsOnly.has(n.role))) { for (const n of nodes) lay(n, depth); return; }
         const places = nodes.map(span);
-        lines.push({ depth, text: line, y0: Math.min(...places.map(p => p[0])), y1: Math.max(...places.map(p => p[1])), sight: nodes.some(sight), controls: nodes.reduce((s, n) => s + controls(n), 0) });
+        lines.push({ depth, text: nodes[0].text !== undefined || !nodes[0].control ? line(said) : said, y0: Math.min(...places.map(p => p[0])), y1: Math.max(...places.map(p => p[1])), sight: nodes.some(sight), controls: nodes.reduce((s, n) => s + controls(n), 0) });
       };
       for (const n of list) {
         if (n.space) { text += ' '; continue; }
@@ -304,32 +367,33 @@
       end();
     }
 
-    lay(tree, 0);
+    if (modal) { const find = n => { if (n.over) front.push(n); else (n.kids || []).forEach(find); }; find(tree); } else lay(tree, 0);
     // What lies over the page comes first: until it is gone, what is behind it cannot be used.
     for (let i = 0; i < front.length; i++) {
-      const at = lines.length; lay(front[i], 1);
+      const at = lines.length; lay(front[i], modal ? 0 : 1);
       const own = lines.splice(at); if (!own.length) continue;
+      if (modal) { lines.unshift(...own); continue; }
       lines.unshift({ depth: 0, text: 'in front of the page:', y0: own[0].y0, y1: own.at(-1).y1, sight: true, controls: 0, first: true }, ...own);
     }
-    return lines.filter(l => !away(l));
+    return lines;
   }
 
   // ------------------------------------------------------------------ the view: what fits, and what was left out
 
   /**
    * What is in sight in full. The rest in full too when it all fits; otherwise its headings and areas, the nearest first, each with what is under it.
-   * max: how many characters it may have.
+   * max: how many characters it may have. unseen: the frame this is in is not in sight, so nothing in it is.
    */
-  function snapshot({ max, from }) {
+  function snapshot({ max, from, unseen }) {
     next = Math.max(next, from);       // numbers are given once in a conversation, whichever frame or page they are of
     const w = window, d = document, top = d.documentElement;
     const screen = { x0: 0, y0: 0, x1: w.innerWidth, y1: w.innerHeight };
     const info = { url: d.URL, title: words(d.title), state: d.readyState, status: performance.getEntriesByType('navigation')[0]?.responseStatus || 0, width: w.innerWidth, height: w.innerHeight,
                    x: Math.round(w.scrollX), y: Math.round(w.scrollY), pageHeight: Math.max(top?.scrollHeight || 0, d.body?.scrollHeight || 0), drawn: 0 };
-    let root = d.body || top;
-    const dialogs = [...d.querySelectorAll(T.states.modal)].filter(e => !hidden(e));
-    if (dialogs.length) { root = dialogs.at(-1); info.behind = true; }
-    const tree = root && read(root, screen), lines = tree ? write(tree) : [];
+    known = new WeakMap();
+    const tree = read(d.body || top, screen, unseen), open = n => n && (n.over && n.modal || (n.kids || []).some(open));
+    const modal = !!tree && open(tree), lines = tree ? write(tree, modal) : [];      // with a dialog open, only that and what lies over it
+    if (modal) info.behind = true;
     for (const c of d.querySelectorAll('canvas')) { const r = clip(boxOf(c), screen); if (!r.empty) info.drawn = Math.max(info.drawn, Math.round((r.x1 - r.x0) * (r.y1 - r.y0) / (screen.x1 * screen.y1) * 100)); }
     const size = l => l.text.length + 2 * l.depth + 1, total = lines.reduce((s, l) => s + size(l), 0);
     info.characters = total; info.lines = lines.length;
@@ -347,7 +411,7 @@
       close(); info.cut = true;
       info.text = out;
     } else info.text = lines;
-    info.frames = info.text.flatMap((l, line) => l.frame ? [{ ref: l.frame, line }] : []);
+    info.frames = info.text.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
     info.text = info.text.map(l => '  '.repeat(l.depth) + l.text.replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
     info.next = next;
     return info;

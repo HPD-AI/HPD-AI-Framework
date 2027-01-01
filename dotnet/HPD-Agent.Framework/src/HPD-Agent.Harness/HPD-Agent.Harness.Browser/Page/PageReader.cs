@@ -36,14 +36,19 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
     }
 
     /// <param name="max">How many characters it may have.</param>
-    public Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => ReadAsync(Tab.Id, max, 0, cancellationToken);
+    public Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => ReadAsync(Tab.Id, null, max, 0, true, cancellationToken);
 
-    private async Task<PageView> ReadAsync(string frame, int max, int depth, CancellationToken cancellationToken)
+    /// <param name="session">CDP: where the commands of the frame around it go. A frame without a process of its own is reached there too.</param>
+    private async Task<PageView> ReadAsync(string frame, string? session, int max, int depth, bool sight, CancellationToken cancellationToken)
     {
         var values = new StepValues { ["frame"] = frame };
-        if (Protocol == BrowserProtocol.Cdp && Tab.Frames.FirstOrDefault(f => f.Value == frame).Key is { } own) values["session"] = own;
+        if (Protocol == BrowserProtocol.Cdp)
+        {
+            session = Tab.Frames.FirstOrDefault(f => f.Value == frame).Key ?? session;
+            if (session is not null) values["session"] = session;
+        }
 
-        var asked = $$"""{"max":{{max}},"from":{{conversation.NextRef}}}""";
+        var asked = $$"""{"max":{{max}},"from":{{conversation.NextRef}},"unseen":{{(sight ? "false" : "true")}}}""";
         var answer = await CallAsync(SessionWork.CallPage, Call, asked, values, cancellationToken).ConfigureAwait(false);
         if (answer.ValueKind != JsonValueKind.String) answer = await CallAsync(SessionWork.CallPage, Install, asked, values, cancellationToken).ConfigureAwait(false);
         using var parsed = JsonDocument.Parse(answer.GetString()!);
@@ -62,7 +67,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             else
                 try
                 {
-                    var view = await ReadAsync(await FrameAsync(inner.GetProperty("ref").GetString()!, values, cancellationToken).ConfigureAwait(false), Math.Max(200, left / 2), depth + 1, cancellationToken).ConfigureAwait(false);
+                    var view = await ReadAsync(await FrameAsync(inner.GetProperty("ref").GetString()!, values, cancellationToken).ConfigureAwait(false), session, Math.Max(200, left / 2), depth + 1, sight && inner.GetProperty("sight").GetBoolean(), cancellationToken).ConfigureAwait(false);
                     lines.InsertRange(at + 1, view.Lines.Select(l => indent + l));
                     left -= view.Lines.Sum(l => l.Length + indent.Length + 1);
                 }
