@@ -1,0 +1,1 @@
+const c=require('child_process').spawn('cmd.exe',['/c','echo hi']);c.on('error',e=>{console.log(e.message);process.exit(1)});c.stdout.on('data',d=>console.log(String(d)));c.on('close',x=>process.exit(x));
