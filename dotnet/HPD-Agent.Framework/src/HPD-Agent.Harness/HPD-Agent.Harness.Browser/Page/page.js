@@ -1,16 +1,22 @@
 // What the browser harness runs in a page, in a world of its own that the page cannot see. The same in every browser.
 // It is a function of the tables that are generated from the vocabulary (PageTables). One object is made for each document of a frame.
 (T) => {
-  const words = s => (s || '').replace(/\s+/g, ' ').trim();
+  const solid = s => s.replace(/[\u200B\u2060\uFEFF]/g, '');           // letters that take no room are none
+  const words = s => solid(s || '').replace(/\s+/g, ' ').trim();
   const roles = new Set(T.roles), ariaRoles = new Set(T.ariaRoles), contents = new Set(T.contents), fold = new Set(T.fold), areas = new Set(T.areas), inLine = new Set(T.inLine);
   // A form answers to the names of its fields: with a field called "matches", form.matches is that field. So nothing is asked of an element directly.
   const call = (of, name) => { const f = of.prototype[name]; return (e, ...a) => f.apply(e, a); };
   const get = (of, name) => { const f = Object.getOwnPropertyDescriptor(of.prototype, name).get; return e => e && f.call(e); };
   const is = call(Element, 'matches'), attr = call(Element, 'getAttribute'), has = call(Element, 'hasAttribute'), visible = call(Element, 'checkVisibility'), rectOf = call(Element, 'getBoundingClientRect');
-  const rootOf = call(Node, 'getRootNode'), tag = get(Element, 'localName'), shadow = get(Element, 'shadowRoot'), childrenOf = get(Element, 'children'), nodesOf = get(Node, 'childNodes'), parent = get(Node, 'parentElement');
+  const rootOf = call(Node, 'getRootNode'), tag = get(Element, 'localName'), shadow = get(Element, 'shadowRoot'), childrenOf = get(Element, 'children'), nodesOf = get(Node, 'childNodes'), parent = get(Node, 'parentElement'), kind = get(Node, 'nodeType');
+  // The same for what differs from element to element; only a form needs it.
+  const prop = (e, name) => {
+    if (tag(e) !== 'form') return e[name];
+    for (let p = Object.getPrototypeOf(e); p; p = Object.getPrototypeOf(p)) { const d = Object.getOwnPropertyDescriptor(p, name); if (d) return d.get ? d.get.call(e) : d.value; }
+  };
   const closest = (e, css) => e && Element.prototype.closest.call(e, css);
-  const styleOf = (e, part) => e.ownerDocument.defaultView.getComputedStyle(e, part);
-  const up = e => e.assignedSlot || parent(e) || (rootOf(e) instanceof ShadowRoot ? rootOf(e).host : null);
+  const styleOf = (e, part) => prop(e, 'ownerDocument').defaultView.getComputedStyle(e, part);
+  const up = e => prop(e, 'assignedSlot') || parent(e) || (rootOf(e) instanceof ShadowRoot ? rootOf(e).host : null);
   const kids = e => shadow(e) ? shadow(e).childNodes : tag(e) === 'slot' && e.assignedNodes().length ? e.assignedNodes() : nodesOf(e);
   const CONTROL = 'a[href], area[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable]:not([contenteditable=false])';
   const inside = (outer, e) => { for (let p = e; p; p = up(p)) if (p === outer) return true; return false; };
@@ -61,8 +67,8 @@
   function contentOf(e, seen) {
     let out = drawn(e, '::before');
     for (const n of kids(e)) {
-      if (n.nodeType === 3) out += n.data;
-      else if (n.nodeType === 1 && !hidden(n)) {
+      if (kind(n) === 3) out += n.data;
+      else if (kind(n) === 1 && !hidden(n)) {
         const part = nameOf(n, roleOf(n), seen, true);
         out += inlineBox(n) ? part : ` ${part} `;
       }
@@ -125,7 +131,35 @@
 
   const clip = (r, c) => { const x0 = Math.max(r.x0, c.x0), y0 = Math.max(r.y0, c.y0), x1 = Math.min(r.x1, c.x1), y1 = Math.min(r.y1, c.y1); return { x0, y0, x1, y1, empty: x1 - x0 < 1 || y1 - y0 < 1 }; };
   const boxOf = e => { const r = rectOf(e); return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; };
-  const clickable = (e, style, above) => is(e, 'a:not([href], [name], [id])') || (style.cursor === 'pointer' && above !== 'pointer') || has(e, 'onclick') || (has(e, 'tabindex') && e.tabIndex >= 0);
+  const clickable = (e, style, above) => is(e, 'a:not([href], [name], [id])') || (style.cursor === 'pointer' && above !== 'pointer') || has(e, 'onclick');
+  // What the keyboard can go to is not always for pressing: code and boxes of text get it so that they can be scrolled. Something small is.
+  const reachable = e => has(e, 'tabindex') && prop(e, 'tabIndex') >= 0 && !is(e, 'pre, code') && (e.textContent || '').length <= 80;
+
+  const ends = new WeakMap();          // the numbers of an ordered list
+  const markOf = e => {
+    const list = parent(e);
+    if (!list || tag(list) !== 'ol' || tag(e) !== 'li') return '- ';
+    let all = ends.get(list);
+    if (!all) {
+      ends.set(list, all = new Map());
+      const items = [...childrenOf(list)].filter(c => tag(c) === 'li'), step = has(list, 'reversed') ? -1 : 1;
+      let n = has(list, 'start') ? list.start : step < 0 ? items.length : 1;
+      for (const i of items) { if (has(i, 'value')) n = i.value; all.set(i, n); n += step; }
+    }
+    return styleOf(e).listStyleType === 'none' ? '- ' : `${all.get(e)}. `;
+  };
+
+  /** What a control without a name may be: a word its maker gave it, the name of its icon or of its picture. */
+  const hintOf = e => {
+    const own = ['data-testid', 'name', 'id'].map(a => attr(e, a)).find(v => v && !/\d{3}/.test(v));
+    if (own) return own;
+    const find = css => Element.prototype.querySelector.call(e, css), use = find('use'), icon = find('[class*="icon"], [class*="fa-"], [class*="bi-"]'), img = is(e, 'img') ? e : find('img');
+    const used = use && (attr(use, 'href') || attr(use, 'xlink:href') || '').split('#')[1];
+    const named = icon && (attr(icon, 'class') || '').split(/\s+/).map(c => /^(?:fa|bi|icon|lucide|mdi|ti)-([a-z][a-z-]+)$/i.exec(c)?.[1]).find(Boolean);
+    const file = img && /([^/?#]+)\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]|$)/i.exec(img.currentSrc || attr(img, 'src') || '')?.[1];
+    return used || named || (file && decodeURIComponentSafe(file)) || '';
+  };
+  const decodeURIComponentSafe = s => { try { return decodeURIComponent(s); } catch { return s; } };
 
   const hasControl = n => !!(n.e && n.role && (n.guessed || n.control || n.frame)) || (n.kids || []).some(hasControl);
   const at = (doc, x, y) => { let t = doc.elementFromPoint(x, y); while (t && shadow(t)) { const i = shadow(t).elementFromPoint(x, y); if (!i || i === t) break; t = i; } return t; };
@@ -169,6 +203,8 @@
       if (/^(script|style|template|noscript|head|link|meta|title|desc|metadata|defs|symbol|clipPath|mask|source|track)$/.test(t) || attr(e, 'aria-hidden') === 'true') return null;
       if (t === 'br') return { text: ' ', space: true };
       const style = styleOf(e);
+      // A box or button that is hidden, and has no label, belongs to the thing around it that is pressed.
+      if (is(e, 'input[type=checkbox], input[type=radio]') && !e.labels.length && hidden(e)) return { ...control(e, from.box, from.sight, from.inert), ofOuter: true };
       if (style.display === 'none' || style.contentVisibility === 'hidden')
         // A field for files is often hidden behind a button of the site's. It is what takes the file.
         return is(e, 'input[type=file]') ? { ...control(e, from.box, from.sight, from.inert), hidden: true } : null;
@@ -179,25 +215,25 @@
       const cut = fixed ? screen : from.cut, root = e === document.documentElement || e === document.body;
       const seen = bare || unseen ? { empty: true } : clip(box, cut);
       const open = bare || root || (style.overflowX === 'visible' && style.overflowY === 'visible');
-      const scrolls = !open && /auto|scroll/.test(style.overflowY) && e.scrollHeight > e.clientHeight + 4 && e.clientHeight > 40;
+      const scrolls = !open && /auto|scroll/.test(style.overflowY) && prop(e, 'scrollHeight') > prop(e, 'clientHeight') + 4 && prop(e, 'clientHeight') > 40;
       const inner = open ? cut : clip(box, cut);
       // Put above or to the left of the page, where nobody can scroll to. In a box that scrolls it is only not in sight.
       const away = size && !(from.scrolled && !fixed) && (fixed ? box.y1 <= 0 || box.x1 <= 0 : box.y1 + window.scrollY <= 0 || box.x1 + window.scrollX <= 0);
       let role = shown && !away ? roleOf(e) : null, guessed = false;
-      if (shown && !away && !role && t !== 'svg' && clickable(e, style, from.cursor)) { role = 'button'; guessed = true; }
-      if (scrolls && !role && !guessed) role = 'scrollarea';
+      if (scrolls && !role) role = 'scrollarea';
+      if (shown && !away && !role && !root && t !== 'svg' && (clickable(e, style, from.cursor) || reachable(e))) { role = 'button'; guessed = true; }
       const isControl = is(e, CONTROL);
-      const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) && !e.ownerSVGElement, pre: /^pre/.test(style.whiteSpace), kids: [] };
+      const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) && !prop(e, 'ownerSVGElement'), pre: /^pre/.test(style.whiteSpace), kids: [] };
       if (role && !(faint && !isControl)) {
         // A cell is for pressing when it is a button, can have the keyboard or can be chosen: the days of a calendar.
-        node.control = isControl || (NO_NAME.has(role) && (e.tabIndex >= 0 || has(e, 'aria-selected') || clickable(e, style, from.cursor))) || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
+        node.control = isControl || (NO_NAME.has(role) && (prop(e, 'tabIndex') >= 0 || has(e, 'aria-selected') || clickable(e, style, from.cursor))) || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
         node.states = statesOf(e);
         if (inert && node.control && !node.states.includes('disabled')) node.states.push('disabled');
         node.name = NO_NAME.has(role) && !node.control && !has(e, 'aria-label') && !has(e, 'aria-labelledby') ? '' : nameOf(e, role);
-        if (scrolls) node.scroll = [Math.round(Math.abs(e.scrollTop) / e.clientHeight * 10) / 10 + 1, Math.round(e.scrollHeight / e.clientHeight * 10) / 10];
+        if (scrolls) node.scroll = [Math.round(Math.abs(prop(e, 'scrollTop')) / prop(e, 'clientHeight') * 10) / 10 + 1, Math.round(prop(e, 'scrollHeight') / prop(e, 'clientHeight') * 10) / 10];
       } else node.role = null;
       if (!faint && !away && node.sight && (fixed || is(e, LAYER) || test(e, ':popover-open') || test(e, T.states.modal))) { node.modal = test(e, T.states.modal); layers.push(node); }
-      if (is(e, 'iframe, frame')) { if (away || faint) return null; node.role = 'webarea'; node.name ||= ''; node.states ||= []; node.frame = true; return node; }
+      if (is(e, 'iframe, frame')) { if (away || faint) return null; node.role = 'webarea'; node.name ||= attr(e, 'name') || ''; node.states ||= []; node.frame = true; return node; }
       if (OWN_LIMITS.test(t)) return node.role ? node : null;
       const pass = { cut: inner, faint, cursor: style.cursor, scrolled: fixed ? scrolls : from.scrolled || scrolls, inert, box, sight: node.sight };
       // The words of a field's label are its name already. A field that is hidden is used through its label.
@@ -210,7 +246,7 @@
       if (!quiet && words(before)) node.kids.push({ text: before, box, sight: node.sight });
       const closed = t === 'details' && !has(e, 'open') ? childrenOf(e) && [...childrenOf(e)].find(c => tag(c) === 'summary') : undefined;
       for (const k of closed !== undefined ? [closed].filter(Boolean) : kids(e)) {
-        if (k.nodeType === 3) {
+        if (kind(k) === 3) {
           if (quiet) continue;
           if (!/\S/.test(k.data)) { if (k.data && node.kids.length) node.kids.push({ text: ' ', space: true }); continue; }
           let at = box, sight = node.sight;
@@ -219,15 +255,21 @@
             at = { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }; sight = !unseen && !clip(at, inner).empty;
           }
           node.kids.push({ text: k.data, box: at, sight, pre: node.pre });
-        } else if (k.nodeType === 1) {
+        } else if (kind(k) === 1) {
           let c;
           try { c = walk(k, pass); } catch { c = null; }   // one element that cannot be read is no reason to read none
           if (!c) continue;
-          if (e.ownerSVGElement || t === 'svg') node.kids.push({ text: ' ', space: true });
+          if (prop(e, 'ownerSVGElement') || t === 'svg') node.kids.push({ text: ' ', space: true });
           node.kids.push(c);
         }
       }
       if (!quiet && words(after)) node.kids.push({ text: after, box, sight: node.sight });
+      const fields = node.kids.filter(k => k.ofOuter);
+      if (fields.length) {
+        node.kids = node.kids.filter(k => !k.ofOuter);
+        if (guessed && fields.length === 1) { node.role = fields[0].role; node.states = fields[0].states; node.guessed = false; }
+        else if (!guessed) { const only = { ...node, role: null, kids: fields }; if (!node.role && !node.kids.some(k => !k.space)) return fields.length === 1 ? fields[0] : only; node.kids.push(...fields); }
+      }
       // What only looks clickable and holds what really is, is a frame around it.
       if (guessed && node.role && node.kids.some(hasControl)) { node.role = null; node.guessed = false; }
       if (node.role || node.kids.some(k => !k.space)) return node;
@@ -254,8 +296,10 @@
     const say = n => {                 // one element, as the computer harness writes one
       const states = (n.states || []).filter(s => s !== 'secure');
       let value = valueOf(n.e, n.role);
-      let out = refOf(n.e) + ' ' + n.role + (n.name ? ' ' + quote(n.name) : '') + (states.length ? ` [${states.join(', ')}]` : '');
+      const whole = n.cutName ? n.name.slice(0, 60).trimEnd() + '…' : n.name;
+      let out = refOf(n.e) + ' ' + n.role + (n.name ? ' ' + quote(whole) : '') + (states.length ? ` [${states.join(', ')}]` : '');
       if (n.guessed) out += ' (looks clickable)';
+      if (!n.name && tag(n.e) !== 'canvas' && (n.role === 'image' || (n.control && !is(n.e, 'input:not([type=image]), select, textarea') && !/^(cell|columnheader|rowheader)$/.test(n.role)))) { const hint = words(hintOf(n.e)); out += hint ? ` (no name, perhaps ${quote(hint)})` : ' (no name)'; }
       if (n.sealed) return out + ' (its inside cannot be read)';
       if (is(n.e, 'input[type=file]')) out += ' (takes files)';
       if (n.scroll) out += ` (screen ${n.scroll[0]} of ${n.scroll[1]})`;
@@ -272,17 +316,19 @@
     // Text with links in it is one sentence, and stays one: A [web browser e12] is ...
     const whole = n => contents.has(n.role) || n.role === 'image' || n.role === 'math';
     const join = (a, b) => a.endsWith(']') && b.startsWith('[') ? a + ' ' + b : a + b;
+    const large = n => (n.box.x1 - n.box.x0) * (n.box.y1 - n.box.y0) >= 10000;       // a picture that says something, and no line or dot
     const wordsOnly = new Set(['text', 'term', 'note']);       // the words are enough, without saying what they are
     function inline(n, top) {          // the node as part of a line, or null when it needs lines of its own
       if (n.space) return ' ';
-      if (n.text !== undefined) return n.pre && /\n\s*\S/.test(n.text.trim()) ? null : plain(n.text.replace(/\s+/g, ' '));
+      if (n.text !== undefined) return n.pre && /\n\s*\S/.test(n.text.trim()) ? null : plain(solid(n.text).replace(/\s+/g, ' '));
       if (!top && n.block && tag(n.e) !== 'br' && !n.role && n.kids.filter(k => !k.space).length > 1 && n.kids.some(k => k.block)) return null;
       if (n.role && !top && !fold.has(n.role)) {
         if (!inLine.has(n.role) && !(n.control && NO_NAME.has(n.role))) return null;
         if (!wordsOnly.has(n.role)) {
           const inner = n.kids.some(k => hasControl(k));
-          if (inner || valueOf(n.e, n.role) !== undefined) return null;
+          if (inner || n.name.length > T.nameChars || valueOf(n.e, n.role) !== undefined) return null;
           if (tag(n.e) === 'canvas') return null;
+          if (!n.name && (n.control || large(n))) return null;
           if (n.role === 'image') return n.name ? `[image ${quote(n.name)}]` : '';
           const states = n.states;
           return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refOf(n.e)}${states.length ? ' ' + states.join(', ') : ''}]`;
@@ -329,19 +375,22 @@
         const own = n.kids.filter(k => !k.space), text = r !== 'listitem' && own.length && own.every(k => k.control) ? null : inline(n, true);
         if (text !== null && (!n.name || r !== 'group')) {
           const t = words(text); if (!t) return;
-          const mark = r === 'listitem' ? '- ' : r === 'columnheader' || r === 'rowheader' ? r + ' ' : r === 'status' ? refOf(n.e) + ' status: ' : '';
+          const mark = r === 'listitem' ? markOf(n.e) : r === 'columnheader' || r === 'rowheader' ? r + ' ' : r === 'status' ? refOf(n.e) + ' status: ' : '';
           return add(depth, mark ? mark + t : line(t), n);
         }
         if (!n.name || /^(listitem|cell|definition|term|paragraph|text)$/.test(r)) {
           if (r !== 'listitem') return run(n.kids, depth);
           const at = lines.length; run(n.kids, depth);         // the first line of an item has the mark, the others stand under it
-          for (let i = at; i < lines.length; i++) if (i === at) lines[i].text = '- ' + lines[i].text; else lines[i].depth++;
+          for (let i = at; i < lines.length; i++) if (i === at) lines[i].text = markOf(n.e) + lines[i].text; else lines[i].depth++;
           return;
         }
       }
       const states = n.states.length, nothing = !n.name && !states && valueOf(n.e, r) === undefined;
-      if (nothing && r === 'image' && tag(n.e) !== 'canvas') return;
+      if (nothing && r === 'image' && tag(n.e) !== 'canvas' && !large(n)) return;
+      // A card that is one link, with more words than a name has room for: the words come below it.
+      if (n.control && contents.has(r) && n.name.length > T.nameChars && !is(n.e, 'input, select, textarea') && n.kids.length) n.cutName = true;
       add(depth, say(n), n, { area: areas.has(r) });
+      if (n.cutName) return run(n.kids, depth + 1);
       if (whole(n) || is(n.e, 'input, select, textarea')) { for (const k of n.kids) inside(k, depth + 1); return; }
       run(n.kids, depth + 1);
     }
