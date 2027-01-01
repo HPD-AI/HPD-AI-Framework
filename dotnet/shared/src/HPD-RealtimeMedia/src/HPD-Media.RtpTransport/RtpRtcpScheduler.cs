@@ -74,6 +74,10 @@ internal sealed class RtpRtcpScheduler : IDisposable
     private long secondPreviousReport;
     private bool everSentRtcp;
 
+    // A report a sender asked for between two regular ones: 1 while it waits; and when the last such one went.
+    private int reportRequested;
+    private long? requestedReportAt;
+
     public RtpRtcpScheduler(
         RtpTransport transport,
         RtpRtcpOptions options,
@@ -354,6 +358,28 @@ internal sealed class RtpRtcpScheduler : IDisposable
         return TimeSpan.FromTicks(Math.Max((long)(units * (TimeSpan.TicksPerSecond / 65536.0)), TimeSpan.TicksPerMillisecond));
     }
 
+    /// <summary>
+    /// Asks for a report now rather than at the next regular time, as a sender's timeline has moved against the clock: until the peer has a
+    /// new sender report, it places the sender's media by the old one. At most four such reports go out a second; the regular ones keep their times.
+    /// Takes no lock, as a sender's clock, which is asked under this one's, calls it from inside its own.
+    /// </summary>
+    public void RequestReport()
+    {
+        if (Interlocked.Exchange(ref reportRequested, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Volatile.Read(ref timer)?.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The transport ends.
+        }
+    }
+
     private void OnTimer()
     {
         lock (gate)
@@ -367,9 +393,17 @@ internal sealed class RtpRtcpScheduler : IDisposable
             RecountLocked(now);
             if (account.OnTimerExpired(now))
             {
+                // It says what a requested one would. Before it is built: a timeline that moves from here on asks again.
+                Volatile.Write(ref reportRequested, 0);
                 account.OnSent(BuildAndQueueLocked(bye: false, transport.SenderSnapshot(), transport.ReporterSsrc) + LowerLayerOverheadBytes);
                 secondPreviousReport = previousReport;
                 previousReport = now;
+            }
+            else if (Volatile.Read(ref reportRequested) != 0 && now >= RequestedDueLocked())
+            {
+                Volatile.Write(ref reportRequested, 0);
+                requestedReportAt = now;
+                account.OnEarlyContinued(BuildAndQueueLocked(bye: false, transport.SenderSnapshot(), transport.ReporterSsrc) + LowerLayerOverheadBytes);
             }
 
             ArmLocked(now);
@@ -383,9 +417,18 @@ internal sealed class RtpRtcpScheduler : IDisposable
             return;
         }
 
-        long wait = Math.Max(0, account.NextDue - now);
-        timer.Change(TimeSpan.FromSeconds(wait / (double)time.TimestampFrequency), Timeout.InfiniteTimeSpan);
+        ChangeTimer(account.NextDue);
+        if (Volatile.Read(ref reportRequested) != 0)
+        {
+            // After the timer is set: a request made before is seen here, and one made later sets the timer itself.
+            ChangeTimer(Math.Min(account.NextDue, RequestedDueLocked()));
+        }
+
+        void ChangeTimer(long due) =>
+            timer.Change(TimeSpan.FromSeconds(Math.Max(0, due - now) / (double)time.TimestampFrequency), Timeout.InfiniteTimeSpan);
     }
+
+    private long RequestedDueLocked() => requestedReportAt is { } last ? last + (time.TimestampFrequency / 4) : started;
 
     private int BuildAndQueue(bool bye)
     {

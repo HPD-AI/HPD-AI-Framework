@@ -25,6 +25,7 @@ internal static class Reading
 /// <summary>A call the test drives: it connects, fails, and hangs up on command, with a configurable identity and clock.</summary>
 internal sealed class TestCall : Call
 {
+    private readonly CallAudioRoute voice;
     public static readonly AudioFormat Pcm8k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 8000, ChannelCount = 1 };
 
     private readonly TimeProvider? clock;
@@ -41,10 +42,12 @@ internal sealed class TestCall : Call
         bool createEndpoints = true)
         : base(id, direction, identity ?? new CallIdentity("test"), new TestCallOptions { Audio = new CallAudioOptions { InboundAudioSink = inboundSink } })
     {
+        voice = SupportAudio(Audio);
+        voice.SetStatisticsSource(() => new() { DroppedPackets = Dropped });
         this.clock = clock;
         if (createEndpoints)
         {
-            CreateAudioEndpoints(format ?? Pcm8k, canReceive, canSend);
+            voice.CreateEndpoints(format ?? Pcm8k, canReceive, canSend);
         }
     }
 
@@ -59,8 +62,6 @@ internal sealed class TestCall : Call
 
     public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => new() { DroppedPackets = Dropped };
-
     protected override TimeProvider TimeProvider => clock ?? base.TimeProvider;
 
     public void Connect() => SetConnected();
@@ -69,9 +70,9 @@ internal sealed class TestCall : Call
 
     public void FailWith(CallFailure reason) => Fail(reason, "failed by test");
 
-    public void CreateEndpoints(AudioFormat format, bool canReceive = true, bool canSend = true) => CreateAudioEndpoints(format, canReceive, canSend);
+    public void CreateEndpoints(AudioFormat format, bool canReceive = true, bool canSend = true) => voice.CreateEndpoints(format, canReceive, canSend);
 
-    public void SetDirections(bool canReceive, bool canSend) => SetAudioDirections(canReceive, canSend);
+    public void SetDirections(bool canReceive, bool canSend) => voice.SetDirections(canReceive, canSend);
 
     public CallVideoRoute SupportCamera(int capacity = 3) => SupportVideo(Video, capacity);
 
@@ -82,17 +83,17 @@ internal sealed class TestCall : Call
     /// <summary>Attaches the outbound target and opens the outbound path, as a call kind does on connect.</summary>
     public void AttachOutboundTarget(IAudioSink sink)
     {
-        AttachOutbound(sink);
-        OpenOutbound();
+        voice.AttachOutbound(sink);
+        voice.OpenOutbound();
     }
 
-    public bool WriteInbound(in AudioFrameView frame) => InboundFrameSink is { } sink && sink.TryWrite(frame);
+    public bool WriteInbound(in AudioFrameView frame) => voice.InboundSink is { } sink && sink.TryWrite(frame);
 
     /// <summary>Pauses the playbacks as the call kind itself does (a SIP hold).</summary>
-    public ValueTask<AudioPlaybackPause> PauseForCallKindAsync() => PauseOutboundAudioForCallKindAsync();
+    public ValueTask<AudioPlaybackPause> PauseForCallKindAsync() => voice.PauseForCallKindAsync();
 
     /// <summary>Ends the call kind's own pause.</summary>
-    public bool ResumeForCallKind() => ResumeOutboundAudioForCallKind();
+    public bool ResumeForCallKind() => voice.ResumeForCallKind();
 
     protected override ValueTask OnClosingAsync()
     {

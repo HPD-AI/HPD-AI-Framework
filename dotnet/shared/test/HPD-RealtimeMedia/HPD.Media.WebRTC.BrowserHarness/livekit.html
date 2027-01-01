@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <title>HPD in a LiveKit room</title>
   <style>video { background: #000 }</style>
+  <script>
+    // What goes wrong in the page, for the test that drives it: WebDriver has no console.
+    window.__errors = [];
+    addEventListener('error', e => __errors.push(String(e.message)));
+    addEventListener('unhandledrejection', e => __errors.push(String(e.reason)));
+  </script>
 </head>
 <body>
   <p>A participant of a LiveKit room with LiveKit's own client, beside HPD's agent. <code>ci/livekit-chrome.mjs</code> drives it.</p>
@@ -79,7 +85,7 @@
           media = made.stream.getVideoTracks()[0];
         }
         const options = { source: sources[source], name: source };
-        // Chrome starts a 720p source smaller otherwise, and takes its time: as chrome-video.mjs keeps the size.
+        // Chrome starts a 720p source smaller otherwise, and takes its time: as browser-video.mjs keeps the size.
         if (source !== 'microphone') Object.assign(options, { videoCodec: 'vp8', degradationPreference: 'maintain-resolution' });
         client.local[source] = { made, publication: await client.room.localParticipant.publishTrack(media, options) };
       },

@@ -6,8 +6,8 @@ using System.Net.WebSockets;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Calls.Carriers;
 using HPD.Calls.Carriers.Twilio;
 using HPD.Audio.Codecs;
@@ -735,7 +735,7 @@ static void SmokeLibOpus()
     {
         var format = new EncodedAudioFormat { Encoding = AudioEncoding.Opus, SampleRate = 48000, ChannelCount = 2, RtpClockRate = 48000 };
         var pcmFormat = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 48000, ChannelCount = 2 };
-        Require(factory!.TryCreateEncoderProvider(pcmFormat, format, new OpusCodecOptions(), out IOpusEncoderProvider encoder), "libopus encoder was not created.");
+        Require(factory!.TryCreateEncoderProvider(pcmFormat, format, new OpusCodecOptions(), new AudioEncodingOptions(), out IOpusEncoderProvider encoder), "libopus encoder was not created.");
         Require(factory.TryCreateDecoderProvider(format, new OpusCodecOptions(), out IOpusDecoderProvider decoder), "libopus decoder was not created.");
         using (encoder)
         using (decoder)
@@ -1316,7 +1316,7 @@ static void SmokeRfc4733Calls()
     {
         // telephone-event runs at the audio codec's clock: 48000 beside Opus, 8000 beside the G.711 fallback when libopus is absent.
         string telephoneEvent = OpusLoads() ? "telephone-event/48000" : "telephone-event/8000";
-        Require(offerer.LocalDescription.Contains(telephoneEvent, StringComparison.Ordinal), $"The WebRTC offer did not carry {telephoneEvent}.");
+        Require(offerer.LocalDescription.Sdp.Contains(telephoneEvent, StringComparison.Ordinal), $"The WebRTC offer did not carry {telephoneEvent}.");
         answerer = WebRtcCall.AnswerAsync(offerer.LocalDescription, options, null, cancellationToken: timeout.Token).GetAwaiter().GetResult();
         offerer.AcceptAnswerAsync(answerer.LocalDescription, timeout.Token).GetAwaiter().GetResult();
         Task.WhenAll(offerer.WaitForConnectedAsync(timeout.Token), answerer.WaitForConnectedAsync(timeout.Token)).GetAwaiter().GetResult();
@@ -1830,18 +1830,18 @@ static void SmokeWebRtcCall()
     try
     {
         Require(offerer.Id == "pc_smoke_offerer", "The offering call did not keep its id.");
-        WebRtcOfferResponse answer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
+        WebRtcOfferResponse answer = endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription.Sdp, Sections = offerer.LocalDescription.Sections }, caller: null, timeout.Token).GetAwaiter().GetResult();
         Require(answer.PcId.StartsWith("pc_", StringComparison.Ordinal) && host.ActiveCalls == 1, "The endpoint did not admit the call into the host.");
         try
         {
-            endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription }, caller: null, timeout.Token).GetAwaiter().GetResult();
+            endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = offerer.LocalDescription.Sdp, Sections = offerer.LocalDescription.Sections }, caller: null, timeout.Token).GetAwaiter().GetResult();
             throw new InvalidOperationException("The host admitted a second call beyond MaxCalls = 1.");
         }
         catch (CallException ex) when (ex.Reason == CallFailure.Busy)
         {
         }
 
-        offerer.AcceptAnswerAsync(answer.Sdp, timeout.Token).GetAwaiter().GetResult();
+        offerer.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = answer.Sdp, Sections = answer.Sections }, timeout.Token).GetAwaiter().GetResult();
         offerer.WaitForConnectedAsync(timeout.Token).GetAwaiter().GetResult();
         if (!host.TryGetCall(answer.PcId, out Call? answerer) || answerer is not WebRtcCall)
         {
@@ -1863,9 +1863,10 @@ static void SmokeWebRtcCall()
     }
 
     string json = System.Text.Json.JsonSerializer.Serialize(
-        new WebRtcOfferResponse { Sdp = "v=0", PcId = "pc_1" },
+        new WebRtcOfferResponse { Sdp = "v=0", Sections = new Dictionary<string, WebRtcSectionKind> { ["0"] = WebRtcSectionKind.Voice }, PcId = "pc_1" },
         WebRtcCallJsonContext.Default.WebRtcOfferResponse);
     Require(json.Contains("\"pc_id\":\"pc_1\"", StringComparison.Ordinal), "The endpoint JSON lost its pipecat names.");
+    Require(json.Contains("\"sections\":{\"0\":\"voice\"}", StringComparison.Ordinal), "The endpoint JSON lost the sections' names.");
     WebRtcCandidateRequest? candidates = System.Text.Json.JsonSerializer.Deserialize(
         """{"pc_id":"pc_1","candidates":[{"candidate":"candidate:1 1 udp 1 192.0.2.1 9 typ host","sdp_mid":"0","sdp_mline_index":0}]}""",
         WebRtcCallJsonContext.Default.WebRtcCandidateRequest);
@@ -2044,7 +2045,7 @@ static void SmokeBridge()
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     phone.Connect();
     browser.Connect();
-    AudioBridge bridge = AudioBridge.Start(phone, browser);
+    CallBridge bridge = CallBridge.Start(phone, browser);
     try
     {
         // One second of 1 kHz from the phone and 440 Hz from the browser, in 20 ms frames.
@@ -2577,31 +2578,31 @@ internal sealed class SmokeTwilioApi : HttpMessageHandler
 /// <summary>A call leg the smoke drives: audio written into its inbound side, and what it sends recorded.</summary>
 internal sealed class SmokeBridgeLeg : Call
 {
+    private readonly CallAudioRoute voice;
     private readonly AudioFormat format;
 
     public SmokeBridgeLeg(string id, AudioFormat format)
         : base(id, CallDirection.Inbound, new CallIdentity("smoke"), new SmokeBridgeLegOptions { Audio = new CallAudioOptions { InboundFrameCapacity = 200 } })
     {
+        voice = SupportAudio(Audio);
         this.format = format;
         Sent = new SmokeRecordingSink(format);
-        CreateAudioEndpoints(format, canReceive: true, canSend: true);
+        voice.CreateEndpoints(format, canReceive: true, canSend: true);
     }
 
     public SmokeRecordingSink Sent { get; }
 
     public override CallStatistics Statistics => default;
 
-    protected override AudioStatistics ReadAudioStatistics() => default;
-
     public void Connect()
     {
-        AttachOutbound(Sent);
-        OpenOutbound();
+        voice.AttachOutbound(Sent);
+        voice.OpenOutbound();
         SetConnected();
     }
 
     public void Receive(short[] interleaved, int samplesPerChannel) =>
-        InboundFrameSink!.TryWrite(new AudioFrameView(System.Runtime.InteropServices.MemoryMarshal.AsBytes(interleaved.AsSpan()), format, samplesPerChannel));
+        voice.InboundSink!.TryWrite(new AudioFrameView(System.Runtime.InteropServices.MemoryMarshal.AsBytes(interleaved.AsSpan()), format, samplesPerChannel));
 
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 

@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Net;
+using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls.Rtp;
 using HPD.Media.RtpTransport;
@@ -27,6 +28,9 @@ public sealed record SipMediaOptions
     /// default is G.711 µ-law (payload type 0) then A-law (payload type 8).
     /// </summary>
     public IReadOnlyList<RtpAudioCodec> Codecs { get; init; } = [RtpAudioCodec.Pcmu(), RtpAudioCodec.Pcma()];
+
+    /// <summary>Gets how the audio sent is encoded, for a codec that has modes and rates, such as Opus. A call passes <see cref="HPD.Calls.CallAudioOptions.Encoding"/>.</summary>
+    public AudioEncodingOptions Encoding { get; init; } = new();
 
     /// <summary>
     /// Gets a value indicating whether RFC 4733 telephone events are offered and accepted. The default is true:

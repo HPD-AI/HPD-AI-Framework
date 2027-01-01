@@ -270,6 +270,12 @@ internal sealed class ScriptedSfu : IAsyncDisposable
     /// <summary>Gets or sets a value indicating whether added tracks wait for <see cref="ReleasePublish"/> before they are published.</summary>
     public bool HoldPublishes { get; set; }
 
+    /// <summary>Gets or sets the source whose added tracks wait for <see cref="ReleasePublish"/>, the others published at once.</summary>
+    public TrackSource? HoldSource { get; set; }
+
+    /// <summary>Gets or sets the source the server refuses to publish (<c>NOT_ALLOWED</c>, as a token without it gets), or null.</summary>
+    public TrackSource? RefuseSource { get; set; }
+
     /// <summary>Gets or sets the reason metadata updates are refused with, or null to accept them.</summary>
     public RequestResponse.Types.Reason? RefuseMetadata { get; set; }
 
@@ -463,7 +469,16 @@ internal sealed class ScriptedSfu : IAsyncDisposable
 
     private async Task PublishAsync(AddTrackRequest add)
     {
-        if (HoldPublishes)
+        if (RefuseSource == add.Source)
+        {
+            await Session.SendAsync(new SignalResponse
+            {
+                RequestResponse = new RequestResponse { Reason = RequestResponse.Types.Reason.NotAllowed, Message = "refused by the test", AddTrack = add }
+            });
+            return;
+        }
+
+        if (HoldPublishes || HoldSource == add.Source)
         {
             TaskCompletionSource held;
             lock (heldPublishes)

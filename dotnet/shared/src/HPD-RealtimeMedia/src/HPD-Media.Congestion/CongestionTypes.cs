@@ -150,7 +150,7 @@ public readonly struct AllocationLimits : IEquatable<AllocationLimits>
     /// <summary>Gets the sum of the minimums of the senders whose minimum is enforced, in bit/s.</summary>
     public long MinAllocatableBitrate { get; init; }
 
-    /// <summary>Gets the sum of the maximums of all active senders, in bit/s.</summary>
+    /// <summary>Gets the sum of the maximums of all active senders, idle ones too, in bit/s.</summary>
     public long MaxAllocatableBitrate { get; init; }
 
     /// <summary>Gets the most padding the senders ask for, in bit/s. Audio never asks (design R8).</summary>

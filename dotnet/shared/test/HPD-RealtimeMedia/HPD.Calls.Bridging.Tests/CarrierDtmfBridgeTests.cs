@@ -8,7 +8,7 @@ using HPD.Calls.Carriers.Tests;
 using HPD.Audio.Primitives;
 using Xunit.Abstractions;
 
-namespace HPD.Audio.Bridging.Tests;
+namespace HPD.Calls.Bridging.Tests;
 
 /// <summary>
 /// Bridges with carrier legs: digits from either leg reach a phone as tones in its outbound audio,
@@ -25,7 +25,7 @@ public sealed class CarrierDtmfBridgeTests(ITestOutputHelper log)
         var rtp = new FakeCall("rtp", Formats.Pcm(8000, 1));
         await using CarrierLeg phone = await CarrierLeg.StartAsync("CA1");
         rtp.Connect();
-        await using AudioBridge bridge = AudioBridge.Start(rtp, phone.Call);
+        await using CallBridge bridge = CallBridge.Start(rtp, phone.Call);
         await WaitUntilAsync(() => rtp.Sent.Clears == 1 && phone.Peer.Clears.Length == 1);
 
         rtp.ReceiveDtmf(DtmfDigit.One, TimeSpan.FromMilliseconds(120));
@@ -57,7 +57,7 @@ public sealed class CarrierDtmfBridgeTests(ITestOutputHelper log)
     {
         await using CarrierLeg a = await CarrierLeg.StartAsync("CA1");
         await using CarrierLeg b = await CarrierLeg.StartAsync("CA2");
-        await using AudioBridge bridge = AudioBridge.Start(a.Call, b.Call);
+        await using CallBridge bridge = CallBridge.Start(a.Call, b.Call);
         await WaitUntilAsync(() => a.Peer.Clears.Length == 1 && b.Peer.Clears.Length == 1);
 
         a.Peer.SendDtmf('4');
@@ -87,7 +87,7 @@ public sealed class CarrierDtmfBridgeTests(ITestOutputHelper log)
         await using CarrierLeg phone = await CarrierLeg.StartAsync("CA1", new CarrierCallOptions { SendDtmfAsTones = false });
         var callbacks = new List<DtmfDigit>();
         rtp.Connect();
-        await using AudioBridge bridge = AudioBridge.Start(rtp, phone.Call, new AudioBridgeOptions
+        await using CallBridge bridge = CallBridge.Start(rtp, phone.Call, new CallBridgeOptions
         {
             DtmfReceived = (_, dtmf) => { lock (callbacks) { callbacks.Add(dtmf.Digit); } }
         });

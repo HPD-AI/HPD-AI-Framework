@@ -1,4 +1,5 @@
-// Hand-written runtime: the control channel of a call with video, and how a request is applied to what the page sends.
+// Hand-written runtime: the control channel of a call with video, how a request is applied to what the page sends, and
+// what the server says of the pictures it sends.
 // The generator copies this file unchanged.
 import { sourceSize } from './browser.js';
 import type { PictureSize } from './browser.js';
@@ -33,8 +34,15 @@ export function checkRequest(request: VideoRequest): VideoRequest {
   return { maxWidth, maxHeight, maxFrameRate, paused: paused === true };
 }
 
-/** A message read: null when it is not a video request for a source. A value out of bounds counts as not set. */
-export function parseRequest(data: unknown): { source: VideoRequestSource; request: VideoRequest } | null {
+/** What the server says of a picture it sends: it ended, or one began again; a higher number is newer. */
+export interface PictureMessage {
+  source: VideoRequestSource;
+  number: number;
+  ended: boolean;
+}
+
+// The object a message holds and the source it names, or null when it is too large or neither.
+function parseMessage(data: unknown): { source: VideoRequestSource; message: Record<string, unknown> } | null {
   // A character takes at least a byte, so the first test spares encoding what is far too large.
   if (typeof data !== 'string' || data.length > MAX_MESSAGE_BYTES || new TextEncoder().encode(data).length > MAX_MESSAGE_BYTES) {
     return null;
@@ -46,9 +54,16 @@ export function parseRequest(data: unknown): { source: VideoRequestSource; reque
     return null;
   }
   const source = Sources.find(known => known === message?.source);
-  if (message?.type !== 'video-request' || !source) {
+  return source ? { source, message } : null;
+}
+
+/** A message read: null when it is not a video request for a source. A value out of bounds counts as not set. */
+export function parseRequest(data: unknown): { source: VideoRequestSource; request: VideoRequest } | null {
+  const read = parseMessage(data);
+  if (read?.message.type !== 'video-request') {
     return null;
   }
+  const { source, message } = read;
   return {
     source,
     request: {
@@ -58,6 +73,18 @@ export function parseRequest(data: unknown): { source: VideoRequestSource; reque
       paused: message.paused === true,
     },
   };
+}
+
+/** A message read: null when it says nothing whole about a picture of the server's. */
+export function parsePicture(data: unknown): PictureMessage | null {
+  const read = parseMessage(data);
+  if (read?.message.type !== 'video-picture') {
+    return null;
+  }
+  const { number, ended } = read.message;
+  return Number.isSafeInteger(number) && (number as number) > 0 && typeof ended === 'boolean'
+    ? { source: read.source, number: number as number, ended }
+    : null;
 }
 
 /** The data channel `hpd` of one connection. Both sides open it, so nobody asks or accepts. */
@@ -71,12 +98,14 @@ export class ControlChannel {
   /**
    * @param wishes What the page wants of the server's pictures; read when a message is sent, so the newest goes.
    * @param asked Called with what the server asks of the page's picture.
-   * @param lost Called when the channel closes while the call goes on: what was asked over it ends.
+   * @param pictured Called when the server says that one of its pictures ended or began again.
+   * @param lost Called when the channel closes while the call goes on: what was asked and said over it ends.
    */
   constructor(
     pc: RTCPeerConnection,
     private readonly wishes: ReadonlyMap<VideoRequestSource, VideoRequest>,
     asked: (source: VideoRequestSource, request: VideoRequest) => void,
+    pictured: (message: PictureMessage) => void,
     lost: () => void,
   ) {
     this.channel = pc.createDataChannel(CONTROL_LABEL, { negotiated: true, id: CONTROL_ID });
@@ -90,9 +119,15 @@ export class ControlChannel {
       if (this.closed || !this.takeArrival()) {
         return;
       }
-      const message = parseRequest((event as MessageEvent).data);
+      const data = (event as MessageEvent).data;
+      const message = parseRequest(data);
       if (message) {
         asked(message.source, message.request);
+        return;
+      }
+      const picture = parsePicture(data);
+      if (picture) {
+        pictured(picture);
       }
     });
     this.channel.addEventListener('close', () => {

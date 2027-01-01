@@ -773,10 +773,6 @@
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
-    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Bridging/HPD-Audio.Bridging.csproj">
-      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
-      <HpdReviewStatus>unreviewed</HpdReviewStatus>
-    </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Audio.Codecs.G711/HPD-Audio.Codecs.G711.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
@@ -822,6 +818,10 @@
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>
     <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Buffers/HPD-Buffers.csproj">
+      <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
+      <HpdReviewStatus>unreviewed</HpdReviewStatus>
+    </HpdFrameworkComponent>
+    <HpdFrameworkComponent Include="../shared/src/HPD-RealtimeMedia/src/HPD-Calls.Bridging/HPD-Calls.Bridging.csproj">
       <HpdCandidateRole>runtime-library-candidate</HpdCandidateRole>
       <HpdReviewStatus>unreviewed</HpdReviewStatus>
     </HpdFrameworkComponent>

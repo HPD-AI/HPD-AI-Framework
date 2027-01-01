@@ -247,7 +247,7 @@ bridges), `dtmf-info` (FreeSWITCH), `bridge-test` (Asterisk, Chrome bridge); unk
 
 `HPD.Media.WebRTC.BrowserHarness --sip 127.0.0.1:5060 --recording <abs path>/Interop/pbx/recordings/bridge.wav` adds a
 `SipEndpoint` to the harness's `CallHost`. Each browser call dials `sip:bridge-test@127.0.0.1:5060` (From `hpd`)
-through it and bridges the two calls with `AudioBridge` (Opus 48 kHz ↔ PCMU 8 kHz). On the page, "Run SIP bridge scenario":
+through it and bridges the two calls with `CallBridge` (Opus 48 kHz ↔ PCMU 8 kHz). On the page, "Run SIP bridge scenario":
 
 1. the browser sends 440 Hz; `bridge-test` records 5 s of it; `/sip/status` reports the recording's SNR;
 2. `bridge-test` plays 1020 Hz for 5 s; the page captures the raw played samples (AudioWorklet) and measures the SNR;

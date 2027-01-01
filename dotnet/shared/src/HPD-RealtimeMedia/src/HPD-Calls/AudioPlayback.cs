@@ -112,6 +112,18 @@ public sealed class AudioPlayback
         }
     }
 
+    // A playback runs and no pause holds it.
+    internal bool IsSending
+    {
+        get
+        {
+            lock (gate)
+            {
+                return runs.Count > 0 && pauseOwners == PlaybackPauseOwners.None;
+            }
+        }
+    }
+
     /// <summary>Gets how many events <see cref="ReadEventsAsync"/> readers lost because they fell behind.</summary>
     public long DroppedEvents => Interlocked.Read(ref droppedEvents);
 

@@ -141,11 +141,11 @@ public sealed partial class WebRtcPeerConnectionTests
         Assert.Equal(IceTcpPolicy.Disabled, defaults.IceTcp);
         await using (WebRtcCall call = await WebRtcCall.OfferAsync(defaults))
         {
-            Assert.DoesNotContain("tcptype", call.LocalDescription, StringComparison.Ordinal);
+            Assert.DoesNotContain("tcptype", call.LocalDescription.Sdp, StringComparison.Ordinal);
         }
 
         await using WebRtcCall withTcp = await WebRtcCall.OfferAsync(defaults with { IceTcp = IceTcpPolicy.Enabled });
-        Assert.Contains("tcptype active", withTcp.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains("tcptype active", withTcp.LocalDescription.Sdp, StringComparison.Ordinal);
     }
 
     [Fact]

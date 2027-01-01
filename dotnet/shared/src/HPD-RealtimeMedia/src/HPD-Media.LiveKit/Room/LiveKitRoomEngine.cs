@@ -532,13 +532,13 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         {
             if (track.Mapped is { } mapped)
             {
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Disconnected));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Disconnected));
                 track.Mapped = null;
             }
         }
 
         PublishTracks();
-        PublishRemoteTracks();
+        PublishRoom();
         AbandonDeferred();
         mediaReady.TrySetException(new ObjectDisposedException(nameof(LiveKitRoomConnection), $"The room membership ended ({disconnect.Kind}: {disconnect.Message})."));
         _ = mediaReady.Task.Exception;
@@ -555,6 +555,27 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         LiveKitRoomConnectionState.Reconnecting => "reconnecting",
         _ => "connecting"
     };
+
+    /// <summary>
+    /// Keeps an event about a participant or a remote track until <see cref="PublishRoom"/>: who hears of it then finds it so in
+    /// <see cref="Participants"/> and <see cref="RemoteTracks"/>. For the loop only; each step that holds events publishes before it waits.
+    /// </summary>
+    private void Hold(LiveKitRoomEvent next) => held.Add(next);
+
+    private readonly List<LiveKitRoomEvent> held = [];
+
+    /// <summary>Publishes the participants and the remote tracks as they are now, and then the events held.</summary>
+    private void PublishRoom()
+    {
+        PublishParticipants();
+        PublishRemoteTracks();
+        foreach (LiveKitRoomEvent next in held)
+        {
+            Emit(next);
+        }
+
+        held.Clear();
+    }
 
     private void Emit(LiveKitRoomEvent next)
     {

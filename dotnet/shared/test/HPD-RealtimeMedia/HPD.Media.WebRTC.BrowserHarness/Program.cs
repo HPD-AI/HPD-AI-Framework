@@ -8,19 +8,21 @@
 // then POST /dtmf/send?digits=9 makes HPD send "9" (RFC 4733) and the page detects 852 + 1477 Hz in the played audio.
 // SIP bridge scenario (design 12.4 of T-S7): --sip 127.0.0.1:5060 [--sip-extension bridge-test] [--recording <wav>]
 // adds a SIP endpoint (AddSip) beside the browser routes, so its calls run through the same handler. Each browser call then dials sip:<extension>@<peer> through it (From
-// "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with AudioBridge. The page's "Run SIP
+// "hpd", the Asterisk endpoint of the interop compose) and bridges the two calls with CallBridge. The page's "Run SIP
 // bridge scenario" measures both directions: the Asterisk extension records what it hears (the browser's 440 Hz tone;
 // /sip/status reads the WAV at --recording and reports its SNR), plays 1020 Hz (the page measures its SNR), and reads the
 // page's "1234#" (RFC 4733 from Chrome, forwarded by the bridge as RFC 4733), then sends it back followed by '#'.
-// Automated run: ci/chrome-interop.mjs starts this harness, drives the page with Playwright and asserts the design 12.4 Chrome
+// Automated run: ci/chrome-interop.mjs starts this harness, drives the page over WebDriver and asserts the design 12.4 Chrome
 // checks. It uses --loss <rate> [--loss-seed <n>] (wraps the selected datagram path of an "HPD offers" call with a seeded random drop
 // of SRTP and SRTCP in both directions; POST /loss?rate=0.05&seed=7 changes it while that call runs) and the bandwidth/feedback
 // fields of /status.
-// Video: ci/chrome-video.mjs runs the V-S5 acceptance paths on /video. Its calls use /video/offer, or /video/sharp/offer where
-// HPD must keep the size (maintain-resolution); the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
-// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it. --shaper-test measures the relay and exits.
+// Video: ci/browser-video.mjs runs the acceptance paths on /video, in Chrome, Firefox and Safari. Its calls use /video/offer, or /video/sharp/offer where
+// HPD must keep the size (maintain-resolution); /video/shared-tab is the tab that its screen-sound path shares; the same two under /shaped go through the UDP relay (UdpShaper.cs), whose
+// network POST /net?loss=&delayMs=&kbps=&seed= sets for the calls placed after it, and POST /net/cut?media=&signaling= (true
+// or false, each) cuts or mends while they run. --shaper-test measures the relay and exits.
 // LiveKit: ci/livekit-chrome.mjs adds --livekit <url> --livekit-client <dist of the npm package> (LiveKitHarness.cs), which serves
-// /livekit and joins the server's rooms as an agent. Firefox and Safari: ci/browser-call.mjs drives /browser.
+// /livekit and joins the server's rooms as an agent. ci/browser-video.mjs also drives /browser, the page with the browser's
+// own camera and microphone.
 
 using System.Buffers.Binary;
 using System.Net;
@@ -30,9 +32,9 @@ using System.Reflection;
 using System.Text.Json;
 using HPD.Calls.Rtp;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Audio.Codecs.Opus;
 using HPD.Audio.Primitives;
-using HPD.Audio.Bridging;
 using HPD.Audio.Rtp;
 using HPD.Calls.LiveKit;
 using HPD.Calls.Sip;
@@ -61,6 +63,7 @@ string sipExtension = "bridge-test";
 string? recording = null;
 double lossRate = -1;
 int lossSeed = 1;
+int? sendQueueMs = null;
 Uri? liveKit = null;
 string? liveKitClient = null;
 for (int i = 0; i < args.Length - 1; i++)
@@ -68,12 +71,19 @@ for (int i = 0; i < args.Length - 1; i++)
     switch (args[i])
     {
         case "--port": port = int.Parse(args[++i]); break;
+        // The size of the video harness's pictures, both ways, as "1280x720".
+        case "--size":
+            string[] size = args[++i].Split('x');
+            Source.Resize(int.Parse(size[0]), int.Parse(size[1]));
+            break;
         case "--libopus": libOpusPath = args[++i]; break;
         case "--address": address = IPAddress.Parse(args[++i]); break;
         case "--sip": sipPeer = args[++i]; break;
         case "--sip-extension": sipExtension = args[++i]; break;
         case "--recording": recording = args[++i]; break;
         case "--loss": lossRate = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture); break;
+        // How long a picture may wait in the send queue of /video/offer calls (V-S8 design M6).
+        case "--send-queue": sendQueueMs = int.Parse(args[++i]); break;
         case "--loss-seed": lossSeed = int.Parse(args[++i]); break;
         case "--livekit": liveKit = new Uri(args[++i]); break;
         case "--livekit-client": liveKitClient = args[++i]; break;
@@ -107,8 +117,13 @@ WebRtcCall? offered = null;
 // The video routes carry video (libvpx from the bundled package); every other route's calls are audio only.
 var videoCalls = new VideoCalls();
 using var shaped = new ShapedSignaling(address);
-WebRtcCallOptions videoOptions = options with { Video = RealtimeMediaDefaults.Video };
-RtpVideoOptions sharp = RealtimeMediaDefaults.Video;
+WebRtcCallOptions videoOptions = options with
+{
+    Video = sendQueueMs is { } queued
+        ? RealtimeMediaDefaults.Video with { Send = RealtimeMediaDefaults.Video.Send with { MaxSendQueue = TimeSpan.FromMilliseconds(queued) } }
+        : RealtimeMediaDefaults.Video
+};
+RtpVideoOptions sharp = videoOptions.Video!;
 WebRtcCallOptions sharpOptions = options with
 {
     Video = sharp with
@@ -118,11 +133,13 @@ WebRtcCallOptions sharpOptions = options with
     }
 };
 
+var bridges = new BridgeHarness();
 WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls($"http://localhost:{port}");
 ICallsBuilder audioCalls = builder.Services
     .AddCalls((call, ct) => call switch
     {
+        WebRtcCall browser when bridges.Armed => bridges.RunAsync(browser, ct),
         WebRtcCall browser when browser.Video.IsSupported => videoCalls.RunAsync(browser, ct),
         WebRtcCall browser when sipBridge is not null => sipBridge.RunAsync(browser, ct),
         WebRtcCall browser => RunProbe(browser, ct),
@@ -158,16 +175,21 @@ app.MapGet("/", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifest
 app.Use(next => context => shaped.HandleAsync(context, next));
 app.MapCalls();
 app.MapGet("/video", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/shared-tab", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("shared-tab.html")!, "text/html; charset=utf-8"));
+app.MapGet("/video/size.js", () => Results.Text($"export const WIDTH = {Source.Width}, HEIGHT = {Source.Height};\n", "text/javascript; charset=utf-8"));
 app.MapGet("/video/source.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-source.js")!, "text/javascript; charset=utf-8"));
 app.MapGet("/browser", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("browser.html")!, "text/html; charset=utf-8"));
 app.MapGet("/video/watch.js", () => Results.Stream(Assembly.GetExecutingAssembly().GetManifestResourceStream("video-watch.js")!, "text/javascript; charset=utf-8"));
 var videoJson = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
-app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps) => await videoCalls.FindAsync(id) is { } probe
-    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0), videoJson)
+app.MapGet("/video/status", async (string id, int? camera, int? screen, int? windows, int? beeps, int? sides, int? sideBeeps) => await videoCalls.FindAsync(id) is { } probe
+    ? Results.Json(probe.Status(camera ?? 0, screen ?? 0, windows ?? 0, beeps ?? 0, sides ?? 0, sideBeeps ?? 0), videoJson)
     : Results.NotFound());
 app.MapPost("/video/control", async (string id, string command, int? value) => await videoCalls.FindAsync(id) is { } probe
     ? Results.Json(await probe.ControlAsync(command, value ?? 0), videoJson)
     : Results.NotFound());
+app.MapPost("/bridge/arm", async (bool? phone) => Results.Json(await bridges.ArmAsync(phone ?? false), videoJson));
+app.MapGet("/bridge/status", (int? handed, int? heard) => Results.Json(bridges.Status(handed ?? 0, heard ?? 0), videoJson));
+app.MapPost("/bridge/play", (string side, int hertz, int milliseconds) => Results.Json(bridges.Play(side, hertz, milliseconds), videoJson));
 app.MapPost("/video/reads", (int camera) =>
 {
     videoCalls.ReadCameraAtStart = camera != 0;
@@ -178,6 +200,7 @@ app.MapPost("/net", (double? loss, int? delayMs, int? kbps, int? seed) =>
     shaped.Settings = new LinkSettings(loss ?? 0, delayMs ?? 0, kbps ?? 0, seed ?? 1);
     return Results.Json(shaped.Settings, videoJson);
 });
+app.MapPost("/net/cut", (bool? media, bool? signaling) => Results.Json(shaped.Cut(media ?? false, signaling ?? false), videoJson));
 app.MapGet("/net/status", (string id) => shaped.Status(id) is { } status ? Results.Json(status, videoJson) : Results.NotFound());
 app.MapGet("/stalls", (double from) => Results.Json(Stalls.Since(from), videoJson));
 app.MapOpenApi();
@@ -188,7 +211,7 @@ app.MapGet("/hpd-offer", async () =>
 {
     probe.Mode = "HPD offers";
     offered = await WebRtcCall.OfferAsync(options);
-    return Results.Text(offered.LocalDescription, "application/sdp");
+    return Results.Text(offered.LocalDescription.Sdp, "application/sdp");
 });
 app.MapPost("/hpd-answer", async (HttpRequest request) =>
 {
@@ -196,7 +219,7 @@ app.MapPost("/hpd-answer", async (HttpRequest request) =>
     // The path is selected during AcceptAnswerAsync, so the lossy wrapper goes in before it (a browser-offered call reaches its handler
     // already connected, too late for the wrapper).
     loss?.Install(call);
-    await call.AcceptAnswerAsync(await new StreamReader(request.Body).ReadToEndAsync());
+    await call.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = await new StreamReader(request.Body).ReadToEndAsync() });
     _ = Task.Run(async () => { await probe.RunAsync(call, CancellationToken.None); await call.DisposeAsync(); });
     return Results.Text("ok");
 });
@@ -340,7 +363,7 @@ internal sealed class Probe(PacketLoss? loss)
         }
 
         result["canSendDtmf"] = call.Dtmf.CanSend;
-        result["sendTelephoneEvent"] = call.Pipeline?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
+        result["sendTelephoneEvent"] = call.GetPipeline(call.Audio)?.MediaMap.SendTelephoneEvent is { } format ? $"{format.PayloadType} telephone-event/{format.ClockRate}" : null;
         long droppedBefore = call.Audio.Statistics.DroppedPackets;
         var started = System.Diagnostics.Stopwatch.StartNew();
         try
@@ -374,15 +397,15 @@ internal sealed class Probe(PacketLoss? loss)
                 status["receivedRtpPackets"] = audio.ReceivedPackets;
                 status["droppedRtpPackets"] = audio.DroppedPackets;
                 status["roundTripMs"] = statistics.RoundTripTime is { } rtt ? Math.Round(rtt.TotalMilliseconds, 1) : null;
-                status["browserReportLost"] = call.Pipeline?.RemoteReceptionReport?.CumulativePacketsLost;
-                status["browserReportJitter"] = call.Pipeline?.RemoteReceptionReport?.InterarrivalJitter;
+                status["browserReportLost"] = call.GetPipeline(call.Audio)?.RemoteReceptionReport?.CumulativePacketsLost;
+                status["browserReportJitter"] = call.GetPipeline(call.Audio)?.RemoteReceptionReport?.InterarrivalJitter;
                 if (call.PeerConnection.Handshake is { } dtls)
                 {
                     status["srtpProfile"] = dtls.NegotiatedSrtpProfile.ToString();
                     status["dtlsRole"] = dtls.LocalRole.ToString();
                 }
 
-                if (call.Pipeline is { } session && call.Transport is { } transport)
+                if (call.GetPipeline(call.Audio) is { } session && call.Transport is { } transport)
                 {
                     status["iceRemote"] = transport.Path.RemoteEndPoint.ToString();
                     status["mediaMapVersion"] = session.MediaMap.Version;
@@ -515,7 +538,7 @@ internal sealed class Probe(PacketLoss? loss)
 
 /// <summary>
 /// The SIP bridge scenario: a <see cref="SipEndpoint"/> added beside the browser routes; each browser call dials the PBX extension and
-/// is bridged to it with <see cref="AudioBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
+/// is bridged to it with <see cref="CallBridge"/>. Status reports both legs, the bridge's counters, the DTMF each leg
 /// received, and the SNR of the browser's tone in the PBX's recording.
 /// </summary>
 internal sealed class SipBridge(IPAddress address, string peer, string extension, string? recording)
@@ -528,7 +551,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
     private SipEndpoint? endpoint;
     private WebRtcCall? browser;
     private SipCall? sip;
-    private AudioBridge? bridge;
+    private CallBridge? bridge;
     private DateTimeOffset started;
     private TimeSpan? sipSetup;
     private string? error;
@@ -575,7 +598,7 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             _ = Task.Run(() => ReadDigitsAsync(placed, pbxDigits, cancellationToken));
             // The bridge waits for both legs to connect, converts 48 kHz Opus to 8 kHz G.711 and back, and forwards DTMF
             // (RFC 4733 in, RFC 4733 out) to the leg that can send it.
-            AudioBridge started = AudioBridge.Start(call, placed);
+            CallBridge started = CallBridge.Start(call, placed);
             lock (gate)
             {
                 bridge = started;
@@ -625,13 +648,13 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
             status["sipEnd"] = sip?.End?.ToString();
             status["sipSetupMs"] = sipSetup is { } setup ? Math.Round(setup.TotalMilliseconds) : null;
             status["sipEndedBy"] = sip?.Termination?.EndedBy.ToString();
-            status["sipSendPayloadType"] = sip?.Pipeline?.MediaMap.PrimarySendPayloadType;
+            status["sipSendPayloadType"] = sip?.GetPipeline(sip.Audio)?.MediaMap.PrimarySendPayloadType;
             if (bridge is { } running)
             {
-                AudioBridgeStatistics statistics = running.Statistics;
-                status["browserToSipFrames"] = statistics.FirstToSecondFrames;
-                status["sipToBrowserFrames"] = statistics.SecondToFirstFrames;
-                status["droppedForLatency"] = statistics.DroppedForLatency;
+                CallBridgeStatistics statistics = running.Statistics;
+                status["browserToSipFrames"] = statistics.FirstToSecond.Voice.Frames;
+                status["sipToBrowserFrames"] = statistics.SecondToFirst.Voice.Frames;
+                status["droppedForLatency"] = statistics.FirstToSecond.Voice.DroppedForLatency + statistics.SecondToFirst.Voice.DroppedForLatency;
                 status["dtmfForwarded"] = statistics.DtmfForwarded;
                 status["dtmfNotForwarded"] = statistics.DtmfNotForwarded;
             }
@@ -734,6 +757,30 @@ internal sealed class SipBridge(IPAddress address, string peer, string extension
         double loudest = fits.Max(f => f.Amplitude);
         List<double> present = [.. fits.Where(f => f.Amplitude > loudest / 2).Select(f => f.Snr).Order()];
         return (present.Count == 0 ? null : present[present.Count / 2], present.Count, samples.Length / (double)rate);
+    }
+
+    /// <summary>
+    /// <see cref="SineSnr"/> at the tone's own frequency. A browser may play a tone a little faster or slower than it was made, which
+    /// against the exact frequency would count as noise (video-watch.js, tone): it is looked for within 0.5 %, to 0.05 Hz.
+    /// </summary>
+    internal static (double Snr, double Amplitude) OwnTone(short[] samples, int rate, double frequency)
+    {
+        double low = frequency * 0.995, high = frequency * 1.005;
+        while (high - low > 0.05)
+        {
+            double third = (high - low) / 3;
+            if (SineSnr(samples, rate, low + third).Snr < SineSnr(samples, rate, high - third).Snr)
+            {
+                low += third;
+            }
+            else
+            {
+                high -= third;
+            }
+        }
+
+        (double snr, double amplitude) = SineSnr(samples, rate, (low + high) / 2);
+        return (double.IsFinite(snr) ? Math.Round(snr, 2) : -99, amplitude);
     }
 
     /// <summary>The SNR (dB) of a window against its least-squares sinusoid at <paramref name="frequency"/> plus DC, and the fitted amplitude.</summary>

@@ -26,8 +26,7 @@ internal sealed partial class VideoSendHalf
     private long holdUntil;
     private long? attemptedAt;
 
-    // The frame rate held: the next frame is taken from this capture time on.
-    private TimeSpan? frameDue;
+    private FrameRateLimit frameRateLimit;
     private TimeSpan? takenCapture;
     private TimeSpan? takenInterval;
 
@@ -179,6 +178,7 @@ internal sealed partial class VideoSendHalf
                 kept = null;
                 fresh = false;
                 taken = true;
+                encodingPicture = picture;
             }
 
             due = DueLocked(now);
@@ -251,7 +251,7 @@ internal sealed partial class VideoSendHalf
             }
 
             // A frame in the encoder while the half is stopped is still the newest picture, for who takes it.
-            keep = outcome != Outcome.Unusable && kept is null && (!closed || (handOver && !released));
+            keep = outcome != Outcome.Unusable && kept is null && encodingPicture == picture && (!closed || (handOver && !released));
             if (keep)
             {
                 kept = frame;
@@ -267,14 +267,11 @@ internal sealed partial class VideoSendHalf
 
     private bool TakeAtFrameRateLocked(TimeSpan capture)
     {
-        TimeSpan interval = TimeSpan.FromSeconds(1 / targetFrameRate);
-        if (frameDue is { } due && capture + (interval / 4) < due)
+        if (!frameRateLimit.Take(capture, targetFrameRate))
         {
             return false;
         }
 
-        // A source that fell behind starts its pace again; one that keeps it is held to the average.
-        frameDue = (frameDue is { } planned && capture - planned < interval ? planned : capture) + interval;
         if (takenCapture is { } last)
         {
             takenInterval = Smooth(takenInterval, capture - last);

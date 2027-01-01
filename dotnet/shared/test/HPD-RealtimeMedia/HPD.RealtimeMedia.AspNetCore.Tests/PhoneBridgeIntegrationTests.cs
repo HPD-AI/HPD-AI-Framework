@@ -7,8 +7,8 @@ using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Calls.Carriers;
 using HPD.Calls.Carriers.Tests;
 using HPD.Calls.Carriers.Twilio;
@@ -31,7 +31,7 @@ public sealed class PhoneBridgeCollection;
 /// A phone call and a browser call bridged on one host: the emulated Twilio drives a carrier call
 /// through <c>AddTwilio</c> and <c>MapCalls</c> with signed webhooks and a signed media socket, a
 /// loopback <see cref="WebRtcCall"/> stands in for the browser through <c>AddWebRtc</c> with
-/// Opus, and the application's handler pairs the two with <see cref="AudioBridge.RunAsync"/>.
+/// Opus, and the application's handler pairs the two with <see cref="CallBridge.RunAsync"/>.
 /// <para>
 /// Both ends send and hear audio in real time and its quality is measured, so the tests run alone: beside the rest of the
 /// assembly, which starts many hosts and peer connections at once, the thread pool that paces both senders and runs both
@@ -245,10 +245,10 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
 
         private async Task ConnectBrowserAsync()
         {
-            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
+            using HttpResponseMessage offered = await Client.PostAsJsonAsync("/offer", new JsonObject { ["sdp"] = client.LocalDescription.Sdp, ["type"] = "offer" }, HttpTestJsonContext.Default.JsonObject);
             Assert.Equal(HttpStatusCode.OK, offered.StatusCode);
             JsonObject answer = (await offered.Content.ReadFromJsonAsync(HttpTestJsonContext.Default.JsonObject))!;
-            await client.AcceptAnswerAsync((string)answer["sdp"]!);
+            await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = (string)answer["sdp"]! });
             await client.WaitForConnectedAsync().WaitAsync(Timeout);
             Browser = await Pairing.Browser.WaitAsync(Timeout);
             Assert.Equal((string)answer["pc_id"]!, Browser.Id);
@@ -405,7 +405,7 @@ public sealed class PhoneBridgeIntegrationTests(ITestOutputHelper output)
                 {
                     await partner.WaitForConnectedAsync(cancellationToken);
                     started.TrySetResult();
-                    await AudioBridge.RunAsync(carrierCall, partner, cancellationToken: cancellationToken);
+                    await CallBridge.RunAsync(carrierCall, partner, cancellationToken: cancellationToken);
                     bridged.TrySetResult();
                 }
                 catch (Exception exception)

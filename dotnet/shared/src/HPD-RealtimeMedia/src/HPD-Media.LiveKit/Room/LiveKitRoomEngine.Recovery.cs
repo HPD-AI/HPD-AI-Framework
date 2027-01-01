@@ -609,14 +609,13 @@ internal sealed partial class LiveKitRoomEngine
             if (track.Mapped is { } mapped)
             {
                 LiveKitLog.RemoteTrackUnmapped(logger, track.Info.Sid, track.Identity, mapped.Mid, LiveKitTrackEndReason.Rejoined);
-                Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
+                Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, LiveKitTrackEndReason.Rejoined));
                 track.Mapped = null;
             }
         }
 
-        PublishRemoteTracks();
         MergeSnapshot(join.OtherParticipants);
-        PublishParticipants();
+        PublishRoom();
         LiveKitLog.Rejoined(logger, local.Sid, previous.Sid, localTracks.Count);
 
         // Every track again, with its cid: AddTrackRequest first, then the m-line in the next offer.
@@ -692,14 +691,14 @@ internal sealed partial class LiveKitRoomEngine
                 identityBySid[info.Sid] = info.Identity;
                 SyncRemoteTracks(info);
                 LiveKitLog.ParticipantRejoined(logger, info.Identity, info.Sid, current.Sid);
-                Emit(new LiveKitParticipantRejoinedEvent(info, current.Sid));
+                Hold(new LiveKitParticipantRejoinedEvent(info, current.Sid));
             }
             else
             {
                 SyncRemoteTracks(info);
                 if (info.Version != current.Version)
                 {
-                    Emit(new LiveKitParticipantUpdatedEvent(info, current));
+                    Hold(new LiveKitParticipantUpdatedEvent(info, current));
                 }
             }
         }
@@ -726,7 +725,7 @@ internal sealed partial class LiveKitRoomEngine
             retiredSids.Add(last.Sid);
             EndParticipantTracks(identity, LiveKitTrackEndReason.ParticipantLeft);
             LiveKitLog.ParticipantLeft(logger, last.Identity, last.Sid, LiveKitDisconnectReason.Unknown);
-            Emit(new LiveKitParticipantLeftEvent(last, LiveKitDisconnectReason.Unknown));
+            Hold(new LiveKitParticipantLeftEvent(last, LiveKitDisconnectReason.Unknown));
         }
     }
 

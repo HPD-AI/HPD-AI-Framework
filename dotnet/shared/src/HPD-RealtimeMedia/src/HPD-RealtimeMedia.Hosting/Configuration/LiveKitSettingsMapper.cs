@@ -165,7 +165,7 @@ internal static class LiveKitSettingsMapper
 
         if (Int(settings.Bitrate, Key(path, "Bitrate"), 6000, 510_000) is { } bitrate)
         {
-            calls = calls with { Codecs = [RealtimeMediaDefaults.OpusCodec(bitrate)] };
+            calls = calls with { Audio = calls.Audio with { Encoding = calls.Audio.Encoding with { Bitrate = bitrate } } };
         }
 
         return calls with { Dtx = Bool(settings.Dtx, Key(path, "Dtx")) ?? calls.Dtx };

@@ -119,6 +119,14 @@ internal static class LiveKitMedia
         ChannelCount = 1
     };
 
+    /// <summary>The PCM format of the screen's sound: 48 kHz stereo.</summary>
+    public static readonly HPD.Audio.Primitives.AudioFormat ScreenEndpointFormat = new()
+    {
+        SampleFormat = HPD.Audio.Primitives.AudioSampleFormat.Pcm16,
+        SampleRate = 48000,
+        ChannelCount = 2
+    };
+
     public static bool IsOpus(RtpAudioCodec codec) =>
         codec is not null && codec.RtpMap.EncodingName.Equals("opus", StringComparison.OrdinalIgnoreCase) && codec.RtpMap.ClockRate == 48000;
 
@@ -160,6 +168,10 @@ internal static class LiveKitMedia
     /// <summary>The call's video options when they have a codec that runs here; null leaves the call without video.</summary>
     public static RtpVideoOptions? VideoOf(LiveKitCallOptions options) =>
         options.Video is { Codecs.Capabilities.Count: > 0 } video ? video : null;
+
+    /// <summary>What calls with these options carry.</summary>
+    public static CallMediaKinds KindsOf(LiveKitCallOptions options) =>
+        VideoOf(options) is null ? CallMediaKinds.Audio : CallMediaKinds.Audio | CallMediaKinds.Video;
 
     /// <summary>The video codecs the room's peer connection offers and accepts.</summary>
     public static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions video)

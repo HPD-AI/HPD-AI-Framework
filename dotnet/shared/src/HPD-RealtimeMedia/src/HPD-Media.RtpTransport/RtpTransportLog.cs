@@ -116,7 +116,7 @@ internal static partial class RtpTransportLog
     public static partial void ExtensionElementOmitted(ILogger logger);
 
     [LoggerMessage(EventId = 5852, EventName = "RtcpReducedSizeFallback", Level = LogLevel.Warning,
-        Message = "Reduced-size RTCP ended for this session: three NACK rounds got no retransmission while the peer showed it hears our RTCP (RFC 5506 section 4.2.1); early feedback goes out as compound packets.")]
+        Message = "Reduced-size RTCP ended for this session: three NACK rounds got no retransmission although the peer got the RTCP reports sent after them (RFC 5506 section 4.2.1); early feedback goes out as compound packets.")]
     public static partial void ReducedSizeFallback(ILogger logger);
 
     [LoggerMessage(EventId = 5853, EventName = "RtpCallbackFailed", Level = LogLevel.Warning,

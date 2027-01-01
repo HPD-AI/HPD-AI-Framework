@@ -113,7 +113,7 @@ public sealed partial class SipCall : RtpCall
         callOptions = options;
         time = options.TimeProvider;
         infoDeduplicator = new SipDtmfDeduplicator(time);
-        CreateAudioEndpoints(SipCallMediaBinding.EndpointFormat(options.Codecs), canReceive: true, canSend: true);
+        Voice.Route.CreateEndpoints(SipCallMediaBinding.EndpointFormat(options.Codecs), canReceive: true, canSend: true);
         descriptions = new DescriptionHandler(this, options, media, sdes, refusesEverything);
         session = createSession(descriptions);
         Info = createInfo(session);
@@ -503,7 +503,7 @@ public sealed partial class SipCall : RtpCall
             throw new CallException(CallFailure.InvalidState, "Early media cannot start: " + exception.Message);
         }
 
-        OpenOutbound();
+        Voice.Route.OpenOutbound();
         progress.Set(SipCallProgress.EarlyMedia);
     }
 
@@ -1006,7 +1006,7 @@ public sealed partial class SipCall : RtpCall
         StopRinging();
         progress.Set(SipCallProgress.None);
         CaptureTimeline.Connected();
-        OpenOutbound();
+        Voice.Route.OpenOutbound();
         SetConnected();
         if (callOptions.MaxCallDuration is { } limit)
         {
@@ -1269,17 +1269,17 @@ public sealed partial class SipCall : RtpCall
     private void AttachMedia(AudioPipeline running, RtpTransport carrying)
     {
         SetTransport(carrying);
-        SetPipeline(running);
+        Voice.SetPipeline(running);
         if (IsOnHold)
         {
-            AttachOutbound(null);
+            Voice.Route.AttachOutbound(null);
         }
     }
 
     /// <summary>Detaches the pipeline.</summary>
     private void DetachMedia()
     {
-        DetachPipeline();
+        Voice.DetachPipeline();
         SetTransport(null);
     }
 
@@ -1288,11 +1288,11 @@ public sealed partial class SipCall : RtpCall
     {
         if (held)
         {
-            AttachOutbound(null);
+            Voice.Route.AttachOutbound(null);
         }
-        else if (Pipeline is { } running)
+        else if (Voice.Pipeline is { } running)
         {
-            SetPipeline(running);
+            Voice.SetPipeline(running);
         }
     }
 

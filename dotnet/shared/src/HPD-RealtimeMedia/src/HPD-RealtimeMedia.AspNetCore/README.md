@@ -65,7 +65,7 @@ Browser calls carry audio only unless their route turns video on, in code
 
 | Key | What it is |
 | --- | --- |
-| `Video:Enabled` | `true` for a camera and a screen share both ways (VP8). Default `false`. |
+| `Video:Enabled` | `true` for a camera and a screen share with its sound both ways (VP8; a page names its screen sections in the offer's `sections`). Default `false`. |
 | `Video:MaxFrameRate` | The most frames a second each is encoded at, 1 to 120. Default 30. |
 | `Video:MaxBitrate` | The most both are encoded at together, in bit/s, at least 30000. |
 
