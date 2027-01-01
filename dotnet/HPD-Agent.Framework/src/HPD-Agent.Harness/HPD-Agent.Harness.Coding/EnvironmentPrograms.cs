@@ -135,9 +135,10 @@ internal static class EnvironmentPrograms
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
     // reached: Linux refuses the one, macOS the other.
     private const string SocketScript = """
+        export place="${1:-${TMPDIR:-/tmp}}"
         if command -v perl >/dev/null; then
           perl -MIO::Socket::UNIX -MErrno=EACCES,EPERM -e '
-        my $path = ($ENV{TMPDIR} || "/tmp") . "/hpd-$$.sock";
+        my $path = "$ENV{place}/hpd-$$.sock";
         my $here = IO::Socket::UNIX->new(Local => $path, Listen => 1);
         my $there = $here && IO::Socket::UNIX->new(Peer => $path);
         print "/forbidden\n" if !$there && ($! == EACCES || $! == EPERM);
@@ -145,8 +146,8 @@ internal static class EnvironmentPrograms
         fi
         if command -v python3 >/dev/null; then
           python3 -c '
-        import os, socket, tempfile
-        path = os.path.join(tempfile.gettempdir(), "hpd-%d.sock" % os.getpid())
+        import os, socket
+        path = os.path.join(os.environ["place"], "hpd-%d.sock" % os.getpid())
         try:
             here = socket.socket(socket.AF_UNIX); here.bind(path); here.listen(); socket.socket(socket.AF_UNIX).connect(path)
         except PermissionError: print("/forbidden")
@@ -154,7 +155,7 @@ internal static class EnvironmentPrograms
         if os.path.exists(path): os.unlink(path)' && exit 0
         fi
         if command -v node >/dev/null; then
-          node -e 'const path = require("path").join(require("os").tmpdir(), `hpd-${process.pid}.sock`);
+          node -e 'const path = require("path").join(process.env.place, `hpd-${process.pid}.sock`);
         require("net").createServer().on("error", (error) => { if (/EACCES|EPERM/.test(error.code)) console.log("/forbidden"); process.exit(0); })
           .listen(path, () => process.exit(0))' && exit 0
         fi
@@ -162,10 +163,14 @@ internal static class EnvironmentPrograms
         """;
 
     /// <summary>Whether programs are kept from using Unix sockets, also among each other. False when the environment has nothing that can tell.</summary>
+    /// <param name="processes">Where the programs run.</param>
+    /// <param name="directory">The directory they start in.</param>
+    /// <param name="place">The folder the sockets are in; null for the one for temporary files. On macOS a sandbox has them only there.</param>
+    /// <param name="cancellationToken">Cancels the question.</param>
     internal static async ValueTask<bool> AreUnixSocketsForbiddenAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        RuntimeProcessExecutionBinding processes, string directory, string? place, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
-        Lines(await RunAsync(processes, "sh", ["-c", SocketScript], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
+        Lines(await RunAsync(processes, "sh", ["-c", SocketScript, "hpd-sockets", place ?? ""], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
 
     // A sandbox in a container has the container's /proc, with other numbers: a debugger would start the program and not find its memory. The shell
     // itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.

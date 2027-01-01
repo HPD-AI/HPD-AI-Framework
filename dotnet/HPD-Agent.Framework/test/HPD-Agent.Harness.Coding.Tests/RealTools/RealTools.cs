@@ -24,6 +24,13 @@ internal static class RealTools
     internal static IReadOnlyDictionary<string, T> Load<T>(string list) =>
         JsonSerializer.Deserialize<Dictionary<string, T>>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "RealTools", list)), JsonSerializerOptions.Web)!;
 
+    /// <summary>A folder for a project. On macOS the one for temporary files is behind a link, which compilers write down without it.</summary>
+    internal static DirectoryInfo CreateProject(string prefix)
+    {
+        var folder = Directory.CreateTempSubdirectory(prefix);
+        return OperatingSystem.IsMacOS() && Directory.Exists("/private" + folder.FullName) ? new DirectoryInfo("/private" + folder.FullName) : folder;
+    }
+
     internal static ProvisionedEnvironment Environment(string place, string folder) => place == "container"
         ? new DockerEnvironment(Image!, folder)
         : Local(folder);

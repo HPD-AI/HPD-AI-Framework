@@ -14,7 +14,7 @@ namespace HPD.Agent.Harness.Coding.Tests;
 public sealed class RealLanguageServerTests : IDisposable
 {
     private const string List = "language-servers.json";
-    private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("hpd-language-");
+    private readonly DirectoryInfo _project = RealTools.CreateProject("hpd-language-");
 
     public void Dispose() => _project.Delete(recursive: true);
 

@@ -81,6 +81,17 @@ public sealed class SeatbeltProfileBuilder
         "security.mac.lockdown_mode_state",
         "sysctl.proc_cputype",
         "vm.loadavg",
+
+        // What a debugger asks about the processor and the system, and .NET about the memory.
+        "hw.cpu64bit_capable",
+        "hw.cpusubtype",
+        "kern.iossupportversion",
+        "kern.memorystatus_level",
+        "machdep.virtual_address_size",
+        "security.mac.amfi.developer_mode_status",
+        "sysctl.proc_native",
+        "sysctl.proc_translated",
+        "vm.swapusage",
     ];
 
     private static readonly string[] AllowedSysctlPrefixes =

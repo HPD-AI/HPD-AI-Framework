@@ -15,7 +15,7 @@ public sealed class RealDebuggerTests : IDisposable
 {
     private const string List = "debuggers.json";
     private static readonly IReadOnlyDictionary<string, Case> Cases = RealTools.Load<Case>(List);
-    private readonly DirectoryInfo _project = Directory.CreateTempSubdirectory("hpd-debugger-");
+    private readonly DirectoryInfo _project = RealTools.CreateProject("hpd-debugger-");
 
     public void Dispose() => _project.Delete(recursive: true);
 

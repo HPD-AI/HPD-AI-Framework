@@ -195,7 +195,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
         return descriptor.Needs.HasFlag(DebugAdapterNeeds.UnixSockets) &&
-            await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
+            await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, place: null, cancellationToken).ConfigureAwait(false)
                 ? CannotUseSockets
                 : null;
     }

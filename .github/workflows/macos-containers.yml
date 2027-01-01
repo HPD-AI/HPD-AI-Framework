@@ -1,6 +1,7 @@
 name: Containers on macOS
 
 # DockerEnvironment on a Mac, whose engine runs in a virtual machine: some language servers and debuggers in a Linux container.
+# That machine has Linux 6.8. Gdb, delve and Biome need 6.12 and are refused in words, which fails their tests here.
 
 on:
   workflow_dispatch:

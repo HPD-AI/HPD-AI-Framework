@@ -418,7 +418,7 @@ public sealed class LanguageServerService : ILanguageServerService
                 return null;
             }
             if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } processes &&
-                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, cancellationToken).ConfigureAwait(false))
+                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, "/tmp", cancellationToken).ConfigureAwait(false))
             {
                 RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
                 return null;

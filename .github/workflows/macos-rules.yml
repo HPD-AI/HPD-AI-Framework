@@ -40,10 +40,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: names, more: '(allow sysctl-read (sysctl-name "sysctl.proc_translated") (sysctl-name "sysctl.proc_native"))' }
-          - { name: sysctl, more: "(allow sysctl-read)" }
-          - { name: sysctl and dirhelper, more: '(allow sysctl-read) (allow mach-lookup (global-name "com.apple.bsd.dirhelper") (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership"))' }
-          - { name: only to look, more: "(allow sysctl-read) (allow mach-lookup) (allow file-write*) (allow file-ioctl) (allow iokit-open)" }
+          - { name: as it is, more: "" }
+          - { name: every sysctl, more: "(allow sysctl-read)" }
     name: tools (${{ matrix.name }})
     runs-on: macos-latest
     timeout-minutes: 40
