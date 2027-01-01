@@ -66,7 +66,7 @@ internal static class RegistryGenerator
         if (provider.ImplementsProvider)
             return $"new {provider.FullyQualifiedTypeName}()";
 
-        return $"new StaticCommandLanguageServerProvider([{FormatStringList(provider.RootMarkers)}], \"{Escape(provider.Executable ?? string.Empty)}\", [{FormatStringList(provider.Arguments)}], [{FormatStringList(provider.ExcludeRootMarkers)}])";
+        return $"new StaticCommandLanguageServerProvider([{FormatStringList(provider.RootMarkers)}], \"{Escape(provider.Executable ?? string.Empty)}\", [{FormatStringList(provider.Arguments)}], [{FormatStringList(provider.ExcludeRootMarkers)}]{(provider.Settings is null ? "" : $", settings: \"{Escape(provider.Settings)}\"")}{(provider.Traits == 0 ? "" : $", traits: (LanguageServerTraits){provider.Traits}")})";
     }
 
     private static string FormatStringList(IReadOnlyList<string> values)

@@ -2300,7 +2300,7 @@ public sealed class FakeAppleVirtualizationGuestAgentToolHarness
                 ProviderProcessId = "guest-" + processId,
                 SystemProcessId = 42,
                 ExitCode = exitCode,
-                CompletionKind = ProcessCompletionKind.Exited,
+                CompletionKind = exitCode == 0 ? ProcessCompletionKind.Completed : ProcessCompletionKind.Exited,
                 ExitedAt = exitedAt,
                 StdoutCapture = CaptureFor(processId, ProcessOutputStream.Stdout, 0).Snapshot,
                 StderrCapture = CaptureFor(processId, ProcessOutputStream.Stderr, 0).Snapshot,

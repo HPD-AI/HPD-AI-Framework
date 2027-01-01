@@ -52,7 +52,7 @@ public sealed class DebugAdapterCatalogTests
         entries["gdb"].Descriptor.ArgumentHints.Should().Equal("-i", "dap");
         entries["lldb-dap"].Descriptor.Languages.Should().Contain("zig");
         entries["lldb-dap"].Descriptor.RootMarkers.Should().Contain("build.zig");
-        entries["codelldb"].Descriptor.ArgumentHints.Should().Equal("--port", "0");
+        entries["codelldb"].Descriptor.ArgumentHints.Should().BeEmpty("without a port it speaks over its standard streams, which every environment has");
         entries["delve"].Descriptor.RootMarkers.Should().Contain(["go.mod", "go.sum", "go.work"]);
         entries["javascript"].Descriptor.RootMarkers.Should().Contain(["package.json", "tsconfig.json", "jsconfig.json"]);
         entries["debugpy"].Descriptor.ArgumentHints.Should().Equal("-I", "-m", "debugpy.adapter");
@@ -103,19 +103,16 @@ public sealed class DebugAdapterCatalogTests
         var services = new ServiceCollection()
             .AddSingleton(expected)
             .AddSingleton<DebugPyAdapterFactory>()
-            .AddSingleton<CodeLldbAdapterFactory>()
             .AddSingleton<GdbAdapterFactory>()
-            .AddSingleton<NetCoreDbgAdapterFactory>()
-            .AddSingleton<LldbDapAdapterFactory>()
             .AddSingleton<DelveAdapterFactory>()
-            .AddSingleton<JavaScriptDebugAdapterFactory>()
+            .AddSingleton<RubyDebugAdapterFactory>()
             .BuildServiceProvider();
         var catalog = new DebugAdapterCatalog(
             [BuiltInDebugAdapterCatalog.CreateProvider()],
             services);
 
         catalog.Entries.Should().HaveCount(8);
-        catalog.GetFactory("lldb-dap").Should().BeOfType<LldbDapAdapterFactory>();
+        catalog.GetFactory("lldb-dap").Should().BeSameAs(expected, "its declaration says all there is");
         catalog.GetFactory("gdb").Should().BeOfType<GdbAdapterFactory>();
         catalog.GetFactory("debugpy").Should().BeOfType<DebugPyAdapterFactory>();
     }

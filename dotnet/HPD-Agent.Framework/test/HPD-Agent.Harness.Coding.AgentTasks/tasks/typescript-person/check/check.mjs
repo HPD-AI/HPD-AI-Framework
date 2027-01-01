@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { Directory } from "./dist/directory.js";
+import { badge, initials } from "./dist/badge.js";
+import { address, greeting } from "./dist/mail.js";
+import { chain } from "./dist/chart.js";
+import { csv } from "./dist/csv.js";
+
+const d = new Directory();
+d.add(1, " Charles Babbage ");
+d.add(2, "Ada Lovelace", 1);
+d.add(3, "Plato", 2);
+d.add(4, "Anna Babbage");
+assert.deepEqual({ ...d.get(2).name }, { first: "Ada", last: "Lovelace" });
+assert.equal(d.get(3).name.first, "Plato");
+assert.equal(d.get(3).name.last, undefined);
+assert.deepEqual(d.sorted().map((p) => p.id), [4, 1, 2, 3]);
+assert.deepEqual(d.search("bab").map((p) => p.id), [4, 1]);
+assert.deepEqual(d.search("ada lov").map((p) => p.id), [2]);
+assert.deepEqual(d.search("undefined"), []);
+assert.equal(initials(d.get(2)), "AL");
+assert.equal(badge(d.get(2)), "[AL] Ada Lovelace");
+assert.equal(badge(d.get(3)), "[P] Plato");
+assert.equal(address(d.get(2)), "ada.lovelace@example.com");
+assert.equal(address(d.get(3)), "plato@example.com");
+assert.equal(address({ ...d.get(3), email: "x@y.z" }), "x@y.z");
+assert.equal(greeting(d.get(2)), "Dear Ada,");
+assert.equal(chain(d, 3), "Plato < Ada Lovelace < Charles Babbage");
+assert.equal(csv(d).split("\n")[3], "3,Plato,plato@example.com");

@@ -334,6 +334,8 @@ public sealed class DockerContainersVerticalSliceTests
     [Fact]
     public async Task Reviewed_host_executable_runs_with_bounded_environment()
     {
+        // A link to a program in another folder on some systems, and only the folder where the program is counts.
+        string environmentProgram = File.ResolveLinkTarget("/usr/bin/env", returnFinalTarget: true)?.FullName ?? "/usr/bin/env";
         string root = Path.Combine(
             "/tmp",
             "hpd-local-reviewed-command",
@@ -344,7 +346,7 @@ public sealed class DockerContainersVerticalSliceTests
             new DockerContainersProviderOptions
             {
                 WorkloadStateRoot = root,
-                AllowedHostExecutableRoots = ["/usr/bin"],
+                AllowedHostExecutableRoots = [Path.GetDirectoryName(environmentProgram)!],
                 AllowedHostEnvironmentVariables = ["HPD_REVIEWED_VALUE"],
             }));
         var runtime = new InMemoryEnvironmentRuntime(registry);

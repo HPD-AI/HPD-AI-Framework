@@ -32,7 +32,6 @@ internal sealed record DebugValidatedChildConfiguration
     public required JsonElement Configuration { get; init; }
     public string? Target { get; init; }
     public string? ProcessId { get; init; }
-    public string? EndpointId { get; init; }
 }
 
 internal interface IDebugChildConfigurationValidator
@@ -139,7 +138,6 @@ internal sealed class DebugAdapterChildSessionPlanFactory : IDebugChildSessionPl
             EnvironmentId = parentPlan.EnvironmentId,
             EnvironmentRevision = parentPlan.EnvironmentRevision,
             PolicyRevision = parentPlan.PolicyRevision,
-            EndpointCatalogRevision = parentPlan.EndpointCatalogRevision,
             AuthorizationScope = parentPlan.AuthorizationScope,
             ProcessExecution = runtime.ProcessExecution,
             TrustDecision = parentPlan.TrustDecision
@@ -152,7 +150,6 @@ internal sealed class DebugAdapterChildSessionPlanFactory : IDebugChildSessionPl
             {
                 Resolution = resolution,
                 ProcessId = validated.ProcessId,
-                EndpointId = validated.EndpointId,
                 WorkingDirectory = parentPlan.CanonicalWorkingDirectory,
                 Configuration = validated.Configuration
             }, cancellationToken).ConfigureAwait(false)

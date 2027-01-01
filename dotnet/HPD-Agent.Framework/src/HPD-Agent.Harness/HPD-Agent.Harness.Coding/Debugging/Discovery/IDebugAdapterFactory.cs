@@ -20,11 +20,9 @@ public sealed record DebugAdapterResolutionContext
     public required long EnvironmentRevision { get; init; }
     public required string TargetPlatform { get; init; }
     public required long PolicyRevision { get; init; }
-    public long EndpointCatalogRevision { get; init; }
     public string AuthorizationScope { get; init; } = "debug.adapter.launch";
     public IReadOnlyDictionary<string, string?> FilteredEnvironment { get; init; }
         = ImmutableDictionary<string, string?>.Empty;
-    public IReadOnlyList<string>? ProbeArgumentsOverride { get; init; }
     public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
     /// <summary>The agent's folders, to look for the project's own adapter.</summary>
     public RuntimeWorkspaceBinding? Workspace { get; init; }
@@ -34,33 +32,11 @@ public sealed record DebugAdapterResolutionContext
     public required DebugAdapterTrustDecision TrustDecision { get; init; }
 }
 
-public enum DebugAdapterTransportKind
-{
-    EnvironmentStdio,
-    EnvironmentTcpServer,
-    ApprovedTcpConnect,
-    ApprovedUnixSocket,
-    HostCallback
-}
-
-public enum DebugDynamicEndpointMode
-{
-    None,
-    AdapterReportsSelectedPort,
-    AppendSelectedPortAndLoopbackHost
-}
-
+/// <summary>The program that is started; the debug protocol goes over its input and output.</summary>
 public sealed record DebugAdapterTransportPlan
 {
-    public required DebugAdapterTransportKind Kind { get; init; }
     public required string Command { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = [];
-    public string? EndpointId { get; init; }
-    public string? AuthorizedAddress { get; init; }
-    public string? AuthorityReference { get; init; }
-    public bool AllocatesDynamicLoopbackEndpoint { get; init; }
-    public DebugDynamicEndpointMode DynamicEndpointMode { get; init; }
-    public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 public sealed record DebugAdapterToolProvenance
@@ -88,7 +64,6 @@ public sealed record DebugAttachContext
 {
     public required DebugAdapterResolutionContext Resolution { get; init; }
     public string? ProcessId { get; init; }
-    public string? EndpointId { get; init; }
     /// <summary>Gets the canonical directory in which the adapter process runs.</summary>
     public required string WorkingDirectory { get; init; }
     public required JsonElement Configuration { get; init; }
@@ -123,11 +98,16 @@ public sealed record DebugAdapterStartPlan
     /// <summary>Gets the DAP start request represented by this plan.</summary>
     public required DebugAdapterStartMethod Method { get; init; }
 
+    /// <summary>Whether the program is started with a DAP <c>attach</c> request, because the adapter has already loaded it.</summary>
+    public bool AttachesToStart { get; init; }
+
+    /// <summary>The function at which the program stops at its start, for an adapter that itself stops before there is anything to look at.</summary>
+    public string? EntryFunction { get; init; }
+
     public required string AdapterId { get; init; }
     public required string EnvironmentId { get; init; }
     public required long EnvironmentRevision { get; init; }
     public required long PolicyRevision { get; init; }
-    public required long EndpointCatalogRevision { get; init; }
     public required DebugAdapterProvenance PackageProvenance { get; init; }
     public required DebugAdapterTrustDecision TrustDecision { get; init; }
     public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
@@ -139,15 +119,6 @@ public sealed record DebugAdapterStartPlan
     public required string AuthorizationScope { get; init; }
     public required IReadOnlyDictionary<string, string?> FilteredEnvironment { get; init; }
     public required DebugAdapterTransportPlan Transport { get; init; }
-    public string TransportKind => Transport.Kind switch
-    {
-        DebugAdapterTransportKind.EnvironmentStdio => "stdio",
-        DebugAdapterTransportKind.EnvironmentTcpServer => "environment-tcp-server",
-        DebugAdapterTransportKind.ApprovedTcpConnect => "approved-tcp-connect",
-        DebugAdapterTransportKind.ApprovedUnixSocket => "approved-unix-socket",
-        DebugAdapterTransportKind.HostCallback => "host-callback",
-        _ => throw new InvalidOperationException("Unknown debug adapter transport kind.")
-    };
     public string? ResolvedCommand { get; init; }
     public IReadOnlyList<string> CommandArguments { get; init; } = [];
     public DebugAdapterToolSearchScope? ToolSearchScope { get; init; }
@@ -184,26 +155,57 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
 {
     private readonly IDebugAdapterToolResolver _toolResolver;
     private readonly IDebugWorkspaceCanonicalizer _workspaceCanonicalizer;
-    private readonly IDebugEndpointResolver _endpointResolver;
 
     public StandardDebugAdapterFactory(
         IDebugAdapterToolResolver toolResolver,
-        IDebugWorkspaceCanonicalizer? workspaceCanonicalizer = null,
-        IDebugEndpointResolver? endpointResolver = null)
+        IDebugWorkspaceCanonicalizer? workspaceCanonicalizer = null)
     {
         _toolResolver = toolResolver;
         _workspaceCanonicalizer = workspaceCanonicalizer ?? new LexicalDebugWorkspaceCanonicalizer();
-        _endpointResolver = endpointResolver ?? new DenyAllDebugEndpointResolver();
     }
 
     public async ValueTask<DebugAdapterAvailability> ProbeAsync(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken = default)
     {
         var resolution = await _toolResolver.ResolveAsync(descriptor, context, cancellationToken).ConfigureAwait(false);
-        return new DebugAdapterAvailability(
-            resolution.Available ? DebugAdapterAvailabilityKind.Available : DebugAdapterAvailabilityKind.Unavailable,
-            resolution.Version,
-            resolution.SafeReasonCode);
+        if (!resolution.Available)
+            return new(DebugAdapterAvailabilityKind.Unavailable, resolution.Version, resolution.SafeReasonCode);
+        return await FindMissingAsync(descriptor, context, cancellationToken).ConfigureAwait(false) is { } missing
+            ? new(DebugAdapterAvailabilityKind.Unavailable, SafeReasonCode: missing)
+            : new(DebugAdapterAvailabilityKind.Available, resolution.Version, resolution.SafeReasonCode);
     }
+
+    /// <summary>The adapter listens on a port, and other programs of the machine could connect to it and run code as the agent.</summary>
+    internal const string OpenToOthers = "ADAPTER_PORT_OPEN_TO_OTHERS";
+
+    /// <summary>The adapter reads its program through <c>/proc</c>, which has other process numbers here.</summary>
+    internal const string CannotSeeProcesses = "ADAPTER_CANNOT_SEE_PROCESSES";
+
+    /// <summary>Programs may not use Unix sockets among each other here.</summary>
+    internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
+
+    private static async ValueTask<string?> FindMissingAsync(
+        DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken)
+    {
+        if (IsOpenToOthers(descriptor, context))
+            return OpenToOthers;
+        if (context.ProcessExecution is null)
+            return null;
+        var processes = context.ProcessExecution with { Isolation = context.ProcessSandbox };
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
+            !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
+            return CannotSeeProcesses;
+        return descriptor.Needs.HasFlag(DebugAdapterNeeds.UnixSockets) &&
+            await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
+                ? CannotUseSockets
+                : null;
+    }
+
+    // A container has a network of its own. On the application's own machine only a sandbox on Linux has, and only without all of the internet.
+    internal static bool IsOpenToOthers(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context) =>
+        descriptor.Port is not null &&
+        context.ProcessExecution?.ProcessProvider.ProviderId.Value == EnvironmentPrograms.HostProcesses &&
+        (!OperatingSystem.IsLinux() || context.ProcessSandbox.Mode != ProcessIsolationMode.Isolated ||
+            context.ProcessSandbox.Network.Mode == NetworkEgressMode.Unrestricted);
 
     public ValueTask<DebugAdapterStartPlan> CreateLaunchPlanAsync(DebugAdapterDescriptor descriptor, DebugLaunchContext context, CancellationToken cancellationToken = default)
         => CreatePlanAsync(
@@ -211,52 +213,9 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             context.Configuration, DebugAdapterStartMethod.Launch, cancellationToken);
 
     public ValueTask<DebugAdapterStartPlan> CreateAttachPlanAsync(DebugAdapterDescriptor descriptor, DebugAttachContext context, CancellationToken cancellationToken = default)
-        => context.EndpointId is null
-            ? CreatePlanAsync(
-                descriptor, context.Resolution, context.WorkingDirectory,
-                context.Configuration, DebugAdapterStartMethod.Attach, cancellationToken)
-            : CreateEndpointPlanAsync(descriptor, context, cancellationToken);
-
-    private async ValueTask<DebugAdapterStartPlan> CreateEndpointPlanAsync(
-        DebugAdapterDescriptor descriptor,
-        DebugAttachContext context,
-        CancellationToken cancellationToken)
-    {
-        if (context.Resolution.TrustDecision.TrustLevel != DebugAdapterTrustLevel.Trusted)
-            throw new InvalidOperationException("An endpoint attach plan requires a trusted adapter package.");
-        var endpoint = await _endpointResolver.ResolveAsync(context.EndpointId!, context.Resolution, cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("The requested debug endpoint is unavailable or unauthorized.");
-        if (!string.Equals(endpoint.EnvironmentId, context.Resolution.EnvironmentId, StringComparison.Ordinal) ||
-            endpoint.EndpointCatalogRevision != context.Resolution.EndpointCatalogRevision ||
-            endpoint.PolicyRevision != context.Resolution.PolicyRevision)
-            throw new InvalidOperationException("The authorized debug endpoint binding is stale or belongs to another Environment.");
-        return new()
-        {
-            Method = DebugAdapterStartMethod.Attach,
-            AdapterId = descriptor.Id,
-            EnvironmentId = context.Resolution.EnvironmentId,
-            EnvironmentRevision = context.Resolution.EnvironmentRevision,
-            PolicyRevision = context.Resolution.PolicyRevision,
-            EndpointCatalogRevision = context.Resolution.EndpointCatalogRevision,
-            PackageProvenance = descriptor.Provenance,
-            TrustDecision = context.Resolution.TrustDecision,
-            ProcessSandbox = context.Resolution.ProcessSandbox,
-            CanonicalWorkingDirectory = _workspaceCanonicalizer.Canonicalize(
-                context.WorkingDirectory,
-                context.Resolution.TargetPlatform),
-            AuthorizationScope = context.Resolution.AuthorizationScope,
-            FilteredEnvironment = FreezeEnvironment(context.Resolution),
-            Transport = new()
-            {
-                Kind = endpoint.TransportKind,
-                Command = string.Empty,
-                EndpointId = endpoint.EndpointId,
-                AuthorizedAddress = endpoint.AuthorizedAddress,
-                AuthorityReference = endpoint.AuthorityReference
-            },
-            Arguments = context.Configuration.Clone()
-        };
-    }
+        => CreatePlanAsync(
+            descriptor, context.Resolution, context.WorkingDirectory,
+            context.Configuration, DebugAdapterStartMethod.Attach, cancellationToken);
 
     private async ValueTask<DebugAdapterStartPlan> CreatePlanAsync(
         DebugAdapterDescriptor descriptor,
@@ -273,7 +232,10 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             throw new InvalidOperationException($"Debug adapter '{descriptor.Id}' is unavailable ({resolution.SafeReasonCode ?? "UNKNOWN"}).");
         var processExecution = context.ProcessExecution
             ?? throw new InvalidOperationException("A process-backed adapter requires the captured runtime process binding.");
-        var launchArguments = (resolution.LaunchArguments ?? descriptor.ArgumentHints).ToImmutableArray();
+        if (IsOpenToOthers(descriptor, context))
+            throw new InvalidOperationException($"Debug adapter '{descriptor.Id}' is unavailable ({OpenToOthers}).");
+        ImmutableArray<string> launchArguments = [.. resolution.LaunchArguments ?? descriptor.ArgumentHints, .. descriptor.Port?.Arguments ?? []];
+        var transport = new DebugAdapterTransportPlan { Command = resolution.Command, Arguments = launchArguments };
         return new()
         {
             Method = method,
@@ -281,7 +243,6 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
             EnvironmentId = context.EnvironmentId,
             EnvironmentRevision = context.EnvironmentRevision,
             PolicyRevision = context.PolicyRevision,
-            EndpointCatalogRevision = context.EndpointCatalogRevision,
             PackageProvenance = descriptor.Provenance,
             TrustDecision = context.TrustDecision,
             ProcessExecution = processExecution,
@@ -293,12 +254,7 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
                 context.TargetPlatform),
             AuthorizationScope = context.AuthorizationScope,
             FilteredEnvironment = FreezeEnvironment(context),
-            Transport = new()
-            {
-                Kind = DebugAdapterTransportKind.EnvironmentStdio,
-                Command = resolution.Command,
-                Arguments = launchArguments
-            },
+            Transport = descriptor.Port is { } port ? Adapters.DebugPortRelays.Through(port.Relay, transport) : transport,
             ResolvedCommand = resolution.Command,
             CommandArguments = launchArguments,
             ToolSearchScope = resolution.SearchScope.Value,

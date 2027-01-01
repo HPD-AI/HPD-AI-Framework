@@ -419,7 +419,13 @@ public sealed class RealtimeCallLegTests
         time.Advance(TimeSpan.FromTicks(1));
         await WaitUntilAsync(() => leg.CallerTurns == 1, "the turn ends on the reducer's clock");
         await WaitUntilAsync(
-            () => model.Sessions.Single().Sent.OfType<CreateResponseRealtimeClientMessage>().Any(), "the response is requested");
+            () =>
+            {
+                // The session may open only now.
+                lock (model.Sessions)
+                    return model.Sessions.Any(session => session.Sent.OfType<CreateResponseRealtimeClientMessage>().Any());
+            },
+            "the response is requested");
 
         await call.HangUpAsync();
         await answering.WaitAsync(Wait);

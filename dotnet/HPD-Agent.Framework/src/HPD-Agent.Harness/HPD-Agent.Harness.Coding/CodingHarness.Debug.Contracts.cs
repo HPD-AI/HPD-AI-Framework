@@ -129,11 +129,9 @@ public sealed record TestDebugTarget(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "targetKind")]
 [JsonDerivedType(typeof(ProcessDebugAttachTarget), "process")]
-[JsonDerivedType(typeof(EndpointDebugAttachTarget), "endpoint")]
 public abstract record DebugAttachTarget;
 
 public sealed record ProcessDebugAttachTarget(int ProcessId) : DebugAttachTarget;
-public sealed record EndpointDebugAttachTarget(string EndpointId) : DebugAttachTarget;
 
 /// <summary>Starts a semantic debug target within the configured multi-root workspace.</summary>
 /// <param name="Target">

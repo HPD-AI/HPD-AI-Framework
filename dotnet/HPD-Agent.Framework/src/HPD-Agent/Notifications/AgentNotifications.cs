@@ -186,6 +186,8 @@ public static class AgentNotificationSuppressionReasons
 {
     /// <summary>The operation's policy does not deliver terminal states.</summary>
     public const string TerminalDisabled = "terminal-disabled";
+    /// <summary>The model read of the operation's end in the answer to a call of its own.</summary>
+    public const string AlreadyAnswered = "already-answered";
     /// <summary>The operation's policy does not deliver progress.</summary>
     public const string ProgressDisabled = "progress-disabled";
     /// <summary>The operation's policy does not deliver requests for input.</summary>

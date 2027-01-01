@@ -65,7 +65,6 @@ internal sealed class DebugExecutionPlannerServices(
             EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
-            EndpointCatalogRevision = 0,
             AuthorizationScope = authorizationScope,
             FilteredEnvironment = ImmutableDictionary<string, string?>.Empty,
             ProcessExecution = process,

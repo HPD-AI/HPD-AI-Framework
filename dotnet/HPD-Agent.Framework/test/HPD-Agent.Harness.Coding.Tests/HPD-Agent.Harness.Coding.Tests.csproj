@@ -25,6 +25,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="HpdTestProjectDirectory" Value="$(MSBuildProjectDirectory)" />
     <None Update="FirstPartyDurableEventInventory.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="RealTools/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -9,6 +9,9 @@
  *                         [--forward PORT SOCKET]... [--port PORT SOCKET]... -- COMMAND [ARGUMENT]...
  *
  *        hpd-sandbox-init --check, which only succeeds
+ *        hpd-sandbox-init --hold-home HOME CHANGES WORK LAYER, outside the sandboxes, for one of them
+ *        hpd-sandbox-init --hold-home LAYER, when bubblewrap has made the layer
+ *        hpd-sandbox-init --with-home PROCESS DEVICE LAYER PROGRAM [ARGUMENT]..., which becomes the program that starts a sandbox
  *
  * As process 1 of the sandbox's process namespace (bwrap --as-pid-1) it takes everything else with it when it ends. It cannot be traced,
  * because it is without the command's restrictions. A signal it gets goes to the command.
@@ -24,8 +27,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -44,6 +50,7 @@
 #include <unistd.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
+#include <linux/magic.h>
 #include <linux/seccomp.h>
 #include <linux/netlink.h>
 #include <linux/openat2.h>
@@ -52,6 +59,8 @@
 #include <linux/unix_diag.h>
 #include <netinet/tcp.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/uio.h>
 
@@ -194,16 +203,16 @@ static void need_call(uint32_t architecture, uint32_t call) {
 
 /* A machine also runs programs of its 32-bit predecessor, which have call numbers of their own. */
 static const struct {
-    uint32_t architecture, socket, socketpair, connect, io_uring_setup;
+    uint32_t architecture, socket, socketpair, connect, io_uring_setup, kill;
     uint32_t process[FOR_A_PROCESS]; /* prlimit64, sched_setparam, sched_setscheduler, sched_setattr, sched_setaffinity */
     uint32_t some[FOR_SOME];         /* setpriority, ioprio_set */
 } kinds[] = {
 #if defined(__x86_64__)
-    { AUDIT_ARCH_X86_64, 41, 53, 42, 425, { 302, 142, 144, 314, 203 }, { 141, 251 } },
-    { AUDIT_ARCH_I386, 359, 360, 362, 425, { 340, 154, 156, 351, 241 }, { 97, 289 } },
+    { AUDIT_ARCH_X86_64, 41, 53, 42, 425, 62, { 302, 142, 144, 314, 203 }, { 141, 251 } },
+    { AUDIT_ARCH_I386, 359, 360, 362, 425, 37, { 340, 154, 156, 351, 241 }, { 97, 289 } },
 #elif defined(__aarch64__)
-    { AUDIT_ARCH_AARCH64, 198, 199, 203, 425, { 261, 118, 119, 274, 122 }, { 140, 30 } },
-    { AUDIT_ARCH_ARM, 281, 288, 283, 425, { 369, 154, 156, 380, 241 }, { 97, 314 } },
+    { AUDIT_ARCH_AARCH64, 198, 199, 203, 425, 129, { 261, 118, 119, 274, 122 }, { 140, 30 } },
+    { AUDIT_ARCH_ARM, 281, 288, 283, 425, 37, { 369, 154, 156, 380, 241 }, { 97, 314 } },
 #else
 #error "This architecture has no rules."
 #endif
@@ -213,9 +222,9 @@ static const struct {
 /*
  * A socket of a virtual machine (AF_VSOCK) leaves every network namespace: it reaches the machine around this one, and what serves it in
  * this one. No sandbox may have one. Returns where the questions of the command's calls
- * arrive, or -1 when none are asked.
+ * arrive, or -1 when none are asked. FIRST is this sandbox's first process.
  */
-static int restrict_command(void) {
+static int restrict_command(pid_t first) {
     length = 0;
     for (size_t i = 0; i < KINDS; i++) {
         need_call(kinds[i].architecture, kinds[i].socket);
@@ -253,6 +262,19 @@ static int restrict_command(void) {
         need_call(kinds[i].architecture, kinds[i].io_uring_setup);
         refuse(ENOSYS);
 
+        /*
+         * A program asks this way whether the one that started it is still there, and a server ends when it is not. The domain refuses the
+         * question. The first process is there for as long as anyone who could ask.
+         */
+        if (own_domain) {
+            need_call(kinds[i].architecture, kinds[i].kill);
+            load_argument(0);
+            need(BPF_JEQ, (uint32_t)first);
+            load_argument(1);
+            need(BPF_JEQ, 0);
+            refuse(0);
+        }
+
         for (int call = 0; own_domain && call < FOR_A_PROCESS; call++) {
             need_call(kinds[i].architecture, kinds[i].process[call]);
             load_argument(0);
@@ -288,7 +310,7 @@ static int restrict_command(void) {
     int questions = (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, is_asked() ? SECCOMP_FILTER_FLAG_NEW_LISTENER : 0, &filter);
     if (questions < 0 && errno == EBUSY && !own_domain) {
         unix_sockets = NO_SOCKETS; /* Something around this sandbox answers questions already, and the kernel allows only one. */
-        return restrict_command();
+        return restrict_command(first);
     }
     if (questions < 0)
         fail("cannot restrict the command");
@@ -331,6 +353,18 @@ static int take_over(int socket) {
     return questions;
 }
 
+/* The process a thread belongs to. */
+static pid_t process_of(pid_t thread) {
+    char name[64], text[1024];
+    snprintf(name, sizeof name, "/proc/%d/status", thread);
+    int status = open(name, O_RDONLY | O_CLOEXEC);
+    ssize_t got = status < 0 ? -1 : read(status, text, sizeof text - 1);
+    close(status);
+    text[got > 0 ? got : 0] = '\0';
+    const char *line = strstr(text, "\nTgid:");
+    return line == NULL ? -1 : (pid_t)atoi(line + 6);
+}
+
 /* Whether the call is for a process, or a thread, that the command could signal as well. */
 static int is_own(const struct seccomp_data *call) {
     pid_t target = (pid_t)call->args[0];
@@ -346,7 +380,9 @@ static int is_own(const struct seccomp_data *call) {
     }
     if (target == 0)
         return 1;
-    return target > 0 && target != getpid() && target != watcher && kill(target, 0) == 0;
+    /* Also not for a thread of this process: they share its limits. */
+    pid_t process = target > 0 ? process_of(target) : -1;
+    return process > 0 && process != getpid() && process != watcher && kill(target, 0) == 0;
 }
 
 /* ---- Unix sockets of the sandbox's own ---- */
@@ -361,6 +397,37 @@ static int is_own(const struct seccomp_data *call) {
  * Many systems let a process look only into those it started, or that come from them (Yama). All in the sandbox come from this one, so its
  * own threads make the connections, not another process.
  */
+
+/*
+ * On a layer (overlayfs) a file has another number and device for programs than in the kernel's list, unless all is on one disk. The
+ * number is then the one /proc gives for the opened file, and the device that of its mount. An older kernel gives none (5.14), and a mount
+ * only the command has is not found; both are refused.
+ */
+static int name_on_layer(int file, struct stat *found) {
+    char path[64], line[8192];
+    unsigned long number = 0;
+    int mount = -1, listed, major_number, minor_number, known = 0;
+    snprintf(path, sizeof path, "/proc/self/fdinfo/%d", file);
+    FILE *text = fopen(path, "re");
+    if (text == NULL)
+        return 0;
+    while (fgets(line, sizeof line, text) != NULL) {
+        sscanf(line, "mnt_id: %d", &mount);
+        sscanf(line, "ino: %lu", &number);
+    }
+    fclose(text);
+    text = fopen("/proc/self/mountinfo", "re");
+    if (text == NULL)
+        return 0;
+    while (!known && fgets(line, sizeof line, text) != NULL)
+        known = sscanf(line, "%d %*d %d:%d ", &listed, &major_number, &minor_number) == 3 && listed == mount;
+    fclose(text);
+    if (!known || number == 0)
+        return 0;
+    found->st_ino = number;
+    found->st_dev = makedev((unsigned)major_number, (unsigned)minor_number);
+    return 1;
+}
 
 /*
  * Whether a socket of this network listens at the file. With file == NULL, whether the kernel can say. One that does not listen proves
@@ -403,18 +470,6 @@ static int is_made_here(const struct stat *file) {
     }
     close(kernel);
     return found;
-}
-
-/* The process a thread belongs to. */
-static pid_t process_of(pid_t thread) {
-    char name[64], text[1024];
-    snprintf(name, sizeof name, "/proc/%d/status", thread);
-    int status = open(name, O_RDONLY | O_CLOEXEC);
-    ssize_t got = status < 0 ? -1 : read(status, text, sizeof text - 1);
-    close(status);
-    text[got > 0 ? got : 0] = '\0';
-    const char *line = strstr(text, "\nTgid:");
-    return line == NULL ? -1 : (pid_t)atoi(line + 6);
 }
 
 /* The thread itself from Linux 6.9 on, because it can outlive the first of its process. */
@@ -550,7 +605,10 @@ static int connect_socket(int questions, const struct seccomp_notif *question, i
             return errno;
         struct stat status;
         /* As for one whose program has ended: programs then start another, and in this sandbox nobody is behind either. */
-        int error = fstat(file, &status) != 0 ? errno : !S_ISSOCK(status.st_mode) || !is_made_here(&status) ? ECONNREFUSED : 0;
+        struct statfs disk;
+        int error = fstat(file, &status) != 0 || fstatfs(file, &disk) != 0 ? errno
+            : !S_ISSOCK(status.st_mode) || (disk.f_type == OVERLAYFS_SUPER_MAGIC && !name_on_layer(file, &status)) || !is_made_here(&status)
+                ? ECONNREFUSED : 0;
         if (error == 0) {
             /* This very file, whatever is at the path by now. */
             size = (int)offsetof(struct sockaddr_un, sun_path) +
@@ -929,9 +987,87 @@ static _Noreturn void serve(pid_t command, int signals, int questions) {
     }
 }
 
+/* ---- A home folder that can be written ---- */
+
+static int open_folder(const char *path) {
+    int folder = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+    if (folder < 0)
+        fail(path);
+    return folder;
+}
+
+/*
+ * Keeps a layer over the home folder mounted, in a mount namespace bubblewrap made for this process, until its input ends. What is read
+ * comes from the home folder and what is written goes to another. It is not mounted over the home folder itself: a folder in there that the
+ * sandbox was given would be taken from the layer too, and what is written to it would not arrive.
+ *
+ * Every command of the sandbox enters this namespace. A layer of its own for each, over the same two folders, is not defined.
+ */
+static _Noreturn void hold_layer(const char *path);
+
+static _Noreturn void hold_home(char *folders[]) {
+    /* By number, because a path may have characters that separate the options. */
+    char options[200];
+    snprintf(options, sizeof options, "userxattr,lowerdir=/proc/self/fd/%d,upperdir=/proc/self/fd/%d,workdir=/proc/self/fd/%d",
+        open_folder(folders[0]), open_folder(folders[1]), open_folder(folders[2]));
+    if (mount("overlay", folders[3], "overlay", MS_NOSUID | MS_NODEV, options) != 0)
+        fail("cannot make a layer over the home folder");
+    hold_layer(folders[3]);
+}
+
+static _Noreturn void hold_layer(const char *path) {
+    struct statvfs layer;
+    struct stat root;
+    if (statvfs(path, &layer) != 0 || stat(path, &root) != 0)
+        fail(path);
+    if (layer.f_flag & ST_RDONLY) {
+        errno = EROFS;
+        fail("cannot make a layer over the home folder");
+    }
+    /* In a container a sandbox sees this process in /proc, and through it the files without what hides some of them. */
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0)
+        fail("cannot protect the home folder");
+    printf("%d %llu\n", getpid(), (unsigned long long)root.st_dev);
+    fflush(stdout);
+    char nothing;
+    while (read(STDIN_FILENO, &nothing, 1) < 0 && errno == EINTR)
+        ;
+    _exit(0);
+}
+
+/* Becomes the program, in the namespace of the process that holds the home folder. */
+static _Noreturn void with_home(const char *holder, const char *device, const char *layer, char *program[]) {
+    char path[64], directory[PATH_MAX];
+    struct stat own, other, root;
+    if (!getcwd(directory, sizeof directory))
+        fail("getcwd");
+    int process = (int)syscall(SYS_pidfd_open, atoi(holder), 0);
+    snprintf(path, sizeof path, "/proc/%d/ns/user", atoi(holder));
+    if (process < 0 || stat("/proc/self/ns/user", &own) != 0 || stat(path, &other) != 0)
+        fail("the sandbox's home folder is gone");
+    if (setns(process, CLONE_NEWNS | (own.st_ino == other.st_ino ? 0 : CLONE_NEWUSER)) != 0)
+        fail("cannot use the sandbox's home folder");
+    /* A number is used again, and without the layer the home folder itself would be written. */
+    if (stat(layer, &root) != 0 || root.st_dev != strtoull(device, NULL, 10)) {
+        errno = ENOENT;
+        fail("the sandbox's home folder is gone");
+    }
+    if (chdir(directory) != 0)
+        fail(directory);
+    close(process);
+    execvp(program[0], program);
+    fail(program[0]);
+}
+
 int main(int argc, char *argv[]) {
     if (argc == 2 && strcmp(argv[1], "--check") == 0)
         return 0;
+    if (argc == 6 && strcmp(argv[1], "--hold-home") == 0)
+        hold_home(&argv[2]);
+    if (argc == 3 && strcmp(argv[1], "--hold-home") == 0)
+        hold_layer(argv[2]);
+    if (argc > 5 && strcmp(argv[1], "--with-home") == 0)
+        with_home(argv[2], argv[3], argv[4], &argv[5]);
 
     /* What was left open outside is not for the command. Kernels before 5.9 cannot do this; there it is only a pipe of bubblewrap's. */
     syscall(SYS_close_range, 3, ~0U, 0);
@@ -998,7 +1134,7 @@ int main(int argc, char *argv[]) {
         sigprocmask(SIG_SETMASK, &before, NULL);
         if (own_domain)
             enter_domain();
-        int asks = is_asked(), questions = restrict_command();
+        int asks = is_asked(), questions = restrict_command(getppid());
         if (asks && questions >= 0)
             hand_over(way[1], questions);
         execvp(command_line[0], command_line);

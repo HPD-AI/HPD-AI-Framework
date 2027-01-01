@@ -355,6 +355,10 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 "debug_project_evaluation_failed",
                 $"The selected environment could not start .NET project evaluation ({exception.GetType().Name}).");
         }
+        if (result.ExitCode is 127)
+            throw new DebugStartPlanningException(
+                "debug_project_evaluation_failed",
+                "'dotnet' was not found on the PATH where the agent works, and is needed to read a .NET project.");
         if (result.CompletionKind is not (ProcessCompletionKind.Completed or ProcessCompletionKind.Exited) ||
             result.ExitCode is not 0)
             throw new DebugStartPlanningException(

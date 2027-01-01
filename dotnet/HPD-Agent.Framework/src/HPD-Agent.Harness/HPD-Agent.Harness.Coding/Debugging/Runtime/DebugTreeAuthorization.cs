@@ -49,12 +49,10 @@ public sealed record DebugTreeAuthorization
     public required long EnvironmentRevision { get; init; }
     public required WorkspaceContentIdentity WorkspaceContent { get; init; }
     public required long PolicyRevision { get; init; }
-    public required long EndpointCatalogRevision { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
     public required string WorkingDirectoryScope { get; init; }
     public string? ToolLocationIdentity { get; init; }
     public string? ProcessProviderId { get; init; }
-    public string? EndpointId { get; init; }
     public required string AuthorizationScope { get; init; }
     public required DebugSemanticStartKind SemanticStartKind { get; init; }
     public required DebugAdapterStartMethod AdapterStartMethod { get; init; }
@@ -88,11 +86,9 @@ public sealed record DebugTreeAuthorization
             : EnvironmentRevision != plan.EnvironmentRevision ? "environment-revision"
             : WorkspaceContent != runtime.Workspace.Content ? "workspace-content"
             : PolicyRevision != plan.PolicyRevision ? "policy-revision"
-            : EndpointCatalogRevision != plan.EndpointCatalogRevision ? "endpoint-catalog-revision"
             : !IsWithinWorkingDirectoryScope(plan.CanonicalWorkingDirectory, WorkingDirectoryScope) ? "working-directory"
             : !string.Equals(ToolLocationIdentity, plan.ToolProvenance?.LocationIdentity, StringComparison.Ordinal) ? "tool"
             : !string.Equals(ProcessProviderId, plan.ProcessProviderId, StringComparison.Ordinal) ? "process-provider"
-            : !string.Equals(EndpointId, plan.Transport.EndpointId, StringComparison.Ordinal) ? "endpoint"
             : !string.Equals(AuthorizationScope, plan.AuthorizationScope, StringComparison.Ordinal) ? "authorization-scope"
             : null;
         if (mismatch is not null)
@@ -129,12 +125,10 @@ public sealed record DebugTreeAuthorization
             EnvironmentRevision = plan.EnvironmentRevision,
             WorkspaceContent = runtime.Workspace.Content,
             PolicyRevision = plan.PolicyRevision,
-            EndpointCatalogRevision = plan.EndpointCatalogRevision,
             CanonicalWorkingDirectory = plan.CanonicalWorkingDirectory,
             WorkingDirectoryScope = options.WorkingDirectoryScope ?? plan.CanonicalWorkingDirectory,
             ToolLocationIdentity = plan.ToolProvenance?.LocationIdentity,
             ProcessProviderId = plan.ProcessProviderId,
-            EndpointId = plan.Transport.EndpointId,
             AuthorizationScope = plan.AuthorizationScope,
             SemanticStartKind = semanticStartKind,
             AdapterStartMethod = plan.Method,
