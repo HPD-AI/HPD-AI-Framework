@@ -49,9 +49,9 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
     /// <summary>The folders in which the unit's processes look for programs first.</summary>
     public IReadOnlyList<string> Programs => _programs.Searched;
 
-    /// <summary>The AppContainer for a process, and the port in it that leads to the filter.</summary>
+    /// <summary>The AppContainer for a process, its home folder, and the port in it that leads to the filter.</summary>
     [SupportedOSPlatform("windows")]
-    public async Task<(WindowsAppContainerProfile Profile, int? WayOut)> EnterAsync(int? filterPort, CancellationToken cancellationToken)
+    public async Task<(WindowsAppContainerProfile Profile, WindowsSandboxHome Home, int? WayOut)> EnterAsync(int? filterPort, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -60,7 +60,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             if (!_containers.TryGetValue(filterPort ?? NoFilter, out var container))
                 _containers[filterPort ?? NoFilter] = container = new Container(_roots, _programs.Needed);
             if (filterPort is not { } port)
-                return (container.Profile, null);
+                return (container.Profile, container.Home, null);
 
             if (container.Relay is { Ended: true } ended)
             {
@@ -69,7 +69,7 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             }
 
             container.Relay ??= await WindowsNetworkRelay.StartAsync(container.Profile, port, cancellationToken).ConfigureAwait(false);
-            return (container.Profile, container.Relay.Port);
+            return (container.Profile, container.Home, container.Relay.Port);
         }
         finally
         {
@@ -175,6 +175,11 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
 
         public WindowsAppContainerProfile Profile { get; }
 
+        private WindowsSandboxHome? _home;
+
+        /// <summary>Made for the first process.</summary>
+        public WindowsSandboxHome Home => _home ??= new WindowsSandboxHome(Profile);
+
         public WindowsNetworkRelay? Relay { get; set; }
 
         public void Dispose()
@@ -188,6 +193,8 @@ internal sealed class WindowsUnitWorkspaces : IDisposable
             }
 
             _grants.Clear();
+            try { _home?.Dispose(); }
+            catch (Exception error) { failures.Add(error); }
             Profile.Dispose();
             if (failures.Count > 0)
                 throw new AggregateException(failures);

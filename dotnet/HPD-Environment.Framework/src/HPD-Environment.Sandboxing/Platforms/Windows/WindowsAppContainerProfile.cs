@@ -16,6 +16,9 @@ internal sealed partial class WindowsAppContainerProfile : IDisposable
         Marshal.ThrowExceptionForHR(CreateAppContainerProfile(_name, _name, _name, IntPtr.Zero, 0, out _sid));
     }
 
+    /// <summary>By which Windows names its folders.</summary>
+    public string Name => _name;
+
     internal IntPtr SidPointer => _sid != IntPtr.Zero ? _sid : throw new ObjectDisposedException(nameof(WindowsAppContainerProfile));
     /// <summary><see cref="WindowsSandboxCapability"/>, as long as the profile.</summary>
     internal IntPtr CapabilityPointer => _sid != IntPtr.Zero ? _capability.DangerousGetHandle() : throw new ObjectDisposedException(nameof(WindowsAppContainerProfile));

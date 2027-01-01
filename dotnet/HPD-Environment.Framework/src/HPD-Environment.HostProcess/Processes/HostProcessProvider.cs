@@ -10,6 +10,7 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Sandboxing;
 using HPD.Environment.HostProcess.Sessions;
 using HPD.Environment.Sandboxing.Network;
+using HPD.Environment.Sandboxing.Platforms.MacOS;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
@@ -102,8 +103,8 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
                 : handle.OwnContainers = new WindowsUnitWorkspaces([]);
             try
             {
-                var (profile, wayOut) = await workspaces.EnterAsync(filterPort, cancellationToken).ConfigureAwait(false);
-                await handle.StartAppContainerAsync(appContainerPlan, profile, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
+                var (profile, home, wayOut) = await workspaces.EnterAsync(filterPort, cancellationToken).ConfigureAwait(false);
+                await handle.StartAppContainerAsync(appContainerPlan, profile, home, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
@@ -187,8 +188,8 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             {
                 FileName = command.FileName,
                 Arguments = command.ArgumentList,
-                Environment = WithHome(spec, WithPrograms(
-                    MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs)),
+                Environment = WithCaches(spec, plan.Plan, WithHome(spec, WithPrograms(
+                    MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs))),
             },
             ProviderExtensions = spec.ProviderExtensions.Concat(plan.ProviderExtensions).ToArray(),
         }, command.UseWindowsAppContainer ? plan.Plan : null, command.WindowsFilterPort);
@@ -217,6 +218,28 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             {
                 ["HOME"] = environment.GetValueOrDefault("TMPDIR")?.TrimEnd('/') is { Length: > 0 } temporary ? temporary : "/tmp",
             };
+
+    /// <summary>A place for the caches of build tools on macOS, where the home folder can only be read. What the application or the command sets stays.</summary>
+    private static IReadOnlyDictionary<string, string?> WithCaches(
+        ProcessInvocationSpec spec, SandboxIsolationPlan plan, IReadOnlyDictionary<string, string?> environment)
+    {
+        if (!OperatingSystem.IsMacOS() || SandboxPrivateTemp.Read(plan) is not { } privateTemp || environment.ContainsKey("HOME"))
+            return environment;
+        var given = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
+        foreach (var (name, value) in MacBuildCaches.Variables(
+            Directory.CreateDirectory(SandboxPrivateTemp.Caches(privateTemp)).FullName,
+            System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), Ask, plan.Network.Mode is NetworkEgressMode.Unrestricted))
+        {
+            if (Ask(name) is null)
+                given[name] = value;
+        }
+
+        return given;
+
+        string? Ask(string name) => environment.TryGetValue(name, out string? set) ? set ?? ""
+            : !spec.Isolation.Environment.StripUnlistedVariables || spec.Isolation.Environment.AllowedVariables.Contains(name, StringComparer.Ordinal)
+                ? System.Environment.GetEnvironmentVariable(name) : null;
+    }
 
     private static IReadOnlyDictionary<string, string?> MergeEnvironment(
         IReadOnlyDictionary<string, string?> invocation,
@@ -306,7 +329,6 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     private readonly object _captureLock = new();
     private Process? _process;
     private WindowsRestrictedProcess? _restricted;
-    private IDisposable? _appContainerWorkspace;
     private Task? _pump;
     private DateTimeOffset _startedAt;
     private long _stdoutObserved;
@@ -356,6 +378,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     public ResourceRef<ProcessInvocation>? Resource => null;
 
     public ProcessInvocationSpec Spec => _spec;
+
+    private bool _inAppContainer;
 
     /// <summary>The unit desktop this process starts on, when the unit has one (Windows).</summary>
     internal string? SharedDesktop { get; set; }
@@ -453,7 +477,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsAppContainerProfile profile, IReadOnlyList<string> paths,
+    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsAppContainerProfile profile, WindowsSandboxHome home, IReadOnlyList<string> paths,
         IReadOnlyList<string> programs, int? wayOut, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -466,6 +490,11 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             string name = (string)entry.Key;
             if (Has(name))
                 environment[name] = (string)entry.Value!;
+        }
+        foreach (var (name, value) in home.Variables())
+        {
+            if (!_spec.Isolation.Environment.AllowedVariables.Contains(name, VariableNames) || !environment.ContainsKey(name))
+                environment[name] = value;
         }
         foreach (var (name, value) in _spec.Command.Environment)
         {
@@ -482,7 +511,6 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         environment["SystemRoot"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows);
-        environment["LOCALAPPDATA"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATH", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
             environment.TryAdd("PATH", string.Join(Path.PathSeparator, System.Environment.SystemDirectory,
@@ -504,9 +532,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             if (paths.Count == 0 && !string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
                 throw new PlatformNotSupportedException("Bind the live workspace before specifying an AppContainer working directory.");
 
-            var scratch = WindowsSandboxWorkspace.Create(profile.Sid);
-            _appContainerWorkspace = scratch;
-            string workspacePath = scratch.Path;
+            string workspacePath = home.Temporary;
             if (paths.Count > 0)
             {
                 string requested = string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory)
@@ -516,9 +542,6 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                     ?? throw new UnauthorizedAccessException("The working directory is outside the bound workspaces.");
                 workspacePath = WindowsSandboxWorkspace.ResolveDirectory(root, requested);
             }
-            environment["TEMP"] = scratch.Path;
-            environment["TMP"] = scratch.Path;
-
             string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, paths, environment, programs);
             var arguments = _spec.Command.Arguments.ToArray();
             // Windows PowerShell can initialize its provider location at the drive root inside AppContainer.
@@ -532,6 +555,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             }
             (executable, string commandLine) = WindowsCommandLine(executable, arguments);
             cancellationToken.ThrowIfCancellationRequested();
+            _inAppContainer = true;
             var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workspacePath,
                 environment, _spec.Io.MergeStandardError, profile, SharedDesktop);
             await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
@@ -776,7 +800,6 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     {
         try
         {
-            Interlocked.Exchange(ref _appContainerWorkspace, null)?.Dispose();
         }
         finally
         {
@@ -983,18 +1006,28 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         Process process,
         ProcessCompletionKind completionKind,
         DateTimeOffset exitedAt,
-        bool outputDrainTimedOut) =>
-        new()
+        bool outputDrainTimedOut)
+    {
+        int? exitCode = ReadExitCode(process);
+        var output = CreateCapturedOutput(outputDrainTimedOut);
+        return new()
         {
             SystemProcessId = process.Id,
             ProviderProcessId = process.Id.ToString(),
-            ExitCode = ReadExitCode(process),
+            ExitCode = exitCode,
             CompletionKind = completionKind,
             StartedAt = _startedAt,
             ExitedAt = exitedAt,
             Duration = exitedAt - _startedAt,
-            Output = CreateCapturedOutput(outputDrainTimedOut),
+            Output = output,
+            Diagnostics = OperatingSystem.IsWindows() && _inAppContainer && completionKind is ProcessCompletionKind.Exited &&
+                WindowsSandboxReadiness.Explain(Text(output.Stdout) + Text(output.Stderr)) is { } closed
+                ? [new Condition("SandboxNotPrepared", ConditionStatus.True, "DeveloperToolsClosed", closed, exitedAt, new ResourceGeneration(0), DiagnosticSeverity.Warning)]
+                : [],
         };
+
+        static string Text(ProcessStreamOutput stream) => System.Text.Encoding.UTF8.GetString(stream.CapturedBytes.Span);
+    }
 
     private ProcessCapturedOutput CreateCapturedOutput(bool outputDrainTimedOut)
     {

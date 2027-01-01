@@ -35,14 +35,34 @@ internal static class SandboxPrivateTemp
 
     public static string VarTmp(string root) => Path.Combine(root, "var-tmp");
 
+    /// <summary>What build tools download and compile, on macOS (<see cref="Platforms.MacOS.MacBuildCaches"/>).</summary>
+    public static string Caches(string root) => Path.Combine(root, "caches");
+
     /// <summary>Deletes them, and on Linux what the unit wrote in its home folder.</summary>
     public static void Delete(string root)
     {
         if (!OperatingSystem.IsWindows())
             LinuxHomeLayer.Delete(root);
+        if (!OperatingSystem.IsWindows())
+            OpenForDeletion(Caches(root));
         try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Go takes the right to write away from the folders of each module it has downloaded, and then nothing in them can be deleted.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void OpenForDeletion(string folder)
+    {
+        try
+        {
+            if (!Directory.Exists(folder) || new DirectoryInfo(folder).LinkTarget is not null)
+                return;
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            foreach (string inner in Directory.EnumerateDirectories(folder))
+                OpenForDeletion(inner);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     public static ProviderExtensionData Extension(string root) =>

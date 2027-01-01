@@ -619,7 +619,12 @@ Load them again from a file, with `TrainingState.Load` or `Module.Load`, or star
 memory and have every failed run change nothing, say so to the step:
 
 ```csharp
-var careful = new Step(body, keepOnFailure: true);
+var careful = new Step(x =>
+{
+    var loss = Losses.YesNo(x[0] | scored, x[1]);
+    falling.Update(Gradients.Of(loss));
+    return [loss];
+}, keepOnFailure: true);
 ```
 
 Weights that a placement keeps in the computer's memory are not written over, and neither are any in a step that calls an

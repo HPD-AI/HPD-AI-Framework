@@ -538,7 +538,8 @@ public sealed class WindowsProcessIsolationBackendTests
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var profile = new WindowsAppContainerProfile();
-        await invocation.StartAppContainerAsync(plan, profile, [], programs: [], wayOut: null, timeout.Token);
+        using var home = new WindowsSandboxHome(profile);
+        await invocation.StartAppContainerAsync(plan, profile, home, [], programs: [], wayOut: null, timeout.Token);
         var result = await invocation.WaitAsync(timeout.Token);
         result.ExitCode.Should().Be(0);
         System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim().Should().Be("HPD_OK");

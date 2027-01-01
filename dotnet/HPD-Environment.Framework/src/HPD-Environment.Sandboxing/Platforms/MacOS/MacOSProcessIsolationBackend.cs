@@ -130,6 +130,11 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
             httpProxyPort: httpProxyPort,
             socksProxyPort: socksProxyPort);
 
+        // Go and .NET ask it whether a certificate is good. It can be made to fetch addresses for a program, past the filter, so a sandbox that
+        // may not reach all of the internet does without.
+        if (plan.Network.Mode == NetworkEgressMode.Unrestricted)
+            builder.AllowTrustdLookup();
+
         if (plan.Interactive.AllowLocalBinding)
             builder.AllowLocalBinding();
 
@@ -198,6 +203,9 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         {
             foreach (var (name, value) in ProxyVariables.At(httpProxyPort.Value))
                 environment[name] = value;
+            // .NET otherwise writes this machine's address as one of IPv6, which the profile does not know as "localhost". All that goes out goes
+            // through the filter, so nothing is lost.
+            environment["DOTNET_SYSTEM_NET_DISABLEIPV6"] = "1";
         }
 
         if (socksProxyPort.HasValue)

@@ -5,7 +5,7 @@ using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 
-public sealed class WindowsSandboxSetupTests
+public sealed class WindowsSandboxSetupTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact]
     public void ACapability_HasTheIdentityThatWindowsGivesItsName() =>
@@ -45,8 +45,10 @@ public sealed class WindowsSandboxSetupTests
         if (!OperatingSystem.IsWindows())
             return;
         // Not where Windows lets every AppContainer read, as Program Files, but in a folder of its own.
-        string[] tools = [.. new[] { "python.exe", "node.exe" }.Select(program =>
-            System.Environment.GetEnvironmentVariable("PATH")!.Split(';').First(folder => File.Exists(Path.Combine(folder, program))))];
+        string[] tools = [.. new[] { "python.exe", "node.exe", "go.exe" }.Select(program =>
+            System.Environment.GetEnvironmentVariable("PATH")!.Split(';').First(folder => File.Exists(Path.Combine(folder, program))))
+            // Go's tools are beside the folder with its program.
+            .Select(static folder => Path.GetFileName(folder) == "bin" ? Path.GetDirectoryName(folder)! : folder)];
         var project = Directory.CreateDirectory(Path.Combine(
             System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), $"hpd-tools-{Guid.NewGuid():N}"));
         try
@@ -62,12 +64,17 @@ public sealed class WindowsSandboxSetupTests
             string others = await OthersAsync();
             string setup = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
             string prepared, again, othersThen;
+            Dictionary<string, (int? Exit, string Said)> built;
             IReadOnlyList<string> missing;
             try
             {
                 missing = WindowsSandboxSetup.Missing();
                 prepared = await ReportAsync(project.FullName);
                 othersThen = await OthersAsync();
+                BuildTools.Write(project.FullName);
+                await using (var session = await new LocalEnvironment(project.FullName) { AllowEscape = false, Internet = BuildTools.Packages }
+                    .OpenAsync(new EnvironmentOpenRequest { RuntimeId = "build" }))
+                    built = await BuildTools.RunAsync(await session.ForAgentAsync(new()), project.FullName);
                 again = await PowerShellAsync(WindowsSandboxSetup.Script(tools));
             }
             finally
@@ -75,7 +82,11 @@ public sealed class WindowsSandboxSetupTests
                 setup += await PowerShellAsync(WindowsSandboxSetup.RemoveScript());
             }
 
-            string all = $"Tools: {string.Join("; ", tools)}\nBefore: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}\nOthers before: {others}\nand then: {othersThen}";
+            string all = $"Tools: {string.Join("; ", tools)}\nBefore: {string.Join("; ", before)}\n{unprepared}\nSetup: {setup}\n{again}\nPrepared, missing: {string.Join("; ", missing)}\n{prepared}\nOthers before: {others}\nand then: {othersThen}\nBuilt: {BuildTools.Report(built)}";
+            output.WriteLine(all);
+            Assert.Contains("hpd-session-launcher sandbox setup", unprepared, StringComparison.Ordinal);
+            Assert.DoesNotContain("hpd-session-launcher", prepared, StringComparison.Ordinal);
+            Assert.True(built.Values.All(static tool => tool.Exit == 0), all);
             Assert.True(others == othersThen && others.Contains("users 0", StringComparison.Ordinal), all);
             Assert.True(before.Count > 0 && missing.Count == 0 && WindowsSandboxSetup.Missing().Count == before.Count, all);
             Assert.True(prepared.Contains("nul: 0", StringComparison.Ordinal) && prepared.Contains("git version", StringComparison.Ordinal) &&
@@ -123,7 +134,8 @@ public sealed class WindowsSandboxSetupTests
             });
             report.AppendLine($"{name}: {result.ExitCode}")
                 .AppendLine(Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span))
-                .AppendLine(Encoding.UTF8.GetString(result.Output.Stderr.CapturedBytes.Span));
+                .AppendLine(Encoding.UTF8.GetString(result.Output.Stderr.CapturedBytes.Span))
+                .AppendLine(string.Concat(result.Diagnostics.Select(static condition => condition.Message)));
         }
 
         return report.ToString();
