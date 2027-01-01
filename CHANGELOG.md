@@ -226,6 +226,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - A program that stops while the agent asks for its threads stays stopped. The debugger's answer could be older than the stop, and the thread that had stopped was forgotten for good.
 - A model that calls an open tool group again, such as `CodingToolHarness`, is told so and which tools to call. Its call was taken out of the messages it sees, so that it made the same call again and again.
 - The language servers `jdtls`, `kotlin-lsp`, `haskell-language-server` and `elixir-ls` work in a sandbox, now that it can write in the home folder. Where the home folder can only be read, a server still gets another place for its cache, except `elixir-ls`, which has its own parts in the usual one (`LanguageServerTraits.KeepsPartsInCache`).
+- `biome` starts in a sandbox on macOS. It wanted a folder for its log in the home folder, which can only be read there.
 - On Windows an agent is told where a language server or debugger is that its sandbox cannot see, and what the application has to do. It read "not on the PATH", although the tool was installed.
 - A language server that has just finished its work is no longer taken, for an instant, as one that has been idle for long. Its old answer, often "no errors", then counted as its last word.
 - A language server that does not answer the last question about a file in time is no longer taken at its word from before, which could be "no errors" from a time when it still read the project.

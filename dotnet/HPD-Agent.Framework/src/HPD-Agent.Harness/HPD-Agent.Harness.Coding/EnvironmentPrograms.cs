@@ -120,8 +120,11 @@ internal static class EnvironmentPrograms
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
-            // Go asks for its own on macOS.
-            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            // On macOS, where XDG_CACHE_HOME means nothing to most, Go and Biome ask for their own.
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build", ["BIOME_LOG_PATH"] = cache + "/biome-logs",
+            }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself.

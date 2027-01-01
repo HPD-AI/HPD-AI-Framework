@@ -66,7 +66,8 @@ public sealed class LanguageServerEnvironmentProcessTests
         var environment = servers.Started.Single().Spec.Command.Environment;
         environment.ContainsKey("XDG_CACHE_HOME").Should().Be(given);
         if (given)
-            environment.Should().Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build");
+            environment.Should().Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build")
+                .And.Contain("BIOME_LOG_PATH", "/tmp/hpd-cache/biome-logs");
     }
 
     [Theory]
