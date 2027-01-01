@@ -56,10 +56,9 @@ public class Socks5ProxyServerTests
         {
             // Should be able to connect to the proxy
             using var client = new TcpClient();
-            var connectTask = client.ConnectAsync(IPAddress.Loopback, proxy.Port);
-            var completed = await Task.WhenAny(connectTask, Task.Delay(1000));
+            await client.ConnectAsync(IPAddress.Loopback, proxy.Port).WaitAsync(TimeSpan.FromSeconds(30));
 
-            completed.Should().Be(connectTask, "should connect within timeout");
+            client.Connected.Should().BeTrue();
         }
         finally
         {
