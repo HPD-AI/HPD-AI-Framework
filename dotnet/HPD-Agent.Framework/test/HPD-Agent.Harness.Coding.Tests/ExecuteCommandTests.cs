@@ -500,6 +500,28 @@ public sealed class ExecuteCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteCommand_TellsWhatTheEnvironmentKnowsOfAFailure()
+    {
+        var runner = new FakeProcessProvider
+        {
+            Result = CreateResult(stdout: "", stderr: "denied", exitCode: 1) with
+            {
+                Diagnostics =
+                [
+                    new("SandboxNotPrepared", ConditionStatus.True, "Closed", "The user opens it once.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Warning),
+                    new("Other", ConditionStatus.True, "Fine", "Nothing to say.", DateTimeOffset.UtcNow, new ResourceGeneration(0), DiagnosticSeverity.Info),
+                ],
+            },
+        };
+
+        var result = (await CodingHarnessTestFactory.Create().ExecuteCommandCore(
+            context: CreateContext(runner), command: "git status", timeoutMilliseconds: 1_000)).ToString();
+
+        result.Should().Contain("<environment_note>The user opens it once.</environment_note>");
+        result.Should().NotContain("Nothing to say.");
+    }
+
+    [Fact]
     public async Task ExecuteCommand_ForegroundRun_UsesProcessProviderAndFormatsOutput()
     {
         var runner = new FakeProcessProvider

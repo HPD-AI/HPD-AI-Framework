@@ -1053,6 +1053,10 @@ public partial class CodingToolHarness
             writer.WriteEndElement();
         }
 
+        // What the place the command ran in knows of the failure, and the command does not.
+        foreach (var condition in result.Diagnostics.Where(static condition => condition.Severity >= DiagnosticSeverity.Warning))
+            writer.WriteElementString("environment_note", condition.Message);
+
         writer.WriteEndElement();
         writer.Flush();
         return new ExecuteCommandResult

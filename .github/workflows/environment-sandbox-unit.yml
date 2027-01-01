@@ -166,6 +166,7 @@ jobs:
           dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
+        env: { HPD_BUILD_TOOLS: "1" }
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}
