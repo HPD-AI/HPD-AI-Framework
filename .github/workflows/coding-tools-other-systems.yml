@@ -50,9 +50,16 @@ jobs:
             11.0.x
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
-      # Node before 24.24 hangs in the Windows sandbox when it starts a program.
-      - uses: actions/setup-node@v4
-        with: { node-version: "24", check-latest: true }
+      # Node before 27 hangs in the Windows sandbox when it starts a program and reads what it says.
+      - name: A Node that can start programs in the sandbox (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "node-v27.0.0-alpha.0.6.0-win-x64"
+          Invoke-WebRequest "https://nodejs.org/dist/v27.0.0-alpha.0.6.0/$name.zip" -OutFile "$env:RUNNER_TEMP\node.zip"
+          Expand-Archive "$env:RUNNER_TEMP\node.zip" "$env:RUNNER_TEMP\node27"
+          "$env:RUNNER_TEMP\node27\$name" >> $env:GITHUB_PATH
+          & "$env:RUNNER_TEMP\node27\$name\node.exe" --version
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
       - if: matrix.group == 'apps' || matrix.group == 'debuggers'
