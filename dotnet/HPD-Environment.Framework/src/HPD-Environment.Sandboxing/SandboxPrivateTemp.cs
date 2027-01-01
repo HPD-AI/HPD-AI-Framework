@@ -3,6 +3,7 @@ namespace HPD.Environment.Sandboxing;
 using System.Text;
 using HPD.Environment.Contracts;
 using HPD.Environment.Sandboxing.Platforms.Linux;
+using HPD.Environment.Sandboxing.Platforms.MacOS;
 
 /// <summary>
 /// The temporary directory of one execution unit, created with the unit and deleted with it. On Linux every
@@ -28,6 +29,8 @@ internal static class SandboxPrivateTemp
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+        if (OperatingSystem.IsMacOS())
+            MacBuildCaches.Prepare(Caches(root), System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile));
         return root;
     }
 
@@ -35,7 +38,7 @@ internal static class SandboxPrivateTemp
 
     public static string VarTmp(string root) => Path.Combine(root, "var-tmp");
 
-    /// <summary>What build tools download and compile, on macOS (<see cref="Platforms.MacOS.MacBuildCaches"/>).</summary>
+    /// <summary>What build tools download and compile, on macOS (<see cref="MacBuildCaches"/>).</summary>
     public static string Caches(string root) => Path.Combine(root, "caches");
 
     /// <summary>Deletes them, and on Linux what the unit wrote in its home folder.</summary>

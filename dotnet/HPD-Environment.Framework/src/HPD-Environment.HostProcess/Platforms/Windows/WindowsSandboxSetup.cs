@@ -12,7 +12,7 @@ namespace HPD.Environment.HostProcess;
 /// restarts, so a task sets it at each start.</item>
 /// <item>The attributes of each drive's top folder and of the folder with the users: that they are there, not what is in them. The folders
 /// below them, down to a project, a sandbox opens itself.</item>
-/// <item>Folders with tools, if some are named, to read and to run.</item>
+/// <item>Folders with tools, if some are named, to read and to run, and that the folders above them are there.</item>
 /// </list>
 /// All of it is given to a capability that only our sandboxes have (<see cref="Capability"/>), not to other apps.
 /// </summary>
@@ -77,6 +77,7 @@ public static class WindowsSandboxSetup
         $dir = Join-Path $env:ProgramFiles 'HPD'
         $atStart = Join-Path $dir 'sandbox-devices.ps1'
         $read = Join-Path $dir 'sandbox-folders.txt'
+        $above = Join-Path $dir 'sandbox-folders-above.txt'
         $seen = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -in 'NTFS', 'ReFS' } | ForEach-Object { $_.Name })
         $seen += (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
         """;
@@ -114,7 +115,7 @@ public static class WindowsSandboxSetup
         s.AppendLine($"Register-ScheduledTask -TaskPath '\\HPD\\' -TaskName '{TaskName}' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $principal -Settings $settings -Force | Out-Null");
         s.AppendLine();
         s.AppendLine("# 2. That each drive's top folder and the folder with the users are there, not what is in them.");
-        s.AppendLine($"foreach ($folder in $seen) {{ [HpdEntries]::Set($folder, $capability, {WindowsAccess.SeeAttributes}) }}");
+        s.AppendLine($"foreach ($folder in $seen) {{ [HpdEntries]::Set($folder, $capability, {WindowsAccess.SeeAttributesForGood}) }}");
         if (tools is { Count: > 0 })
         {
             s.AppendLine();
@@ -127,6 +128,17 @@ public static class WindowsSandboxSetup
                 s.AppendLine($"if ($LASTEXITCODE -ne 0) {{ throw ('Could not open ' + {literal}) }}");
                 s.AppendLine($"if (-not ((Test-Path $read) -and ((Get-Content -Encoding UTF8 $read) -contains {literal}))) {{ Add-Content -Encoding UTF8 -Path $read -Value {literal} }}");
             }
+
+            s.AppendLine();
+            s.AppendLine("# 4. That the folders above them are there, which Node.js asks for each.");
+            s.AppendLine("$opened = @(Get-Content -Encoding UTF8 $read)");
+            s.AppendLine("foreach ($tool in $opened) {");
+            s.AppendLine("  for ($folder = Split-Path -Parent $tool; $folder; $folder = Split-Path -Parent $folder) {");
+            s.AppendLine("    if ($opened -contains $folder -or $seen -contains $folder -or -not (Test-Path -LiteralPath $folder)) { continue }");
+            s.AppendLine($"    [HpdEntries]::Set($folder, $capability, {WindowsAccess.SeeAttributesForGood})");
+            s.AppendLine("    if (-not ((Test-Path $above) -and ((Get-Content -Encoding UTF8 $above) -contains $folder))) { Add-Content -Encoding UTF8 -Path $above -Value $folder }");
+            s.AppendLine("  }");
+            s.AppendLine("}");
         }
 
         s.AppendLine();
@@ -154,7 +166,10 @@ public static class WindowsSandboxSetup
         s.AppendLine("    }");
         s.AppendLine("  }");
         s.AppendLine("}");
-        s.AppendLine("Remove-Item -Force -ErrorAction SilentlyContinue -Path $atStart, $read");
+        s.AppendLine("if (Test-Path $above) {");
+        s.AppendLine("  foreach ($folder in Get-Content -Encoding UTF8 $above) { if (Test-Path -LiteralPath $folder) { [HpdEntries]::Set($folder, $capability, 0) } }");
+        s.AppendLine("}");
+        s.AppendLine("Remove-Item -Force -ErrorAction SilentlyContinue -Path $atStart, $read, $above");
         s.AppendLine("Write-Output 'Taken back.'");
         return s.ToString();
     }

@@ -21,7 +21,7 @@ public sealed class WindowsSandboxSetupTests(Xunit.Abstractions.ITestOutputHelpe
         Assert.Contains(WindowsSandboxSetup.Capability, script, StringComparison.Ordinal);
         Assert.DoesNotContain("S-1-15-2-1", script, StringComparison.Ordinal);
         Assert.Contains(@"icacls.exe 'C:\Users\it''s me\tools' /grant", script, StringComparison.Ordinal);
-        foreach (string part in new[] { "sandbox-devices.ps1", "sandbox-folders.txt", "Devices for HPD sandboxes", @"\\.\NUL", @"\\.\MountPointManager" })
+        foreach (string part in new[] { "sandbox-devices.ps1", "sandbox-folders.txt", "sandbox-folders-above.txt", "Devices for HPD sandboxes", @"\\.\NUL", @"\\.\MountPointManager" })
         {
             Assert.Contains(part, script, StringComparison.Ordinal);
             Assert.Contains(part, WindowsSandboxSetup.RemoveScript(), StringComparison.Ordinal);
@@ -144,7 +144,7 @@ public sealed class WindowsSandboxSetupTests(Xunit.Abstractions.ITestOutputHelpe
     private static async Task<string> PowerShellAsync(string script)
     {
         string file = Path.Combine(Path.GetTempPath(), $"hpd-setup-{Guid.NewGuid():N}.ps1");
-        await File.WriteAllTextAsync(file, script);
+        await File.WriteAllTextAsync(file, script, Encoding.UTF8);
         try
         {
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",
@@ -153,7 +153,9 @@ public sealed class WindowsSandboxSetupTests(Xunit.Abstractions.ITestOutputHelpe
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
-            return $"exit {process.ExitCode} {await output} {await error}";
+            string said = $"exit {process.ExitCode} {await output} {await error}";
+            Assert.True(process.ExitCode == 0, said);
+            return said;
         }
         finally { File.Delete(file); }
     }

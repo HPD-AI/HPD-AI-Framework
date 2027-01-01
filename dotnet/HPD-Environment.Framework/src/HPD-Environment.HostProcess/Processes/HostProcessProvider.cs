@@ -227,10 +227,11 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             return environment;
         var given = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
         foreach (var (name, value) in MacBuildCaches.Variables(
-            Directory.CreateDirectory(SandboxPrivateTemp.Caches(privateTemp)).FullName,
+            SandboxPrivateTemp.Caches(privateTemp),
             System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), Ask, plan.Network.Mode is NetworkEgressMode.Unrestricted))
         {
-            if (Ask(name) is null)
+            // npm takes its own in capital letters too.
+            if (Ask(name) is null && (!name.StartsWith("npm_config_", StringComparison.Ordinal) || Ask(name.ToUpperInvariant()) is null))
                 given[name] = value;
         }
 

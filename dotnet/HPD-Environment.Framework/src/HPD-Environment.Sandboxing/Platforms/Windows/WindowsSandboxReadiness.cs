@@ -16,7 +16,10 @@ internal static class WindowsSandboxReadiness
             missing.Add("the names of drives, by which git finds the folder it is in");
         string system = Path.GetPathRoot(System.Environment.SystemDirectory)!;
         string users = Path.GetDirectoryName(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)) ?? system;
-        foreach (string folder in new[] { system, users }.Distinct(StringComparer.OrdinalIgnoreCase))
+        // Those that the setup opens. A drive may have come since.
+        var drives = DriveInfo.GetDrives().Where(static drive => drive is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" or "ReFS" })
+            .Select(static drive => drive.Name);
+        foreach (string folder in drives.Append(system).Append(users).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Has(folder, WindowsAccess.SeeAttributes))
                 missing.Add($"the attributes of {folder}, which Node.js reads");
