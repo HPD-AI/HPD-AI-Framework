@@ -155,26 +155,5 @@ public static class WindowsSandboxSetup
 
     /// <summary>What sandboxes on this machine still cannot use, in words, or nothing when the machine is ready. Needs no administrator.</summary>
     [SupportedOSPlatform("windows")]
-    public static IReadOnlyList<string> Missing()
-    {
-        var missing = new List<string>();
-        if (!Has(WindowsAccess.NullDevice, WindowsAccess.ReadAndWrite))
-            missing.Add("the null device (NUL), which git and Python open");
-        string system = Path.GetPathRoot(System.Environment.SystemDirectory)!;
-        string users = Path.GetDirectoryName(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)) ?? system;
-        foreach (string folder in new[] { system, users }.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (!Has(folder, WindowsAccess.SeeAttributes))
-                missing.Add($"the attributes of {folder}, which Node.js reads");
-        }
-
-        return missing;
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static bool Has(string path, int access)
-    {
-        try { return WindowsObjectAccess.Has(path, access, WindowsSandboxCapability.Sid, WindowsSandboxCapability.EveryAppContainer); }
-        catch (System.ComponentModel.Win32Exception) { return false; }
-    }
+    public static IReadOnlyList<string> Missing() => WindowsSandboxReadiness.Missing();
 }
