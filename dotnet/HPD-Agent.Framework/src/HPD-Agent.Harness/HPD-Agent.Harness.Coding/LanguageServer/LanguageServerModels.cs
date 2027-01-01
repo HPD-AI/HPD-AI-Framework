@@ -232,6 +232,7 @@ public sealed record LanguageServerLaunchDescriptor
     public LanguageServerTraits Traits { get; init; }
 
     public required string FileName { get; init; }
+    /// <summary><c>{temporary}</c> in one of them becomes the folder for temporary files where the server runs.</summary>
     public IReadOnlyList<string> Arguments { get; init; } = [];
     public IReadOnlyDictionary<string, string> Environment { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);

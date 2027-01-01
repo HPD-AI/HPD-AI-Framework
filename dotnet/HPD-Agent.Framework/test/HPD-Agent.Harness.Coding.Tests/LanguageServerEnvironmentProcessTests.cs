@@ -162,6 +162,26 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
+    public async Task ALongComplaint_KeepsItsBeginning_AndItsEnd()
+    {
+        var servers = new FakeLanguageServer(static (server, _, _) =>
+        {
+            server.Complain("cannot load such file -- racc");
+            for (int i = 0; i < 100; i++)
+                server.Complain($"\n\tfrom kernel_require.rb:{i}:in 'require'");
+            server.Complain("\nlast words");
+            server.End(1);
+        });
+        await using var service = await ServiceAsync(servers);
+
+        await OpenAsync(service).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        var message = (await service.GetStatusAsync()).Should().ContainSingle().Subject.Message;
+        message.Should().Contain("cannot load such file -- racc").And.Contain("[…]").And.EndWith("last words");
+        message!.Length.Should().BeLessThan(1300);
+    }
+
+    [Fact]
     public async Task AServer_ThatEndsAtItsStart_IsReportedWithWhatItSaid_AndNotLeftBehind()
     {
         var servers = new FakeLanguageServer(static (server, _, _) =>

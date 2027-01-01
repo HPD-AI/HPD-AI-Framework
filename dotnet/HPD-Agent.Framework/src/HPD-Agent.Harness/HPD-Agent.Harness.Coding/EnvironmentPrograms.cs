@@ -140,6 +140,16 @@ internal static class EnvironmentPrograms
         return said.StartsWith('d') ? none : new(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" };
     }
 
+    /// <summary>The folder for temporary files where the programs run; null when nothing there can tell.</summary>
+    internal static async ValueTask<string?> FindTemporaryFolderAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+    {
+        string said = OnWindows(processes)
+            ? await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "echo %TEMP%"], directory, cancellationToken).ConfigureAwait(false)
+            : await RunAsync(processes, "sh", ["-c", "printf '%s\\n' \"${TMPDIR:-/tmp}\""], directory, cancellationToken).ConfigureAwait(false);
+        return Lines(said) is [var folder, ..] ? folder.TrimEnd('/', '\\') : null;
+    }
+
     /// <summary>Whether programs are kept from making named pipes, other than under the one name that Windows has for a sandbox's own.</summary>
     internal static bool ArePipesForbidden(RuntimeProcessExecutionBinding processes) =>
         OnWindows(processes) && processes.Isolation.Mode is ProcessIsolationMode.Isolated;

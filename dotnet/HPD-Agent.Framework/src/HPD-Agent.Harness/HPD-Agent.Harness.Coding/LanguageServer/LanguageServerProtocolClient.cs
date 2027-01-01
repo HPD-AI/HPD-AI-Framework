@@ -181,6 +181,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (!_launchDescriptor.Traits.HasFlag(LanguageServerTraits.KeepsPartsInCache))
             foreach (var (name, value) in await EnvironmentPrograms.VariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
                 environment.TryAdd(name, value);
+        string[] arguments = [.. _launchDescriptor.Arguments];
+        if (arguments.Any(static argument => argument.Contains("{temporary}", StringComparison.Ordinal)))
+        {
+            var folder = await EnvironmentPrograms.FindTemporaryFolderAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false);
+            arguments = [.. arguments.Where(argument => folder is not null || !argument.Contains("{temporary}", StringComparison.Ordinal))
+                .Select(argument => argument.Replace("{temporary}", folder, StringComparison.Ordinal))];
+        }
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
                 new ProcessInvocationSpec
@@ -191,7 +198,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                     {
                         FileName = _launchDescriptor.FileName,
                         Arguments =
-                            _launchDescriptor.Arguments.ToArray(),
+                            arguments,
                         WorkingDirectory = workingDirectory,
                         Environment = environment,
                     },

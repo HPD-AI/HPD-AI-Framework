@@ -15,6 +15,8 @@ public sealed class BashLanguageServer;
 [LanguageServerLanguageIds(".lua", "lua")]
 [LanguageServerRootMarkers(".luarc.json", ".luarc.jsonc", ".luacheckrc", ".stylua.toml", "stylua.toml")]
 [LanguageServerExecutable("lua-language-server")]
+// Otherwise it writes both into the folder it is installed in.
+[LanguageServerArguments("--logpath={temporary}/hpd-lua/log", "--metapath={temporary}/hpd-lua/meta")]
 public sealed class LuaLanguageServer;
 
 /// <summary>Provides Terraform language intelligence.</summary>
