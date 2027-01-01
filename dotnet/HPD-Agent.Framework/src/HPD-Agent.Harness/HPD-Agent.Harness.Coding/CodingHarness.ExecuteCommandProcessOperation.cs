@@ -43,6 +43,9 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
     public ExecuteCommandCompletionKind? CompletionKind { get; private set; }
     public ExecuteCommandProcessOperationStatus Status { get; private set; } = ExecuteCommandProcessOperationStatus.Running;
     public ExecuteCommandOutputStoreMetadata? OutputMetadata { get; private set; }
+
+    /// <summary><see cref="CodingToolHarness.EnvironmentNotes"/>, once it has ended.</summary>
+    public IReadOnlyList<string> EnvironmentNotes { get; private set; } = [];
     public ConcurrentDictionary<string, string> Metadata { get; }
 
     /// <summary>Whether the agent stops the command itself, and reads of its end in the answer to that.</summary>
@@ -73,7 +76,7 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
             .Where(static artifact => !string.IsNullOrWhiteSpace(artifact))
             .Select(static artifact => artifact!)
             .ToArray();
-        return new($"Command finished with {CompletionKind} and exit code {ExitCode?.ToString() ?? "none"}.", artifacts) { AlreadyAnswered = StopIsAnswered };
+        return new(string.Join(' ', EnvironmentNotes.Prepend($"Command finished with {CompletionKind} and exit code {ExitCode?.ToString() ?? "none"}.")), artifacts) { AlreadyAnswered = StopIsAnswered };
     }
 
     public Task<ProcessInvocationResult> WaitForCompletionAsync(CancellationToken cancellationToken)
@@ -94,6 +97,7 @@ internal sealed class ExecuteCommandProcessOperation : IAsyncDisposable
         {
             var result = await Process.WaitAsync(cancellationToken).ConfigureAwait(false);
             CompletedAt = DateTimeOffset.UtcNow; ExitCode = result.ExitCode;
+            EnvironmentNotes = CodingToolHarness.EnvironmentNotes(result);
             CompletionKind = CodingToolHarness.ToExecuteCommandCompletionKind(result.CompletionKind);
             Status = result.CompletionKind switch
             {

@@ -105,6 +105,7 @@ public sealed class SeatbeltProfileBuilder
     private readonly HashSet<string> _allowedUnixSockets = [];
     private readonly HashSet<string> _allowedMachLookups = [];
     private readonly HashSet<string> _ownMachNames = [];
+    private string? _unitFolder;
     private bool _networkAllowed = true;
     private int? _httpProxyPort;
     private int? _socksProxyPort;
@@ -299,6 +300,16 @@ public sealed class SeatbeltProfileBuilder
     }
 
     /// <summary>
+    /// Closes the temporary folders of other units, which are beside this one: a sandbox may write in the folder that holds them all.
+    /// </summary>
+    /// <param name="folder">This unit's own folder, which is there (<see cref="SandboxPrivateTemp"/>).</param>
+    internal SeatbeltProfileBuilder KeepOutOfOtherUnits(string folder)
+    {
+        _unitFolder = PathNormalizer.Normalize(folder);
+        return this;
+    }
+
+    /// <summary>
     /// Allows additional Mach lookup services.
     /// </summary>
     public SeatbeltProfileBuilder AllowMachLookup(IEnumerable<string> patterns)
@@ -446,6 +457,16 @@ public sealed class SeatbeltProfileBuilder
         {
             _profile.AppendLine("(allow network*)");
 
+            // The internet, and not the programs of the user: their sockets are files, and one of them, that of a container engine, does
+            // whatever it is asked outside of the sandbox. An agent's own account has none of the user's.
+            if (!_allowAllUnixSockets && !_allowGuiSession)
+            {
+                _profile.AppendLine("(deny network-bind (local unix-socket))");
+                _profile.AppendLine("(deny network-outbound (remote unix-socket))");
+                // Who a name on the internet is, macOS tells through this one.
+                _profile.AppendLine("(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))");
+            }
+
             if (_allowLocalBinding)
                 AddLocalBindingRules();
         }
@@ -544,7 +565,25 @@ public sealed class SeatbeltProfileBuilder
         _profile.AppendLine("; Move-blocking rules (prevent bypass via mv/rename)");
         AddMoveBlockingRules();
 
+        if (_unitFolder is not null)
+            AddOtherUnitsRules(_unitFolder);
+
         _profile.AppendLine();
+    }
+
+    // Last, as what opens the folder that holds them all would open them again. That folder stays where it is too: under another name it would
+    // not be known. And so does this unit's own, which nobody may exchange for a link, as it is deleted from outside.
+    private void AddOtherUnitsRules(string folder)
+    {
+        string parent = Path.GetDirectoryName(folder)!;
+        string units = System.Text.RegularExpressions.Regex.Escape(Path.Combine(parent, SandboxPrivateTemp.Prefix));
+        _profile.AppendLine();
+        _profile.AppendLine("; Temporary folders of other units");
+        _profile.AppendLine($"(deny file-read-data file-write* (require-all (regex #\"^{units}\") (require-not (subpath {EscapePath(folder)}))))");
+        _profile.AppendLine("(deny file-write-create file-write-unlink");
+        for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
+            _profile.AppendLine($"  (literal {EscapePath(place)})");
+        _profile.AppendLine(")");
     }
 
     private void AddMoveBlockingRules()
