@@ -119,8 +119,13 @@ internal static class EnvironmentPrograms
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
         OnWindows(processes) ? await WindowsVariablesAsync(processes, directory, cancellationToken).ConfigureAwait(false) :
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
-            // Go asks for its own on macOS.
-            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            // Go asks for its own on macOS, and Dart everywhere.
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["XDG_CACHE_HOME"] = cache,
+                ["GOCACHE"] = cache + "/go-build",
+                ["ANALYZER_STATE_LOCATION_OVERRIDE"] = cache + "/dart",
+            }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
