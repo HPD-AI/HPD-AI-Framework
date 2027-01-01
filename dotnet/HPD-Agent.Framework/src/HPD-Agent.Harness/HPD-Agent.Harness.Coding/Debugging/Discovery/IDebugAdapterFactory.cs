@@ -183,6 +183,9 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
     /// <summary>Programs may not use Unix sockets among each other here.</summary>
     internal const string CannotUseSockets = "ADAPTER_CANNOT_USE_SOCKETS";
 
+    /// <summary>Programs may not open a port here, not even one for themselves.</summary>
+    internal const string CannotOpenPorts = "ADAPTER_CANNOT_OPEN_PORTS";
+
     private static async ValueTask<string?> FindMissingAsync(
         DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context, CancellationToken cancellationToken)
     {
@@ -194,6 +197,9 @@ public sealed class StandardDebugAdapterFactory : IDebugAdapterFactory
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
+        if (descriptor.Needs.HasFlag(DebugAdapterNeeds.LocalPorts) &&
+            await EnvironmentPrograms.ArePortsForbiddenAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
+            return CannotOpenPorts;
         return descriptor.Needs.HasFlag(DebugAdapterNeeds.UnixSockets) &&
             await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, context.WorkspaceRoot, place: null, cancellationToken).ConfigureAwait(false)
                 ? CannotUseSockets

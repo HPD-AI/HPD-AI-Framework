@@ -172,6 +172,27 @@ internal static class EnvironmentPrograms
         !OnWindows(processes) &&
         Lines(await RunAsync(processes, "sh", ["-c", SocketScript, "hpd-sockets", place ?? ""], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
 
+    private const string PortScript = """
+        if command -v perl >/dev/null; then
+          perl -MIO::Socket::INET -MErrno=EACCES,EPERM -e '
+        print "/forbidden\n" if !IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 1) && ($! == EACCES || $! == EPERM)' 2>/dev/null && exit 0
+        fi
+        if command -v python3 >/dev/null; then
+          python3 -c '
+        import socket
+        try: socket.create_server(("127.0.0.1", 0))
+        except PermissionError: print("/forbidden")
+        except OSError: pass'
+        fi
+        exit 0
+        """;
+
+    /// <summary>Whether programs are kept from opening a port on this machine. False when the environment has nothing that can tell.</summary>
+    internal static async ValueTask<bool> ArePortsForbiddenAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        !OnWindows(processes) &&
+        Lines(await RunAsync(processes, "sh", ["-c", PortScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/forbidden");
+
     // A sandbox in a container has the container's /proc, with other numbers: a debugger would start the program and not find its memory. The shell
     // itself opens the file, so that "self" is the shell. Without a /proc, as on macOS, there is nothing to get wrong.
     private const string ProcessScript = """

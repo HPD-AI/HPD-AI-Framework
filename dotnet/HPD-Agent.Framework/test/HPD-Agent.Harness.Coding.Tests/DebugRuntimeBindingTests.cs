@@ -103,7 +103,7 @@ public sealed class DebugRuntimeBindingTests
         var result = await factory.ProbeAsync(descriptor, Resolution(Execution(process), DebugAdapterTrustLevel.Trusted));
 
         result.Kind.Should().Be(DebugAdapterAvailabilityKind.Available);
-        process.LastSpec!.Command.Arguments.Should().Equal(
+        process.Ran.Should().ContainSingle(static spec => spec.Command.FileName != "sh").Which.Command.Arguments.Should().Equal(
             "-I",
             "-c",
             "import debugpy; import debugpy.adapter; print(debugpy.__version__)");
@@ -442,6 +442,7 @@ public sealed class DebugRuntimeBindingTests
     [InlineData("lldb-dap", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
     [InlineData("delve", "/unseen", "ADAPTER_CANNOT_SEE_PROCESSES")]
     [InlineData("javascript", "/forbidden", "ADAPTER_CANNOT_USE_SOCKETS")]
+    [InlineData("debugpy", "/forbidden", "ADAPTER_CANNOT_OPEN_PORTS")]
     public async Task A_debugger_is_refused_where_what_it_needs_is_missing(string debugger, string answer, string reason)
     {
         var (descriptor, factory) = Declared(debugger);

@@ -33,7 +33,10 @@ public enum DebugAdapterNeeds
     ProcessNumbers = 1,
 
     /// <summary>Its parts talk to each other over Unix sockets, except on Windows, and wait for ever without them.</summary>
-    UnixSockets = 2
+    UnixSockets = 2,
+
+    /// <summary>Its parts talk to each other over a port on this machine, which a sandbox on macOS does not let them open.</summary>
+    LocalPorts = 4
 }
 
 /// <summary>

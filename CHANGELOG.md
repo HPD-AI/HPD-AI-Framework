@@ -227,6 +227,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - A model that calls an open tool group again, such as `CodingToolHarness`, is told so and which tools to call. Its call was taken out of the messages it sees, so that it made the same call again and again.
 - The language servers `jdtls`, `kotlin-lsp`, `haskell-language-server` and `elixir-ls` work in a sandbox, now that it can write in the home folder. Where the home folder can only be read, a server still gets another place for its cache, except `elixir-ls`, which has its own parts in the usual one (`LanguageServerTraits.KeepsPartsInCache`).
 - On macOS `csharp-ls` no longer passes a broken file as free of errors in a sandbox, where its parts cannot reach each other: the agent is told that nothing checked the file.
+- Where programs may open no port, as in a sandbox on macOS, debugpy is refused in words. The first start of a debugger may take 30 seconds.
 - On macOS debuggers work in a sandbox without a container: they may debug what they started, and nothing outside or in another sandbox. Programs of a sandbox can use Unix sockets directly in its folder for temporary files, and no socket can be moved there or from there.
 - A language server gets up to 15 seconds for its first answer, such as ESLint in a folder that a container has mounted from Windows.
 - While a broken `go.mod`, or a `go` that does not run, keeps gopls from checking a Go project, the agent is told so, and not that its files have no errors.

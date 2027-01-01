@@ -12,6 +12,7 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 [DebugAdapterCommandHint("python")]
 [DebugAdapterArgumentHints("-I", "-m", "debugpy.adapter")]
 [DebugAdapterProbe("-I", "-c", "import debugpy; import debugpy.adapter; print(debugpy.__version__)")]
+[DebugAdapterNeeds(DebugAdapterNeeds.LocalPorts)]
 [DebugAdapterFactory(typeof(DebugPyAdapterFactory))]
 public sealed class DebugPyAdapterDeclaration;
 

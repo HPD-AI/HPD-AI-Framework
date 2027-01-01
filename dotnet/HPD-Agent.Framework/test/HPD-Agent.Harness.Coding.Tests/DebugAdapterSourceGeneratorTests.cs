@@ -52,7 +52,7 @@ public sealed class DebugAdapterSourceGeneratorTests
     [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.Ruby)]", "HPDDBG022")]
     [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.JavaScript, \"0\")]", "HPDDBG023")]
     [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterPort(DebugPortRelay.Shell, \"0.0.0.0:0\")]", "HPDDBG023")]
-    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterNeeds((DebugAdapterNeeds)4)]", "HPDDBG024")]
+    [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterNeeds((DebugAdapterNeeds)8)]", "HPDDBG024")]
     [InlineData("[DebugAdapterCommandHint(\"adapter\")]\n[DebugAdapterProbe]", "HPDDBG025")]
     public void Invalid_declarations_report_actionable_diagnostics(string varyingAttributes, string expectedId)
     {

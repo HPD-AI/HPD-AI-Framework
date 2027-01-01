@@ -25,12 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest ran on 3d83a2a7a.
-        system: [windows-latest]
+        # Windows is next once programs of its sandbox may use NUL.
+        system: [macos-latest]
         group: [web, more web, compiled, apps, debuggers]
         include:
-          - { group: web, tools: "pyright,basedpyright,ruff,pylsp,typescript,typescript 7,html,css,json,yaml,eslint,biome,tailwindcss" }
-          - { group: more web, tools: "vue,svelte,astro,graphql,prisma,deno,bash-language-server,vim-language-server,intelephense,terraform-ls,helm-ls,marksman" }
+          - { group: web, tools: "pyright,ruff,pylsp,typescript,typescript 7,html,css,json,yaml,eslint,biome,tailwindcss" }
+          - { group: more web, tools: "basedpyright,vue,svelte,astro,graphql,prisma,deno,bash-language-server,vim-language-server,intelephense,terraform-ls,helm-ls,marksman" }
           - { group: compiled, tools: "gopls,rust-analyzer,clangd,zls,csharp,sourcekit-lsp,lua-language-server,texlab,ols,gleam,dart,elp" }
           - { group: apps, tools: "ruby-lsp,solargraph,rubocop,phpactor,elixir-ls,jdtls,kotlin-lsp,metals,haskell-language-server,ocamllsp" }
           - { group: debuggers, tools: "debugpy,lldb-dap,codelldb,delve,javascript,rdbg,netcoredbg" }
