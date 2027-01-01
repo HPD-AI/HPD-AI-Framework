@@ -75,13 +75,11 @@ public sealed class TuiPerformanceCounterTests
     [Fact]
     public void DisabledInstrumentationScope_DoesNotAllocateAfterWarmup()
     {
-        using (TuiInstrumentationContext.Enter(null, null)) { }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-
-        for (var index = 0; index < 1000; index++)
-            using (TuiInstrumentationContext.Enter(null, null)) { }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(static () =>
+        {
+            for (var index = 0; index < 1000; index++)
+                using (TuiInstrumentationContext.Enter(null, null)) { }
+        });
     }
 
     [Fact]
@@ -92,11 +90,8 @@ public sealed class TuiPerformanceCounterTests
         var root = new Text("stable");
         renderer.Render(root);
         renderer.Render(root);
-        var before = GC.GetAllocatedBytesForCurrentThread();
 
-        renderer.Render(root);
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() => renderer.Render(root));
     }
 
     private sealed class NullTerminal : ITerminal, ITerminalInput
