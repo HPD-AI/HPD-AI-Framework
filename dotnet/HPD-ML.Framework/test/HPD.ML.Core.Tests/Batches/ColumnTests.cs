@@ -8,7 +8,7 @@ public class ColumnTests
     [Fact]
     public void Validity_bits_are_in_arrow_order_and_zero_is_under_a_missing_value()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var column = Numbers<int>(pool, 1, null, 3, 4, 5, 6, 7, 8, null, 10);
         Assert.Equal([0b11111101, 0b10], column.Validity.Bits[..2].ToArray());
         Assert.Equal(2, column.Validity.CountMissing());
@@ -22,7 +22,7 @@ public class ColumnTests
     [Fact]
     public void Memory_returns_when_the_last_hold_goes_and_is_filled()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var batch = Batch(("x", Numbers<int>(pool, 1, 2, 3)), ("t", Text(pool, "a text too long to be inline", "b", null)));
         var slice = batch.Slice(1, 2);
         var again = batch.Retain();
@@ -47,7 +47,7 @@ public class ColumnTests
     [Fact]
     public void Memory_is_aligned_to_64_bytes()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var column = Numbers<byte>(pool, 1, 2, 3);
         unsafe
         {
@@ -59,7 +59,7 @@ public class ColumnTests
     [Fact]
     public void The_budget_refuses_what_does_not_fit_and_reservations_share_it()
     {
-        using var pool = Pool(1024);
+        var pool = Pool(1024);
         using (var reservation = pool.Reserve(900))
         {
             var error = Assert.Throws<MemoryBudgetException>(() => Numbers<int>(pool, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33));
@@ -74,7 +74,7 @@ public class ColumnTests
     [Fact]
     public void Text_short_and_long_is_read_back()
     {
-        using var pool = Pool();
+        var pool = Pool();
         string?[] given = ["", null, "twelve bytes", "thirteen byte", new string('é', 500), "z"];
         using var column = Text(pool, given);
         Assert.Equal<IEnumerable<string?>>(given, Strings(column.Text()));
@@ -85,7 +85,7 @@ public class ColumnTests
     [Fact]
     public void Invalid_utf8_is_refused_unless_replacing_is_asked_for()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var strict = new TextBuilder(pool: pool);
         Assert.Throws<InvalidDataException>(() => strict.Append([0x61, 0xFF]));
         using var lenient = new TextBuilder(replaceInvalid: true, pool: pool);
@@ -101,7 +101,7 @@ public class ColumnTests
     [Fact]
     public void One_accessor_reads_plain_dictionary_and_categorical_text()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var dictionary = ColumnData.Dictionary(Numbers<int>(pool, 1, 0, null, 1), Text(pool, "Boston", "a long name of a city"));
         using var categorical = ColumnData.Categorical(Numbers<int>(pool, 1, 0, null, 1), new CategoryMap("Boston", "a long name of a city"));
         string?[] expected = ["a long name of a city", "Boston", null, "a long name of a city"];
@@ -116,7 +116,7 @@ public class ColumnTests
     [Fact]
     public void A_vector_is_one_block_with_validity_for_rows_and_elements()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var writer = new ColumnWriter<float>(DataType.Vector(DataType.Float32, 3), pool: pool);
         writer.Append([1, 2, 3]);
         writer.AppendMissingRow();
@@ -143,7 +143,7 @@ public class ColumnTests
     [Fact]
     public void Sparse_rows_keep_their_indices_through_slice_and_gather()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var builder = new SparseBuilder<float>(100, pool);
         builder.Append([1, 50], [2f, 3f]);
         builder.AppendMissing();
@@ -172,7 +172,7 @@ public class ColumnTests
     [Fact]
     public void Lists_maps_and_structs_gather_with_their_children()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var lists = Lists(pool, [1, 2], null, [], [3]);
         using var gathered = lists.Gather([3, -1, 0, 1], pool);
         var view = gathered.List();
@@ -204,7 +204,7 @@ public class ColumnTests
     [Fact]
     public void Large_values_are_not_read_until_asked_for()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var late = new Late("photo");
         using var column = ColumnData.Large(DataType.Text, [late, null], pool);
         using var gathered = column.Gather([1, 0], pool);
@@ -216,7 +216,7 @@ public class ColumnTests
     [Fact]
     public void Dates_times_decimals_and_uuids_are_numbers_with_typed_views()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var id = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
         var number = System.Buffers.Binary.BinaryPrimitives.ReadUInt128BigEndian(id.ToByteArray(bigEndian: true));
         using var batch = Batch(
@@ -242,7 +242,7 @@ public class ColumnTests
     [Fact]
     public void A_writer_changes_its_own_memory_in_place_and_copies_shared_or_borrowed_memory()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var column = Numbers<float>(pool, 2, null, 4);
         nint before = Address(column);
         var writer = ColumnWriter<float>.Edit(column, pool);
@@ -289,7 +289,7 @@ public class ColumnTests
     [Fact]
     public void Rows_gather_from_several_batches_and_know_where_they_came_from()
     {
-        using var pool = Pool();
+        var pool = Pool();
         ColumnBatch Part(int source, string?[] text, int?[][] unused, params int?[] numbers) => new(
             new DataSchema(new DataField("n", DataType.Int32), new DataField("t", DataType.Text)),
             [Numbers(pool, numbers), Text(pool, text)], sources: RowPositions.Range(source, 100, numbers.Length));
@@ -321,7 +321,7 @@ public class ColumnTests
     [Fact]
     public void A_batch_checks_its_columns_and_select_shares_them()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var error = Assert.Throws<ArgumentException>(() => new ColumnBatch(
             new DataSchema(new DataField("a", DataType.Int32), new DataField("b", DataType.Int32)),
             [Numbers<int>(pool, 1), Numbers<int>(pool, 1, 2)]));

@@ -39,7 +39,7 @@ public class CsvMissingValueTests : IDisposable
     public void TheTextNaN_IsANumber_AndABlankIsNot(DataKind kind)
     {
         var source = Open(kind == DataKind.Float32 ? DataType.Float32 : DataType.Float64);
-        using var table = source.ToTable();
+        var table = source.ToTable();
 
         Assert.True(table.Batches[0]["V"].IsMissing(0));
         Assert.False(table.Batches[0]["V"].IsMissing(1));

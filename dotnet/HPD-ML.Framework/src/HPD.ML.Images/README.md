@@ -37,7 +37,7 @@ var model = (ITransform.LoadImage("File", width: 64, height: 64)     // the colu
     .Fit(train, validation: check);
 
 model.Save("photos.hpdml");
-using var answer = IModel.Load("photos.hpdml").PredictOne(("File", "new.jpg"));
+var answer = IModel.Load("photos.hpdml").PredictOne(("File", "new.jpg"));
 Console.WriteLine(answer.ReadTexts("PredictedLabel")[0]);
 ```
 

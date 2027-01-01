@@ -10,7 +10,7 @@ public class CachedTableTests
     public void TheFirstAccess_ReadsTheSource_AndLaterOnesDoNot()
     {
         int reads = 0;
-        using var cached = new CachedTable(new Watched(TestHelpers.CreateSimpleHandle(3), _ => reads++));
+        var cached = new CachedTable(new Watched(TestHelpers.CreateSimpleHandle(3), _ => reads++));
 
         _ = cached.Schema;
         Assert.Equal(0, reads);
@@ -24,7 +24,7 @@ public class CachedTableTests
     public void AReadThatFailed_IsTriedAgain()
     {
         int tries = 0;
-        using var cached = new CachedTable(new Watched(TestHelpers.CreateSimpleHandle(3), _ =>
+        var cached = new CachedTable(new Watched(TestHelpers.CreateSimpleHandle(3), _ =>
         {
             if (tries++ == 0)
                 throw new IOException("Once.");
@@ -33,16 +33,6 @@ public class CachedTableTests
         Assert.Throws<IOException>(() => cached.ToTable(new() { Order = Order.Shuffled(1) }));
         Assert.Equal(3, cached.ToTable(new() { Order = Order.Shuffled(1) }).RowCount);
         Assert.Equal(2, tries);
-    }
-
-    [Fact]
-    public void AfterDisposal_ItCannotBeRead()
-    {
-        var cached = new CachedTable(TestHelpers.CreateSimpleHandle(3));
-        cached.Values<int>("Id");
-        cached.Dispose();
-
-        Assert.Throws<ObjectDisposedException>(() => cached.Values<int>("Id"));
     }
 }
 

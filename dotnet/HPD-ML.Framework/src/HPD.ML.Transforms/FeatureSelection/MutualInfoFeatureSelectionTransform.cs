@@ -78,7 +78,7 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
         input.RefuseInitialModel(this);
 
         // Collect all feature + label values
-        using var table = input.TrainData.ToTable(new() { Columns = [.. _featureColumns.Append(_labelColumn).Distinct()] }, ct);
+        var table = input.TrainData.ToTable(new() { Columns = [.. _featureColumns.Append(_labelColumn).Distinct()] }, ct);
         var featureValues = _featureColumns.ToDictionary(c => c, c => table.ReadSingles(c, MissingNumbers.NaN, ct));
         var labelValues = table.ReadSingles(_labelColumn, MissingNumbers.NaN, ct);
 

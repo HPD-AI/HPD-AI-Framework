@@ -101,12 +101,11 @@ public static class PipelineExtensions
 
         /// <summary>
         /// Predicts one row. Each value is a .NET value of its column, or null for a missing one; the label is not needed.
-        /// The answer is a batch of one row with all output columns, which the caller disposes. A photo in it is read
-        /// again if you ask for it.
+        /// The answer is a table of one row with all output columns. A photo in it is read again if you ask for it.
         /// </summary>
         /// <exception cref="NotSupportedException">The model is stateful: its output depends on earlier rows.</exception>
         /// <exception cref="InvalidOperationException">The model does not give exactly one row for this row.</exception>
-        public ColumnBatch PredictOne(params (string Name, object? Value)[] values)
+        public Table PredictOne(params (string Name, object? Value)[] values)
         {
             ArgumentNullException.ThrowIfNull(values);
             if (values.Length == 0)
@@ -119,61 +118,38 @@ public static class PipelineExtensions
             var trained = model.Contract?.Find(ModelContract.Predict)?.Inputs;
             var columns = new (string Name, ColumnData Values)[values.Length];
             var names = new HashSet<string>();
-            try
+            for (int i = 0; i < values.Length; i++)
             {
-                for (int i = 0; i < values.Length; i++)
-                {
-                    var (name, value) = values[i];
-                    if (!names.Add(name))
-                        throw new ArgumentException($"Column '{name}' is given twice.", nameof(values));
+                var (name, value) = values[i];
+                if (!names.Add(name))
+                    throw new ArgumentException($"Column '{name}' is given twice.", nameof(values));
 
-                    // A missing value has no type of its own: it is that of the column the model was trained on.
-                    var type = value is null
-                        ? trained?.Find(name)?.Type ?? throw new ArgumentException(
-                            $"The value of column '{name}' is null, and the model does not say what that column holds. " +
-                            "Give the row as a table instead.", nameof(values))
-                        : null;
-                    var one = value is LargeValue ? new LargeValue[1] : new object?[1];
-                    one.SetValue(value, 0);
-                    // A large value stays one, also where the model was trained on the values themselves.
-                    var held = trained?.Find(name)?.Type ?? DataType.Bytes;
-                    columns[i] = (name, value is LargeValue
-                        ? ColumnData.FromArray(one, held.Kind == DataKind.Large ? held : DataType.Large(held))
-                        : ColumnData.FromArray(one, type));
-                }
-            }
-            catch
-            {
-                foreach (var column in columns)
-                    column.Values?.Dispose();
-                throw;
+                // A missing value has no type of its own: it is that of the column the model was trained on.
+                var type = value is null
+                    ? trained?.Find(name)?.Type ?? throw new ArgumentException(
+                        $"The value of column '{name}' is null, and the model does not say what that column holds. " +
+                        "Give the row as a table instead.", nameof(values))
+                    : null;
+                var one = value is LargeValue ? new LargeValue[1] : new object?[1];
+                one.SetValue(value, 0);
+                // A large value stays one, also where the model was trained on the values themselves.
+                var held = trained?.Find(name)?.Type ?? DataType.Bytes;
+                columns[i] = (name, value is LargeValue
+                    ? ColumnData.FromArray(one, held.Kind == DataKind.Large ? held : DataType.Large(held))
+                    : ColumnData.FromArray(one, type));
             }
 
-            using var input = Table.From((ReadOnlySpan<(string, ColumnData)>)columns);
-            ColumnBatch? result = null;
-            try
+            var input = Table.From((ReadOnlySpan<(string, ColumnData)>)columns);
+            var output = model.Transform.Apply(input);
+            var answer = output.ToTable(new() { Limit = 2 });
+            return answer.RowCount switch
             {
-                foreach (var batch in model.Transform.Apply(input).Batches())
-                {
-                    if (batch.Rows > 0 && result is null && batch.Rows == 1)
-                    {
-                        result = batch;
-                        continue;
-                    }
-                    int rows = batch.Rows;
-                    batch.Dispose();
-                    if (rows > 0)
-                        throw new InvalidOperationException("The model gave more than one output row for this row.");
-                }
-            }
-            catch
-            {
-                result?.Dispose();
-                throw;
-            }
-            return result ?? throw new InvalidOperationException(
-                "The model gave no output for this row: one of its transforms, such as one that drops rows " +
-                "with missing values, removed it.");
+                1 => answer,
+                0 => throw new InvalidOperationException(
+                    "The model gave no output for this row: one of its transforms, such as one that drops rows " +
+                    "with missing values, removed it."),
+                _ => throw new InvalidOperationException("The model gave more than one output row for this row.")
+            };
         }
     }
 }

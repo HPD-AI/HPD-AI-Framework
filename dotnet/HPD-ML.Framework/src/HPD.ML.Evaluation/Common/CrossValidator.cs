@@ -30,42 +30,25 @@ public static class CrossValidator
         // The steps before the learner may rename the column of its groups.
         var splits = data.FoldsFor(featurePipeline is null ? learner : featurePipeline | learner, folds, by, seed);
         var foldResults = new List<CrossValidationFold>(folds);
-        try
+        for (int f = 0; f < folds; f++)
         {
-            for (int f = 0; f < folds; f++)
+            ct.ThrowIfCancellationRequested();
+            IDataHandle trainFold = splits[f].Train, testFold = splits[f].Test;
+
+            if (featurePipeline is not null)
             {
-                ct.ThrowIfCancellationRequested();
-                IDataHandle trainFold = splits[f].Train, testFold = splits[f].Test;
-
-                if (featurePipeline is not null)
-                {
-                    trainFold = featurePipeline.Apply(trainFold);
-                    testFold = featurePipeline.Apply(testFold);
-                }
-
-                var model = learner.Fit(new LearnerInput(trainFold), ct);
-                var predictions = model.Transform.Apply(testFold);
-                var metrics = metricsTransform.Apply(predictions);
-
-                // Read now, because the fold's rows are given up when this is done.
-                foldResults.Add(new CrossValidationFold(f, model, metrics as Table ?? metrics.ToTable(ct: ct)));
+                trainFold = featurePipeline.Apply(trainFold);
+                testFold = featurePipeline.Apply(testFold);
             }
 
-            return new CrossValidationResult(foldResults, AggregateFoldMetrics(foldResults));
+            var model = learner.Fit(new LearnerInput(trainFold), ct);
+            var predictions = model.Transform.Apply(testFold);
+            var metrics = metricsTransform.Apply(predictions);
+
+            foldResults.Add(new CrossValidationFold(f, model, metrics as Table ?? metrics.ToTable(ct: ct)));
         }
-        catch
-        {
-            foldResults.ForEach(fold => fold.Metrics.Dispose());
-            throw;
-        }
-        finally
-        {
-            foreach (var (train, test) in splits)
-            {
-                train.Dispose();
-                test.Dispose();
-            }
-        }
+
+        return new CrossValidationResult(foldResults, AggregateFoldMetrics(foldResults));
     }
 
     /// <summary>Does it in the background, on the thread pool.</summary>
@@ -132,16 +115,8 @@ public sealed record CrossValidationFold(int FoldIndex, IModel Model, Table Metr
 
 public sealed record CrossValidationResult(
     IReadOnlyList<CrossValidationFold> Folds,
-    Table AggregateMetrics) : IDisposable
+    Table AggregateMetrics)
 {
-    /// <summary>Gives up the tables of metrics. The models stay.</summary>
-    public void Dispose()
-    {
-        foreach (var fold in Folds)
-            fold.Metrics.Dispose();
-        AggregateMetrics.Dispose();
-    }
-
     /// <summary>
     /// The model of the fold with the best value of a metric: the lowest for an error such as "RMSE" or "LogLoss", and
     /// the highest for one such as "Accuracy". Folds where the metric is NaN are left out, and of equal ones the first

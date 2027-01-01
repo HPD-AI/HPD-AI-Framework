@@ -55,7 +55,7 @@ public class DataSourceExtensionsTests : IDisposable
     [Fact]
     public void FromDictionaries_TakesTheColumnsOfAllRows_AndWidensNumbers()
     {
-        using var data = IDataHandle.FromDictionaries(
+        var data = IDataHandle.FromDictionaries(
         [
             new Dictionary<string, object> { ["A"] = 1, ["V"] = 1 },
             new Dictionary<string, object> { ["A"] = 2, ["V"] = 1.5, ["B"] = "x" },
@@ -78,7 +78,7 @@ public class DataSourceExtensionsTests : IDisposable
     public void FromRows_HasTheSchema_AndWhatARowLacksIsMissing()
     {
         var schema = new DataSchema(new DataField("Id", DataType.Int32), new DataField("Name", DataType.Text));
-        using var data = IDataHandle.FromRows(schema,
+        var data = IDataHandle.FromRows(schema,
             new Dictionary<string, object> { ["Id"] = 1, ["Name"] = "Alice" },
             new Dictionary<string, object> { ["Name"] = "Bob" });
 
@@ -90,7 +90,7 @@ public class DataSourceExtensionsTests : IDisposable
     [Fact]
     public void FromRows_None_ZeroRows()
     {
-        using var data = IDataHandle.FromRows(new DataSchema(new DataField("V", DataType.Int32)));
+        var data = IDataHandle.FromRows(new DataSchema(new DataField("V", DataType.Int32)));
 
         Assert.Equal(0L, data.RowCount);
     }
@@ -100,11 +100,11 @@ public class DataSourceExtensionsTests : IDisposable
     {
         var schema = new DataSchema(
             new DataField("V", DataType.Vector(DataType.Float32, 2)), new DataField("D", DataType.Float64));
-        using var data = IDataHandle.FromEnumerable([1, 2], schema, i => new() { ["V"] = new float[] { i, i }, ["D"] = i });
+        var data = IDataHandle.FromEnumerable([1, 2], schema, i => new() { ["V"] = new float[] { i, i }, ["D"] = i });
 
         Assert.Equal([1f, 1f, 2f, 2f], data.ReadFeatures("V").Values);
         Assert.Equal([1.0, 2.0], data.Values<double>("D"));
-        using var none = IDataHandle.FromEnumerable(Array.Empty<int>(), schema, _ => []);
+        var none = IDataHandle.FromEnumerable(Array.Empty<int>(), schema, _ => []);
         Assert.Equal(0L, none.RowCount);
         Assert.Equal(2, none.Schema.Count);
     }

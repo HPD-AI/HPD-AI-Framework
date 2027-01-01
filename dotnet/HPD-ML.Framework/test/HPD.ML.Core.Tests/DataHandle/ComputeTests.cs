@@ -29,11 +29,11 @@ public class ComputeTests
     [Fact]
     public void ColumnsThatAStepDoesNotChange_AreShared()
     {
-        using var source = Data();
+        var source = Data();
         var twice = Twice(source);
         var renamed = new ColumnRenameTransform("Text", "Words").Apply(twice);
         var copied = new ColumnCopyTransform("Id", "Same").Apply(renamed);
-        using var kept = ColumnSelectTransform.Drop("Twice").Apply(copied).ToTable();
+        var kept = ColumnSelectTransform.Drop("Twice").Apply(copied).ToTable();
 
         Assert.Equal(["Id", "Words", "Same"], kept.Schema.Fields.Select(c => c.Name));
         ref int original = ref Unsafe.AsRef(in source.Batches[0].Column<int>("Id").Values[0]);
@@ -165,9 +165,9 @@ public class ComputeTests
     public void AValueThatIsReadLate_IsPassedOnAndNotRead()
     {
         LargeValue[] photos = [new Unreadable(), new Unreadable()];
-        using var table = Table.From(("Id", ColumnData.From<int>([1, 2])), ("Photo", ColumnData.Large(DataType.Bytes, photos)));
+        var table = Table.From(("Id", ColumnData.From<int>([1, 2])), ("Photo", ColumnData.Large(DataType.Bytes, photos)));
 
-        using var passed = Twice(table).ToTable();
+        var passed = Twice(table).ToTable();
 
         Assert.Same(photos[0], passed.Batches[0]["Photo"].Large()[0]);
     }
@@ -181,7 +181,7 @@ public class ComputeTests
     public void LargeNumbers_AreReadWhereTheyAreFeatures()
     {
         var type = DataType.Vector(DataType.Float32, 2);
-        using var table = Table.From(("Pixels", ColumnData.Large(type, [new Pixels(1, 2), new Pixels(3, 4)])));
+        var table = Table.From(("Pixels", ColumnData.Large(type, [new Pixels(1, 2), new Pixels(3, 4)])));
 
         var features = table.ReadFeatures("Pixels");
 

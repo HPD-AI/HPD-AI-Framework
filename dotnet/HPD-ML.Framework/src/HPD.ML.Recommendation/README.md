@@ -22,8 +22,8 @@ var model = ILearner.MatrixFactorization("User", "Movie", "Stars").Fit(ratings);
 
 var best = model.Recommend("Dan", count: 10);          // items with scores, best first
 var alike = model.Similar("Alien", count: 10);         // items like this one
-using var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic"));
-float stars = one.Column<float>("Score")[0];           // the stars that Dan would give
+var one = model.PredictOne(("User", "Dan"), ("Movie", "Titanic"));
+float stars = one.ReadSingles("Score")[0];           // the stars that Dan would give
 ```
 
 Dan and Anna agree about two films, so the best for Dan is "Matrix", which Anna likes.

@@ -4,7 +4,7 @@ using HPD.ML.Abstractions;
 
 /// <summary>
 /// Splits rows, at random or as a <see cref="SplitBy"/> says. The parts are views of the same data, not copies, and
-/// keep its row order. Data that is not a table is read into memory first. Dispose the parts.
+/// keep its row order. Data that is not a table is read into memory first.
 /// </summary>
 public static class SplitExtensions
 {
@@ -25,7 +25,7 @@ public static class SplitExtensions
                 throw new ArgumentOutOfRangeException(nameof(testFraction), testFraction,
                     "The test fraction must be from 0 to 1, such as 0.2 for a fifth of the rows.");
 
-            using var rows = data.ToTable();
+            var rows = data.ToTable();
             var (train, test) = Splitter.Split(rows, Count(rows), testFraction, by, Random(seed));
             return (View(rows, train), View(rows, test));
         }
@@ -41,7 +41,7 @@ public static class SplitExtensions
         /// <exception cref="InvalidOperationException">As for <c>Split</c>.</exception>
         public IReadOnlyList<(TableView Train, TableView Test)> Folds(int count = 5, SplitBy? by = null, int? seed = null)
         {
-            using var rows = data.ToTable();
+            var rows = data.ToTable();
             return Views(rows, Splitter.Folds(rows, Count(rows), count, by, Random(seed)));
         }
 
@@ -67,7 +67,7 @@ public static class SplitExtensions
                     "Pass SplitBy.Group with a column that keeps every one of these groups together.");
             by ??= SplitBy.Group(columns[0]);
 
-            using var rows = data.ToTable();
+            var rows = data.ToTable();
             int length = Count(rows);
             var groups = columns.Select(column => Splitter.LearnerGroups(rows, length, column, by)).ToList();
             var folds = Splitter.Folds(rows, length, count, by, Random(seed));

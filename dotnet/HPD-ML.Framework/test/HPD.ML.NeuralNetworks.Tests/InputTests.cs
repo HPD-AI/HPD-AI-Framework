@@ -74,7 +74,7 @@ public class InputTests
     public void RowsInSeveralBatches_AreTrainedOnLikeRowsInOne()
     {
         var several = Made.Amounts(5000, 1);
-        using var one = Core.Table.From(several.Schema, [several.Gather([.. Enumerable.Range(0, 5000).Select(i => (long)i)])]);
+        var one = Core.Table.From(several.Schema, [several.Gather([.. Enumerable.Range(0, 5000).Select(i => (long)i)])]);
         Assert.Equal((2, 1), (several.Batches.Count, one.Batches.Count));
         var learner = ILearner.NeuralNetwork("Amount", () => new Linear(), options: Short with { BatchSize = 64 });
         var rows = Made.Amounts(20, 2);

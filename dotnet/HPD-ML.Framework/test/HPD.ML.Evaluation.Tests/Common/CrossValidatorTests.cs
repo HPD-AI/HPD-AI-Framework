@@ -218,19 +218,6 @@ public class CrossValidatorTests
             Assert.Equal(means1[i], means2[i], 1e-10);
     }
 
-    [Fact]
-    public void Disposing_GivesUpTheMetrics_NotTheModels()
-    {
-        var result = CrossValidator.Evaluate(
-            MakeRegressionData(30), new MeanLearner(), new RegressionMetricsTransform(), folds: 3, seed: 42);
-
-        result.Dispose();
-
-        Assert.Throws<ObjectDisposedException>(() => result.AggregateMetrics.ReadDoubles("Mean"));
-        Assert.Throws<ObjectDisposedException>(() => result.Folds[0].Metrics.ReadDoubles("RMSE"));
-        Assert.NotNull(result.Folds[0].Model.Transform);
-    }
-
     private sealed class IdentityTransform : ITransform
     {
         public TransformProperties Properties => new();

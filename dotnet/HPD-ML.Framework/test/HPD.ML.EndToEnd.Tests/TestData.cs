@@ -41,11 +41,7 @@ internal static class TestData
     public static List<T> Column<T>(IDataHandle data, string name) => [.. data.ReadValues(name).Select(value => (T)value!)];
 
     /// <summary>A value of the one row that PredictOne answers with.</summary>
-    public static T One<T>(ColumnBatch answer, string name)
-    {
-        using (answer)
-            return (T)answer[name].GetValue(0)!;
-    }
+    public static T One<T>(Table answer, string name) => (T)answer.ReadValues(name)[0]!;
 
     /// <summary>Share of rows whose PredictedLabel equals Label.</summary>
     public static double Accuracy(IDataHandle scored)

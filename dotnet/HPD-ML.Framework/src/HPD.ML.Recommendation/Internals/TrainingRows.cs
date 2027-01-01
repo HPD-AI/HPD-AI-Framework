@@ -21,7 +21,7 @@ internal static class TrainingRows
     }
 
     /// <summary>
-    /// The columns in memory, to be disposed. An error tells if one is missing or of a wrong type, or if there are no rows.
+    /// The columns in memory. An error tells if one is missing or of a wrong type, or if there are no rows.
     /// </summary>
     public static Table Read(
         IDataHandle data, IEnumerable<ColumnRequirement> columns, string kind, CancellationToken ct)
@@ -30,10 +30,7 @@ internal static class TrainingRows
             if (column.FindProblem(data.Schema) is { } problem)
                 throw new InvalidOperationException($"The {kind} data cannot be used: {problem}");
         var rows = data.ToTable(new() { Columns = [.. columns.Select(c => c.Name)] }, ct);
-        if (rows.RowCount > 0)
-            return rows;
-        rows.Dispose();
-        throw new InvalidOperationException($"The {kind} data has no rows.");
+        return rows.RowCount > 0 ? rows : throw new InvalidOperationException($"The {kind} data has no rows.");
     }
 
     /// <summary>A column of finite numbers.</summary>

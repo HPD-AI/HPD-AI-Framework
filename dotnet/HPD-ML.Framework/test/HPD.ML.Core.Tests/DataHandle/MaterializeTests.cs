@@ -51,7 +51,7 @@ public class MaterializeTests
     [MemberData(nameof(Names))]
     public void ATable_KeepsTheSchemaAndEveryValue(string name)
     {
-        using var data = Ways[name]();
+        var data = Ways[name]();
 
         Assert.Equal(Columns.Fields, data.Schema.Fields);
         Assert.Equal(Count, data.RowCount);
@@ -65,7 +65,7 @@ public class MaterializeTests
     [Fact]
     public void ATableOfNoRows_KeepsTheColumnTypes()
     {
-        using var data = Lazy(count: 0).ToTable();
+        var data = Lazy(count: 0).ToTable();
 
         Assert.Equal(0, data.RowCount);
         Assert.Equal(Columns.Fields, data.Schema.Fields);

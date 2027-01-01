@@ -58,16 +58,14 @@ public class ScanTests
     {
         var session = Model().OpenSession();
 
-        using (var first = session.Push(Numbers(1, 2)))
-            Assert.Equal([1L, 3L], first.Values<long>("Sum"));
+        Assert.Equal([1L, 3L], session.Push(Numbers(1, 2)).Values<long>("Sum"));
         var saved = session.Save();
-        using (var second = session.Push(Numbers(3)))
-            Assert.Equal([6L], second.Values<long>("Sum"));
+        Assert.Equal([6L], session.Push(Numbers(3)).Values<long>("Sum"));
 
         var other = Model().OpenSession();
         other.Restore(saved);
         Assert.Equal(2, other.Rows);
-        using var after = other.Push(Numbers(10));
+        var after = other.Push(Numbers(10));
         Assert.Equal([13L], after.Values<long>("Sum"));
         Assert.Equal(["Sum"], after.Schema.Fields.Select(f => f.Name));
     }
@@ -76,12 +74,12 @@ public class ScanTests
     public void APushThatFails_LeavesTheSessionAsItWas()
     {
         var session = Model().OpenSession();
-        session.Push(Numbers(1)).Dispose();
+        session.Push(Numbers(1));
 
         Assert.ThrowsAny<InvalidOperationException>(() => session.Push(Numbers(2, 3).Where(
             row => throw new InvalidOperationException("broken"))));
 
-        using var next = session.Push(Numbers(5));
+        var next = session.Push(Numbers(5));
         Assert.Equal([6L], next.Values<long>("Sum"));
         Assert.Equal(2, session.Rows);
     }

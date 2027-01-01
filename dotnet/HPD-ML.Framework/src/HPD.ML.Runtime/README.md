@@ -6,8 +6,8 @@ Keeps saved models ready and answers calls about them, in your own process.
 await using var models = new ModelRuntime(new() { MemoryLimit = 8L << 30 });
 await models.LoadAsync("shop", "models/shop.zip");
 
-using var answer = await models["shop"].PredictAsync(rows);   // dispose it: its rows are pool memory
-using var lists = await models["shop"].InvokeAsync("recommend", users, new() { ["count"] = 20 });
+var answer = await models["shop"].PredictAsync(rows);
+var lists = await models["shop"].InvokeAsync("recommend", users, new() { ["count"] = 20 });
 
 answer.Rows;    // the columns that the operation gives, in the order of the rows you gave
 answer.Version; // which file answered: the SHA-256 of it
@@ -88,7 +88,7 @@ A stateful operation, such as forecasting or anomaly detection, can be given its
 
 ```csharp
 var sales = await models["sales"].OpenAsync("forecast", key: "store-7");
-using var next = await sales.PushAsync(newDays, new() { ["horizon"] = 30 });
+var next = await sales.PushAsync(newDays, new() { ["horizon"] = 30 });
 ```
 
 - Pushes to one session run in the order made. One that fails changes nothing.
@@ -107,7 +107,7 @@ makes a new version, loaded as a shadow.
 var pipeline = ITransform.Concatenate("Features", "Size", "Rooms") | ILearner.OnlineGradientDescent("Price");
 await models.LoadAsync("price", "price.zip", new() { Learning = new() { Learner = pipeline, Label = "Price" } });
 
-using var answer = await models["price"].PredictAsync(rows);
+var answer = await models["price"].PredictAsync(rows);
 await models["price"].FeedbackAsync(answer.Id!, actualPrices);   // days later
 var update = await models["price"].UpdateAsync();               // a shadow, with its error next to the serving one's
 await models.PromoteAsync("price", update.Version);
@@ -118,8 +118,8 @@ await models.PromoteAsync("price", update.Version);
   at load.
 * **Feedback** names the `Id` of an answer, and may name single rows of it. `AddExamplesAsync` takes rows that come with
   their answers.
-* **A `Store` of your own** copies the rows that `SaveAsync` gets, which are disposed afterwards, and gives rows that the
-  runtime disposes. The built-in stores cannot keep sparse, struct, map or large columns.
+* **A `Store` of your own** gets the rows of `SaveAsync` as a table, which it may keep as it is. The built-in
+  stores cannot keep sparse, struct, map or large columns.
 * **An update learns from all the rows kept**, the newest share (`HoldOut`) excepted, so that it does not lose what the
   newest do not show. Both versions are judged on that share.
 * `UpdateAfter` starts updates by itself, and `Promote` puts a version into service when it is better by your measure.

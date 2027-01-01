@@ -8,16 +8,16 @@ public sealed class ShuffledRowTests : RowContractTests
 {
     protected override IDataHandle RowWith(object? value, DataType type)
     {
-        using var data = Table.From((Column, ColumnData.FromArray(new[] { value }, type)));
+        var data = Table.From((Column, ColumnData.FromArray(new[] { value }, type)));
         return PermutationFeatureImportance.Shuffled(data, Column, seed: 1);
     }
 
     [Fact]
     public void PhotosAreNotRead_WhenTheyAreOnlyMoved()
     {
-        using var data = Table.From(("X", ColumnData.Large(DataType.Bytes, [new Unreadable()])));
+        var data = Table.From(("X", ColumnData.Large(DataType.Bytes, [new Unreadable()])));
 
-        using var shuffled = PermutationFeatureImportance.Shuffled(data, "X", seed: 1);
+        var shuffled = PermutationFeatureImportance.Shuffled(data, "X", seed: 1);
 
         Assert.NotNull(shuffled.Batches[0]["X"].Large()[0]);
     }
@@ -32,11 +32,11 @@ public sealed class ShuffledRowTests : RowContractTests
     {
         // More than one batch, so that values move between them.
         int n = 10_000;
-        using var source = Table.From(
+        var source = Table.From(
             ("X", Enumerable.Range(0, n).Select(i => (float)i).ToArray()),
             ("Other", Enumerable.Range(0, n).ToArray()));
 
-        using var shuffled = PermutationFeatureImportance.Shuffled(source, "X", seed: 3);
+        var shuffled = PermutationFeatureImportance.Shuffled(source, "X", seed: 3);
 
         var raw = shuffled.Values<float>("X");
         Assert.Equal(raw.Select(x => (double)x), shuffled.ReadDoubles("X"));

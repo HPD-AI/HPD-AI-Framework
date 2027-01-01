@@ -5,7 +5,7 @@ using HPD.ML.Core;
 
 /// <summary>
 /// Encodes a categorical column as indicator (one-hot) vectors.
-/// A missing value is the same category as the empty text. Unknown values map to all-zeros.
+/// Unknown and missing values map to all-zeros. An empty text is a value like any other.
 /// </summary>
 public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
 {
@@ -50,15 +50,11 @@ public sealed class OneHotEncodeTransform : ITransform, IRequiresColumns
             var column = batch[_columnName];
             var vectors = new float[batch.Rows * _categoryCount];
             for (int row = 0; row < batch.Rows; row++)
-                if (Category(_keyMapping, column, row) is >= 0 and var category)
+                if (ColumnSteps.Key(_keyMapping, column, row) is >= 0 and var category)
                     vectors[row * _categoryCount + category] = 1f;
             return ColumnSteps.Floats(output.Type, vectors, null, batch.Rows, _categoryCount);
         });
     }
-
-    /// <summary>The row's category, or -1 if the mapping has none for it.</summary>
-    internal static int Category(Dictionary<string, int> mapping, ColumnData column, int row)
-        => column.IsMissing(row) ? mapping.GetValueOrDefault("", -1) : ColumnSteps.Key(mapping, column, row);
 }
 
 /// <summary>
@@ -99,8 +95,8 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
             {
                 var column = batch[_columnName];
                 for (int row = 0; row < batch.Rows; row++)
-                    if (OneHotEncodeTransform.Category(mapping, column, row) < 0 && mapping.Count < _maxCategories)
-                        mapping[column.GetValue(row)?.ToString() ?? ""] = mapping.Count;
+                    if (!column.IsMissing(row) && ColumnSteps.Key(mapping, column, row) < 0 && mapping.Count < _maxCategories)
+                        mapping[column.GetValue(row)!.ToString()!] = mapping.Count;
             }
 
         var transform = new OneHotEncodeTransform(_columnName, mapping, _outputColumnName);

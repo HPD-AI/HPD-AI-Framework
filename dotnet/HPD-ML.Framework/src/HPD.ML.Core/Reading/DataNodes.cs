@@ -5,15 +5,14 @@ using HPD.ML.Abstractions;
 
 /// <summary>
 /// Data that is read into memory the first time anything asks for its rows, and read from there after that. Several
-/// threads may read it. A read that fails is not remembered. Dispose it.
+/// threads may read it. A read that fails is not remembered.
 /// </summary>
-public sealed class CachedTable : ScanNode, IDisposable
+public sealed class CachedTable : ScanNode
 {
     private readonly Lock _gate = new();
     private readonly CancellationToken _ct;
     private IDataHandle? _source;                       // dropped after the read, so that it keeps nothing alive
     private Table? _table;
-    private bool _disposed;
 
     /// <param name="ct">Stops the reading.</param>
     public CachedTable(IDataHandle source, CancellationToken ct = default)
@@ -48,7 +47,6 @@ public sealed class CachedTable : ScanNode, IDisposable
         {
             lock (_gate)
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_table is null)
                 {
                     _table = _source!.ToTable(ct: _ct);
@@ -62,29 +60,18 @@ public sealed class CachedTable : ScanNode, IDisposable
     public override ValueTask<ColumnBatch> ReadBlockAsync(
         int block, IReadOnlyList<int> columns, IReadOnlyList<Expr<bool>> filters, BatchPool pool, CancellationToken ct)
         => Loaded.ReadBlockAsync(block, columns, filters, pool, ct);
-
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            _disposed = true;
-            _table?.Dispose();
-        }
-    }
 }
 
 /// <summary>
-/// Some rows of a table, such as one side of a split. It shares the table's memory, and holds it until disposed, also
-/// after the table is.
+/// Some rows of a table, such as one side of a split. It shares the table's memory.
 /// </summary>
-public sealed class TableView : ScanNode, IDisposable
+public sealed class TableView : ScanNode
 {
     private const int BlockRows = 4096;
 
     private readonly ColumnBatch[] _batches;
     private readonly long[] _rows;
     private readonly ulong _identity;
-    private bool _disposed;
 
     /// <param name="rows">Which rows of the table, in the order to read them.</param>
     public TableView(Table table, IEnumerable<long> rows)
@@ -94,7 +81,7 @@ public sealed class TableView : ScanNode, IDisposable
         foreach (long row in _rows)
             if (row < 0 || row >= table.RowCount)
                 throw new ArgumentOutOfRangeException(nameof(rows), row, $"The table has {table.RowCount} rows.");
-        _batches = [.. table.Batches.Select(b => b.Retain())];
+        _batches = [.. table.Batches];
         _identity = SeededRandom.Key([table.Identity, .. _rows.Select(r => (ulong)r)]);
     }
 
@@ -108,7 +95,6 @@ public sealed class TableView : ScanNode, IDisposable
     public override ValueTask<ColumnBatch> ReadBlockAsync(
         int block, IReadOnlyList<int> columns, IReadOnlyList<Expr<bool>> filters, BatchPool pool, CancellationToken ct)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         int start = (int)BlockStart(block), count = (int)BlockStart(block + 1) - start;
         var schema = new DataSchema(columns.Select(c => Schema[c]));
         var picked = Array.ConvertAll(_batches, b => b.Pick(columns, schema));
@@ -121,13 +107,6 @@ public sealed class TableView : ScanNode, IDisposable
             foreach (var batch in picked)
                 batch.Dispose();
         }
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        foreach (var batch in _batches)
-            batch.Dispose();
     }
 }
 

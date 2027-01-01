@@ -120,7 +120,7 @@ public class LearnerRoundTripTests
 
         int read = 0;
         using var whileReading = new CancellationTokenSource();
-        using var table = Train.ToTable();
+        var table = Train.ToTable();
         var rows = new Counting(table, () =>
         {
             if (++read == 10)
@@ -222,7 +222,7 @@ public class LearnerRoundTripTests
     public void MaterializedOutput_IsTheLazyOutput(string name)
     {
         var output = Cases.Single(c => c.Name == name).Fit().Apply(Test);
-        using var copy = output.ToTable();
+        var copy = output.ToTable();
         RoundTrip.AssertSameSchema(output.Schema, copy.Schema);
         Assert.Equal(RoundTrip.Rows(output), RoundTrip.Rows(copy));
     }
@@ -244,7 +244,7 @@ public class LearnerRoundTripTests
                 continue;
             }
 
-            using var predicted = model.PredictOne(values);
+            var predicted = model.PredictOne(values).Batches[0];
             Assert.Equal(batch[i], RoundTrip.Row(predicted, 0));
         }
     }
@@ -264,7 +264,7 @@ public class LearnerRoundTripTests
             .Where(c => !labels.Contains(c.Name) || (name.StartsWith("MutualInfo") && c.Name == "Count"))
             .ToArray();
 
-        using var answer = model.PredictOne(values);
+        var answer = model.PredictOne(values);
         Assert.NotEmpty(answer.Schema.Fields);
     }
 

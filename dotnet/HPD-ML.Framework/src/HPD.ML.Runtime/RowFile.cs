@@ -12,7 +12,7 @@ internal static class RowFile
     /// <returns>How many rows there were.</returns>
     public static int Write(BinaryWriter writer, FeedbackRows kept)
     {
-        using var rows = kept.Rows.ToTable();
+        var rows = kept.Rows.ToTable();
         int count = (int)rows.RowCount!.Value;
         writer.Write(Format);
         writer.Write(kept.Id);
@@ -72,18 +72,11 @@ internal static class RowFile
             }
 
             var schema = new DataSchema(fields);
-            var table = Table.From(schema, [new ColumnBatch(schema, data, count)]);
-            data = [];
-            return new(id, at, table, where);
+            return new(id, at, Table.From(schema, [new ColumnBatch(schema, data, count)]), where);
         }
         catch (Exception ex) when (ex is ArgumentException or OverflowException)
         {
             throw Damaged();
-        }
-        finally
-        {
-            foreach (var column in data)
-                column?.Dispose();
         }
     }
 

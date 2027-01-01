@@ -125,7 +125,7 @@ public sealed class PipelineJourneyTests : IDisposable
         Assert.Equal(ages.Length, batch.Count);
         for (int i = 0; i < batch.Count; i++)
         {
-            using var predicted = model.PredictOne(("Age", ages[i]), ("Income", incomes[i]), ("City", cities[i]));
+            var predicted = model.PredictOne(("Age", ages[i]), ("Income", incomes[i]), ("City", cities[i])).Batches[0];
             Assert.Equal(batch[i], Row(predicted, 0, outputs));
         }
     }

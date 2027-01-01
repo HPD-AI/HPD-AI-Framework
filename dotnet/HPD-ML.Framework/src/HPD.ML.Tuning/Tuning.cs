@@ -50,7 +50,7 @@ public static class Tuning
             $"It is not known whether a higher or a lower '{metricName}' is better. Say it in the options, as in new() {{ Goal = MetricGoal.Minimize }}.",
             nameof(options));
 
-        using var rows = data.ToTable(ct: ct);
+        var rows = data.ToTable(ct: ct);
         // Made for the first learner, as only it says which rows belong together. All tries have the same ones.
         int foldSeed = options.Seed ?? Random.Shared.Next();
         IReadOnlyList<(TableView Train, TableView Test)>? folds = null;
@@ -65,58 +65,43 @@ public static class Tuning
 
         var tries = new List<Attempt>();
         Attempt? best = null;
-        try
+        while (tries.Count < most && !limit.IsCancellationRequested)
         {
-            while (tries.Count < most && !limit.IsCancellationRequested)
+            if (Next(proposer, build, tries.Count + 1) is not { } attempt)
+                break; // every combination was tried
+            if (attempt.Learner is { } learner)
             {
-                if (Next(proposer, build, tries.Count + 1) is not { } attempt)
-                    break; // every combination was tried
-                if (attempt.Learner is { } learner)
+                var groups = (learner as IHasGroups)?.GroupColumns ?? [];
+                if (folds is null)
                 {
-                    var groups = (learner as IHasGroups)?.GroupColumns ?? [];
-                    if (folds is null)
-                    {
-                        folds = rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
-                        foldGroups = groups;
-                    }
-                    else if (groups.Except(foldGroups).Any())
-                    {
-                        if (options.SplitBy is null)
-                            throw new InvalidOperationException(
-                                $"A later try has a learner that groups its rows by {string.Join(", ", groups)}, but the folds were " +
-                                "made for the first one, which does not. Set TuningOptions.SplitBy to SplitBy.Group of that column.");
-                        foreach (var (train, test) in rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed)) // only to check the groups
-                        {
-                            train.Dispose();
-                            test.Dispose();
-                        }
-                    }
+                    folds = rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed);
+                    foldGroups = groups;
                 }
-                try
+                else if (groups.Except(foldGroups).Any())
                 {
-                    Measure(attempt, folds!, metrics, metricName, goal, best, environment, limit.Token);
+                    if (options.SplitBy is null)
+                        throw new InvalidOperationException(
+                            $"A later try has a learner that groups its rows by {string.Join(", ", groups)}, but the folds were " +
+                            "made for the first one, which does not. Set TuningOptions.SplitBy to SplitBy.Group of that column.");
+                    rows.FoldsFor(learner, options.Folds, options.SplitBy, foldSeed); // only to check the groups
                 }
-                catch (OperationCanceledException) when (limit.IsCancellationRequested)
-                {
-                    break;
-                }
+            }
+            try
+            {
+                Measure(attempt, folds!, metrics, metricName, goal, best, environment, limit.Token);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                break;
+            }
 
-                tries.Add(attempt);
-                proposer.Learn(attempt.Trial, attempt.Loss);
-                if (attempt.Outcome == TrialOutcome.Finished && (best is null || attempt.Loss < best.Loss))
-                    best = attempt;
-                options.Progress?.Report(attempt.Result);
-                if (best is null && tries.Count == FailuresToGiveUp)
-                    break;
-            }
-        }
-        finally
-        {
-            foreach (var (train, test) in folds ?? [])
-            {
-                train.Dispose();
-                test.Dispose();
-            }
+            tries.Add(attempt);
+            proposer.Learn(attempt.Trial, attempt.Loss);
+            if (attempt.Outcome == TrialOutcome.Finished && (best is null || attempt.Loss < best.Loss))
+                best = attempt;
+            options.Progress?.Report(attempt.Result);
+            if (best is null && tries.Count == FailuresToGiveUp)
+                break;
         }
 
         ct.ThrowIfCancellationRequested();

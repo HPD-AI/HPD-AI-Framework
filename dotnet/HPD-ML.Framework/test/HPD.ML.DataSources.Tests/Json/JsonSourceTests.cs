@@ -176,7 +176,7 @@ public class JsonSourceTests : IDisposable
     {
         var path = CreateJson("{\"id\":1,\"name\":\"A\"}\n{\"id\":2,\"name\":\"B\"}\n{\"id\":3,\"name\":\"C\"}");
         var handle = JsonSource.Open(path, new JsonOptions { IsJsonLines = true });
-        using var materialized = handle.ToTable();
+        var materialized = handle.ToTable();
 
         Assert.Equal(3L, materialized.RowCount);
         var ids = TestFileHelper.CollectIntColumn(materialized, "id");

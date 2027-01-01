@@ -265,7 +265,7 @@ public class PredictionTests
 
     private static float One(IModel model, float age, string city)
     {
-        using var answer = model.PredictOne(("Age", age), ("City", city));
+        var answer = model.PredictOne(("Age", age), ("City", city));
         return answer.ReadSingles("Score")[0];
     }
 

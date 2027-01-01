@@ -1,22 +1,21 @@
-using System.Buffers;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace HPD.ML.Abstractions;
 
 /// <summary>
-/// The memory of batches, aligned to 64 bytes, and the budget that it and everything else that holds data in quantity
-/// reserve from. Memory returns when the last batch that holds it is disposed, never from a finalizer.
+/// The memory that reading, training and other passes over data make and drop, aligned to 64 bytes, and the budget that
+/// it and everything else that holds data in quantity reserve from. It is .NET memory: disposing a batch returns its
+/// memory for reuse early, and what is never disposed is collected, which also frees its part of the budget.
 /// </summary>
-public sealed class BatchPool : IDisposable
+public sealed class BatchPool
 {
     internal const int Alignment = 64;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<int, Stack<nint>> _free = [];
+    private readonly Dictionary<int, Stack<byte[]>> _free = [];
     private readonly bool _fillReturned;
     private long _budget, _used, _cached;
-    private bool _disposed;
 
     /// <param name="budget">The most bytes that may be in use at once.</param>
     /// <param name="fillReturned">For tests: returned memory is filled with 0xDD, so that use after disposal shows.</param>
@@ -53,6 +52,18 @@ public sealed class BatchPool : IDisposable
 
     internal bool TryTake(long bytes)
     {
+        if (Take(bytes))
+            return true;
+        if (bytes > Budget)
+            return false;
+        // What was never disposed counts until it is collected.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        return Take(bytes);
+    }
+
+    private bool Take(long bytes)
+    {
         lock (_gate)
         {
             if (bytes > Budget - _used)
@@ -74,65 +85,48 @@ public sealed class BatchPool : IDisposable
         $"{bytes:N0} more bytes do not fit the memory budget of {Budget:N0} bytes, of which {Used:N0} are in use. " +
         $"Dispose batches you are done with, read smaller batches, or raise the pool's Budget.");
 
-    internal unsafe Block Rent(long bytes)
+    internal Block Rent(long bytes)
     {
         if (bytes > 1 << 30)
             throw new InvalidOperationException($"One block of a batch would need {bytes:N0} bytes; the most is {1 << 30:N0}. Use smaller batches.");
         int size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(bytes, Alignment));
-        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!TryTake(size))
             throw Exceeded(size);
-        nint memory = 0;
+        byte[]? memory = null;
         lock (_gate)
             if (_free.TryGetValue(size, out var stack) && stack.TryPop(out memory))
                 _cached -= size;
-        if (memory == 0)
-            memory = (nint)NativeMemory.AlignedAlloc((nuint)size, Alignment);
-        new Span<byte>((void*)memory, size).Clear();
-        return new Block(this, memory, size);
+        // Pinned, so that its start stays aligned.
+        memory ??= GC.AllocateUninitializedArray<byte>(size + Alignment - 1, pinned: true);
+        var block = new PooledBlock(this, memory, size) { Used = (int)bytes };
+        block.Bytes.Clear();
+        return block;
     }
 
-    internal unsafe void Return(nint memory, int size)
+    internal void Return(byte[] memory, int size, Span<byte> bytes)
     {
         if (_fillReturned)
-            new Span<byte>((void*)memory, size).Fill(0xDD);
+            bytes.Fill(0xDD);
         lock (_gate)
         {
             _used -= size;
-            if (!_disposed && _used + _cached + size <= Budget)
-            {
-                if (!_free.TryGetValue(size, out var stack))
-                    _free[size] = stack = new();
-                stack.Push(memory);
-                _cached += size;
+            if (_used + _cached + size > Budget)
                 return;
-            }
+            if (!_free.TryGetValue(size, out var stack))
+                _free[size] = stack = new();
+            stack.Push(memory);
+            _cached += size;
         }
-        NativeMemory.AlignedFree((void*)memory);
     }
 
-    private unsafe void Trim()
+    private void Trim()
     {
-        foreach (var stack in _free.Values)
-            while (stack.TryPop(out nint memory))
-                NativeMemory.AlignedFree((void*)memory);
+        _free.Clear();
         _cached = 0;
-    }
-
-    /// <summary>Frees the memory kept for reuse. Batches still held stay valid and free theirs when disposed.</summary>
-    public void Dispose()
-    {
-        if (ReferenceEquals(this, Shared))
-            return;
-        lock (_gate)
-        {
-            _disposed = true;
-            Trim();
-        }
     }
 }
 
-/// <summary>A hold on part of a pool's budget.</summary>
+/// <summary>A hold on part of a pool's budget, given up when disposed or collected.</summary>
 public sealed class MemoryReservation : IDisposable
 {
     private readonly BatchPool _pool;
@@ -159,38 +153,26 @@ public sealed class MemoryReservation : IDisposable
     }
 
     public void Dispose() => _pool.Give(Interlocked.Exchange(ref _bytes, 0));
+
+    ~MemoryReservation() => Dispose();
 }
 
 public sealed class MemoryBudgetException(string message) : InvalidOperationException(message);
 
-/// <summary>Memory held by columns, counted. Either rented from a pool or borrowed from the caller, who keeps it unchanged.</summary>
-internal sealed unsafe class Block
+/// <summary>Memory held by columns, counted.</summary>
+internal abstract class Block
 {
-    private readonly BatchPool? _pool;
-    private MemoryHandle _pin;
     private int _holds = 1;
 
-    public Block(BatchPool pool, nint memory, int size)
-    {
-        _pool = pool;
-        Pointer = (byte*)memory;
-        Size = size;
-    }
-
-    public Block(MemoryHandle pin, int size)
-    {
-        _pin = pin;
-        Pointer = (byte*)pin.Pointer;
-        Size = size;
-    }
-
-    public byte* Pointer { get; private set; }
-    public int Size { get; }
-
+    public abstract Span<byte> Bytes { get; }
+    public int Size => Bytes.Length;
+    /// <summary>How many of the bytes, from the first, hold anything.</summary>
+    public int Used { get; set; }
     /// <summary>Whether its one holder may write to it.</summary>
-    public bool Writable => _pool is not null && Volatile.Read(ref _holds) == 1;
+    public virtual bool Writable => false;
+    protected bool HeldOnce => Volatile.Read(ref _holds) == 1;
 
-    public Span<T> Span<T>() where T : unmanaged => new(Pointer, Size / sizeof(T));
+    public Span<T> Span<T>() where T : unmanaged => MemoryMarshal.Cast<byte, T>(Bytes);
 
     public Block Retain()
     {
@@ -200,12 +182,50 @@ internal sealed unsafe class Block
 
     public void Release()
     {
-        if (Interlocked.Decrement(ref _holds) != 0)
-            return;
-        if (_pool is null)
-            _pin.Dispose();
-        else
-            _pool.Return((nint)Pointer, Size);
-        Pointer = null;
+        if (Interlocked.Decrement(ref _holds) == 0)
+            Free();
     }
+
+    protected virtual void Free() { }
+}
+
+/// <summary>
+/// A pool's memory. The last release returns it for reuse. If it is never released, only its part of the budget is given
+/// back when this is collected: a span over the memory may still be in use then, so the memory is not reused.
+/// </summary>
+internal sealed class PooledBlock : Block
+{
+    private readonly BatchPool _pool;
+    private readonly int _start, _size;
+    private byte[]? _memory;
+
+    public PooledBlock(BatchPool pool, byte[] memory, int size)
+    {
+        (_pool, _memory, _size) = (pool, memory, size);
+        _start = (int)(-Marshal.UnsafeAddrOfPinnedArrayElement(memory, 0) & (BatchPool.Alignment - 1));
+    }
+
+    public override Span<byte> Bytes => _memory is null ? default : _memory.AsSpan(_start, _size);
+    public override bool Writable => HeldOnce;
+
+    protected override void Free()
+    {
+        var memory = _memory!;
+        var bytes = Bytes;
+        _memory = null;
+        GC.SuppressFinalize(this);
+        _pool.Return(memory, _size, bytes);
+    }
+
+    ~PooledBlock()
+    {
+        if (_memory is not null)
+            _pool.Give(_size);
+    }
+}
+
+/// <summary>Ordinary .NET memory, the library's or the caller's, who keeps it unchanged. The garbage collector frees it.</summary>
+internal sealed class HeldBlock<T>(ReadOnlyMemory<T> memory) : Block where T : unmanaged
+{
+    public override Span<byte> Bytes => MemoryMarshal.AsBytes(MemoryMarshal.AsMemory(memory).Span);
 }

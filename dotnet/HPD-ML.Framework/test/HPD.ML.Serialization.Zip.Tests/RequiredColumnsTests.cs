@@ -102,7 +102,7 @@ public class RequiredColumnsTests
     public void AWrongColumn_FailsBeforeTheFirstStepIsFitted(int index, string column, string? wrongColumn)
     {
         var (step, needs) = Cases[index];
-        using var groups = Table.From(("GroupId", new int[50]));
+        var groups = Table.From(("GroupId", new int[50]));
         var data = new Unreadable(groups.Schema.Merge(Train.Schema, ConflictPolicy.ErrorOnConflict));
 
         var before = new Watched();

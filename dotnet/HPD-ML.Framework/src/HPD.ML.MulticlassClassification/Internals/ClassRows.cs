@@ -31,7 +31,7 @@ internal sealed class ClassRows
     /// <param name="classCount">How many classes there are, or null to take the largest label.</param>
     public static ClassRows Load(IDataHandle data, string featureColumn, string labelColumn, int? classCount, CancellationToken ct)
     {
-        using var table = data.ToTable(new() { Columns = [.. new[] { featureColumn, labelColumn }.Distinct()] }, ct);
+        var table = data.ToTable(new() { Columns = [.. new[] { featureColumn, labelColumn }.Distinct()] }, ct);
         int count = checked((int)table.RowCount!.Value);
         if (count == 0)
             throw new InvalidOperationException("The training data has no rows, so there is nothing to learn from.");

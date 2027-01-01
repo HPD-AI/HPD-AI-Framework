@@ -31,13 +31,15 @@ public sealed class RowPositions
 }
 
 /// <summary>
-/// Rows as typed columns. Whoever receives a batch owns it and disposes it. <see cref="Slice"/> and
-/// <see cref="Retain"/> are further batches with their own hold on the same memory.
+/// Rows as typed columns. Disposing a batch returns its memory to the pool early, so that a pass reuses it; one that is
+/// never disposed is collected. <see cref="Slice"/> and <see cref="Retain"/> are further batches with their own hold on
+/// the same memory.
 /// </summary>
 public sealed class ColumnBatch : IDisposable
 {
     private readonly ColumnData[] _columns;
     private bool _disposed;
+    private bool _kept;
 
     /// <summary>A batch of these columns, which it now owns, even if this throws.</summary>
     /// <param name="rows">Needed only where there are no columns.</param>
@@ -94,6 +96,13 @@ public sealed class ColumnBatch : IDisposable
     public TypedColumn<Guid> Column(ColumnName<Guid> name) => this[name.Name].Typed<Guid>();
 
     public ColumnBatch Retain() => Slice(0, Rows);
+
+    /// <summary>These rows in ordinary memory, which disposing leaves alone. See <see cref="ColumnData.Keep"/>.</summary>
+    internal ColumnBatch Keep(Dictionary<Block, Block> moved)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(Schema, Array.ConvertAll(_columns, c => c.Keep(moved)), Rows, Sequence, Sources) { _kept = true };
+    }
 
     public ColumnBatch Slice(int start, int rows)
     {
@@ -212,7 +221,7 @@ public sealed class ColumnBatch : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (_kept || _disposed)
             return;
         _disposed = true;
         foreach (var column in _columns)

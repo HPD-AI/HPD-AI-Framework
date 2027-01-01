@@ -75,7 +75,7 @@ public static class Compare
                 $"{by} says which rows are later, not which belong together, so rows cannot be drawn by it. " +
                 "Leave it out, or use SplitBy.Group.", nameof(by));
 
-        using var rows = testData.ToTable(ct: ct);
+        var rows = testData.ToTable(ct: ct);
         int count = checked((int)rows.RowCount!.Value);
         var predictionsA = modelA.Transform.Apply(rows);
         var predictionsB = modelB.Transform.Apply(rows);
@@ -100,8 +100,8 @@ public static class Compare
         }
 
         // A metric of this library reads the predictions once. Any other one is given views of them.
-        using var readA = redrawable is null ? predictionsA.ToTable(ct: ct) : null;
-        using var readB = redrawable is null ? predictionsB.ToTable(ct: ct) : null;
+        var readA = redrawable is null ? predictionsA.ToTable(ct: ct) : null;
+        var readB = redrawable is null ? predictionsB.ToTable(ct: ct) : null;
         var a = redrawable?.Prepare(predictionsA, metric) ?? Applied(metrics, metric, readA!);
         var b = redrawable?.Prepare(predictionsB, metric) ?? Applied(metrics, metric, readB!);
         if (redrawable is null)
@@ -154,7 +154,7 @@ public static class Compare
             for (int row = 0, at = 0; row < counts.Length; row++)
                 for (int i = 0; i < counts[row]; i++)
                     taken[at++] = row;
-            using var drawn = new TableView(predictions, taken);
+            var drawn = new TableView(predictions, taken);
             return MetricHelpers.Measure(metrics, drawn, metric);
         });
     }

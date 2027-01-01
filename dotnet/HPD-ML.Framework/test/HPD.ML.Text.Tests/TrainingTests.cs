@@ -57,14 +57,14 @@ public class TrainingTests
 
         bool Liked(string review)
         {
-            using var answer = model.PredictOne(("Review", review));
+            var answer = model.PredictOne(("Review", review)).Batches[0];
             return answer.Column<bool>("PredictedLabel")[0];
         }
     }
 
     private static List<(float Score, bool Right)> Answers(IModel model, IDataHandle data)
     {
-        using var table = model.Apply(data).ToTable(new() { Columns = ["Score", "PredictedLabel", "Liked"] });
+        var table = model.Apply(data).ToTable(new() { Columns = ["Score", "PredictedLabel", "Liked"] });
         bool[] predicted = table.ReadYesNo("PredictedLabel"), liked = table.ReadYesNo("Liked");
         return [.. table.ReadSingles("Score").Select((score, i) => (score, predicted[i] == liked[i]))];
     }

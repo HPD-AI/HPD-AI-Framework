@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace HPD.ML.Abstractions;
 
 public sealed partial class ColumnData
@@ -7,7 +5,7 @@ public sealed partial class ColumnData
     /// <summary>A copy of the values. <paramref name="type"/> is needed where T does not say it, as for a timestamp in long.</summary>
     public static ColumnData From<T>(ReadOnlySpan<T> values, DataType? type = null, BatchPool? pool = null) where T : unmanaged
     {
-        using var writer = new ColumnWriter<T>(type, values.Length, pool);
+        using var writer = new ColumnWriter<T>(type, pool: pool);
         writer.Append(values);
         return writer.Finish();
     }
@@ -25,7 +23,7 @@ public sealed partial class ColumnData
     /// A column over your own memory, without a copy. It is not aligned to 64 bytes unless yours is. Do not change the
     /// memory while anything holds it; writing to the column copies it first.
     /// </summary>
-    public static unsafe ColumnData Borrow<T>(ReadOnlyMemory<T> values, DataType? type = null) where T : unmanaged
+    public static ColumnData Borrow<T>(ReadOnlyMemory<T> values, DataType? type = null) where T : unmanaged
     {
         type ??= DataType.Of<T>();
         var element = type.Kind == DataKind.Vector ? type.Element! : type;
@@ -35,7 +33,7 @@ public sealed partial class ColumnData
         if (values.Length % data.Width != 0)
             throw new ArgumentException($"{values.Length} values do not make whole rows of {data.Width}.");
         data.Length = values.Length / data.Width;
-        data._values = new Block(values.Pin(), checked(values.Length * sizeof(T)));
+        data._values = new HeldBlock<T>(values);
         return data;
     }
 

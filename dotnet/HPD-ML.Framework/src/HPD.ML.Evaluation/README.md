@@ -28,7 +28,7 @@ transforms behind them, such as `ITransform.BinaryClassificationMetrics("Left")`
 a one-row table, which is what `CrossValidator` takes.
 
 ```csharp
-using var result = CrossValidator.Evaluate(data, learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1);
+var result = CrossValidator.Evaluate(data, learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1);
 IModel best = result.BestModel("RMSE");
 ```
 
@@ -62,7 +62,7 @@ one has, **not how different another training run would be**.
 To see which columns a model relies on, shuffle them one at a time:
 
 ```csharp
-using var importance = PermutationFeatureImportance.Compute(
+var importance = PermutationFeatureImportance.Compute(
     model, test, ITransform.RegressionMetrics("Price"), "RMSE", ["Rooms", "Age", "City"], seed: 1);
 ```
 

@@ -15,30 +15,26 @@ public enum FeedbackKind
 }
 
 /// <summary>
-/// Rows that are kept for learning. They are what callers sent: in many uses, personal data. Rows that a store gave are
-/// disposed by whoever asked for them.
+/// Rows that are kept for learning. They are what callers sent: in many uses, personal data.
 /// </summary>
 /// <param name="Id">The id of the call, or of the examples given.</param>
 /// <param name="At">When they were first kept.</param>
 /// <param name="Rows">The rows.</param>
 /// <param name="Places">For labelled rows of a call, the place of each among the rows of the call.</param>
-public sealed record FeedbackRows(string Id, DateTimeOffset At, IDataHandle Rows, IReadOnlyList<int>? Places = null) : IDisposable
-{
-    public void Dispose() => (Rows as IDisposable)?.Dispose();
-}
+public sealed record FeedbackRows(string Id, DateTimeOffset At, IDataHandle Rows, IReadOnlyList<int>? Places = null);
 
 /// <summary>Keeps rows for learning, by model and kind. It is used by several threads at once.</summary>
 public interface IFeedbackStore
 {
     /// <summary>
-    /// Keeps rows under their id, in the place of those of the same id and kind. The rows given are the caller's, who
-    /// disposes them afterwards: keep a copy.
+    /// Keeps rows under their id, in the place of those of the same id and kind. The rows are a table in memory, which
+    /// may be kept as it is.
     /// </summary>
     Task SaveAsync(string model, FeedbackKind kind, FeedbackRows rows, CancellationToken ct = default);
 
     Task<FeedbackRows?> FindAsync(string model, FeedbackKind kind, string id, CancellationToken ct = default);
 
-    /// <summary>All of a kind, those kept first first. The caller disposes each.</summary>
+    /// <summary>All of a kind, those kept first first.</summary>
     IAsyncEnumerable<FeedbackRows> ReadAsync(string model, FeedbackKind kind, CancellationToken ct = default);
 
     /// <summary>Removes the rows of an id, of both kinds.</summary>

@@ -74,7 +74,7 @@ public sealed class CalibratorTransform : ITransform, IRequiresColumns
     /// </summary>
     public static CalibratorTransform Fit(IDataHandle scoredData, string labelColumn = "Label")
     {
-        using var table = scoredData.ToTable(new() { Columns = [.. new[] { "Score", labelColumn }.Distinct()] });
+        var table = scoredData.ToTable(new() { Columns = [.. new[] { "Score", labelColumn }.Distinct()] });
         double[] scores = Array.ConvertAll(table.ReadSingles("Score"), score => (double)score);
         var labels = table.ReadYesNo(labelColumn);
 

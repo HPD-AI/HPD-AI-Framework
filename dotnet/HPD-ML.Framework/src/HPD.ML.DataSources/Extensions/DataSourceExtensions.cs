@@ -27,7 +27,7 @@ public static class DataSourceExtensions
         public static IDataHandle LoadParquet(string path, ParquetOptions? options = null)
             => ParquetDataHandle.Create(path, options);
 
-        /// <summary>A table of one row for each item, with an explicit schema and extractor. Dispose it.</summary>
+        /// <summary>A table of one row for each item, with an explicit schema and extractor.</summary>
         public static Table FromEnumerable<T>(
             IEnumerable<T> items,
             DataSchema schema,
@@ -35,7 +35,7 @@ public static class DataSourceExtensions
             => Rows([.. items.Select(extractor)], schema);
 
         /// <summary>
-        /// A table of dictionaries, whose columns and types are those that any row has; numbers widen. Dispose it.
+        /// A table of dictionaries, whose columns and types are those that any row has; numbers widen.
         /// </summary>
         public static Table FromDictionaries(IEnumerable<IReadOnlyDictionary<string, object>> rows)
         {
@@ -48,7 +48,7 @@ public static class DataSourceExtensions
                 ColumnData.FromArray(given.Select(row => row.GetValueOrDefault(name)).ToArray())))]);
         }
 
-        /// <summary>A table of explicit rows (testing, small datasets). A column a row does not have is missing. Dispose it.</summary>
+        /// <summary>A table of explicit rows (testing, small datasets). A column a row does not have is missing.</summary>
         public static Table FromRows(DataSchema schema, params ReadOnlySpan<Dictionary<string, object>> rows)
             => Rows(rows.ToArray(), schema);
     }

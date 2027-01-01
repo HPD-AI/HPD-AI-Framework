@@ -20,7 +20,7 @@ public sealed class LoadImageTests : IDisposable
 
     private static float[] Floats(IDataHandle data, string column)
     {
-        using var table = data.Select(column).ToTable();
+        var table = data.Select(column).ToTable();
         return (float[])table.Batches[0][column].GetValue(0)!;
     }
 

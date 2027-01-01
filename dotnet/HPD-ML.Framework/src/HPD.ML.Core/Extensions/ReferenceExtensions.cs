@@ -51,7 +51,7 @@ public static class ReferenceExtensions
         var answers = names.ConvertAll(_ => new List<object?>());
         try
         {
-            using var rows = Table.From((ReadOnlySpan<(string, ColumnData)>)[.. columns.Select((c, i) => (c.Name,
+            var rows = Table.From((ReadOnlySpan<(string, ColumnData)>)[.. columns.Select((c, i) => (c.Name,
                 ColumnData.FromArray(sample.Select(row => row[i]).ToArray(), schema[c.Name].Type)))]);
             foreach (var batch in transform.Apply(rows).Batches(new() { Columns = names }, ct))
                 using (batch)

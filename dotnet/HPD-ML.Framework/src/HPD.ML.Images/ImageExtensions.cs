@@ -21,7 +21,7 @@ public static class ImageExtensions
 
     extension(IDataHandle)
     {
-        /// <summary>The names of all photos in a folder, and in folders inside it, in the column <c>File</c>. Dispose it.</summary>
+        /// <summary>The names of all photos in a folder, and in folders inside it, in the column <c>File</c>.</summary>
         public static Table LoadImageFolder(string folder) => ImageFolder.Load(folder);
 
         /// <summary>

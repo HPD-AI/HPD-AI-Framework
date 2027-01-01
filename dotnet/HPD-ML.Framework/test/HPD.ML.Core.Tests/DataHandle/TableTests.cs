@@ -13,11 +13,11 @@ public class TableTests
     [Fact]
     public void ATableOfATable_SharesItsMemory()
     {
-        using var pool = new BatchPool(1 << 20);
-        using var table = Table.From(("V", ColumnData.From<int>([1, 2, 3], pool: pool)));
+        var pool = new BatchPool(1 << 20);
+        var table = Table.From(("V", ColumnData.From<int>([1, 2, 3], pool: pool)));
         long used = pool.Used;
 
-        using var copy = table.ToTable();
+        var copy = table.ToTable();
 
         Assert.Equal(used, pool.Used);
         Assert.Equal([1, 2, 3], copy.Values<int>("V"));
@@ -43,7 +43,7 @@ public class TableTests
     [Fact]
     public void AColumn_IsATensor_AndASliceStaysWithinIt()
     {
-        using var table = Table.From(("Values", new[] { 1f, 2f, 3f, 4f, 5f }));
+        var table = Table.From(("Values", new[] { 1f, 2f, 3f, 4f, 5f }));
         var batch = table.Batches[0];
         using var slice = batch.Slice(1, 3);
 
@@ -55,7 +55,7 @@ public class TableTests
     [Fact]
     public void From_InfersSchemaFromArrayTypes()
     {
-        using var table = Table.From(
+        var table = Table.From(
             ("Age", new[] { 25, 30 }),
             ("Name", new[] { "Alice", "Bob" }));
 
@@ -66,7 +66,7 @@ public class TableTests
     [Fact]
     public void From_RoundTrips()
     {
-        using var table = Table.From(("Id", new[] { 1, 2, 3 }), ("Score", new[] { 10f, 20f, 30f }));
+        var table = Table.From(("Id", new[] { 1, 2, 3 }), ("Score", new[] { 10f, 20f, 30f }));
 
         Assert.Equal([1, 2, 3], table.Values<int>("Id"));
         Assert.Equal([10f, 20f, 30f], table.Values<float>("Score"));
@@ -79,7 +79,7 @@ public class TableTests
     [Fact]
     public void Rows_GiveEachRow_ByItsNames()
     {
-        using var table = Table.From(("Id", new[] { 10, 20 }), ("Score", new[] { 1.1f, 2.2f }));
+        var table = Table.From(("Id", new[] { 10, 20 }), ("Score", new[] { 1.1f, 2.2f }));
         ColumnName<int> id = "Id";
         ColumnName<float> score = "Score";
 
@@ -109,7 +109,7 @@ public class TableTests
 
     private static List<int> Shuffled(IDataHandle data, int seed)
     {
-        using var table = data.ToTable(new() { Order = Order.FullShuffle(seed) });
+        var table = data.ToTable(new() { Order = Order.FullShuffle(seed) });
         return table.Values<int>("Id");
     }
 
@@ -165,16 +165,14 @@ public class TableTests
     // ── A view ──
 
     [Fact]
-    public void AView_KeepsTheRows_AfterTheTableIsDisposed_AndReturnsTheMemory()
+    public void AView_OfATable_GivesItsRows_AndThePoolIsOnlyUsedForThePass()
     {
-        using var pool = new BatchPool(1 << 24, fillReturned: true);
+        var pool = new BatchPool(1 << 24, fillReturned: true);
         var table = Table.From(("Id", ColumnData.From<int>([.. Enumerable.Range(0, 10_000)], pool: pool)));
         var view = new TableView(table, [9_999, 0, 5_000]);
-        table.Dispose();
 
-        using (var copy = view.ToTable(new() { Pool = pool }))
-            Assert.Equal([9_999, 0, 5_000], copy.Values<int>("Id"));
-        view.Dispose();
+        var copy = view.ToTable(new() { Pool = pool });
+        Assert.Equal([9_999, 0, 5_000], copy.Values<int>("Id"));
         Assert.Equal(0, pool.Used);
     }
 }

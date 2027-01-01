@@ -37,8 +37,8 @@ public class IidChangePointDetectorTests
         var state = detector.InitializeState();
 
         // Push normal values, then an extreme one to trigger an alert
-        using var normal = Table.From(("Value", Enumerable.Repeat(5f, 20).ToArray()));
-        using var spike = Table.From(("Value", new[] { 500f }));
+        var normal = Table.From(("Value", Enumerable.Repeat(5f, 20).ToArray()));
+        var spike = Table.From(("Value", new[] { 500f }));
         foreach (var table in new[] { normal, spike })
         {
             (state, var answers) = detector.Process(state, table.Batches[0]);

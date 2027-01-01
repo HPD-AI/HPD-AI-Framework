@@ -36,7 +36,7 @@ public class ExpressionTests
     [Fact]
     public void The_table_of_missing_values_and_nan()
     {
-        using var pool = Pool();
+        var pool = Pool();
         // Rows: 7, nothing, NaN, 5.
         using var batch = Batch(("x", Numbers<double>(pool, 7, null, double.NaN, 5)));
         ColumnName<double> x = "x";
@@ -52,7 +52,7 @@ public class ExpressionTests
     [Fact]
     public void The_table_holds_for_every_kind_of_value()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Houses(pool);
         Assert.Equal([1], Kept(batch, House.City.IsNot("Boston"), pool));
         Assert.Equal([0, 3], Kept(batch, House.City.Is("Boston"), pool));
@@ -70,7 +70,7 @@ public class ExpressionTests
     [Fact]
     public void Arithmetic_carries_missing_values_and_keeps_zero_under_them()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Houses(pool);
         using var ratio = (House.Price / House.Size).Evaluate(batch, pool);
         Assert.Equal(DataType.Float32, ratio.Type);
@@ -93,7 +93,7 @@ public class ExpressionTests
     [Fact]
     public void And_and_or_are_settled_by_one_side_where_they_can_be()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Batch(
             ("a", Numbers<int>(pool, 1, 1, 1, 0, 0, 0, null, null, null)),
             ("b", Numbers<int>(pool, 1, 0, null, 1, 0, null, 1, 0, null)));
@@ -109,7 +109,7 @@ public class ExpressionTests
     [Fact]
     public void Whole_numbers_divided_by_zero_are_an_error_that_names_the_row()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Houses(pool);
         var error = Assert.Throws<DivideByZeroException>(() => (House.Rooms / House.Rooms).Evaluate(batch, pool));
         Assert.Contains("Row 3", error.Message);
@@ -122,7 +122,7 @@ public class ExpressionTests
     [Fact]
     public void Conversion_is_explicit_and_refuses_what_does_not_fit()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Houses(pool);
         Assert.Equal([0, 1], Kept(batch, House.Rooms.As<float>() * 2f > 3f, pool));
         var error = Assert.Throws<OverflowException>(() => House.Price.As<int>().Evaluate(batch, pool));
@@ -132,7 +132,7 @@ public class ExpressionTests
     [Fact]
     public void Expressions_are_checked_against_the_schema_and_can_be_looked_at()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var batch = Houses(pool);
         var condition = House.Price / House.Size < 2_000 & House.City.Is("Boston");
         Assert.Equal(["price", "size", "city"], condition.ColumnNames);
@@ -157,7 +157,7 @@ public class ExpressionTests
     [Fact]
     public void Typed_names_give_the_views_of_what_they_hold()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var sparse = new SparseBuilder<float>(4, pool);
         sparse.Append([2], [1f]);
         using var vectors = new ColumnWriter<float>(DataType.Vector(DataType.Float32, 2), pool: pool);
@@ -183,7 +183,7 @@ public class ExpressionTests
     [Fact]
     public void Evaluation_returns_all_memory()
     {
-        using var pool = Pool();
+        var pool = Pool();
         var batch = Houses(pool);
         long used = pool.Used;
         using (batch.Where((House.Price / House.Size < 2_000 | !House.City.Is("Boston")) & House.Rooms.As<float>() > 0f, pool)) { }

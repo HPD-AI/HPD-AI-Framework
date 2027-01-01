@@ -12,7 +12,7 @@ public static class DuplicateExtensions
     {
         /// <summary>
         /// The rows that are also in <paramref name="other"/>, as in <c>test.RowsAlsoIn(train)</c>. No rows means
-        /// that nothing is in both. Dispose the result.
+        /// that nothing is in both.
         /// </summary>
         /// <param name="other">The rows to look in.</param>
         /// <param name="columns">The columns that must be equal. Default: all visible columns of this data.</param>
@@ -27,20 +27,20 @@ public static class DuplicateExtensions
                         $"Column '{name}' holds {mine} here but {theirs} in the other data, so no values would be equal. " +
                         "Give it the same type in both.");
 
-            using var rows = data.ToTable();
-            using var looked = other.ToTable(new() { Columns = names });
+            var rows = data.ToTable();
+            var looked = other.ToTable(new() { Columns = names });
             var seen = new KeySet(names);
             seen.Add(looked);
             return new(rows, seen.Find(rows, wanted: true, remember: false));
         }
 
-        /// <summary>The rows without those that repeat an earlier one. The first of equal rows stays. Dispose the result.</summary>
+        /// <summary>The rows without those that repeat an earlier one. The first of equal rows stays.</summary>
         /// <param name="columns">The columns that must be equal. Default: all visible columns.</param>
         /// <exception cref="InvalidOperationException">A column is missing.</exception>
         public TableView WithoutDuplicates(params string[] columns)
         {
             var names = Names(data, columns);
-            using var rows = data.ToTable();
+            var rows = data.ToTable();
             return new(rows, new KeySet(names).Find(rows, wanted: false, remember: true));
         }
     }

@@ -171,7 +171,7 @@ public class CsvSourceTests : IDisposable
     {
         var path = CreateCsv("Id,Name\n1,Alice\n2,Bob\n3,Carol");
         var handle = CsvSource.Open(path);
-        using var table = handle.ToTable();
+        var table = handle.ToTable();
 
         Assert.Equal(3L, table.RowCount);
         var ids = TestFileHelper.CollectIntColumn(table, "Id");

@@ -148,7 +148,7 @@ public sealed class CsvBlocksTests : IDisposable
         string[] kinds = [$"first{lineBreak}second", $"a \"quote\"{lineBreak}{lineBreak}and, more", "plain", $"x{lineBreak}#no comment"];
         string[] texts = [.. Enumerable.Range(0, 10_000).Select(i => kinds[i % 4])];
         int[] ids = [.. Enumerable.Range(1, 10_000)];
-        using var written = Table.From(("Many\nwords", texts), ("Id", ids));
+        var written = Table.From(("Many\nwords", texts), ("Id", ids));
         CsvWriter.Write(written, _path);
 
         var data = CsvSource.Open(_path, new CsvOptions { CommentPrefix = '#' });
@@ -168,7 +168,7 @@ public sealed class CsvBlocksTests : IDisposable
             string?[] Column() => [.. Enumerable.Range(0, 20).Select(_ => random.Next(6) == 0 ? null
                 : string.Concat(Enumerable.Range(0, random.Next(5)).Select(_ => parts[random.Next(parts.Length)])))];
             (string Name, Array Values)[] columns = [.. Enumerable.Range(0, random.Next(1, 4)).Select(i => ($" {i}", (Array)Column()))];
-            using var written = Table.From(columns);
+            var written = Table.From(columns);
             CsvWriter.Write(written, _path, options);
 
             var data = CsvSource.Open(_path, written.Schema, options);
@@ -256,7 +256,7 @@ public sealed class CsvBlocksTests : IDisposable
 
         Assert.Equal(DataType.Text, data.Schema["A"].Type);
         Assert.Equal(["x", "y"], data.Values<string>("A"));
-        using var table = data.ToTable();
+        var table = data.ToTable();
         Assert.Equal(["x", "y"], table.Values<string>("A"));
     }
 
@@ -309,7 +309,7 @@ public sealed class CsvBlocksTests : IDisposable
             Assert.Equal([[-1], [2]], Rows(data));
 
             other.NumberFormat.NumberDecimalSeparator = ",";
-            using var written = Table.From(("A", new[] { -1, 2 }), ("B", new[] { 1.5, -1e-300 }),
+            var written = Table.From(("A", new[] { -1, 2 }), ("B", new[] { 1.5, -1e-300 }),
                 ("C", new[] { 0.1f, float.NaN }), ("D", new[] { 1.10m, -2m }),
                 ("E", new[] { new DateTime(2024, 5, 6, 7, 8, 9).AddTicks(10), DateTime.MaxValue }));
             CsvWriter.Write(written, _path);

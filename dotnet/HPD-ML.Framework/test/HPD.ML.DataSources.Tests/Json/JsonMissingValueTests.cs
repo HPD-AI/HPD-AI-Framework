@@ -32,7 +32,7 @@ public sealed class JsonMissingValueTests : IDisposable
     public void AValueThatIsNotThere_IsMissing_AndTheColumnTypesAreKept(bool isJsonLines, string record)
     {
         var lazy = Load(MissingValuePolicy.Missing, isJsonLines, Full, record);
-        using var table = lazy.ToTable();
+        var table = lazy.ToTable();
         foreach (var data in new IDataHandle[] { lazy, table })
         {
             Assert.Equal([5, null], Read<int?>(data, "n"));

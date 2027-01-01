@@ -38,7 +38,7 @@ public class PipelineTests : IDisposable
         var path = TempPath();
         CsvWriter.Write(source, path);
         var loaded = CsvSource.Open(path);
-        using var materialized = loaded.ToTable();
+        var materialized = loaded.ToTable();
 
         var ids = TestFileHelper.CollectIntColumn(materialized, "Id");
         var scores = TestFileHelper.CollectDoubleColumn(materialized, "Score");
@@ -56,7 +56,7 @@ public class PipelineTests : IDisposable
 
         var transform = ColumnSelectTransform.Keep("Id", "Score");
         var result = transform.Apply(handle);
-        using var materialized = result.ToTable();
+        var materialized = result.ToTable();
 
         Assert.Equal(2, materialized.Schema.Count);
         Assert.NotNull(materialized.Schema.Find("Id"));
@@ -73,7 +73,7 @@ public class PipelineTests : IDisposable
         var path = CreateFile(string.Join('\n', lines), ".csv");
 
         var handle = CsvSource.Open(path);
-        using var materialized = handle.ToTable();
+        var materialized = handle.ToTable();
         var (train, test) = materialized.Split(0.2, seed: 42);
 
         Assert.Equal(80L, train.RowCount);
@@ -93,10 +93,10 @@ public class PipelineTests : IDisposable
             "{\"id\":1,\"val\":10}\n{\"id\":2,\"val\":20}\n{\"id\":3,\"val\":30}\n{\"id\":4,\"val\":40}\n{\"id\":5,\"val\":50}",
             ".jsonl");
         var handle = JsonSource.Open(path, new JsonOptions { IsJsonLines = true });
-        using var materialized = handle.ToTable();
+        var materialized = handle.ToTable();
 
         var filtered = materialized.Where(new ColumnName<int>("id") <= 3);
-        using var result = filtered.ToTable();
+        var result = filtered.ToTable();
 
         Assert.Equal(3L, result.RowCount);
         var ids = TestFileHelper.CollectIntColumn(result, "id");
@@ -110,8 +110,8 @@ public class PipelineTests : IDisposable
             (IReadOnlyDictionary<string, object>)new Dictionary<string, object> { ["Id"] = i }
         ).ToList();
 
-        using var handle = IDataHandle.FromDictionaries(rows);
-        using var shuffled = handle.ToTable(new() { Order = Order.FullShuffle(42) });
+        var handle = IDataHandle.FromDictionaries(rows);
+        var shuffled = handle.ToTable(new() { Order = Order.FullShuffle(42) });
 
         var ids = TestFileHelper.CollectIntColumn(shuffled, "Id");
         Assert.Equal(10, ids.Count);
@@ -127,7 +127,7 @@ public class PipelineTests : IDisposable
         var schema = new DataSchema(new DataField("Score", DataType.Float32), new DataField("Id", DataType.Int32));
         var handle = CsvSource.Open(path, schema);
 
-        using var materialized = handle.ToTable();
+        var materialized = handle.ToTable();
 
         Assert.Equal([1f, null, 3f], materialized.ReadValues("Score").Cast<float?>());
         Assert.Equal([1f, float.NaN, 3f], materialized.ReadSingles("Score", MissingNumbers.NaN));

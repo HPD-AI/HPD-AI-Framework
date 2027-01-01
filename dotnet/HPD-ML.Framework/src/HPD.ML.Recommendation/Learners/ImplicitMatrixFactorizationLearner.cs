@@ -80,7 +80,7 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
         if (_amountColumn is not null)
             input.RefuseLabelNamedLikeOutput(this, _amountColumn);
 
-        using var rows = TrainingRows.Read(input.TrainData, Columns, "training", ct);
+        var rows = TrainingRows.Read(input.TrainData, Columns, "training", ct);
         var (amounts, none) = Amounts(rows);
         var (userIds, userPlaces) = IdList.Collect(rows, _userColumn, none);
         var (itemIds, itemPlaces) = IdList.Collect(rows, _itemColumn, none);

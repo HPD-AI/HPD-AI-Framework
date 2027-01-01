@@ -23,7 +23,7 @@ public sealed class TableRowContractTests : RowContractTests
     [Fact]
     public void AVector_IsReadByItsExactElementType()
     {
-        using var table = Table.From(("V", new[] { new[] { -1 } }));
+        var table = Table.From(("V", new[] { new[] { -1 } }));
 
         Assert.Equal(-1, table.Batches[0].Column<int>("V").Row(0)[0]);
         Assert.Throws<InvalidOperationException>(() => { _ = table.Batches[0].Column<uint>("V").Length; });
@@ -32,7 +32,7 @@ public sealed class TableRowContractTests : RowContractTests
     [Fact]
     public void RowsOverMemory_DoNotAllocatePerRow()
     {
-        using var table = Table.From(
+        var table = Table.From(
             ("F", Enumerable.Repeat(1.5f, 4096).ToArray()), ("X", Enumerable.Repeat(new[] { 1f }, 4096).ToArray()));
         ColumnName<float> f = "F";
         ColumnName<float[]> x = "X";
@@ -84,7 +84,7 @@ public sealed class ViewRowContractTests : RowContractTests
 {
     protected override IDataHandle RowWith(object? value, DataType type)
     {
-        using var table = TableRowContractTests.Handle(Column, value, type);
+        var table = TableRowContractTests.Handle(Column, value, type);
         return new TableView(table, [0]);
     }
 }

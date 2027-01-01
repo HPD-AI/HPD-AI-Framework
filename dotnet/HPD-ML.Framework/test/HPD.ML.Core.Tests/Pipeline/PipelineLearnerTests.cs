@@ -278,7 +278,7 @@ public class PipelineLearnerTests
         // A missing whole number, and a vector.
         int?[] counts = [1, null, 3];
         var vectors = new[] { new[] { 1f, 2f }, [3f, 4f], [5f, 6f] };
-        using var data = Table.From(("Count", counts), ("V", vectors));
+        var data = Table.From(("Count", counts), ("V", vectors));
         var seen = new List<object?[]>();
         var spy = new Spy(input => seen = input.TrainData.AllRows());
 

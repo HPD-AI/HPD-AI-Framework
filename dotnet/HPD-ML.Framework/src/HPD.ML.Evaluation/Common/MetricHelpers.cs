@@ -21,20 +21,9 @@ internal static class MetricHelpers
             nameof(metricName));
     }
 
-    /// <summary>One metric of the predictions. What the transform gave to read it from is disposed.</summary>
+    /// <summary>One metric of the predictions.</summary>
     internal static double Measure(ITransform metrics, IDataHandle predictions, string metricName)
-    {
-        var result = metrics.Apply(predictions);
-        try
-        {
-            return ReadMetric(result, metricName);
-        }
-        finally
-        {
-            if (result != predictions)
-                (result as IDisposable)?.Dispose();
-        }
-    }
+        => ReadMetric(metrics.Apply(predictions), metricName);
 
     /// <summary>A column of class or cluster numbers, whatever type of number holds them.</summary>
     internal static int[] ReadClasses(ColumnBatch batch, string column)

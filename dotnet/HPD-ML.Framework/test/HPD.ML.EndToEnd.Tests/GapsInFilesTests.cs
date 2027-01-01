@@ -38,7 +38,7 @@ public sealed class GapsInFilesTests : IDisposable
         Assert.Equal([1.5f, 2, 2.5f], Read(filled, "Income"));
 
         // The filled column holds plain numbers of its own type.
-        using var rows = filled.ToTable();
+        var rows = filled.ToTable();
         Assert.Equal(DataType.Int32, rows.Schema["Age"].Type);
         Assert.Equal(DataType.Float64, rows.Schema["Income"].Type);
     }

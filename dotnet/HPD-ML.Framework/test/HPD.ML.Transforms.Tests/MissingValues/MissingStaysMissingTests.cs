@@ -13,14 +13,24 @@ public class MissingStaysMissingTests
     [Fact]
     public void Keys_AreMissingForMissingValues()
     {
-        using var data = Texts();
+        var data = Texts();
         Assert.Equal([0, null, -1], TestHelper.CollectObject(new ValueToKeyTransform("S", Mapping).Apply(data), "S"));
-        // One-hot alone counts a missing value as a category, the one of the empty text.
-        Assert.Equal([[1f, 0], [0f, 1], [0f, 0]], TestHelper.CollectFloatArray(new OneHotEncodeTransform("S", Mapping).Apply(data), "S"));
+        Assert.Equal([[1f, 0], [0f, 0], [0f, 0]], TestHelper.CollectFloatArray(new OneHotEncodeTransform("S", Mapping).Apply(data), "S"));
         Assert.Null(TestHelper.CollectObject(new HashTransform("S").Apply(data), "S")[1]);
 
         var learned = (OneHotParameters)new OneHotEncodeLearner("S").Fit(data).Parameters;
-        Assert.Equal(["", "a", "b"], learned.KeyMapping.Keys.Order());
+        Assert.Equal(["a", "b"], learned.KeyMapping.Keys.Order());
+    }
+
+    [Fact]
+    public void OneHot_TakesAnEmptyText_AsACategory()
+    {
+        var data = TestHelper.Data(("S", new[] { "a", "", null }));
+
+        var learner = new OneHotEncodeLearner("S").Fit(data);
+
+        Assert.Equal(["", "a"], ((OneHotParameters)learner.Parameters).KeyMapping.Keys.Order());
+        Assert.Equal([[1f, 0], [0f, 1], [0f, 0]], TestHelper.CollectFloatArray(learner.Apply(data), "S"));
     }
 
     [Theory]
@@ -28,7 +38,7 @@ public class MissingStaysMissingTests
     [InlineData(true)]
     public void Normalized_AndJoined_StaysMissing_AndNaNStaysNaN(bool join)
     {
-        using var data = TestHelper.Data(("V", new float?[] { 1, null, float.NaN, 3 }));
+        var data = TestHelper.Data(("V", new float?[] { 1, null, float.NaN, 3 }));
         var result = join
             ? ITransform.Concatenate("V", "V").Apply(data)
             : new MinMaxNormalizeTransform("V", [1], [3]).Apply(data);
@@ -43,7 +53,7 @@ public class MissingStaysMissingTests
     [Fact]
     public void WholeNumbersWithGaps_BecomeDoubles_OnlyForAFraction()
     {
-        using var data = TestHelper.Data(("V", new int?[] { 1, null, 4 }));
+        var data = TestHelper.Data(("V", new int?[] { 1, null, 4 }));
 
         var mean = new MissingValueReplaceLearner("V").Fit(data).Apply(data);
         Assert.Equal(DataType.Float64, mean.Schema["V"].Type);
@@ -57,7 +67,7 @@ public class MissingStaysMissingTests
     [Fact]
     public void DropAndIndicate_SeeMissingValuesOfAnyType()
     {
-        using var data = TestHelper.Data(("N", new int?[] { 1, null, 3 }), ("S", new[] { "x", "y", null }));
+        var data = TestHelper.Data(("N", new int?[] { 1, null, 3 }), ("S", new[] { "x", "y", null }));
 
         Assert.Equal([1], TestHelper.CollectObject(ITransform.DropMissing("N", "S").Apply(data), "N"));
         Assert.Equal([false, true, false], TestHelper.CollectBool(ITransform.IndicateMissing("N").Apply(data), "N_Missing"));

@@ -172,9 +172,7 @@ public sealed partial class ModelRuntime
                 }
 
                 Start(shadow);
-                // The caller disposes its answer when it likes, and the inputs go when the call ends.
-                var (given, answered) = (Held(inputs), Held(answer));
-                _ = Task.Run(() => RunShadowAsync(shadow, counts, operation, given, settings, answered));
+                _ = Task.Run(() => RunShadowAsync(shadow, counts, operation, inputs, settings, answer));
             }
         }
     }
@@ -188,8 +186,7 @@ public sealed partial class ModelRuntime
             var model = shadow.Model ?? await ReloadAsync(shadow, CancellationToken.None).ConfigureAwait(false);
             var names = answer.Schema.Fields.Select(c => c.Name).ToList();
             var invoked = model.Invoke(operation, inputs, settings);
-            using var owned = ReferenceEquals(invoked, inputs) ? null : invoked as IDisposable;
-            using var given = Only(invoked, Selection.Of(answer.Schema), CancellationToken.None);
+            var given = Only(invoked, Selection.Of(answer.Schema), CancellationToken.None);
             var (rows, different) = counts.Add(names, answer, given);
             _metrics.Shadowed(shadow.Name, shadow.Version, rows, different);
         }
@@ -201,8 +198,6 @@ public sealed partial class ModelRuntime
         }
         finally
         {
-            inputs.Dispose();
-            answer.Dispose();
             shadow.Slots.Release();
             Finish(shadow);
         }

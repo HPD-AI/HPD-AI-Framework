@@ -58,7 +58,7 @@ public class PipelineTests
         var a = Table.From(("Id", new[] { 0, 1, 2, 3, 4 }));
         var b = Table.From(("Id", new[] { 5, 6, 7, 8, 9 }));
 
-        using var all = a.Concat(b).ToTable();
+        var all = a.Concat(b).ToTable();
         var ids = TestHelpers.CollectIntColumn(all.ToTable(new() { Order = Order.FullShuffle(42) }), "Id");
 
         Assert.Equal(10, ids.Count);

@@ -25,25 +25,23 @@ public class ReaderTests
     [InlineData(20_000)]
     public void AnyBatchSizeGivesTheSameRowsAndReturnsTheMemory(int batchRows)
     {
-        using var pool = Make.Pool(1 << 28);
-        using (var table = Numbers(pool))
+        var pool = Make.Pool(1 << 28);
+        var table = Numbers(pool);
+        long held = pool.Used;
+        for (int pass = 0; pass < 2; pass++)
         {
-            long held = pool.Used;
-            for (int pass = 0; pass < 2; pass++)
-            {
-                var ids = Passes.Ids(table, new() { BatchRows = batchRows, Pool = pool });
-                Assert.All(ids.SkipLast(1), b => Assert.Equal(batchRows, b.Length));
-                Assert.Equal(All, ids.SelectMany(b => b));
-            }
-            Assert.Equal(held, pool.Used);
+            var ids = Passes.Ids(table, new() { BatchRows = batchRows, Pool = pool });
+            Assert.All(ids.SkipLast(1), b => Assert.Equal(batchRows, b.Length));
+            Assert.Equal(All, ids.SelectMany(b => b));
         }
+        Assert.Equal(held, pool.Used);
         Assert.Equal(0, pool.Used);
     }
 
     [Fact]
     public void APassOverMemoryAllocatesPerBatchNotPerRow()
     {
-        using var table = Numbers(BatchPool.Shared, 40 * 4096);
+        var table = Numbers(BatchPool.Shared, 40 * 4096);
         var id = new ColumnName<long>("id");
         long Pass()
         {
@@ -62,8 +60,8 @@ public class ReaderTests
     [Fact]
     public void ValuesAndSourcesSurviveEveryOrder()
     {
-        using var pool = Make.Pool(1 << 28);
-        using var table = Numbers(pool);
+        var pool = Make.Pool(1 << 28);
+        var table = Numbers(pool);
         foreach (var order in Passes.Orders)
             foreach (var batch in table.Batches(new() { Order = order, BatchRows = 999, Pool = pool }))
                 using (batch)
@@ -88,7 +86,7 @@ public class ReaderTests
     [Fact]
     public void EveryOrderCoversEachRowOnceAndIsAFunctionOfSeedAndEpoch()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         long[] Read(Order order, int threads = 1, int batchRows = 512)
             => [.. Passes.Ids(table, new() { Order = order, Threads = threads, BatchRows = batchRows }).SelectMany(b => b)];
 
@@ -111,7 +109,7 @@ public class ReaderTests
     [Fact]
     public void ASmallTableIsShuffled()
     {
-        using var table = Numbers(BatchPool.Shared, 100);
+        var table = Numbers(BatchPool.Shared, 100);
         var given = Passes.Ids(table, new() { Order = Order.Shuffled(1) }).SelectMany(b => b).ToList();
         Assert.NotEqual(given.Order(), given);
     }
@@ -119,7 +117,7 @@ public class ReaderTests
     [Fact]
     public async Task ResumingAtEveryBatchEqualsAnUninterruptedPass()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         var data = table.Where(X > 2);
         foreach (var order in Passes.Orders)
         {
@@ -137,7 +135,7 @@ public class ReaderTests
     [InlineData(7)]
     public void PartsCoverEveryRowOnce(int count)
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         long[] filtered = [.. All.Where(i => i % 11 != 0 && i % 13 > 2)];
         foreach (var order in Passes.Orders)
         {
@@ -150,7 +148,7 @@ public class ReaderTests
     [Fact]
     public async Task APositionGoesOnWithAnotherNumberOfParts()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         var options = new ReadOptions { Order = Order.Shuffled(4), BatchRows = 100 };
         var given = new List<long>();
         ReadPosition position = default;
@@ -169,8 +167,8 @@ public class ReaderTests
     [Fact]
     public async Task APositionOfOtherDataOrAnotherOrderIsRefused()
     {
-        using var table = Numbers(BatchPool.Shared);
-        using var other = Numbers(BatchPool.Shared, 50);
+        var table = Numbers(BatchPool.Shared);
+        var other = Numbers(BatchPool.Shared, 50);
         await using var reader = table.Read(new() { Order = Order.Shuffled(1) });
         var position = reader.Position;
         Assert.Throws<InvalidOperationException>(() => other.Read(new() { Order = Order.Shuffled(1), From = position }));
@@ -181,7 +179,7 @@ public class ReaderTests
     [Fact]
     public async Task ACancelledReadCanBeAskedAgain()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         await using var reader = table.Read(new() { BatchRows = 100 });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await reader.NextAsync(new CancellationToken(true)));
         Assert.Equal(All[..100], Passes.Take((await reader.NextAsync())!));
@@ -190,8 +188,8 @@ public class ReaderTests
     [Fact]
     public void AFullShuffleThatDoesNotFitFailsAndSaysSo()
     {
-        using var pool = Make.Pool(1 << 22);
-        using var table = Numbers(pool);
+        var pool = Make.Pool(1 << 22);
+        var table = Numbers(pool);
         pool.Budget = pool.Used + 100_000;
         var error = Assert.Throws<MemoryBudgetException>(
             () => Passes.Ids(table, new() { Order = Order.FullShuffle(1), Pool = pool }));
@@ -201,7 +199,7 @@ public class ReaderTests
     [Fact]
     public void ColumnsComeAsAskedAndAnUnknownOneIsRefused()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         using var batch = table.Batches(new() { Columns = ["s", "id", "s"] }).First();
         Assert.Equal(["s", "id", "s"], batch.Schema.Fields.Select(f => f.Name));
         Assert.Contains("There is no column 'y'", Assert.Throws<KeyNotFoundException>(() => table.Read(new() { Columns = ["y"] })).Message);
@@ -211,10 +209,10 @@ public class ReaderTests
     [Fact]
     public void FiltersKeepToTheTableOfMissingAndNaN()
     {
-        using var table = Table.From(("x", Make.Numbers<float>(BatchPool.Shared, null, float.NaN, 3, 7)));
+        var table = Table.From(("x", Make.Numbers<float>(BatchPool.Shared, null, float.NaN, 3, 7)));
         float?[] Kept(Expr<bool> condition)
         {
-            using var result = table.Where(condition).ToTable();
+            var result = table.Where(condition).ToTable();
             return [.. result.Batches.SelectMany(b => Enumerable.Range(0, b.Rows)
                 .Select(i => b["x"].IsMissing(i) ? (float?)null : b.Column(X)[i]))];
         }
@@ -228,7 +226,7 @@ public class ReaderTests
     [Fact]
     public void PlanNodesFilterSelectAndCompute()
     {
-        using var table = Numbers(BatchPool.Shared, 20);
+        var table = Numbers(BatchPool.Shared, 20);
         int calls = 0;
         var doubled = table.Compute("double", X * 2f)
             .Compute("never", DataType.Float32, batch => { Interlocked.Increment(ref calls); return batch["x"].Retain(); })
@@ -259,7 +257,7 @@ public class ReaderTests
     [Fact]
     public void ColumnsAreRenamedAndSeveralComputedTogether()
     {
-        using var table = Numbers(BatchPool.Shared, 20);
+        var table = Numbers(BatchPool.Shared, 20);
         var renamed = new SelectNode(table, ("id", "key"), ("id", "again"), ("x", "x"));
         int calls = 0;
         var computed = new ComputeNode(renamed, [new("twice", DataType.Float32), new("x", DataType.Int64)], ["x", "key"], batch =>
@@ -271,7 +269,7 @@ public class ReaderTests
             return [twice.Retain(), batch["key"].Retain()];
         });
         Assert.Equal(["key", "again", "x", "twice"], computed.Schema.Fields.Select(f => f.Name));
-        using var result = computed.Where(new ColumnName<long>("key") > 2).ToTable();
+        var result = computed.Where(new ColumnName<long>("key") > 2).ToTable();
         var first = result.Batches[0];
         Assert.Equal((3L, 3L, 3L, 6f), (first.Column<long>("key")[0], first.Column<long>("again")[0], first.Column<long>("x")[0], first.Column<float>("twice")[0]));
         Assert.Equal(1, calls);
@@ -280,7 +278,7 @@ public class ReaderTests
     [Fact]
     public void RowsReadByName()
     {
-        using var table = Numbers(BatchPool.Shared, 12);
+        var table = Numbers(BatchPool.Shared, 12);
         var id = new ColumnName<long>("id");
         var s = new ColumnName<string>("s");
         int count = 0;
@@ -316,7 +314,7 @@ public class ReaderTests
     [Fact]
     public async Task AStreamCanBeFilteredPartedAndResumedButNotShuffled()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         var data = new Foreign(table).Where(X > 2);
         long[] filtered = [.. All.Where(i => i % 11 != 0 && i % 13 > 2)];
         Assert.Equal(filtered, Passes.Ids(data, new()).SelectMany(b => b));
@@ -371,7 +369,7 @@ public class ReaderTests
     [Fact]
     public void AggregatorsGiveTheSameWhenMerged()
     {
-        using var table = Numbers(BatchPool.Shared, 1000);
+        var table = Numbers(BatchPool.Shared, 1000);
         var whole = table.Aggregate(new NumberStatistics("x"));
         var first = new NumberStatistics("x");
         var second = new NumberStatistics("x");
@@ -399,24 +397,23 @@ public class ReaderTests
     [Fact]
     public void ATableGathersAnyRowsAndRechunksUnevenBatches()
     {
-        using var pool = Make.Pool(1 << 28);
-        using (var table = Numbers(pool, 100))
-        {
-            using var rows = table.Gather([99, -1, 0], pool);
-            Assert.Equal((99L, true, 0L), (rows.Column<long>("id")[0], rows["id"].IsMissing(1), rows.Column<long>("id")[2]));
-            var batches = table.Batches(new() { BatchRows = 7, Pool = pool }).Concat(table.Batches(new() { BatchRows = 5, Pool = pool }));
-            using var uneven = Table.From(table.Schema, batches, 16, pool);
-            Assert.All(uneven.Batches.SkipLast(1), b => Assert.Equal(16, b.Rows));
-            var once = Passes.Ids(table, new() { Pool = pool }).SelectMany(b => b).ToList();
-            Assert.Equal(once.Concat(once), Passes.Ids(uneven, new() { Pool = pool }).SelectMany(b => b));
-        }
+        var pool = Make.Pool(1 << 28);
+        var table = Numbers(pool, 100);
+        var rows = table.Gather([99, -1, 0], pool);
+        Assert.Equal((99L, true, 0L), (rows.Column<long>("id")[0], rows["id"].IsMissing(1), rows.Column<long>("id")[2]));
+        rows.Dispose();
+        var batches = table.Batches(new() { BatchRows = 7, Pool = pool }).Concat(table.Batches(new() { BatchRows = 5, Pool = pool }));
+        var uneven = Table.From(table.Schema, batches, 16, pool);
+        Assert.All(uneven.Batches.SkipLast(1), b => Assert.Equal(16, b.Rows));
+        var once = Passes.Ids(table, new() { Pool = pool }).SelectMany(b => b).ToList();
+        Assert.Equal(once.Concat(once), Passes.Ids(uneven, new() { Pool = pool }).SelectMany(b => b));
         Assert.Equal(0, pool.Used);
     }
 
     [Fact]
     public async Task SeveralThreadsReadOneTable()
     {
-        using var table = Numbers(BatchPool.Shared);
+        var table = Numbers(BatchPool.Shared);
         await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(
             () => Assert.Equal(All, Passes.Ids(table, new() { BatchRows = 77 }).SelectMany(b => b)))));
     }

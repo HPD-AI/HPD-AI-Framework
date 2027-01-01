@@ -9,7 +9,7 @@ using HPD.ML.Core;
 public static class PermutationFeatureImportance
 {
     /// <summary>
-    /// One row for each column, to dispose, with "FeatureName", "Importance" and "ImportanceStdDev". The importance is how much worse
+    /// One row for each column, with "FeatureName", "Importance" and "ImportanceStdDev". The importance is how much worse
     /// the metric gets on average, in its own units. So higher is more important, for an error such as "RMSE" too. It is
     /// about 0 for a column that the model does not need, and can be a little below. It is NaN if the metric is.
     /// </summary>
@@ -44,7 +44,7 @@ public static class PermutationFeatureImportance
                     nameof(featureColumns));
 
         ct.ThrowIfCancellationRequested();
-        using var rows = data.ToTable(ct: ct);
+        var rows = data.ToTable(ct: ct);
         double baselineScore = MetricHelpers.Measure(metricsTransform, model.Transform.Apply(rows), metricName);
         double worse = MetricGoals.Of(metricName, goal) == MetricGoal.Minimize ? 1 : -1;
 
@@ -61,7 +61,7 @@ public static class PermutationFeatureImportance
                 ct.ThrowIfCancellationRequested();
                 int permSeed = seed.HasValue ? seed.Value + p : Random.Shared.Next();
 
-                using var shuffled = Shuffled(rows, featureCol, permSeed);
+                var shuffled = Shuffled(rows, featureCol, permSeed);
                 double score = MetricHelpers.Measure(metricsTransform, model.Transform.Apply(shuffled), metricName);
                 losses.Add(worse * (score - baselineScore));
             }
@@ -89,7 +89,7 @@ public static class PermutationFeatureImportance
         new Random(seed).Shuffle(order);
 
         int shuffled = data.Schema.IndexOf(column);
-        using var alone = data.Select(column).ToTable();
+        var alone = data.Select(column).ToTable();
         using var moved = order.Length == 0 ? null : alone.Gather(order);
         var batches = new ColumnBatch[data.Batches.Count];
         int start = 0;

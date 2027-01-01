@@ -37,7 +37,7 @@ public sealed class MissingWholeNumberTests : IDisposable
     public void Gaps_AreMissing_AndTheColumnsStayWhole(string format)
     {
         var lazy = Load(format);
-        using var table = lazy.ToTable();
+        var table = lazy.ToTable();
         foreach (var data in new[] { lazy, table })
         {
             Assert.Equal([DataType.Int32, DataType.Bool, DataType.Int32, DataType.Int64], data.Schema.Fields.Select(f => f.Type));

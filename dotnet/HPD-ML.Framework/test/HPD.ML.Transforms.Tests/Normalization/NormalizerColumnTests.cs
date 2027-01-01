@@ -48,7 +48,7 @@ public class NormalizerColumnTests
         Assert.Equal(["Id", "V", "Last"], output.Schema.Fields.Select(c => c.Name));
         Assert.Equal(DataType.Float32, output.Schema.Find("V")!.Type);
         Assert.Equal(DataType.Float32, learner.GetOutputSchema(data.Schema).Find("V")!.Type);
-        using var copied = output.ToTable();
+        var copied = output.ToTable();
         Assert.Equal(Read<float>(output, "V"), Read<float>(copied, "V"));
         Assert.IsType<float>(Read<object>(copied, "V")[1]);
     }

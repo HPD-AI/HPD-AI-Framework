@@ -14,7 +14,7 @@ public class RowViewTests
     [Fact]
     public void Row_GivesEachColumnAsItsType()
     {
-        using var data = Row();
+        var data = Row();
         foreach (var row in data.Rows(Number, Fraction, Word))
         {
             Assert.Equal(42, row.Get(Number));
@@ -28,7 +28,7 @@ public class RowViewTests
     [Fact]
     public void Row_MissingColumn_Throws()
     {
-        using var data = Row();
+        var data = Row();
         Assert.Throws<KeyNotFoundException>(() =>
         {
             foreach (var row in data.Rows())

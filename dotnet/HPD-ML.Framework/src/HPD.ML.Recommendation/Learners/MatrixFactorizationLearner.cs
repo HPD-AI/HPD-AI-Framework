@@ -76,7 +76,7 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
         input.RefuseLabelNamedLikeOutput(this, _ratingColumn);
 
         var (rows, ratings) = Read(input.TrainData, "training", ct);
-        using var training = rows;
+        var training = rows;
         var (userIds, userPlaces) = IdList.Collect(rows, _userColumn);
         var (itemIds, itemPlaces) = IdList.Collect(rows, _itemColumn);
 
@@ -139,16 +139,8 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
     private (Table Rows, double[] Ratings) Read(IDataHandle data, string kind, CancellationToken ct)
     {
         var rows = TrainingRows.Read(data, Columns, kind, ct);
-        try
-        {
-            return (rows, TrainingRows.Numbers(rows, _ratingColumn,
-                $"Leave out what was not rated before Fit: ITransform.DropMissing(\"{_ratingColumn}\").Apply(data). Do not fill it: a 0 would count as a bad rating."));
-        }
-        catch
-        {
-            rows.Dispose();
-            throw;
-        }
+        return (rows, TrainingRows.Numbers(rows, _ratingColumn,
+            $"Leave out what was not rated before Fit: ITransform.DropMissing(\"{_ratingColumn}\").Apply(data). Do not fill it: a 0 would count as a bad rating."));
     }
 
     /// <summary>The part of the prediction that is learned. It leaves out who or what is unknown, as the model does.</summary>
@@ -164,7 +156,7 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
     private (int User, int Item, double Rating)[] ReadValidation(IDataHandle data, IdList users, IdList items, CancellationToken ct)
     {
         var (rows, ratings) = Read(data, "validation", ct);
-        using var validation = rows;
+        var validation = rows;
         var result = new List<(int, int, double)>(ratings.Length);
         foreach (var batch in rows.Batches)
         {

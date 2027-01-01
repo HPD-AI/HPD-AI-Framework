@@ -65,7 +65,7 @@ public class SessionTests
             var session = model.OpenSession();
             if (saved is not null)
                 session.Restore(saved);
-            using var answered = session.Push(Rows(values, from, count));
+            var answered = session.Push(Rows(values, from, count));
             parts.AddRange(Read(answered));
             saved = session.Save();
             Assert.Equal(from + count, session.Rows);

@@ -66,26 +66,20 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         IModel model;
-        // What the steps between gave, which is in memory until the fit is over.
-        var kept = new List<CachedTable>();
         try
         {
-            model = FitSteps(input, kept, ct);
+            model = FitSteps(input, ct);
         }
         catch (Exception error)
         {
             _progress.OnError(error);
             throw;
         }
-        finally
-        {
-            kept.ForEach(table => table.Dispose());
-        }
         _progress.OnCompleted();
         return model;
     }
 
-    private Model FitSteps(LearnerInput input, List<CachedTable> kept, CancellationToken ct)
+    private Model FitSteps(LearnerInput input, CancellationToken ct)
     {
         var old = input.InitialModel is null ? null : FittedSteps(input.InitialModel);
         CheckSteps(input.TrainData.Schema, "training data");
@@ -120,10 +114,6 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
                 // so that these steps do not run again for every pass and for every later step.
                 var trainRows = i == 0 ? null : new CachedTable(train, ct);
                 var validationRows = i == 0 || validation is null ? null : new CachedTable(validation, ct);
-                if (trainRows is not null)
-                    kept.Add(trainRows);
-                if (validationRows is not null)
-                    kept.Add(validationRows);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);

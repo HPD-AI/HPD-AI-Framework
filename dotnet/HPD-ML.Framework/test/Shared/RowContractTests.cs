@@ -56,7 +56,7 @@ public abstract class RowContractTests
     public void ATypedView_NeedsTheStoredType()
     {
         var data = RowWith(-1, DataType.Int32);
-        using var table = data.ToTable();
+        var table = data.ToTable();
         var batch = table.Batches[0];
 
         Assert.Equal(-1, batch.Column<int>(Column)[0]);

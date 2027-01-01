@@ -7,7 +7,7 @@ public class MetricHelpersTests
 {
     private static T Read<T>(Array values, Func<HPD.ML.Abstractions.ColumnBatch, T[]> read)
     {
-        using var data = Table.From((ReadOnlySpan<(string, Array)>)[("x", values)]);
+        var data = Table.From((ReadOnlySpan<(string, Array)>)[("x", values)]);
         return Assert.Single(read(data.Batches[0]));
     }
 

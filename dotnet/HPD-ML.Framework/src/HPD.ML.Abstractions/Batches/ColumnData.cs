@@ -3,7 +3,8 @@ using System.Runtime.CompilerServices;
 namespace HPD.ML.Abstractions;
 
 /// <summary>
-/// One column's memory and type, of any kind. Whoever receives one owns it and disposes it; <see cref="Slice"/> and
+/// One column's memory and type, of any kind. Disposing one returns pool memory early; one that is never disposed is
+/// collected. <see cref="Slice"/> and
 /// <see cref="Retain"/> give further ones with their own hold. Read it through the typed views.
 /// </summary>
 public sealed partial class ColumnData : IDisposable
@@ -14,6 +15,7 @@ public sealed partial class ColumnData : IDisposable
     private LargeValue?[]? _large;
     private int _offset;                         // the first row, in everything but the children of a struct
     private int _disposed;
+    private bool _kept;                           // in ordinary memory for the caller to keep: disposing does nothing
 
     internal ColumnData[] Children { get; private set; } = [];  // struct fields, list values, or a dictionary
 
@@ -276,9 +278,40 @@ public sealed partial class ColumnData : IDisposable
         return slice;
     }
 
+    /// <summary>
+    /// This column in ordinary memory, for as long as anything refers to it. What is in a pool's memory is copied, once
+    /// for all that <paramref name="moved"/> is given for. This column stays the caller's.
+    /// </summary>
+    internal ColumnData Keep(Dictionary<Block, Block> moved)
+    {
+        CheckLive();
+        return new ColumnData(Type, Length)
+        {
+            _kept = true,
+            _offset = _offset,
+            _validity = Move(_validity),
+            _values = Move(_values),
+            _offsets = Move(_offsets),
+            _indices = Move(_indices),
+            _elementValidity = Move(_elementValidity),
+            _large = _large,
+            _data = _data.Length == 0 ? _data : Array.ConvertAll(_data, b => Move(b)!),
+            Children = Array.ConvertAll(Children, c => c.Keep(moved))
+        };
+
+        Block? Move(Block? block)
+        {
+            if (block is not PooledBlock)
+                return block?.Retain();
+            if (moved.TryGetValue(block, out var kept))
+                return kept.Retain();
+            return moved[block] = new HeldBlock<byte>(block.Bytes[..block.Used].ToArray());
+        }
+    }
+
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        if (_kept || Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
         _validity?.Release();
         _values?.Release();

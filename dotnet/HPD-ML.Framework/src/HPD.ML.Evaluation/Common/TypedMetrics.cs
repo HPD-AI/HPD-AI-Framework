@@ -9,7 +9,7 @@ public sealed record BinaryMetrics
 {
     internal BinaryMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         AUC = row.Read(nameof(AUC));
         Accuracy = row.Read(nameof(Accuracy));
         F1Score = row.Read(nameof(F1Score));
@@ -41,7 +41,7 @@ public sealed record MulticlassMetrics
 {
     internal MulticlassMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         MicroAccuracy = row.Read(nameof(MicroAccuracy));
         MacroAccuracy = row.Read(nameof(MacroAccuracy));
         LogLoss = row.Read(nameof(LogLoss));
@@ -59,7 +59,7 @@ public sealed record RegressionMetrics
 {
     internal RegressionMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         MAE = row.Read(nameof(MAE));
         MSE = row.Read(nameof(MSE));
         RMSE = row.Read(nameof(RMSE));
@@ -79,7 +79,7 @@ public sealed record ClusteringMetrics
 {
     internal ClusteringMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         NormalizedMutualInformation = row.Read(nameof(NormalizedMutualInformation));
         AverageDistance = row.Read(nameof(AverageDistance));
         DaviesBouldinIndex = row.Read(nameof(DaviesBouldinIndex));
@@ -95,7 +95,7 @@ public sealed record RankingMetrics
 {
     internal RankingMetrics(IDataHandle metrics)
     {
-        using var row = new MetricReader(metrics);
+        var row = new MetricReader(metrics);
         NDCG = row.ReadLevels(nameof(NDCG));
         DCG = row.ReadLevels(nameof(DCG));
     }
@@ -104,8 +104,8 @@ public sealed record RankingMetrics
     public IReadOnlyDictionary<int, double> DCG { get; }
 }
 
-/// <summary>Reads the single row of a metric transform's output, which it disposes.</summary>
-internal readonly struct MetricReader(IDataHandle metrics) : IDisposable
+/// <summary>Reads the single row of a metric transform's output.</summary>
+internal readonly struct MetricReader(IDataHandle metrics)
 {
     public double Read(string metric) => MetricHelpers.ReadMetric(metrics, metric);
 
@@ -120,6 +120,4 @@ internal readonly struct MetricReader(IDataHandle metrics) : IDisposable
         }
         return levels.AsReadOnly();
     }
-
-    public void Dispose() => (metrics as IDisposable)?.Dispose();
 }

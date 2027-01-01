@@ -89,7 +89,7 @@ internal static class DatasetBuilder
     {
         // One pass over the data for all columns.
         string?[] wanted = [featureColumn, labelColumn, weightColumn, groupColumn];
-        using var table = data.ToTable(new() { Columns = [.. wanted.OfType<string>().Distinct()] }, ct);
+        var table = data.ToTable(new() { Columns = [.. wanted.OfType<string>().Distinct()] }, ct);
         if (table.RowCount == 0)
             throw new InvalidOperationException("LightGBM cannot train or validate on data with no rows.");
 

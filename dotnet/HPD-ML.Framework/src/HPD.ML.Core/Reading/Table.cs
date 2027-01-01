@@ -3,17 +3,16 @@ namespace HPD.ML.Core;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// Data in memory as batches of one size, except the last. Dispose it: its memory returns to the pool then, and never
-/// from a finalizer.
+/// Data in memory as batches of one size, except the last. It is ordinary .NET memory: keep it as long as you like, and
+/// there is nothing to dispose.
 /// </summary>
-public sealed class Table : ScanNode, IDisposable
+public sealed class Table : ScanNode
 {
     private const int DefaultBatchRows = 4096;
 
     private readonly ColumnBatch[] _batches;
     private readonly int _size;
     private readonly long _rows;
-    private bool _disposed;
 
     private Table(DataSchema schema, ColumnBatch[] batches)
     {
@@ -34,7 +33,7 @@ public sealed class Table : ScanNode, IDisposable
     public override ulong Identity => SeededRandom.Key(
         [(ulong)_rows, (ulong)_size, .. Schema.Fields.Select(f => StreamNode.Hash(f.Name)), .. Schema.Fields.Select(f => (ulong)f.Type.Kind)]);
 
-    /// <summary>A table of these columns, which it now owns.</summary>
+    /// <summary>A table of these columns, which it takes: do not use them afterwards.</summary>
     public static Table From(params ReadOnlySpan<(string Name, ColumnData Values)> columns)
     {
         var fields = new DataField[columns.Length];
@@ -42,107 +41,76 @@ public sealed class Table : ScanNode, IDisposable
         for (int i = 0; i < columns.Length; i++)
             (fields[i], data[i]) = (new(columns[i].Name, columns[i].Values.Type), columns[i].Values);
         var schema = new DataSchema(fields);
-        using var all = new ColumnBatch(schema, data);
+        var moved = new Dictionary<Block, Block>();
+        using var given = new ColumnBatch(schema, data);
+        var all = given.Keep(moved);
         var batches = new ColumnBatch[(all.Rows + DefaultBatchRows - 1L) / DefaultBatchRows];
         for (int b = 0; b < batches.Length; b++)
         {
             int start = b * DefaultBatchRows;
-            batches[b] = all.Slice(start, Math.Min(DefaultBatchRows, all.Rows - start));
+            using var slice = all.Slice(start, Math.Min(DefaultBatchRows, all.Rows - start));
+            batches[b] = slice.Keep(moved);
         }
         return new(schema, batches);
     }
 
     /// <summary>
     /// A table of copies of these arrays, one value for each row; null is missing. See
-    /// <see cref="ColumnData.FromArray"/> for the types. Dispose it.
+    /// <see cref="ColumnData.FromArray"/> for the types.
     /// </summary>
     public static Table From(params ReadOnlySpan<(string Name, Array Values)> columns)
     {
         var data = new (string, ColumnData)[columns.Length];
-        try
-        {
-            for (int i = 0; i < columns.Length; i++)
-                data[i] = (columns[i].Name, ColumnData.FromArray(columns[i].Values));
-        }
-        catch
-        {
-            foreach (var (_, column) in data)
-                column?.Dispose();
-            throw;
-        }
+        for (int i = 0; i < columns.Length; i++)
+            data[i] = (columns[i].Name, ColumnData.FromArray(columns[i].Values));
         return From((ReadOnlySpan<(string, ColumnData)>)data);
     }
 
     /// <summary>
-    /// A table of the rows of these batches, which it now owns. Batches of one size are kept; others are copied into
-    /// batches of <paramref name="batchRows"/> rows.
+    /// A table of the rows of these batches, which it takes: do not use them afterwards. Batches of one size are kept;
+    /// others are copied into batches of <paramref name="batchRows"/> rows.
     /// </summary>
     public static Table From(DataSchema schema, IEnumerable<ColumnBatch> batches, int batchRows = DefaultBatchRows, BatchPool? pool = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchRows);
+        var moved = new Dictionary<Block, Block>();
         var given = new List<ColumnBatch>();
-        try
-        {
-            foreach (var batch in batches)
+        foreach (var batch in batches)
+            using (batch)
             {
-                given.Add(batch);
                 schema.CheckSameColumns(batch.Schema);
+                given.Add(batch.Keep(moved));
             }
-            bool even = given.Count == 0 || given.Take(given.Count - 1).All(b => b.Rows == given[0].Rows && b.Rows > 0)
-                && given[^1].Rows > 0 && given[^1].Rows <= given[0].Rows;
-            if (even)
-                return new(schema, [.. given]);
+        bool even = given.Count == 0 || given.Take(given.Count - 1).All(b => b.Rows == given[0].Rows && b.Rows > 0)
+            && given[^1].Rows > 0 && given[^1].Rows <= given[0].Rows;
+        if (even)
+            return new(schema, [.. given]);
 
-            long rows = given.Sum(b => (long)b.Rows);
-            var result = new List<ColumnBatch>();
-            try
-            {
-                for (long start = 0; start < rows; start += batchRows)
-                {
-                    var indices = new long[Math.Min(batchRows, rows - start)];
-                    for (int i = 0; i < indices.Length; i++)
-                        indices[i] = start + i;
-                    result.Add(ColumnBatch.Gather(given, indices, pool: pool));
-                }
-            }
-            catch
-            {
-                result.ForEach(b => b.Dispose());
-                throw;
-            }
-            given.ForEach(b => b.Dispose());
-            return new(schema, [.. result]);
-        }
-        catch
+        long rows = given.Sum(b => (long)b.Rows);
+        var result = new List<ColumnBatch>();
+        for (long start = 0; start < rows; start += batchRows)
         {
-            given.ForEach(b => b.Dispose());
-            throw;
+            var indices = new long[Math.Min(batchRows, rows - start)];
+            for (int i = 0; i < indices.Length; i++)
+                indices[i] = start + i;
+            using var gathered = ColumnBatch.Gather(given, indices, pool: pool);
+            result.Add(gathered.Keep(moved));
         }
+        return new(schema, [.. result]);
     }
 
     /// <summary>Any rows as one batch, in the order given; -1 gives a row of missing values.</summary>
     public ColumnBatch Gather(ReadOnlySpan<long> indices, BatchPool? pool = null)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return ColumnBatch.Gather(_batches, indices, pool: pool);
-    }
+        => ColumnBatch.Gather(_batches, indices, pool: pool);
 
     public override ValueTask<ColumnBatch> ReadBlockAsync(
         int block, IReadOnlyList<int> columns, IReadOnlyList<Expr<bool>> filters, BatchPool pool, CancellationToken ct)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         var source = _batches[block];
         var data = new ColumnData[columns.Count];
         for (int i = 0; i < data.Length; i++)
             data[i] = source[columns[i]].Retain();
         var schema = new DataSchema(columns.Select(c => Schema[c]));
         return new(new ColumnBatch(schema, data, source.Rows, block, source.Sources));
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        foreach (var batch in _batches)
-            batch.Dispose();
     }
 }

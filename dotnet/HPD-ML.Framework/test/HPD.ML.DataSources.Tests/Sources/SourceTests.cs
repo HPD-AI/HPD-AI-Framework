@@ -50,7 +50,7 @@ public sealed class SourceTests : IDisposable
         Assert.Equal(Rows, data.RowCount);
         Assert.Equal([DataType.Int32, DataType.Int32, DataType.Float64, DataType.Bool, DataType.Text], data.Schema.Fields.Select(f => f.Type));
 
-        using var pool = new BatchPool(1 << 28, fillReturned: true);
+        var pool = new BatchPool(1 << 28, fillReturned: true);
         foreach (int batchRows in (int[])[5, 4096, 9000])
         {
             int i = 0;
@@ -78,7 +78,7 @@ public sealed class SourceTests : IDisposable
     public async Task ResumesAndPartsAtAnyThreadCount(string format)
     {
         var data = Open(format);
-        using var pool = new BatchPool(1 << 28, fillReturned: true);
+        var pool = new BatchPool(1 << 28, fillReturned: true);
         foreach (var order in Passes.Orders)
         {
             var options = new ReadOptions { Order = order, BatchRows = 911, Columns = ["id", "text"], Pool = pool };
@@ -135,7 +135,7 @@ public sealed class SourceTests : IDisposable
     {
         var path = Save("o.csv", "﻿# made by hand\nx;name\n# a comment\nskipped;row\nNaN;' a '\n;\n 2 ;b\n3;''\n4;z\n");
         var data = CsvSource.Open(path, new CsvOptions { Separator = ';', Quote = '\'', CommentPrefix = '#', SkipRows = 1, MaxRows = 4 });
-        using var table = data.ToTable();
+        var table = data.ToTable();
         var batch = table.Batches[0];
         var x = batch.Column<double>("x");
         Assert.Equal(DataType.Float64, table.Schema["x"].Type);
@@ -160,7 +160,7 @@ public sealed class SourceTests : IDisposable
             new DataField("day", DataType.Date), new DataField("at", DataType.Time(TimeUnit.Millisecond)),
             new DataField("stamp", DataType.Timestamp(TimeUnit.Second, "UTC")), new DataField("money", DataType.Decimal(10, 2)),
             new DataField("id", DataType.Uuid), new DataField("small", DataType.UInt8));
-        using var table = CsvSource.Open(path, schema).ToTable();
+        var table = CsvSource.Open(path, schema).ToTable();
         var batch = table.Batches[0];
         Assert.Equal(new DateOnly(2024, 2, 29), batch["day"].Typed<DateOnly>()[0]);
         Assert.Equal(new TimeOnly(13, 14, 15, 500), batch["at"].Typed<TimeOnly>()[0]);
@@ -184,11 +184,11 @@ public sealed class SourceTests : IDisposable
         var path = Path.Combine(_folder, "u.csv");
         File.WriteAllBytes(path, [(byte)'a', (byte)'\n', 0xFF, (byte)'\n']);
         Assert.Throws<InvalidDataException>(() => CsvSource.Open(path));
-        using var table = CsvSource.Open(path, new CsvOptions { ReplaceInvalidText = true }).ToTable();
+        var table = CsvSource.Open(path, new CsvOptions { ReplaceInvalidText = true }).ToTable();
         Assert.Equal("�", table.Batches[0]["a"].Text().GetString(0));
 
         File.WriteAllText(path, "a\né\n", System.Text.Encoding.Unicode);
-        using var wide = CsvSource.Open(path).ToTable();
+        var wide = CsvSource.Open(path).ToTable();
         Assert.Equal("é", wide.Batches[0]["a"].Text().GetString(0));
     }
 
@@ -199,7 +199,7 @@ public sealed class SourceTests : IDisposable
             {"a":{"b":1},"n":null,"list":[1,2],"when":"2024-01-02T03:04:05","m":5}
             {"a":null,"m":"x"}
             """);
-        using var table = JsonSource.Open(path, new JsonOptions
+        var table = JsonSource.Open(path, new JsonOptions
         {
             MaxFlattenDepth = 2,
             PropertyMapping = new Dictionary<string, string> { ["a.b"] = "B" },

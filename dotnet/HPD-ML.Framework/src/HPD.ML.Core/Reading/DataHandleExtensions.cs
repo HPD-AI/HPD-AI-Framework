@@ -64,7 +64,7 @@ public static class DataHandleExtensions
         public RowSequence Rows(params ReadOnlySpan<Expr> columns)
             => new(data, new() { Columns = columns.IsEmpty ? null : Names(columns) });
 
-        /// <summary>The data in memory. Dispose it.</summary>
+        /// <summary>The data in memory.</summary>
         public Table ToTable(ReadOptions? options = null, CancellationToken ct = default)
         {
             options = (options ?? new()) with { BatchBytes = long.MaxValue };

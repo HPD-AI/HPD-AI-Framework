@@ -54,13 +54,11 @@ public sealed record ShadowComparison(
 /// <param name="MeanDifference">For numbers, how far apart they are on average. Null for other values.</param>
 public sealed record ColumnComparison(string Column, long Rows, long Different, double? MeanDifference);
 
-/// <summary>What a call gave back. Dispose it: its rows hold memory that returns to the pool then.</summary>
+/// <summary>What a call gave back.</summary>
 /// <param name="Rows">The columns that the operation gives, in memory, in the order of the rows that were asked about.</param>
 /// <param name="Version">The version of the model that answered.</param>
-public sealed record ModelAnswer(IDataHandle Rows, string Version) : IDisposable
+public sealed record ModelAnswer(IDataHandle Rows, string Version)
 {
-    public void Dispose() => (Rows as IDisposable)?.Dispose();
-
     /// <summary>
     /// What feedback names these rows by, where the model learns and the rows of this call were kept. Else null.
     /// </summary>

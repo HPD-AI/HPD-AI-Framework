@@ -73,17 +73,9 @@ public sealed partial class ModelRuntime
             {
                 var (answer, state) = await Task.Run(() => Push(entry, model, session, handle.Operation, rows, settings, tags, ct), ct)
                     .ConfigureAwait(false);
-                try
-                {
-                    if (_options.StateStore is { } store)
-                        await store.WriteAsync(handle.Model, handle.Operation, handle.Key, Stored(entry.Version, state), ct)
-                            .ConfigureAwait(false);
-                }
-                catch
-                {
-                    answer.Dispose();
-                    throw;
-                }
+                if (_options.StateStore is { } store)
+                    await store.WriteAsync(handle.Model, handle.Operation, handle.Key, Stored(entry.Version, state), ct)
+                        .ConfigureAwait(false);
                 lock (_gate)
                 {
                     if (_sessions.TryGetValue(session.Id, out var current) && current == session)
@@ -106,23 +98,15 @@ public sealed partial class ModelRuntime
     {
         long started = _options.Time.GetTimestamp();
         var asked = InvokeExtensions.Checked(model, operation, rows.Schema, settings).Operation;
-        using var inputs = Inputs(rows, asked, ct);
+        var inputs = Inputs(rows, asked, ct);
         var state = model.OpenSession(operation);
         if (session.State is { } saved)
             state.Restore(saved);
         var given = state.Push(inputs, settings, ct);
-        try
-        {
-            if (operation == ModelContract.Predict)
-                entry.Drift?.Add(inputs, given);
-            _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
-            return (new(given, entry.Version), state.Save());
-        }
-        catch
-        {
-            given.Dispose();
-            throw;
-        }
+        if (operation == ModelContract.Predict)
+            entry.Drift?.Add(inputs, given);
+        _metrics.Answered(tags, inputs.RowCount ?? 0, _options.Time.GetElapsedTime(started));
+        return (new(given, entry.Version), state.Save());
     }
 
     internal async Task<bool> DeleteAsync(RuntimeSession handle, CancellationToken ct)

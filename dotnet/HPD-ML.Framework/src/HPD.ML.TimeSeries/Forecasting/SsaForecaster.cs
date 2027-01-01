@@ -144,7 +144,7 @@ public sealed class SsaForecaster : IScanTransform<SsaForecastState>, IRequiresC
         new("UpperBound", DataType.List(DataType.Float32))
     ];
 
-    /// <summary>One row with the forecast, or none while there is less history than the window. Dispose it.</summary>
+    /// <summary>One row with the forecast, or none while there is less history than the window.</summary>
     public IDataHandle Answer(string operation, ColumnBatch? last, long rows)
     {
         int answers = last is null || rows < _params.WindowSize ? 0 : 1;

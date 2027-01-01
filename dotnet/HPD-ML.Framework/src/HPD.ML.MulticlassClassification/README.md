@@ -45,8 +45,8 @@ var model = (ITransform.ValueToKey("Size", numbers)
 Console.WriteLine(model.Apply(check).MulticlassMetrics("Size").MicroAccuracy); // the share of right answers
 
 model.Save("shirts.hpdml");
-using var answer = IModel.Load("shirts.hpdml").PredictOne(("Height", 178), ("Weight", 74));
-Console.WriteLine(sizes[answer.Column<uint>("PredictedLabel")[0]]);      // the most probable size
+var answer = IModel.Load("shirts.hpdml").PredictOne(("Height", 178), ("Weight", 74));
+Console.WriteLine(sizes[(int)answer.ReadDoubles("PredictedLabel")[0]]);      // the most probable size
 Console.WriteLine(string.Join(" ", answer.ReadFeatures("Score").Values));  // the probability of each size
 ```
 

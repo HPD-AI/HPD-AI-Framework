@@ -34,8 +34,8 @@ var model = (ILearner.MeanVarianceNormalize("Features")                 // all o
     | ILearner.LogisticRegression())                                    // learns from the two
     .Fit(people);
 
-using var answer = model.PredictOne(("Features", new float[] { 180, 77, 84, 43 }));
-Console.WriteLine(answer.Column<bool>("PredictedLabel")[0]);
+var answer = model.PredictOne(("Features", new float[] { 180, 77, 84, 43 }));
+Console.WriteLine(answer.ReadYesNo("PredictedLabel")[0]);
 
 var pca = (PcaParameters)((PipelineParameters)model.Parameters).Learners[1];
 Console.WriteLine($"The first component alone holds {pca.ExplainedVarianceRatio[0]:P0} of the differences.");

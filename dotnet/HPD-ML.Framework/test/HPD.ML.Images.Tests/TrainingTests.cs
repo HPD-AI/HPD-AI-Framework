@@ -60,7 +60,7 @@ public sealed class TrainingTests : IDisposable
 
     private static List<(string Label, float[] Score)> Answers(IModel model, IDataHandle data)
     {
-        using var table = model.Apply(data).ToTable(new() { Columns = ["PredictedLabel", "Score"] });
+        var table = model.Apply(data).ToTable(new() { Columns = ["PredictedLabel", "Score"] });
         return [.. table.ReadTexts("PredictedLabel").Zip(table.ReadValues("Score"), (label, score) => (label!, (float[])score!))];
     }
 
@@ -86,7 +86,7 @@ public sealed class TrainingTests : IDisposable
         string one = Path.Combine(_folder.Path, "test/standing/03.jpg");
         foreach (object given in new object[] { one, File.ReadAllBytes(one) })
         {
-            using var predicted = loaded.PredictOne(("File", given));
+            var predicted = loaded.PredictOne(("File", given)).Batches[0];
             Assert.Equal(answers[11].Score, (float[])predicted["Score"].GetValue(0)!);
         }
     }
@@ -108,7 +108,7 @@ public sealed class TrainingTests : IDisposable
     public void PhotosAreReadPerBatch_AndNotKeptWhenThereIsNoRoom()
     {
         var reads = new int[6];
-        using var data = LargePhotos([1, 2, 2], [.. reads.Select((_, i) => new Counted(reads, i))]);
+        var data = LargePhotos([1, 2, 2], [.. reads.Select((_, i) => new Counted(reads, i))]);
 
         foreach (var (room, perRow) in new[] { (0L, 3), (6 * 4 * sizeof(float), 1), (6 * 4 * sizeof(float) - 1, 3) })
         {
@@ -168,7 +168,7 @@ public sealed class TrainingTests : IDisposable
     {
         SaveLines("a", 2, seed: 1);
         var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "a"), out var classes);
-        using var all = Pipeline(classes, epochs: 1).Fit(photos).Apply(photos).ToTable();
+        var all = Pipeline(classes, epochs: 1).Fit(photos).Apply(photos).ToTable();
         var kept = all.Batches[0]["Photo"];
         Assert.Equal(DataKind.Large, kept.Type.Kind);
         Assert.Equal(3 * 16 * 16, ((float[])kept.GetValue(0)!).Length);
@@ -198,7 +198,7 @@ public sealed class TrainingTests : IDisposable
         var expected = Answers(model, photos);
         File.WriteAllText(Path.Combine(_folder.Path, "a/lying/07.png"), "");
         // A block is predicted as a whole, so the damaged photo costs the rows of its block and no earlier ones.
-        using var blocks = photos.ToTable(new() { BatchRows = 7 });
+        var blocks = photos.ToTable(new() { BatchRows = 7 });
         int given = 0;
         string message = Assert.Throws<InvalidOperationException>(() =>
         {
@@ -211,11 +211,11 @@ public sealed class TrainingTests : IDisposable
         Assert.Contains("in row 8:", message);
 
         var reads = new int[1];
-        using var data = Table.From(
+        var data = Table.From(
             ("Photo", ColumnData.From<float>(new float[4], DataType.Vector(DataType.Float32, 1, 2, 2))),
             ("Price", ColumnData.From<float>(new float[1])));
         ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], options: new() { Epochs = 1 }).Fit(data)
-            .PredictOne(("Photo", new Counted(reads, 0))).Dispose();
+            .PredictOne(("Photo", new Counted(reads, 0)));
         Assert.Equal(1, reads[0]);
     }
 
@@ -223,7 +223,7 @@ public sealed class TrainingTests : IDisposable
     public void Predicting_ReadsSeveralPhotosAtOnce()
     {
         var together = new Barrier(2);
-        using var data = LargePhotos([3, 200, 200], [new Meeting(together), new Meeting(together)]);
+        var data = LargePhotos([3, 200, 200], [new Meeting(together), new Meeting(together)]);
         int cores = Cores.Count;
         Cores.Count = 2;
         try
@@ -279,7 +279,7 @@ public sealed class TrainingTests : IDisposable
         }
         Assert.InRange(mirrored, 70, 130);
 
-        using var data = Table.From(
+        var data = Table.From(
             ("Photo", ColumnData.From<float>(numbers, DataType.Vector(DataType.Float32, 2, 2, 3))),
             ("Price", ColumnData.From<float>(new float[Photos])));
         var model = ILearner.NeuralNetwork("Price", () => new FirstPixel(), features: ["Photo"], train: (n, _) =>

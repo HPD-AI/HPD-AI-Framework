@@ -8,7 +8,7 @@ public class KeyTests
     [Fact]
     public void Nan_equals_nan_minus_zero_equals_zero_and_missing_matches_only_when_told()
     {
-        using var pool = Pool();
+        var pool = Pool();
         double otherNan = BitConverter.Int64BitsToDouble(0x7FF0000000000001);
         using var column = Numbers<double>(pool, double.NaN, otherNan, 0.0, -0.0, null, null, 1);
 
@@ -26,7 +26,7 @@ public class KeyTests
     [Fact]
     public void Text_in_any_form_is_the_same_key()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var plain = Text(pool, "a category with a long name");
         using var dictionary = ColumnData.Dictionary(Numbers<int>(pool, 0), Text(pool, "a category with a long name"));
         using var categorical = ColumnData.Categorical(Numbers<int>(pool, 1), new CategoryMap("x", "a category with a long name"));
@@ -42,7 +42,7 @@ public class KeyTests
     [Fact]
     public void Vectors_lists_and_structs_are_keys_by_their_values()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var writer = new ColumnWriter<float>(DataType.Vector(DataType.Float32, 2), pool: pool);
         writer.Append([float.NaN, 0f]);
         writer.Append([float.NaN, -0f]);
@@ -69,7 +69,7 @@ public class KeyTests
     [Fact]
     public void Hashes_of_several_columns_combine_in_order_and_are_the_same_in_every_process()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var a = Numbers<int>(pool, 1, 2);
         using var b = Numbers<int>(pool, 2, 1);
         var first = new ulong[2];
@@ -83,7 +83,7 @@ public class KeyTests
     [Fact]
     public void Sorting_puts_nan_after_the_numbers_and_missing_last()
     {
-        using var pool = Pool();
+        var pool = Pool();
         using var column = Numbers<float>(pool, null, float.NaN, float.PositiveInfinity, -1, 0f, float.NegativeInfinity);
         var order = Enumerable.Range(0, 6).ToList();
         order.Sort((x, y) => Keys.Compare(column, x, column, y));

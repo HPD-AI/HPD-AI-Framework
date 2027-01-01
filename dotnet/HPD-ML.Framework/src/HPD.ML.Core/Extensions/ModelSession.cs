@@ -37,7 +37,7 @@ public sealed class ModelSession
     public long Rows { get; private set; }
 
     /// <summary>
-    /// Takes new rows, in their order, and gives what the operation gives after them, which the caller disposes. If it
+    /// Takes new rows, in their order, and gives what the operation gives after them. If it
     /// fails, the session is as it was before.
     /// </summary>
     public Table Push(IDataHandle rows, Dictionary<string, object>? settings = null, CancellationToken ct = default)
@@ -47,62 +47,52 @@ public sealed class ModelSession
         var states = (byte[]?[])_states.Clone();
         var data = rows;
         long total = -1;
-        var answered = new List<Table>();       // what the stateful steps gave, which the steps after them read
-        try
+        for (int i = 0; i < _steps.Count; i++)
         {
-            for (int i = 0; i < _steps.Count; i++)
+            var step = _steps[i];
+            if (Operation != ModelContract.Predict)
             {
-                var step = _steps[i];
-                if (Operation != ModelContract.Predict)
+                if (step is IProvidesOperations provider && provider.OperationNames.Contains(Operation))
                 {
-                    if (step is IProvidesOperations provider && provider.OperationNames.Contains(Operation))
+                    var sessions = provider as IProvidesSessions ?? throw new NotSupportedException(
+                        $"'{Operation}' cannot be given its rows as they arrive.");
+                    var (_, last, count) = Scan(sessions.Scanning(Operation, values), ref states[i], data, keep: false, ct);
+                    total = Rows + count;
+                    using (last)
                     {
-                        var sessions = provider as IProvidesSessions ?? throw new NotSupportedException(
-                            $"'{Operation}' cannot be given its rows as they arrive.");
-                        var (_, last, count) = Scan(sessions.Scanning(Operation, values), ref states[i], data, keep: false, ct);
-                        total = Rows + count;
-                        using (last)
-                        {
-                            var answer = sessions.Answer(Operation, last, total);
-                            using var owned = answer as IDisposable;
-                            var result = Read(answer, asked, ct);
-                            (_states, Rows) = (states, total);
-                            return result;
-                        }
+                        var answer = sessions.Answer(Operation, last, total);
+                        var result = Read(answer, asked, ct);
+                        (_states, Rows) = (states, total);
+                        return result;
                     }
-
-                    // A step whose columns are not there is for another question.
-                    if (step is not IRequiresColumns needs
-                        || !needs.RequiredColumns.All(c => data.Schema.Find(c.Name) is not null))
-                        continue;
                 }
 
-                if (step is IScanning scanning && step.Properties.IsStateful)
-                {
-                    var (output, _, count) = Scan(scanning, ref states[i], data, keep: true, ct);
-                    answered.Add(output!);
-                    (data, total) = (output!, total < 0 ? Rows + count : total);
-                }
-                else
-                {
-                    data = step.Apply(data);
-                }
+                // A step whose columns are not there is for another question.
+                if (step is not IRequiresColumns needs
+                    || !needs.RequiredColumns.All(c => data.Schema.Find(c.Name) is not null))
+                    continue;
             }
 
-            if (Operation != ModelContract.Predict)
-                throw new InvalidOperationException($"No step of the model answers '{Operation}'.");
+            if (step is IScanning scanning && step.Properties.IsStateful)
+            {
+                var (output, _, count) = Scan(scanning, ref states[i], data, keep: true, ct);
+                (data, total) = (output!, total < 0 ? Rows + count : total);
+            }
+            else
+            {
+                data = step.Apply(data);
+            }
+        }
 
-            var given = Read(data, asked, ct);
-            (_states, Rows) = (states, total < 0 ? Rows : total);
-            return given;
-        }
-        finally
-        {
-            answered.ForEach(table => table.Dispose());
-        }
+        if (Operation != ModelContract.Predict)
+            throw new InvalidOperationException($"No step of the model answers '{Operation}'.");
+
+        var given = Read(data, asked, ct);
+        (_states, Rows) = (states, total < 0 ? Rows : total);
+        return given;
     }
 
-    /// <summary>Gives the rows to a step. The caller disposes the answers, or the answer to the last row.</summary>
+    /// <summary>Gives the rows to a step, and returns its answers, or the answer to the last row.</summary>
     private static (Table? Output, ColumnBatch? Last, long Count) Scan(
         IScanning step, ref byte[]? saved, IDataHandle data, bool keep, CancellationToken ct)
     {

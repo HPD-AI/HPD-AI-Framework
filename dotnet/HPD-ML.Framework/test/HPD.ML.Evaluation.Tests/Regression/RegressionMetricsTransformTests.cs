@@ -120,7 +120,7 @@ public class RegressionMetricsTransformTests
     public void AMissingScore_IsRefused_AndItsRowIsNamed_InALaterBatchToo()
     {
         var scores = Enumerable.Range(0, 5000).Select(i => i == 4500 ? (double?)null : i).ToArray();
-        using var data = Table.From(("Label", new double[5000]), ("Score", scores));
+        var data = Table.From(("Label", new double[5000]), ("Score", scores));
 
         var error = Assert.Throws<InvalidOperationException>(() => new RegressionMetricsTransform().Apply(data));
 

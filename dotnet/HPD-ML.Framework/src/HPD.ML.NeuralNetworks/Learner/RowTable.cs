@@ -10,7 +10,7 @@ using HPD.ML.Core;
 /// Rows to learn from, checked and in memory, except for large values, such as photos. Those are read when a batch needs
 /// them, and stay in memory only if there is plenty of room for all of them.
 /// </summary>
-internal sealed class RowTable : IDisposable
+internal sealed class RowTable
 {
     private readonly Signature _signature;
     private readonly string _purpose;
@@ -32,43 +32,35 @@ internal sealed class RowTable : IDisposable
             Feature.Find(data.Schema, column);
 
         _data = data.ToTable(new() { Columns = columns }, ct);
-        try
-        {
-            Count = checked((int)_data.RowCount!.Value);
-            if (Count == 0)
-                throw NoRows(purpose);
-            _size = _data.Batches[0].Rows;
-            _parts = new FeatureColumn[_data.Batches.Count][];
-            _targets = new float[checked(Count * signature.TargetWidth)];
+        Count = checked((int)_data.RowCount!.Value);
+        if (Count == 0)
+            throw NoRows(purpose);
+        _size = _data.Batches[0].Rows;
+        _parts = new FeatureColumn[_data.Batches.Count][];
+        _targets = new float[checked(Count * signature.TargetWidth)];
 
-            long lateBytes = 0;
-            int row = 0;
-            for (int b = 0; b < _parts.Length; b++)
-            {
-                var batch = _data.Batches[b];
-                _parts[b] = signature.Bind(batch);
-                var target = signature.Target(batch, label);
-                for (int i = 0; i < batch.Rows; i++, row++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var place = new RowPlace(batch.Sources[i].Row + 1, purpose);
-                    foreach (var column in _parts[b])
-                    {
-                        column.Check(i, place, checkSize, checkLarge: true);
-                        if (column.IsLarge)
-                            lateBytes += Math.Max(1, Tensor.Count(column.Feature.Shape)) * (long)sizeof(float);
-                    }
-                    target.Read(i, place, _targets.AsSpan(row * signature.TargetWidth, signature.TargetWidth));
-                }
-            }
-            _hasLate = lateBytes > 0;
-            _keepLate = lateBytes <= MostKept;
-        }
-        catch
+        long lateBytes = 0;
+        int row = 0;
+        for (int b = 0; b < _parts.Length; b++)
         {
-            _data.Dispose();
-            throw;
+            var batch = _data.Batches[b];
+            _parts[b] = signature.Bind(batch);
+            var target = signature.Target(batch, label);
+            for (int i = 0; i < batch.Rows; i++, row++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var place = new RowPlace(batch.Sources[i].Row + 1, purpose);
+                foreach (var column in _parts[b])
+                {
+                    column.Check(i, place, checkSize, checkLarge: true);
+                    if (column.IsLarge)
+                        lateBytes += Math.Max(1, Tensor.Count(column.Feature.Shape)) * (long)sizeof(float);
+                }
+                target.Read(i, place, _targets.AsSpan(row * signature.TargetWidth, signature.TargetWidth));
+            }
         }
+        _hasLate = lateBytes > 0;
+        _keepLate = lateBytes <= MostKept;
     }
 
     /// <summary>How many bytes of large values stay in memory. The tests change it.</summary>
@@ -78,8 +70,6 @@ internal sealed class RowTable : IDisposable
 
     /// <summary>The labels of all rows, in their own units, one row after another.</summary>
     public ReadOnlySpan<float> Targets => _targets;
-
-    public void Dispose() => _data.Dispose();
 
     /// <summary>
     /// A hash of every number that a network learns from here, row by row. Large values are read for it.

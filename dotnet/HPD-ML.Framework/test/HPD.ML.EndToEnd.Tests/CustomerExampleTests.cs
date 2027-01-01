@@ -38,8 +38,8 @@ public sealed class CustomerExampleTests : IDisposable
 
         model.Save(modelZip);
         var loaded = IModel.Load(modelZip);
-        using var leaver = loaded.PredictOne(("Age", 75f), ("Income", 25_000f), ("City", "Oslo"));
-        using var stayer = loaded.PredictOne(("Age", 20f), ("Income", 110_000f), ("City", "Paris"));
+        var leaver = loaded.PredictOne(("Age", 75f), ("Income", 25_000f), ("City", "Oslo")).Batches[0];
+        var stayer = loaded.PredictOne(("Age", 20f), ("Income", 110_000f), ("City", "Paris")).Batches[0];
 
         Assert.InRange(accuracy, 0.9, 1);
         Assert.Equal(accuracy, loaded.Apply(test).BinaryMetrics("Left").Accuracy);

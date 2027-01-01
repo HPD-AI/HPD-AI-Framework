@@ -37,8 +37,8 @@ var model = (ILearner.Words("Review", max: size)      // the column Words
     .Fit(train, validation: check);
 
 model.Save("reviews.hpdml");
-using var answer = IModel.Load("reviews.hpdml").PredictOne(("Review", "A lovely evening"));
-Console.WriteLine(answer.Column<bool>("PredictedLabel")[0] ? "Liked it" : "Did not");
+var answer = IModel.Load("reviews.hpdml").PredictOne(("Review", "A lovely evening"));
+Console.WriteLine(answer.ReadYesNo("PredictedLabel")[0] ? "Liked it" : "Did not");
 ```
 
 ```csharp

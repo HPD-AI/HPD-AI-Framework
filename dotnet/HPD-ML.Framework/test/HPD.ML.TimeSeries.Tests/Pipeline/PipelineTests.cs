@@ -79,7 +79,7 @@ public class PipelineTests
         var whole = TestHelper.CollectFloat(output, "PValue");
         var state = detector.InitializeState();
         var oneByOne = new List<float>();
-        using var table = data.ToTable();
+        var table = data.ToTable();
         foreach (var batch in table.Batches)
             for (int row = 0; row < batch.Rows; row += 1000)
             {
@@ -96,7 +96,7 @@ public class PipelineTests
     [Fact]
     public void AMissingReading_IsRefused_AndNamed()
     {
-        using var data = Table.From(("Value", new float?[] { 1, null, 3 }));
+        var data = Table.From(("Value", new float?[] { 1, null, 3 }));
 
         var error = Assert.Throws<InvalidOperationException>(
             () => TestHelper.CollectFloat(new IidSpikeDetector().Apply(data), "RawScore"));
@@ -107,7 +107,7 @@ public class PipelineTests
     [Fact]
     public void ReadingsOfAnyNumberType_AreScored()
     {
-        using var data = Table.From(("Value", new[] { 1.0, 2.0, 3.0 }));
+        var data = Table.From(("Value", new[] { 1.0, 2.0, 3.0 }));
 
         var output = new IidSpikeDetector().Apply(data);
 

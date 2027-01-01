@@ -92,8 +92,8 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         if (_train is null)
             _options.Optimizer?.Invoke()?.Of(network);
 
-        using var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct);
-        using var validation = input.ValidationData is { } data
+        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct);
+        var validation = input.ValidationData is { } data
             ? new RowTable(data, _label, signature, "validation", checkSize: false, ct)
             : null;
 

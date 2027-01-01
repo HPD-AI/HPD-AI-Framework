@@ -17,23 +17,14 @@ public sealed partial class ModelRuntime
             ? Inputs(rows, asked, ct)
             : await Task.Run(() => Inputs(rows, asked, ct), ct).ConfigureAwait(false);
 
-        try
+        var call = new GroupedCall(inputs, asked);
+        using (ct.UnsafeRegister(static (state, token) => ((GroupedCall)state!).Done.TrySetCanceled(token), call))
         {
-            // The worker may still compute with the rows after the caller has left, and disposes its own hold.
-            var call = new GroupedCall(Held(inputs), asked);
-            using (ct.UnsafeRegister(static (state, token) => ((GroupedCall)state!).Done.TrySetCanceled(token), call))
-            {
-                Enqueue(entry, call);
-                var (answered, took) = await call.Done.Task.ConfigureAwait(false);
-                entry.Drift?.Add(inputs, answered);
-                _metrics.Answered(tags, inputs.RowCount ?? 0, took);
-                return (new(answered, entry.Version), inputs);
-            }
-        }
-        catch
-        {
-            inputs.Dispose();
-            throw;
+            Enqueue(entry, call);
+            var (answered, took) = await call.Done.Task.ConfigureAwait(false);
+            entry.Drift?.Add(inputs, answered);
+            _metrics.Answered(tags, inputs.RowCount ?? 0, took);
+            return (new(answered, entry.Version), inputs);
         }
     }
 
@@ -76,10 +67,6 @@ public sealed partial class ModelRuntime
                     {
                         group.ForEach(call => call.Done.TrySetException(ex));
                     }
-                    finally
-                    {
-                        group.ForEach(call => call.Inputs.Dispose());
-                    }
                 }
                 finally
                 {
@@ -112,7 +99,7 @@ public sealed partial class ModelRuntime
             {
                 if (next.Done.Task.IsCompleted) // its caller left
                 {
-                    entry.Queue.Dequeue().Inputs.Dispose();
+                    entry.Queue.Dequeue();
                     continue;
                 }
 
@@ -196,8 +183,7 @@ public sealed partial class ModelRuntime
             entry.Failures = 0;
             _metrics.Grouped(entry.Name, group.Count);
             for (int i = 0; i < group.Count; i++)
-                if (!group[i].Done.TrySetResult(together[i]))
-                    together[i].Rows.Dispose();
+                group[i].Done.TrySetResult(together[i]);
             return;
         }
 
@@ -208,8 +194,6 @@ public sealed partial class ModelRuntime
             int at = i;
             allAlone &= Alone(entry, model, group[i], alone => same = same && Same(alone, together![at].Rows));
         }
-
-        together?.ForEach(answer => answer.Rows.Dispose());
 
         if (together is null)
         {
@@ -243,7 +227,7 @@ public sealed partial class ModelRuntime
         _metrics.GroupingStopped(entry.Name);
     }
 
-    /// <param name="compare">Sees the answer before the caller has it, who may dispose it at once.</param>
+    /// <param name="compare">Sees the answer before the caller has it.</param>
     private bool Alone(Entry entry, IModel model, GroupedCall call, Action<Table>? compare = null)
     {
         try
@@ -253,8 +237,7 @@ public sealed partial class ModelRuntime
             var took = _options.Time.GetElapsedTime(started);
             entry.Took(took);
             compare?.Invoke(answered);
-            if (!call.Done.TrySetResult((answered, took)))
-                answered.Dispose();
+            call.Done.TrySetResult((answered, took));
             return true;
         }
         catch (Exception ex)
@@ -265,11 +248,7 @@ public sealed partial class ModelRuntime
     }
 
     private static Table Compute(IModel model, Table inputs, ModelOperation asked)
-    {
-        var given = model.Transform.Apply(inputs);
-        using (ReferenceEquals(given, inputs) ? null : given as IDisposable)
-            return Only(given, Selection.Of(asked.Outputs), CancellationToken.None);
-    }
+        => Only(model.Transform.Apply(inputs), Selection.Of(asked.Outputs), CancellationToken.None);
 
     /// <summary>The answers of a group, one for each call, or null if the model did not give a row for each row.</summary>
     private List<(Table, TimeSpan)>? Together(IModel model, List<GroupedCall> group)
@@ -277,8 +256,8 @@ public sealed partial class ModelRuntime
         long started = _options.Time.GetTimestamp();
         int total = group.Sum(call => (int)call.Inputs.RowCount!.Value);
         // Into one batch: calls of one row each would otherwise be computed one by one.
-        using var joined = Gathered([.. group.SelectMany(call => call.Inputs.Batches)], group[0].Inputs.Schema, 0, total);
-        using var answered = Compute(model, joined, group[0].Asked);
+        var joined = Gathered([.. group.SelectMany(call => call.Inputs.Batches)], group[0].Inputs.Schema, 0, total);
+        var answered = Compute(model, joined, group[0].Asked);
         if (answered.RowCount != total)
             return null;
         var took = _options.Time.GetElapsedTime(started);

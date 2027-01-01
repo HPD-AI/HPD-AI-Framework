@@ -46,13 +46,13 @@ public class SsaChangePointDetectorTests
 
         var state = detector.InitializeState();
         // Fill buffer + stable data
-        using var stable = Table.From(("Value", new float[10]));
+        var stable = Table.From(("Value", new float[10]));
         (state, var answers) = detector.Process(state, stable.Batches[0]);
         answers.Dispose();
 
         // Push spike to trigger alert
         state.LogMartingale = 100; // fake high martingale
-        using var spike = Table.From(("Value", new[] { 500f }));
+        var spike = Table.From(("Value", new[] { 500f }));
         (state, answers) = detector.Process(state, spike.Batches[0]);
         answers.Dispose();
 

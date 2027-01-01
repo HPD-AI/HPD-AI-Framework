@@ -43,6 +43,7 @@ internal struct BlockBuilder<T>(BatchPool pool) : IDisposable where T : unmanage
     public Block Take()
     {
         var block = _block ?? pool.Rent(0);
+        block.Used = Count * Unsafe.SizeOf<T>();
         (_block, Count) = (null, 0);
         return block;
     }
@@ -368,6 +369,7 @@ public sealed class TextBuilder : IDisposable
             bytes.CopyTo(_data[^1].Span<byte>()[_used..]);
             view = new(bytes.Length, System.Runtime.InteropServices.MemoryMarshal.Read<int>(bytes), _data.Count - 1, _used);
             _used += bytes.Length;
+            _data[^1].Used = _used;
         }
         _views.Add(view);
         _valid.Add(true);
