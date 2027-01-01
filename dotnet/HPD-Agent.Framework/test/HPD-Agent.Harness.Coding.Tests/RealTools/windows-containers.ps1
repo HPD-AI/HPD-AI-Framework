@@ -92,7 +92,9 @@ Test 'Language servers and debuggers in a container' $tests '(FullyQualifiedName
 Test 'The environment' "$root\dotnet\HPD-Environment.Framework\test\HPD-Environment.Containers.Docker.Tests" 'FullyQualifiedName~DockerEnvironmentTests|FullyQualifiedName~EngineSocketTests'
 
 $env:DOCKER_HOST = $host_
-$left = docker ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers
-if ($left) { Say "Containers left behind: $left"; $failed++ }
+# An engine that hangs does not answer this either.
+$question = Start-Process docker -ArgumentList 'ps -aq --filter label=io.hpd.provider=hpd.execution.docker-containers' -PassThru -NoNewWindow -RedirectStandardOutput "$work\left.txt"
+if (-not $question.WaitForExit(60000)) { $question.Kill(); Say 'The engine no longer answers.'; $failed++ }
+elseif ($left = Get-Content "$work\left.txt") { Say "Containers left behind: $left"; $failed++ }
 Say "DONE: $(if ($failed) { "$failed part(s) with failures" } else { 'everything passed' }). Please send the file $result"
 exit $failed
