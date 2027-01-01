@@ -1,6 +1,7 @@
 namespace HPD.ML.Text;
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -60,7 +61,7 @@ internal sealed partial class BpeModel
         // Each piece is encoded with those before it, which shows the two it is made of.
         var pieces = new byte[]?[entries[^1].Number + 1];
         var byteNumbers = NoBytes();
-        var pairs = new Dictionary<long, (int Rank, int Result)>();
+        var pairs = new Dictionary<Pair, (int Rank, int Result)>();
         var merges = new List<(int, int, int)>();
         var parts = new List<int>();
         foreach (var (number, piece) in entries)
@@ -76,12 +77,18 @@ internal sealed partial class BpeModel
                 continue;
             }
 
-            parts.Clear();
+            var count = 0;
             if (piece.All(value => byteNumbers[value] >= 0))
-                Merge(piece, byteNumbers, pairs, parts);
-            if (parts.Count != 2)
+            {
+                CollectionsMarshal.SetCount(parts, piece.Length);
+                var span = CollectionsMarshal.AsSpan(parts);
+                for (var i = 0; i < piece.Length; i++)
+                    span[i] = byteNumbers[piece[i]];
+                count = Merge(span, pairs);
+            }
+            if (count != 2)
                 throw new ArgumentException($"Piece {number} is not made of two pieces that come before it.");
-            pairs[Key(parts[0], parts[1])] = (merges.Count, number);
+            pairs[new Pair(parts[0], parts[1])] = (merges.Count, number);
             merges.Add((parts[0], parts[1], number));
         }
 
