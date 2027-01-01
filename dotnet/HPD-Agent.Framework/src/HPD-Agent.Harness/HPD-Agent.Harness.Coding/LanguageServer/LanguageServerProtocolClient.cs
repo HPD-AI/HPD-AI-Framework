@@ -522,10 +522,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             // After its work it has the time again to say what it found, but not without end when it always begins anew.
             var workLimit = _ready ? WorkLimit : FirstWorkLimit;
             var since = working ? started : Later(started, workEnded);
-            var patience = PausesNow && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
+            // The first question may make it read all of its own modules, which takes long in a folder that a container only has mounted.
+            var patience = (PausesNow || !_ready && unanswered) && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
             if (now - since >= (working ? workLimit : patience) || now - started >= workLimit + patience)
             {
-                _ready |= working;
+                _ready |= working || unanswered;
                 if (working)
                     _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
                 return answered && !working && !unanswered && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);

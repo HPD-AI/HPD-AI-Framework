@@ -317,6 +317,31 @@ public sealed class LanguageServerEnvironmentProcessTests
         diagnostics.Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 1);
     }
 
+    [Fact]
+    public async Task AServer_ThatNeedsLongForItsFirstAnswer_IsWaitedFor_ButNotEveryTime()
+    {
+        DateTimeOffset? asked = null;
+        var silent = false;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method != "textDocument/diagnostic" || silent)
+                return;
+            asked ??= DateTimeOffset.UtcNow;
+            if (DateTimeOffset.UtcNow - asked > TimeSpan.FromSeconds(6))
+                server.Answer(message, """{"kind":"full","items":[]}""");
+        }, """{"textDocumentSync":{"openClose":true,"change":1},"diagnosticProvider":{}}""");
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().NotContain(static set => set.Partial);
+
+        silent = true;
+        await ChangeAsync(service, version: 1);
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        (await AskAsync(service, version: 1)).Should().Contain(static set => set.Partial);
+        wait.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
     [Theory]
     [InlineData("{}", null)]
     [InlineData("""{"identifier":"types"}""", "types")]
