@@ -6,6 +6,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerRootMarkers(".git")]
 [LanguageServerExecutable("bash-language-server")]
 [LanguageServerArguments("start")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class BashLanguageServer;
 
 /// <summary>Provides Lua language intelligence.</summary>
@@ -92,6 +93,7 @@ public sealed class DartLanguageServer;
 [LanguageServerRootMarkers(".git")]
 [LanguageServerExecutable("vim-language-server")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class VimLanguageServer;
 
 /// <summary>Provides TLA+ language intelligence.</summary>

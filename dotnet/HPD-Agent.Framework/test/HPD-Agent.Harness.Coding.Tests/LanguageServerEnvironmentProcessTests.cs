@@ -655,9 +655,15 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Theory]
-    [InlineData("csharp")]
-    [InlineData("biome")]
-    public async Task AServer_ThatNeedsSockets_DeclaresIt(string server)
+    [InlineData("csharp", LanguageServerTraits.NeedsUnixSockets)]
+    [InlineData("biome", LanguageServerTraits.NeedsUnixSockets)]
+    [InlineData("pyright", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("basedpyright", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("eslint", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("typescript", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("bash-language-server", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("vim-language-server", LanguageServerTraits.StartsProgramsFromNode)]
+    public async Task AServer_DeclaresWhatItNeeds_ThatASandboxMayNotAllow(string server, LanguageServerTraits needs)
     {
         var definition = new GeneratedLanguageServerRegistryProvider().GetAll().Single(definition => definition.Id == server);
 
@@ -667,7 +673,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             Definition = definition, Options = new LanguageServerOptions(), ToolResolver = new EveryTool(),
         });
 
-        launch!.Traits.Should().Be(LanguageServerTraits.NeedsUnixSockets);
+        launch!.Traits.Should().Be(needs);
     }
 
     [Fact]

@@ -345,7 +345,7 @@
       ],
       "windows": [
         "npm install -g bash-language-server",
-        "winget install --id koalaman.shellcheck -e"
+        "pip install shellcheck-py"
       ]
     },
     "prepare": [

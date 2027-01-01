@@ -222,6 +222,9 @@ public enum LanguageServerTraits
     /// the project loads again. When it could not even begin, for example without a compiler that runs, it says so in an error message to the user.
     /// </summary>
     ShowsTroubleAsWork = 256,
+
+    /// <summary>It runs on Node, and starts programs whose output it reads. Most versions of Node hang at that in a sandbox on Windows.</summary>
+    StartsProgramsFromNode = 512,
 }
 
 public sealed record LanguageServerLaunchDescriptor

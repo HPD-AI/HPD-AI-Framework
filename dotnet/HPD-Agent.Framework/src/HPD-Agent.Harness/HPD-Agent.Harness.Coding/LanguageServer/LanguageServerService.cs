@@ -423,6 +423,13 @@ public sealed class LanguageServerService : ILanguageServerService
                 RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
                 return null;
             }
+            if (launch.Traits.HasFlag(LanguageServerTraits.StartsProgramsFromNode) && _processExecution is { } places &&
+                await EnvironmentPrograms.FindHangingNodeAsync(places, candidate.Root, cancellationToken).ConfigureAwait(false) is { } node)
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root,
+                    $"It runs on Node, and Node {node} hangs in a sandbox on Windows when it starts a program. Node 27 does not, and in a container none does.");
+                return null;
+            }
 
             var initialization = await candidate.Definition.Provider.CreateInitializationAsync(
                 new LanguageServerInitializationContext

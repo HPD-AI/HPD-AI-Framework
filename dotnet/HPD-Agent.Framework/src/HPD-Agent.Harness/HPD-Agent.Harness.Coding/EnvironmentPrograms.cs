@@ -140,6 +140,26 @@ internal static class EnvironmentPrograms
         return said.StartsWith('d') ? none : new(StringComparer.Ordinal) { ["NODE_OPTIONS"] = "--preserve-symlinks --preserve-symlinks-main" };
     }
 
+    /// <summary>
+    /// The version of Node, when it hangs as soon as it starts a program and reads what that says. It makes a named pipe then, and before version 27
+    /// not where a sandbox on Windows lets it: it is refused, and tries again without end. Null when it does not, or when there is no Node.
+    /// </summary>
+    internal static async ValueTask<string?> FindHangingNodeAsync(
+        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+    {
+        if (!OnWindows(processes) || processes.Isolation.Mode is not ProcessIsolationMode.Isolated)
+            return null;
+        string said = (await AskAsync("process.versions.node").ConfigureAwait(false)).Trim();
+        return Version.TryParse(said, out var version) && version.Major < 27 &&
+            // An older one may have got the repair too.
+            (await AskAsync("require('child_process').spawnSync(process.execPath,['-v']).status").ConfigureAwait(false)).Trim() != "0"
+                ? said
+                : null;
+
+        ValueTask<string> AskAsync(string expression) => RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"),
+            ["/d", "/c", $"node -p {expression}"], directory, cancellationToken, limited: false);
+    }
+
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself. A socket has to be made, and
     // reached: Linux refuses the one, macOS the other.
     private const string SocketScript = """
