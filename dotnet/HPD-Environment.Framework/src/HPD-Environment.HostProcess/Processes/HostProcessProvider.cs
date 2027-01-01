@@ -850,15 +850,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 TryKill(process);
         }
 
-        var outputDrainTimedOut = false;
-        try
-        {
-            await Task.WhenAll(stdout, stderr).WaitAsync(_spec.Policy.OutputDrainTimeout).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            outputDrainTimedOut = true;
-        }
+        bool outputDrainTimedOut = !await OutputDrain.WaitAsync(Task.WhenAll(stdout, stderr), _spec.Policy.OutputDrainTimeout).ConfigureAwait(false);
 
         var exitedAt = DateTimeOffset.UtcNow;
         _output.Writer.TryComplete();
