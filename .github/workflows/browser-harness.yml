@@ -54,7 +54,7 @@ jobs:
 
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: dotnet/HPD-Agent.Framework
@@ -94,7 +94,7 @@ jobs:
 
   macos:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: dotnet/HPD-Agent.Framework
@@ -111,21 +111,33 @@ jobs:
           shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
           sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
           /opt/chrome-headless-shell/chrome-headless-shell --version; ls -d /Applications/Firefox.app || true
-      - name: Live tests
-        timeout-minutes: 12
+      - name: Restore
         run: |
-          export HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/chrome-headless-shell
-          [ ! -x /Applications/Firefox.app/Contents/MacOS/firefox ] || export HPD_TEST_FIREFOX=/Applications/Firefox.app/Contents/MacOS/firefox
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 2>&1 | tail -3
-          # A step that hangs here is not ended by its time limit, and then has no log. So it is ended, and says what was running.
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --no-build --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" > "$RUNNER_TEMP/log" 2>&1 < /dev/null &
-          tests=$!
-          for _ in $(seq 180); do kill -0 $tests 2> /dev/null || break; sleep 1; done
-          if kill -0 $tests 2> /dev/null; then
-            cat "$RUNNER_TEMP/log"; ps -axo pid,ppid,stat,etime,command | grep -iE "testhost|chrome|firefox|sandbox" | cut -c1-260
-            sample "$(pgrep -f testhost | head -1)" 1 2> /dev/null | head -80 || true
-            pkill -9 -f testhost; pkill -9 -f chrome-headless; pkill -9 -i firefox; kill -9 $tests
-            echo "::error::the tests did not end"; exit 1
-          fi
-          cat "$RUNNER_TEMP/log"; wait $tests
+      - name: Build
+        run: |
+          dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 -nodeReuse:false > "$RUNNER_TEMP/build" 2>&1 < /dev/null; tail -5 "$RUNNER_TEMP/build"
+      - name: No browser
+        if: always()
+        run: |
+          eng/run-live-test.sh "A_missing_browser_is_named"
+      - name: Chrome, chosen sites
+        if: always()
+        run: |
+          eng/run-live-test.sh "Chrome_as_a_service(shell: True, limited: True)"
+      - name: Chrome, all sites
+        if: always()
+        run: |
+          eng/run-live-test.sh "Chrome_as_a_service(shell: True, limited: False)"
+      - name: Files
+        if: always()
+        run: |
+          eng/run-live-test.sh "Files_go_in_and_come_out"
+      - name: A Chrome that dies
+        if: always()
+        run: |
+          eng/run-live-test.sh "A_Chrome_that_dies"
+      - name: Firefox
+        if: always()
+        run: |
+          eng/run-live-test.sh "Firefox_through"
