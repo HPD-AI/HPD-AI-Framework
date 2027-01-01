@@ -13,8 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "mxc escapes", on: windows-11-arm, rid: win-arm64, project: dotnet/HPD-Environment.Framework/test/Probe }
-          - { what: "mxc powershell", on: windows-11-arm, rid: win-arm64, project: dotnet/HPD-Environment.Framework/test/Probe }
           - { what: "prepared escapes", on: windows-latest, rid: win-x64, project: theirs/dotnet/HPD-Environment.Framework/test/ProbeBox }
           - { what: "prepared tools", on: windows-latest, rid: win-x64, project: theirs/dotnet/HPD-Environment.Framework/test/ProbeBox }
     runs-on: ${{ matrix.on }}
@@ -41,7 +39,10 @@ jobs:
       - name: The administrator's step
         if: startsWith(matrix.what, 'prepared')
         run: |
-          dotnet run --project theirs/dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -- sandbox setup --tools "$env:ProgramFiles\probenode" --tools "$env:ProgramFiles\pyprobe" --yes | Select-Object -Last 3 | ForEach-Object { "RESULT set-up: $_" }
+          dotnet build theirs/dotnet/HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -o C:\launcher -v q | Select-Object -Last 2
+          $setup = { & (Get-Item C:\launcher\hpd-session-launcher.exe) sandbox setup --tools "$env:ProgramFiles\probenode" --tools "$env:ProgramFiles\pyprobe" --yes 2>&1 | ForEach-Object { "RESULT set-up: $_" } }
+          "RESULT set-up from PowerShell 7 as it is"; & $setup; "RESULT ended $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { Remove-Item Env:PSModulePath; "RESULT set-up without the module path of PowerShell 7"; & $setup; "RESULT ended $LASTEXITCODE" }
       - name: Try
         run: |
           $probe = "$env:ProgramFiles\probe\probe.exe"
