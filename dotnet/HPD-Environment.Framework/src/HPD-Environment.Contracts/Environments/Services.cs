@@ -40,6 +40,16 @@ public abstract record ServiceDefinition<T> : ServiceDefinition where T : class
     public abstract ValueTask<T> StartAsync(IServiceStart start, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// What a service starts can be this when it knows by itself that it has ended, such as a connection to something that runs elsewhere. The
+/// environment sees only the end of a sandbox; without this, a service that has none never ends. The next run that uses it gets a new one.
+/// </summary>
+public interface IEndingService
+{
+    /// <summary>Completes with why it has ended, for a person to read. It never fails.</summary>
+    Task<string> Ended { get; }
+}
+
 /// <summary>What a service gets from its environment while it starts.</summary>
 public interface IServiceStart
 {

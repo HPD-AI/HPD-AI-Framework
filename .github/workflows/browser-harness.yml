@@ -1,6 +1,8 @@
 name: Browser harness
 
-# The generated browser vocabulary is up to date, and its tests pass. Linux only: nothing here depends on the system yet.
+#   vocabulary  the generated browser vocabulary is up to date, and the tests that need no browser pass
+#   linux       Chrome, chrome-headless-shell and Firefox; Chrome in a sandbox on the machine, and in a container
+#   macos       chrome-headless-shell in a sandbox on the machine, which there is the only one that starts, and Firefox
 #
 # The push trigger is limited to the development branch, because workflow_dispatch cannot start a workflow until its file is on the
 # default branch; remove it when this lands on main.
@@ -15,6 +17,8 @@ on:
       - "dotnet/HPD-Agent.Framework/eng/HPD-Agent.ComputerUse.CodeGen/Schema/**"
       - "dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Browser/**"
       - "dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Browser.Tests/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Contracts/Environments/**"
+      - "dotnet/HPD-Environment.Framework/src/HPD-Environment.Runtime/Environments/**"
 
 permissions:
   contents: read
@@ -47,3 +51,61 @@ jobs:
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
           dotnet test test/HPD-Agent.Harness.Browser.Tests -c Release
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dotnet/HPD-Agent.Framework
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Browsers
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; the sandbox on the machine (bubblewrap) needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          # Where a sandbox sees it: not in a home.
+          shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
+          sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
+          printf 'FROM debian:trixie-slim\nRUN apt-get update -q && apt-get install -y -q --no-install-recommends chromium\n' | docker build -q -t hpd-test-browser -
+          google-chrome --version; firefox --version; /opt/chrome-headless-shell/chrome-headless-shell --version
+      - name: Live tests
+        env:
+          HPD_TEST_CHROME: /opt/google/chrome/chrome
+          HPD_TEST_CHROME_HEADLESS_SHELL: /opt/chrome-headless-shell/chrome-headless-shell
+          HPD_TEST_FIREFOX: /usr/bin/firefox
+          HPD_TEST_BROWSER_IMAGE: hpd-test-browser
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" | tee "$RUNNER_TEMP/log"
+          exit_code=${PIPESTATUS[0]}
+          ! grep -q "^ *Skipped " "$RUNNER_TEMP/log" || { echo "::error::a live test was skipped"; exit 1; }
+          exit "$exit_code"
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dotnet/HPD-Agent.Framework
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Live tests
+        run: |
+          shell=$(npx --yes @puppeteer/browsers@2 install chrome-headless-shell@stable --path "$RUNNER_TEMP/b" | tail -1 | cut -d' ' -f2-)
+          sudo mv "$(dirname "$shell")" /opt/chrome-headless-shell
+          export HPD_TEST_CHROME_HEADLESS_SHELL=/opt/chrome-headless-shell/chrome-headless-shell
+          [ ! -x /Applications/Firefox.app/Contents/MacOS/firefox ] || export HPD_TEST_FIREFOX=/Applications/Firefox.app/Contents/MacOS/firefox
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed"

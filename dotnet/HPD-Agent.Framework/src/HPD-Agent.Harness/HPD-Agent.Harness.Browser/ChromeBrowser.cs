@@ -1,0 +1,108 @@
+using HPD.Agent.ToolHarness.Browser.Connection;
+using HPD.Environment.Contracts;
+
+namespace HPD.Agent.ToolHarness.Browser;
+
+/// <summary>
+/// Chrome, Chromium or Edge in a sandbox of its own, without a window. It starts when an agent first uses it:
+/// <c>environment.Services["browser"] = new ChromeBrowser();</c>
+/// </summary>
+/// <remarks>
+/// An agent with a browser has the browser's internet, whatever its own sandbox allows. The limit belongs here:
+/// <c>new ChromeBrowser { Sandbox = new() { Folders = [], Internet = SandboxInternet.Only("*.example.com") } }</c>.
+/// It holds for scripts, redirects and downloads too.
+/// </remarks>
+public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
+{
+    private const string Process = "chrome";
+
+    public ChromeBrowser() => Sandbox = new() { Folders = [] };
+
+    public override string? Feature => "browser";
+
+    /// <summary>
+    /// The program, as a path in the sandbox; null is the first one found there, <c>chrome-headless-shell</c> before Chrome, Chromium and
+    /// Edge. That one is Chrome without what only a window needs. It starts faster, and it works where the others do not: on this machine
+    /// with all of the internet.
+    /// </summary>
+    public string? Path { get; init; }
+
+    /// <summary>
+    /// Whether Chrome also confines its own pages, which needs rights most sandboxes do not give: it does not start in a container, or as
+    /// root. Without it the environment's sandbox is the one wall between a bad page and what else is in this browser, the other
+    /// conversations' logins among it. Give users who must not trust each other a browser each.
+    /// </summary>
+    public bool OwnSandbox { get; init; }
+
+    public override async ValueTask<IBrowser> StartAsync(IServiceStart start, CancellationToken cancellationToken = default)
+    {
+        var sandbox = await start.OpenSandboxAsync(new()
+        {
+            Processes =
+            [
+                new()
+                {
+                    Name = Process, Pipe = true, TemporaryHome = true, Restart = SandboxProcessRestart.Never,
+                    Command =
+                    [
+                        "/bin/sh", "-c", Start, "sh", Path ?? "",
+                        // Its pipe and not a port: nothing else in the sandbox or on the machine can use it.
+                        "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+                        "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                        // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
+                        "--disable-in-process-stack-traces",
+                        .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
+                        "about:blank",
+                    ],
+                },
+            ],
+        }, cancellationToken).ConfigureAwait(false);
+
+        var browser = new PipeBrowser(sandbox.OpenPipe(Process), new SandboxBrowserFiles(sandbox), () => WhyAsync(sandbox));
+        try
+        {
+            await browser.GreetAsync(cancellationToken).ConfigureAwait(false);
+            return browser;
+        }
+        catch
+        {
+            await browser.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // Chrome reads commands from descriptor 3 and answers on 4. What it prints goes to the errors, whose end is told when it stops.
+    private const string Start =
+        """
+        browser=$1; shift
+        if [ -n "$browser" ]; then
+            [ -x "$browser" ] || { echo "there is no program '$browser' in its sandbox" >&2; exit 127; }
+        else
+            for name in chrome-headless-shell google-chrome google-chrome-stable chromium chromium-browser microsoft-edge ''; do
+                [ -n "$name" ] || { echo "there is no Chrome, Chromium or Edge in its sandbox. Install one, or name it in ChromeBrowser.Path" >&2; exit 127; }
+                browser=$(command -v "$name") && break
+            done
+        fi
+        exec "$browser" --user-data-dir="${TMPDIR:-/tmp}/hpd-browser" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
+        """;
+
+    /// <summary>Why the process is gone. The pipe ends a moment before the sandbox knows.</summary>
+    private static async Task<string> WhyAsync(IServiceSandbox sandbox)
+    {
+        for (var tries = 0; tries < 40; tries++, await Task.Delay(50).ConfigureAwait(false))
+        {
+            // The pipe is opened already, so this never gives another one; it says what state the process is in.
+            try { await sandbox.OpenPipe(Process).DisposeAsync().ConfigureAwait(false); }
+            catch (SandboxRequestException refused) when (refused.Code == SandboxErrorCodes.ProcessNotReady)
+            {
+                return refused.Message.Contains("process_singleton", StringComparison.Ordinal) && refused.Message.Contains("Permission denied", StringComparison.Ordinal)
+                    ? "full Chrome needs Unix sockets, which a sandbox on this machine does not have together with all of the internet. Install chrome-headless-shell, "
+                        + "or name the domains the browser may reach: Sandbox = new() { Folders = [], Internet = SandboxInternet.Only(...) }."
+                    : refused.Message;
+            }
+            catch (SandboxRequestException) { }
+        }
+
+        return "it closed its connection.";
+    }
+}

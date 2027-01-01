@@ -639,6 +639,35 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.False(await broken.IsRunningAsync());
     }
 
+    /// <summary>A connection to something elsewhere, which the environment cannot watch.</summary>
+    private sealed class Line : IEndingService
+    {
+        private readonly TaskCompletionSource<string> _ended = new();
+        public Task<string> Ended => _ended.Task;
+        public void End(string why) => _ended.SetResult(why);
+    }
+
+    private sealed record LineDefinition : ServiceDefinition<Line>
+    {
+        public override ValueTask<Line> StartAsync(IServiceStart start, CancellationToken cancellationToken = default) => new(new Line());
+    }
+
+    [Fact]
+    public async Task AServiceThatSaysItHasEnded_IsLostToItsRun_AndTheNextGetsANewOne()
+    {
+        var environment = Create(Project);
+        environment.Services["line"] = new LineDefinition();
+        await using var session = await OpenAsync(environment);
+
+        var part = Assert.Single((await session.ForAgentAsync(Uses("line"))).Services);
+        var line = (Line)await part.OpenAsync();
+        Assert.True(await part.IsRunningAsync());
+        line.End("The other side hung up.");
+        Assert.False(await part.IsRunningAsync());
+        Assert.Equal(EnvironmentErrorCodes.Lost, (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await part.OpenAsync())).Code);
+        Assert.NotSame(line, await Assert.Single((await session.ForAgentAsync(Uses("line"))).Services).OpenAsync());
+    }
+
     /// <summary>A service whose processes listen at ports, and send back what they get. A file "end" in its temporary folder ends one.</summary>
     protected sealed record EchoDefinition : ServiceDefinition<IServiceSandbox>
     {

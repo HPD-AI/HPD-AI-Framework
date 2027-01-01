@@ -1,14 +1,5 @@
 namespace HPD.Agent.ToolHarness.Browser.Vocabulary;
 
-/// <summary>What a browser is spoken to with.</summary>
-internal enum BrowserProtocol
-{
-    /// <summary>Chrome DevTools Protocol: Chrome, Edge and other Chromium browsers.</summary>
-    Cdp,
-    /// <summary>WebDriver BiDi: Firefox.</summary>
-    Bidi,
-}
-
 /// <summary>To whom a CDP command goes. BiDi has one session, and names the tab or frame in the parameters.</summary>
 internal enum StepTarget { Tab, Frame, Browser }
 

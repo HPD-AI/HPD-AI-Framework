@@ -21,14 +21,16 @@ internal sealed class OpenService(string name, object value, ProvisionedUnit? un
         if (Volatile.Read(ref _closed) != 0)
             return "It was closed.";
         if (unit is null)
-            return null;
+            return OwnEnd;
         if (await unit.Sandbox.FindEndAsync(cancellationToken).ConfigureAwait(false) is { } reason)
             return reason;
         return unit.Sandbox.LongRunning?.Processes.FirstOrDefault(static process =>
             process.State is SandboxProcessState.Failed or SandboxProcessState.Stopped) is { } ended
             ? $"Its process '{ended.Name}' {ended.Message ?? "ended"}."
-            : null;
+            : OwnEnd;
     }
+
+    private string? OwnEnd => value is IEndingService { Ended: { IsCompletedSuccessfully: true } ended } ? ended.Result : null;
 
     public async ValueTask DisposeAsync()
     {
