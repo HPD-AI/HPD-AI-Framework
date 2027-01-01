@@ -33,7 +33,7 @@ internal sealed class DebugAdapterStartException(
         if (said.Length == 0) said = Diagnostics.AdapterError ?? "";
         // What it wrote as errors explains why it did not answer.
         if (said.Length == 0 || InnerException is TimeoutException) said = $"{said} {Diagnostics.StandardError}".Trim();
-        if (said.Length > 1000) said = said[..1000];
+        if (said.Length > 3000) said = said[..3000];
         return $"The debugger '{AdapterId}' failed {during}. {said}".Trim();
     }
 
@@ -42,6 +42,7 @@ internal sealed class DebugAdapterStartException(
         DebugStartBoundaryException both => string.Join(" ", new[] { Said(both.LaunchException), Said(both.ConfigurationException) }.Distinct()).Trim(),
         DebugAdapterRequestException refused => refused.Error.Explain(),
         TimeoutException late => late.Message,
+        _ when OperatingSystem.IsWindows() => "TEMPORARY " + exception,
         _ => ""
     };
 }

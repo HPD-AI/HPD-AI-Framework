@@ -316,6 +316,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 {
                     ["DOTNET_CLI_HOME"] = EnvironmentPrograms.OnWindows(request.ProcessExecution) ? null : "/tmp/hpd-dotnet-cli-home",
                     ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+                    ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
                     ["DOTNET_NOLOGO"] = "1",
                     ["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1",
                     ["MSBUILDTERMINALLOGGER"] = "off"
