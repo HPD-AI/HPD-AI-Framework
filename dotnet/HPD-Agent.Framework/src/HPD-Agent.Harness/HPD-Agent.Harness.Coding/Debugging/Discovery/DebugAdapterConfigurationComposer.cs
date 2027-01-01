@@ -80,6 +80,11 @@ public sealed class BuiltInDebugAdapterConfigurationComposer : IDebugAdapterConf
                 writer.WriteStringValue("settings set target.disable-aslr false");
                 writer.WriteEndArray();
             }
+            if (descriptor.Id == "codelldb")
+            {
+                // Else the program writes into the debugger's own output on Windows, between the messages of the protocol.
+                writer.WriteString("terminal", "console");
+            }
             if (descriptor.Id == "delve")
             {
                 // The program's output comes with the protocol, and not into the debugger's own.

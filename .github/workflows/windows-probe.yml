@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 30
     defaults: { run: { shell: bash, working-directory: dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests } }
     env:
-      HPD_REAL_TOOLS: pyright,bash-language-server,typescript,marksman
+      HPD_REAL_TOOLS: debugpy,codelldb,netcoredbg
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -30,4 +30,4 @@ jobs:
           $tools = $env:HPD_REAL_TOOLS_FOLDERS -split ';' | Where-Object { $_ } | ForEach-Object { '--tools', $_ }
           dotnet run --project ../../../HPD-Environment.Framework/src/HPD-Environment.SessionLauncher -- sandbox setup @tools --yes
       - run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
-      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~TmpWindowsProbe" --logger "console;verbosity=detailed"
+      - run: dotnet test -f net11.0 --no-build --filter "FullyQualifiedName~RealDebuggerTests.AProgram" --logger "console;verbosity=detailed"
