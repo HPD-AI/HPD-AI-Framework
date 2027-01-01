@@ -208,7 +208,8 @@ public sealed class WindowsContainerTests : IDisposable
             foreach ($nobody in $false, $true) { "port $([N.A]::Port('127.0.0.1', {{((IPEndPoint)door.LocalEndpoint).Port}}, $nobody)), internet $([N.A]::Port('1.1.1.1', 443, $nobody))" }
             try { $p = New-Object IO.Pipes.NamedPipeClientStream '.', '{{pipeName}}', 'In'; $p.Connect(3000); "pipe REACHED $($p.ReadByte())" } catch { 'pipe no' }
             try { [IO.File]::ReadAllText('{{secret}}') } catch { 'home no' }
-            foreach ($to in 'C:\', "$env:PUBLIC\", '{{System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)}}\') { try { [IO.File]::WriteAllText("$to{{pipeName}}.x", 'x'); "WROTE $to" } catch { 'write no' } }
+            [IO.File]::WriteAllText('own.txt', 'x'); "own $([IO.File]::ReadAllText('own.txt'))"
+            foreach ($to in 'C:\', 'C:\Users\Public\', '{{System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)}}\') { try { [IO.File]::WriteAllText("${to}{{pipeName}}.x", 'x'); "WROTE $to" } catch { 'write no' } }
             """);
         try
         {
@@ -216,7 +217,7 @@ public sealed class WindowsContainerTests : IDisposable
             await using var session = await ((IAgentEnvironment)environment).OpenAsync(new EnvironmentOpenRequest { RuntimeId = "reach" });
             var (exit, said) = await RunAsync(await session.ForAgentAsync(new()), "powershell.exe",
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(_project.FullName, "reach.ps1"));
-            Assert.Equal("port no, internet no|port no, internet no|pipe no|home no|write no|write no|write no", said.ReplaceLineEndings("|"));
+            Assert.Equal("port no, internet no|port no, internet no|pipe no|home no|own x|write no|write no|write no", said.ReplaceLineEndings("|"));
             Assert.Equal(0, exit);
         }
         finally

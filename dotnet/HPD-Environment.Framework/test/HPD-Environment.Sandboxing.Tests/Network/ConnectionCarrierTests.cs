@@ -212,11 +212,11 @@ public sealed class ConnectionCarrierTests : IDisposable
     }
 
     [Fact]
-    public void TheProgramForTheInside_ComesWithTheLibrary()
+    public void TheProgramForTheInside_IsAFileBesideTheApplication_WhichCanBeSigned()
     {
-        using var program = typeof(ConnectionCarrier).Assembly.GetManifestResourceStream("hpd-sandbox-relay.exe");
+        string? program = HPD.Environment.Sandboxing.Platforms.Windows.WindowsNetworkRelay.Find();
 
-        program.Should().NotBeNull();
-        Assert.Equal("MZ"u8.ToArray(), new[] { (byte)program!.ReadByte(), (byte)program.ReadByte() });
+        Assert.NotNull(program);
+        Assert.Equal("MZ"u8.ToArray(), File.ReadAllBytes(program)[..2]);
     }
 }

@@ -13,7 +13,7 @@ using HPD.Environment.Sandboxing.Network;
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsNetworkRelay : IDisposable
 {
-    private const string Resource = "hpd-sandbox-relay.exe";
+    public const string FileName = "hpd-sandbox-relay.exe";
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
 
     private readonly WindowsRestrictedProcess _process;
@@ -26,21 +26,27 @@ internal sealed class WindowsNetworkRelay : IDisposable
 
     public bool Ended => _ended;
 
-    /// <summary>Puts the program into a folder that is not there yet, and gives the folder.</summary>
+    /// <summary>Where it is. It comes with the package, and an application may have signed it.</summary>
+    internal static string? Find(string? directory = null)
+    {
+        directory ??= AppContext.BaseDirectory;
+        return new[] { Path.Combine(directory, "runtimes", "win", "native", FileName), Path.Combine(directory, FileName) }.FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>Puts a copy into a folder that is not there yet, and gives the folder. A sandbox cannot read the application's own.</summary>
     public static string PutProgram(string folder)
     {
+        string program = Find() ?? throw new FileNotFoundException(
+            $"{FileName} is missing beside the application ({AppContext.BaseDirectory}). It comes with the package HPD-Environment.Sandboxing, and sandboxes on Windows need it.");
         Directory.CreateDirectory(folder);
-        using var file = File.Open(Path.Combine(folder, Resource), FileMode.CreateNew, FileAccess.Write);
-        using var carried = typeof(WindowsNetworkRelay).Assembly.GetManifestResourceStream(Resource)
-            ?? throw new InvalidOperationException($"The library was built without {Resource}.");
-        carried.CopyTo(file);
+        File.Copy(program, Path.Combine(folder, FileName));
         return folder;
     }
 
     /// <summary>Starts the program, which with a port connects to that and without one is the way out.</summary>
     internal static WindowsRestrictedProcess StartProgram(WindowsConfinement sandbox, string programs, string temporary, string? port = null)
     {
-        string program = Path.Combine(programs, Resource);
+        string program = Path.Combine(programs, FileName);
         return WindowsRestrictedProcess.Start(null, program, port is null ? $"\"{program}\"" : $"\"{program}\" {port}", programs,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {

@@ -133,7 +133,7 @@ jobs:
             fi
           done
 
-      - name: Validate that the sandbox package has hpd-sandbox-init
+      - name: Validate that the sandbox package has its programs
         run: |
           set -euo pipefail
           SANDBOX_PACKAGE="$(ls ./nupkg-environment/HPD-Environment.Sandboxing.[0-9]*.nupkg | head -n 1)"
@@ -142,6 +142,7 @@ jobs:
           unzip -l "$SANDBOX_PACKAGE" | tee /tmp/hpd-environment-sandboxing-package.txt
           grep -q "runtimes/linux-x64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
           grep -q "runtimes/linux-arm64/native/hpd-sandbox-init" /tmp/hpd-environment-sandboxing-package.txt
+          grep -q "runtimes/win/native/hpd-sandbox-relay.exe" /tmp/hpd-environment-sandboxing-package.txt
 
       - name: Validate that the packages have what runs sandboxes in a container or virtual machine
         run: |

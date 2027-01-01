@@ -14,7 +14,7 @@
     <Description>The operating system's sandbox around one command: bubblewrap and seccomp on Linux, Seatbelt on macOS, containers and AppContainers on Windows, with a filter for internet access by name.</Description>
     <PackageTags>environment;sandbox;seatbelt;bubblewrap;seccomp;appcontainer;network</PackageTags>
     <SandboxInitDirectory>$(MSBuildProjectDirectory)/obj/native</SandboxInitDirectory>
-    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSandboxInitToPackage</TargetsForTfmSpecificContentInPackage>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSandboxInitToPackage;AddSandboxRelayToPackage</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,16 +22,27 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
   </ItemGroup>
 
-  <!-- The way out of a Windows sandbox, which WindowsNetworkRelay writes to a file and starts. -->
+  <!--
+    The program in a Windows sandbox that carries its connections. It comes as a file, and not in the library, so that an application can sign it
+    with its own certificate. It goes where a package puts it, so that WindowsNetworkRelay finds both in the same place.
+  -->
   <ItemGroup>
     <ProjectReference Include="../HPD-Environment.Sandboxing.Relay/HPD-Environment.Sandboxing.Relay.csproj"
                       ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained;PublishAot"
                       OutputItemType="SandboxRelay" PrivateAssets="all" />
   </ItemGroup>
 
-  <Target Name="EmbedSandboxRelay" AfterTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;CreateManifestResourceNames;CoreCompile">
+  <Target Name="AddSandboxRelay" DependsOnTargets="ResolveProjectReferences" Condition="'$(TargetFramework)' != ''"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems">
     <ItemGroup>
-      <EmbeddedResource Include="@(SandboxRelay)" LogicalName="hpd-sandbox-relay.exe" Type="Non-Resx" WithCulture="false" />
+      <None Include="@(SandboxRelay)" Link="runtimes/win/native/%(Filename)%(Extension)" Pack="false"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="AddSandboxRelayToPackage" DependsOnTargets="ResolveProjectReferences" Condition="'$(TargetFramework)' == 'net10.0'">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(SandboxRelay)" PackagePath="runtimes/win/native/" />
     </ItemGroup>
   </Target>
 
@@ -59,7 +70,7 @@
     <ItemGroup>
       <SandboxInit Include="$(SandboxInitDirectory)/**/hpd-sandbox-init" />
       <None Include="@(SandboxInit)" Link="%(RecursiveDir)%(Filename)" Pack="false"
-            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     </ItemGroup>
   </Target>
 

@@ -548,8 +548,9 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             }
             string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, paths, environment, programs);
             var arguments = _spec.Command.Arguments.ToArray();
-            // Windows PowerShell can initialize its provider location at the drive root inside AppContainer.
-            if (Path.GetFileName(executable) is var executableName &&
+            // Windows PowerShell can initialize its provider location at the drive root inside AppContainer. In a container it starts where it
+            // should, and a drive of its own costs it many seconds.
+            if (sandbox is WindowsAppContainerProfile && Path.GetFileName(executable) is var executableName &&
                 (executableName.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase) ||
                  executableName.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase)) &&
                 arguments.Length >= 2 && arguments[^2].Equals("-Command", StringComparison.OrdinalIgnoreCase))
