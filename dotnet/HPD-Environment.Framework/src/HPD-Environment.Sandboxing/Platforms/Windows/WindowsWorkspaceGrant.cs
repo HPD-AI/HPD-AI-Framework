@@ -23,10 +23,7 @@ internal sealed class WindowsWorkspaceGrant : IDisposable
             writable ? FileSystemRights.Modify : FileSystemRights.ReadAndExecute,
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
             PropagationFlags.None, AccessControlType.Allow);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_root.FullName.ToUpperInvariant())));
-        string directory = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
-            "HPD", "WindowsWorkspaceGrants", key);
-        Directory.CreateDirectory(directory);
+        string directory = JournalOf(_root.FullName);
         // Serialize ACL updates from HPD bindings of this root. Each active grant holds
         // its journal open, so recovery only acts on entries from departed processes.
         using var gate = OpenGate(directory);
@@ -87,7 +84,15 @@ internal sealed class WindowsWorkspaceGrant : IDisposable
         _root.SetAccessControl(acl);
     }
 
-    private static FileStream OpenGate(string directory)
+    /// <summary>Where it is written which grants of a folder are in use.</summary>
+    internal static string JournalOf(string folder)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToUpperInvariant())));
+        return Directory.CreateDirectory(Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+            "HPD", "WindowsWorkspaceGrants", key)).FullName;
+    }
+
+    internal static FileStream OpenGate(string directory)
     {
         string path = Path.Combine(directory, "acl.lock");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();

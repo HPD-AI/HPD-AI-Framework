@@ -15,6 +15,7 @@ internal static partial class WindowsLaunchSecurity
     private const uint HandleListAttribute = 0x00020002;
     private const uint SecurityCapabilitiesAttribute = 0x00020009;
     private const uint UseStandardHandles = 0x100;
+    private const uint CapabilityEnabled = 0x4;
     private const uint DesktopAllAccess = 0x01FF;
 
     // The caller owns the job for the entire invocation, including its descendants.
@@ -128,7 +129,15 @@ internal static partial class WindowsLaunchSecurity
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not set the Windows standard handle list.");
                     }
 
+                    var capability = new SidAndAttributes { Attributes = CapabilityEnabled };
                     var capabilities = new SecurityCapabilities { Sid = appContainer?.SidPointer ?? IntPtr.Zero };
+                    if (appContainer is not null)
+                    {
+                        capability.Sid = appContainer.CapabilityPointer;
+                        capabilities.Capabilities = (IntPtr)(&capability);
+                        capabilities.Count = 1;
+                    }
+
                     if (appContainer is not null &&
                         !UpdateProcThreadAttribute(attributes, 0, SecurityCapabilitiesAttribute,
                             (IntPtr)(&capabilities), (nuint)sizeof(SecurityCapabilities), IntPtr.Zero, IntPtr.Zero))

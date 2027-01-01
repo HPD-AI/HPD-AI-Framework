@@ -137,6 +137,15 @@ jobs:
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
       - name: Host Process provider, its AppContainer sandbox and the service supervisor
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+      # Alone and after the others: it opens the machine to our sandboxes, as an administrator, and closes it again.
+      - name: git, Node.js, npm and Python in the sandbox once the machine is prepared
+        if: ${{ !cancelled() }}
+        # Not in bash, which gives what it starts the right to change any file's access, and an administrator's window does not.
+        shell: pwsh
+        env: { HPD_WINDOWS_SANDBOX_SETUP: "1" }
+        run: >-
+          dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
+          --filter "FullyQualifiedName~WindowsSandboxSetupTests" --logger "console;verbosity=detailed"
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.Sandboxing.Tests -f net11.0
@@ -158,7 +167,11 @@ jobs:
         run: >-
           dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+      # For the test that builds with Go, which this machine does not have on its PATH.
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
+        env: { HPD_BUILD_TOOLS: "1" }
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0
       - name: The OS sandbox itself
         if: ${{ !cancelled() }}

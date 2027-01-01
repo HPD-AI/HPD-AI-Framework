@@ -95,7 +95,7 @@ internal static class WindowsSessionLauncherCli
     }
 
     /// <summary>Shows the script (the password masked), then runs it with Windows PowerShell, elevated (UAC asks when this process is not).</summary>
-    private static async Task<int> RunAdminAsync(string script, string? password, bool yes, bool print, TextWriter o)
+    internal static async Task<int> RunAdminAsync(string script, string? password, bool yes, bool print, TextWriter o)
     {
         var shown = password is null ? script : script.Replace(WindowsSessionAccountSetup.Q(password), "'********'", StringComparison.Ordinal);
         if (print || !yes)
@@ -113,7 +113,8 @@ internal static class WindowsSessionLauncherCli
         }
         // In this user's own temp directory (closed to other users), deleted once it has run.
         var file = Path.Combine(Path.GetTempPath(), $"hpd-setup-{Guid.NewGuid():N}.ps1");
-        await File.WriteAllTextAsync(file, script).ConfigureAwait(false);
+        // With its mark, without which Windows PowerShell reads names in the machine's old code page.
+        await File.WriteAllTextAsync(file, script, System.Text.Encoding.UTF8).ConfigureAwait(false);
         try
         {
             var elevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);

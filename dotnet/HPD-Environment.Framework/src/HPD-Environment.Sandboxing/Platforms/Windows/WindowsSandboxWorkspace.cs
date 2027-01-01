@@ -77,6 +77,22 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
         }
     }
 
+    /// <summary>Whether something was read-only.</summary>
+    private bool MakeWritable()
+    {
+        bool found = false;
+        var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var entry in _directory.EnumerateFileSystemInfos("*", all))
+        {
+            if (!entry.Attributes.HasFlag(FileAttributes.ReadOnly))
+                continue;
+            entry.Attributes &= ~FileAttributes.ReadOnly;
+            found = true;
+        }
+
+        return found;
+    }
+
     public void Dispose()
     {
         // Windows lets go of an ended process's program file and working directory a moment after the process itself.
@@ -86,6 +102,10 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
             {
                 _directory.Delete(recursive: true);
                 return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && MakeWritable())
+            {
+                // Git's objects and Go's modules, files and folders, are read-only, and Windows deletes neither.
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException && waited.Elapsed < TimeSpan.FromSeconds(2))
             {
