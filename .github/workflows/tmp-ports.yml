@@ -19,4 +19,4 @@ jobs:
           $t = 'dotnet/HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests'
           dotnet run --file dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs -- --output-root dotnet/HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
           dotnet build $t -f net11.0 -v q
-          foreach ($n in 1..3) { dotnet test $t -f net11.0 --no-build --filter "FullyQualifiedName~ConnectsToItsPort_|FullyQualifiedName~PowerShellFinds" --logger "console;verbosity=detailed" | Select-String 'RESULT|Passed |Failed |not ready' }
+          foreach ($n in 1..4) { dotnet test $t -f net11.0 --no-build --filter "FullyQualifiedName~ConnectsToItsPort_|FullyQualifiedName~PowerShellFinds" --logger "console;verbosity=detailed" | Select-String 'RESULT|Passed |Failed |not ready' }
