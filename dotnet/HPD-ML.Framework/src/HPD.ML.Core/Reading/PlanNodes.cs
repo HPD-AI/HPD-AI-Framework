@@ -7,7 +7,7 @@ using HPD.ML.Abstractions;
 /// A handle as a step of a plan that can be looked at: a source (<see cref="ScanNode"/> or <see cref="StreamNode"/>)
 /// with filter, select and compute steps over it. Nothing is read until <see cref="Read"/>.
 /// </summary>
-public abstract class PlanNode : IBatchHandle
+public abstract class PlanNode : IDataHandle
 {
     private protected PlanNode() { }
 
@@ -19,7 +19,7 @@ public abstract class PlanNode : IBatchHandle
     public IBatchReader Read(ReadOptions options) => new PlanReader(this, options);
 
     /// <summary>A handle as a node; one of another kind is read as a stream.</summary>
-    internal static PlanNode Of(IBatchHandle handle) => handle as PlanNode ?? new HandleStream(handle);
+    internal static PlanNode Of(IDataHandle handle) => handle as PlanNode ?? new HandleStream(handle);
 }
 
 /// <summary>A source whose rows are in blocks that can be read in any order and by several threads at once.</summary>
@@ -79,7 +79,7 @@ public abstract class StreamNode : PlanNode
 }
 
 /// <summary>A handle of somebody else's, as a stream.</summary>
-internal sealed class HandleStream(IBatchHandle handle) : StreamNode
+internal sealed class HandleStream(IDataHandle handle) : StreamNode
 {
     public override DataSchema Schema => handle.Schema;
     public override long? RowCount => handle.RowCount;
@@ -97,7 +97,7 @@ internal sealed class HandleStream(IBatchHandle handle) : StreamNode
 /// <summary>A step over another node. A reader asks it which columns it needs, and then applies it to batches.</summary>
 public abstract class StepNode : PlanNode
 {
-    private protected StepNode(IBatchHandle input) => Input = Of(input);
+    private protected StepNode(IDataHandle input) => Input = Of(input);
 
     public override PlanNode Input { get; }
     public override long? RowCount => Input.RowCount;
@@ -118,14 +118,14 @@ public abstract class StepNode : PlanNode
 /// <summary>The rows for which a condition is true.</summary>
 public sealed class FilterNode : StepNode
 {
-    public FilterNode(IBatchHandle input, Expr<bool> condition) : base(input)
+    public FilterNode(IDataHandle input, Expr<bool> condition) : base(input)
     {
         condition.Bind(Input.Schema);
         Condition = condition;
     }
 
     /// <summary>A delegate is opaque: all columns are read for it and nothing is skipped. Several threads may call it at once.</summary>
-    public FilterNode(IBatchHandle input, Func<RowView, bool> predicate) : base(input) => Predicate = predicate;
+    public FilterNode(IDataHandle input, Func<RowView, bool> predicate) : base(input) => Predicate = predicate;
 
     public Expr<bool>? Condition { get; }
     public Func<RowView, bool>? Predicate { get; }
@@ -167,15 +167,22 @@ public sealed class SelectNode : StepNode
 {
     private readonly int[] _from;
 
-    public SelectNode(IBatchHandle input, params IReadOnlyList<string> columns)
+    public SelectNode(IDataHandle input, params IReadOnlyList<string> columns)
         : this(input, [.. columns.Select(name => (name, name))]) { }
 
     /// <summary>Each column of the input under the name given. One may be named twice, to copy it.</summary>
-    public SelectNode(IBatchHandle input, params IReadOnlyList<(string Column, string As)> columns) : base(input)
+    public SelectNode(IDataHandle input, params IReadOnlyList<(string Column, string As)> columns) : base(input)
     {
         _from = [.. columns.Select(c => Input.Schema.IndexOf(c.Column))];
-        Schema = new(columns.Select((c, i) => Input.Schema[_from[i]] with { Name = c.As })) { Level = Input.Schema.Level };
+        // A column that keeps its name stays the same object, by which a model's contract knows that it was not made.
+        Schema = new(columns.Select((c, i) => Input.Schema[_from[i]] is var field && field.Name == c.As ? field : field with { Name = c.As }))
+        {
+            Level = Input.Schema.Level
+        };
     }
+
+    /// <summary>By places, which also finds hidden and shadowed columns. The schema names the input's columns at them.</summary>
+    internal SelectNode(IDataHandle input, DataSchema schema, int[] from) : base(input) => (Schema, _from) = (schema, from);
 
     public override DataSchema Schema { get; }
 
@@ -195,7 +202,7 @@ public sealed class ComputeNode : StepNode
     private readonly int[]? _reads;                     // null for all
     private readonly Func<ColumnBatch, ColumnData[]>? _compute;
 
-    public ComputeNode(IBatchHandle input, string name, Expr expression) : base(input)
+    public ComputeNode(IDataHandle input, string name, Expr expression) : base(input)
     {
         Expression = expression;
         _reads = [.. expression.ColumnNames.Select(Input.Schema.IndexOf)];
@@ -206,7 +213,7 @@ public sealed class ComputeNode : StepNode
     /// A delegate is opaque: all columns are read for it. It gets a batch, which stays the caller's, and gives a new
     /// column for it; several threads may call it at once.
     /// </summary>
-    public ComputeNode(IBatchHandle input, string name, DataType type, Func<ColumnBatch, ColumnData> compute) : base(input)
+    public ComputeNode(IDataHandle input, string name, DataType type, Func<ColumnBatch, ColumnData> compute) : base(input)
     {
         _compute = batch => [compute(batch)];
         (Schema, _at) = Add([new(name, type)]);
@@ -216,7 +223,7 @@ public sealed class ComputeNode : StepNode
     /// Several columns made together, such as a model's score and label. As a delegate of one column, but it names the
     /// columns it reads: its batch has those, and any that are passed on, and no others are read for it.
     /// </summary>
-    public ComputeNode(IBatchHandle input, IReadOnlyList<DataField> columns, IReadOnlyList<string> reads,
+    public ComputeNode(IDataHandle input, IReadOnlyList<DataField> columns, IReadOnlyList<string> reads,
         Func<ColumnBatch, ColumnData[]> compute) : base(input)
     {
         _reads = [.. reads.Select(Input.Schema.IndexOf)];

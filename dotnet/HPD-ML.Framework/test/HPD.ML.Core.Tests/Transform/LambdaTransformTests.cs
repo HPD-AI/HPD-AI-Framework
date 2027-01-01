@@ -6,40 +6,44 @@ namespace HPD.ML.Core.Tests;
 public class LambdaTransformTests
 {
     [Fact]
-    public void Apply_MapsEachRow()
+    public void Apply_MapsTheRows()
     {
-        var source = InMemoryDataHandle.FromColumns(("V", new int[] { 1, 2, 3 }));
+        var source = Table.From(("V", new[] { 1, 2, 3 }));
 
-        // Double every value — produce a new Row with doubled values
+        // Double every value
         var transform = new LambdaTransform(
-            row =>
-            {
-                var val = row.GetValue<int>("V") * 2;
-                var schema = row.Schema;
-                var columns = new Dictionary<string, Array> { ["V"] = new int[] { val } };
-                return new Row(schema, columns, 0);
-            },
+            batch => new(batch.Schema,
+                [ColumnData.From<int>([.. batch.Column<int>("V").Values.ToArray().Select(v => v * 2)])]),
             schema => schema);
 
         var result = transform.Apply(source);
-        var values = TestHelpers.CollectIntColumn(result, "V");
-        Assert.Equal([2, 4, 6], values);
+
+        Assert.Equal([2, 4, 6], TestHelpers.CollectIntColumn(result, "V"));
+    }
+
+    [Fact]
+    public void AStepThatChangesTheRowCount_IsRefused()
+    {
+        var transform = new LambdaTransform(batch => batch.Slice(0, 1), s => s);
+
+        Assert.Contains("gave 1 rows for 3", Assert.Throws<InvalidOperationException>(
+            () => transform.Apply(Table.From(("V", new[] { 1, 2, 3 }))).ToTable()).Message);
     }
 
     [Fact]
     public void GetOutputSchema_DelegatesToSchemaMapper()
     {
         var source = TestHelpers.CreateSimpleHandle();
-        var transform = new LambdaTransform(_ => _, schema => schema);
+        var transform = new LambdaTransform(b => b.Retain(), schema => schema);
 
         var output = transform.GetOutputSchema(source.Schema);
-        Assert.Equal(source.Schema.Columns.Count, output.Columns.Count);
+        Assert.Equal(source.Schema.Count, output.Count);
     }
 
     [Fact]
     public void Properties_PreservesRowCount()
     {
-        var transform = new LambdaTransform(_ => _, s => s);
+        var transform = new LambdaTransform(b => b.Retain(), s => s);
         Assert.True(transform.Properties.PreservesRowCount);
     }
 }

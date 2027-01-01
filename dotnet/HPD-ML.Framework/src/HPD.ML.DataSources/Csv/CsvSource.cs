@@ -151,26 +151,13 @@ public sealed class CsvSource : TextFileSource
 
     /// <summary>The column type for a type hint or an inferred type; null, for a column without values, is text.</summary>
     internal static DataType TypeOf(string name, Type? type)
-        => type is null || type == typeof(string) ? DataType.Text
-        : type == typeof(bool) ? DataType.Bool
-        : type == typeof(sbyte) ? DataType.Int8
-        : type == typeof(short) ? DataType.Int16
-        : type == typeof(int) ? DataType.Int32
-        : type == typeof(long) ? DataType.Int64
-        : type == typeof(byte) ? DataType.UInt8
-        : type == typeof(ushort) ? DataType.UInt16
-        : type == typeof(uint) ? DataType.UInt32
-        : type == typeof(ulong) ? DataType.UInt64
-        : type == typeof(Half) ? DataType.Float16
-        : type == typeof(float) ? DataType.Float32
-        : type == typeof(double) ? DataType.Float64
-        : type == typeof(DateTime) ? DataType.Timestamp(TimeUnit.Microsecond)
-        : type == typeof(DateOnly) ? DataType.Date
-        : type == typeof(TimeOnly) ? DataType.Time(TimeUnit.Microsecond)
-        : type == typeof(decimal) ? DataType.Decimal(38, 18)
-        : type == typeof(Guid) ? DataType.Uuid
-        : throw new NotSupportedException(
-            $"Column '{name}' is given as {type.Name}, which no column holds. Open the file with a DataSchema that names its type.");
+    {
+        if (type is null)
+            return DataType.Text;
+        var column = type == typeof(byte[]) ? null : DataType.From(type);
+        return column is not null && FieldColumn.Reads(column) ? column
+            : throw new NotSupportedException($"Column '{name}' is given as {type.Name}, which a text file cannot hold.");
+    }
 
     /// <summary>
     /// The narrowest type that can read the text and everything read before it. Numbers widen from int to
@@ -178,9 +165,9 @@ public sealed class CsvSource : TextFileSource
     /// </summary>
     internal static Type WidenType(Type? current, ReadOnlySpan<char> text)
     {
-        if ((current is null || current == typeof(int)) && CsvValue.Numbers.TryParse(text, out int _))
+        if ((current is null || current == typeof(int)) && CsvValue.TryParse(text, out int _))
             return typeof(int);
-        if ((current is null || current == typeof(int) || current == typeof(long)) && CsvValue.Numbers.TryParse(text, out long _))
+        if ((current is null || current == typeof(int) || current == typeof(long)) && CsvValue.TryParse(text, out long _))
             return typeof(long);
         if (current != typeof(bool) && double.TryParse(text, System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out _))

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace HPD.ML.Abstractions;
 
 /// <summary>What an expression node does to its <see cref="Expr.Operands"/>.</summary>
@@ -50,10 +52,12 @@ public abstract class Expr<T> : Expr
 
     // Not "==": two expressions are compared row by row, and the objects stay comparable as objects.
     /// <summary>Equal. False for NaN and missing for a missing value.</summary>
+    [OverloadResolutionPriority(1)]     // a ColumnName<string> is also a string
     public Expr<bool> Is(Expr<T> other) => new Equality<T>(ExprOp.Is, this, other);
     public Expr<bool> Is(T value) => Is(new Literal<T>(value));
 
     /// <summary>Not equal. True for NaN and missing for a missing value.</summary>
+    [OverloadResolutionPriority(1)]
     public Expr<bool> IsNot(Expr<T> other) => new Equality<T>(ExprOp.IsNot, this, other);
     public Expr<bool> IsNot(T value) => IsNot(new Literal<T>(value));
 
@@ -79,6 +83,7 @@ public sealed class ColumnName<T> : Expr<T>, IColumnName
     public string Name { get; }
 
     public static implicit operator ColumnName<T>(string name) => new(name);
+    public static implicit operator string(ColumnName<T> name) => name.Name;
 
     public override DataType Bind(DataSchema schema)
     {
@@ -98,6 +103,30 @@ public sealed class ColumnName<T> : Expr<T>, IColumnName
         : typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(Sparse<>)
             ? type.Kind == DataKind.Sparse && typeof(T).GenericTypeArguments[0] == type.Element!.Storage
         : type.Storage == typeof(T) && type.Kind is >= DataKind.Bool and <= DataKind.Float64;
+
+    internal override ColumnData Run(ColumnBatch batch, BatchPool pool) => batch[Name].Retain();
+
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// The name of a column whose type is not said. It selects columns, and is a name wherever text is; to filter or
+/// compute with it, name it with its type.
+/// </summary>
+public sealed class ColumnName : Expr, IColumnName
+{
+    public ColumnName(string name) : base(ExprOp.Column, [])
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Name = name;
+    }
+
+    public string Name { get; }
+
+    public static implicit operator ColumnName(string name) => new(name);
+    public static implicit operator string(ColumnName name) => name.Name;
+
+    public override DataType Bind(DataSchema schema) => schema[Name].Type;
 
     internal override ColumnData Run(ColumnBatch batch, BatchPool pool) => batch[Name].Retain();
 

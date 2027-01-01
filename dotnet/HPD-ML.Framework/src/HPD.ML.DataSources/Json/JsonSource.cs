@@ -170,7 +170,7 @@ public sealed class JsonSource : TextFileSource
                     if (row >= left)
                         return;
                     record.Clear();
-                    JsonDataHandle.CollectProperties(element, record, "", _options.MaxFlattenDepth, 0);
+                    CollectProperties(element, record, "", _options.MaxFlattenDepth, 0);
                     foreach (var (name, type) in record)
                     {
                         if (!types.TryGetValue(name, out var known))
@@ -211,7 +211,7 @@ public sealed class JsonSource : TextFileSource
         _paths = [.. paths];
 
         static Type? Merge(Type? known, Type? type)
-            => known is null || type is null ? known ?? type : JsonDataHandle.WidenType(known, type);
+            => known is null || type is null ? known ?? type : WidenType(known, type);
     }
 
     private protected override void Decode(int block, IReadOnlyList<int> columns, FieldColumn[] builders)
@@ -220,7 +220,7 @@ public sealed class JsonSource : TextFileSource
             for (int i = 0; i < columns.Count; i++)
             {
                 var field = Schema[columns[i]];
-                if (!JsonRow.TryFind(record, _paths[columns[i]], out var value))
+                if (!TryFind(record, _paths[columns[i]], out var value))
                 {
                     if (_options.MissingValuePolicy == MissingValuePolicy.Error)
                         throw new InvalidOperationException($"Missing value in column '{field.Name}' at record {BlockStart(block) + row} of '{Path}'.");
@@ -254,5 +254,68 @@ public sealed class JsonSource : TextFileSource
         if (rented is not null)
             ArrayPool<char>.Shared.Return(rented);
         return added;
+    }
+
+    internal static void CollectProperties(
+        JsonElement element, Dictionary<string, Type?> properties,
+        string prefix, int maxDepth, int currentDepth)
+    {
+        foreach (var prop in element.EnumerateObject())
+        {
+            var name = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
+
+            if (prop.Value.ValueKind == JsonValueKind.Object && currentDepth < maxDepth)
+            {
+                CollectProperties(prop.Value, properties, name, maxDepth, currentDepth + 1);
+            }
+            else if (prop.Value.ValueKind == JsonValueKind.Null)
+            {
+                properties.TryAdd(name, null);
+            }
+            else
+            {
+                var type = prop.Value.ValueKind switch
+                {
+                    JsonValueKind.Number when prop.Value.TryGetInt32(out _) => typeof(int),
+                    JsonValueKind.Number when prop.Value.TryGetInt64(out _) => typeof(long),
+                    JsonValueKind.Number => typeof(double),
+                    JsonValueKind.True or JsonValueKind.False => typeof(bool),
+                    _ => typeof(string)
+                };
+
+                properties[name] = properties.GetValueOrDefault(name) is { } existing ? WidenType(existing, type) : type;
+            }
+        }
+    }
+
+    internal static Type WidenType(Type a, Type b)
+    {
+        if (a == b) return a;
+        // Numbers widen from int to long to double; any other mix is text.
+        if (a == typeof(string) || b == typeof(string)) return typeof(string);
+        if (a == typeof(bool) || b == typeof(bool)) return typeof(string);
+        if (a == typeof(double) || b == typeof(double)) return typeof(double);
+        if (a == typeof(long) || b == typeof(long)) return typeof(long);
+        return typeof(string);
+    }
+
+    /// <summary>
+    /// Finds the value at a flattened path. False if it is null or absent. A dot may separate two levels or be
+    /// part of a property's own name.
+    /// </summary>
+    internal static bool TryFind(JsonElement parent, string path, out JsonElement element)
+    {
+        element = default;
+        if (parent.ValueKind != JsonValueKind.Object)
+            return false;
+        if (parent.TryGetProperty(path, out element))
+            return element.ValueKind != JsonValueKind.Null;
+
+        for (int dot = path.IndexOf('.'); dot >= 0; dot = path.IndexOf('.', dot + 1))
+        {
+            if (parent.TryGetProperty(path[..dot], out var child) && TryFind(child, path[(dot + 1)..], out element))
+                return true;
+        }
+        return false;
     }
 }

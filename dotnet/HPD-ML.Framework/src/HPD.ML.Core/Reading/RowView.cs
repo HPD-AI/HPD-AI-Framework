@@ -52,10 +52,10 @@ public readonly ref struct RowView
 /// <summary>The rows of data, one by one.</summary>
 public readonly struct RowSequence
 {
-    private readonly IBatchHandle _data;
+    private readonly IDataHandle _data;
     private readonly ReadOptions _options;
 
-    internal RowSequence(IBatchHandle data, ReadOptions options) => (_data, _options) = (data, options);
+    internal RowSequence(IDataHandle data, ReadOptions options) => (_data, _options) = (data, options);
 
     public Enumerator GetEnumerator() => new(_data.Batches(_options).GetEnumerator());
 
@@ -67,7 +67,7 @@ public readonly struct RowSequence
 
         internal Enumerator(IEnumerator<ColumnBatch> batches) => _batches = batches;
 
-        public readonly RowView Current => new(_batch!, _row);
+        public readonly RowView Current => new(_batch ?? throw new InvalidOperationException("Call MoveNext first."), _row);
 
         public bool MoveNext()
         {

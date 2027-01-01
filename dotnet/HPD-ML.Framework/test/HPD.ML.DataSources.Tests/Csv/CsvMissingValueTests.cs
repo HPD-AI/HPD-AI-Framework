@@ -1,5 +1,6 @@
 namespace HPD.ML.DataSources.Tests;
 
+using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 public class CsvMissingValueTests : IDisposable
@@ -19,59 +20,38 @@ public class CsvMissingValueTests : IDisposable
             if (File.Exists(f)) File.Delete(f);
     }
 
-    [Fact]
-    public void MissingValue_DefaultPolicy_ReturnsDefault()
-    {
-        var path = CreateCsv("V\n ");
-        var schema = new SchemaBuilder().AddColumn<int>("V").Build();
-        var handle = CsvDataHandle.Create(path, schema, new CsvOptions
-        {
-            MissingValuePolicy = MissingValuePolicy.DefaultValue
-        });
-        using var cursor = handle.GetCursor(["V"]);
-        Assert.True(cursor.MoveNext());
-        Assert.Equal(0, cursor.Current.GetValue<int>("V"));
-    }
+    private CsvSource Open(DataType type, MissingValuePolicy policy = MissingValuePolicy.Missing)
+        => CsvSource.Open(CreateCsv("V\n\"\"\nNaN"), new DataSchema(new DataField("V", type)), new() { MissingValuePolicy = policy });
 
     [Fact]
-    public void MissingValue_NaN_ReturnsNaN_Float()
+    public void ABlankField_IsMissing_AndNotANumber()
     {
-        var path = CreateCsv("V\n ");
-        var schema = new SchemaBuilder().AddColumn<float>("V").Build();
-        var handle = CsvDataHandle.Create(path, schema, new CsvOptions
-        {
-            MissingValuePolicy = MissingValuePolicy.NaN
-        });
-        using var cursor = handle.GetCursor(["V"]);
-        Assert.True(cursor.MoveNext());
-        Assert.True(float.IsNaN(cursor.Current.GetValue<float>("V")));
+        var path = CreateCsv("V,W\n ,1");
+        var source = CsvSource.Open(path, new DataSchema(new DataField("V", DataType.Int32), new DataField("W", DataType.Int32)));
+
+        Assert.Equal([null], source.ReadValues("V"));
+        Assert.Contains("'V' has no value", Assert.Throws<InvalidOperationException>(() => source.ReadDoubles("V")).Message);
     }
 
-    [Fact]
-    public void MissingValue_NaN_ReturnsNaN_Double()
+    [Theory]
+    [InlineData(DataKind.Float32)]
+    [InlineData(DataKind.Float64)]
+    public void TheTextNaN_IsANumber_AndABlankIsNot(DataKind kind)
     {
-        var path = CreateCsv("V\n ");
-        var schema = new SchemaBuilder().AddColumn<double>("V").Build();
-        var handle = CsvDataHandle.Create(path, schema, new CsvOptions
-        {
-            MissingValuePolicy = MissingValuePolicy.NaN
-        });
-        using var cursor = handle.GetCursor(["V"]);
-        Assert.True(cursor.MoveNext());
-        Assert.True(double.IsNaN(cursor.Current.GetValue<double>("V")));
+        var source = Open(kind == DataKind.Float32 ? DataType.Float32 : DataType.Float64);
+        using var table = source.ToTable();
+
+        Assert.True(table.Batches[0]["V"].IsMissing(0));
+        Assert.False(table.Batches[0]["V"].IsMissing(1));
+        Assert.True(double.IsNaN(table.ReadDoubles("V", MissingNumbers.NaN)[1]));
     }
 
     [Fact]
     public void MissingValue_Error_Throws()
     {
-        var path = CreateCsv("V\n ");
-        var schema = new SchemaBuilder().AddColumn<int>("V").Build();
-        var handle = CsvDataHandle.Create(path, schema, new CsvOptions
-        {
-            MissingValuePolicy = MissingValuePolicy.Error
-        });
-        using var cursor = handle.GetCursor(["V"]);
-        Assert.True(cursor.MoveNext());
-        Assert.Throws<InvalidOperationException>(() => cursor.Current.GetValue<int>("V"));
+        var source = Open(DataType.Float32, MissingValuePolicy.Error);
+
+        var error = Assert.Throws<InvalidOperationException>(() => source.ToTable());
+        Assert.Contains("Missing value in column 'V' at row 0", error.Message);
     }
 }

@@ -117,6 +117,40 @@ public sealed class DataType : IEquatable<DataType>
         : typeof(T) == typeof(double) ? Float64
         : throw new ArgumentException($"{typeof(T).Name} is not how any column is stored by itself. Give the DataType, such as DataType.Timestamp for a long.");
 
+    /// <summary>
+    /// The type of a column that holds values of a .NET type: a number, bool, string, byte[], DateTime, DateOnly,
+    /// TimeOnly, decimal or Guid.
+    /// </summary>
+    /// <exception cref="NotSupportedException">No column holds such a value by itself.</exception>
+    public static DataType From(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(string) ? Text
+            : type == typeof(byte[]) ? Bytes
+            : type == typeof(bool) ? Bool
+            : type == typeof(sbyte) ? Int8
+            : type == typeof(short) ? Int16
+            : type == typeof(int) ? Int32
+            : type == typeof(long) ? Int64
+            : type == typeof(byte) ? UInt8
+            : type == typeof(ushort) ? UInt16
+            : type == typeof(uint) ? UInt32
+            : type == typeof(ulong) ? UInt64
+            : type == typeof(Half) ? Float16
+            : type == typeof(float) ? Float32
+            : type == typeof(double) ? Float64
+            : type == typeof(DateTime) ? Timestamp(TimeUnit.Microsecond)
+            : type == typeof(DateTimeOffset) ? Timestamp(TimeUnit.Microsecond, "UTC")
+            : type == typeof(DateOnly) ? Date
+            : type == typeof(TimeOnly) ? Time(TimeUnit.Microsecond)
+            : type == typeof(decimal) ? Decimal(38, 18)
+            : type == typeof(Guid) ? Uuid
+            : throw new NotSupportedException($"No column holds a {type.Name}. Give the DataType, or convert the values.");
+    }
+
+    /// <summary>Whether it is a whole or floating number, a decimal, or yes or no.</summary>
+    public bool IsNumber => Kind is >= DataKind.Bool and <= DataKind.Float64 or DataKind.Decimal;
+
     /// <summary>The .NET type in which one value is stored, for kinds that store one value of a fixed width.</summary>
     internal Type? Storage => Kind switch
     {

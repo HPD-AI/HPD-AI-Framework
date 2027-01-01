@@ -2,6 +2,7 @@ namespace HPD.ML.DataSources.Tests;
 
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
 /// <summary>
 /// Helpers for creating temporary test files and collecting data from handles.
@@ -16,62 +17,9 @@ internal static class TestFileHelper
         return path;
     }
 
-    /// <summary>Collect all int values from a column via cursor.</summary>
-    public static List<int> CollectIntColumn(IDataHandle handle, string column)
-    {
-        var values = new List<int>();
-        using var cursor = handle.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<int>(column));
-        return values;
-    }
+    public static List<int> CollectIntColumn(IDataHandle handle, string column) => handle.Values<int>(column);
+    public static List<double> CollectDoubleColumn(IDataHandle handle, string column) => handle.Values<double>(column);
+    public static List<string> CollectStringColumn(IDataHandle handle, string column) => handle.Values<string>(column);
 
-    /// <summary>Collect all double values from a column via cursor.</summary>
-    public static List<double> CollectDoubleColumn(IDataHandle handle, string column)
-    {
-        var values = new List<double>();
-        using var cursor = handle.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<double>(column));
-        return values;
-    }
-
-    /// <summary>Collect all float values from a column via cursor.</summary>
-    public static List<float> CollectFloatColumn(IDataHandle handle, string column)
-    {
-        var values = new List<float>();
-        using var cursor = handle.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<float>(column));
-        return values;
-    }
-
-    /// <summary>Collect all string values from a column via cursor.</summary>
-    public static List<string> CollectStringColumn(IDataHandle handle, string column)
-    {
-        var values = new List<string>();
-        using var cursor = handle.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<string>(column));
-        return values;
-    }
-
-    /// <summary>Collect all bool values from a column via cursor.</summary>
-    public static List<bool> CollectBoolColumn(IDataHandle handle, string column)
-    {
-        var values = new List<bool>();
-        using var cursor = handle.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<bool>(column));
-        return values;
-    }
-
-    /// <summary>Count rows via cursor.</summary>
-    public static int CountRows(IDataHandle handle)
-    {
-        int count = 0;
-        using var cursor = handle.GetCursor(handle.Schema.Columns.Select(c => c.Name));
-        while (cursor.MoveNext()) count++;
-        return count;
-    }
+    public static int CountRows(IDataHandle handle) => handle.AllRows().Count;
 }

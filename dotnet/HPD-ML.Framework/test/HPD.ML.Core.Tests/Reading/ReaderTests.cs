@@ -306,7 +306,7 @@ public class ReaderTests
     }
 
     /// <summary>A handle of somebody else's, over a table.</summary>
-    private sealed class Foreign(Table table) : IBatchHandle
+    private sealed class Foreign(Table table) : IDataHandle
     {
         public DataSchema Schema => table.Schema;
         public long? RowCount => null;

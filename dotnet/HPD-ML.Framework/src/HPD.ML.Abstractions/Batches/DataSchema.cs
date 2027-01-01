@@ -86,6 +86,10 @@ public sealed class DataSchema
         return new(merged) { Level = (RefinementLevel)Math.Min((int)Level, (int)other.Level) };
     }
 
+    /// <summary>These columns and these. One with a name that is taken replaces that column where it stands.</summary>
+    public DataSchema With(params IEnumerable<DataField> fields)
+        => Merge(new DataSchema(fields) { Level = Level }, ConflictPolicy.LastWriterWins);
+
     /// <summary>Checks that rows of the other can follow rows of this: the same names and types in the same order.</summary>
     /// <exception cref="InvalidOperationException">They differ.</exception>
     public void CheckSameColumns(DataSchema other)

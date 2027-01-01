@@ -3,8 +3,8 @@ namespace HPD.ML.Core;
 using HPD.ML.Abstractions;
 
 /// <summary>
-/// Finds rows that are exactly the same in some columns. Rows that are only nearly equal, or text that is copied in
-/// part, are not found.
+/// Finds rows that are exactly the same in some columns, as <see cref="Keys"/> compares them: NaN equals NaN, and a
+/// missing value equals a missing one. Rows that are only nearly equal, or text that is copied in part, are not found.
 /// </summary>
 public static class DuplicateExtensions
 {
@@ -12,106 +12,102 @@ public static class DuplicateExtensions
     {
         /// <summary>
         /// The rows that are also in <paramref name="other"/>, as in <c>test.RowsAlsoIn(train)</c>. No rows means
-        /// that nothing is in both.
+        /// that nothing is in both. Dispose the result.
         /// </summary>
         /// <param name="other">The rows to look in.</param>
         /// <param name="columns">The columns that must be equal. Default: all visible columns of this data.</param>
         /// <exception cref="InvalidOperationException">A column is missing, or has another type in the other data.</exception>
-        public IDataHandle RowsAlsoIn(IDataHandle other, params string[] columns)
+        public TableView RowsAlsoIn(IDataHandle other, params string[] columns)
         {
             var names = Names(data, columns);
             Names(other, names);
             foreach (var name in names)
-                if (Materializer.ValueType(Materializer.TypeOf(data.Schema, name)) is var mine
-                    && Materializer.ValueType(Materializer.TypeOf(other.Schema, name)) is var theirs && mine != theirs)
+                if (data.Schema[name].Type is var mine && other.Schema[name].Type is var theirs && !mine.Equals(theirs))
                     throw new InvalidOperationException(
-                        $"Column '{name}' holds {mine.Name} here but {theirs.Name} in the other data, so no values would be equal. " +
+                        $"Column '{name}' holds {mine} here but {theirs} in the other data, so no values would be equal. " +
                         "Give it the same type in both.");
 
-            var seen = new HashSet<object?[]>(RowValues.Instance);
-            using (var cursor = other.GetCursor(names))
-                while (cursor.MoveNext())
-                    seen.Add(Values(cursor.Current, names));
-            return Keep(data, names, seen.Contains);
+            using var rows = data.ToTable();
+            using var looked = other.ToTable(new() { Columns = names });
+            var seen = new KeySet(names);
+            seen.Add(looked);
+            return new(rows, seen.Find(rows, wanted: true, remember: false));
         }
 
-        /// <summary>The rows without those that repeat an earlier one. The first of equal rows stays.</summary>
+        /// <summary>The rows without those that repeat an earlier one. The first of equal rows stays. Dispose the result.</summary>
         /// <param name="columns">The columns that must be equal. Default: all visible columns.</param>
         /// <exception cref="InvalidOperationException">A column is missing.</exception>
-        public IDataHandle WithoutDuplicates(params string[] columns)
+        public TableView WithoutDuplicates(params string[] columns)
         {
             var names = Names(data, columns);
-            var seen = new HashSet<object?[]>(RowValues.Instance);
-            return Keep(data, names, seen.Add);
+            using var rows = data.ToTable();
+            return new(rows, new KeySet(names).Find(rows, wanted: false, remember: true));
         }
     }
 
     private static string[] Names(IDataHandle data, string[] columns)
     {
         if (columns.Length == 0)
-            return [.. data.Schema.Columns.Where(c => !c.IsHidden).Select(c => c.Name).Distinct()];
+            return [.. data.Schema.Fields.Where(c => !c.IsHidden).Select(c => c.Name).Distinct()];
         foreach (var name in columns)
-            if (data.Schema.FindByName(name) is null)
+            if (data.Schema.Find(name) is null)
                 throw new InvalidOperationException(
-                    $"There is no column '{name}' to compare. The columns are: {string.Join(", ", data.Schema.Columns.Select(c => c.Name))}.");
+                    $"There is no column '{name}' to compare. The columns are: {string.Join(", ", data.Schema.Fields.Select(c => c.Name))}.");
         return columns;
     }
 
-    private static IDataHandle Keep(IDataHandle data, string[] names, Func<object?[], bool> wanted)
+    /// <summary>The rows seen so far, by the hash of their values. The batches they are in stay the caller's.</summary>
+    private sealed class KeySet(string[] names)
     {
-        var rows = data.Materialize();
-        var kept = new List<int>();
-        using (var cursor = rows.GetCursor(names))
-            for (int row = 0; cursor.MoveNext(); row++)
-                if (wanted(Values(cursor.Current, names)))
-                    kept.Add(row);
-        return SplitExtensions.View(rows, [.. kept]);
-    }
+        private readonly Dictionary<ulong, List<(ColumnData[] Columns, int Row)>> _seen = [];
 
-    private static object?[] Values(IRow row, string[] names)
-        => Array.ConvertAll(names, name =>
+        public void Add(Table table)
         {
-            var value = row.GetValue<object?>(name);
-            // A row may share an array with the next one, so it is kept as a copy.
-            return value is Array array ? array.Clone() : value;
-        });
-
-    /// <summary>Compares values exactly, and arrays item by item. NaN equals NaN.</summary>
-    private sealed class RowValues : IEqualityComparer<object?[]>
-    {
-        public static readonly RowValues Instance = new();
-
-        public bool Equals(object?[]? x, object?[]? y) => Same(x, y);
-
-        public int GetHashCode(object?[] values)
-        {
-            var hash = new HashCode();
-            Add(ref hash, values);
-            return hash.ToHashCode();
-        }
-
-        private static bool Same(object? x, object? y)
-        {
-            if (x is not Array a || y is not Array b)
-                return Equals(x, y);
-            if (a.Length != b.Length)
-                return false;
-            for (int i = 0; i < a.Length; i++)
-                if (!Same(a.GetValue(i), b.GetValue(i)))
-                    return false;
-            return true;
-        }
-
-        private static void Add(ref HashCode hash, object? value)
-        {
-            if (value is not Array array)
+            foreach (var batch in table.Batches)
             {
-                hash.Add(value);
-                return;
+                var columns = Array.ConvertAll(names, name => batch[name]);
+                for (int row = 0; row < batch.Rows; row++)
+                    if (!Holds(columns, row, out var same))
+                        same.Add((columns, row));
             }
-            hash.Add(array.Length);
-            for (int i = 0; i < array.Length; i++)
-                Add(ref hash, array.GetValue(i));
+        }
+
+        /// <summary>The places of the rows that have, or do not have, an equal one among those seen.</summary>
+        public List<long> Find(Table table, bool wanted, bool remember)
+        {
+            var found = new List<long>();
+            long at = 0;
+            foreach (var batch in table.Batches)
+            {
+                var columns = Array.ConvertAll(names, name => batch[name]);
+                for (int row = 0; row < batch.Rows; row++, at++)
+                {
+                    bool held = Holds(columns, row, out var same);
+                    if (held == wanted)
+                        found.Add(at);
+                    if (remember && !held)
+                        same.Add((columns, row));
+                }
+            }
+            return found;
+        }
+
+        private bool Holds(ColumnData[] columns, int row, out List<(ColumnData[] Columns, int Row)> same)
+        {
+            ulong hash = 0;
+            foreach (var column in columns)
+                hash = SeededRandom.Key(hash, Keys.Hash(column, row));
+            if (!_seen.TryGetValue(hash, out same!))
+                _seen[hash] = same = [];
+            foreach (var (other, at) in same)
+            {
+                int c = 0;
+                while (c < columns.Length && Keys.Equal(columns[c], row, other[c], at, missingMatches: true))
+                    c++;
+                if (c == columns.Length)
+                    return true;
+            }
+            return false;
         }
     }
 }

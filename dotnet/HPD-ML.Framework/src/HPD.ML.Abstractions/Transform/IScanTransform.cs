@@ -18,8 +18,11 @@ public interface IScanning : ITransform
 /// <summary>What a transform knows after the rows that it has seen. One thread uses it at a time.</summary>
 public interface IScanState
 {
-    /// <summary>Takes the next row and gives the answer to it.</summary>
-    IRow Push(IRow row);
+    /// <summary>
+    /// Takes the next rows, in their order, and gives the answers to them: a batch of as many rows, with the columns of
+    /// the output schema, which the caller disposes. The rows given stay the caller's.
+    /// </summary>
+    ColumnBatch Push(ColumnBatch rows);
 
     void Save(IBufferWriter<byte> destination);
 }
@@ -32,7 +35,9 @@ public interface IScanState
 public interface IScanTransform<TState> : IScanning
 {
     TState InitializeState();
-    (TState NextState, IRow Output) ProcessRow(TState state, IRow input);
+
+    /// <summary>The state after the rows, and the answers to them, as <see cref="IScanState.Push"/> gives them.</summary>
+    (TState NextState, ColumnBatch Output) Process(TState state, ColumnBatch rows);
 
     /// <summary>Writes and reads the state, so that it can be kept between calls.</summary>
     IStateSerializer<TState> StateSerializer { get; }
@@ -47,10 +52,10 @@ internal sealed class ScanState<TState>(IScanTransform<TState> scan, TState stat
 {
     private TState _state = state;
 
-    public IRow Push(IRow row)
+    public ColumnBatch Push(ColumnBatch rows)
     {
-        (_state, var answer) = scan.ProcessRow(_state, row);
-        return answer;
+        (_state, var answers) = scan.Process(_state, rows);
+        return answers;
     }
 
     public void Save(IBufferWriter<byte> destination) => scan.StateSerializer.Serialize(_state, destination);

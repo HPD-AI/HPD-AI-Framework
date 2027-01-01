@@ -7,7 +7,7 @@ namespace HPD.ML.Tests.Shared;
 internal static class Passes
 {
     /// <summary>The ids of each batch.</summary>
-    public static List<long[]> Ids(IBatchHandle data, ReadOptions options)
+    public static List<long[]> Ids(IDataHandle data, ReadOptions options)
         => [.. data.Batches(options).Select(Take)];
 
     public static long[] Take(ColumnBatch batch)
@@ -30,7 +30,7 @@ internal static class Passes
     }
 
     /// <summary>Stops after every batch, and goes on from the saved position with a new reader.</summary>
-    public static async Task ResumesAsUninterrupted(IBatchHandle data, ReadOptions options)
+    public static async Task ResumesAsUninterrupted(IDataHandle data, ReadOptions options)
     {
         var whole = new List<long[]>();
         var positions = new List<ReadPosition>();
@@ -68,7 +68,7 @@ internal static class Passes
     /// All parts take the same number of batches, and together give every row once. Without a byte bound that cuts
     /// batches short, they also get the same number of rows.
     /// </summary>
-    public static void PartsCover(IBatchHandle data, ReadOptions options, int count, long[] rows)
+    public static void PartsCover(IDataHandle data, ReadOptions options, int count, long[] rows)
     {
         foreach (var end in new[] { PartEnd.Drop, PartEnd.Pad })
         {

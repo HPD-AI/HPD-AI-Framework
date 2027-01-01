@@ -61,25 +61,31 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
         return column;
     }
 
-    public ISchema GetOutputSchema(ISchema inputSchema) => CheckSteps(inputSchema, "input data");
+    public DataSchema GetOutputSchema(DataSchema inputSchema) => CheckSteps(inputSchema, "input data");
 
     public IModel Fit(LearnerInput input, CancellationToken ct = default)
     {
         IModel model;
+        // What the steps between gave, which is in memory until the fit is over.
+        var kept = new List<CachedTable>();
         try
         {
-            model = FitSteps(input, ct);
+            model = FitSteps(input, kept, ct);
         }
         catch (Exception error)
         {
             _progress.OnError(error);
             throw;
         }
+        finally
+        {
+            kept.ForEach(table => table.Dispose());
+        }
         _progress.OnCompleted();
         return model;
     }
 
-    private Model FitSteps(LearnerInput input, CancellationToken ct)
+    private Model FitSteps(LearnerInput input, List<CachedTable> kept, CancellationToken ct)
     {
         var old = input.InitialModel is null ? null : FittedSteps(input.InitialModel);
         CheckSteps(input.TrainData.Schema, "training data");
@@ -112,8 +118,12 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
             {
                 // The caller's own data is passed on as it is; the output of earlier steps is kept once read,
                 // so that these steps do not run again for every pass and for every later step.
-                var trainRows = i == 0 ? null : new StepOutput(train, ct);
-                var validationRows = i == 0 || validation is null ? null : new StepOutput(validation, ct);
+                var trainRows = i == 0 ? null : new CachedTable(train, ct);
+                var validationRows = i == 0 || validation is null ? null : new CachedTable(validation, ct);
+                if (trainRows is not null)
+                    kept.Add(trainRows);
+                if (validationRows is not null)
+                    kept.Add(validationRows);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
@@ -200,14 +210,14 @@ internal sealed class PipelineLearner : IContinuableLearner, IHasGroups
     private static string NameOf(object step) => step.GetType().Name.Split('`')[0];
 
     /// <summary>Returns the schema after the steps, or throws an error that names the first step that cannot work.</summary>
-    private ISchema CheckSteps(ISchema schema, string data)
+    private DataSchema CheckSteps(DataSchema schema, string data)
     {
         for (int i = 0; i < _steps.Length; i++)
             schema = CheckStep(_steps[i], schema, data, i + 1);
         return schema;
     }
 
-    private static ISchema CheckStep(object step, ISchema schema, string data, int position)
+    private static DataSchema CheckStep(object step, DataSchema schema, string data, int position)
     {
         string Failure(string problem)
             => $"Pipeline step {position} ({NameOf(step)}) cannot use the {data}: {problem}";

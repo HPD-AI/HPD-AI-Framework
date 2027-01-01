@@ -53,6 +53,27 @@ public sealed class Table : ScanNode, IDisposable
     }
 
     /// <summary>
+    /// A table of copies of these arrays, one value for each row; null is missing. See
+    /// <see cref="ColumnData.FromArray"/> for the types. Dispose it.
+    /// </summary>
+    public static Table From(params ReadOnlySpan<(string Name, Array Values)> columns)
+    {
+        var data = new (string, ColumnData)[columns.Length];
+        try
+        {
+            for (int i = 0; i < columns.Length; i++)
+                data[i] = (columns[i].Name, ColumnData.FromArray(columns[i].Values));
+        }
+        catch
+        {
+            foreach (var (_, column) in data)
+                column?.Dispose();
+            throw;
+        }
+        return From((ReadOnlySpan<(string, ColumnData)>)data);
+    }
+
+    /// <summary>
     /// A table of the rows of these batches, which it now owns. Batches of one size are kept; others are copied into
     /// batches of <paramref name="batchRows"/> rows.
     /// </summary>

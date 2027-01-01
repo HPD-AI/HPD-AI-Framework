@@ -13,36 +13,61 @@ public static class DataSourceExtensions
     {
         /// <summary>Load a CSV file with schema inference.</summary>
         public static IDataHandle LoadCsv(string path, CsvOptions? options = null)
-            => CsvDataHandle.Create(path, options);
+            => CsvSource.Open(path, options);
 
         /// <summary>Load a CSV file with explicit schema.</summary>
-        public static IDataHandle LoadCsv(string path, Schema schema, CsvOptions? options = null)
-            => CsvDataHandle.Create(path, schema, options);
+        public static IDataHandle LoadCsv(string path, DataSchema schema, CsvOptions? options = null)
+            => CsvSource.Open(path, schema, options);
 
         /// <summary>Load a JSON or JSONL file with schema inference.</summary>
         public static IDataHandle LoadJson(string path, JsonOptions? options = null)
-            => JsonDataHandle.Create(path, options);
+            => JsonSource.Open(path, options);
 
         /// <summary>Load an Apache Parquet file.</summary>
         public static IDataHandle LoadParquet(string path, ParquetOptions? options = null)
             => ParquetDataHandle.Create(path, options);
 
-        /// <summary>Create from an enumerable with explicit schema and extractor.</summary>
-        public static IDataHandle FromEnumerable<T>(
+        /// <summary>A table of one row for each item, with an explicit schema and extractor. Dispose it.</summary>
+        public static Table FromEnumerable<T>(
             IEnumerable<T> items,
-            Schema schema,
+            DataSchema schema,
             Func<T, Dictionary<string, object>> extractor)
-            => EnumerableDataHandle.Create(items, schema, extractor);
+            => Rows([.. items.Select(extractor)], schema);
 
-        /// <summary>Create from dictionaries with schema inference.</summary>
-        public static IDataHandle FromDictionaries(
-            IEnumerable<IReadOnlyDictionary<string, object>> rows)
-            => DictionaryDataHandle.Create(rows);
+        /// <summary>
+        /// A table of dictionaries, whose columns and types are those that any row has; numbers widen. Dispose it.
+        /// </summary>
+        public static Table FromDictionaries(IEnumerable<IReadOnlyDictionary<string, object>> rows)
+        {
+            var given = rows.ToList();
+            if (given.Count == 0)
+                throw new ArgumentException("At least one row required for schema inference.", nameof(rows));
 
-        /// <summary>Create from explicit rows (testing, small datasets).</summary>
-        public static IDataHandle FromRows(
-            Schema schema,
-            params ReadOnlySpan<Dictionary<string, object>> rows)
-            => RowsDataHandle.Create(schema, rows);
+            var names = given.SelectMany(row => row.Keys).Distinct().ToList();
+            return Table.From((ReadOnlySpan<(string, ColumnData)>)[.. names.Select(name => (name,
+                ColumnData.FromArray(given.Select(row => row.GetValueOrDefault(name)).ToArray())))]);
+        }
+
+        /// <summary>A table of explicit rows (testing, small datasets). A column a row does not have is missing. Dispose it.</summary>
+        public static Table FromRows(DataSchema schema, params ReadOnlySpan<Dictionary<string, object>> rows)
+            => Rows(rows.ToArray(), schema);
+    }
+
+    private static Table Rows(IReadOnlyList<IReadOnlyDictionary<string, object>> rows, DataSchema schema)
+    {
+        var columns = new ColumnData[schema.Count];
+        try
+        {
+            for (int c = 0; c < columns.Length; c++)
+                columns[c] = ColumnData.FromArray(
+                    rows.Select(row => row.GetValueOrDefault(schema[c].Name)).ToArray(), schema[c].Type);
+        }
+        catch
+        {
+            foreach (var column in columns)
+                column?.Dispose();
+            throw;
+        }
+        return Table.From(schema, [new ColumnBatch(schema, columns, rows.Count)]);
     }
 }

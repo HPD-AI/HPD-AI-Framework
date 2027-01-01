@@ -1,8 +1,10 @@
 namespace HPD.ML.DataSources.Tests;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
+using HPD.ML.Tests.Shared;
 
-/// <summary>A whole-number column with a missing value, which only a floating-point column can hold as NaN.</summary>
+/// <summary>A whole-number column with a missing value stays a column of whole numbers.</summary>
 public sealed class MissingWholeNumberTests : IDisposable
 {
     private readonly string _path = Path.GetTempFileName();
@@ -10,7 +12,7 @@ public sealed class MissingWholeNumberTests : IDisposable
     public void Dispose() => File.Delete(_path);
 
     /// <summary>Id has every value. Age (int) and Size (long) each miss one. Flag is a bool with a missing value.</summary>
-    private IDataHandle Load(string format, MissingValuePolicy policy, int scanRows = 0, Type? ageHint = null)
+    private IDataHandle Load(string format, MissingValuePolicy policy = MissingValuePolicy.Missing, int scanRows = 0, Type? ageHint = null)
     {
         File.WriteAllText(_path, format switch
         {
@@ -24,59 +26,46 @@ public sealed class MissingWholeNumberTests : IDisposable
         });
         var hints = ageHint is null ? null : new Dictionary<string, Type> { ["Age"] = ageHint };
         return format == "csv"
-            ? CsvDataHandle.Create(_path, new CsvOptions { MissingValuePolicy = policy, InferenceScanRows = scanRows, TypeHints = hints })
-            : JsonDataHandle.Create(_path, new JsonOptions { MissingValuePolicy = policy, InferenceScanRows = scanRows, TypeHints = hints });
-    }
-
-    private static Type TypeOf(IDataHandle data, string column) => data.Schema.FindByName(column)!.Type.ClrType;
-
-    private static List<T> Read<T>(IDataHandle data, string column)
-    {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([column]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(column));
-        return values;
+            ? CsvSource.Open(_path, new CsvOptions { MissingValuePolicy = policy, InferenceScanRows = scanRows, TypeHints = hints })
+            : JsonSource.Open(_path, new JsonOptions { MissingValuePolicy = policy, InferenceScanRows = scanRows, TypeHints = hints });
     }
 
     public static TheoryData<string> Formats => ["csv", "json", "jsonl"];
 
     [Theory]
     [MemberData(nameof(Formats))]
-    public void NaNPolicy_MakesTheColumnDouble_AndNaNSurvivesLoadingIntoMemory(string format)
+    public void Gaps_AreMissing_AndTheColumnsStayWhole(string format)
     {
-        var lazy = Load(format, MissingValuePolicy.NaN);
-        foreach (var data in new[] { lazy, lazy.Materialize() })
+        var lazy = Load(format);
+        using var table = lazy.ToTable();
+        foreach (var data in new[] { lazy, table })
         {
-            Assert.Equal(typeof(double), TypeOf(data, "Age"));
-            Assert.Equal([30, double.NaN, 40], Read<double>(data, "Age"));
-            Assert.Equal([30.0, double.NaN, 40.0], Read<object>(data, "Age"));
-            Assert.Equal([3_000_000_000, 4, double.NaN], Read<double>(data, "Size"));
-            Assert.Equal(typeof(int), TypeOf(data, "Id")); // nothing is missing
-            Assert.Equal([1, 2, 3], Read<int>(data, "Id"));
-            Assert.Equal([true, false, false], Read<bool>(data, "Flag"));
+            Assert.Equal([DataType.Int32, DataType.Bool, DataType.Int32, DataType.Int64], data.Schema.Fields.Select(f => f.Type));
+            Assert.Equal([30, null, 40], data.Values<int?>("Age"));
+            Assert.Equal([3_000_000_000, 4, null], data.Values<long?>("Size"));
+            Assert.Equal([1, 2, 3], data.Values<int>("Id"));
+            Assert.Equal([true, null, false], data.Values<bool?>("Flag"));
+            Assert.Equal([30, double.NaN, 40], data.ReadDoubles("Age", MissingNumbers.NaN));
         }
     }
 
     [Theory]
     [MemberData(nameof(Formats))]
-    public void OtherPolicies_KeepWholeNumbers(string format)
+    public void TheErrorPolicy_RefusesGaps_ButNotWhileTypesAreFound(string format)
     {
-        foreach (var policy in new[] { MissingValuePolicy.DefaultValue, MissingValuePolicy.Error })
-        {
-            Assert.Equal(typeof(int), TypeOf(Load(format, policy), "Age"));
-            Assert.Equal(typeof(long), TypeOf(Load(format, policy), "Size"));
-        }
-        Assert.Equal([30, 0, 40], Read<int>(Load(format, MissingValuePolicy.DefaultValue).Materialize(), "Age"));
+        var data = Load(format, MissingValuePolicy.Error);
+
+        Assert.Equal(DataType.Int32, data.Schema["Age"].Type);
+        Assert.Equal([1, 2, 3], data.Values<int>("Id"));
+        Assert.Contains("'Age'", Assert.Throws<InvalidOperationException>(() => data.Values<int?>("Age")).Message);
     }
 
     [Theory]
     [MemberData(nameof(Formats))]
-    public void ATypeHint_AndTheScannedRows_Decide(string format)
+    public void ATypeHint_IsKept_AndGapsDoNotChangeATypeFoundFromSomeRows(string format)
     {
-        Assert.Equal(typeof(int), TypeOf(Load(format, MissingValuePolicy.NaN, ageHint: typeof(int)), "Age"));
-        Assert.Equal([30, float.NaN, 40], Read<float>(Load(format, MissingValuePolicy.NaN, ageHint: typeof(float)).Materialize(), "Age"));
-        Assert.Equal(typeof(int), TypeOf(Load(format, MissingValuePolicy.NaN, scanRows: 1), "Age"));
-        Assert.Equal(typeof(double), TypeOf(Load(format, MissingValuePolicy.NaN, scanRows: 2), "Age"));
+        Assert.Equal([30, null, 40], Load(format, ageHint: typeof(float)).Values<float?>("Age"));
+        Assert.Equal(DataType.Int32, Load(format, scanRows: 1).Schema["Age"].Type);
+        Assert.Equal(DataType.Int32, Load(format, scanRows: 2).Schema["Age"].Type);
     }
 }

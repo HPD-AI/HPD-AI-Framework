@@ -4,7 +4,7 @@ namespace HPD.ML.Abstractions;
 /// Data that can be read in batches. To write a source, derive from HPD.ML.Core's ScanNode (rows in blocks that can be
 /// read in any order) or StreamNode (rows one after another), which do ordering, parts and positions for you.
 /// </summary>
-public interface IBatchHandle
+public interface IDataHandle
 {
     DataSchema Schema { get; }
     /// <summary>The number of rows, or null if only a pass can tell.</summary>

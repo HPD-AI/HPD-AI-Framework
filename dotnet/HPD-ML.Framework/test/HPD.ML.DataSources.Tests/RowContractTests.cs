@@ -6,127 +6,87 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 using HPD.ML.Tests.Shared;
 
-public sealed class CsvRowContractTests : RowContractTests
+public sealed class CsvRowContractTests : RowContractTests, IDisposable
 {
-    protected override IRow RowWith(object? value, Type columnType)
-        => Read(Convert.ToString(value, CultureInfo.InvariantCulture)!, columnType);
+    private readonly string _path = Path.GetTempFileName();
 
-    private static IRow Read(string field, Type columnType, CsvOptions? options = null)
+    public void Dispose() => File.Delete(_path);
+
+    // A second column, so that a missing first one does not make an empty line.
+    private CsvSource Open(string fields, DataType type, CsvOptions? options = null)
     {
-        var schema = new SchemaBuilder().AddColumn(ReadCase.Column, new FieldType(columnType)).Build();
-        return new CsvRow(schema, [new(field.AsMemory(), IsQuoted: false)], options ?? new CsvOptions());
+        File.WriteAllText(_path, $"{Column},Other\n{fields}");
+        return CsvSource.Open(_path, new DataSchema(new DataField(Column, type), new DataField("Other", DataType.Int32)), options);
+    }
+
+    protected override IDataHandle RowWith(object? value, DataType type)
+        => Open($"{Convert.ToString(value, CultureInfo.InvariantCulture)},1\n", type);
+
+    [Fact]
+    public void MalformedText_IsAnError()
+        => Assert.Contains("holds 'abc' in column 'V', which is not Float64",
+            Assert.Throws<InvalidDataException>(() => Open("abc,1\n", DataType.Float64).ReadValues(Column)).Message);
+
+    [Fact]
+    public void AShortLine_LacksTheLaterColumns()
+    {
+        var source = Open("1\n", DataType.Int32);
+
+        Assert.Equal([null], source.ReadValues("Other"));
     }
 
     [Fact]
-    public void MalformedText_IsIncompatible()
-    {
-        var row = Read("abc", typeof(double));
-
-        Assert.False(row.TryGetValue<double>(ReadCase.Column, out _));
-        Assert.Throws<InvalidCastException>(() => row.GetValue<double>(ReadCase.Column));
-        Assert.Throws<InvalidCastException>(() => row.GetValue<object>(ReadCase.Column));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)] // the line is shorter than the header
-    public void MissingField_KeepsTheColumnType(string? field)
-    {
-        var schema = new SchemaBuilder().AddColumn<int>(ReadCase.Column).Build();
-        var row = new CsvRow(schema, field is null ? [] : [new(field.AsMemory(), IsQuoted: false)],
-            new CsvOptions { MissingValuePolicy = MissingValuePolicy.DefaultValue });
-
-        Assert.Equal(0f, row.GetValue<float>(ReadCase.Column));
-        Assert.Equal(0, row.GetValue<object>(ReadCase.Column));
-        Assert.False(row.TryGetValue<float[]>(ReadCase.Column, out _));
-    }
-
-    [Fact]
-    public void MissingField_NaNPolicy_IntegerColumnReadAsFloat_IsNaN()
-    {
-        var row = Read("", typeof(int), new CsvOptions { MissingValuePolicy = MissingValuePolicy.NaN });
-
-        Assert.Equal(float.NaN, row.GetValue<float>(ReadCase.Column));
-        Assert.Equal(double.NaN, row.GetValue<double>(ReadCase.Column));
-        Assert.Equal(0, row.GetValue<int>(ReadCase.Column));
-        Assert.False(row.TryGetValue<float[]>(ReadCase.Column, out _));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(null)]
-    public void MissingField_ErrorPolicy_ThrowsOnlyFromGetValue(string? field)
-    {
-        var schema = new SchemaBuilder().AddColumn<int>(ReadCase.Column).Build();
-        var row = new CsvRow(schema, field is null ? [] : [new(field.AsMemory(), IsQuoted: false)],
-            new CsvOptions { MissingValuePolicy = MissingValuePolicy.Error });
-
-        Assert.False(row.TryGetValue<int>(ReadCase.Column, out _));
-        Assert.Throws<InvalidOperationException>(() => row.GetValue<int>(ReadCase.Column));
-    }
-
-    [Fact]
-    public void MissingText_ReadsAsNullText()
-    {
-        var row = Read("", typeof(string));
-
-        Assert.Null(row.GetValue<string>(ReadCase.Column));
-        Assert.Null(row.GetValue<object>(ReadCase.Column));
-        Assert.False(row.TryGetValue<float>(ReadCase.Column, out _));
-    }
+    public void AMissingField_IsRefused_IfAskedFor()
+        => Assert.Throws<InvalidOperationException>(
+            () => Open(",1\n", DataType.Int32, new() { MissingValuePolicy = MissingValuePolicy.Error }).ReadValues(Column));
 }
 
-public sealed class JsonRowContractTests : RowContractTests
+public sealed class JsonRowContractTests : RowContractTests, IDisposable
 {
-    protected override IRow RowWith(object? value, Type columnType)
-        => Read(JsonSerializer.Serialize(value), columnType);
+    private readonly string _path = Path.GetTempFileName();
 
-    private static IRow Read(string json, Type columnType)
+    public void Dispose() => File.Delete(_path);
+
+    private JsonSource Open(string json, Type type)
     {
-        var schema = new SchemaBuilder().AddColumn(ReadCase.Column, new FieldType(columnType)).Build();
-        var element = JsonDocument.Parse($"{{\"{ReadCase.Column}\":{json},\"Extra\":1}}").RootElement;
-        return new JsonRow(schema, element, new JsonOptions());
+        File.WriteAllText(_path, $"{{\"{Column}\":{json}}}");
+        return JsonSource.Open(_path, new() { TypeHints = new Dictionary<string, Type> { [Column] = type } });
     }
+
+    private static Type ClrType(DataType type) => type.Kind switch
+    {
+        DataKind.Bool => typeof(bool),
+        DataKind.Int32 => typeof(int),
+        DataKind.Int64 => typeof(long),
+        DataKind.UInt8 => typeof(byte),
+        DataKind.UInt32 => typeof(uint),
+        DataKind.Float32 => typeof(float),
+        DataKind.Float64 => typeof(double),
+        DataKind.Decimal => typeof(decimal),
+        _ => typeof(string)
+    };
+
+    protected override IDataHandle RowWith(object? value, DataType type)
+        => Open(JsonSerializer.Serialize(value), ClrType(type));
 
     [Theory]
     [InlineData("\"abc\"")]
     [InlineData("\"4\"")]
     [InlineData("2.5")]
     [InlineData("[1]")]
-    public void ValueThatDoesNotFitTheColumn_IsIncompatible(string json)
-    {
-        var row = Read(json, typeof(int));
-
-        Assert.False(row.TryGetValue<int>(ReadCase.Column, out _));
-        Assert.Throws<InvalidCastException>(() => row.GetValue<int>(ReadCase.Column));
-        Assert.Throws<InvalidCastException>(() => row.GetValue<object>(ReadCase.Column));
-    }
+    public void ValueThatDoesNotFitTheColumn_IsAnError(string json)
+        => Assert.Throws<InvalidDataException>(() => Open(json, typeof(int)).ReadValues(Column));
 
     [Fact]
-    public void ArrayText_IsNeverAVector()
-    {
-        // Used to hand back the text itself, typed as float[].
-        var row = Read("[1,2]", typeof(float[]));
-
-        Assert.False(row.TryGetValue<float[]>(ReadCase.Column, out _));
-        Assert.Throws<InvalidCastException>(() => row.GetValue<float[]>(ReadCase.Column));
-    }
-
-    [Fact]
-    public void PropertyOutsideTheSchema_IsAMissingColumn()
-    {
-        var row = Read("1", typeof(int));
-
-        Assert.False(row.TryGetValue<int>("Extra", out _));
-        Assert.Throws<KeyNotFoundException>(() => row.GetValue<int>("Extra"));
-    }
+    public void AnArray_IsNeverAVector()
+        => Assert.Throws<NotSupportedException>(() => Open("[1,2]", typeof(float[])));
 
     [Fact]
     public void PathThroughAScalar_IsAMissingValue()
     {
-        var schema = new SchemaBuilder().AddColumn<int>("a.b").Build();
-        var row = new JsonRow(schema, JsonDocument.Parse("{\"a\":1}").RootElement, new JsonOptions());
+        File.WriteAllText(_path, "{\"a\":{\"b\":1}}\n{\"a\":1}");
+        var source = JsonSource.Open(_path);
 
-        Assert.Equal(0, row.GetValue<int>("a.b"));
+        Assert.Equal([1, null], source.ReadValues("a.b"));
     }
 }

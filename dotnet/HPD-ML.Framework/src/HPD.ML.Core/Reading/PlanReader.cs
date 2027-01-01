@@ -186,12 +186,13 @@ internal sealed class PlanReader : IBatchReader
 
         var last = _step.Last(chunk => chunk.Count > 0)[^1];
         List<Run> mine;
-        if (full)
+        _ended |= !full;
+        // One part takes what there is. Sharing rows out, below, lists each of them.
+        if (full || part.Count == 1)
             mine = _step[part.Index];
         else
         {
             // The last step: its rows are shared out evenly.
-            _ended = true;
             int each = checked((int)(part.End == PartEnd.Drop ? rows / part.Count : (rows + part.Count - 1) / part.Count));
             var all = _step.SelectMany(chunk => chunk).SelectMany(run => Enumerable.Range(run.From, run.Count).Select(at => (run.Piece, at))).ToList();
             mine = [];
@@ -270,8 +271,9 @@ internal sealed class PlanReader : IBatchReader
     {
         if (runs is [{ Piece: { Rows: null, Batches: [var only] } } run])
         {
-            using var slice = only.Slice(run.From, run.Count);
-            return Give(slice);
+            // One hold on each column, not one for a slice and another for what is given.
+            return new(_schema, Array.ConvertAll(_output, c => only[c].Slice(run.From, run.Count)), run.Count, _count,
+                only.Sources.Slice(run.From, run.Count));
         }
 
         var batches = new List<ColumnBatch>();
@@ -445,7 +447,8 @@ internal sealed class PlanReader : IBatchReader
     /// <summary>Starts reading the blocks of a window, and some after it.</summary>
     private void Start(int first, int last)
     {
-        int threads = _scan!.IsImmediate ? 1 : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
+        // Steps over memory are worth the threads, which reading it is not.
+        int threads = _scan!.IsImmediate && _steps.Count == 0 ? 1 : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
         int until = Math.Min(Math.Max(last, first + threads - 1), _blocks.Length - 1);
         for (int i = first; i <= until; i++)
         {
