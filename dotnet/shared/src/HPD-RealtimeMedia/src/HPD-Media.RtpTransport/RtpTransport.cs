@@ -798,6 +798,7 @@ public sealed partial class RtpTransport : IAsyncDisposable, IRtpDeliverySink
         {
             Volatile.Write(ref mediaHeld, 1);
             breaker?.OnSendingHeld(time.GetTimestamp());
+            scheduler.Account.ForgetNackRounds();
             ClearNonAudio();
             pacer.Clear();
             signal.Set();

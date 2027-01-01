@@ -437,7 +437,7 @@ public readonly record struct RtpTransportStatistics
 
     /// <summary>
     /// Gets a value indicating whether the transport stopped sending reduced-size RTCP (RFC 5506) for the rest of the session, because
-    /// three consecutive NACK rounds got no retransmission while the peer showed it hears our RTCP (RFC 5506 section 4.2.1).
+    /// three consecutive NACK rounds got no retransmission although the peer got a report sent after each (RFC 5506 section 4.2.1).
     /// </summary>
     public bool ReducedSizeFallback { get; init; }
 

@@ -118,14 +118,17 @@ public sealed partial class RtpTransport
 
     /// <summary>
     /// Reports one NACK round for the delivery check of RFC 5506 section 4.2.1 (design section 3.8): whether a retransmission arrived for
-    /// the requests, and whether the peer's regular reports show it hears our RTCP. Three consecutive silent rounds end reduced-size
-    /// RTCP for the session.
+    /// the requests. Three consecutive silent rounds, each followed by <see cref="OnPeerHeard"/>, end reduced-size RTCP for the session.
     /// </summary>
     /// <param name="retransmissionObserved">A retransmission arrived.</param>
-    /// <param name="peerHearsOurRtcp">The peer's reports acknowledge our RTCP.</param>
-    internal void ReportNackRound(bool retransmissionObserved, bool peerHearsOurRtcp)
+    internal void ReportNackRound(bool retransmissionObserved) => scheduler.Account.ReportNackRound(retransmissionObserved, time.GetTimestamp());
+
+    /// <summary>The peer reported on a sender report or an RRTR of ours that left <paramref name="age"/> ago.</summary>
+    /// <param name="age">The age of our report.</param>
+    /// <param name="now">The time, in timestamp ticks.</param>
+    internal void OnPeerHeard(TimeSpan age, long now)
     {
-        if (scheduler.Account.ReportNackRound(retransmissionObserved, peerHearsOurRtcp) &&
+        if (scheduler.Account.OnPeerHeard(now - (long)(age.TotalSeconds * time.TimestampFrequency)) &&
             Interlocked.Exchange(ref reducedSizeFallbackCount, 1) == 0)
         {
             RtpTransportLog.ReducedSizeFallback(logger);
@@ -271,6 +274,7 @@ public sealed partial class RtpTransport
                 Interlocked.Exchange(ref sampleSr, measured.Ticks);
                 Interlocked.Exchange(ref sampleSrAt, now);
                 NoteRoundTrip();
+                OnPeerHeard(measured + TimeSpan.FromSeconds(block.DelaySinceLastSenderReport / 65536.0), now);
             }
 
             if (sink is null)
@@ -608,8 +612,9 @@ public sealed partial class RtpTransport
         }
 
         uint nowMiddle = (uint)(RtpRtcpScheduler.ToNtp(scheduler.Now) >> 16);
-        if (receiveFeedback.OnExtendedReport(report, now, nowMiddle, out TimeSpan roundTrip) && roundTrip > TimeSpan.Zero)
+        if (receiveFeedback.OnExtendedReport(report, now, nowMiddle, out TimeSpan roundTrip, out TimeSpan age) && roundTrip > TimeSpan.Zero)
         {
+            OnPeerHeard(age, now);
             Interlocked.Exchange(ref sampleXr, roundTrip.Ticks);
             Interlocked.Exchange(ref sampleXrAt, now);
             NoteRoundTrip();

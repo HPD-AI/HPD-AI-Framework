@@ -156,10 +156,52 @@ public sealed class RepairSimulationTests(ITestOutputHelper output)
         loop.Blackhole = true;
         Assert.False(loop.B.Statistics.ReducedSizeFallback);
 
-        await loop.RunAsync(500, TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1));
+        // Each round counts with a report of B's that A answered, and those go about every 5 s.
+        await loop.RunAsync(1500, TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1));
 
         Assert.True(loop.B.Statistics.ReducedSizeFallback);
         Assert.Equal(0, loop.A.Statistics.UnknownRtcpPackets);
+    }
+
+    [Fact]
+    public async Task APathThatIsGoneForAWhile_IsNotAPeerThatDoesNotHearReducedSize()
+    {
+        // One packet is lost just before the path goes: its requests get no answer, and the peer's last proof that it hears us is fresh.
+        RepairLoop loop = await RepairLoop.CreateAsync(rtx: true, TimeSpan.FromMilliseconds(1), mediaLoss: 0, otherLoss: 0, seed: 1, reducedSize: true);
+        await using RepairLoop owner = loop;
+        for (int outage = 0; outage < 3; outage++)
+        {
+            for (int i = 0; i < 20 && loop.B.MeasuredRoundTrip == TimeSpan.Zero; i++)
+            {
+                await SendAsync(50);
+            }
+
+            int last = 1000 + loop.OriginalsSent + 48;
+            loop.DropOriginal = sequence => sequence == last;
+            loop.Blackhole = true;     // the first answer is lost with the path
+            await SendAsync(50);
+            Assert.NotEqual(TimeSpan.Zero, loop.B.MeasuredRoundTrip);
+            long requests = loop.Receiver.Statistics.NackRequests;
+
+            loop.Cut = true;
+            await SendAsync(300);
+            Assert.InRange(loop.Receiver.Statistics.NackRequests - requests, 3, 30);
+            loop.Cut = false;
+            loop.Blackhole = false;
+        }
+
+        await SendAsync(100);
+        Assert.False(loop.B.Statistics.ReducedSizeFallback);
+
+        async Task SendAsync(int packets)
+        {
+            for (int i = 0; i < packets; i++)
+            {
+                await loop.SendMediaAsync();
+                await loop.StepAsync(TimeSpan.FromMilliseconds(4));
+                await loop.StepAsync(TimeSpan.FromMilliseconds(16));
+            }
+        }
     }
 
     [Fact]

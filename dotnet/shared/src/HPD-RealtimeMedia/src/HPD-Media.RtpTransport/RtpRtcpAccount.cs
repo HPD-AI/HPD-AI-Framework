@@ -24,8 +24,8 @@ namespace HPD.Media.RtpTransport;
 /// <para>
 /// <b>Reduced size</b> (RFC 5506): regular reports are always compound (section 4); a reduced-size packet is early feedback only, never before
 /// a compound packet was sent (section 4), and not once the delivery check has failed (section 4.2.1). <see cref="ReportNackRound"/> is that
-/// check: <see cref="UnansweredRoundsToFallBack"/> consecutive NACK rounds that produced no retransmission, while the peer shows it hears
-/// our RTCP, end reduced-size for the rest of the session.
+/// check, with <see cref="OnPeerHeard"/>: <see cref="UnansweredRoundsToFallBack"/> consecutive NACK rounds that produced no retransmission, each
+/// followed by proof that the peer got a report of ours sent after it, end reduced-size for the rest of the session.
 /// </para>
 /// </remarks>
 internal sealed class RtpRtcpAccount
@@ -37,6 +37,7 @@ internal sealed class RtpRtcpAccount
     private readonly RtpRtcpTiming timing;
     private bool compoundSent;
     private int unansweredRounds;
+    private long? roundWaiting;
     private bool fallback;
 
     /// <summary>Creates the account.</summary>
@@ -250,41 +251,56 @@ internal sealed class RtpRtcpAccount
     }
 
     /// <summary>
-    /// The delivery check of RFC 5506 section 4.2.1. Each round of NACKs for packets the peer still stores is reported: whether it
-    /// produced a retransmission, and whether the peer's regular reports show that it hears our RTCP. Three consecutive silent rounds
-    /// end reduced-size RTCP for the rest of the session.
+    /// The delivery check of RFC 5506 section 4.2.1: a round of NACKs was answered by a retransmission, or had to be repeated. A repeated one
+    /// waits for <see cref="OnPeerHeard"/>: on its own it says as little about reduced size as a path that is gone.
     /// </summary>
     /// <param name="retransmissionObserved">A retransmission arrived for the round's requests.</param>
-    /// <param name="peerHearsOurRtcp">The peer's reports show that it receives our RTCP.</param>
-    /// <returns>True when this round ended reduced-size RTCP.</returns>
-    public bool ReportNackRound(bool retransmissionObserved, bool peerHearsOurRtcp)
+    /// <param name="now">The time, in timestamp ticks.</param>
+    public void ReportNackRound(bool retransmissionObserved, long now)
     {
         lock (gate)
         {
-            if (fallback)
-            {
-                return false;
-            }
-
             if (retransmissionObserved)
             {
                 unansweredRounds = 0;
+                roundWaiting = null;
+            }
+            else
+            {
+                roundWaiting ??= now;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The peer reported on a compound report of ours. If that left after a round of NACKs that is still unanswered, the path carried
+    /// our RTCP meanwhile, and the round counts. What waited counts once for each such report, so that the rounds of one short gap do not decide
+    /// for the session.
+    /// </summary>
+    /// <param name="sentAt">When our report left, in timestamp ticks.</param>
+    /// <returns>True when this ended reduced-size RTCP.</returns>
+    public bool OnPeerHeard(long sentAt)
+    {
+        lock (gate)
+        {
+            if (fallback || roundWaiting is not { } since || sentAt <= since)
+            {
                 return false;
             }
 
-            if (!peerHearsOurRtcp)
-            {
-                // A deaf peer or path is not a reduced-size problem: the regular reports, compound, would not arrive either.
-                return false;
-            }
+            roundWaiting = null;
+            fallback = ++unansweredRounds >= UnansweredRoundsToFallBack;
+            return fallback;
+        }
+    }
 
-            if (++unansweredRounds >= UnansweredRoundsToFallBack)
-            {
-                fallback = true;
-                return true;
-            }
-
-            return false;
+    /// <summary>The path went silent: the rounds so far say nothing about the peer.</summary>
+    public void ForgetNackRounds()
+    {
+        lock (gate)
+        {
+            unansweredRounds = 0;
+            roundWaiting = null;
         }
     }
 }
