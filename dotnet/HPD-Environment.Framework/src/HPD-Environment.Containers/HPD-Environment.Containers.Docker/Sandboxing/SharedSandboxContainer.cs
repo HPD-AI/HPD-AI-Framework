@@ -275,7 +275,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
-                $"This machine uses AppArmor, and its profile '{state.Options.SandboxAppArmorProfile}' for containers with sandboxes is not loaded. Load it once, as root: " +
+                $"The engine uses AppArmor, and its profile '{state.Options.SandboxAppArmorProfile}' for containers with sandboxes is not loaded. Load it once, as root{(OperatingSystem.IsLinux() ? "" : ", in the virtual machine the engine runs in")}: " +
                 $"install -m 644 '{SecurityProfiles.AppArmorPath}' /etc/apparmor.d/ && apparmor_parser -r /etc/apparmor.d/{SecurityProfiles.AppArmorName}. ({error.Message})");
         }
     }

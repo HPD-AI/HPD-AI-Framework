@@ -41,10 +41,10 @@ public sealed class RealLanguageServerTests : IDisposable
             Directory.EnumerateFiles(Path.Combine(_project.FullName, "node_modules", ".bin"), program + "*").Any())
             return; // the project already brings it, and the other test used that
         // The project's own notes that it was started, then does what the installed one does.
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && place == "here")
             Write($"bin/{program}.cmd", $"@echo off\r\necho used> \"%~dp0used\"\r\n{program} %*\r\n");
-        else
-            File.SetUnixFileMode(Write($"bin/{program}", $"#!/bin/sh\necho used > \"${{0%/*}}/used\"\nexec {program} \"$@\"\n"),
+        else if (Write($"bin/{program}", $"#!/bin/sh\necho used > \"${{0%/*}}/used\"\nexec {program} \"$@\"\n") is var script && !OperatingSystem.IsWindows())
+            File.SetUnixFileMode(script,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
 
         await EditAsync(server, test, RealTools.Environment(place, _project.FullName));

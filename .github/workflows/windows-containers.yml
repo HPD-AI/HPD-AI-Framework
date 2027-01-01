@@ -91,6 +91,18 @@ jobs:
         run: |
           dotnet build -f net11.0 -v q -clp:ErrorsOnly
           dotnet test -f net11.0 --no-build --filter "(FullyQualifiedName~RealLanguageServerTests.A|FullyQualifiedName~RealDebuggerTests.A)&DisplayName~container" --logger "console;verbosity=normal"
+      - name: Temporary, how long ESLint takes in a folder of Windows
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p es && cd es
+          echo '{ "type": "module", "devDependencies": { "eslint": "^9.0.0", "@eslint/js": "^9.0.0" } }' > package.json
+          printf 'import js from "@eslint/js";\nexport default [js.configs.recommended];\n' > eslint.config.js; echo 'export const a = valeu;' > main.js
+          cat > go.sh <<'END'
+          cd /workspace; npm install --no-audit --no-fund > /dev/null 2>&1
+          for n in 1 2; do s=$(date +%s%N); node node_modules/eslint/bin/eslint.js main.js > /dev/null; echo "mounted: $(( ($(date +%s%N) - s) / 1000000 )) ms"; done
+          cp -r /workspace /own; cd /own; for n in 1 2; do s=$(date +%s%N); node node_modules/eslint/bin/eslint.js main.js > /dev/null; echo "own: $(( ($(date +%s%N) - s) / 1000000 )) ms"; done
+          END
+          MSYS_NO_PATHCONV=1 podman run --rm -v "$(cygpath -m "$PWD"):/workspace" hpd-real-tools sh /workspace/go.sh
       - name: The environment's own tests
         if: ${{ !cancelled() }}
         working-directory: dotnet/HPD-Environment.Framework/test/HPD-Environment.Containers.Docker.Tests

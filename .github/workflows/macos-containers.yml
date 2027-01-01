@@ -72,6 +72,11 @@ jobs:
       - name: Build
         working-directory: ${{ env.TESTS }}
         run: dotnet build -f net11.0 -v q -clp:ErrorsOnly
+      - name: The profile for AppArmor
+        # The virtual machine is an Ubuntu, and sees the home folder.
+        run: |
+          colima ssh -- sudo install -m 644 "$PWD/$TESTS/bin/Debug/net11.0/hpd-sandbox/apparmor/hpd-sandbox" /etc/apparmor.d/
+          colima ssh -- sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
       - name: Check them
         working-directory: ${{ env.TESTS }}
         run: |
