@@ -111,7 +111,8 @@ ColumnName<string> user = new("User"), product = new("Product");
 foreach (var row in test.Rows(user, product))
 {
     var best = model.Recommend(row.Get(user)!, count: 10);
-    if (best.Any(b => b.Item.Equals(row.Get(product))))
+    string bought = row.Get(product)!;
+    if (best.Any(b => b.Item.Equals(bought)))
         hits++;
     count++;
 }

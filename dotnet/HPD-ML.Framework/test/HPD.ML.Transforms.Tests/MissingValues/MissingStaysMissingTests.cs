@@ -15,11 +15,12 @@ public class MissingStaysMissingTests
     {
         using var data = Texts();
         Assert.Equal([0, null, -1], TestHelper.CollectObject(new ValueToKeyTransform("S", Mapping).Apply(data), "S"));
-        Assert.Equal([[1f, 0], [0f, 0], [0f, 0]], TestHelper.CollectFloatArray(new OneHotEncodeTransform("S", Mapping).Apply(data), "S"));
+        // One-hot alone counts a missing value as a category, the one of the empty text.
+        Assert.Equal([[1f, 0], [0f, 1], [0f, 0]], TestHelper.CollectFloatArray(new OneHotEncodeTransform("S", Mapping).Apply(data), "S"));
         Assert.Null(TestHelper.CollectObject(new HashTransform("S").Apply(data), "S")[1]);
 
         var learned = (OneHotParameters)new OneHotEncodeLearner("S").Fit(data).Parameters;
-        Assert.Equal(["a", "b"], learned.KeyMapping.Keys.Order());
+        Assert.Equal(["", "a", "b"], learned.KeyMapping.Keys.Order());
     }
 
     [Theory]

@@ -31,7 +31,7 @@ public sealed class AnomalyJourneyTests : IDisposable
         string path = Path.GetTempFileName();
         _files.Add(path);
         File.WriteAllLines(path, lines.Prepend("Amount,Hour,Kind,IsFraud"));
-        return CsvDataHandle.Create(path);
+        return CsvSource.Open(path);
     }
 
     private static readonly ILearner Pipeline = ILearner.ReplaceMissing("Amount", ReplacementStrategy.Median)
@@ -58,7 +58,7 @@ public sealed class AnomalyJourneyTests : IDisposable
         Assert.Equal(TestData.Column<bool>(scored, "PredictedLabel"), TestData.Column<bool>(loaded.Apply(test), "PredictedLabel"));
 
         var one = loaded.PredictOne(("Amount", 1400.0), ("Hour", 2.5), ("Kind", "card"));
-        Assert.True(one.GetValue<bool>("PredictedLabel"));
+        Assert.True(TestData.One<bool>(one, "PredictedLabel"));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class AnomalyJourneyTests : IDisposable
     {
         var forgotten = ITransform.Concatenate("Features", "Amount", "Hour") | ILearner.IsolationForest();
         var error = Assert.Throws<InvalidOperationException>(() => forgotten.Fit(Payments(seed: 1)));
-        Assert.Contains("Row 5: Column 'Features' has a missing value", error.Message);
+        Assert.Contains("Row 5 of 'Features' has no value at place 0", error.Message);
         Assert.Contains("ILearner.ReplaceMissing", error.Message);
     }
 }

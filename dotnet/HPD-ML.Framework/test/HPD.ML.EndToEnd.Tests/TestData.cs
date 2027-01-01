@@ -22,7 +22,7 @@ internal static class TestData
             features[i] = [(float)a * scale, (float)b * scale];
             labels[i] = a + b + labelNoise * Math.Log(u / (1 - u)) > 1;
         }
-        return InMemoryDataHandle.FromColumns(("Features", features), ("Label", labels));
+        return Table.From(("Features", features), ("Label", labels));
     }
 
     /// <summary>One text column; the label is true for "red" and "green", false for "blue".</summary>
@@ -33,18 +33,18 @@ internal static class TestData
         var colours = new string[rows];
         for (int i = 0; i < rows; i++)
             colours[i] = names[random.Next(names.Length)];
-        return InMemoryDataHandle.FromColumns(
+        return Table.From(
             ("Colour", colours),
             ("Label", colours.Select(c => c != "blue").ToArray()));
     }
 
-    public static List<T> Column<T>(IDataHandle data, string name)
+    public static List<T> Column<T>(IDataHandle data, string name) => [.. data.ReadValues(name).Select(value => (T)value!)];
+
+    /// <summary>A value of the one row that PredictOne answers with.</summary>
+    public static T One<T>(ColumnBatch answer, string name)
     {
-        var values = new List<T>();
-        using var cursor = data.GetCursor([name]);
-        while (cursor.MoveNext())
-            values.Add(cursor.Current.GetValue<T>(name));
-        return values;
+        using (answer)
+            return (T)answer[name].GetValue(0)!;
     }
 
     /// <summary>Share of rows whose PredictedLabel equals Label.</summary>

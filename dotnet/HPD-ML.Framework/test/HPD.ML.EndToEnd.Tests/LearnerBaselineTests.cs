@@ -170,7 +170,7 @@ public sealed class LearnerBaselineTests
             var scored = model.Transform.Apply(data(3, true));
             // A case without outputs is about which columns are left.
             return outputs.Length == 0
-                ? [("columns", string.Join(' ', scored.Schema.Columns.Select(c => c.Name)))]
+                ? [("columns", string.Join(' ', scored.Schema.Fields.Select(c => c.Name)))]
                 : BaselineData.Read(scored, outputs);
         });
 
@@ -281,9 +281,6 @@ internal static class BaselineData
 {
     private const int TrainRows = 64, AskedRows = 16;
 
-    private static IDataHandle Table(params ReadOnlySpan<(string Name, Array Values)> columns) =>
-        InMemoryDataHandle.FromColumns(columns);
-
     /// <summary>
     /// Size and Noise are whole; Weight has empty values; Count is a whole number with gaps. The rows asked about have
     /// gaps in Size too.
@@ -306,7 +303,7 @@ internal static class BaselineData
             noise[i] = (float)random.NextDouble();
             labels[i] = label(a, b, c, random);
         }
-        return Table([("Size", size), ("Weight", weight), ("Count", count), ("Noise", noise), ("Label", labels), .. more]);
+        return Table.From([("Size", size), ("Weight", weight), ("Count", count), ("Noise", noise), ("Label", labels), .. more]);
     }
 
     public static IDataHandle Regression(int seed, bool asked) => Numbers(seed, asked,
@@ -341,7 +338,7 @@ internal static class BaselineData
             colour[i] = i % 9 == 4 ? null : i % 11 == 6 ? "" : drawn;
             text[i] = i % 9 == 2 ? null : i % 11 == 3 ? "" : sentence;
         }
-        return Table(("Colour", colour), ("Text", text));
+        return Table.From(("Colour", colour), ("Text", text));
     }
 
     /// <summary>A wave with a trend and noise, and one spike.</summary>
@@ -354,7 +351,7 @@ internal static class BaselineData
             float value = (float)(Math.Sin(i / 3.0) + 0.02 * i + 0.2 * random.NextDouble() + (i == 30 ? 3 : 0));
             values[i] = gaps && i % 11 == 7 ? float.NaN : value;
         }
-        return Table(("Value", values));
+        return Table.From(("Value", values));
     }
 
     public static IDataHandle Ratings(int seed)
@@ -370,11 +367,11 @@ internal static class BaselineData
             item[i] = "item" + liked;
             stars[i] = (float)(1 + (user[i] % 3 == liked % 3 ? 3 : 0) + random.NextDouble());
         }
-        return Table(("User", user), ("Item", item), ("Stars", stars));
+        return Table.From(("User", user), ("Item", item), ("Stars", stars));
     }
 
     /// <summary>Pairs asked about: known ones, and people and items that are unknown or missing.</summary>
-    public static IDataHandle Pairs() => Table(
+    public static IDataHandle Pairs() => Table.From(
         ("User", new int?[] { 0, 1, 2, 3, 4, 5, 99, null, 6 }),
         ("Item", new string?[] { "item0", "item1", "item5", "item3", "item7", "nothing", "item2", "item4", null }));
 
@@ -385,10 +382,11 @@ internal static class BaselineData
     public static (string Column, string Values)[] Read(IDataHandle data, string[] columns)
     {
         var values = columns.Select(_ => new List<string>()).ToArray();
-        using var cursor = data.GetCursor(columns);
-        while (cursor.MoveNext())
-            for (int i = 0; i < columns.Length; i++)
-                values[i].Add(Text(cursor.Current.GetValue<object>(columns[i])));
+        foreach (var batch in data.Batches(new() { Columns = columns }))
+            using (batch)
+                for (int row = 0; row < batch.Rows; row++)
+                    for (int i = 0; i < columns.Length; i++)
+                        values[i].Add(Text(batch[columns[i]].GetValue(row)));
         return [.. columns.Select((name, i) => (name, string.Join(' ', values[i])))];
     }
 

@@ -273,7 +273,7 @@ public static class ValueReading
 
     private static InvalidOperationException Gap(ColumnBatch batch, string column, int row, int? element)
         => new($"Row {batch.Sources[row].Row} of '{column}' has no value{(element is { } at ? $" at place {at}" : "")}. " +
-            $"Drop such rows or fill them first, as with ITransform.DropMissing(\"{column}\") or ITransform.ReplaceMissing(\"{column}\").");
+            $"Drop such rows or fill them first, as with ITransform.DropMissing(\"{column}\") or ILearner.ReplaceMissing(\"{column}\").");
 
     private static InvalidOperationException Width(ColumnBatch batch, string column, int row, int given, int needed)
         => new($"Row {batch.Sources[row].Row} of '{column}' has {given} values, but {needed} are needed. Every row must have as many.");

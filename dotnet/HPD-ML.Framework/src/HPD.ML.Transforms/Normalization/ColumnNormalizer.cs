@@ -27,10 +27,7 @@ internal static class ColumnNormalizer
             _ => DataType.Float32
         };
         return inPlace
-            ? new([.. input.Fields.Select(c => c.Name == columnName ? new DataField(c.Name, type, c.Annotations, c.IsHidden) : c)])
-            {
-                Level = input.Level
-            }
+            ? input.With(new DataField(columnName, type, source.Annotations, source.IsHidden))
             : ColumnSteps.Last(input, new DataField(outputColumnName!, type));
     }
 
