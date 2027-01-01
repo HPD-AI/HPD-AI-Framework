@@ -12,7 +12,8 @@ namespace HPD.Agent.ToolHarness.Browser;
 /// <c>new ChromeBrowser { Sandbox = new() { Folders = [], Internet = SandboxInternet.Only("*.example.com") } }</c>.
 /// It holds for scripts, redirects and downloads too. An environment that says nothing of the internet has none, and then its browser has
 /// none either.
-/// <para>On a Mac itself it has to be <c>chrome-headless-shell</c>. On Windows it needs an environment that is a container or a virtual machine.</para>
+/// <para>On a Mac itself it has to be <c>chrome-headless-shell</c>. So it has to be on Windows itself, in a folder
+/// that the sandbox can read, such as one under Program Files.</para>
 /// </remarks>
 public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
 {
@@ -38,6 +39,20 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
 
     public override async ValueTask<IBrowser> StartAsync(IServiceStart start, CancellationToken cancellationToken = default)
     {
+        var windows = OperatingSystem.IsWindows() && start.OnThisMachine;
+        string[] flags =
+        [
+            // Its pipe and not a port: nothing else in the sandbox or on the machine can use it.
+            "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+            "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+            // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
+            "--disable-breakpad", "--use-mock-keychain",
+            // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
+            "--enable-logging=stderr", "--disable-in-process-stack-traces",
+            .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
+            .. windows ? ["--do-not-de-elevate"] : Array.Empty<string>(),
+            "about:blank",
+        ];
         var sandbox = await start.OpenSandboxAsync(new()
         {
             // On macOS its processes find each other by this name: the first is Google's builds, the second those of Chromium.
@@ -47,24 +62,15 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 new()
                 {
                     Name = Process, Pipe = true, TemporaryHome = true, Restart = SandboxProcessRestart.Never,
-                    Command =
-                    [
-                        "/bin/sh", "-c", Start, "sh", Path ?? "",
-                        // Its pipe and not a port: nothing else in the sandbox or on the machine can use it.
-                        "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
-                        "--disable-dev-shm-usage", "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                        // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
-                        "--disable-breakpad", "--use-mock-keychain",
-                        // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
-                        "--enable-logging=stderr", "--disable-in-process-stack-traces",
-                        .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
-                        "about:blank",
-                    ],
+                    Environment = windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = Path ?? "", ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags) } : new Dictionary<string, string>(),
+                    Command = windows
+                        ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", StartOnWindows]
+                        : ["/bin/sh", "-c", Start, "sh", Path ?? "", .. flags],
                 },
             ],
         }, cancellationToken).ConfigureAwait(false);
 
-        var browser = new PipeBrowser(sandbox.OpenPipe(Process), new SandboxBrowserFiles(sandbox), () => WhyAsync(sandbox));
+        var browser = new PipeBrowser(sandbox.OpenPipe(Process), new SandboxBrowserFiles(sandbox, windows), () => WhyAsync(sandbox));
         try
         {
             await browser.GreetAsync(cancellationToken).ConfigureAwait(false);
@@ -102,6 +108,28 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
         # It writes to its home also with a profile elsewhere, and does not start where it cannot.
         export HOME="${TMPDIR:-/tmp}/hpd-browser"; mkdir -p "$HOME"; unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
         exec "$browser" --user-data-dir="$HOME/profile" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
+        """;
+
+    // There Chrome takes its pipe as the numbers of two handles that it inherits. They are this script's own input and output, which .NET
+    // knows and does not show. The script stays until Chrome ends, and writes nothing to the output.
+    private const string StartOnWindows =
+        """
+        $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+        function Stop-With($why) { [Console]::Error.WriteLine($why); exit 127 }
+        $browser = $env:HPD_BROWSER
+        if ($browser) { if (-not [IO.File]::Exists($browser)) { Stop-With "there is no program '$browser' that its sandbox can read" } }
+        else {
+            $browser = @($env:Path -split ';') + "$env:ProgramFiles\chrome-headless-shell" | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($_, 'chrome-headless-shell.exe') } | Where-Object { [IO.File]::Exists($_) } | Select-Object -First 1
+            if (-not $browser) { Stop-With 'there is no chrome-headless-shell in the folders its sandbox can read. Install it under Program Files, or name it in ChromeBrowser.Path' }
+        }
+        function Get-Number($stream) { $stream.GetType().GetField('_handle', 'NonPublic,Instance').GetValue($stream).DangerousGetHandle().ToInt64() }
+        $start = New-Object Diagnostics.ProcessStartInfo $browser
+        $start.UseShellExecute = $false
+        $start.Arguments = "$env:HPD_BROWSER_FLAGS --remote-debugging-io-pipes=$(Get-Number ([Console]::OpenStandardInput())),$(Get-Number ([Console]::OpenStandardOutput())) --user-data-dir=`"$env:TEMP\profile`""
+        if ($env:HTTP_PROXY) { $start.Arguments += " --proxy-server=`"$env:HTTP_PROXY`"" }
+        $process = [Diagnostics.Process]::Start($start)
+        $process.WaitForExit()
+        exit $process.ExitCode
         """;
 
     /// <summary>Why the process is gone. The pipe ends a moment before the sandbox knows.</summary>

@@ -57,6 +57,12 @@ public interface IServiceStart
     string Name { get; }
 
     /// <summary>
+    /// Whether its sandbox is on this machine itself, so that what starts in it is a program of this system. Otherwise it is in a container or a
+    /// virtual machine, and what starts in it is a program of Linux, whatever this system is.
+    /// </summary>
+    bool OnThisMachine { get; }
+
+    /// <summary>
     /// Opens <see cref="ServiceDefinition.Sandbox"/>, with its files and a way to start processes in it. It closes after the service was
     /// disposed. When it ends before that, the service has ended too, and the next run that uses the service gets a new one.
     /// </summary>

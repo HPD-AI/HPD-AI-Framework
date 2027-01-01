@@ -125,6 +125,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     {
         var path = shell ? Shell : Chrome;
         Skip.If(path is null, "its path is not set");
+        Skip.If(OperatingSystem.IsWindows() && !limited, "a sandbox of Windows does not have all of the internet");
         var (session, service) = await OpenAsync(new() { Path = path }, limited ? null : SandboxInternet.All);
         await using var _ = session;
         var clock = Stopwatch.StartNew();
@@ -144,12 +145,13 @@ public sealed class LiveTests(ITestOutputHelper output)
         var folder = await files.CreateFolderAsync();
         var content = new byte[3_000_000];
         new Random(1).NextBytes(content);
-        await files.WriteAsync(folder + "/it's a \"file\" $(x).bin", new MemoryStream(content));
+        var name = OperatingSystem.IsWindows() ? "/it's a file $(x) %TEMP%.bin" : "/it's a \"file\" $(x).bin";
+        await files.WriteAsync(folder + name, new MemoryStream(content));
         using var back = new MemoryStream();
-        await files.ReadAsync(folder + "/it's a \"file\" $(x).bin", back);
+        await files.ReadAsync(folder + name, back);
         back.ToArray().Should().Equal(content);
         await FluentActions.Awaiting(async () => await files.ReadAsync(folder + "/none", back)).Should().ThrowAsync<FileNotFoundException>();
-        foreach (var outside in new[] { "/etc/passwd", folder + "/../x", folder + "/..", "/etc/../" + folder + "/a/b", folder })
+        foreach (var outside in new[] { "/etc/passwd", folder + "/../x", folder + "/..", "/etc/../" + folder + "/a/b", folder }.Concat(OperatingSystem.IsWindows() ? [folder + "/..\\x", folder + "/a:b"] : []))
             await FluentActions.Awaiting(async () => await files.ReadAsync(outside, back)).Should().ThrowAsync<ArgumentException>(outside);
 
         // The browser sees the same file: a page's file field takes it.
@@ -210,12 +212,12 @@ public sealed class LiveTests(ITestOutputHelper output)
     [SkippableFact]
     public async Task A_missing_browser_is_named()
     {
-        Skip.IfNot(OperatingSystem.IsLinux());
-        var (session, service) = await OpenAsync(new() { Path = "/nowhere/chrome" });
+        Skip.If(OperatingSystem.IsMacOS(), "what it says does not come back there");
+        var (session, service) = await OpenAsync(new() { Path = OperatingSystem.IsWindows() ? @"C:\nowhere\chrome.exe" : "/nowhere/chrome" });
         await using var _ = session;
         var failed = (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<Exception>()).Which;
         output.WriteLine(failed.Message);
-        failed.Message.Should().Contain("/nowhere/chrome");
+        failed.Message.Should().Contain("nowhere");
     }
 
     [SkippableFact]

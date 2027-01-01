@@ -189,7 +189,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     internal async Task<OpenService> OpenServiceAsync(
         ProvisionedPlace place, string name, ServiceDefinition service, CancellationToken cancellationToken)
     {
-        var start = new ServiceStart(name, async (needs, token) =>
+        var start = new ServiceStart(name, RunsHere, async (needs, token) =>
         {
             var sandbox = service.Sandbox ?? throw new InvalidOperationException(
                 $"Service '{name}' opens a sandbox and does not say which one. Set {nameof(ServiceDefinition.Sandbox)} in its definition.");
@@ -251,9 +251,10 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     }
 
     private sealed class ServiceStart(
-        string name, Func<ServiceSandboxRequest, CancellationToken, Task<ProvisionedUnit>> open) : IServiceStart
+        string name, bool onThisMachine, Func<ServiceSandboxRequest, CancellationToken, Task<ProvisionedUnit>> open) : IServiceStart
     {
         public string Name => name;
+        public bool OnThisMachine => onThisMachine;
         public ProvisionedUnit? Unit { get; private set; }
 
         public async ValueTask<IServiceSandbox> OpenSandboxAsync(

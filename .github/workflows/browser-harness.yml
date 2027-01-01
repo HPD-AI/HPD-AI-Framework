@@ -2,6 +2,7 @@ name: Browser harness
 
 #   vocabulary  the generated browser vocabulary is up to date, and the tests that need no browser pass
 #   linux       Chrome, chrome-headless-shell and Firefox; Chrome in a sandbox on the machine, and in a container
+#   windows     chrome-headless-shell in a sandbox on the machine, the only one that starts there
 #   macos       chrome-headless-shell in a sandbox on the machine. Not full Chrome, which needs more of the system than a sandbox should
 #               give, and not Firefox, which no service starts yet: started by a test there, it froze the machine
 #
@@ -91,6 +92,38 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --blame-hang-timeout 2m --logger "console;verbosity=detailed" | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           ! grep -q "^ *Skipped " "$RUNNER_TEMP/log" || { echo "::error::a live test was skipped"; exit 1; }
+          exit "$exit_code"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dotnet/HPD-Agent.Framework
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Browser
+        shell: pwsh
+        run: |
+          $shell = ((npx --yes '@puppeteer/browsers@2' install chrome-headless-shell@stable --path "$env:RUNNER_TEMP\b") | Select-Object -Last 1) -replace '^\S+ ', ''
+          # Copied, so that it gets the rights of Program Files, which a sandbox can read.
+          Copy-Item -Recurse (Split-Path $shell) "$env:ProgramFiles\chrome-headless-shell"
+          Get-Item "$env:ProgramFiles\chrome-headless-shell\chrome-headless-shell.exe"
+      - name: Live tests
+        env:
+          HPD_TEST_CHROME_HEADLESS_SHELL: C:\Program Files\chrome-headless-shell\chrome-headless-shell.exe
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~LiveTests --logger "console;verbosity=detailed" < /dev/null | tee "$RUNNER_TEMP/log"
+          exit_code=${PIPESTATUS[0]}
+          # A start, files, one that dies, and one that is not there. The others are for what is not here.
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 4 ] || { echo "::error::not the four tests that run here"; exit 1; }
           exit "$exit_code"
 
   macos:
