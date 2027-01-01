@@ -126,6 +126,8 @@ public sealed record FirefoxBrowser : BrowserService
 
         port=$1; settings=$2; shift 2
         export MOZ_CRASHREPORTER_DISABLE=1 MOZ_DISABLE_CONTENT_SANDBOX=1
+        # Each kind of its processes has a confinement of its own, which it may not make inside this one. Those that try end at once, over and over, and in the end Firefox with them.
+        [ "$(uname)" = Darwin ] || export MOZ_DISABLE_GPU_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_UTILITY_SANDBOX=1
         mkdir -p "$HOME/profile"; printf '%s' "$settings" > "$HOME/profile/user.js"
         if [ -n "$HTTP_PROXY" ]; then
             at=${HTTP_PROXY#*://}; at=${at%/}; host=${at%:*}

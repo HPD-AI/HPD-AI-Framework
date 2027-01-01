@@ -16,6 +16,7 @@ internal sealed class BrowserHub
     private readonly ConcurrentDictionary<string, BrowserConversation> _conversations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, BrowserTab> _tabs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, BrowserTab> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _documents = new(StringComparer.Ordinal);
     private bool _connected;
 
     private BrowserHub(IBrowser browser)
@@ -69,6 +70,12 @@ internal sealed class BrowserHub
         }
     }
 
+    /// <summary>
+    /// Ends when a frame gets another document, or is gone. Firefox does not always answer a script whose document is replaced while it runs, so
+    /// whoever waits for one waits for this too.
+    /// </summary>
+    internal Task Replaced(string frame) => _documents.GetOrAdd(frame, static _ => new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
     internal BrowserTab? Tab(string id) => _tabs.GetValueOrDefault(id);
 
     internal void Forget(BrowserConversation conversation)
@@ -88,8 +95,11 @@ internal sealed class BrowserHub
     private void Hear(BrowserMessage m)
     {
         string? Text(string name) => m.Params.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        string? Frame() => Text("context") ?? Text("targetId") ?? (m.Params.TryGetProperty("frame", out var f) && f.TryGetProperty("id", out var id) ? id.GetString() : null);
 
         foreach (var kind in BrowserEvents.Kinds(Client.Protocol, m.Method))
+        {
+            if (kind is BrowserEvent.DocumentChanged or BrowserEvent.TabClosed && Frame() is { } changed && _documents.TryRemove(changed, out var document)) document.TrySetResult();
             switch (kind)
             {
                 case BrowserEvent.TargetAttached:
@@ -108,6 +118,7 @@ internal sealed class BrowserHub
                     left.Frames.TryRemove(Text("sessionId")!, out _);
                     break;
             }
+        }
     }
 
     private void Attached(JsonElement target, string session, string? from)

@@ -6,7 +6,7 @@ using HPD.Agent.ToolHarness.Browser.Vocabulary;
 namespace HPD.Agent.ToolHarness.Browser.Connection;
 
 /// <summary>Something that was not done, or not known to be done, and why.</summary>
-internal sealed class BrowserException(Refusal refusal, string message) : Exception(message)
+internal class BrowserException(Refusal refusal, string message) : Exception(message)
 {
     public Refusal Refusal { get; } = refusal;
 }

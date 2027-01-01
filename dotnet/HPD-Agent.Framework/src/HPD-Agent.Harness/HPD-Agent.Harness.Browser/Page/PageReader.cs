@@ -38,8 +38,20 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
     /// <param name="max">How many characters it may have.</param>
     public Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => ReadAsync(Tab.Id, null, max, 0, true, cancellationToken);
 
-    /// <param name="session">CDP: where the commands of the frame around it go. A frame without a process of its own is reached there too.</param>
+    /// <summary>A page that is replaced while it is read is read again: no two halves of two pages.</summary>
+    private const int Tries = 3;
+
     private async Task<PageView> ReadAsync(string frame, string? session, int max, int depth, bool sight, CancellationToken cancellationToken)
+    {
+        for (var i = 1; ; i++)
+            try { return await ReadOnceAsync(frame, session, max, depth, sight, cancellationToken).ConfigureAwait(false); }
+            catch (PageReplacedException) when (i < Tries) { }
+    }
+
+    private sealed class PageReplacedException() : BrowserException(Refusal.StaleElement, "The page was replaced while it was read.");
+
+    /// <param name="session">CDP: where the commands of the frame around it go. A frame without a process of its own is reached there too.</param>
+    private async Task<PageView> ReadOnceAsync(string frame, string? session, int max, int depth, bool sight, CancellationToken cancellationToken)
     {
         var values = new StepValues { ["frame"] = frame };
         if (Protocol == BrowserProtocol.Cdp)
@@ -121,7 +133,17 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
 
     public override async Task SendAsync(SendStep step, ReadOnlyMemory<byte> parameters, StepValues values, CancellationToken cancellationToken)
     {
-        await base.SendAsync(step, parameters, values, cancellationToken).ConfigureAwait(false);
+        var replaced = hub.Replaced((string)values["frame"]!);
+        var answer = base.SendAsync(step, parameters, values, cancellationToken);
+        // An answer that was on its way still counts.
+        if (await Task.WhenAny(answer, replaced).ConfigureAwait(false) == replaced && await Task.WhenAny(answer, Task.Delay(200, cancellationToken)).ConfigureAwait(false) != answer)
+        {
+            _ = answer.ContinueWith(static t => t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw new PageReplacedException();
+        }
+
+        try { await answer.ConfigureAwait(false); }
+        catch (BrowserException) when (replaced.IsCompleted && hub.Client.End is null) { throw new PageReplacedException(); }
         // A browser gives the same world again for the same name and document, so asking each time costs little and is never stale.
         if (step.Method == "Page.createIsolatedWorld") values["world"] = values.Last.GetProperty("executionContextId").GetInt32();
         if (values.Last.TryGetProperty("exceptionDetails", out var thrown))

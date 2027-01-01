@@ -212,11 +212,86 @@ public sealed class PageTests(ITestOutputHelper output)
         var wrong = new System.Collections.Concurrent.ConcurrentQueue<string>();
         await Parallel.ForEachAsync(Odd, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (page, stop) =>
         {
-            var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(Address("<!doctype html><meta charset=utf-8><title>.</title>" + page.Html), stop));
+            var tab = await conversation.OpenTabAsync(Address("<!doctype html><meta charset=utf-8><title>.</title>" + page.Html), stop);
+            var reader = new PageReader(hub, conversation, tab);
             var text = (await UntilAsync(reader, v => !v.Loading && v.Title == "." && page.Has.All(v.Text.Contains) && !page.HasNot.Any(v.Text.Contains), within: 8)).Text;
             if (!page.Has.All(text.Contains) || page.HasNot.Any(text.Contains)) wrong.Enqueue($"{page.Name}:\n{text}");
+            await new Evaluating(hub, conversation, tab).RunAsync(BrowserAction.CloseTab, new(), stop);
         });
         wrong.Should().BeEmpty();
+    }
+
+    /// <summary>Firefox does not always answer a script whose document is replaced while it runs.</summary>
+    [Fact]
+    public async Task A_script_that_gets_no_answer_as_its_page_was_replaced_is_sent_again()
+    {
+        var reads = 0;
+        var view = "{\"url\":\"about:blank\",\"title\":\"Second\",\"state\":\"complete\",\"status\":0,\"height\":600,\"y\":0,\"pageHeight\":600,\"drawn\":0,\"characters\":5,\"next\":2,\"text\":[\"Hello\"],\"frames\":[]}";
+        await using var browser = new FakeBrowser((self, sent) =>
+        {
+            switch (sent.GetProperty("method").GetString())
+            {
+                case "browser.createUserContext": return "{\"userContext\":\"u\"}";
+                case "browsingContext.create":
+                    self.Say("{\"method\":\"browsingContext.contextCreated\",\"params\":{\"context\":\"t\",\"userContext\":\"u\",\"url\":\"about:blank\",\"parent\":null}}");
+                    return "{\"context\":\"t\"}";
+                case "script.callFunction":
+                    if (++reads == 1)
+                    {
+                        self.Say("{\"method\":\"browsingContext.navigationCommitted\",\"params\":{\"context\":\"t\",\"navigation\":\"n\",\"url\":\"about:blank\"}}");
+                        return null;
+                    }
+                    return $"{{\"type\":\"success\",\"realm\":\"r\",\"result\":{{\"type\":\"string\",\"value\":{System.Text.Json.JsonSerializer.Serialize(view)}}}}}";
+                default: return "{}";
+            }
+        }, BrowserProtocol.Bidi);
+        var hub = await BrowserHub.ForAsync(browser);
+        var conversation = await hub.OpenConversationAsync();
+        var clock = Stopwatch.StartNew();
+        (await new PageReader(hub, conversation, await conversation.OpenTabAsync()).ReadAsync()).Title.Should().Be("Second");
+        reads.Should().Be(2);
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    [SkippableTheory]
+    [InlineData("shell")]
+    [InlineData("edge")]
+    [InlineData("firefox")]
+    public async Task A_page_that_is_replaced_while_it_is_read_is_read_again(string name)
+    {
+        var (session, browser) = await OpenAsync(name, SandboxInternet.Only("example.com"));
+        await using var _ = session;
+        var hub = await BrowserHub.ForAsync(browser);
+        await using var conversation = await hub.OpenConversationAsync();
+        var rows = string.Concat(Enumerable.Range(0, 3000).Select(static i => $"<tr><td>{i}<td><a href=/{i}>Item</a>"));
+        var (first, second) = (Address($"<h1>First</h1><table>{rows}</table>"), Address("<h1>Second</h1>"));
+        var tab = await conversation.OpenTabAsync(first);
+        var reader = new PageReader(hub, conversation, tab);
+        long slowest = 0;
+        for (var i = 0; i < 10; i++)
+        {
+            var (to, words) = i % 2 == 0 ? (second, "Second") : (first, "First");
+            var clock = Stopwatch.StartNew();
+            var read = reader.ReadAsync();
+            await Task.Delay(i * 9);
+            await new Evaluating(hub, conversation, tab).RunAsync(BrowserAction.Navigate, new() { ["url"] = to }, default);
+            try { await read; } catch (BrowserException e) { output.WriteLine($"{i}: {e.Message} after {clock.ElapsedMilliseconds} ms"); }
+            (await UntilAsync(reader, v => v.Text.Contains(words), within: 30)).Text.Should().Contain(words);
+            slowest = Math.Max(slowest, clock.ElapsedMilliseconds);
+        }
+        // A frame that gets a page of another site moves to another process while it is read.
+        for (var i = 0; i < 6; i++)
+        {
+            var other = await conversation.OpenTabAsync(Address("<p>Ours</p><iframe src='https://example.com/' width=600 height=300></iframe>"));
+            var clock = Stopwatch.StartNew();
+            await Task.Delay(i * 25);
+            (await UntilAsync(new PageReader(hub, conversation, other), static v => v.Text.Contains("for use in"), within: 30)).Text.Should().Contain("for use in");
+            slowest = Math.Max(slowest, clock.ElapsedMilliseconds);
+            output.WriteLine($"other site {i}: {clock.ElapsedMilliseconds} ms");
+            await new Evaluating(hub, conversation, other).RunAsync(BrowserAction.CloseTab, new(), default);
+        }
+        output.WriteLine($"the slowest: {slowest} ms");
+        slowest.Should().BeLessThan(10_000, "a call that gets no answer is not waited for to its deadline");
     }
 
     /// <summary>Reads real sites, for a person to look at: HPD_TEST_SITES is a file with lines of an address, and of "allow" and a host they load from; HPD_TEST_SITES_TO a folder for what is read.</summary>
