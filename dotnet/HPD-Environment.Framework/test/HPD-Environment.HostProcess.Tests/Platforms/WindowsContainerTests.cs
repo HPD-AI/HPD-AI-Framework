@@ -11,7 +11,7 @@ using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Platforms.Windows;
 
 /// <summary>Sandboxes that are containers of Windows 11, and what an AppContainer has to do as well.</summary>
-public sealed class WindowsContainerTests(Xunit.Abstractions.ITestOutputHelper log) : IDisposable
+public sealed class WindowsContainerTests : IDisposable
 {
     private readonly DirectoryInfo _project = Directory.CreateDirectory(Path.Combine(
         System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), $"hpd-container-{Guid.NewGuid():N}"));
@@ -152,30 +152,24 @@ public sealed class WindowsContainerTests(Xunit.Abstractions.ITestOutputHelper l
         var environment = new LocalEnvironment(_project.FullName) { Internet = SandboxInternet.Blocked, AllowEscape = false };
         environment.Services["echo"] = new EchoDefinition(19525) { Sandbox = new() { Folders = [], Internet = SandboxInternet.Blocked } };
         await using var session = await ((IAgentEnvironment)environment).OpenAsync(new EnvironmentOpenRequest { RuntimeId = "ports" });
-        var clock = Stopwatch.StartNew(); void Mark(string what) => log.WriteLine($"RESULT {what} {clock.ElapsedMilliseconds} ms");
         var service = Assert.Single((await session.ForAgentAsync(new() { Files = AgentFileAccess.None, Services = ["echo"] })).Services);
         var sandbox = (IServiceSandbox)await service.OpenAsync();
 
-        Mark("ready");
         for (int i = 0; i < 2; i++)
         {
             // In both directions at once, larger than any buffer on the way.
             byte[] sent = System.Security.Cryptography.RandomNumberGenerator.GetBytes(2_000_000 + i), back = new byte[sent.Length];
             await using var connection = await sandbox.ConnectAsync(19525).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-            Mark("connected");
             var writing = connection.WriteAsync(sent).AsTask();
             await connection.ReadExactlyAsync(back).AsTask().WaitAsync(TimeSpan.FromSeconds(60));
-            await writing; Mark("echoed");
+            await writing;
             Assert.True(sent.AsSpan().SequenceEqual(back));
         }
 
-        Mark("closed");
         using var here = new TcpClient();
         await Assert.ThrowsAnyAsync<Exception>(async () => await here.ConnectAsync(IPAddress.Loopback, 19525).WaitAsync(TimeSpan.FromSeconds(5)));
-        Mark("outside");
         const string Knock = "$c = New-Object Net.Sockets.TcpClient; try { if ($c.ConnectAsync('127.0.0.1', 19525).Wait(3000)) { 'in' } else { 'out' } } catch { 'out' }";
         Assert.Equal((0, "out"), await RunAsync(await session.ForAgentAsync(new()), "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", Knock));
-        Mark("other");
     }
 
     /// <summary>Everything reached for is made here, and can be reached from outside of the sandbox.</summary>

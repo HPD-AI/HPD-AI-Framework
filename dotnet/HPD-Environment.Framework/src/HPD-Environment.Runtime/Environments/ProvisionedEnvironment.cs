@@ -99,6 +99,9 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
     protected virtual string? RejectPorts(SandboxInternet internet) => internet.Mode == NetworkEgressMode.Unrestricted
         ? "a sandbox with all of the internet has no network of its own, so other programs could use them. Name the domains instead." : null;
 
+    /// <summary>Why programs of a sandbox cannot have pipes with names of their own; null when they can, or have no need of it.</summary>
+    protected virtual string? RejectPipeNames(SandboxApps apps) => null;
+
     /// <summary>Why programs of a sandbox cannot be let use Unix sockets among each other without reaching others; null when they can.</summary>
     protected virtual string? RejectUnixSockets(SandboxInternet internet) => null;
 
@@ -231,6 +234,9 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                     Isolation = request.Isolation with { Interactive = request.Isolation.Interactive with { Apps = needs.Apps, OwnPorts = [.. needs.OwnPorts] } },
                 };
 
+            if (needs.OwnPipeNames && RejectPipeNames(needs.Apps) is { } closed)
+                throw new AgentEnvironmentException(
+                    EnvironmentErrorCodes.FeatureMissing, $"Service '{name}': its programs cannot have pipes with names of their own: {closed}");
             if (needs.Processes.Any(static process => process.Ports.Count > 0) && RejectPorts(InternetOf(sandbox)) is { } refusal)
                 throw new AgentEnvironmentException(
                     EnvironmentErrorCodes.FeatureMissing, $"Service '{name}': its processes cannot offer ports: {refusal}");

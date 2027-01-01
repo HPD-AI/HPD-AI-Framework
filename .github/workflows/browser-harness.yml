@@ -2,7 +2,8 @@ name: Browser harness
 
 #   vocabulary  the generated browser vocabulary is up to date, and the tests that need no browser pass
 #   linux       every browser, headless and with a window, in a sandbox on the machine, and Chromium and Firefox in a container
-#   windows     chrome-headless-shell, and Edge headless and with a window. Full Chrome and Firefox do not work there, and say so
+#   windows     chrome-headless-shell, Edge, and on Windows 11 Firefox. Full Chrome does not work there, nor Firefox on Windows Server,
+#               and they say so
 #   macos       every browser on the machine, and that what they are given there is no way out of the sandbox
 #
 # The push trigger is limited to the development branch, because workflow_dispatch cannot start a workflow until its file is on the
@@ -99,7 +100,7 @@ jobs:
   windows:
     strategy:
       fail-fast: false
-      # The first has containers, in which the small headless browser runs, and the other only AppContainers.
+      # The first has containers, in which the small headless browser and Firefox run, and the other only AppContainers.
       matrix: { machine: [windows-11-arm, windows-latest] }
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
@@ -125,6 +126,7 @@ jobs:
           HPD_TEST_CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe
           HPD_TEST_CHROME_HEADLESS_SHELL: C:\Program Files\chrome-headless-shell\chrome-headless-shell.exe
           HPD_TEST_EDGE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+          HPD_TEST_WINDOWS_CONTAINERS: ${{ matrix.machine == 'windows-11-arm' && '1' || '' }}
           HPD_TEST_FIREFOX: C:\Program Files\Mozilla Firefox\firefox.exe
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler

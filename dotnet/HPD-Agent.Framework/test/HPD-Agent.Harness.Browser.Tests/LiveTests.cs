@@ -23,6 +23,9 @@ public sealed class LiveTests(ITestOutputHelper output)
     private static string? Shell => Variable("HPD_TEST_CHROME_HEADLESS_SHELL");
     private static string? Variable(string name) => System.Environment.GetEnvironmentVariable(name);
 
+    /// <summary>Whether the machine is a Windows with containers, as the tests are told with HPD_TEST_WINDOWS_CONTAINERS.</summary>
+    private static bool WindowsHasContainers => Variable("HPD_TEST_WINDOWS_CONTAINERS") == "1";
+
     /// <summary>Whichever Chrome there is that starts here, for what both can do.</summary>
     private static string? Any => Shell ?? Chrome;
 
@@ -140,7 +143,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     public async Task A_browser_as_a_service(string name, bool window)
     {
         var definition = Named(name, window);
-        Skip.If(OperatingSystem.IsWindows() && name is ("chrome" or "firefox"), "it does not work in a sandbox of Windows");
+        Skip.If(OperatingSystem.IsWindows() && (name == "chrome" || name == "firefox" && !WindowsHasContainers), "it does not work in this sandbox of Windows");
         var (session, service) = await OpenAsync(definition);
         await using var _ = session;
         var clock = Stopwatch.StartNew();
@@ -165,7 +168,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     [InlineData("firefox")]
     public async Task One_that_does_not_work_on_Windows_says_what_to_use(string name)
     {
-        Skip.IfNot(OperatingSystem.IsWindows(), "it starts elsewhere");
+        Skip.IfNot(OperatingSystem.IsWindows() && !(name == "firefox" && WindowsHasContainers), "it starts here");
         var (session, service) = await OpenAsync(Named(name, true));
         await using var _ = session;
         (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<AgentEnvironmentException>()).WithMessage("*EdgeBrowser*");

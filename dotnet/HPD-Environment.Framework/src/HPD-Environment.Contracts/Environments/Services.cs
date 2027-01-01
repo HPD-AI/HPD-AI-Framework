@@ -106,6 +106,13 @@ public sealed record ServiceSandboxRequest
     public IReadOnlyList<string> OwnMachNames { get; init; } = [];
 
     /// <summary>
+    /// Windows: its programs find each other by pipes with names of their own. An AppContainer refuses those and a container does not, so the
+    /// service is refused where Windows has no containers. Nobody outside can open such a pipe, or take its name. An app with windows
+    /// (<see cref="Apps"/>) gets an AppContainer, so it cannot be one too. It has no effect on other systems.
+    /// </summary>
+    public bool OwnPipeNames { get; init; }
+
+    /// <summary>
     /// Whether its programs are apps, which on macOS end when they cannot register with the system, and with windows when they cannot reach
     /// its window server. They can then read the names of the running apps and how the machine is connected, with windows the titles of the
     /// others' too, and use Unix sockets in their own temporary folder. They still cannot start anything outside the sandbox, see the screen or press keys. Windows

@@ -3,6 +3,7 @@ namespace HPD.Environment.HostProcess;
 using System.Collections.ObjectModel;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Search.Ripgrep;
 using Microsoft.Extensions.Logging;
 
@@ -70,6 +71,12 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
         !OperatingSystem.IsMacOS() ? base.RejectPorts(internet)
         : "on this system a sandbox has no network of its own that can be reached. Use " + nameof(SandboxProcessRequest.Pipe) +
             ", or an environment that is a container or a virtual machine.";
+
+    protected override string? RejectPipeNames(SandboxApps apps) =>
+        !OperatingSystem.IsWindows() ? null
+        : apps != SandboxApps.None ? "on Windows an app with windows gets an AppContainer, which refuses them."
+        : WindowsContainer.IsAvailable ? null
+        : "this Windows has no containers that are complete enough. Windows 11 24H2 and later have them, once it is up to date.";
 
     protected override string? RejectFolder(string name, FolderDefinition folder) =>
         folder.Copy ? "this machine's folders are used directly, so it cannot be copied." : null;
