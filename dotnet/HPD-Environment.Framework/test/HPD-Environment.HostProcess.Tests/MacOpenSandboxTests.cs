@@ -22,15 +22,17 @@ public sealed class MacOpenSandboxTests : IDisposable
         listener.Listen();
         try
         {
-            string knock = $"nc -U -z -w 3 {path} && echo reached";
+            // perl is part of macOS, whose nc cannot only look whether somebody listens on a socket.
+            string knock = $"perl -MIO::Socket::UNIX -e 'print IO::Socket::UNIX->new(Peer => shift) ? \"reached\" : \"refused: $!\"' {path}";
             await using var open = await OpenAsync(SandboxInternet.All);
             var access = await open.ForAgentAsync(new());
 
             Assert.Contains("reached", await HostAsync(knock));
-            Assert.DoesNotContain("reached", await RunAsync(access, knock));
+            Assert.Equal("refused: Operation not permitted", await RunAsync(access, knock));
             // By a name, over the system's own resolver and over HTTPS.
             string web = "curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://github.com";
-            Assert.Equal(await HostAsync(web), await RunAsync(access, web));
+            Assert.Equal("200", await HostAsync(web));
+            Assert.Equal("200", await RunAsync(access, web));
         }
         finally
         {
