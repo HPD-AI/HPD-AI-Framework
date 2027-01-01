@@ -57,4 +57,4 @@ jobs:
           & dotnet\HPD-Agent.Framework\test\HPD-Agent.Harness.Coding.Tests\RealTools\windows-containers.ps1 -Engine \\.\pipe\podman-machine-default -ToolsImage docker.io/library/hpd-real-tools:latest
       - name: The result
         if: ${{ !cancelled() }}
-        run: tail -5 hpd-result.txt
+        run: tail -5 hpd-result.txt; grep -E "^(==|STOPPED|  Failed)" hpd-result.txt || true

@@ -4,6 +4,7 @@
 set -eu
 source="$(dirname "$0")/hpd-sandbox-init.c"
 output="$1"
+mkdir -p "$output"
 
 build() {
     command -v "$2" > /dev/null || return 0
