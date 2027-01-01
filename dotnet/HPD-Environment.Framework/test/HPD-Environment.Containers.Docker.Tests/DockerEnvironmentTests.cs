@@ -366,7 +366,8 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
         await using (var session = await OpenAsync(environment))
         {
             var agent = await session.ForAgentAsync(new());
-            Assert.Equal((0, "9\n"), await RunAsync(agent, "cd /workspaces/work && wc -c < mixed.txt | tr -d ' ' && cp mixed.txt back.txt && mkdir -p deep/er && printf 'x' > deep/er/f"));
+            // On Linux what the container makes is its own user's, and the test has to remove it.
+            Assert.Equal((0, "9\n"), await RunAsync(agent, "cd /workspaces/work && wc -c < mixed.txt | tr -d ' ' && cp mixed.txt back.txt && mkdir -p deep/er && printf 'x' > deep/er/f && chmod -R a+rwX deep"));
         }
 
         Assert.Equal(mixed, await File.ReadAllBytesAsync(Path.Combine(folder, "mixed.txt")));
