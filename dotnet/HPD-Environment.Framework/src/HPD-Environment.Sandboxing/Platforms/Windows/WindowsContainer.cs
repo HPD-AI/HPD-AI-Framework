@@ -58,7 +58,8 @@ internal sealed partial class WindowsContainer : WindowsConfinement
         string program = Path.Combine(System.Environment.SystemDirectory, "cmd.exe");
         using var job = WindowsLaunchSecurity.CreateProcessTreeJob();
         var (process, _, _) = WindowsLaunchSecurity.StartRestrictedProcess(null, job, program, $"\"{program}\"", System.Environment.SystemDirectory,
-            new Dictionary<string, string> { ["SystemRoot"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows) },
+            // Windows replaces the last three, and does not start the process without them.
+            new[] { "SystemRoot", "LOCALAPPDATA", "TEMP", "TMP" }.ToDictionary(static name => name, static _ => System.Environment.SystemDirectory),
             confinement: this, suspended: true);
         using (process)
         {
