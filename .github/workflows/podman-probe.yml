@@ -80,9 +80,31 @@ jobs:
               except subprocess.TimeoutExpired as late: return f"STUCK after {seconds} s, said {(late.stdout or b'')[:80]!r}"
           print(run(["podman", "version"]), run(["podman", "machine", "ssh", "conmon --version"]), flush=True)
           subprocess.run(["podman", "run", "-d", "--name", "probe", os.environ["HPD_CONTAINER_IMAGE"], "sleep", "3600"], capture_output=True, timeout=60)
+          import threading
+          def open_input(cli, size, count, command, seconds=25):
+              """Sends everything, leaves the input open, and sees how much comes back."""
+              clients = [subprocess.Popen([*cli, "exec", "-i", "probe", *command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0) for _ in range(count)]
+              got, sent = [0] * count, [0] * count
+              def read(n):
+                  while got[n] < size and (part := clients[n].stdout.read(65536)): got[n] += len(part)
+              def write(n):
+                  data = b"x" * size
+                  try:
+                      while sent[n] < size: sent[n] += clients[n].stdin.write(data[sent[n]:sent[n] + 65536])
+                  except OSError: pass
+              threads = [threading.Thread(target=what, args=(n,), daemon=True) for n in range(count) for what in (read, write)]
+              began = time.time(); [t.start() for t in threads]
+              while time.time() - began < seconds and min(got) < size: time.sleep(0.1)
+              state = "all back" if min(got) == size else "STUCK"
+              print(cli[0], count, "x", size, command, "->", state, f"{time.time() - began:.1f} s, sent {sent}, back {got}", flush=True)
+              if state == "STUCK":
+                  print("   docker ps:", run([*engine, "ps", "-q"], 10), "podman ps:", run(["podman", "ps", "-q"], 10), flush=True)
+                  first = clients[0]; threading.Thread(target=first.stdin.close, daemon=True).start(); time.sleep(5)
+                  print("   after closing the first input, back:", got, flush=True)
+              for c in clients: c.kill()
+              time.sleep(1)
+          slow = ["sh", "-c", "sleep 2; exec cat"]
           for cli in (["podman"], engine):
-              for size in (50_000, 500_000, 2_000_000):
-                  for wait in (0, 3):
-                      print(cli[0], size, "bytes, read after", wait, "s:", run([*cli, "exec", "-i", "probe", "sh", "-c", f"sleep {wait}; wc -c"], input=b"x" * size), flush=True)
-          print("docker ps:", run([*engine, "ps", "-q"]), flush=True)
-          print(run(["podman", "machine", "ssh", "journalctl --no-pager | grep -c 'Failed to write to fd container stdin'"]))
+              for size, count, command in [(50_000, 1, ["cat"]), (200_000, 1, slow), (2_000_000, 1, ["cat"]), (2_000_000, 1, slow), (2_000_000, 4, ["cat"]), (3_000_000, 4, slow)]:
+                  open_input(cli, size, count, command)
+          print(run(["podman", "machine", "ssh", "ps -eo pid,stat,wchan:25,args | grep -E 'conmon|podman|cat' | cut -c1-150; journalctl --no-pager | grep -v 'Failed to write' | tail -25 | cut -c1-220"])[:80])
