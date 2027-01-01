@@ -14,22 +14,31 @@ public enum FeedbackKind
     Labelled
 }
 
-/// <summary>Rows that are kept for learning. They are what callers sent: in many uses, personal data.</summary>
+/// <summary>
+/// Rows that are kept for learning. They are what callers sent: in many uses, personal data. Rows that a store gave are
+/// disposed by whoever asked for them.
+/// </summary>
 /// <param name="Id">The id of the call, or of the examples given.</param>
 /// <param name="At">When they were first kept.</param>
 /// <param name="Rows">The rows.</param>
 /// <param name="Places">For labelled rows of a call, the place of each among the rows of the call.</param>
-public sealed record FeedbackRows(string Id, DateTimeOffset At, IDataHandle Rows, IReadOnlyList<int>? Places = null);
+public sealed record FeedbackRows(string Id, DateTimeOffset At, IDataHandle Rows, IReadOnlyList<int>? Places = null) : IDisposable
+{
+    public void Dispose() => (Rows as IDisposable)?.Dispose();
+}
 
 /// <summary>Keeps rows for learning, by model and kind. It is used by several threads at once.</summary>
 public interface IFeedbackStore
 {
-    /// <summary>Keeps rows under their id, in the place of those of the same id and kind.</summary>
+    /// <summary>
+    /// Keeps rows under their id, in the place of those of the same id and kind. The rows given are the caller's, who
+    /// disposes them afterwards: keep a copy.
+    /// </summary>
     Task SaveAsync(string model, FeedbackKind kind, FeedbackRows rows, CancellationToken ct = default);
 
     Task<FeedbackRows?> FindAsync(string model, FeedbackKind kind, string id, CancellationToken ct = default);
 
-    /// <summary>All of a kind, those kept first first.</summary>
+    /// <summary>All of a kind, those kept first first. The caller disposes each.</summary>
     IAsyncEnumerable<FeedbackRows> ReadAsync(string model, FeedbackKind kind, CancellationToken ct = default);
 
     /// <summary>Removes the rows of an id, of both kinds.</summary>
@@ -97,39 +106,45 @@ internal sealed class Kept<T>
     }
 }
 
-/// <summary>Keeps the rows in memory. They are lost when the process ends.</summary>
+/// <summary>Keeps the rows in memory, written as the files of a <see cref="FileFeedbackStore"/> are. They are lost when the process ends.</summary>
 public sealed class MemoryFeedbackStore : IFeedbackStore
 {
     private readonly Lock _lock = new();
-    private readonly Dictionary<(string, FeedbackKind), Kept<FeedbackRows>> _kept = [];
+    private readonly Dictionary<(string, FeedbackKind), Kept<byte[]>> _kept = [];
 
-    private Kept<FeedbackRows> Of(string model, FeedbackKind kind)
+    private Kept<byte[]> Of(string model, FeedbackKind kind)
         => _kept.TryGetValue((model, kind), out var kept) ? kept : _kept[(model, kind)] = new();
 
     public Task SaveAsync(string model, FeedbackKind kind, FeedbackRows rows, CancellationToken ct = default)
     {
+        var bytes = new MemoryStream();
+        long count;
+        using (var writer = new BinaryWriter(bytes))
+            count = RowFile.Write(writer, rows);
         lock (_lock)
-            Of(model, kind).Set(rows.Id, rows.At, rows.Rows.RowCount ?? 0, rows);
+            Of(model, kind).Set(rows.Id, rows.At, count, bytes.ToArray());
         return Task.CompletedTask;
     }
 
     public Task<FeedbackRows?> FindAsync(string model, FeedbackKind kind, string id, CancellationToken ct = default)
     {
+        byte[]? bytes;
         lock (_lock)
-            return Task.FromResult(Of(model, kind).TryGet(id, out var rows) ? rows : null);
+            bytes = Of(model, kind).TryGet(id, out var there) ? there : null;
+        return Task.FromResult(bytes is null ? null : Read(bytes));
     }
 
     public async IAsyncEnumerable<FeedbackRows> ReadAsync(
         string model, FeedbackKind kind, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        List<(string Id, FeedbackRows Value)> all;
+        List<(string Id, byte[] Value)> all;
         lock (_lock)
             all = Of(model, kind).All();
         await Task.CompletedTask.ConfigureAwait(false);
-        foreach (var (_, rows) in all)
+        foreach (var (_, bytes) in all)
         {
             ct.ThrowIfCancellationRequested();
-            yield return rows;
+            yield return Read(bytes);
         }
     }
 
@@ -145,6 +160,12 @@ public sealed class MemoryFeedbackStore : IFeedbackStore
         lock (_lock)
             Of(model, kind).Prune(before, maxRows);
         return Task.CompletedTask;
+    }
+
+    private static FeedbackRows Read(byte[] bytes)
+    {
+        using var reader = new BinaryReader(new MemoryStream(bytes));
+        return RowFile.Read(reader);
     }
 }
 
@@ -206,10 +227,11 @@ public sealed class FileFeedbackStore : IFeedbackStore
             Directory.CreateDirectory(folder);
             var path = Path.Combine(folder, Safe(rows.Id) + ".rows");
             var partial = path + ".partial";
+            long count;
             using (var writer = new BinaryWriter(File.Create(partial)))
-                RowFile.Write(writer, rows);
+                count = RowFile.Write(writer, rows);
             File.Move(partial, path, overwrite: true);
-            kept.Set(rows.Id, rows.At, rows.Rows.RowCount ?? 0, path);
+            kept.Set(rows.Id, rows.At, count, path);
             return true;
         }, ct);
 

@@ -46,6 +46,7 @@ internal static class Handlers
         using (document)
         {
             var (id, labels, places) = RequestReader.Feedback(document.RootElement, Runtime(context).Options.MaxRowsPerCall);
+            using var owned = labels;
             try
             {
                 await model.FeedbackAsync(id, labels, places, context.RequestAborted).ConfigureAwait(false);
@@ -214,14 +215,16 @@ internal static class Handlers
     {
         var builder = Builder(context);
         var (document, files) = await RequestReader.ReadAsync(context, builder.MaxRequestBytes).ConfigureAwait(false);
-        ModelAnswer answer;
+        ModelAnswer given;
         using (document)
         {
             var (rows, settings, key) = RequestReader.Read(
                 document.RootElement, operation, files, Runtime(context).Options.MaxRowsPerCall);
-            answer = await Asking(context, model, operation.Name, () => ask(rows, settings, key)).ConfigureAwait(false);
+            using (rows)
+                given = await Asking(context, model, operation.Name, () => ask(rows, settings, key)).ConfigureAwait(false);
         }
 
+        using var answer = given;
         await Write(context, 200, json =>
         {
             json.WriteStartObject();

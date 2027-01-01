@@ -13,8 +13,8 @@ public class EarlyStoppingTests
     private const int Best = 7;
 
     private static IDataHandle Line(float weight) => Made.Table(
-        ("Features", FieldType.Vector<float>(1), new[] { new[] { 1f }, new[] { -1f } }),
-        ("Amount", FieldType.Scalar<float>(), new[] { weight, -weight }));
+        ("Features", DataType.Vector(DataType.Float32, 1), new[] { new[] { 1f }, new[] { -1f } }),
+        ("Amount", DataType.Float32, new[] { weight, -weight }));
 
     private static ILearner Learner(NetworkOptions options) => ILearner.NeuralNetwork(
         "Amount", () => new Linear(), options: options with { Optimizer = () => new Plain(0.05f) });
@@ -69,7 +69,7 @@ public class EarlyStoppingTests
             () => Learner(new() { EarlyStoppingRounds = 5 }).Fit(Train)).Message);
         Assert.Contains("Use 0 to never stop", Assert.Throws<ArgumentOutOfRangeException>(
             () => Learner(new() { EarlyStoppingRounds = -1 })).Message);
-        var empty = Made.Table(("Features", FieldType.Vector<float>(1), Array.Empty<float[]>()), ("Amount", FieldType.Scalar<float>(), Array.Empty<float>()));
+        var empty = Made.Table(("Features", DataType.Vector(DataType.Float32, 1), Array.Empty<float[]>()), ("Amount", DataType.Float32, Array.Empty<float>()));
         Assert.Contains("The validation data has no rows", Assert.Throws<InvalidOperationException>(() => Learner(new()).Fit(Train, validation: empty)).Message);
     }
 
@@ -90,8 +90,8 @@ public class EarlyStoppingTests
     public void TheValidationLoss_IsTheNetworksOwn()
     {
         var check = Made.Table(
-            ("Features", FieldType.Vector<float>(1), new[] { new[] { 1f }, new[] { 1f }, new[] { 1f } }),
-            ("Amount", FieldType.Scalar<float>(), new[] { 5f, 5f, -4f }));
+            ("Features", DataType.Vector(DataType.Float32, 1), new[] { new[] { 1f }, new[] { 1f }, new[] { 1f } }),
+            ("Amount", DataType.Float32, new[] { 5f, 5f, -4f }));
         var learner = ILearner.NeuralNetwork("Amount", () => new SizeOfError(),
             options: new() { Epochs = 1, BatchSize = 2, Optimizer = () => new Plain(0) });
         var events = Fits.Follow(learner);
@@ -106,8 +106,8 @@ public class EarlyStoppingTests
         // The kinds of other photos: what training learns soon makes this worse.
         IDataHandle train = Made.Photos(60, 1);
         var check = Made.Table(
-            ("Photo", FieldType.Vector<float>(1, 12, 12), Made.Read<float[]>(Made.Photos(40, 2), "Photo")),
-            ("Kind", FieldType.Scalar<int>(), Made.Read<int>(Made.Photos(40, 3), "Kind")));
+            ("Photo", DataType.Vector(DataType.Float32, 1, 12, 12), Made.Read<float[]>(Made.Photos(40, 2), "Photo")),
+            ("Kind", DataType.Int32, Made.Read<int>(Made.Photos(40, 3), "Kind")));
         var learner = Fits.Photos(new() { Epochs = 12, EarlyStoppingRounds = 2, Seed = 3, Rate = 0.03f });
         var events = Fits.Follow(learner);
         var kept = (NetworkParameters)learner.Fit(train, validation: check).Parameters;
@@ -126,7 +126,7 @@ public class EarlyStoppingTests
     {
         var train = Made.Customers(80, 1);
         var strange = Made.Table(
-            ("Age", FieldType.Scalar<float>(), new[] { 5000f }), ("City", FieldType.Scalar<string>(), new[] { "Oslo" }), ("Left", FieldType.Scalar<bool>(), new[] { true }));
+            ("Age", DataType.Float32, new[] { 5000f }), ("City", DataType.Text, new[] { "Oslo" }), ("Left", DataType.Bool, new[] { true }));
         IModel Fit(IDataHandle? check) => Fits.Customers(ILearner.NeuralNetwork("Left", () => new CustomerNet.ChurnNet(8),
             options: new() { Epochs = 3, Seed = 1, EarlyStoppingRounds = 0 })).Fit(train, validation: check);
 

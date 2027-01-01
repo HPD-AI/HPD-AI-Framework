@@ -15,7 +15,7 @@ public class RecommendationRoundTripTests
     [MemberData(nameof(Users))]
     public void ALoadedModel_GivesTheSameLists(Array users)
     {
-        var table = InMemoryDataHandle.FromColumns(("User", users), ("Item", new[] { "a", "b", "c", "a" }), ("Stars", new[] { 1, 5, 4, 2 }));
+        var table = Table.From(("User", users), ("Item", new[] { "a", "b", "c", "a" }), ("Stars", new[] { 1, 5, 4, 2 }));
         ILearner[] learners = [ILearner.MatrixFactorization("User", "Item", "Stars"), ILearner.ImplicitMatrixFactorization("User", "Item")];
         foreach (var learner in learners)
         {

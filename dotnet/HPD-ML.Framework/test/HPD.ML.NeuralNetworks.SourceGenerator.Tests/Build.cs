@@ -87,7 +87,7 @@ internal sealed class Build
             {{classes}}
             public static class Shop
             {
-                static readonly IDataHandle data = InMemoryDataHandle.FromColumns(
+                static readonly IDataHandle data = Table.From(
                     ("Features", Enumerable.Range(0, 16).Select(i => new[] { i / 16f, i % 3 }).ToArray()), ("Price", Enumerable.Range(0, 16).Select(i => i / 4f).ToArray()));
                 public static float[] Train(string path)
                 {
@@ -96,13 +96,7 @@ internal sealed class Build
                     return Scores(model);
                 }
                 public static float[] Load(string path) => Scores(IModel.Load(path));
-                static float[] Scores(IModel model)
-                {
-                    using var rows = model.Transform.Apply(data).GetCursor(["Score"]);
-                    var scores = new List<float>();
-                    while (rows.MoveNext()) scores.Add(rows.Current.GetValue<float>("Score"));
-                    return [.. scores];
-                }
+                static float[] Scores(IModel model) => model.Transform.Apply(data).ReadSingles("Score");
             }
         }
         """);

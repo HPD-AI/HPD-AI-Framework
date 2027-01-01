@@ -309,7 +309,7 @@ internal static class Describe
     }
 
     /// <summary>A JSON Schema of one row, or of a list of rows.</summary>
-    private static void Schema(Utf8JsonWriter json, ISchema columns, IReadOnlyList<InputDetail> details, bool rows)
+    private static void Schema(Utf8JsonWriter json, DataSchema columns, IReadOnlyList<InputDetail> details, bool rows)
     {
         json.WriteStartObject();
         if (rows)
@@ -320,7 +320,7 @@ internal static class Describe
 
         json.WriteString("type", "object");
         json.WriteStartObject("properties");
-        foreach (var column in columns.Columns)
+        foreach (var column in columns.Fields)
         {
             json.WriteStartObject(column.Name);
             Column(json, column.Type, details.FirstOrDefault(d => d.Column == column.Name));
@@ -333,7 +333,7 @@ internal static class Describe
         json.WriteEndObject();
     }
 
-    private static void Column(Utf8JsonWriter json, IFieldType type, InputDetail? detail)
+    private static void Column(Utf8JsonWriter json, DataType type, InputDetail? detail)
     {
         if (detail?.Kind == ValueKind.File)
         {
@@ -342,25 +342,24 @@ internal static class Describe
             return;
         }
 
-        var declared = Nullable.GetUnderlyingType(type.ClrType) ?? type.ClrType;
-        var element = declared.IsArray ? declared.GetElementType()! : declared;
-        if (type.IsVector || declared.IsArray)
+        if (type.Kind == DataKind.Large)
+            type = type.Element!;
+        if (type.Kind is DataKind.Vector or DataKind.List or DataKind.Sparse)
         {
             json.WriteString("type", "array");
-            if (type.Dimensions is { Count: > 0 } dims && dims.All(d => d > 0))
+            if (type.Kind != DataKind.List)
             {
-                int length = dims.Aggregate(1, (a, b) => a * b);
-                json.WriteNumber("minItems", length);
-                json.WriteNumber("maxItems", length);
+                json.WriteNumber("minItems", type.Size);
+                json.WriteNumber("maxItems", type.Size);
             }
 
             json.WriteStartObject("items");
-            json.WriteString("type", JsonType(element));
+            json.WriteString("type", JsonType(type.Element!));
             json.WriteEndObject();
             return;
         }
 
-        json.WriteString("type", JsonType(element));
+        json.WriteString("type", JsonType(type));
         if (detail?.Values is { } values)
         {
             // Said as examples: a model may take a value that it does not know.
@@ -371,12 +370,13 @@ internal static class Describe
         }
     }
 
-    private static string JsonType(Type type)
-        => type == typeof(bool) ? "boolean"
-            : type == typeof(float) || type == typeof(double) || type == typeof(decimal) ? "number"
-            : type == typeof(string) || type == typeof(DateTime) || type == typeof(DateTimeOffset) ? "string"
-            : type.IsPrimitive ? "integer"
-            : "string";
+    private static string JsonType(DataType type) => type.Kind switch
+    {
+        DataKind.Bool => "boolean",
+        DataKind.Float16 or DataKind.Float32 or DataKind.Float64 or DataKind.Decimal => "number",
+        >= DataKind.Int8 and <= DataKind.UInt64 => "integer",
+        _ => "string"
+    };
 
     private static void Typed(Utf8JsonWriter json, string name, string type)
     {

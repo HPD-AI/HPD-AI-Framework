@@ -24,7 +24,7 @@ public sealed partial class ModelRuntime
                 $"Model '{name}' cannot learn with {learning.Learner.GetType().Name}: it cannot train a model further.");
         if (contract.Find(ModelContract.Predict) is not { Stateful: false } predict)
             throw new InvalidOperationException($"Model '{name}' has no '{ModelContract.Predict}' that learning can use.");
-        if (predict.Inputs.FindByName(learning.Label) is not null)
+        if (predict.Inputs.Find(learning.Label) is not null)
             throw new InvalidOperationException($"'{learning.Label}' is an input of model '{name}', so it cannot be its label.");
     }
 
@@ -50,7 +50,7 @@ public sealed partial class ModelRuntime
         var id = NewId();
         try
         {
-            await KeepAsync(name, learning, FeedbackKind.Asked, new(id, _options.Time.GetUtcNow(), Copy(inputs)), ct)
+            await KeepAsync(name, learning, FeedbackKind.Asked, new(id, _options.Time.GetUtcNow(), inputs), ct)
                 .ConfigureAwait(false);
             return id;
         }
@@ -60,24 +60,6 @@ public sealed partial class ModelRuntime
             _metrics.NotKept(name);
             return null;
         }
-    }
-
-    /// <summary>The rows in arrays of their own: those of a call may be the caller's, to be filled again.</summary>
-    private static IDataHandle Copy(IDataHandle rows)
-    {
-        var read = Materializer.Read(rows);
-        var columns = new Dictionary<string, Array>(StringComparer.Ordinal);
-        foreach (var column in read.Schema.Columns)
-        {
-            var values = (Array)read.Column(column.Name).Clone();
-            if (values.GetType().GetElementType() is { IsArray: true } or { IsValueType: false })
-                for (int i = 0; i < values.Length; i++)
-                    if (values.GetValue(i) is Array one)
-                        values.SetValue(one.Clone(), i);
-            columns[column.Name] = values;
-        }
-
-        return Materializer.Create(read.Schema, columns, read.RowCount!.Value);
     }
 
     private async Task KeepAsync(
@@ -96,47 +78,66 @@ public sealed partial class ModelRuntime
         ArgumentNullException.ThrowIfNull(labels);
         var learning = LearningOf(name);
         string label = learning.Options.Label;
-        var column = labels.Schema.FindByName(label)
-            ?? throw new ArgumentException($"The feedback has no column '{label}'.", nameof(labels));
-        var given = Table.Read(labels, [column]);
+        if (labels.Schema.Find(label) is null)
+            throw new ArgumentException($"The feedback has no column '{label}'.", nameof(labels));
+        using var given = labels.ToTable(new() { Columns = [label] }, ct);
 
         // One at a time, so that of two answers about the same call neither is lost.
         await learning.Feedback.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var asked = await learning.Store.FindAsync(name, FeedbackKind.Asked, id, ct).ConfigureAwait(false)
+            using var asked = await learning.Store.FindAsync(name, FeedbackKind.Asked, id, ct).ConfigureAwait(false)
                 ?? throw new FeedbackNotFoundException(
                     $"The rows of '{id}' are not kept: they were never, or have left with age or number.");
-            var rows = Table.Read(asked.Rows, asked.Rows.Schema.Columns);
-            var which = places ?? [.. Enumerable.Range(0, rows.Count)];
-            if (which.Count != given.Count)
-                throw new ArgumentException($"There are {given.Count} labels for {which.Count} rows.", nameof(labels));
-            if (which.Any(p => p < 0 || p >= rows.Count) || which.Distinct().Count() != which.Count)
-                throw new ArgumentException($"The rows of the call are 0 to {rows.Count - 1}, each named once.", nameof(places));
-            if (given.Rows.Any(r => r[0] is null or "" or float.NaN or double.NaN))
+            using var rows = asked.Rows.ToTable(ct: ct);
+            int count = (int)rows.RowCount!.Value;
+            var which = places ?? [.. Enumerable.Range(0, count)];
+            if (which.Count != given.RowCount)
+                throw new ArgumentException($"There are {given.RowCount} labels for {which.Count} rows.", nameof(labels));
+            if (which.Any(p => p < 0 || p >= count) || which.Distinct().Count() != which.Count)
+                throw new ArgumentException($"The rows of the call are 0 to {count - 1}, each named once.", nameof(places));
+            if (given.ReadValues(label).Any(v => v is null or "" or float.NaN or double.NaN))
                 throw new ArgumentException("A label is missing.", nameof(labels));
 
-            var labelled = new SortedDictionary<int, object?>();
-            var before = await learning.Store.FindAsync(name, FeedbackKind.Labelled, id, ct).ConfigureAwait(false);
-            if (before is { Places: { } there })
+            using var before = await learning.Store.FindAsync(name, FeedbackKind.Labelled, id, ct).ConfigureAwait(false);
+            using var old = before?.Rows.ToTable(ct: ct);
+
+            // The label of each row that has one by now: from before, and over those the ones just told.
+            var field = given.Schema[label];
+            var labelled = new SortedDictionary<int, long>(); // the row of the call, and where its label is
+            List<ColumnBatch> batches = [];
+            long earlier = 0;
+            if (before is { Places: { } there } && old!.Schema.Find(label) is { } had && had.Type.Equals(field.Type))
             {
-                var old = Table.Read(before.Rows, before.Rows.Schema.Columns);
-                int at = old.Columns.FindIndex(c => c.Name == label);
-                if (at >= 0 && old.Columns[at].Type.ClrType == column.Type.ClrType)
-                    for (int i = 0; i < there.Count; i++)
-                        labelled[there[i]] = old.Rows[i][at];
+                foreach (var batch in old.Batches)
+                    batches.Add(batch.Select(label));
+                for (int i = 0; i < there.Count; i++)
+                    labelled[there[i]] = i;
+                earlier = old.RowCount!.Value;
             }
 
             int added = which.Count(p => !labelled.ContainsKey(p));
             for (int i = 0; i < which.Count; i++)
-                labelled[which[i]] = given.Rows[i][0];
+                labelled[which[i]] = earlier + i;
 
-            var joined = new Table(
-                [.. rows.Columns, column], [.. labelled.Select(p => (object?[])[.. rows.Rows[p.Key], p.Value])]);
-            await KeepAsync(
-                name, learning, FeedbackKind.Labelled,
-                new(id, _options.Time.GetUtcNow(), Copy(joined.ToData()), [.. labelled.Keys]), ct)
-                .ConfigureAwait(false);
+            foreach (var batch in given.Batches)
+                batches.Add(batch.Retain());
+            try
+            {
+                using var chosen = rows.Gather([.. labelled.Keys.Select(p => (long)p)]);
+                using var answers = ColumnBatch.Gather(batches, [.. labelled.Values]);
+                using var joined = Table.From(
+                    chosen.Schema.With(field), [chosen.With((field, answers[0].Retain()))]);
+                await KeepAsync(
+                    name, learning, FeedbackKind.Labelled,
+                    new(id, _options.Time.GetUtcNow(), joined, [.. labelled.Keys]), ct)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                batches.ForEach(batch => batch.Dispose());
+            }
+
             Labelled(name, learning, added);
         }
         finally
@@ -153,22 +154,27 @@ public sealed partial class ModelRuntime
         lock (_gate)
             predict = Find(name).Serving.Contract.Find(ModelContract.Predict)!;
 
-        var names = predict.Inputs.Columns.Select(c => c.Name).Append(learning.Options.Label).Distinct().ToList();
-        var columns = names.ConvertAll(n => rows.Schema.FindByName(n)
-            ?? throw new ArgumentException($"The examples have no column '{n}'.", nameof(rows)));
-        foreach (var column in columns)
-            if (predict.Inputs.FindByName(column.Name) is { } taken && taken.Type.ClrType != column.Type.ClrType)
+        string[] names = [.. predict.Inputs.Fields.Select(c => c.Name).Append(learning.Options.Label).Distinct()];
+        foreach (string column in names)
+        {
+            var given = rows.Schema.Find(column)
+                ?? throw new ArgumentException($"The examples have no column '{column}'.", nameof(rows));
+            if (predict.Inputs.Find(column) is { } taken && Values(taken.Type) != Values(given.Type))
                 throw new ArgumentException(
-                    $"Column '{column.Name}' holds {column.Type.ClrType.Name}, and the model takes {taken.Type.ClrType.Name}.",
-                    nameof(rows));
-        var table = Table.Read(rows, columns);
+                    $"Column '{column}' holds {given.Type}, and the model takes {taken.Type}.", nameof(rows));
+        }
+
+        using var table = rows.ToTable(new() { Columns = names }, ct);
         var id = NewId();
-        await KeepAsync(
-            name, learning, FeedbackKind.Labelled, new(id, _options.Time.GetUtcNow(), Copy(table.ToData())), ct)
+        await KeepAsync(name, learning, FeedbackKind.Labelled, new(id, _options.Time.GetUtcNow(), table), ct)
             .ConfigureAwait(false);
-        Labelled(name, learning, table.Count);
+        Labelled(name, learning, (int)table.RowCount!.Value);
         return id;
     }
+
+    /// <summary>What the values of a column are, whether a row holds one, a vector or a list of them.</summary>
+    private static string Values(DataType type)
+        => type.Kind is DataKind.Vector or DataKind.List ? $"{type.Element}[]" : type.ToString();
 
     internal Task<bool> ForgetAsync(string name, string id, CancellationToken ct)
         => LearningOf(name).Store.RemoveAsync(name, id, ct);
@@ -261,41 +267,81 @@ public sealed partial class ModelRuntime
         var options = learning.Options;
         var current = serving.Model ?? await ReloadAsync(serving, ct).ConfigureAwait(false);
         var predict = serving.Contract.Find(ModelContract.Predict)!;
-        var wanted = predict.Inputs.Columns.Select(c => c.Name).Append(options.Label).Distinct().ToList();
+
+        var wanted = predict.Inputs.Fields.Select(c => c.Name).Append(options.Label).Distinct().ToList();
 
         // All rows with these columns: those kept for a version with other inputs are of no use to this one.
-        Table? all = null;
+        var parts = new List<ColumnBatch>();
         var told = new List<(long At, int Row)>(); // where each row stands in the order in which they were told
-        await foreach (var kept in learning.Store.ReadAsync(name, FeedbackKind.Labelled, ct).ConfigureAwait(false))
+        DataSchema? schema = null;
+        Table? all = null;
+        try
         {
-            var columns = wanted.ConvertAll(n => kept.Rows.Schema.FindByName(n));
-            if (columns.Any(c => c is null))
-                continue;
-            var table = Table.Read(kept.Rows, columns!);
-            all ??= new(table.Columns, []);
-            foreach (var (first, here) in all.Columns.Zip(table.Columns))
-                if (first.Type.ClrType != here.Type.ClrType)
-                    throw new InvalidOperationException(
-                        $"Column '{here.Name}' is {first.Type.ClrType.Name} in some of the rows kept for model '{name}' " +
-                        $"and {here.Type.ClrType.Name} in others. Forget the wrong ones.");
-            all.Rows.AddRange(table.Rows);
-            told.AddRange(Enumerable.Range(0, table.Count).Select(i => (kept.At.UtcTicks, i)));
+            await foreach (var rows in learning.Store.ReadAsync(name, FeedbackKind.Labelled, ct).ConfigureAwait(false))
+            {
+                using var kept = rows;
+                if (wanted.Any(column => kept.Rows.Schema.Find(column) is null))
+                    continue;
+                using var table = kept.Rows.ToTable(new() { Columns = wanted }, ct);
+                // Rows may have been given as lists where the model takes vectors, and are kept as the model takes them.
+                schema ??= new(wanted.Select(column => predict.Inputs.Find(column) ?? table.Schema[column]).ToArray());
+                foreach (var field in schema.Fields)
+                    if (Values(field.Type) != Values(table.Schema[field.Name].Type))
+                        throw new InvalidOperationException(
+                            $"Column '{field.Name}' is {field.Type} in some of the rows kept for model '{name}' " +
+                            $"and {table.Schema[field.Name].Type} in others. Forget the wrong ones.");
+                int row = 0;
+                foreach (var batch in table.Batches)
+                {
+                    parts.Add(new(schema, [.. schema.Fields.Select(field => As(batch[field.Name], field.Type))],
+                        batch.Rows, sources: batch.Sources));
+                    for (int i = 0; i < batch.Rows; i++, row++)
+                        told.Add((kept.At.UtcTicks, row));
+                }
+            }
+
+            if (schema is null || told.Count < options.MinRows)
+                throw new InvalidOperationException(
+                    $"Model '{name}' has {told.Count} labelled rows, and an update needs {options.MinRows}.");
+
+            all = Table.From(schema, parts);
+            parts.Clear(); // the table's now
+            return await UpdateFromAsync(name, learning, serving, current, all, told, ct).ConfigureAwait(false);
         }
+        finally
+        {
+            parts.ForEach(batch => batch.Dispose());
+            all?.Dispose();
+        }
+    }
 
-        if (all is null || all.Count < options.MinRows)
-            throw new InvalidOperationException(
-                $"Model '{name}' has {all?.Count ?? 0} labelled rows, and an update needs {options.MinRows}.");
+    /// <summary>A hold on a column, or a copy of it as another type of the same values.</summary>
+    private static ColumnData As(ColumnData column, DataType type)
+    {
+        if (column.Type.Equals(type))
+            return column.Retain();
+        var values = new object?[column.Length];
+        for (int row = 0; row < values.Length; row++)
+            values[row] = column.GetValue(row);
+        return ColumnData.FromArray(values, type);
+    }
 
-        int held = (int)(all.Count * options.HoldOut);
-        var learned = new Table(all.Columns, all.Rows.GetRange(0, all.Count - held)).ToData();
-        var judged = held == 0 ? null : new Table(all.Columns, all.Rows.GetRange(all.Count - held, held)).ToData();
+    private async Task<ModelUpdate> UpdateFromAsync(
+        string name, Learning learning, Entry serving, IModel current, Table all, List<(long At, int Row)> told,
+        CancellationToken ct)
+    {
+        var options = learning.Options;
+        int count = (int)all.RowCount!.Value;
+        int held = (int)(count * options.HoldOut);
+        using var learned = new TableView(all, Enumerable.Range(0, count - held).Select(i => (long)i));
+        using var judged = held == 0 ? null : new TableView(all, Enumerable.Range(count - held, held).Select(i => (long)i));
 
         // It learns from all that is kept, so that it does not lose what the newest rows do not show. Its summary counts
         // each row once: those told after the last one that the serving version learned from.
         var last = current.Contract?.Origin is { } origin ? (origin.Through, origin.ThroughRow) : (0L, -1);
-        var unseen = new Table(
-            all.Columns, [.. all.Rows.Take(all.Count - held).Where((_, i) => told[i].CompareTo(last) > 0)]).ToData();
-        var through = told[all.Count - held - 1];
+        using var unseen = new TableView(
+            all, Enumerable.Range(0, count - held).Where(i => told[i].CompareTo(last) > 0).Select(i => (long)i));
+        var through = told[count - held - 1];
 
         var (model, errors) = await Task.Factory.StartNew(() =>
         {
@@ -368,30 +414,26 @@ public sealed partial class ModelRuntime
     private static double ErrorOf(IModel model, IDataHandle judged, LearningOptions options, CancellationToken ct)
     {
         var answers = model.Invoke(ModelContract.Predict, judged);
+        using var owned = ReferenceEquals(answers, judged) ? null : answers as IDisposable;
         if (options.Error is { } own)
             return own(answers, judged);
 
-        bool labels = answers.Schema.FindByName("PredictedLabel") is not null;
+        bool labels = answers.Schema.Find("PredictedLabel") is not null;
         string column = labels ? "PredictedLabel" : "Score";
-        if (answers.Schema.FindByName(column) is null)
+        if (answers.Schema.Find(column) is null)
             throw new InvalidOperationException(
                 $"The model gives neither PredictedLabel nor Score: say how wrong its answers are with {nameof(LearningOptions.Error)}.");
 
+        using var answered = answers.ToTable(new() { Columns = [column] }, ct);
+        var given = answered.ReadValues(column);
+        var truth = judged.ReadValues(options.Label, ct);
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
         double sum = 0;
-        long rows = 0;
-        using var given = answers.GetCursor([column]);
-        using var truth = judged.GetCursor([options.Label]);
-        while (given.MoveNext() && truth.MoveNext())
-        {
-            ct.ThrowIfCancellationRequested();
-            var answer = given.Current.GetValue<object>(column);
-            var actual = truth.Current.GetValue<object>(options.Label);
-            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        int rows = Math.Min(given.Length, truth.Length);
+        for (int row = 0; row < rows; row++)
             sum += labels
-                ? Convert.ToString(answer, invariant) == Convert.ToString(actual, invariant) ? 0 : 1
-                : Math.Abs(Convert.ToDouble(answer, invariant) - Convert.ToDouble(actual, invariant));
-            rows++;
-        }
+                ? Convert.ToString(given[row], invariant) == Convert.ToString(truth[row], invariant) ? 0 : 1
+                : Math.Abs(Convert.ToDouble(given[row], invariant) - Convert.ToDouble(truth[row], invariant));
 
         return rows == 0 ? 0 : sum / rows;
     }
@@ -408,31 +450,5 @@ public sealed partial class ModelRuntime
         public ModelUpdate? Last;
         public string? LastError;
         public string? Candidate;
-    }
-
-    /// <summary>Rows held as they are, to pick from, join and put together.</summary>
-    private sealed class Table(List<IColumn> columns, List<object?[]> rows)
-    {
-        public List<IColumn> Columns { get; } = columns;
-        public List<object?[]> Rows { get; } = rows;
-        public int Count => Rows.Count;
-
-        public static Table Read(IDataHandle data, IEnumerable<IColumn> columns)
-        {
-            var wanted = columns.ToList();
-            var read = Materializer.Read(Only(data, Selection.Of(new Schema(wanted)), static () => { }));
-            var values = wanted.ConvertAll(c => read.Column(c.Name));
-            var rows = new List<object?[]>((int)read.RowCount!.Value);
-            for (int i = 0; i < read.RowCount; i++)
-                rows.Add([.. values.Select(column => column.GetValue(i))]);
-            return new(wanted, rows);
-        }
-
-        public IDataHandle ToData() => Materializer.Create(
-            new Schema(Columns),
-            Columns.Select((column, at) => (column, at)).ToDictionary(
-                p => p.column.Name,
-                p => Materializer.ToArray(p.column.Type, Rows.ConvertAll(row => row[p.at]))),
-            Count);
     }
 }

@@ -161,8 +161,8 @@ public sealed class CheckpointTests : IDisposable
     }
 
     private static IDataHandle Opposite(IDataHandle data) => Made.Table(
-        ("Features", FieldType.Vector<float>(3), Made.Read<float[]>(data, "Features")),
-        ("Amount", FieldType.Scalar<float>(), Made.Read<float>(data, "Amount").Select(a => -a).ToArray()));
+        ("Features", DataType.Vector(DataType.Float32, 3), Made.Read<float[]>(data, "Features")),
+        ("Amount", DataType.Float32, Made.Read<float>(data, "Amount").Select(a => -a).ToArray()));
 
     [Fact]
     public void WithWords_WhoseBatchesHaveOtherSizes()
@@ -401,7 +401,7 @@ public sealed class CheckpointTests : IDisposable
         float[][] features = [.. Enumerable.Range(0, 12).Select(i => new[] { i / 12f, -i / 24f, 0.5f })];
         float[] amounts = [.. features.Select(f => f[0] - f[1])];
         IDataHandle Table(float[][] x, float[] y, string name = "Features", string label = "Amount")
-            => Made.Table((name, FieldType.Vector<float>(3), x), (label, FieldType.Scalar<float>(), y));
+            => Made.Table((name, DataType.Vector(DataType.Float32, 3), x), (label, DataType.Float32, y));
         var (train, check) = (Table(features, amounts), Table(features[..4], amounts[..4]));
         var options = new NetworkOptions { Epochs = 2, Seed = 1, BatchSize = 8, Checkpoints = Saving("run") };
         if (change == "more epochs, falling rate")

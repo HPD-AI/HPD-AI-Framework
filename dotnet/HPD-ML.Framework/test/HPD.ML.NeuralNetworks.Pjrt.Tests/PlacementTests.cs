@@ -333,9 +333,8 @@ public sealed class PlacementTests : IDisposable
         using var used = Engine.Use(engine);
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 30).Select(_ => Made.Numbers(random, 6))];
-        var rows = new InMemoryDataHandle(
-            new Schema([new Column("Features", FieldType.Vector<float>(6)), new Column("Amount", FieldType.Scalar<float>())], default),
-            new Dictionary<string, Array> { ["Features"] = features, ["Amount"] = features.Select(f => f[0] - 2 * f[1]).ToArray() });
+        var rows = Made.Table(
+            ("Features", DataType.Vector(DataType.Float32, 6), features), ("Amount", DataType.Float32, features.Select(f => f[0] - 2 * f[1]).ToArray()));
 
         Placement InPiecesOn(int devices)
         {

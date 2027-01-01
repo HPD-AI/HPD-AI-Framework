@@ -6,95 +6,33 @@ using HPD.ML.Core;
 /// <summary>Rows as a <see cref="FileFeedbackStore"/> writes them.</summary>
 internal static class RowFile
 {
-    private const int Format = 1;
+    private const int Format = 2;
+    private const int MostNested = 8;
 
-    private sealed record Kind(
-        Type Clr, Func<int, Array> Make, Action<BinaryWriter, Array, int> Write, Action<BinaryReader, Array, int> Read);
-
-    private static Kind Of<T>(Action<BinaryWriter, T> write, Func<BinaryReader, T> read)
-        => new(typeof(T), count => new T[count], (w, a, i) => write(w, ((T[])a)[i]), (r, a, i) => ((T[])a)[i] = read(r));
-
-    // The place of a kind here is how a file names it: add at the end only.
-    private static readonly Kind[] Kinds =
-    [
-        Of<float>((w, x) => w.Write(x), r => r.ReadSingle()),
-        Of<double>((w, x) => w.Write(x), r => r.ReadDouble()),
-        Of<int>((w, x) => w.Write(x), r => r.ReadInt32()),
-        Of<long>((w, x) => w.Write(x), r => r.ReadInt64()),
-        Of<uint>((w, x) => w.Write(x), r => r.ReadUInt32()),
-        Of<bool>((w, x) => w.Write(x), r => r.ReadBoolean()),
-        Of<string?>((w, x) => Maybe(w, x, w.Write), r => r.ReadBoolean() ? r.ReadString() : null),
-        Of<float[]?>((w, x) => Maybe(w, x, v => Many(w, v, w.Write)), r => Many(r, r.ReadSingle)),
-        Of<double[]?>((w, x) => Maybe(w, x, v => Many(w, v, w.Write)), r => Many(r, r.ReadDouble)),
-        Of<byte[]?>((w, x) => Maybe(w, x, v => Many(w, v, w.Write)), r => Many(r, r.ReadByte)),
-        Of<DateTime>((w, x) => w.Write(x.ToBinary()), r => DateTime.FromBinary(r.ReadInt64())),
-        Of<DateTimeOffset>(
-            (w, x) => { w.Write(x.Ticks); w.Write(x.Offset.Ticks); },
-            r => new DateTimeOffset(r.ReadInt64(), new TimeSpan(r.ReadInt64())))
-    ];
-
-    private static void Maybe<T>(BinaryWriter writer, T? value, Action<T> write) where T : class
+    /// <returns>How many rows there were.</returns>
+    public static int Write(BinaryWriter writer, FeedbackRows kept)
     {
-        writer.Write(value is not null);
-        if (value is not null)
-            write(value);
-    }
-
-    private static void Many<T>(BinaryWriter writer, T[] values, Action<T> write)
-    {
-        writer.Write(values.Length);
-        foreach (var value in values)
-            write(value);
-    }
-
-    private static T[]? Many<T>(BinaryReader reader, Func<T> read)
-    {
-        if (!reader.ReadBoolean())
-            return null;
-        var values = new T[Count(reader)];
-        for (int i = 0; i < values.Length; i++)
-            values[i] = read();
-        return values;
-    }
-
-    /// <summary>A count, which cannot be more than the bytes left, so that a damaged file does not ask for memory.</summary>
-    private static int Count(BinaryReader reader)
-    {
-        int count = reader.ReadInt32();
-        return count >= 0 && count <= reader.BaseStream.Length - reader.BaseStream.Position ? count : throw Damaged();
-    }
-
-    private static InvalidDataException Damaged() => new("A file of kept rows is damaged.");
-
-    public static void Write(BinaryWriter writer, FeedbackRows kept)
-    {
-        var rows = Materializer.Read(kept.Rows);
+        using var rows = kept.Rows.ToTable();
         int count = (int)rows.RowCount!.Value;
         writer.Write(Format);
         writer.Write(kept.Id);
         writer.Write(kept.At.UtcTicks);
         writer.Write(count);
-        writer.Write(rows.Schema.Columns.Count);
-        foreach (var column in rows.Schema.Columns)
+        writer.Write(rows.Schema.Count);
+        for (int c = 0; c < rows.Schema.Count; c++)
         {
-            int kind = Array.FindIndex(Kinds, k => k.Clr == column.Type.ClrType);
-            if (kind < 0)
-                throw new NotSupportedException(
-                    $"Column '{column.Name}' holds {column.Type.ClrType.Name}, which cannot be kept in a file.");
-            writer.Write(column.Name);
-            writer.Write((byte)kind);
-            writer.Write(column.Type.IsVector);
-            writer.Write(column.Type.Dimensions?.Count ?? -1);
-            foreach (int dimension in column.Type.Dimensions ?? [])
-                writer.Write(dimension);
-            var values = rows.Column(column.Name);
-            for (int i = 0; i < count; i++)
-                Kinds[kind].Write(writer, values, i);
+            var field = rows.Schema[c];
+            writer.Write(field.Name);
+            WriteType(writer, field.Name, field.Type);
+            foreach (var batch in rows.Batches)
+                for (int row = 0; row < batch.Rows; row++)
+                    WriteValue(writer, batch[c].GetValue(row), field.Type);
         }
 
         writer.Write(kept.Places?.Count ?? -1);
         foreach (int place in kept.Places ?? [])
             writer.Write(place);
+        return count;
     }
 
     public static (string Id, DateTimeOffset At, int Rows) ReadHeader(BinaryReader reader)
@@ -110,40 +48,201 @@ internal static class RowFile
     {
         var (id, at, count) = ReadHeader(reader);
         int columns = Count(reader);
-        var schema = new List<IColumn>(columns);
-        var values = new Dictionary<string, Array>(StringComparer.Ordinal);
-        for (int c = 0; c < columns; c++)
+        var fields = new DataField[columns];
+        var data = new ColumnData[columns];
+        try
         {
-            string name = reader.ReadString();
-            int kind = reader.ReadByte();
-            if (kind >= Kinds.Length)
-                throw Damaged();
-            bool vector = reader.ReadBoolean();
-            int dimensions = reader.ReadInt32();
-            int[]? shape = null;
-            if (dimensions >= 0)
+            for (int c = 0; c < columns; c++)
             {
-                shape = new int[Math.Min(dimensions, 16)];
-                for (int i = 0; i < shape.Length; i++)
-                    shape[i] = reader.ReadInt32();
+                string name = reader.ReadString();
+                var type = ReadType(reader, 0);
+                var values = new object?[count];
+                for (int i = 0; i < count; i++)
+                    values[i] = ReadValue(reader, type);
+                (fields[c], data[c]) = (new(name, type), ColumnData.FromArray(values, type));
             }
 
-            var array = Kinds[kind].Make(count);
-            for (int i = 0; i < count; i++)
-                Kinds[kind].Read(reader, array, i);
-            schema.Add(new Column(name, new FieldType(Kinds[kind].Clr, vector, shape)));
-            values[name] = array;
-        }
+            int places = reader.ReadInt32();
+            int[]? where = null;
+            if (places >= 0)
+            {
+                where = new int[Math.Min(places, count)];
+                for (int i = 0; i < where.Length; i++)
+                    where[i] = reader.ReadInt32();
+            }
 
-        int places = reader.ReadInt32();
-        int[]? where = null;
-        if (places >= 0)
+            var schema = new DataSchema(fields);
+            var table = Table.From(schema, [new ColumnBatch(schema, data, count)]);
+            data = [];
+            return new(id, at, table, where);
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException)
         {
-            where = new int[Math.Min(places, count)];
-            for (int i = 0; i < where.Length; i++)
-                where[i] = reader.ReadInt32();
+            throw Damaged();
         }
-
-        return new(id, at, Materializer.Create(new Schema(schema), values, count), where);
+        finally
+        {
+            foreach (var column in data)
+                column?.Dispose();
+        }
     }
+
+    // A kind is written by its number in DataKind, to which new ones are added at the end.
+    private static void WriteType(BinaryWriter writer, string column, DataType type)
+    {
+        writer.Write((byte)type.Kind);
+        switch (type.Kind)
+        {
+            case DataKind.Time:
+                writer.Write((byte)type.Unit);
+                break;
+            case DataKind.Timestamp:
+                writer.Write((byte)type.Unit);
+                writer.Write(type.TimeZone ?? "");
+                break;
+            case DataKind.Decimal:
+                writer.Write(type.Precision);
+                writer.Write(type.Scale);
+                break;
+            case DataKind.Categorical:
+                writer.Write(type.Categories!.Count);
+                for (int i = 0; i < type.Categories.Count; i++)
+                    writer.Write(type.Categories[i]);
+                break;
+            case DataKind.Vector:
+                writer.Write(type.Shape.Count);
+                foreach (int length in type.Shape)
+                    writer.Write(length);
+                WriteType(writer, column, type.Element!);
+                break;
+            case DataKind.List:
+                WriteType(writer, column, type.Element!);
+                break;
+            case DataKind.Sparse or DataKind.Struct or DataKind.Map or DataKind.Large:
+                throw new NotSupportedException($"Column '{column}' holds {type}, which cannot be kept.");
+        }
+    }
+
+    private static DataType ReadType(BinaryReader reader, int depth)
+    {
+        if (depth > MostNested)
+            throw Damaged();
+        var kind = (DataKind)reader.ReadByte();
+        switch (kind)
+        {
+            case DataKind.Bool: return DataType.Bool;
+            case DataKind.Int8: return DataType.Int8;
+            case DataKind.Int16: return DataType.Int16;
+            case DataKind.Int32: return DataType.Int32;
+            case DataKind.Int64: return DataType.Int64;
+            case DataKind.UInt8: return DataType.UInt8;
+            case DataKind.UInt16: return DataType.UInt16;
+            case DataKind.UInt32: return DataType.UInt32;
+            case DataKind.UInt64: return DataType.UInt64;
+            case DataKind.Float16: return DataType.Float16;
+            case DataKind.Float32: return DataType.Float32;
+            case DataKind.Float64: return DataType.Float64;
+            case DataKind.Date: return DataType.Date;
+            case DataKind.Uuid: return DataType.Uuid;
+            case DataKind.Text: return DataType.Text;
+            case DataKind.Bytes: return DataType.Bytes;
+            case DataKind.Time: return DataType.Time((TimeUnit)reader.ReadByte());
+            case DataKind.Timestamp:
+                var unit = (TimeUnit)reader.ReadByte();
+                var zone = reader.ReadString();
+                return DataType.Timestamp(unit, zone.Length == 0 ? null : zone);
+            case DataKind.Decimal: return DataType.Decimal(reader.ReadInt32(), reader.ReadInt32());
+            case DataKind.Categorical:
+                var values = new string[Count(reader)];
+                for (int i = 0; i < values.Length; i++)
+                    values[i] = reader.ReadString();
+                return DataType.Categorical(new CategoryMap(values));
+            case DataKind.Vector:
+                var shape = new int[Math.Min(Count(reader), 16)];
+                for (int i = 0; i < shape.Length; i++)
+                    shape[i] = reader.ReadInt32();
+                return DataType.Vector(ReadType(reader, depth + 1), shape);
+            case DataKind.List: return DataType.List(ReadType(reader, depth + 1));
+            default: throw Damaged();
+        }
+    }
+
+    // Whether it is there, and then what it holds.
+    private static void WriteValue(BinaryWriter writer, object? value, DataType type)
+    {
+        writer.Write(value is not null);
+        switch (value)
+        {
+            case null: break;
+            case bool v: writer.Write(v); break;
+            case sbyte v: writer.Write(v); break;
+            case short v: writer.Write(v); break;
+            case int v: writer.Write(v); break;
+            case long v: writer.Write(v); break;
+            case byte v: writer.Write(v); break;
+            case ushort v: writer.Write(v); break;
+            case uint v: writer.Write(v); break;
+            case ulong v: writer.Write(v); break;
+            case Half v: writer.Write(v); break;
+            case float v: writer.Write(v); break;
+            case double v: writer.Write(v); break;
+            case decimal v: writer.Write(v); break;
+            case string v: writer.Write(v); break;
+            case Guid v: writer.Write(v.ToByteArray()); break;
+            case DateOnly v: writer.Write(v.DayNumber); break;
+            case TimeOnly v: writer.Write(v.Ticks); break;
+            case DateTime v: writer.Write(v.ToBinary()); break;
+            case byte[] v when type.Kind == DataKind.Bytes:
+                writer.Write(v.Length);
+                writer.Write(v);
+                break;
+            case Array v:
+                writer.Write(v.Length);
+                foreach (var item in v)
+                    WriteValue(writer, item, type.Element!);
+                break;
+        }
+    }
+
+    private static object? ReadValue(BinaryReader reader, DataType type)
+    {
+        if (!reader.ReadBoolean())
+            return null;
+        switch (type.Kind)
+        {
+            case DataKind.Bool: return reader.ReadBoolean();
+            case DataKind.Int8: return reader.ReadSByte();
+            case DataKind.Int16: return reader.ReadInt16();
+            case DataKind.Int32: return reader.ReadInt32();
+            case DataKind.Int64: return reader.ReadInt64();
+            case DataKind.UInt8: return reader.ReadByte();
+            case DataKind.UInt16: return reader.ReadUInt16();
+            case DataKind.UInt32: return reader.ReadUInt32();
+            case DataKind.UInt64: return reader.ReadUInt64();
+            case DataKind.Float16: return reader.ReadHalf();
+            case DataKind.Float32: return reader.ReadSingle();
+            case DataKind.Float64: return reader.ReadDouble();
+            case DataKind.Decimal: return reader.ReadDecimal();
+            case DataKind.Text or DataKind.Categorical: return reader.ReadString();
+            case DataKind.Uuid: return new Guid(reader.ReadBytes(16));
+            case DataKind.Date: return DateOnly.FromDayNumber(reader.ReadInt32());
+            case DataKind.Time: return new TimeOnly(reader.ReadInt64());
+            case DataKind.Timestamp: return DateTime.FromBinary(reader.ReadInt64());
+            case DataKind.Bytes: return reader.ReadBytes(Count(reader));
+            default:
+                var items = new object?[Count(reader)];
+                for (int i = 0; i < items.Length; i++)
+                    items[i] = ReadValue(reader, type.Element!);
+                return items;
+        }
+    }
+
+    /// <summary>A count, which cannot be more than the bytes left, so that a damaged file does not ask for memory.</summary>
+    private static int Count(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
+        return count >= 0 && count <= reader.BaseStream.Length - reader.BaseStream.Position ? count : throw Damaged();
+    }
+
+    private static InvalidDataException Damaged() => new("A file of kept rows is damaged.");
 }

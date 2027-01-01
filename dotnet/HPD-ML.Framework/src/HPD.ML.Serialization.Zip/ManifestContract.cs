@@ -7,17 +7,6 @@ using HPD.ML.Core;
 /// <summary>A model's contract as the manifest holds it.</summary>
 internal static class ManifestContract
 {
-    // Each with its array type, so that no type is made while the program runs.
-    private static readonly (Type Value, Type Array)[] Types =
-    [
-        (typeof(float), typeof(float[])), (typeof(double), typeof(double[])), (typeof(decimal), typeof(decimal[])),
-        (typeof(bool), typeof(bool[])), (typeof(string), typeof(string[])), (typeof(sbyte), typeof(sbyte[])),
-        (typeof(byte), typeof(byte[])), (typeof(short), typeof(short[])), (typeof(ushort), typeof(ushort[])),
-        (typeof(int), typeof(int[])), (typeof(uint), typeof(uint[])), (typeof(long), typeof(long[])),
-        (typeof(ulong), typeof(ulong[])), (typeof(DateTime), typeof(DateTime[])),
-        (typeof(DateTimeOffset), typeof(DateTimeOffset[]))
-    ];
-
     public static List<ManifestOperation> Write(ModelContract? contract)
         => contract is null
             ? throw new InvalidOperationException(
@@ -26,8 +15,8 @@ internal static class ManifestContract
             : [.. contract.Operations.Select(o => new ManifestOperation
             {
                 Name = o.Name,
-                Inputs = [.. o.Inputs.Columns.Select(Column)],
-                Outputs = [.. o.Outputs.Columns.Select(Column)],
+                Inputs = [.. o.Inputs.Fields.Select(f => Column(f.Name, f.Type))],
+                Outputs = [.. o.Outputs.Fields.Select(f => Column(f.Name, f.Type))],
                 Settings = [.. o.Settings.Select(Setting)],
                 Stateful = o.Stateful,
                 Details = [.. o.Details.Select(d => new ManifestDetail
@@ -92,33 +81,71 @@ internal static class ManifestContract
         };
     }
 
-    private static ManifestColumn Column(IColumn column)
+    // A type by its kind and what that kind needs. The values of a vector, list or the like are a column without a name.
+    private static ManifestColumn Column(string? name, DataType type) => new()
     {
-        var clr = column.Type.ClrType;
-        var value = clr.IsArray ? clr.GetElementType()! : clr;
-        if (Types.All(t => t.Value != value))
-            throw new InvalidOperationException(
-                $"Column '{column.Name}' holds {clr.Name}, which cannot be written in a model file.");
-        return new()
-        {
-            Name = column.Name,
-            Type = value.Name,
-            Array = clr.IsArray,
-            Vector = column.Type.IsVector,
-            Dimensions = column.Type.Dimensions?.ToList()
-        };
-    }
+        Name = name,
+        Type = type.Kind.ToString(),
+        Unit = type.Kind is DataKind.Time or DataKind.Timestamp ? type.Unit.ToString() : null,
+        TimeZone = type.TimeZone,
+        Precision = type.Kind == DataKind.Decimal ? type.Precision : null,
+        Scale = type.Kind == DataKind.Decimal ? type.Scale : null,
+        Shape = type.Kind == DataKind.Vector ? [.. type.Shape] : null,
+        Size = type.Kind == DataKind.Sparse ? type.Size : null,
+        Element = type.Element is null ? null : Column(null, type.Element),
+        Fields = type.Kind == DataKind.Struct ? [.. type.Fields.Select(f => Column(f.Name, f.Type))] : null,
+        Categories = type.Categories is { } map ? [.. Enumerable.Range(0, map.Count).Select(i => map[i])] : null
+    };
 
-    private static Schema Schema(List<ManifestColumn>? columns)
-        => new([.. (columns ?? throw Damaged("an operation has no columns")).Select(c =>
+    private static DataSchema Schema(List<ManifestColumn>? columns)
+        => new((columns ?? throw Damaged("an operation has no columns"))
+            .Select(c => new DataField(c.Name ?? throw Damaged("a column has no name"), Type(c))).ToArray());
+
+    private static DataType Type(ManifestColumn column)
+    {
+        var kind = Named<DataKind>(column.Type);
+        try
         {
-            var (value, array) = Types.FirstOrDefault(t => t.Value.Name == c.Type);
-            if (value is null)
-                throw Damaged($"'{c.Type}' is not a type of column");
-            return (IColumn)new Core.Column(
-                c.Name ?? throw Damaged("a column has no name"),
-                new FieldType(c.Array ? array : value, c.Vector, c.Dimensions?.ToArray()));
-        })]);
+            return kind switch
+            {
+                DataKind.Bool => DataType.Bool,
+                DataKind.Int8 => DataType.Int8,
+                DataKind.Int16 => DataType.Int16,
+                DataKind.Int32 => DataType.Int32,
+                DataKind.Int64 => DataType.Int64,
+                DataKind.UInt8 => DataType.UInt8,
+                DataKind.UInt16 => DataType.UInt16,
+                DataKind.UInt32 => DataType.UInt32,
+                DataKind.UInt64 => DataType.UInt64,
+                DataKind.Float16 => DataType.Float16,
+                DataKind.Float32 => DataType.Float32,
+                DataKind.Float64 => DataType.Float64,
+                DataKind.Date => DataType.Date,
+                DataKind.Uuid => DataType.Uuid,
+                DataKind.Text => DataType.Text,
+                DataKind.Bytes => DataType.Bytes,
+                DataKind.Time => DataType.Time(Named<TimeUnit>(column.Unit)),
+                DataKind.Timestamp => DataType.Timestamp(Named<TimeUnit>(column.Unit), column.TimeZone),
+                DataKind.Decimal => DataType.Decimal(column.Precision ?? 0, column.Scale ?? 0),
+                DataKind.Vector => DataType.Vector(Element(), column.Shape ?? []),
+                DataKind.Sparse => DataType.Sparse(Element(), column.Size ?? 0),
+                DataKind.List => DataType.List(Element()),
+                DataKind.Large => DataType.Large(Element()),
+                DataKind.Struct => DataType.Struct((column.Fields ?? throw Damaged("a struct has no fields"))
+                    .Select(f => new DataField(f.Name ?? throw Damaged("a field has no name"), Type(f))).ToArray()),
+                DataKind.Map => Element() is { Kind: DataKind.Struct, Fields.Count: 2 } entry
+                    ? DataType.Map(entry.Fields[0].Type, entry.Fields[1].Type)
+                    : throw Damaged("a map has no keys and values"),
+                _ => DataType.Categorical(new CategoryMap(column.Categories ?? throw Damaged("a categorical column has no values")))
+            };
+        }
+        catch (ArgumentException error)
+        {
+            throw Damaged($"the type of a column is not one: {error.Message.TrimEnd('.')}");
+        }
+
+        DataType Element() => Type(column.Element ?? throw Damaged($"a {kind} says nothing of its values"));
+    }
 
     private static InvalidOperationException Damaged(string problem)
         => new($"The model file cannot be read: {problem}.");

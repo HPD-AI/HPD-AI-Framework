@@ -263,17 +263,9 @@ public sealed class CachesOnMeshTests : IDisposable
         using var used = Engine.Use(_engine);
         var random = new Random(1);
         float[][] features = [.. Enumerable.Range(0, 30).Select(_ => Made.Numbers(random, 4))];
-        var rows = new InMemoryDataHandle(
-            new Schema([new Column("Features", FieldType.Vector<float>(4)), new Column("Amount", FieldType.Scalar<float>())], default),
-            new Dictionary<string, Array> { ["Features"] = features, ["Amount"] = features.Select(f => f[0] - 2 * f[1]).ToArray() });
-        float[] Scores(IModel model)
-        {
-            using var cursor = model.Transform.Apply(rows).GetCursor(["Score"]);
-            var scores = new List<float>();
-            while (cursor.MoveNext())
-                scores.Add(cursor.Current.GetValue<float>("Score"));
-            return [.. scores];
-        }
+        var rows = Made.Table(
+            ("Features", DataType.Vector(DataType.Float32, 4), features), ("Amount", DataType.Float32, features.Select(f => f[0] - 2 * f[1]).ToArray()));
+        float[] Scores(IModel model) => Made.Scores(model.Transform.Apply(rows));
 
         foreach (int devices in Counts)
         {
@@ -308,11 +300,7 @@ public sealed class CachesOnMeshTests : IDisposable
             });
             await models.LoadAsync("amount", path);
             var answer = await models["amount"].PredictAsync(rows);
-            using var cursor = answer.Rows.GetCursor(["Score"]);
-            var served = new List<float>();
-            while (cursor.MoveNext())
-                served.Add(cursor.Current.GetValue<float>("Score"));
-            Near.Check(expected, [.. served], 1e-5f, "served");
+            Near.Check(expected, Made.Scores(answer.Rows), 1e-5f, "served");
             Assert.Equal(["amount"], given);
         }
     }

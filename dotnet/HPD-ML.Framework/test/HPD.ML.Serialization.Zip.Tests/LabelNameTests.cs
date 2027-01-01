@@ -48,7 +48,7 @@ public class LabelNameTests
     public async Task ALabelNamedLikeAnOutputColumn_IsRefusedBeforeTheDataIsRead(string name)
     {
         var create = Learners[name];
-        var added = create("Y").GetOutputSchema(Unreadable("Y").Schema).Columns.Select(c => c.Name).Except(["Inputs", "Y"]).ToList();
+        var added = create("Y").GetOutputSchema(Unreadable("Y").Schema).Fields.Select(c => c.Name).Except(["Inputs", "Y"]).ToList();
         Assert.Contains("Score", added);
 
         foreach (string label in added)
@@ -66,10 +66,9 @@ public class LabelNameTests
     {
         var data = new ColumnRenameTransform("Target", "Score").Apply(Data.Table(100, seed: 1));
         var model = (new ColumnRenameTransform("Score", "Truth") | new OrdinaryLeastSquaresLearner("Truth", "Inputs")).Fit(data);
-        Assert.Equal(["Truth", "Score"], model.Apply(data).Schema.Columns.Select(c => c.Name).Where(n => n is "Truth" or "Score"));
+        Assert.Equal(["Truth", "Score"], model.Apply(data).Schema.Fields.Select(c => c.Name).Where(n => n is "Truth" or "Score"));
     }
 
-    private static IDataHandle Unreadable(string label) => new CursorDataHandle(
-        InMemoryDataHandle.FromColumns(("Inputs", new[] { new float[] { 1, 2 } }), (label, new float[] { 1 })).Schema,
-        _ => throw new NotSupportedException("The data was read."));
+    private static IDataHandle Unreadable(string label) => new Unreadable(
+        Table.From(("Inputs", new[] { new float[] { 1, 2 } }), (label, new float[] { 1 })).Schema);
 }

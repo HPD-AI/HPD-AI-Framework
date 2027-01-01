@@ -163,7 +163,7 @@ public class TransformRoundTripTests
         };
         var loaded = Assert.IsType<LinearModelParameters>(
             RoundTrip.SaveAndLoad(new Model(new LinearScoringTransform(parameters), parameters,
-                new Schema([new Column("Features", FieldType.Vector<float>(2))]))).Parameters);
+                new DataSchema(new DataField("Features", DataType.Vector(DataType.Float32, 2))))).Parameters);
         Assert.Equal(parameters.Weights, loaded.Weights);
         Assert.Equal(parameters.Bias, loaded.Bias);
         Assert.Equal(parameters.FeatureNames, loaded.FeatureNames);
@@ -175,7 +175,7 @@ public class TransformRoundTripTests
     {
         var parameters = new SsaModelParameters(3, 40, 2, [0.1, 0.2], [1, 2, 3, 4, 5, 6], [9, 8], [0.5, 0.25], 1.5);
         var loaded = Assert.IsType<SsaModelParameters>(
-            RoundTrip.SaveAndLoad(new Model(new SsaForecaster(parameters), parameters, new Schema([new Column("Value", FieldType.Scalar<float>())]))).Parameters);
+            RoundTrip.SaveAndLoad(new Model(new SsaForecaster(parameters), parameters, new DataSchema(new DataField("Value", DataType.Float32)))).Parameters);
         Assert.Equal((3, 40, 2), (loaded.WindowSize, loaded.SeriesLength, loaded.Rank));
         Assert.Equal(parameters.AutoRegressiveCoefficients, loaded.AutoRegressiveCoefficients);
         Assert.Equal(parameters.Eigenvectors, loaded.Eigenvectors);
@@ -210,7 +210,7 @@ public class TransformRoundTripTests
     public void PreparationParameters_RoundTrip()
     {
         T Parameters<T>(T value) where T : ILearnedParameters
-            => Assert.IsType<T>(RoundTrip.SaveAndLoad(new Model(new ColumnCopyTransform("a", "b"), value, new Schema([new Column("a", FieldType.Scalar<float>())]))).Parameters);
+            => Assert.IsType<T>(RoundTrip.SaveAndLoad(new Model(new ColumnCopyTransform("a", "b"), value, new DataSchema(new DataField("a", DataType.Float32)))).Parameters);
 
         var range = Parameters(new NormalizationParameters([0.1f, 2f], [0.7f, 3f]));
         Assert.Equal([0.1f, 2f], range.Min);
