@@ -10,7 +10,9 @@ namespace HPD.Agent.ToolHarness.Browser;
 /// <remarks>
 /// An agent with a browser has the browser's internet, whatever its own sandbox allows. The limit belongs here:
 /// <c>new ChromeBrowser { Sandbox = new() { Folders = [], Internet = SandboxInternet.Only("*.example.com") } }</c>.
-/// It holds for scripts, redirects and downloads too.
+/// It holds for scripts, redirects and downloads too. An environment that says nothing of the internet has none, and then its browser has
+/// none either.
+/// <para>On macOS and Windows it needs an environment that is a container or a virtual machine. On the machine itself it does not start yet.</para>
 /// </remarks>
 public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
 {
@@ -104,7 +106,8 @@ public sealed record ChromeBrowser : ServiceDefinition<IBrowser>
                 return refused.Message.Contains("process_singleton", StringComparison.Ordinal) && refused.Message.Contains("Permission denied", StringComparison.Ordinal)
                     ? "full Chrome needs Unix sockets, which a sandbox on this machine does not have together with all of the internet. Install chrome-headless-shell, "
                         + "or name the domains the browser may reach: Sandbox = new() { Folders = [], Internet = SandboxInternet.Only(...) }."
-                    : refused.Message;
+                    : OperatingSystem.IsLinux() ? refused.Message
+                    : $"{refused.Message} Chrome does not start in a sandbox on this system itself yet; use an environment that is a container or a virtual machine.";
             }
             catch (SandboxRequestException) { }
         }
