@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>hpd-sandbox-helper</AssemblyName>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><IsPackable>false</IsPackable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CA1416;CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" /></ItemGroup>
+</Project>
