@@ -58,6 +58,7 @@ public sealed class TexLabLanguageServer;
 [LanguageServerRootMarkers("stack.yaml", "cabal.project", "hie.yaml", "package.yaml", "*.cabal")]
 [LanguageServerExecutable("haskell-language-server-wrapper")]
 [LanguageServerArguments("--lsp")]
+[LanguageServerTraits(LanguageServerTraits.PausesWhileItLoads)]
 public sealed class HaskellLanguageServer;
 
 /// <summary>Provides OCaml language intelligence.</summary>

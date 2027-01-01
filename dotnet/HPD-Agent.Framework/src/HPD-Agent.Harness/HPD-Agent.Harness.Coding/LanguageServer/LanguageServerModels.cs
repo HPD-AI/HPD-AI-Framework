@@ -200,6 +200,15 @@ public enum LanguageServerTraits
     /// servers log errors that mean nothing for the file, so those are not passed on.
     /// </summary>
     TellsWhenItCannotCheck = 16,
+
+    /// <summary>
+    /// It publishes at once that a file it can parse has no errors, and the compiler's errors after a build, which it announces in its log and ends
+    /// with a telemetry event, both as ElixirLS does. A build is work that is waited for.
+    /// </summary>
+    TellsOfItsBuilds = 32,
+
+    /// <summary>It is silent for seconds before and between the steps of loading the project, and finds no errors until it has done all of them.</summary>
+    PausesWhileItLoads = 64,
 }
 
 public sealed record LanguageServerLaunchDescriptor

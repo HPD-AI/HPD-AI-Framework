@@ -48,7 +48,7 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
-    public async Task AServer_GetsAPlaceForItsCache_WhenTheUsualOneCannotBeWritten()
+    public async Task AServer_GetsAPlaceForGosCache_WhenTheUsualOneCannotBeWritten()
     {
         if (OperatingSystem.IsWindows())
             return; // the harness asks a shell, which only the other systems have
@@ -56,13 +56,63 @@ public sealed class LanguageServerEnvironmentProcessTests
         {
             if (method is "initialize" or "shutdown")
                 server.Answer(message, method == "initialize" ? """{"capabilities":{}}""" : "null");
-        }) { Prints = "/tmp/hpd-cache\n" };
+        }) { Prints = "/tmp/hpd-go-build\n" };
         await using var client = Client(Binding(servers));
 
         await client.StartAsync(CancellationToken.None);
 
         servers.Started.Single().Spec.Command.Environment.Should()
-            .Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build");
+            .Contain("GOCACHE", "/tmp/hpd-go-build").And.NotContainKey("XDG_CACHE_HOME");
+    }
+
+    [Theory]
+    [InlineData("build", null)]
+    [InlineData("build_error", "The packages are missing.")]
+    public async Task AServer_ThatTellsOfItsBuilds_IsWaitedForUntilTheBuildIsOver(string ends, string? trouble)
+    {
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method != "textDocument/didChange")
+                return;
+            Publish(server, version: 1, "");
+            server.Send("""{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"Starting build with MIX_ENV: test"}}""");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(3000);
+                server.Send($$$$"""{"jsonrpc":"2.0","method":"telemetry/event","params":{"name":"{{{{ends}}}}","properties":{"elixir_ls.build_error":"{{{{trouble}}}}"}}}""");
+                if (trouble is null)
+                    Publish(server, version: 1, Error);
+            });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.TellsOfItsBuilds);
+        await OpenAsync(service);
+        await ChangeAsync(service, version: 1);
+
+        var diagnostics = await AskAsync(service, version: 1);
+
+        diagnostics.Should().NotContain(static set => set.Partial);
+        diagnostics.SelectMany(static set => set.Diagnostics).Should().HaveCount(trouble is null ? 1 : 0);
+        diagnostics.Should().OnlyContain(set => set.Trouble == trouble);
+    }
+
+    [Fact]
+    public async Task AServer_ThatPausesWhileItLoads_IsNotTakenAsDoneInAPause()
+    {
+        var servers = FakeLanguageServer.ThatStarts(static (server, method, message) =>
+        {
+            if (method != "textDocument/didOpen")
+                return;
+            Publish(server, version: 0, "");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(3500);
+                Publish(server, version: 0, Error);
+            });
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.PausesWhileItLoads);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
     }
 
     public static TheoryData<string> DeclaredServers => [.. new GeneratedLanguageServerRegistryProvider().GetAll().Select(static server => server.Id)];
@@ -348,6 +398,30 @@ public sealed class LanguageServerEnvironmentProcessTests
         await OpenAsync(service);
 
         (await AskAsync(service, version: 0)).SelectMany(static set => set.Diagnostics).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AServer_ThatDoesNotAnswerTheLastQuestion_IsNotTakenAtItsWordFromBefore()
+    {
+        var asked = 0;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method != "textDocument/diagnostic" || Interlocked.Increment(ref asked) > 1)
+                return;
+            server.Answer(message, """{"kind":"full","items":[]}""");
+            server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"begin","title":"Reading"}}}""");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(300);
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"read","value":{"kind":"end"}}}""");
+            });
+        }, Pulls);
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        var diagnostics = await service.GetDiagnosticsAsync(Question(version: 0) with { RequestTimeout = TimeSpan.FromMilliseconds(2100) });
+
+        diagnostics.Should().Contain(static set => set.Partial);
     }
 
     [Fact]

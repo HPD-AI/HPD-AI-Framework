@@ -181,7 +181,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             pair => pair.Key,
             pair => (string?)pair.Value,
             StringComparer.Ordinal);
-        foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
+        foreach (var (name, value) in await EnvironmentPrograms.GoCacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
             environment.TryAdd(name, value);
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
@@ -480,6 +480,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var askedForItsOwnWork = false;
         DateTimeOffset? pushedAt = null;
         var pulled = false;
+        var unanswered = false;
         while (true)
         {
             var now = DateTimeOffset.UtcNow;
@@ -497,6 +498,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                     ? await RequestWorkspaceDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false)
                     : await RequestDocumentDiagnosticsAsync(request, cancellationToken).ConfigureAwait(false);
                 pulled |= pull.MatchedRequestedDocument;
+                unanswered = pull.Refused;
                 now = answeredAt = DateTimeOffset.UtcNow;
                 // A server that is still busy with the last change refuses, and is asked again.
                 askAgainAt = pull.Refused ? now + AskAgainAfter : DateTimeOffset.MaxValue;
@@ -510,7 +512,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             var working = IsWorking(request, answered);
             var workEnded = _done is [.., var last] ? last.Ended : DateTimeOffset.MinValue;
             var quiet = Quiet(request, pulled, pushedAt);
-            if (answered && (!working || HasErrors(request)) && now - Later(workEnded, pulled ? request.StartedAt : pushedAt ?? now) >= quiet)
+            if (answered && (!working && !unanswered || HasErrors(request)) && now - Later(workEnded, pulled ? request.StartedAt : pushedAt ?? now) >= quiet)
             {
                 _ready |= !working;
                 return Answers(request);
@@ -519,12 +521,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             // After its work it has the time again to say what it found, but not without end when it always begins anew.
             var workLimit = _ready ? WorkLimit : FirstWorkLimit;
             var since = working ? started : Later(started, workEnded);
-            if (now - since >= (working ? workLimit : request.Timeout) || now - started >= workLimit + request.Timeout)
+            var patience = PausesNow && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
+            if (now - since >= (working ? workLimit : patience) || now - started >= workLimit + patience)
             {
                 _ready |= working;
                 if (working)
                     _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
-                return answered && !working && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);
+                return answered && !working && !unanswered && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);
             }
             await Task.Delay(LookAfter, cancellationToken).ConfigureAwait(false);
         }
@@ -541,6 +544,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private TimeSpan Quiet(LanguageServerDiagnosticRequest request, bool pulled, DateTimeOffset? pushedAt) =>
         !pulled && LastSaysTheSameAsBefore(request) is { } last && OldAnswerQuiet(last, last.ReceivedAt - pushedAt >= request.Debounce) is { } quiet ? quiet
         : HasErrors(request) ? request.Debounce
+        : PausesNow ? LongFirstQuiet
         : !_ready ? FirstQuiet
         : pulled || Finds(request) ? request.Debounce
         : NothingFoundQuiet;
@@ -552,6 +556,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         _launchDescriptor.Traits.HasFlag(LanguageServerTraits.RepeatsOldDiagnostics) ? twice ? null : TimeSpan.MaxValue
         : last.Diagnostics.Count > 0 ? OldErrorsQuiet
         : null;
+
+    private bool PausesNow => !_ready && _launchDescriptor.Traits.HasFlag(LanguageServerTraits.PausesWhileItLoads);
 
     private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
 
@@ -575,6 +581,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private static readonly TimeSpan WorkLimit = TimeSpan.FromSeconds(20);
     // While a server reads the project, one piece of work often follows the last after a moment.
     private static readonly TimeSpan FirstQuiet = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LongFirstQuiet = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LongFirstPause = TimeSpan.FromSeconds(15);
     // Some publish what they find in steps, the syntax before the types, so nothing found may not be the last word.
     private static readonly TimeSpan NothingFoundQuiet = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan OldErrorsQuiet = TimeSpan.FromSeconds(2);
@@ -1132,11 +1140,33 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 _work.TryAdd(token, DateTimeOffset.MinValue);
                 break;
             case "end":
-                _work.TryRemove(token, out var began);
-                _done = [.. _done.TakeLast(15), (_announced.TryRemove(token, out var announced) ? announced : began, DateTimeOffset.UtcNow)];
+                EndWork(token);
                 break;
         }
     }
+
+    private void EndWork(string token)
+    {
+        _work.TryRemove(token, out var began);
+        _done = [.. _done.TakeLast(15), (_announced.TryRemove(token, out var announced) ? announced : began, DateTimeOffset.UtcNow)];
+    }
+
+    private void HandleBuild(string method, JsonNode? parameters)
+    {
+        const string Build = "build";
+        if (method == LanguageProtocolDescriptors.LogMessageNotification.Method &&
+            parameters?["message"]?.ToString().StartsWith("Starting build", StringComparison.Ordinal) == true)
+            _work[Build] = DateTimeOffset.UtcNow;
+        else if (method == "telemetry/event" && parameters?["name"]?.ToString() is "build" or "build_error")
+        {
+            // A build that did not take place, for example without the project's packages, leaves every file without errors.
+            _trouble = Shortened(parameters["properties"]?["elixir_ls.build_error"]?.ToString());
+            EndWork(Build);
+        }
+    }
+
+    private static string? Shortened(string? trouble) =>
+        trouble?.Trim() is not { Length: > 0 } text ? null : text.Length <= MaxTrouble ? text : text[..MaxTrouble] + "...";
 
     private void HandleNotification(string method, JsonNode? parameters)
     {
@@ -1148,11 +1178,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) &&
             (method == LanguageProtocolDescriptors.LogMessageNotification.Method || method == LanguageProtocolDescriptors.ShowMessageNotification.Method) &&
             parameters?["type"]?.GetValue<int>() == 1 /* an error */ &&
-            parameters["message"]?.GetValue<string>().Trim() is { Length: > 0 } trouble)
+            Shortened(parameters["message"]?.ToString()) is { } trouble)
         {
-            _trouble = trouble.Length <= MaxTrouble ? trouble : trouble[..MaxTrouble] + "...";
+            _trouble = trouble;
             return;
         }
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsOfItsBuilds))
+            HandleBuild(method, parameters);
         if (method != LanguageProtocolDescriptors.PublishDiagnosticsNotification.Method)
             return;
 

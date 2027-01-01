@@ -104,24 +104,23 @@ internal static class EnvironmentPrograms
         return null;
     }
 
-    // A sandbox on the user's own machine may read the home directory and not write there. The other place is the sandbox's own.
+    // A sandbox on the user's own machine may be able to read the home directory and not write there. The other place is the sandbox's own.
     private const string CacheScript = """
         home=${XDG_CACHE_HOME:-$HOME/.cache}
         mkdir -p "$home" 2>/dev/null && [ -w "$home" ] && exit 0
-        own=${TMPDIR:-/tmp}; own=${own%/}/hpd-cache
+        own=${TMPDIR:-/tmp}; own=${own%/}/hpd-go-build
         mkdir -p "$own" && printf '%s\n' "$own"
         """;
 
     /// <summary>
-    /// The variables that give a program a place for its cache, when the usual one cannot be written; none when it can. Compilers, and the language
-    /// servers and debuggers that use them, fail without one.
+    /// The variable that gives Go a place for its cache, when the usual one cannot be written; none when it can. Go compiles nothing without one,
+    /// also for its language server and debugger. Other programs are not sent elsewhere: some have their own parts in the usual place.
     /// </summary>
-    internal static async ValueTask<IReadOnlyDictionary<string, string>> CacheVariablesAsync(
+    internal static async ValueTask<IReadOnlyDictionary<string, string>> GoCacheVariablesAsync(
         RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
-            // Go asks for its own on macOS.
-            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["XDG_CACHE_HOME"] = cache, ["GOCACHE"] = cache + "/go-build" }
+            ? new Dictionary<string, string>(StringComparer.Ordinal) { ["GOCACHE"] = cache }
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
     // Whichever of these the environment has can tell. Without any it stays open, and the program finds out by itself.

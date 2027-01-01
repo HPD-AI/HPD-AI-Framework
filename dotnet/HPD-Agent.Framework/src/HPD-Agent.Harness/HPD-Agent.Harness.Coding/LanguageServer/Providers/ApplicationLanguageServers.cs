@@ -52,7 +52,7 @@ public sealed class JavaLanguageServer;
 [LanguageServerRootMarkers("build.gradle", "build.gradle.kts", "pom.xml", "settings.gradle", "settings.gradle.kts")]
 [LanguageServerExecutable("kotlin-lsp")]
 [LanguageServerArguments("--stdio")]
-[LanguageServerTraits(LanguageServerTraits.TellsWhenItCannotCheck)]
+[LanguageServerTraits(LanguageServerTraits.TellsWhenItCannotCheck | LanguageServerTraits.PausesWhileItLoads)]
 public sealed class KotlinLanguageServer;
 
 /// <summary>Provides Scala language intelligence through Metals.</summary>
@@ -114,6 +114,7 @@ public sealed class PhpactorLanguageServer;
 [LanguageServerExtensions(".ex", ".exs", ".heex", ".eex")]
 [LanguageServerRootMarkers("mix.exs", "mix.lock")]
 [LanguageServerExecutable("elixir-ls")]
+[LanguageServerTraits(LanguageServerTraits.TellsOfItsBuilds)]
 public sealed class ElixirLanguageServer;
 
 /// <summary>Provides alternative Elixir language intelligence through Expert.</summary>

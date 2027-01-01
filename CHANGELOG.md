@@ -223,6 +223,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 - `gdb` starts reliably: breakpoints could be sent before its answer to the first request was taken in, and the start failed.
 - A program that stops while the agent asks for its threads stays stopped. The debugger's answer could be older than the stop, and the thread that had stopped was forgotten for good.
 - A model that calls an open tool group again, such as `CodingToolHarness`, is told so and which tools to call. Its call was taken out of the messages it sees, so that it made the same call again and again.
+- The language servers `jdtls`, `kotlin-lsp`, `haskell-language-server` and `elixir-ls` work in a sandbox, now that it can write in the home folder. Where the home folder can only be read, `GOCACHE` is set as before and `XDG_CACHE_HOME` no longer: it kept `elixir-ls` from its own parts.
+- A language server that does not answer the last question about a file in time is no longer taken at its word from before, which could be "no errors" from a time when it still read the project.
+- `elixir-ls` is waited for until its build is over, and the agent is told when there was none, for example without the project's packages (`LanguageServerTraits.TellsOfItsBuilds`). `kotlin-lsp` and `haskell-language-server` may pause while they load the project (`PausesWhileItLoads`).
 - `kotlin-lsp` no longer passes a file as free of errors when it could not load the project: the agent is told what the server said (`LanguageServerTraits.TellsWhenItCannotCheck`).
 - A breakpoint that is set while the program is stopped may be named by a path in the project, as at the start. The debugger was given `main.rb` as it was, and found no such file.
 - `stopOnEntry` stops a Ruby program, which ran to its end before, and a Go program in its `main`, where before there was nothing to look at.
