@@ -6,6 +6,7 @@ name: Coding tools on other systems
 on:
   push:
     branches: [hpd/coding-tools-check]
+    paths: ['dotnet/HPD-Agent.Framework/test/HPD-Agent.Harness.Coding.Tests/RealTools/**']
 
 permissions:
   contents: read
