@@ -140,7 +140,7 @@ public sealed record WebRtcCallOptions : RtpCallOptions
 /// all and ends with end-of-candidates. Remote candidates may come in the description or later through
 /// <see cref="AddRemoteCandidateAsync"/>. The sent voice carries the RFC 6464 audio level and the MID header extension when the
 /// peer negotiates them, and is resent on NACK when negotiated. <see cref="PeerConnection"/> and
-/// <see cref="RtpCall.Pipeline"/> expose the running connection and audio pipeline.
+/// <see cref="RtpCall.GetPipeline"/> expose the running connection and audio pipelines.
 /// </para>
 /// </remarks>
 public sealed class WebRtcCall : RtpCall
