@@ -165,6 +165,9 @@ jobs:
         run: >-
           dotnet run --file HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs
           -- --output-root HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+      # For the test that builds with Go, which this machine does not have on its PATH.
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
       - name: Host Process provider, its Seatbelt sandbox and the service supervisor
         env: { HPD_BUILD_TOOLS: "1" }
         run: dotnet test HPD-Environment.Framework/test/HPD-Environment.HostProcess.Tests -f net11.0

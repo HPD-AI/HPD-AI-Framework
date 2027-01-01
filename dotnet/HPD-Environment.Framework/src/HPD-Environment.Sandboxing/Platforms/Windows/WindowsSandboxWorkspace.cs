@@ -82,11 +82,11 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
     {
         bool found = false;
         var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var file in _directory.EnumerateFiles("*", all))
+        foreach (var entry in _directory.EnumerateFileSystemInfos("*", all))
         {
-            if (!file.Attributes.HasFlag(FileAttributes.ReadOnly))
+            if (!entry.Attributes.HasFlag(FileAttributes.ReadOnly))
                 continue;
-            file.Attributes &= ~FileAttributes.ReadOnly;
+            entry.Attributes &= ~FileAttributes.ReadOnly;
             found = true;
         }
 
@@ -103,9 +103,9 @@ internal sealed class WindowsSandboxWorkspace : IDisposable
                 _directory.Delete(recursive: true);
                 return;
             }
-            catch (UnauthorizedAccessException) when (MakeWritable())
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException && MakeWritable())
             {
-                // Git's objects and Go's modules are read-only files, which Windows does not delete.
+                // Git's objects and Go's modules, files and folders, are read-only, and Windows deletes neither.
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException && waited.Elapsed < TimeSpan.FromSeconds(2))
             {

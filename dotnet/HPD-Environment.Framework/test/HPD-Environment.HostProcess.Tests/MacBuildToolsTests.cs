@@ -36,7 +36,7 @@ public sealed class MacBuildToolsTests(ITestOutputHelper output)
             }
 
             Assert.False(Directory.Exists(caches));
-            Assert.True(results["go"].Exit == 0 && results["npm"].Exit == 0, BuildTools.Report(results));
+            Assert.True(results.Values.All(static tool => tool.Exit == 0), BuildTools.Report(results));
         }
         finally
         {
