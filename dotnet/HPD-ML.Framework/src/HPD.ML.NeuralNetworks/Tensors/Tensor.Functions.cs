@@ -62,12 +62,22 @@ public sealed partial class Tensor
 
     /// <summary>See <see cref="Op.ByteMatMul"/>.</summary>
     internal static Tensor ByteMatMul(Tensor rows, Tensor matrix)
+        => Bytes(Op.ByteMatMul, rows, matrix);
+
+    /// <summary>
+    /// <see cref="MatMul"/> of a table of whole numbers from -127 to 127 and a matrix of -1, 0 and 1, which is exact:
+    /// it is added up in 32 bits, whatever the <see cref="Precision"/> of the step.
+    /// </summary>
+    internal static Tensor ExactMatMul(Tensor rows, Tensor matrix)
+        => Bytes(Op.MatMul, rows, matrix);
+
+    private static Tensor Bytes(Op op, Tensor rows, Tensor matrix)
     {
         if (rows.Sizes.Length != 2 || matrix.Sizes.Length != 2 || rows.Sizes[1] != matrix.Sizes[0])
             throw new ArgumentException($"Cannot multiply {rows} by {matrix}.");
         if (rows.Sizes[1] > MostByteInner)
             throw new ArgumentException($"A row of {rows} is too long for ternary weights: at most {MostByteInner} numbers.");
-        return new(Op.ByteMatMul, [rows.Sizes[0], matrix.Sizes[1]], [rows, matrix]);
+        return new(op, [rows.Sizes[0], matrix.Sizes[1]], [rows, matrix]);
     }
 
     /// <summary>Cuts everything to between -limit and limit. NaN stays NaN.</summary>

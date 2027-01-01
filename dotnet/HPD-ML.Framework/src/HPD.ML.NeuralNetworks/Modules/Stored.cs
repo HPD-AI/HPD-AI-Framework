@@ -244,22 +244,28 @@ public sealed class Weight(Start start = Start.Random, WeightFormat format = Wei
 
     /// <summary>
     /// The product as a model computes it (<see cref="Op.ByteMatMul"/> with <see cref="Ternary"/> numbers), in ordinary
-    /// floats and to the same bits: every sum on the way is a whole number that a float holds exactly.
+    /// floats and to the same bits, with every <see cref="Precision"/>: every sum on the way is a whole number that a
+    /// float holds exactly.
     /// </summary>
     private static Tensor Rounded(Tensor x, Tensor weight)
     {
-        var scale = Tensor.Mean(Size(weight));
+        var scale = Tensor.StopGradient(Ternary.Scale(weight));
         var divisor = Tensor.Where(scale > 0f, scale, 1f);
         var ternary = Tensor.WithGradient(
             Tensor.RoundToWhole(Tensor.Clamp(weight / divisor, 1)), weight, g => g / divisor);
 
-        var step = Tensor.Max(Size(x), 1) * (1f / 127);
+        var largest = Tensor.Max(Size(x), 1);
+        var step = largest * (1f / 127);
         // As Ternary.Step: not below the smallest normal number.
         step = Tensor.StopGradient(Tensor.Where(step < 1.17549435e-38f, 1f, step));
         var factor = (Tensor)1f / step;
         var bytes = Tensor.WithGradient(Tensor.Clamp(Tensor.RoundToWhole(x * factor), 127), x, g => g * factor);
 
-        return Tensor.MatMul(bytes, ternary) * step * Tensor.StopGradient(scale);
+        // Adding -0 changes no number. It is there for engines that compile, which make one operation of a product and
+        // of an addition that follows it, such as of a bias, and round once where a model rounds twice: XLA does. Here
+        // that addition is one of -0, after which no product is left. It is made from the row, so that no compiler knows
+        // it to be -0, and it is NaN for a row that is not finite, as the row of a model is.
+        return Tensor.ExactMatMul(bytes, ternary) * step * scale + Tensor.StopGradient(largest * -0f);
 
         static Tensor Size(Tensor t) => Tensor.Where(t > 0f, t, -t);
     }

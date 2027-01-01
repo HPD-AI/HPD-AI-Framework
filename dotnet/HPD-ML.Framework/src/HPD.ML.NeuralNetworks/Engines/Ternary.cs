@@ -1,6 +1,7 @@
 namespace HPD.ML.NeuralNetworks;
 
 using System.Collections;
+using System.Numerics.Tensors;
 
 /// <summary>
 /// The stored form of a ternary weight (<see cref="ElementType.Ternary"/>). Each number is -1, 0 or 1, kept as that
@@ -22,25 +23,65 @@ internal static class Ternary
         return step >= 1.17549435e-38f ? step : 1;
     }
 
+    /// <summary>
+    /// The one scale of a weight of two axes, the average size of its numbers, in the steps of training.
+    /// <see cref="Scale(ReadOnlySpan{float}, int)"/> gives the same bits for a saved model, because both add in the same
+    /// order: rows to rows, each row of the first half to its partner in the second, until one row is left, and then its
+    /// numbers in the same way. Every sum is of two numbers, which every engine rounds alike, and none is left to an
+    /// engine or to the devices to add up in an order of their own, as <see cref="Tensor.Sum"/> does. Rows go first, so
+    /// that a weight split by its columns stays split while it is long.
+    /// </summary>
+    public static Tensor Scale(Tensor weight)
+    {
+        var total = Halved(Halved(Tensor.Where(weight > 0f, weight, -weight), 0), 1);
+        var scale = total * (1f / weight.Length);
+        // A weight of zeros, some of them -0, may add up to -0, which packing does not give.
+        return Tensor.Where(Tensor.Equal(scale, 0f), 0f, scale);
+
+        static Tensor Halved(Tensor x, int axis)
+        {
+            while (x.Sizes[axis] is > 1 and var length)
+            {
+                int half = (length + 1) / 2;
+                var second = Tensor.Slice(x, axis, half, length - half);
+                x = Tensor.Slice(x, axis, 0, half) + (length % 2 == 0 ? second : Tensor.Pad(second, axis, 0, 1));
+            }
+            return x;
+        }
+    }
+
+    /// <summary>See <see cref="Scale(Tensor)"/>.</summary>
+    /// <param name="rows">The first size of the weight.</param>
+    private static float Scale(ReadOnlySpan<float> numbers, int rows)
+    {
+        int columns = numbers.Length / rows, left = (rows + 1) / 2;
+        // The first halving is made on the way in, so that this takes half the memory of the weight.
+        var sums = new float[left * columns];
+        TensorPrimitives.Abs(numbers[..sums.Length], sums);
+        for (int i = sums.Length; i < numbers.Length; i++)
+            sums[i - sums.Length] += MathF.Abs(numbers[i]);
+        for (int length = left; length > 1; length = (length + 1) / 2)
+            Halve(sums.AsSpan(0, length * columns), (length + 1) / 2 * columns);
+        for (int length = columns; length > 1; length = (length + 1) / 2)
+            Halve(sums.AsSpan(0, length), (length + 1) / 2);
+        return sums[0] * (1f / numbers.Length);
+
+        // Adds what is from half on to the start.
+        static void Halve(Span<float> x, int half)
+            => TensorPrimitives.Add(x[..(x.Length - half)], x[half..], x[..(x.Length - half)]);
+    }
+
     public static int Bytes(int length) => (int)(((long)length + 3) / 4);
 
     /// <summary>
     /// What the float numbers that training kept round to, with the scale that goes with them. The same arithmetic as
     /// the steps of <see cref="Weight.Multiply"/>, so that a model predicts the bits that training saw.
+    /// <see cref="Scale(Tensor)"/> says how the scale is added up.
     /// </summary>
     /// <param name="rows">The first size of the weight.</param>
     public static StoredWeight Pack(ReadOnlySpan<float> numbers, int rows)
     {
-        int columns = numbers.Length / rows;
-        double total = 0;
-        for (int r = 0; r < rows; r++)
-        {
-            double sum = 0;
-            foreach (float number in numbers.Slice(r * columns, columns))
-                sum += MathF.Abs(number);
-            total += (float)sum;
-        }
-        float scale = (float)total * (1f / numbers.Length);
+        float scale = Scale(numbers, rows);
         if (!float.IsFinite(scale))
             throw new InvalidOperationException("A ternary weight holds numbers that are not finite.");
         float divisor = scale > 0 ? scale : 1;
