@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Mxc.Sdk.V1;
 
-const int ProxyInside = 28080, ProxyOutside = 18080;
+const int ProxyOutside = 18080;
 var me = System.Environment.ProcessPath!;
 switch (args[0])
 {
@@ -44,7 +44,10 @@ switch (args[0])
     case "inside": // program arguments...: in the container
     {
         var mux = new Mux(Console.OpenStandardInput(), Console.OpenStandardOutput(), 1, static to => to);
-        mux.Listen(ProxyInside, 1);
+        var way = mux.Listen(0, 1);
+        foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) System.Environment.SetEnvironmentVariable(name, $"http://127.0.0.1:{way}");
+        for (var i = 2; i < args.Length; i++) args[i] = args[i].Replace("28080", way.ToString());
+        foreach (var file in Directory.Exists("p") ? Directory.GetFiles("p", "user.js") : []) File.WriteAllText(file, File.ReadAllText(file).Replace("28080", way.ToString()));
         var line = string.Join(' ', args[2..].Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
         using var child = Process.Start(new ProcessStartInfo(args[1], line) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
         child.StandardInput.Close();
@@ -87,12 +90,14 @@ static ContainerRequest Request(string command, string files, string folder)
     foreach (var below in new[] { "Local", "LocalLow", "Roaming" }) Directory.CreateDirectory(Path.Combine(folder, "AppData", below));
     foreach (var name in new[] { "TEMP", "TMP", "USERPROFILE", "HOME" }) values[name] = folder;
     values["LOCALAPPDATA"] = Path.Combine(folder, "AppData", "Local"); values["APPDATA"] = Path.Combine(folder, "AppData", "Roaming");
-    foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) values[name] = $"http://127.0.0.1:{ProxyInside}";
+    if (System.Environment.GetEnvironmentVariable("PROBE_HOME") == "real")
+        foreach (var name in new[] { "USERPROFILE", "LOCALAPPDATA", "APPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN", "PUBLIC" }) values[name] = System.Environment.GetEnvironmentVariable(name)!;
     values["DOTNET_EnableDiagnostics"] = "0";
     var policy = new FilesystemPolicy { ReadwritePaths = { folder } };
     if (files == "drive") { policy.ReadonlyPaths.Add(@"C:\"); policy.DeniedPaths.Add(@"C:\Users"); }
     return new(command)
     {
+        Containment = System.Environment.GetEnvironmentVariable("PROBE_CAPTURE") is null ? new Containment.Process() : new Containment.ProcessContainer { CaptureDenials = new() { Mode = CaptureDenialsMode.Block, OutputPath = folder + "-refused.json" } },
         Filesystem = policy, WorkingDirectory = folder, Environment = values,
         Network = new() { Egress = new() { Default = NetworkAction.Deny }, Ingress = new() { Default = NetworkAction.Deny, HostLoopback = NetworkAction.Deny } },
         Ui = new() { Disable = false, Clipboard = ClipboardPolicy.None, AllowInputInjection = false },
@@ -106,7 +111,7 @@ internal sealed class Mux(Stream input, Stream output, int first, Func<int, int>
     private readonly SemaphoreSlim _sending = new(1, 1);
     private int _next = first;
 
-    public void Listen(int port, int to)
+    public int Listen(int port, int to)
     {
         var listener = new TcpListener(IPAddress.Loopback, port);
         listener.Start();
@@ -121,6 +126,7 @@ internal sealed class Mux(Stream input, Stream output, int first, Func<int, int>
                 _ = CarryAsync(id, stream);
             }
         });
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     public async Task SayAsync(Stream from)

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [info, "tools drive", "tools home", "tools narrow", "browsers drive"]
+        what: [refused, "tools drive", "tools home", "tools narrow", "browsers drive"]
     runs-on: windows-11-arm
     timeout-minutes: 13
     defaults: { run: { shell: pwsh } }
@@ -25,16 +25,23 @@ jobs:
           $to = "$env:ProgramFiles\probe"
           dotnet publish dotnet/HPD-Environment.Framework/test/Probe -c Release -r win-arm64 --self-contained -o "$to"
           Copy-Item dotnet/HPD-Environment.Framework/test/Probe/tools/* $to
-          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/drive.mjs $to
+          Copy-Item dotnet/HPD-Environment.Framework/test/Probe/*.mjs $to
           Copy-Item -Recurse (python -c "import sys; print(sys.base_prefix)") "$env:ProgramFiles\pyprobe"
           Copy-Item -Recurse (Split-Path (Get-Command node).Source) "$env:ProgramFiles\probenode"
           Set-Content "$env:USERPROFILE\probe-secret.txt" secret
           $v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"; "RESULT Windows $($v.DisplayVersion) $($v.CurrentBuild).$($v.UBR) home $env:USERPROFILE"
-      - name: Info
-        if: matrix.what == 'info'
-        run: '& "$env:ProgramFiles\probe\probe.exe" info'
+      - name: Refused
+        if: matrix.what == 'refused'
+        run: |
+          $r = "$env:ProgramFiles\probe\refused.mjs"
+          node $r bash "C:\Program Files\Git\bin\bash.exe" -c "echo hi"
+          node $r dotnet "C:\Windows\System32\cmd.exe" /d /c "C:\Program Files\probe\dotnet-quiet.cmd"
+          node $r firefox "C:\Program Files\Mozilla Firefox\firefox.exe" --headless --no-remote --profile "@\p" --screenshot "@\s.png" about:blank
+          node $r firefox-real "C:\Program Files\Mozilla Firefox\firefox.exe" --headless --no-remote --profile "@\p" --screenshot "@\s.png" about:blank
+          node $r chrome-real "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --disable-gpu --user-data-dir=@\p --dump-dom about:blank
       - name: Try
-        if: matrix.what != 'info'
+        if: matrix.what != 'refused'
         run: |
           $what, $part = '${{ matrix.what }}' -split ' ', 2
+          if ($what -eq 'browsers') { $env:PROBE_HOME = 'real' }
           node "$env:ProgramFiles\probe\drive.mjs" $what $part
