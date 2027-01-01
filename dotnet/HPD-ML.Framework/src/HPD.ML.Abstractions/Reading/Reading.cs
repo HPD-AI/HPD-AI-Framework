@@ -105,21 +105,29 @@ public readonly record struct Part
 
 /// <summary>A place in a pass, to save and go on from.</summary>
 /// <param name="Data">Stands for the data and the order, so that a position is not used on others.</param>
+/// <param name="Version">
+/// Stands for the data's content where <paramref name="Data"/> does not tell every change of it, such as files' write
+/// times; 0 where there is nothing beside it, null where the source cannot tell.
+/// </param>
 /// <param name="Row">The place in the order of the source's rows.</param>
 /// <param name="Taken">The rows that the pass gave, counted over all parts.</param>
 /// <param name="Batches">The batches given, which is the next one's <see cref="ColumnBatch.Sequence"/>.</param>
-public readonly record struct ReadPosition(ulong Data, long Row, long Taken, long Batches)
+public readonly record struct ReadPosition(ulong Data, ulong? Version, long Row, long Taken, long Batches)
 {
-    public override string ToString() => FormattableString.Invariant($"{Data:x16}:{Row}:{Taken}:{Batches}");
+    public override string ToString()
+        => FormattableString.Invariant($"{Data:x16}:{Version?.ToString("x16") ?? "-"}:{Row}:{Taken}:{Batches}");
 
     public static ReadPosition Parse(string text)
     {
         var parts = text.Split(':');
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        return parts.Length == 4 && ulong.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, invariant, out var data)
-            && long.TryParse(parts[1], invariant, out var row) && long.TryParse(parts[2], invariant, out var taken)
-            && long.TryParse(parts[3], invariant, out var batches)
-            ? new(data, row, taken, batches)
+        const System.Globalization.NumberStyles hex = System.Globalization.NumberStyles.HexNumber;
+        ulong version = 0;
+        return parts.Length == 5 && ulong.TryParse(parts[0], hex, invariant, out var data)
+            && (parts[1] == "-" || ulong.TryParse(parts[1], hex, invariant, out version))
+            && long.TryParse(parts[2], invariant, out var row) && long.TryParse(parts[3], invariant, out var taken)
+            && long.TryParse(parts[4], invariant, out var batches)
+            ? new(data, parts[1] == "-" ? null : version, row, taken, batches)
             : throw new FormatException($"'{text}' is not a saved position. Give what ReadPosition.ToString() wrote.");
     }
 }

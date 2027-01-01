@@ -34,8 +34,15 @@ public abstract class ScanNode : PlanNode
 
     public override long? RowCount => BlockStart(BlockCount);
 
-    /// <summary>Stands for the data's content: it decides the shuffled order, and positions are only used on equal ones.</summary>
+    /// <summary>Stands for the data: it decides the shuffled order, and positions are only used on equal ones.</summary>
     public abstract ulong Identity { get; }
+
+    /// <summary>
+    /// For a source whose <see cref="Identity"/> does not tell every change of its content: something that does, which a
+    /// position must match too but which does not decide the order. Null where the source cannot tell, and then no saved
+    /// position is taken up. Zero where there is nothing beside the identity.
+    /// </summary>
+    public virtual ulong? Version => 0;
 
     /// <summary>The window of <see cref="Order.Shuffled"/> where none is given; 0 for one block.</summary>
     public virtual int DefaultWindow => 100_000;
