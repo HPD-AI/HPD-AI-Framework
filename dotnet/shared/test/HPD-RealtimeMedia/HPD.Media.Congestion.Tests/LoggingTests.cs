@@ -90,8 +90,8 @@ public sealed class LoggingTests
     public void Allocator_LogsAChangeInThePausedSenders()
     {
         var logger = new ListLogger();
-        var allocator = new BitrateAllocator(logger);
-        allocator.Register(new AllocationConfig { Kind = AllocationKind.Video, Encodings = new[] { new EncodingRange(150_000, 2_000_000) } });
+        var allocator = new BitrateAllocator(TimeProvider.System, logger);
+        allocator.Register(new AllocationConfig { Kind = AllocationKind.Video, Encodings = new[] { new EncodingRange(150_000, 2_000_000, 2_000_000) } });
         var result = new EncodingAllocation[1];
         allocator.Allocate(1_000_000, result);
         allocator.Allocate(1_100_000, result);

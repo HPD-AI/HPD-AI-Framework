@@ -81,13 +81,17 @@ public sealed class WorkflowSavedRunConfigTests : IDisposable
         Assert.Equal(expected, writer.Calls.Single().Options!.Temperature);
     }
 
-    [Fact]
-    public async Task ARunWhoseConfigsExistOnlyInCode_IsResumedWithThem_AndCannotBeQueued()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunWhoseConfigsExistOnlyInCode_IsResumedWithThem_AndCannotBeQueued(bool place)
     {
-        var inCode = new WorkflowRunConfig
-        {
-            Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.3f, ConfigureOptions = _ => { } } }
-        };
+        var inCode = place
+            ? new WorkflowRunConfig { Environment = new() { Name = "default" } }
+            : new WorkflowRunConfig
+            {
+                Clients = new ClientsSettings { Chat = new ChatClientSettings { Temperature = 0.3f, ConfigureOptions = _ => { } } }
+            };
         var holding = new PausingStep(hold: true);
         WorkflowRunStart start;
         await using (var first = await Start(new EchoClient(_ => "early"), holding))

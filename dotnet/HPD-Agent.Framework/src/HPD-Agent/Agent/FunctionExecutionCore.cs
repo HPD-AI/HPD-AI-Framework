@@ -364,7 +364,12 @@ internal sealed class FunctionExecutionCore
         {
             var ingressProvenance = FunctionArgumentIngressProvenance.Original;
             AIFunctionArguments source;
-            if (functionCall.Arguments is AIFunctionArguments supplied &&
+            if (ContainerMiddleware.OpensWithoutItsArguments(agentContext.State, functionCall.CallId))
+            {
+                source = CreateInvocationArguments(new Dictionary<string, object?>());
+                ingressProvenance = FunctionArgumentIngressProvenance.Canonicalized;
+            }
+            else if (functionCall.Arguments is AIFunctionArguments supplied &&
                 supplied.GetJson().ValueKind != JsonValueKind.Undefined)
             {
                 source = supplied;
@@ -733,6 +738,7 @@ internal sealed class FunctionExecutionCore
                                 : null);
                         if (preparation.ResolvedInvocation is { } preparedInvocation)
                             args.SetIngressProvenance(preparedInvocation.IngressProvenance);
+                        using var limits = RunLimits.Enter(effectiveRequest.RunConfig);
                         return effectiveRequest.Function is HPDAIFunctionFactory.HPDAIFunction hpdFunction
                             ? await hpdFunction.InvokeRawAsync(args, functionContext, effectiveRequest.CancellationToken ?? cancellationToken).ConfigureAwait(false)
                             : await effectiveRequest.Function.InvokeAsync(args, effectiveRequest.CancellationToken ?? cancellationToken).ConfigureAwait(false);

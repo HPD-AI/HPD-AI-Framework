@@ -1,6 +1,7 @@
 #nullable enable
 
 using HPD.Video.Primitives;
+using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls;
 
@@ -15,24 +16,56 @@ public sealed class CallVideoRoute
 {
     private readonly CallVideo video;
 
-    internal CallVideoRoute(CallVideo video)
-    {
-        this.video = video;
-        InboundSink = new Receiving(video);
-    }
+    internal CallVideoRoute(CallVideo video) => this.video = video;
 
     /// <summary>
-    /// Gets where received frames go, to be read from <see cref="CallVideo.Inbound"/>. It takes no frame while the call does
-    /// not receive; a frame it refuses stays the writer's.
+    /// Gets where received frames go now, to be read from <see cref="CallVideo.Inbound"/>. It takes no frame while the call does
+    /// not receive or this side has paused; a frame it refuses stays the writer's. Each pause of this side makes a new one,
+    /// and the one before takes nothing any more, so that no frame from before a pause is read after it: get it again when
+    /// <see cref="ReceiveWanted"/> changed.
     /// </summary>
-    public IOwnedVideoFrameSink InboundSink { get; }
+    public IOwnedVideoFrameSink InboundSink => video.InboundSink;
 
     /// <summary>
-    /// Applies what a negotiation or a server says now. <see cref="CallVideoState.IsSendPaused"/> is forced true without
-    /// <see cref="CallVideoState.CanSend"/>, <see cref="CallVideoState.IsReceivePaused"/> false without
-    /// <see cref="CallVideoState.CanReceive"/>, and a failed direction stays off.
+    /// Applies what a negotiation or a server says now. A direction that is off shows as <see cref="VideoPause.Off"/>, and a
+    /// failed one stays off.
     /// </summary>
-    public void SetState(CallVideoState state) => video.SetState(state);
+    public void SetDirections(bool canReceive, bool canSend) => video.SetDirections(canReceive, canSend);
+
+    /// <summary>
+    /// Says that a server holds the peer's picture back (<see cref="VideoPause.Bandwidth"/>), or no longer does. What has
+    /// arrived stays.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The reason is another one: those are the video's own.</exception>
+    public void SetReceivePaused(VideoPause reason, bool paused) => video.SetReceivePaused(reason, paused);
+
+    /// <summary>
+    /// Sets or clears one reason why no picture leaves: <see cref="VideoPause.Off"/> while the call is not connected,
+    /// <see cref="VideoPause.Requested"/> by the peer, <see cref="VideoPause.NotWatched"/>, or
+    /// <see cref="VideoPause.Bandwidth"/>. Each has one owner, which sets and clears only its own.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The reason is none of the sending side's.</exception>
+    public void SetSendPaused(VideoPause reason, bool paused) => video.SetSendPaused(reason, paused);
+
+    /// <summary>
+    /// Sets the first <see cref="CallVideo.ReceiveRequest"/>, which one the application has set keeps, how long after the last
+    /// read the video counts as unread (null for never), and where a value out of bounds is logged. A call kind calls it
+    /// before the call is handed to the application.
+    /// </summary>
+    public void SetReceiveOptions(VideoReceiveRequest first, TimeSpan? unreadTimeout, ILogger? logger = null) =>
+        video.SetReceiveOptions(first, unreadTimeout, logger);
+
+    /// <summary>
+    /// Gets what to ask the other side for now. Read it when the callback of <see cref="AttachReceiveWanted"/> says it
+    /// changed, from one place, so that an older value can never arrive last.
+    /// </summary>
+    public VideoReceiveWanted ReceiveWanted => video.ReceiveWanted;
+
+    /// <summary>
+    /// Sets what is called, outside the video's lock, after <see cref="ReceiveWanted"/> may have changed, or null. It carries no
+    /// value. It runs on the thread that made the change and must not block.
+    /// </summary>
+    public void AttachReceiveWanted(Action? changed) => video.AttachReceiveWanted(changed);
 
     /// <summary>Sets how <see cref="CallVideo.RequestKeyFrame"/> asks the peer, or null once nothing receives.</summary>
     public void AttachReceiver(Action? requestKeyFrame) => video.AttachReceiver(requestKeyFrame);
@@ -43,15 +76,47 @@ public sealed class CallVideoRoute
     /// </summary>
     /// <param name="sink">The sending end. A frame it refuses is kept, as one written with no sink is.</param>
     /// <param name="forceKeyFrame">Makes the next frame the sink takes a keyframe.</param>
-    public void AttachSender(IVideoSink? sink, Action? forceKeyFrame) => video.AttachSender(sink, forceKeyFrame);
+    /// <param name="sendAgain">
+    /// Takes a picture carried over from an earlier sink (<see cref="CarryPicture"/>) that had been sent already, and returns
+    /// whether it did; null gives it to <paramref name="sink"/> as any frame.
+    /// </param>
+    public void AttachSender(IVideoSink? sink, Action? forceKeyFrame, Func<OwnedVideoFrame, bool>? sendAgain = null) =>
+        video.AttachSender(sink, forceKeyFrame, sendAgain);
 
     /// <summary>
-    /// Waits until a frame waits that the call can send and no sink is attached, so that a call kind makes its sending end
-    /// with the first picture and not before.
+    /// Gets where the pictures stand: it changes with every newer frame and with <see cref="ForgetPicture"/>. Read it when a
+    /// sending end that will be replaced is detached, and give it to <see cref="CarryPicture"/> with that end's picture.
     /// </summary>
-    /// <returns>True when a frame waits; false when this video will send no more.</returns>
-    public Task<bool> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
+    public long PictureMark => video.PictureMark;
+
+    /// <summary>
+    /// Gives back the newest picture of a sending end that another replaces, so that a still picture reaches the new one
+    /// without the application writing again. It is disposed instead when a newer frame was written since
+    /// <paramref name="mark"/>, the picture was forgotten, or the video sends nothing any more. It is not counted as written.
+    /// </summary>
+    /// <param name="picture">The picture; the video's from now on.</param>
+    /// <param name="sent">Whether the earlier end had sent it or counted it as skipped.</param>
+    /// <param name="mark"><see cref="PictureMark"/> as it was when the earlier end was detached.</param>
+    public void CarryPicture(in OwnedVideoFrame picture, bool sent, long mark) => video.CarryPicture(picture, sent, mark);
+
+    /// <summary>
+    /// Says that nothing carries the video any more: a picture carried over, or still to be, is not shown to who sends it next.
+    /// </summary>
+    public void ForgetPicture() => video.ForgetPicture();
+
+    /// <summary>
+    /// Completes once a frame waits for a sending end: with the size of the newest one, or null once the video sends nothing
+    /// any more.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task<(int Width, int Height)?> WaitForFrameToSendAsync(CancellationToken cancellationToken = default) =>
         video.WaitForFrameToSendAsync(cancellationToken);
+
+    /// <summary>
+    /// Sets what is told the size of the frames written, when it changes and once as it is set when one was written, or null. It is
+    /// called under the video's lock: it must not block or call back into the call.
+    /// </summary>
+    public void AttachSourceSize(Action<int, int>? changed) => video.AttachSourceSize(changed);
 
     /// <summary>Ends receiving for good: <see cref="CallVideoState.CanReceive"/> stays false and a reader's enumeration ends.</summary>
     public void FailReceive() => video.FailReceive();
@@ -65,9 +130,4 @@ public sealed class CallVideoRoute
     /// written, those it replaced or discarded, their size, and the frames a slow reader lost.
     /// </summary>
     public void SetStatisticsSource(Func<VideoStatistics>? read) => video.SetStatisticsSource(read);
-
-    private sealed class Receiving(CallVideo video) : IOwnedVideoFrameSink
-    {
-        public bool TryWrite(in OwnedVideoFrame frame) => video.Receive(frame);
-    }
 }

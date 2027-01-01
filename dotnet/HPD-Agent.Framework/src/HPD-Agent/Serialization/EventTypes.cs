@@ -132,6 +132,13 @@ public static partial class EventTypes
         public const string AGENT_NOTIFICATION_SUPPRESSED = "AGENT_NOTIFICATION_SUPPRESSED";
     }
 
+    /// <summary>Events about the runtime's environment.</summary>
+    public static class Environment
+    {
+        /// <summary>A part a thread had worked in was replaced by a new one.</summary>
+        public const string ENVIRONMENT_PART_REPLACED = "ENVIRONMENT_PART_REPLACED";
+    }
+
     /// <summary>Complete capability-catalog refresh events.</summary>
     public static class Capability
     {

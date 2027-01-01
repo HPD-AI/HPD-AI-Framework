@@ -35,6 +35,9 @@ public sealed class CongestionController
     private const long NoFeedbackHalveMicroseconds = 1_000_000;
     private const long HalveIntervalMicroseconds = 1_000_000;
 
+    // HPD: only keeps the sum of a long pause from overflowing, which is then not used.
+    private const int MaxUnreportedBytes = 1 << 22;
+
     // design section 4.3: the loss fraction over the last second, a statistic only, in a bounded ring of per-report samples; it needs
     // 20 packets (send_side_bandwidth_estimation.cc:41, kLimitNumPackets).
     private const long LossWindowMicroseconds = 1_000_000;
@@ -79,6 +82,7 @@ public sealed class CongestionController
 
     private long lastNow;
     private long lastSend = long.MinValue;
+    private int unreportedBytes;
     private long sendEpochStart = long.MinValue;
     private long lastFeedback = long.MinValue;
 
@@ -172,11 +176,15 @@ public sealed class CongestionController
         {
             long send = scale.ToMicroseconds(packet.SendTicks);
             Advance(send);
+            bool resumes = lastSend == long.MinValue || send - lastSend > NoFeedbackHoldMicroseconds;
             var record = new SentRecord
             {
                 Sequence = packet.TransportSequence,
                 SendMicroseconds = send,
                 Size = packet.SizeBytes,
+
+                // After a pause they are the bytes of the whole pause, which this one arrival would make a burst.
+                UnreportedBytes = resumes ? 0 : unreportedBytes,
                 Ssrc = packet.Ssrc,
                 ProbeClusterId = packet.ProbeClusterId,
                 RtpSequence = packet.RtpSequence,
@@ -188,7 +196,8 @@ public sealed class CongestionController
                 return;
             }
 
-            if (lastSend == long.MinValue || send - lastSend > NoFeedbackHoldMicroseconds)
+            unreportedBytes = 0;
+            if (resumes)
             {
                 sendEpochStart = send;
             }
@@ -206,6 +215,24 @@ public sealed class CongestionController
                     loss.UpdatePropagationRtt(send, 0);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Records a packet that left the transport and whose arrival the peer's feedback does not report: its codec did not negotiate the
+    /// mechanism. It is load on the path and part of the delivered rate, but no feedback is waited for on its account and its silence is no loss.
+    /// </summary>
+    /// <param name="sendTicks">The time the packet was sent, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
+    /// <param name="sizeBytes">The size on the wire in bytes: RTP plus SRTP, excluding IP, UDP and TURN.</param>
+    public void OnUnreportedPacketSent(long sendTicks, int sizeBytes)
+    {
+        lock (gate)
+        {
+            long send = scale.ToMicroseconds(sendTicks);
+            Advance(send);
+            alr.OnBytesSent(sizeBytes, send);
+
+            unreportedBytes = Math.Min(unreportedBytes + sizeBytes, MaxUnreportedBytes);
         }
     }
 
@@ -418,6 +445,7 @@ public sealed class CongestionController
         lossWindowLostBytes = lossWindowTotalBytes = lossWindowLostPackets = lossWindowTotalPackets = 0;
         hasFeedback = false;
         noFeedbackHold = false;
+        unreportedBytes = 0;
         lastFeedback = long.MinValue;
         lastHalving = long.MinValue;
         sendEpochStart = now;
@@ -534,6 +562,7 @@ public sealed class CongestionController
                     SendMicroseconds = record.SendMicroseconds,
                     ArrivalMicroseconds = scale.ToMicroseconds(observation.ArrivalTicks),
                     Size = record.Size,
+                    UnreportedBytes = record.UnreportedBytes,
                     ProbeClusterId = record.ProbeClusterId,
                 };
             }
@@ -619,6 +648,18 @@ public sealed class CongestionController
         if (probeBitrate.HasValue)
         {
             probes.OnProbeResult();
+        }
+
+        // A cluster that arrived as fast as it left shows that the path carries at least its rate, and nothing about more. Below the
+        // delay-based estimate that is no news, and taking it would lower the estimate to the rate the cluster was sent at: the
+        // target is capped by what the senders ask for, so a probe for senders turned on again is that slow.
+        if (probeBitrate < delay.LastEstimate && !probeEstimator.Saturated)
+        {
+            probeBitrate = null;
+        }
+
+        if (probeBitrate.HasValue)
+        {
             acknowledged.ExpectFastChange();
 
             // The pinned libwebrtc defines LinkCapacityEstimator::OnProbeRate but never calls it; HPD wires it on purpose (design section 4.2).
@@ -626,7 +667,7 @@ public sealed class CongestionController
         }
 
         bool wasDraining = queue.Draining;
-        queue.Update(sorted, feedbackTime);
+        queue.Update(sorted, feedbackTime, lostPackets);
         DelayBasedEstimator.Result result = delay.Process(sorted, feedbackTime, acked, probeBitrate, queue.Delay);
         if (result.Updated)
         {
@@ -829,6 +870,8 @@ public sealed class CongestionController
     }
 
     // While the loss model tries a higher rate, padding fills what the encoder leaves, so that the rate is really tried.
+    // It goes on while the path is overused or its queue drained: when every video is paused it is all that is sent, and without feedback
+    // about it neither would ever end.
     private long PaddingRate(long target) => loss.IncreasingWithPadding ? target : Math.Min(limits.MaxPaddingBitrate, target);
 
     private long PacingRate(long target)

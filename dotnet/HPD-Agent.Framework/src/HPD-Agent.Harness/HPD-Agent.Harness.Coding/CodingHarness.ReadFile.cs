@@ -19,7 +19,7 @@ public partial class CodingToolHarness
     /// <summary>
     /// Reads a text file as a bounded, line-numbered XML fragment.
     /// </summary>
-    [AIFunction]
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
     [RequiresPermission]
     [Description("Reads a text file with line numbers. Use offset and limit for targeted reads when you know the relevant area. Avoid reading whole large files when compiler, grep, or test output already points to specific lines. To read lines 50-80, use offset: 50 and limit: 31. Avoid tiny repeated slices like 30-line chunks. If more context is needed, read a larger window.")]
     public async Task<object> ReadFile(
@@ -66,7 +66,7 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> ReadWorkspaceFileAsync(
-        HPD.Agent.Sandbox.RuntimeWorkspaceBinding workspace,
+        HPD.Agent.Middleware.RuntimeWorkspaceBinding workspace,
         string path,
         FunctionExecutionContext context,
         int offset,

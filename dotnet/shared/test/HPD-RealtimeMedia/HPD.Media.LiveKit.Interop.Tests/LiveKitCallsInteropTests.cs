@@ -42,7 +42,7 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         // alice speaks; the agent's call for her echoes it on her private track, which she hears.
         LiveKitRemoteTrack echoTrack = (await alice.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout)).Track;
         await alice.Room.WaitForMediaConnectedAsync().WaitAsync(Timeout);
-        LiveKitLocalTrack aliceMic = await alice.Room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions { Cid = "alice-mic", Name = "alice" });
+        LiveKitLocalTrack aliceMic = await alice.Room.PublishTrackAsync(new LiveKitTrackOptions { Cid = "alice-mic", Name = "alice" });
         var heard = new PcmCapture();
         await using AudioPipeline aliceHears = InteropAudio.StartPipeline(echoTrack.Transceiver, heard);
         await using AudioPipeline aliceSpeaks = InteropAudio.StartPipeline(aliceMic.Transceiver, null);
@@ -85,7 +85,7 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
         await using InteropParticipant recorder = await InteropParticipant.JoinAsync(server, room, "recorder", output, options => options with
         {
             Token = LiveKitServerFixture.Token("recorder", room, LiveKitParticipantKind.Egress),
-            SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Agent
+            Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Agent } }
         });
         await recorder.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:alice", Timeout);
         await recorder.NextEventAsync<LiveKitRemoteTrackSubscribedEvent>(e => e.Track.Info.Name == "hpd:bob", Timeout);
@@ -140,7 +140,7 @@ public sealed class LiveKitCallsInteropTests(LiveKitServerFixture server, ITestO
     }
 
     private Task<InteropParticipant> JoinUserAsync(string room, string identity) =>
-        InteropParticipant.JoinAsync(server, room, identity, output, options => options with { SubscribeAudio = p => p.Kind == LiveKitParticipantKind.Agent });
+        InteropParticipant.JoinAsync(server, room, identity, output, options => options with { Subscriptions = new() { Audio = new() { Participants = p => p.Kind == LiveKitParticipantKind.Agent } } });
 
     private static string NewRoom() => "hpd-calls-" + Guid.NewGuid().ToString("N")[..8];
 

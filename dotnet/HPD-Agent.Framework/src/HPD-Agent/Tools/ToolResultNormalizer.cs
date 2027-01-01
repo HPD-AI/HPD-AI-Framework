@@ -62,8 +62,13 @@ internal sealed record NormalizedToolResult(
             });
         }
 
-        return contents;
+        // Text alone is one text, the same one the journal gives in later turns: what the model was sent does not change.
+        return contents.TrueForAll(static content => content is Microsoft.Extensions.AI.TextContent)
+            ? JoinText(contents.Select(static content => ((Microsoft.Extensions.AI.TextContent)content).Text))
+            : contents;
     }
+
+    private static string JoinText(IEnumerable<string> parts) => string.Join('\n', parts);
 
     internal ToolResultPayload ToPayload()
     {
@@ -120,7 +125,7 @@ internal sealed record NormalizedToolResult(
                     content.Add(client.Content);
                     break;
                 case NormalizedToolErrorPart error:
-                    textParts.Add(error.Message);
+                    textParts.Add(SerializeError(error).GetRawText());
                     content.Add(new ClientTools.JsonContent(SerializeError(error)));
                     break;
                 default:
@@ -129,7 +134,7 @@ internal sealed record NormalizedToolResult(
         }
 
         return new ToolResultPayload(
-            Text: string.Join(System.Environment.NewLine, textParts),
+            Text: JoinText(textParts),
             Content: content,
             ResultType: DeclaredResultType);
     }

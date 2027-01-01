@@ -1,6 +1,5 @@
 using System.Globalization;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
 using HPDOS.ToolHarnesses.Middleware;
@@ -1315,11 +1314,11 @@ public sealed class DebugOperationDispatcher
         Exception exception)
         => exception switch
         {
-            DebugAdapterRequestException when action is "setVariable" or "setExpression" =>
+            DebugAdapterRequestException refused when action is "setVariable" or "setExpression" =>
                 ("mutation_rejected",
-                    $"The adapter advertises '{action}' support but rejected the selected target or value. Inspect the current stop and choose a writable location or a compatible value."),
-            DebugAdapterRequestException =>
-                ("adapter_request_failed", "The debug adapter rejected the operation."),
+                    $"{refused.Error.Explain()}. Inspect the current stop and choose a writable location or a compatible value."),
+            DebugAdapterRequestException failed =>
+                ("adapter_request_failed", failed.Error.Explain()),
             DebugProtocolException =>
                 ("adapter_protocol_failed", "The debug adapter protocol operation failed."),
             _ => throw new ArgumentOutOfRangeException(nameof(exception))

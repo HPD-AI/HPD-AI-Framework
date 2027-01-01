@@ -654,6 +654,33 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
         }
     }
 
+    /// <summary>What [UsesEnvironment] on the harness and its base harnesses declares.</summary>
+    private static (List<string> Required, List<string> Optional) GetEnvironmentFeatures(INamedTypeSymbol? owner)
+    {
+        var required = new List<string>();
+        var optional = new List<string>();
+        for (var declaration = owner; declaration is not null; declaration = declaration.BaseType)
+        {
+            foreach (var attribute in declaration.GetAttributes().Where(attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "HPD.Agent.UsesEnvironmentAttribute"))
+            {
+                foreach (var argument in attribute.ConstructorArguments)
+                    if (argument.Kind == TypedConstantKind.Array && !argument.IsNull) Add(required, argument);
+                foreach (var argument in attribute.NamedArguments)
+                    if (argument.Key == "Optional" && !argument.Value.IsNull) Add(optional, argument.Value);
+            }
+        }
+
+        optional.RemoveAll(required.Contains);
+        return (required, optional);
+
+        static void Add(List<string> features, TypedConstant names)
+        {
+            foreach (var name in names.Values)
+                if (name.Value is string feature && !features.Contains(feature)) features.Add(feature);
+        }
+    }
+
     private static string GenerateToolHarnessRegistry(
         List<ToolHarnessInfo> ToolHarnesses,
         Compilation compilation)
@@ -935,15 +962,21 @@ public class HPDToolSourceGenerator : IIncrementalGenerator
                 sb.AppendLine("                }");
             }
 
-            if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 })
+            var (requiredFeatures, optionalFeatures) = GetEnvironmentFeatures(ToolHarness.OwnerType);
+            if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 } || requiredFeatures.Count + optionalFeatures.Count > 0)
             {
                 sb.AppendLine($"            )");
                 sb.AppendLine("            {");
-                EmitMiddlewareDescriptors(
-                    sb,
-                    "EagerMiddleware",
-                    ToolHarness.EagerMiddlewareEntries,
-                    separator: " = ");
+                if (requiredFeatures.Count > 0)
+                    sb.AppendLine($"                RequiredEnvironmentFeatures = new string[] {{ {string.Join(", ", requiredFeatures.Select(f => $"@\"{EscapeForVerbatim(f)}\""))} }},");
+                if (optionalFeatures.Count > 0)
+                    sb.AppendLine($"                OptionalEnvironmentFeatures = new string[] {{ {string.Join(", ", optionalFeatures.Select(f => $"@\"{EscapeForVerbatim(f)}\""))} }},");
+                if (ToolHarness.EagerMiddlewareEntries is { Count: > 0 })
+                    EmitMiddlewareDescriptors(
+                        sb,
+                        "EagerMiddleware",
+                        ToolHarness.EagerMiddlewareEntries,
+                        separator: " = ");
                 sb.AppendLine("            },");
             }
             else
@@ -2351,7 +2384,8 @@ $@"    /// <summary>
                 resourceArguments += "context.GetCanonicalWorkspaceIdentity(), ";
             if (entry.HarnessConfigurationExpression is not null)
             {
-                sb.AppendLine($"                        Config = {entry.SettingsDefinitionFqn},");
+                if (entry.SettingsDefinitionFqn is not null)
+                    sb.AppendLine($"                        Config = {entry.SettingsDefinitionFqn},");
                 sb.AppendLine($"                        Factory = static context => global::HPD.Agent.ToolHarnessMiddlewareActivation.ExecutionOwned(new {entry.FullyQualifiedTypeName}({resourceArguments}{entry.HarnessConfigurationExpression}))");
             }
             else if (entry.ServicesOwned)
@@ -2548,8 +2582,10 @@ $@"    /// <summary>
             var sectionParameter = projectionConstructor?.Parameters.LastOrDefault();
             if (projectionConstructor is not null)
             {
-                var identity = GetMiddlewareIdentity(namedType);
-                if (string.IsNullOrWhiteSpace(identity))
+                var readsHarness = HarnessConfigurationEmitter.IsHarnessConfig(
+                    semanticModel.GetDeclaredSymbol(classDecl) as INamedTypeSymbol, ConfigType(sectionParameter!)!);
+                var identity = readsHarness ? null : GetMiddlewareIdentity(namedType);
+                if (!readsHarness && string.IsNullOrWhiteSpace(identity))
                 {
                     diagnostics.Add(Diagnostic.Create(new DiagnosticDescriptor("HPDCFG002", "Missing middleware identity",
                         "ToolHarness '{0}' middleware '{1}' must declare an explicit middleware identity.",
@@ -2557,7 +2593,7 @@ $@"    /// <summary>
                     continue;
                 }
                 var middlewareTypeName = namedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var definition = "global::HPD.Agent.Generated." +
+                var definition = readsHarness ? null : "global::HPD.Agent.Generated." +
                     HarnessConfigurationEmitter.MiddlewareDefinitionName(middlewareTypeName.Replace("global::", "")) + ".Definition";
                 var configTypeName = ConfigType(sectionParameter!)!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var configSymbol = ConfigType(sectionParameter!)!;
@@ -2567,7 +2603,9 @@ $@"    /// <summary>
                         HarnessConfigurationEmitter.PlainWithRunMembers(namedType, configSymbol)));
                     continue;
                 }
-                var expression = $"context.CreateMiddlewareConfig<{configTypeName}>({definition})" +
+                var expression = (readsHarness
+                        ? $"context.CreateHarnessConfig<{configTypeName}>()"
+                        : $"context.CreateMiddlewareConfig<{configTypeName}>({definition})") +
                     (HarnessConfigurationEmitter.IsPlain(sectionParameter!) ? ".AgentDefaults" : "");
                 string? resourceInterface = null; string? resourceImplementation = null;
                 if (resourceConstructors.Length == 1)

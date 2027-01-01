@@ -5,17 +5,23 @@ The media-neutral RTP transport for HPD realtime media infrastructure.
 One `RtpTransport` serves one media path: a BUNDLE group, or one SIP media section. It owns what both WebRTC and SIP need
 and nothing that belongs to one codec or one signaling protocol:
 
-- **Senders and receivers.** `RtpSender` writes the RTP header around each payload and owns the SSRC and the per-SSRC
+- **Senders and receivers.** `RtpSender` writes the RTP header around each payload. Each of its encodings has its own SSRC and
   sequence numbers, which a packet gets when it leaves the pacer; `RtpReceiver` queues the packets routed to it as leases. The model follows W3C WebRTC (`getParameters`,
-  `setParameters`, encodings) and refuses what this release does not carry: simulcast and scalability modes. A sender says
+  `setParameters`, encodings) and refuses what this release does not carry: scalability modes. A sender says
   whether it sends the audio level (`SendsAudioLevel`) and which codec it was applied with (`NegotiatedCodec`).
-- **Sending.** `RtpSender.Send` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
-  `CanSend` is false: no send direction, an inactive encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
+- **Simulcast** (RFC 8853). A video sender takes one to three encodings, each with its own SSRC, RTX stream, history, reports,
+  statistics and key frame requests; they share the sender's timestamp line and one turn in the pacer, where the first encoding
+  leaves first, its new video also ahead of resends of the others. What the allocator turns off leaves the pacer and is not
+  resent, and the resend budget's window starts anew. With several, each packet names its stream by `mid` and `rid` (RFC 8852) until a report block about its SSRC
+  arrives. `SetSuspended` turns an encoding off for a reason, `MaxTotalBitrate` limits them together. Receiving simulcast is not
+  negotiated.
+- **Sending.** `RtpSender.Send(encoding, payload)` never waits. It returns `Queued`, which does not promise delivery, or `Suppressed` when
+  the encoding cannot be sent: no send direction, an inactive or suspended encoding, the circuit breaker, or no keys yet. A suppressed payload takes no
   sequence number.
 - **Video senders.** Set `IsKeyFrame` on every packet of a keyframe. `DiscardQueued` removes what the sender has waiting,
   resends included, without skipping numbers, and does nothing while a keyframe is queued; the next frame sent must then be a
-  keyframe. A PLI is dropped while a keyframe is queued and for 300 ms or one round trip after a whole one left; a FIR with a new
-  sequence number (per requester) is always served. `MaxPayloadSize` leaves room for the extensions of the sender's kind and,
+  keyframe. A PLI is dropped while a keyframe is queued and for 500 ms or one round trip after a whole one left; a FIR with a new
+  sequence number (per requester) that arrives in that time is served once, at its end. `MaxPayloadSize` leaves room for the extensions of the sender's kind and,
   with RTX, for the 2-byte original sequence number. `RetransmittedBitrate` is what an encoder takes from its allocation.
 - **Header extensions** (RFC 8285): one identifier space for the bundle, the one-byte form by default, the two-byte form
   only with `extmap-allow-mixed`. A registry (`RtpHeaderExtensionKind`) resolves each URI to a kind and holds the identifier
@@ -28,6 +34,17 @@ and nothing that belongs to one codec or one signaling protocol:
   (`RtpSenderInit.Allocation`) a share, and the RFC 8083 circuit breaker, which checks its congestion trips against that feedback and stops the transport's RTP
   (`RtpTransportAlert.CircuitBreaker`, `CircuitBreakerTrip`). `RtpTransportOptions.Congestion` sets the start, minimum, and
   maximum bitrate and when the breaker arms.
+- **What this side can receive** (REMB, draft-alvestrand-rmcat-remb-03). Where a received codec negotiated `goog-remb` and
+  the absolute send time is negotiated, packets without a transport-wide sequence number feed a receive-side estimate
+  (`ReceiveSideEstimator`, `RembPolicy`): 50 Mbit/s is repeated until an overload lasts, then the estimate, and for 7 s
+  nothing goes above the level reached. When the overload is judged to last, fifteen values go out every 100 ms, each half a
+  percent under the one before, so that a LiveKit server commits the fall in about 1 s (a flat one takes about 5 s). When the
+  media then stops (no packet of a named stream for 500 ms; probe padding is not one), twelve values go out by turns a little
+  under the level and at it, so that the server stops judging the path congested: one that may pause video would otherwise
+  start its estimate over, and send the largest size again, while the video is paused. The
+  estimate itself is not altered. The REMB names the media streams heard lately, and all of them while none is, as when
+  only probe padding arrives for a paused video. `Statistics.ReceiveBandwidthEstimate` and `IsReceiveBandwidthLimited`
+  report the estimate. Nothing is sent beside RFC 8888.
 - **The pacer.** Audio is released at once, ahead of everything else, and its bytes count against the budget.
   Retransmissions, video, and padding go through a leaky bucket at the estimate's rate, in that order, round-robin by SSRC,
   each queue bounded by bytes; `MaxQueueTime` bounds how long the queue may take to drain. A media packet dropped from a

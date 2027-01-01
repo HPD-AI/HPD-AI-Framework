@@ -4,11 +4,15 @@ namespace HPD.Media.RtpTransport;
 
 /// <summary>
 /// Validates sender encodings as W3C WebRTC <c>addTransceiver</c> ("addTransceiver sendEncodings validation steps") and
-/// <c>setParameters</c> say, and applies the V-S1 refusals: simulcast and scalability modes.
+/// <c>setParameters</c> say, and refuses scalability modes and more encodings than a sender takes.
 /// </summary>
 internal static class RtpEncodingValidation
 {
-    internal const string SimulcastRefusal = "simulcast is not supported";
+    /// <summary>The most encodings a video sender takes.</summary>
+    internal const int MaxVideoEncodings = 3;
+
+    // The longest rid the one-byte header extension form carries (RFC 8285 section 4.2): a longer one could be left out of the packets.
+    private const int MaxRidLength = 16;
     internal const string ScalabilityRefusal = "scalability modes are not supported";
 
     /// <summary>Refuses a media kind that is not defined.</summary>
@@ -23,7 +27,7 @@ internal static class RtpEncodingValidation
     /// <summary>
     /// Validates the encodings of a new sender. Throws <see cref="ArgumentException"/> for a malformed or inconsistent rid,
     /// <see cref="ArgumentOutOfRangeException"/> for a scale below 1.0 or a frame rate of 0 or less, and
-    /// <see cref="NotSupportedException"/> for more than one encoding or a scalability mode; strips the video-only members
+    /// <see cref="NotSupportedException"/> for more encodings than the kind takes or a scalability mode; strips the video-only members
     /// from an audio encoding and the rid from a lone encoding.
     /// </summary>
     internal static RtpEncodingParameters[] ValidateForNewSender(RtpMediaKind kind, IReadOnlyList<RtpEncodingParameters>? encodings)
@@ -34,17 +38,45 @@ internal static class RtpEncodingValidation
         }
 
         ValidateRids(encodings);
+        int most = kind == RtpMediaKind.Video ? MaxVideoEncodings : 1;
+        if (encodings.Count > most)
+        {
+            throw new NotSupportedException(kind == RtpMediaKind.Video ? $"A video sender takes at most {most} encodings." : "An audio sender takes one encoding.");
+        }
+
         ValidateRanges(encodings);
+        if (encodings.Count > 1)
+        {
+            foreach (RtpEncodingParameters encoding in encodings)
+            {
+                if (encoding.Rid is null || encoding.Rid.Length > MaxRidLength)
+                {
+                    throw new ArgumentException($"Each of several encodings needs a rid of at most {MaxRidLength} characters.", "encodings");
+                }
+            }
+        }
+
         foreach (RtpEncodingParameters encoding in encodings)
         {
-            if (encoding.RtxSsrc is not null)
+            if (encoding.Ssrc is not null || encoding.RtxSsrc is not null)
             {
-                throw new ArgumentException("RtxSsrc is read-only: the sender assigns it when RTX is negotiated.", "encodings");
+                throw new ArgumentException("Ssrc and RtxSsrc are read-only: the sender assigns them.", "encodings");
             }
         }
 
         RefuseUnsupported(encodings);
-        return Normalize(kind, encodings);
+        RtpEncodingParameters[] result = Normalize(kind, encodings);
+
+        // W3C addTransceiver: without any scale, several encodings halve from one to the next, the last one full size.
+        if (result.Length > 1 && Array.TrueForAll(result, static encoding => encoding.ScaleResolutionDownBy is null))
+        {
+            for (int i = 0; i < result.Length; i++)
+            {
+                result[i] = result[i] with { ScaleResolutionDownBy = 1 << (result.Length - 1 - i) };
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Validates the encodings <see cref="RtpSender.SetParameters"/> takes, against the current ones.</summary>
@@ -55,11 +87,6 @@ internal static class RtpEncodingValidation
         RtpCodecParameters? negotiatedCodec)
     {
         ArgumentNullException.ThrowIfNull(encodings);
-        if (encodings.Count > 1)
-        {
-            throw new NotSupportedException(SimulcastRefusal);
-        }
-
         if (encodings.Count != current.Count)
         {
             throw new InvalidOperationException("The number of encodings cannot change: setParameters does not renegotiate.");
@@ -73,9 +100,9 @@ internal static class RtpEncodingValidation
                 throw new InvalidOperationException("The encodings cannot be re-ordered and a rid cannot change.");
             }
 
-            if (encodings[i].RtxSsrc != current[i].RtxSsrc)
+            if (encodings[i].Ssrc != current[i].Ssrc || encodings[i].RtxSsrc != current[i].RtxSsrc)
             {
-                throw new InvalidOperationException("RtxSsrc is read-only: it cannot be changed by setParameters.");
+                throw new InvalidOperationException("Ssrc and RtxSsrc are read-only: they cannot be changed by setParameters.");
             }
         }
 
@@ -176,11 +203,6 @@ internal static class RtpEncodingValidation
 
     private static void RefuseUnsupported(IReadOnlyList<RtpEncodingParameters> encodings)
     {
-        if (encodings.Count > 1)
-        {
-            throw new NotSupportedException(SimulcastRefusal);
-        }
-
         foreach (RtpEncodingParameters encoding in encodings)
         {
             if (encoding.ScalabilityMode is not null)

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    hpd-sandbox-helper: the operating system's sandbox for the commands in a Linux container. An environment puts it into the container it
+    makes, so that an image needs nothing installed. eng/build-sandbox-helper.sh publishes it as one static program per architecture, next
+    to hpd-sandbox-run, hpd-sandbox-init and bubblewrap.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>hpd-sandbox-helper</AssemblyName>
+    <RootNamespace>HPD.Environment.Sandboxing.Helper</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
+    <!-- Part of the program itself: it is static, and an image may have no C library of its own. -->
+    <DirectPInvoke Include="libc" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Tests" />
+  </ItemGroup>
+</Project>

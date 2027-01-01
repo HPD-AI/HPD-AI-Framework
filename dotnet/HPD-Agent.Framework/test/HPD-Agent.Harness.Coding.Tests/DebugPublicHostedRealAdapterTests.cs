@@ -8,7 +8,6 @@ using FluentAssertions;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 using HPD.Agent.Permissions;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
@@ -1117,10 +1116,7 @@ public sealed class DebugPublicHostedRealAdapterTests
             var workspace = TestRuntimeWorkspace.Create(workspaceRoot);
             RuntimeWorkspaceBinding runtimeWorkspace =
                 workspace;
-            var runConfig = new AgentRunConfig
-            {
-                Workspace = new AgentWorkspaceReference("test-workspace")
-            };
+            var runConfig = new AgentRunConfig();
             var initial = AgentLoopState.InitialSafe(
                 [], "run", "DebugPublicReal");
             var state = initial;
@@ -1136,7 +1132,8 @@ public sealed class DebugPublicHostedRealAdapterTests
                 session,
                 thread,
                 CancellationToken.None,
-                services: _services);
+                services: _services,
+                agentId: "debug-public");
             agent.RuntimeCapabilities.Set<IDebugSessionManager>(Manager);
             agent.RuntimeCapabilities.Set(Operations);
             agent.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
@@ -1147,7 +1144,19 @@ public sealed class DebugPublicHostedRealAdapterTests
                 EnvironmentRevision = 1,
                 ProcessProvider = _process,
                 ExecutionTarget = _executionTarget,
-                WorkspaceContent = runtimeWorkspace.Content
+                WorkspaceContent = runtimeWorkspace.Content,
+                // As an agent has it in an environment: it may write in its folder.
+                Isolation = new ProcessIsolationPolicy
+                {
+                    Mode = ProcessIsolationMode.Isolated,
+                    Filesystem = new FilesystemAccessPolicy
+                    {
+                        Rules =
+                        [
+                            new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(workspaceRoot) }
+                        ]
+                    }
+                }
             });
             var function = AIFunctionFactory.Create(
                 () => "ok",
@@ -1246,7 +1255,7 @@ public sealed class DebugPublicHostedRealAdapterTests
             CancellationToken cancellationToken = default)
         {
             var handle = await inner.StartAsync(spec, output, cancellationToken);
-            if (spec.Command.Arguments.FirstOrDefault() == "test")
+            if (spec.Role == ProcessRole.Task && spec.Policy.AllowBackground)
                 cancellation.Cancel();
             return handle;
         }

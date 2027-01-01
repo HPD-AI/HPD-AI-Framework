@@ -1,23 +1,33 @@
 # HPD Environment Host Process
 
 `HPD-Environment.HostProcess` executes sandboxed processes directly on the
-current host. It owns runtime-host and execution-unit identity, operating-system
-enforcement, network mediation, violation observation, process launch, and the
-initial host-path content-projection behavior.
+current host. It owns runtime-host and execution-unit identity, process launch,
+and the initial host-path content-projection behavior. The operating system's
+sandbox around each process comes from `HPD-Environment.Sandboxing`.
 
-## Agent workspace
+## Agent environment
 
 ```csharp
-using HPD.Agent.Sandbox;
 using HPD.Environment.HostProcess;
 
-builder.WithSandbox(
-    new HostProcessProviderModule(),
-    HostProcessSandbox.ForDirectory(workspacePath));
+builder.WithEnvironment(new LocalEnvironment(workspacePath));
 ```
 
-The factory exposes one live host directory. Pass `readOnly: true` for a
-workspace that file tools and sandboxed processes can read.
+`LocalEnvironment` gives the runtime's agents live host directories. Give an
+agent `UseEnvironment(e => e.Files(readOnly: true))` for a workspace that its
+file tools and sandboxed processes can only read.
+
+What runs in it does not get the application's environment variables, because
+they often hold keys. It has basic ones such as `PATH` and `HOME`, and those
+its own command or a service's program names. List others that a build needs by name:
+
+```csharp
+new LocalEnvironment(workspacePath) { Variables = { "JAVA_HOME", "DOTNET_ROOT" } };
+```
+
+This goes for commands, also ones allowed to run without the sandbox, for services,
+desktops and MCP servers. Behind a company's proxy, `HTTPS_PROXY` and
+`SSL_CERT_FILE` may have to be listed too.
 
 ## Security posture
 
@@ -52,8 +62,7 @@ hpd.execution.host-process
 The provider supports the common `RuntimeHost`, `ExecutionUnit`,
 `ProcessInvocation`, `ProcessIsolation`, and `ContentProjection` contracts.
 Feature support is reported through `ProviderCapabilityReport`; required
-unsupported capabilities cause Agent Sandbox admission to fail before session
-creation.
+unsupported capabilities make the request fail before anything is created.
 
 ## Lifecycle
 

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>HPD.Environment.Sandboxing.Programs</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Environment.Sandboxing.Programs</PackageId>
+    <Description>The programs that run the operating system's sandbox inside a Linux container or virtual machine, for the environments that put them there.</Description>
+    <PackageTags>environment;sandbox;bubblewrap;seccomp;container;vm;hpd</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
+    <ProjectReference Include="../HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj" />
+  </ItemGroup>
+
+  <!-- The programs for both architectures, because the container or machine need not have this one's. An app gets them from the .targets, on every system. -->
+  <ItemGroup>
+    <!-- NuGet itself adds the folders a wildcard matched. -->
+    <SandboxFile Include="helpers/**" Folder="%(RecursiveDir)" />
+    <SandboxFile Include="THIRD-PARTY-NOTICES.txt" Folder="" />
+    <None Remove="helpers/**;THIRD-PARTY-NOTICES.txt" />
+    <None Include="@(SandboxFile)" Link="hpd-sandbox/%(Folder)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" Pack="true" PackagePath="hpd-sandbox/" Visible="false" />
+    <None Include="HPD-Environment.Sandboxing.Programs.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <Target Name="RequireSandboxHelper" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('helpers/linux-x64/hpd-sandbox-helper') Or !Exists('helpers/linux-arm64/hpd-sandbox-helper')"
+           Text="Run eng/build-sandbox-helper.sh first: without its programs a container or virtual machine can hold no sandbox." />
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Environment.Containers.Docker" />
+    <InternalsVisibleTo Include="HPD-Environment.Containers.Docker.Tests" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple.Tests" />
+  </ItemGroup>
+</Project>

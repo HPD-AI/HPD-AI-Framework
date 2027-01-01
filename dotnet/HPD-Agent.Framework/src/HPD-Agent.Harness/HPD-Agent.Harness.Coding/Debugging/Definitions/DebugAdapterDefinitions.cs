@@ -57,7 +57,6 @@ public sealed record DebugAdapterDescriptor
     public DebugAdapterProgramKind ProgramKinds { get; init; }
     public IReadOnlyList<string> CommandHints { get; init; } = [];
     public IReadOnlyList<string> ArgumentHints { get; init; } = [];
-    public string? InstallGuidanceId { get; init; }
     public int Priority { get; init; }
     public bool EnabledByDefault { get; init; } = true;
     public bool Experimental { get; init; }

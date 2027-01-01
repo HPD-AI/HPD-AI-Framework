@@ -1,18 +1,34 @@
-import json, sys
-d = json.load(open(sys.argv[1]))
-NS = {'unshare', 'setns', 'clone', 'clone3'}
-out = []
-for s in d['syscalls']:
-    names = set(s['names'])
-    caps = (s.get('includes') or {}).get('caps')
-    excaps = (s.get('excludes') or {}).get('caps')
-    arches = (s.get('includes') or {}).get('arches') or (s.get('excludes') or {}).get('arches')
-    # non-s390 clone masked rule (exclude CAP_SYS_ADMIN) and clone3 ENOSYS rule are replaced by the allow below
-    if names & NS and excaps == ['CAP_SYS_ADMIN'] and not (s.get('includes') or {}).get('arches'):
-        if s['names'] in (['clone'], ['clone3']):
-            continue
-    out.append(s)
-out.append({"names": sorted(NS), "action": "SCMP_ACT_ALLOW",
-            "comment": "hpd browser-sandbox: namespace creation a browser's own sandbox uses, without CAP_SYS_ADMIN"})
-d['syscalls'] = out
-json.dump(d, open(sys.argv[2], 'w'), indent=1)
+"""Derives container-sandbox.json, next to this script, from Moby's default seccomp profile: derive.py default.json"""
+import copy
+import json
+import pathlib
+import sys
+
+NAMESPACES = ["clone", "clone3", "setns", "unshare"]
+MOUNTS = ["mount", "mount_setattr", "pivot_root", "umount2"]
+
+
+def is_namespace_gate(rule):
+    """The masked clone rule and the clone3 ENOSYS rule (non-s390): without CAP_SYS_ADMIN they refuse what is allowed below."""
+    return (
+        rule["names"] in (["clone"], ["clone3"])
+        and (rule.get("excludes") or {}).get("caps") == ["CAP_SYS_ADMIN"]
+        and not (rule.get("includes") or {}).get("arches")
+    )
+
+
+def write(name, *allowed):
+    profile = copy.deepcopy(default)
+    profile["syscalls"] = [rule for rule in default["syscalls"] if not is_namespace_gate(rule)] + [
+        {"names": names, "action": "SCMP_ACT_ALLOW", "comment": comment} for names, comment in allowed
+    ]
+    (pathlib.Path(__file__).parent / name).write_text(json.dumps(profile, indent=1))
+
+
+default = json.loads(pathlib.Path(sys.argv[1]).read_text())
+write(
+    "container-sandbox.json",
+    (NAMESPACES, "hpd container-sandbox: the namespaces of a sandbox inside the container, without CAP_SYS_ADMIN"),
+    (MOUNTS, "hpd container-sandbox: its view of the files; the kernel allows these only in a namespace of one's own"),
+    (["pidfd_getfd"], "hpd container-sandbox: a sandbox's first process connects its command's sockets; the kernel asks what it asks for ptrace"),
+)

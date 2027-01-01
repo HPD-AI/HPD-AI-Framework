@@ -217,6 +217,12 @@ public record ToolHarnessFactory(
 
     /// <summary>Ordered middleware activated at accepted-input admission.</summary>
     public IReadOnlyList<ToolHarnessMiddlewareDescriptor>? EagerMiddleware { get; init; }
+
+    /// <summary>The environment features its tools cannot work without (<see cref="UsesEnvironmentAttribute"/>).</summary>
+    public IReadOnlyList<string> RequiredEnvironmentFeatures { get; init; } = [];
+
+    /// <summary>The environment features some of its tools use when the agent has them.</summary>
+    public IReadOnlyList<string> OptionalEnvironmentFeatures { get; init; } = [];
 }
 
 /// <summary>Identifies how one generated ToolHarness constructor input is resolved.</summary>

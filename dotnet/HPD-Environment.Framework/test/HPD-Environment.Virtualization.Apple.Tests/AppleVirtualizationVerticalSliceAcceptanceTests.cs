@@ -35,7 +35,7 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
             helper,
             ledger,
             new PlatformSpec("macos", "arm64"));
-        var projectionProvider = new AppleVirtualizationContentProjectionProvider(helper, ledger);
+        var projectionProvider = new AppleVirtualizationContentProjectionProvider(helper, ledger, [new() { Tag = "hpd-share", HostPath = _workspacePath, ReadOnly = false }]);
         var unitProvider = new AppleVirtualizationExecutionUnitProvider(ledger, helper);
         var processProvider = new AppleVirtualizationProcessProvider(ledger, helper);
 
@@ -128,7 +128,6 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
         outputSink.Chunks.Select(chunk => chunk.Stream).Should().Contain(ProcessOutputStream.Stderr);
         outputSink.Chunks.Should().OnlyContain(chunk => chunk.Process.Route.ProviderId == AppleVirtualizationProviderDescriptor.ProviderId);
 
-        helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionRelease));
         helper.EnqueueResponse(UnitResponse(AppleVirtualizationHelperOperation.UnitStop, ExecutionUnitPhase.Stopped, "/workspace"));
         helper.EnqueueResponse(HostResponse(AppleVirtualizationHelperOperation.HostStop, RuntimeHostPhase.Stopped));
 
@@ -160,7 +159,6 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
             AppleVirtualizationHelperOperation.HostStart,
             AppleVirtualizationHelperOperation.HostStatus,
             AppleVirtualizationHelperOperation.GuestAgentReadinessProbe,
-            AppleVirtualizationHelperOperation.ProjectionConfigure,
             AppleVirtualizationHelperOperation.ProjectionMount,
             AppleVirtualizationHelperOperation.UnitEnsure,
             AppleVirtualizationHelperOperation.ProcessStart,
@@ -169,7 +167,6 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
             AppleVirtualizationHelperOperation.ProcessStart,
             AppleVirtualizationHelperOperation.ProcessReadOutput,
             AppleVirtualizationHelperOperation.ProcessWait,
-            AppleVirtualizationHelperOperation.ProjectionRelease,
             AppleVirtualizationHelperOperation.UnitStop,
             AppleVirtualizationHelperOperation.HostStop);
         helper.Requests.Should().NotContain(request => request.Operation == AppleVirtualizationHelperOperation.ProcessResize);
@@ -246,7 +243,6 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
         string projectionId,
         string guestPath)
     {
-        helper.EnqueueResponse(OkResponse(AppleVirtualizationHelperOperation.ProjectionConfigure));
         helper.EnqueueResponse(new AppleVirtualizationHelperEnvelope
         {
             MessageType = AppleVirtualizationHelperMessageType.Response,
@@ -313,7 +309,7 @@ public sealed class AppleVirtualizationVerticalSliceAcceptanceTests : IDisposabl
         int exitCode)
     {
         helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessStart, processId, ProcessInvocationPhase.Running));
-        helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, processId, ProcessInvocationPhase.Running));
+        helper.EnqueueResponse(ProcessStatus(AppleVirtualizationHelperOperation.ProcessReadOutput, processId, ProcessInvocationPhase.Exited));
         if (!stdout.IsEmpty)
         {
             helper.EnqueueEvent(ProcessOutput(processId, ProcessOutputStream.Stdout, stdout, sequence: 1, final: stderr.IsEmpty));

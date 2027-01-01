@@ -100,30 +100,6 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId SessionCleanup { get; } =
         new(Prefix + "session-cleanup");
 
-    /// <summary>Honours <see cref="SandboxImageRequest"/>.</summary>
-    public static CapabilityId UnitImage { get; } =
-        new(Prefix + "unit-image");
-
-    /// <summary>Runs <see cref="SandboxUnitRequest.StartCommand"/> as the unit's primary process.</summary>
-    public static CapabilityId UnitStartCommand { get; } =
-        new(Prefix + "unit-start-command");
-
-    /// <summary>Honours scratch mounts, with sizes.</summary>
-    public static CapabilityId UnitScratchMounts { get; } =
-        new(Prefix + "unit-scratch-mounts");
-
-    /// <summary>Honours <see cref="SandboxUnitRequest.SharedMemory"/>.</summary>
-    public static CapabilityId UnitSharedMemory { get; } =
-        new(Prefix + "unit-shared-memory");
-
-    /// <summary>Runs the unit as <see cref="SandboxUnitRequest.User"/>.</summary>
-    public static CapabilityId UnitUser { get; } =
-        new(Prefix + "unit-user");
-
-    /// <summary>Honours <see cref="SandboxSecurityProfile.BrowserSandbox"/>.</summary>
-    public static CapabilityId BrowserSandbox { get; } =
-        new(Prefix + "browser-sandbox");
-
     /// <summary>Honours <see cref="FilesystemRootView.SystemOnly"/>: the host's system directories and nothing else.</summary>
     public static CapabilityId FilesystemSystemRootView { get; } =
         new(Prefix + "filesystem-system-root-view");
@@ -136,7 +112,7 @@ public static class StandardSandboxEnvironmentCapabilities
     public static CapabilityId SessionAccount { get; } =
         new(Prefix + "interactive-session-account");
 
-    /// <summary>Starts, restarts, and reports service processes.</summary>
-    public static CapabilityId Services { get; } =
-        new(Prefix + "services");
+    /// <summary>Starts, restarts, and reports the long-running processes a sandbox is opened with.</summary>
+    public static CapabilityId LongRunningProcesses { get; } =
+        new(Prefix + "long-running-processes");
 }

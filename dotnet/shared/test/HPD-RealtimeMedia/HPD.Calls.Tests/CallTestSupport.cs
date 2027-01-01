@@ -3,10 +3,24 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using HPD.Calls;
+using Xunit;
 using HPD.Audio.Primitives;
 using Microsoft.Extensions.Logging;
 
 namespace HPD.Calls.Tests;
+
+/// <summary>Reading, for tests of video: a video that nobody has read takes no frame.</summary>
+internal static class Reading
+{
+    /// <summary>Makes one read of the video that ends without a frame: from then on it counts as read.</summary>
+    public static async Task ReadOnceAsync(this CallVideo video)
+    {
+        using var cancel = new CancellationTokenSource();
+        ValueTask<HPD.Video.Primitives.OwnedVideoFrame?> read = video.Inbound.ReadAsync(cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await read);
+    }
+}
 
 /// <summary>A call the test drives: it connects, fails, and hangs up on command, with a configurable identity and clock.</summary>
 internal sealed class TestCall : Call

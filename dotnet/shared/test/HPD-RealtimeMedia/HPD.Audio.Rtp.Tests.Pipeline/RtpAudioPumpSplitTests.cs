@@ -180,7 +180,7 @@ public sealed class RtpAudioPumpSplitTests
         Assert.Equal([true, false, true], headers.Select(h => h.Marker));
         Assert.Equal([headers[0].SequenceNumber, (ushort)(headers[0].SequenceNumber + 1), (ushort)(headers[0].SequenceNumber + 2)], headers.Select(h => h.SequenceNumber));
         Assert.Equal([1000u, 1160u, 1320u + 2400u], headers.Select(h => h.Timestamp));
-        Assert.Equal(3u, kit.Sender.Statistics.PacketCount);
+        Assert.Equal(3u, kit.Sender.GetStatistics(0).PacketCount);
         Assert.Equal(1320u + 2400u, pump.LastTimestamp);
     }
 

@@ -1,0 +1,9 @@
+{
+  "name": "hpd-browser-harness-ci",
+  "private": true,
+  "type": "module",
+  "description": "Test-only dependencies of the browser harness.",
+  "devDependencies": {
+    "livekit-client": "2.26.3"
+  }
+}

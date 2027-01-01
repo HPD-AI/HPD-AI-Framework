@@ -60,7 +60,7 @@ internal sealed class AcknowledgedBitrateEstimator
                 alrEndedMicroseconds = -1;
             }
 
-            Update(packet.ArrivalMicroseconds / 1000, packet.Size);
+            Update(packet.ArrivalMicroseconds / 1000, packet.Size + packet.UnreportedBytes);
         }
     }
 
@@ -209,6 +209,9 @@ internal sealed class ProbeBitrateEstimator
     private readonly Cluster[] clusters = new Cluster[MaxClusters];
     private long? estimate;
 
+    /// <summary>Gets a value indicating whether the path delivered the latest result's cluster clearly slower than it was sent.</summary>
+    public bool Saturated { get; private set; }
+
     private struct Cluster
     {
         public int Id;
@@ -303,7 +306,8 @@ internal sealed class ProbeBitrateEstimator
         }
 
         double result = Math.Min(sendRate, receiveRate);
-        if (receiveRate < MinRatioForUnsaturatedLink * sendRate)
+        Saturated = receiveRate < MinRatioForUnsaturatedLink * sendRate;
+        if (Saturated)
         {
             // The link is saturated: trust the receive rate, a little below it.
             result = TargetUtilizationFraction * receiveRate;

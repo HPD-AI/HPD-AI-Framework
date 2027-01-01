@@ -1,5 +1,6 @@
-// When this process stood still: a thread that sleeps 5 ms at a time and writes down each time it woke more than 50 ms late. Frames,
-// feedback and the relay's packets waited too, so a gap in a call at such a moment is the machine's.
+// When this process stood still: a thread that sleeps 5 ms at a time and writes down each time it woke 20 ms late or more (freezes
+// of 50 ms are enough to conceal sound at the other end). Frames, feedback and the relay's packets waited too, so a gap in a call
+// at such a moment is the machine's.
 
 using System.Diagnostics;
 
@@ -14,7 +15,7 @@ internal static class Stalls
             long from = Stopwatch.GetTimestamp();
             Thread.Sleep(5);
             double ms = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
-            if (ms > 55)
+            if (ms >= 25)
             {
                 lock (Found)
                 {

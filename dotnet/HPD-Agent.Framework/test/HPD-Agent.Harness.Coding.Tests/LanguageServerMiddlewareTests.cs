@@ -426,6 +426,56 @@ public sealed class LanguageServerMiddlewareTests
     }
 
     [Fact]
+    public async Task AfterFunctionAsync_SaysOnceThatNoServerCheckedAnEdit()
+    {
+        var tempRoot = CreateTempRoot();
+        var path = Path.Combine(tempRoot, "A.cs");
+        await File.WriteAllTextAsync(path, "class A {}\n");
+        var service = new FakeLanguageServerService
+        {
+            HasServer = true,
+            Statuses =
+            [
+                new LanguageServerStatus
+                {
+                    ServerId = "csharp",
+                    Root = tempRoot,
+                    Status = LanguageServerStatusKind.Unavailable,
+                    Message = "'csharp-ls' is neither in the project nor on the PATH."
+                }
+            ]
+        };
+        var middleware = CodingLanguageServerMiddleware.CreateForTesting(new LanguageServerOptions(), service);
+        var agentContext = CreateAgentContext(new CapturingEventCoordinator());
+        var mutation = new CodingFileMutationSnapshot
+        {
+            ToolName = "EditFile",
+            Path = path,
+            Kind = CodingFileMutationKind.Changed,
+            Text = "class A {}\n",
+            LastWriteTimeUtc = DateTimeOffset.UtcNow
+        };
+
+        try
+        {
+            var first = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(first, CancellationToken.None);
+            var second = CreateMutationAfterFunctionContext(agentContext, mutation);
+            await middleware.AfterFunctionAsync(second, CancellationToken.None);
+
+            first.Result.Should().BeOfType<string>()
+                .Which.Should().Contain("status=\"unavailable\"")
+                .And.Contain("No language server checked this file")
+                .And.Contain("'csharp-ls' is neither in the project nor on the PATH.");
+            second.Result.Should().Be("<edit_result />");
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task EnvironmentMiddleware_RecordsMutationSnapshotInReadFileState()
     {
         var agentContext = CreateAgentContext();
@@ -994,45 +1044,6 @@ public sealed class LanguageServerMiddlewareTests
             var resolution = await service.ResolveDocumentAsync(path, CancellationToken.None);
             resolution.Servers.Should().Contain(server =>
                 server.ServerId == serverId && server.LanguageId == languageId);
-        }
-        finally
-        {
-            Directory.Delete(tempRoot, recursive: true);
-        }
-    }
-
-    [Theory]
-    [InlineData(".venv", "bin")]
-    [InlineData(".venv", "Scripts")]
-    [InlineData("venv", "bin")]
-    [InlineData("venv", "Scripts")]
-    [InlineData(".env", "bin")]
-    [InlineData(".env", "Scripts")]
-    [InlineData("node_modules", ".bin")]
-    [InlineData("vendor/bundle", "bin")]
-    [InlineData("", "bin")]
-    public async Task LanguageServerToolResolver_FindsEcosystemLocalBinary(string parent, string bin)
-    {
-        var tempRoot = CreateTempRoot();
-        var binDirectory = string.IsNullOrEmpty(parent)
-            ? Path.Combine(tempRoot, bin)
-            : Path.Combine(tempRoot, parent.Replace('/', Path.DirectorySeparatorChar), bin);
-        Directory.CreateDirectory(binDirectory);
-        var executableName = OperatingSystem.IsWindows() ? "sample-lsp.cmd" : "sample-lsp";
-        var executable = Path.Combine(binDirectory, executableName);
-        await File.WriteAllTextAsync(executable, "");
-
-        try
-        {
-            var resolved = await new LanguageServerToolResolver()
-                .FindExecutableAsync("sample-lsp", tempRoot, CancellationToken.None);
-
-            string.Equals(
-                resolved,
-                executable,
-                OperatingSystem.IsWindows()
-                    ? StringComparison.OrdinalIgnoreCase
-                    : StringComparison.Ordinal).Should().BeTrue();
         }
         finally
         {

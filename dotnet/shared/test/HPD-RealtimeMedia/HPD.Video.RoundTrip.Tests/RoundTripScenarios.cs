@@ -62,8 +62,9 @@ internal static class RoundTripScenarios
 
         for (int round = 1; round <= 3; round++)
         {
-            // Past the sender's window for an indication that crossed the last keyframe (RFC 4585, design section 3.4).
-            for (int i = 0; i < 12; i++)
+            // Past the sender's window for an indication that crossed the last keyframe (RFC 4585): 500 ms, or the round trip
+            // where that is longer (group video design section 8).
+            for (int i = 0; i < 18; i++)
             {
                 call.Frame(index++);
             }
@@ -76,7 +77,7 @@ internal static class RoundTripScenarios
             call.Frame(index++);
             Assert.False(call.Codecs.Encoded[^1].KeyFrame);
             Assert.Equal(round, call.Receiver.Statistics.PictureLossIndicationsSent);
-            Assert.Equal(round, call.Sender.Statistics.KeyFrameRequestsServed);
+            Assert.Equal(round, call.Sender.GetStatistics(0).KeyFrameRequestsServed);
         }
 
         AssertEveryEncodedFrameArrived(call);

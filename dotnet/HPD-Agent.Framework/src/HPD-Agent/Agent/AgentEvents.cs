@@ -207,6 +207,8 @@ public abstract record AgentInputEvent
     internal AgentBusyBehavior? WhenBusy { get; init; }
     internal ThreadInterruption? Interruption { get; init; }
     internal AgentRunScope? Scope { get; init; }
+    /// <summary>The limits of the run that caused this input. They become part of <see cref="RunConfig"/> when the input is captured.</summary>
+    internal RunLimits? Limits { get; init; }
     internal ChatResponseFormat? ResponseFormat { get; init; }
     /// <summary>
     /// Client-owned identifier for one input. It reconciles submitted input with admitted transcript messages, and
@@ -541,6 +543,21 @@ public record MessageTurnStartedEvent : AgentTurnEvent
 
     public int? InputMessageCount { get; init; }
     public bool? IsResume { get; init; }
+
+    /// <summary>
+    /// Gets the security settings of the run, or null when it has none of its own. Work the run causes keeps them after a restart too.
+    /// </summary>
+    public AgentSecuritySettings? Security { get; init; }
+
+    /// <summary>
+    /// Gets what the run's own environment settings take away, or null when that is nothing; <see cref="Place"/> says where it works. Work the run causes keeps them after a restart too.
+    /// </summary>
+    public EnvironmentSettings? Environment { get; init; }
+
+    /// <summary>
+    /// Gets where the run works, or null when nobody said and that is the runtime's default environment. Work the run causes stays there after a restart too.
+    /// </summary>
+    public RunPlace? Place { get; init; }
 }
 
 /// <summary>

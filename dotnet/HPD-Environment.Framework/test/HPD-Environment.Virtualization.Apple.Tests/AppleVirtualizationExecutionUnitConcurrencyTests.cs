@@ -109,9 +109,9 @@ public sealed class AppleVirtualizationExecutionUnitConcurrencyTests
         fixture.Ledger.TryGetProcessInvocation(process2.Resource!.Value).Entry!.Status.ProcessPhase.Should().Be(ProcessInvocationPhase.Running);
         fixture.Ledger.TryGetExecutionUnit(unit2.Handle.Value).Entry!.Status.ActiveProcesses
             .Should().ContainSingle().Which.Id.Value.Should().Be(process2.Resource.Value.Id.Value);
-        fixture.Helper.Requests
-            .Where(request => request.Operation == AppleVirtualizationHelperOperation.ProcessStop)
-            .Should().ContainSingle().Which.ProcessStopRequest!.ProcessId.Should().Be(process1.Resource.Value.Id.Value);
+        var stop = fixture.Helper.Requests.Should().ContainSingle(request => request.Operation == AppleVirtualizationHelperOperation.ProcessStop).Which;
+        stop.ProcessStopRequest!.ProcessId.Should().Be(process1.Resource.Value.Id.Value);
+        stop.ProcessHost.Should().NotBeNull("the helper refuses a process request that does not say which guest it is for");
     }
 
     [Fact]

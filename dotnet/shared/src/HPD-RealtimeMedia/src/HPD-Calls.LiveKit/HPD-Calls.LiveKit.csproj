@@ -5,7 +5,7 @@
     <AssemblyName>HPD.Calls.LiveKit</AssemblyName>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Calls.LiveKit</PackageId>
-    <Description>LiveKit rooms as audio calls for HPD realtime media: the application joins rooms as a participant over its own WebRTC stack, and every selected participant becomes a Call run by the application's handler, with one private published Opus track per call.</Description>
+    <Description>LiveKit rooms as calls with audio and video for HPD realtime media: the application joins rooms as a participant over its own WebRTC stack, and every selected participant becomes a Call run by the application's handler, with private published tracks per call: Opus, and camera and screen when video is configured.</Description>
     <PackageTags>hpd;audio;livekit;webrtc;calls;agents;realtime-media</PackageTags>
     <IsAotCompatible>true</IsAotCompatible>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
@@ -30,6 +30,9 @@
     <ProjectReference Include="..\HPD-Media.LiveKit\HPD-Media.LiveKit.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio\HPD-Media.Rtp.Audio.csproj" />
     <ProjectReference Include="..\HPD-Media.Rtp.Audio.Sdp\HPD-Media.Rtp.Audio.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Media.Rtp.Video.Sdp\HPD-Media.Rtp.Video.Sdp.csproj" />
+    <ProjectReference Include="..\HPD-Video.Codecs\HPD-Video.Codecs.csproj" />
+    <ProjectReference Include="..\HPD-Video.Pipeline\HPD-Video.Pipeline.csproj" />
     <ProjectReference Include="..\HPD-Media.Sdp\HPD-Media.Sdp.csproj" />
     <ProjectReference Include="..\HPD-Media.Srtp\HPD-Media.Srtp.csproj" />
     <ProjectReference Include="..\HPD-Media.Transport\HPD-Media.Transport.csproj" />

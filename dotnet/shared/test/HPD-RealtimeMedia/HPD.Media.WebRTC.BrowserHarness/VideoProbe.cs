@@ -15,9 +15,12 @@ internal sealed class VideoCalls
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<VideoProbe>> calls = new();
 
-    public Task RunAsync(WebRtcCall call, CancellationToken cancellationToken)
+    /// <summary>Whether the next calls read the page's camera from the start; a call that does not, reads once told to.</summary>
+    public volatile bool ReadCameraAtStart = true;
+
+    public Task RunAsync(Call call, CancellationToken cancellationToken)
     {
-        var probe = new VideoProbe(call);
+        var probe = new VideoProbe(call, ReadCameraAtStart);
         Entry(call.Id).TrySetResult(probe);
         return probe.RunAsync(cancellationToken);
     }
@@ -41,8 +44,11 @@ internal sealed class VideoCalls
     private TaskCompletionSource<VideoProbe> Entry(string id) => calls.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 }
 
-internal sealed class VideoProbe(WebRtcCall call)
+internal sealed class VideoProbe(Call call, bool readCameraAtStart)
 {
+    // The connection of a browser call, which has its own transport; a LiveKit call shares its room's.
+    private readonly WebRtcCall? browser = call as WebRtcCall;
+
     private const int SoundRate = 48000;
 
     private readonly object gate = new();
@@ -51,7 +57,8 @@ internal sealed class VideoProbe(WebRtcCall call)
     private readonly Heard voice = new();
     private readonly Tone tone = new();
     private volatile bool writeCamera;
-    private volatile bool writeScreen;
+    private volatile int writeScreen;
+    private readonly TaskCompletionSource readCamera = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int cameraWritten;
     private int avatarSeconds;
     private int screenWritten;
@@ -63,11 +70,16 @@ internal sealed class VideoProbe(WebRtcCall call)
     {
         try
         {
+            if (readCameraAtStart)
+            {
+                readCamera.TrySetResult();
+            }
+
             await call.WaitForConnectedAsync(cancellationToken);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task[] work =
             [
-                ReadVideoAsync(call.Video, camera, ended.Token),
+                ReadCameraAsync(ended.Token),
                 ReadVideoAsync(call.Screen, screen, ended.Token),
                 ReadAudioAsync(ended.Token),
                 Task.Run(() => WriteVideoAsync(ended.Token), CancellationToken.None),
@@ -91,7 +103,13 @@ internal sealed class VideoProbe(WebRtcCall call)
         switch (command)
         {
             case "camera": writeCamera = value != 0; break;
-            case "screen": writeScreen = value != 0; break;
+            // 0 for none, 1 for all 30 pictures a second, 2 for every other one.
+            case "screen": writeScreen = value; break;
+            case "read": readCamera.TrySetResult(); break;
+            // What the application wants of the page's camera: this width at 10 pictures a second, or all of it for 0.
+            case "want":
+                call.Video.ReceiveRequest = value == 0 ? VideoReceiveRequest.Full : new VideoReceiveRequest { MaxWidth = value, MaxFrameRate = 10 };
+                break;
             case "pause": return new { paused = (await call.Audio.PauseAsync()).Paused };
             case "resume": return new { resumed = call.Audio.Resume() };
             case "clear": return new { discardedMs = (await call.Audio.ClearAsync()).Discarded.TotalMilliseconds };
@@ -125,16 +143,30 @@ internal sealed class VideoProbe(WebRtcCall call)
                 audio = voice.Status(call.Audio.State, windowSince, beepSince),
                 audioLost = call.Audio.Statistics.LostPackets,
                 roundTripMs = call.Statistics.RoundTripTime?.TotalMilliseconds,
-                bandwidth = call.PeerConnection.Transport.Bandwidth,
-                padding = call.PeerConnection.Transport.Statistics.PaddingPacketsSent,
+                bandwidth = browser?.PeerConnection.Transport.Bandwidth,
+                padding = browser?.PeerConnection.Transport.Statistics.PaddingPacketsSent,
                 // What the browser itself says of its times: [SSRC, NTP time (Unix ms), RTP timestamp] of the latest report of each stream.
-                senderReports = call.PeerConnection.Transport.Receivers
+                senderReports = (browser?.PeerConnection.Transport.Receivers ?? [])
                     .Select(static receiver => receiver.RemoteSenderReport)
                     .OfType<RtpRemoteSenderReport>()
                     .Select(static report => new[] { report.Ssrc, (report.NtpTimestamp / 4294967296.0 * 1000) - 2208988800000d, report.RtpTimestamp })
                     .ToArray()
             };
         }
+    }
+
+    private async Task ReadCameraAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await readCamera.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await ReadVideoAsync(call.Video, camera, cancellationToken);
     }
 
     private async Task ReadVideoAsync(CallVideo video, Received received, CancellationToken cancellationToken)
@@ -208,7 +240,7 @@ internal sealed class VideoProbe(WebRtcCall call)
                     call.Video.Outbound.TryWrite(VideoFrame.CreateContiguous(format, cameraPixels) with { CaptureTime = capture });
                 }
 
-                if (writeScreen)
+                if (writeScreen is > 0 and int every && due % every == 0)
                 {
                     Source.Render(screenPixels, Source.ServerScreen, ++screenWritten);
                     call.Screen.Outbound.TryWrite(VideoFrame.CreateContiguous(format, screenPixels) with { CaptureTime = capture });
@@ -401,7 +433,8 @@ internal sealed class VideoProbe(WebRtcCall call)
                 pictures = pictures.Skip(since).ToArray(),
                 inbound = statistics.Inbound,
                 written = statistics.Outbound.Source,
-                sent = statistics.Outbound.Encodings[0]
+                sent = statistics.Outbound.Encodings[0],
+                sizes = statistics.Outbound.Encodings
             };
         }
     }
@@ -414,7 +447,7 @@ internal sealed class VideoProbe(WebRtcCall call)
     private sealed class Heard
     {
         private readonly List<short> window = [];
-        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz]
+        // [arrival (Unix ms), SNR of 440 Hz, amplitude of 440 Hz, amplitude of 1500 Hz, loudness (RMS) of everything]
         private readonly List<double[]> windows = [];
         // [CaptureTime (ms), arrival (Unix ms)]
         private readonly List<double[]> beeps = [];
@@ -477,7 +510,8 @@ internal sealed class VideoProbe(WebRtcCall call)
                 (double snr, double amplitude) = SipBridge.SineSnr(samples, rate, 440);
                 (_, double other) = SipBridge.SineSnr(samples, rate, 1500);
                 // A window of digital silence has no ratio; JSON has no infinity.
-                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other)]);
+                double loudness = Math.Sqrt(samples.Average(static sample => (double)sample * sample));
+                windows.Add([now, double.IsFinite(snr) ? Math.Round(snr, 2) : -99, Math.Round(amplitude), Math.Round(other), Math.Round(loudness)]);
             }
         }
 

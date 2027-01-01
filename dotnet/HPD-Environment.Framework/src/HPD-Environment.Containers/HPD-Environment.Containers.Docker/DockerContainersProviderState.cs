@@ -31,15 +31,21 @@ internal sealed class DockerContainersProviderState
         _authorityAudit = new(32);
     private Action? _releaseStorage;
 
-    public DockerContainersProviderState(DockerContainersProviderOptions options)
+    /// <param name="shared">What all sandboxes with rules of their own run in, when there is a container for them.</param>
+    public DockerContainersProviderState(
+        DockerContainersProviderOptions options, SharedSandboxContainerDefinition? shared = null)
     {
         Options = options;
+        Shared = shared is null ? null : new SharedSandboxContainer(this, shared);
         Ledger = new ProviderResourceLedger(
             DockerContainersProviderDescriptor.ProviderId,
             DockerContainersProviderGeneration.Next(options.WorkloadStateRoot));
     }
 
     public DockerContainersProviderOptions Options { get; }
+
+    /// <summary>The container of the sandboxes; null without an environment.</summary>
+    public SharedSandboxContainer? Shared { get; }
     public ProviderResourceLedger Ledger { get; }
 
     public void RegisterStorageRelease(Action releaseStorage)
@@ -92,6 +98,9 @@ internal sealed class DockerContainersProviderState
                 return _engineGeneration;
         }
     }
+
+    /// <summary>The engine's socket.</summary>
+    public string EngineSocket => IsEngineReady ? CurrentEngineSocketPath : DockerContainersCli.ResolveEngineSocket(Options);
 
     public bool IsEngineReady
     {
@@ -353,13 +362,13 @@ internal sealed record DockerContainersSandboxContainer(
         string containerPath) =>
         Options.Mounts.SingleOrDefault(mount =>
             string.Equals(
-                Path.GetFullPath(mount.HostSource.Value),
+                Path.GetFullPath(mount.HostSource),
                 Path.GetFullPath(hostSource),
                 OperatingSystem.IsLinux()
                     ? StringComparison.Ordinal
                     : StringComparison.OrdinalIgnoreCase) &&
             string.Equals(
-                mount.ContainerPath.Value,
+                mount.ContainerPath,
                 containerPath,
                 StringComparison.Ordinal));
 }

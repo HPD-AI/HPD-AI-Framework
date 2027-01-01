@@ -271,7 +271,7 @@ public sealed class PbxInteropTests(ITestOutputHelper output)
         output.WriteLine($"{Pbx.Name}: rtcp-mux, RTT {rtt?.TotalMilliseconds:0.0} ms, RTCP received {call.Transport.Statistics.ReceivedRtcpPackets}");
 
         // Without a round trip, the last block says which link is missing: no block about our SSRC, one without an LSR, or neither.
-        RtcpReceptionReportBlock? block = call.Pipeline.Sender?.Statistics.RemoteReport;
+        RtcpReceptionReportBlock? block = call.Pipeline.Sender?.GetStatistics(0).RemoteReport;
         Assert.True(rtt is not null,
             $"{Pbx.Name}: no RTT. RTCP sent {call.Transport.Statistics.SentRtcpPackets}, received {call.Transport.Statistics.ReceivedRtcpPackets}; " +
             $"the peer's block about us: {(block is { } b ? $"LSR {b.LastSenderReport}, DLSR {b.DelaySinceLastSenderReport}" : "none")}.");

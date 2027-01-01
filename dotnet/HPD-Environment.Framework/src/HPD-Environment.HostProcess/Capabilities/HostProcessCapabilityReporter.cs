@@ -1,10 +1,10 @@
 namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.Platforms;
-using HPD.Environment.HostProcess.Platforms.Linux;
-using HPD.Environment.HostProcess.Platforms.MacOS;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms;
+using HPD.Environment.Sandboxing.Platforms.Linux;
+using HPD.Environment.Sandboxing.Platforms.MacOS;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Runtime;
 
 /// <summary>
@@ -89,7 +89,7 @@ internal sealed class HostProcessCapabilityReporter
                 ? CapabilityState.Supported
                 : isolation;
         string platformDetail = windows
-            ? "Windows Host Process confinement is unavailable. Degraded execution requires explicit opt-in."
+            ? "What an AppContainer can enforce depends on the policy; this is not claimed for all of them."
             : supported
             ? "Available through the selected and dependency-checked host enforcement mechanism."
             : string.Join("; ", dependency.Errors);
@@ -227,7 +227,7 @@ internal sealed class HostProcessCapabilityReporter
             OperatingSystem.IsWindows() ? CapabilityState.Supported : CapabilityState.Unsupported,
             OperatingSystem.IsWindows()
                 ? "The unit's processes share a desktop of their own in the window station, never shown."
-                : "Only Windows has desktops to give a unit (Linux units get their own display through services).");
+                : "Only Windows has desktops to give a unit (Linux units get their own display from processes).");
         AddSandboxFact(
             facts,
             StandardSandboxEnvironmentCapabilities.SessionAccount,
@@ -242,9 +242,9 @@ internal sealed class HostProcessCapabilityReporter
                         : "Linux units get a desktop of their own instead of another account's session.");
         AddSandboxFact(
             facts,
-            StandardSandboxEnvironmentCapabilities.Services,
+            StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
             isolation,
-            "Services run as sandboxed sidecar processes, gated on readiness and restarted per policy.");
+            "Long-running processes are sandboxed sidecars, gated on readiness and restarted per policy.");
 
         foreach (CapabilityId unsupported in UnsupportedSandboxCapabilities())
         {
@@ -255,7 +255,7 @@ internal sealed class HostProcessCapabilityReporter
                 "The current Host Process provider does not implement this feature.");
         }
 
-        return new ProviderCapabilityReport
+        var report = new ProviderCapabilityReport
         {
             ProviderId = providerId,
             ObservedAt = DateTimeOffset.UtcNow,
@@ -276,6 +276,8 @@ internal sealed class HostProcessCapabilityReporter
                         DiagnosticSeverity.Error),
                 ],
         };
+        // Without a policy the answer is for the default one.
+        return HostProcessProviderModule.RefineSandboxCapabilities(report, ProcessIsolationPolicy.Default, hasWorkspaceBindings: false);
     }
 
     private static CapabilityFact StandardFact(
@@ -325,12 +327,6 @@ internal sealed class HostProcessCapabilityReporter
             StandardSandboxEnvironmentCapabilities.ProcessIdentity;
         yield return StandardSandboxEnvironmentCapabilities.Pty;
         yield return StandardSandboxEnvironmentCapabilities.ResourceLimits;
-        yield return StandardSandboxEnvironmentCapabilities.UnitImage;
-        yield return StandardSandboxEnvironmentCapabilities.UnitStartCommand;
-        yield return StandardSandboxEnvironmentCapabilities.UnitScratchMounts;
-        yield return StandardSandboxEnvironmentCapabilities.UnitSharedMemory;
-        yield return StandardSandboxEnvironmentCapabilities.UnitUser;
-        yield return StandardSandboxEnvironmentCapabilities.BrowserSandbox;
     }
 
     private static IEnumerable<CapabilityId> WorkspaceCapabilities()

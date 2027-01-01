@@ -20,9 +20,14 @@ agentConfig
         options.Configure(new CodingHarnessConfig()));
 
 await using var runtime = await new AgentRuntimeBuilder()
+    .WithEnvironment(new LocalEnvironment(workspacePath)) // HPD-Environment.HostProcess
     .AddAgent("assistant", agentConfig)
     .BuildAsync();
 ```
+
+The harness works in the runtime's environment and needs its files; without commands it only reads and edits.
+Use `DockerEnvironment` for containers. Commands do not get the application's environment variables, which may hold keys;
+list the ones a build needs: `new LocalEnvironment(workspacePath) { Variables = { "JAVA_HOME" } }`.
 
 `CodingHarnessConfig.Commands` and `CodingHarnessConfig.Glob` are run-overridable.
 Environment and language-server settings are construction-only by default.
@@ -37,25 +42,32 @@ retrieval.
 
 ## Language servers
 
-The coding harness discovers language servers from a compile-time generated catalog. A server is considered for a file when its declared extension matches and one of its declared root markers exists in the file's workspace ancestry. A declaration without root markers supports loose workspace files. The server starts only when its executable can be resolved from an ecosystem-local bin directory or `PATH`.
+The coding harness discovers language servers from a compile-time generated catalog. A server is considered for a file when its declared extension matches and one of its declared root markers exists in the file's workspace ancestry. A declaration without root markers supports loose workspace files. The server starts only when its program is found in the project or on the `PATH`.
 
 Built-in declarations cover 51 servers across .NET, TypeScript and JavaScript, systems languages, Python, JVM languages, web frameworks, data formats, scripting languages, infrastructure tooling, and documentation formats. Alternative semantic servers such as BasedPyright, pylsp, Solargraph, Phpactor, Expert, and nil are disabled by default.
 
-Enable or disable individual declarations with `LanguageServerOptions`:
+Which ones are used is in the harness's configuration, and so are the debuggers:
 
 ```csharp
-var options = new LanguageServerOptions
+.WithToolHarness<CodingToolHarness>(options => options.Configure(new CodingHarnessConfig
 {
-    EnabledServers = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "basedpyright"
-    },
-    DisabledServers = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "pyright"
-    }
-};
+    LanguageServers = new() { EnabledServers = ["basedpyright"], DisabledServers = ["pyright"] },
+    Debuggers = new() { EnabledAdapters = ["codelldb"] },
+}))
 ```
+
+```yaml
+toolHarnesses:
+  - name: CodingToolHarness
+    config:
+      languageServers:
+        enabledServers: [basedpyright]
+        disabledServers: [pyright]
+      debuggers:
+        enabledAdapters: [codelldb]
+```
+
+A name that does not exist is refused, with the names there are.
 
 Simple built-ins use attributed declarations and are validated by the coding source generator:
 
@@ -70,7 +82,7 @@ public sealed class RustAnalyzerLanguageServer;
 
 Implement `ILanguageServerProvider` when a server needs custom root discovery, executable resolution, launch configuration, or initialization. TypeScript and Deno are built-in examples of specialized providers.
 
-Executable discovery checks `node_modules/.bin`, Python virtual-environment bins, Ruby bundle bins, project-local `bin`, and `PATH`. The harness does not install language servers automatically.
+Language servers and debuggers are looked for where the agent works: first in the project (`node_modules/.bin`, `.venv`, `venv`, `.env`, `vendor/bundle/bin` and `bin`, from the file's folder up to the workspace's), then on the `PATH`. A Python server or debugger works with the project's virtual environment, so it finds the packages installed there. The harness installs nothing. When something is missing, the agent is told what, and a language server that was not found is looked for again after a minute.
 
 With the coding TUI, the `CodingLanguageServers` thread extension keeps the live language-server state, and `LanguageServerStatusPage` (opened by `/lsp`) lists each activated server with its root, status, and failure message. Nothing is shown in the footer. Status snapshots use the normal persisted event pipeline, but historical snapshots are deliberately not projected as live processes after hydration or a backend restart. Persisted diagnostics continue to replay normally.
 

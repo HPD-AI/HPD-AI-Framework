@@ -31,6 +31,11 @@ internal class FakePath : IDatagramPath
     /// <summary>Gets or sets a gate every send waits on, to hold sends back.</summary>
     public Task? SendGate { get; set; }
 
+    private int held;
+
+    /// <summary>Gets a value indicating whether a send waits on <see cref="SendGate"/>.</summary>
+    public bool IsHolding => Volatile.Read(ref held) != 0;
+
     public bool Disposed { get; private set; }
 
     public int SentCount => Volatile.Read(ref sentCount);
@@ -87,7 +92,15 @@ internal class FakePath : IDatagramPath
     {
         if (SendGate is { } gate)
         {
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            Interlocked.Increment(ref held);
+            try
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref held);
+            }
         }
 
         if (SendFailure is { } failure)

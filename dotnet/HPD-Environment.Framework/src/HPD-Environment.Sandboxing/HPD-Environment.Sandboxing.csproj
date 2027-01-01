@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>HPD.Environment.Sandboxing</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>HPD-Environment.Sandboxing</PackageId>
+    <Description>The operating system's sandbox around one command: bubblewrap and seccomp on Linux, Seatbelt on macOS, AppContainer on Windows, with a filter for internet access by name.</Description>
+    <PackageTags>environment;sandbox;seatbelt;bubblewrap;seccomp;appcontainer;network</PackageTags>
+    <SandboxInitDirectory>$(MSBuildProjectDirectory)/obj/native</SandboxInitDirectory>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSandboxInitToPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+  </ItemGroup>
+
+  <!-- The way out of a Windows sandbox, which WindowsNetworkRelay writes to a file and starts. -->
+  <ItemGroup>
+    <ProjectReference Include="../HPD-Environment.Sandboxing.Relay/HPD-Environment.Sandboxing.Relay.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained;PublishAot"
+                      OutputItemType="SandboxRelay" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="EmbedSandboxRelay" AfterTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths;SplitResourcesByCulture;CreateManifestResourceNames;CoreCompile">
+    <ItemGroup>
+      <EmbeddedResource Include="@(SandboxRelay)" LogicalName="hpd-sandbox-relay.exe" Type="Non-Resx" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Environment.HostProcess" />
+    <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />
+    <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Tests" />
+    <InternalsVisibleTo Include="hpd-sandbox-helper" />
+    <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Programs" />
+    <InternalsVisibleTo Include="HPD-Environment.Containers.Docker" />
+    <InternalsVisibleTo Include="HPD-Environment.Containers.Docker.Tests" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple" />
+    <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple.Tests" />
+  </ItemGroup>
+
+  <!-- The first process in a Linux sandbox. It goes where a package puts it, so that LinuxSandboxInit finds both in the same place. -->
+  <Target Name="BuildSandboxInit" Condition="$([MSBuild]::IsOSPlatform('Linux'))"
+          Inputs="Platforms/Linux/Native/hpd-sandbox-init.c;Platforms/Linux/Native/build.sh" Outputs="$(SandboxInitDirectory)/built">
+    <Exec Command="sh &quot;$(MSBuildProjectDirectory)/Platforms/Linux/Native/build.sh&quot; &quot;$(SandboxInitDirectory)&quot;" />
+    <Touch Files="$(SandboxInitDirectory)/built" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="AddSandboxInit" DependsOnTargets="BuildSandboxInit" Condition="'$(TargetFramework)' != ''"
+          BeforeTargets="AssignTargetPaths;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems">
+    <ItemGroup>
+      <SandboxInit Include="$(SandboxInitDirectory)/**/hpd-sandbox-init" />
+      <None Include="@(SandboxInit)" Link="%(RecursiveDir)%(Filename)" Pack="false"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="AddSandboxInitToPackage" DependsOnTargets="BuildSandboxInit" Condition="'$(TargetFramework)' == 'net10.0'">
+    <ItemGroup>
+      <SandboxInitToPack Include="$(SandboxInitDirectory)/**/hpd-sandbox-init" />
+      <!-- NuGet adds the folders that the pattern above matched. -->
+      <TfmSpecificPackageFile Include="@(SandboxInitToPack)" PackagePath="/" />
+    </ItemGroup>
+  </Target>
+</Project>

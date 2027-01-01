@@ -347,7 +347,7 @@ internal sealed partial class LiveKitRoomEngine
             request = new JoinRequest
             {
                 ClientInfo = LiveKitJoinRequestEncoding.CreateClientInfo(),
-                ConnectionSettings = new ConnectionSettings { AutoSubscribe = false },
+                ConnectionSettings = ConnectionSettingsFor(options),
                 Reconnect = true,
                 ReconnectReason = target.ProtocolReason,
                 ParticipantSid = local.Sid
@@ -626,7 +626,11 @@ internal sealed partial class LiveKitRoomEngine
             track.RepublishingFrom ??= track.Track.Sid;
             track.Track.Info = null;
             track.Published = null;
+
+            // The new sender has nothing turned off, and what the server turned off before is not assumed: it says again.
+            track.Qualities = null;
             track.Track.Transceiver = replacement.AddTransceiver(track.Init);
+            SetWatched(track.Track, watched: true);
             if (track.Codecs is { } codecs)
             {
                 track.Track.Transceiver.SetCodecPreferences(codecs);
@@ -782,6 +786,11 @@ internal sealed partial class LiveKitRoomEngine
         foreach ((LiveKitLocalTrack track, string previousSid) in attempt.Republished)
         {
             Emit(new LiveKitLocalTrackRepublishedEvent(track, previousSid));
+        }
+
+        if (attempt.Kind == LiveKitReconnectKind.Resume)
+        {
+            await ResendSettingsAsync().ConfigureAwait(false);
         }
 
         // Reliable data queued or unconfirmed goes out now, in order, ahead of later sends.

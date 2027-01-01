@@ -86,7 +86,6 @@ public sealed class DebugProtocolTransportFactory
             !string.Equals(plan.ProcessProviderId, binding.ProcessProvider.ProviderId.Value, StringComparison.Ordinal))
             throw new InvalidOperationException("The adapter start plan process provider does not match its captured binding.");
 
-        var localBinding = plan.Transport.Kind == DebugAdapterTransportKind.EnvironmentTcpServer;
         var spec = new ProcessInvocationSpec
         {
             Target = binding.ExecutionTarget,
@@ -113,37 +112,12 @@ public sealed class DebugProtocolTransportFactory
                 StopOnRunCancellation = false,
                 OutputDrainTimeout = TimeSpan.FromSeconds(2)
             },
-            Isolation = AdapterIsolation(plan, localBinding),
+            Isolation = DebugRuntimeBinding.Limits(plan.ProcessSandbox),
             PersistResource = false,
             ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics
         };
         var handle = await binding.ProcessProvider.StartAsync(spec, output: null, cancellationToken).ConfigureAwait(false);
         return new DebugEnvironmentProcessTransport(handle, _limits);
-    }
-
-    private static ProcessIsolationPolicy AdapterIsolation(
-        DebugAdapterStartPlan plan,
-        bool localBinding)
-    {
-        if (plan.ProcessSandbox.Mode == ProcessIsolationMode.Disabled)
-            return plan.ProcessSandbox;
-
-        return plan.ProcessSandbox with
-        {
-            Mode = ProcessIsolationMode.Isolated,
-            Network = NetworkEgressPolicy.Blocked,
-            Interactive = new ProcessInteractivePolicy
-            {
-                AllowStdin = true,
-                AllowLocalBinding = localBinding
-            },
-            Environment = new EnvironmentAccessPolicy
-            {
-                AllowedVariables = plan.FilteredEnvironment.Keys.ToArray(),
-                StripUnlistedVariables = true
-            },
-            Degradation = ProcessIsolationDegradationPolicy.FailClosed
-        };
     }
 
     private ValueTask<IDebugProtocolTransport> ConnectApprovedAsync(

@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using HPD.Agent.Middleware;
 using HPD.Agent.Security;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
 using HPD.Environment.Contracts;
@@ -63,12 +62,6 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        if (!runtime.Capabilities.Attach)
-        {
-            throw new DebugStartPlanningException(
-                "debug_attach_authority_unavailable",
-                "The selected environment cannot prove scoped authority for process attachment.");
-        }
         RuntimeWorkspaceBinding runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
@@ -153,6 +146,7 @@ internal sealed class DebugExecutionPlanningService(
             Evidence = evidence,
             ExplicitAdapterId = operation.AdapterId,
             LanguageHint = operation.Language,
+            Adapters = Adapters(context),
         }, cancellationToken).ConfigureAwait(false);
         context.ResultMetadata.Set(
             CodingToolMetadataKeys.DebugExecutionPlan,
@@ -180,14 +174,6 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        if (!runtime.Capabilities.AdapterLaunch ||
-            !runtime.Capabilities.Launch ||
-            !runtime.Capabilities.UnitOwnership)
-        {
-            throw new DebugStartPlanningException(
-                "debug_capability_unavailable",
-                "The selected environment cannot launch an adapter and debuggee in one execution unit.");
-        }
         RuntimeWorkspaceBinding runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
@@ -231,9 +217,10 @@ internal sealed class DebugExecutionPlanningService(
             Language = operation.Language,
             TargetKind = targetKind,
             ProjectMarkerFingerprint = "none",
-            Resolution = resolution
+            Resolution = resolution,
+            Policy = Adapters(context)
         }, cancellationToken).ConfigureAwait(false);
-        var (descriptor, factory) = RequireAvailable(selection);
+        var (descriptor, factory) = selection.Require();
         resolution = resolution with { TrustDecision = trustPolicy.Evaluate(descriptor) };
         var processId = (operation.Target as ProcessDebugAttachTarget)?.ProcessId
             .ToString(CultureInfo.InvariantCulture);
@@ -340,13 +327,7 @@ internal sealed class DebugExecutionPlanningService(
                     "configuration" => "adapter_configuration_failed",
                     _ => "adapter_start_failed"
                 },
-                exception.Phase switch
-                {
-                    "initialize" => "The debug adapter failed during initialization.",
-                    "launch" or "attach" => "The debug adapter rejected the start request.",
-                    "configuration" => "The debug adapter failed during configuration.",
-                    _ => "The debug adapter process could not be started."
-                });
+                exception.Explain());
         }
         await PublishInitialBreakpointSelectionsAsync(
             result,
@@ -457,6 +438,10 @@ internal sealed class DebugExecutionPlanningService(
             path);
     }
 
+    /// <summary>Which debuggers the harness's settings turn on and off.</summary>
+    private static DebugAdapterSelectionPolicy Adapters(FunctionExecutionContext context) =>
+        context.ComponentConfig?.GetOwnerConfig<CodingHarnessConfig>()?.Debuggers.ToPolicy() ?? new();
+
     private static DebugAdapterResolutionContext Resolution(
         DebugRuntimeBinding runtime,
         string workspacePath,
@@ -470,12 +455,13 @@ internal sealed class DebugExecutionPlanningService(
             WorkspaceRoot = workspacePath,
             EnvironmentId = process.EnvironmentId,
             EnvironmentRevision = process.EnvironmentRevision,
-            TargetPlatform = RuntimeInformation.RuntimeIdentifier,
+            TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             EndpointCatalogRevision = 0,
             AuthorizationScope = authorizationScope,
             FilteredEnvironment = ImmutableDictionary<string, string?>.Empty,
             ProcessExecution = process,
+            Workspace = runtime.Workspace,
             ProcessSandbox = runtime.ProcessSandbox,
             TrustDecision = new DebugAdapterTrustDecision
             {
@@ -503,33 +489,6 @@ internal sealed class DebugExecutionPlanningService(
                 "permission_denied",
                 "The requested debug adapter is not trusted by current policy.");
     }
-
-    private static (DebugAdapterDescriptor Descriptor, IDebugAdapterFactory Factory)
-        RequireAvailable(DebugAdapterSelectionResult selection) => selection.Kind switch
-    {
-        DebugAdapterSelectionKind.Available
-            when selection.Entry is not null && selection.Factory is not null =>
-            (selection.Entry.Descriptor, selection.Factory),
-        DebugAdapterSelectionKind.NoMatch =>
-            throw new DebugStartPlanningException(
-                "adapter_not_found",
-                "No trusted debug adapter matches the target."),
-        DebugAdapterSelectionKind.Unavailable =>
-            throw new DebugStartPlanningException(
-                "adapter_unavailable",
-                "Matching debug adapters are unavailable in the selected execution environment. " +
-                string.Join("; ", selection.Candidates.Select(candidate =>
-                    $"{candidate.AdapterId}: {candidate.Availability.SafeReasonCode}" +
-                    (candidate.Availability.InstallGuidanceId is { } guidance ? $" ({guidance})" : "")))),
-        DebugAdapterSelectionKind.Ambiguous =>
-            throw new DebugStartPlanningException(
-                "adapter_ambiguous",
-                "Multiple debug adapters match the target."),
-        _ => throw new DebugStartPlanningException(
-            "adapter_unavailable",
-            "Debug adapter selection failed.")
-    };
-
 }
 
 /// <summary>Stable classified failure produced by semantic execution planning.</summary>

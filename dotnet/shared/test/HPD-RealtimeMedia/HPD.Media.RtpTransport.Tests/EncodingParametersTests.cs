@@ -19,6 +19,9 @@ public sealed class EncodingParametersTests
     private static RtpSender AddAudio(RtpTransport transport, params RtpEncodingParameters[] encodings) =>
         transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Audio, Encodings = encodings });
 
+    private static RtpSender AddVideo(RtpTransport transport, params RtpEncodingParameters[] encodings) =>
+        transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Encodings = encodings });
+
     [Theory]
     [InlineData("")]
     [InlineData("a b")]
@@ -126,14 +129,66 @@ public sealed class EncodingParametersTests
     }
 
     [Fact]
-    public async Task Refusal_MoreThanOneEncoding_IsSimulcast()
+    public async Task MoreEncodingsThanTheKindTakes_AreRefused()
     {
         await using RtpTransport transport = NewTransport();
 
-        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
+        NotSupportedException audio = Assert.Throws<NotSupportedException>(() =>
             AddAudio(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" }));
+        NotSupportedException video = Assert.Throws<NotSupportedException>(() =>
+            AddVideo(transport, [.. "abcd".Select(static rid => new RtpEncodingParameters { Rid = rid.ToString() })]));
 
-        Assert.Equal("simulcast is not supported", error.Message);
+        Assert.Equal("An audio sender takes one encoding.", audio.Message);
+        Assert.Equal("A video sender takes at most 3 encodings.", video.Message);
+    }
+
+    [Fact]
+    public async Task ThreeVideoEncodings_HalveFromOneToTheNext_AndHaveTheirOwnSsrcs()
+    {
+        await using RtpTransport transport = NewTransport();
+
+        RtpSender sender = AddVideo(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" }, new RtpEncodingParameters { Rid = "f" });
+
+        Assert.Equal(3, sender.EncodingCount);
+        Assert.Equal([4.0, 2.0, 1.0], sender.GetParameters().Encodings.Select(static e => e.ScaleResolutionDownBy!.Value));
+        Assert.Equal(["q", "h", "f"], sender.GetParameters().Encodings.Select(static e => e.Rid!));
+        Assert.Equal(3, Enumerable.Range(0, 3).Select(i => sender.CurrentEncoding(i).Ssrc!.Value).Distinct().Count());
+        Assert.Equal(2, sender.LargestEncoding);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("seventeen-letters")]
+    public async Task SeveralEncodings_NeedARidOfAtMostSixteenCharacters(string? rid)
+    {
+        await using RtpTransport transport = NewTransport();
+
+        // Without any rid the second name is missing too; a single missing one is "only some have a rid".
+        Assert.Throws<ArgumentException>(() => AddVideo(transport, new RtpEncodingParameters { Rid = rid }, new RtpEncodingParameters { Rid = rid is null ? null : "b" }));
+    }
+
+    [Fact]
+    public async Task AnIndexOutOfRange_Throws_OnEveryMemberThatTakesOne()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddVideo(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" });
+
+        foreach (int index in (int[])[-1, 2])
+        {
+            Action[] members =
+            [
+                () => sender.Send(index, default),
+                () => sender.DiscardQueued(index),
+                () => sender.QueuedDuration(index),
+                () => sender.ReplaceSsrc(index),
+                () => sender.GetStatistics(index),
+                () => sender.CurrentEncoding(index),
+                () => sender.RetransmittedBitrate(index),
+                () => sender.SetSuspended(index, RtpSuspendReason.Processor, true),
+                () => sender.IsSuspended(index)
+            ];
+            Assert.All(members, static member => Assert.Throws<ArgumentOutOfRangeException>(member));
+        }
     }
 
     [Fact]
@@ -175,6 +230,72 @@ public sealed class EncodingParametersTests
     }
 
     [Fact]
+    public async Task UpdateEncodings_WhileTheTransportIsRenegotiated_NeitherThrowsNorLosesAChange()
+    {
+        // A LiveKit room negotiates again whenever a participant publishes, on another thread than the one that starts a picture. That
+        // made the parameters just read stale, and the call gave the picture up.
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddVideo(transport, new RtpEncodingParameters { Rid = "q" }, new RtpEncodingParameters { Rid = "h" });
+        var negotiated = new RtpTransportParameters { Senders = [new RtpSenderParameters { Sender = sender, Codec = new RtpCodecParameters { MimeType = "video/VP8", PayloadType = 96, ClockRate = 90_000 } }] };
+        using var stop = new CancellationTokenSource();
+        using var started = new ManualResetEventSlim();
+        Task negotiating = Task.Factory.StartNew(
+            () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    transport.Apply(negotiated);
+                    started.Set();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            started.Wait();
+            for (int i = 1; i <= 5_000; i++)
+            {
+                int rate = 100_000 + i;
+                sender.UpdateEncodings(encoding => encoding with { MaxBitrate = rate });
+                Assert.All(sender.GetParameters().Encodings, encoding => Assert.Equal(rate, encoding.MaxBitrate));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await negotiating;
+        }
+
+        Assert.Equal(["q", "h"], sender.GetParameters().Encodings.Select(encoding => encoding.Rid));
+    }
+
+    [Fact]
+    public async Task UpdateEncodings_MakesParametersReadBeforeItStale_ButOnlyWhenItChangesSomething()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        RtpSendParameters parameters = sender.GetParameters();
+        sender.UpdateEncodings(encoding => encoding);
+        sender.SetParameters(parameters);
+
+        parameters = sender.GetParameters();
+        sender.UpdateEncodings(encoding => encoding with { MaxBitrate = 24_000 });
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters));
+        Assert.Equal(24_000, sender.GetParameters().Encodings[0].MaxBitrate);
+    }
+
+    [Fact]
+    public async Task UpdateEncodings_FollowsTheRulesOfSetParameters_AndChangesNothingWhenItRefuses()
+    {
+        await using RtpTransport transport = NewTransport();
+        RtpSender sender = AddAudio(transport);
+
+        Assert.Throws<InvalidOperationException>(() => sender.UpdateEncodings(encoding => encoding with { Rid = "x", MaxBitrate = 1 }));
+        Assert.Throws<InvalidOperationException>(() => sender.UpdateEncodings(encoding => encoding with { Ssrc = 5, MaxBitrate = 1 }));
+        Assert.Throws<NotSupportedException>(() => sender.UpdateEncodings(encoding => encoding with { ScalabilityMode = "L1T3", MaxBitrate = 1 }));
+        Assert.Null(sender.GetParameters().Encodings[0].MaxBitrate);
+    }
+
+    [Fact]
     public async Task SetParameters_WithAChangedNumberOfEncodings_Throws()
     {
         await using RtpTransport transport = NewTransport();
@@ -186,16 +307,14 @@ public sealed class EncodingParametersTests
     }
 
     [Fact]
-    public async Task SetParameters_WithMoreThanOneEncoding_IsRefusedAsSimulcast()
+    public async Task SetParameters_CannotChangeTheNumberOfEncodings_OrTheirSsrcs()
     {
         await using RtpTransport transport = NewTransport();
         RtpSender sender = AddAudio(transport);
 
         RtpSendParameters parameters = sender.GetParameters();
-        NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
-            sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0], parameters.Encodings[0]] }));
-
-        Assert.Equal("simulcast is not supported", error.Message);
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0], parameters.Encodings[0]] }));
+        Assert.Throws<InvalidOperationException>(() => sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { Ssrc = 5 }] }));
     }
 
     [Fact]

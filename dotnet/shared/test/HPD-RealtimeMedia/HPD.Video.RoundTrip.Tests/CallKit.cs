@@ -479,7 +479,7 @@ internal sealed class Call : IAsyncDisposable
             {
                 // The sender tells of a request it serves on the thread pool; the step that follows has to know of it.
                 for (long started = Environment.TickCount64;
-                    Sending.Send!.KeyFrameRequestsReceived < Sender.Statistics.KeyFrameRequestsServed;
+                    Sending.Send!.KeyFrameRequestsReceived < Sender.GetStatistics(0).KeyFrameRequestsServed;
                     Thread.Yield())
                 {
                     Require(Environment.TickCount64 - started < 20_000, "A request did not reach the sending side.");

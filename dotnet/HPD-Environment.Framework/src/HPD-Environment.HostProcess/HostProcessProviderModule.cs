@@ -2,10 +2,10 @@ namespace HPD.Environment.HostProcess;
 
 using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess.ProcessIsolation;
-using HPD.Environment.HostProcess.Security;
+using HPD.Environment.Sandboxing;
+using HPD.Environment.Sandboxing.Security;
 using HPD.Environment.Runtime;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
@@ -18,8 +18,6 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
     private readonly ILogger<HostProcessProviderModule>? _logger;
     private readonly SandboxIsolationManager _isolationManager;
     private readonly HostProcessProcessProvider _processProvider;
-    private List<IDisposable>? _workspaces;
-    private IDisposable? _profile;
 
     public HostProcessProviderModule(
         ILogger<HostProcessProviderModule>? logger = null)
@@ -37,7 +35,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
     public IProcessProvider ProcessProvider => _processProvider;
 
-    public ISandboxProvisioningProvider CreateSessionProvider() => new HostProcessProviderModule(_logger);
+    internal SandboxIsolationManager Isolation => _isolationManager;
 
     public SandboxProvisioningPlan PrepareSandbox(
         SandboxProvisioningRequest request,
@@ -48,7 +46,6 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
 
         if (request.Workspaces.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
-        SandboxUnitSupport.RejectUnitFeatures("Host Process", request.Image, request.Unit, allowServices: true);
         if (request.Isolation.Interactive.PrivateDesktop && !OperatingSystem.IsWindows())
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
@@ -122,16 +119,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 workspace.Source is { Kind: ContentSelectorKind.HostPath, HostPath.Kind: HostPathKind.Directory } &&
                 workspace.Root.Access is AccessMode.ReadWrite or AccessMode.ReadOnly) &&
             isolation.Filesystem.Rules.Count == 0 &&
-            isolation.Network.Mode == NetworkEgressMode.Blocked &&
+            isolation.Network.Mode is NetworkEgressMode.Blocked or NetworkEgressMode.Filtered &&
             isolation.Mode != ProcessIsolationMode.Disabled;
-
-        if (liveWorkspace && OperatingSystem.IsWindows())
-        {
-            BindWindowsWorkspaces(
-                request.Workspaces.Select(workspace =>
-                    (workspace.Source.HostPath!.Path.Value, workspace.Root.Access)).ToArray(),
-                cancellationToken);
-        }
 
         return new SandboxProvisioningPlan(
             new RuntimeHostSpec
@@ -146,50 +135,17 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 report, isolation, request.Workspaces.Count != 0 && !liveWorkspace))
         {
             Isolation = isolation,
+            CreateUnit = !liveWorkspace && request.Programs.Count == 0 ? null : host => new ExecutionUnitSpec
+            {
+                PreferredHost = host,
+                ProviderExtensions =
+                [
+                    .. (liveWorkspace ? request.Workspaces : []).Select(static workspace => WindowsUnitWorkspaces.Extension(
+                        workspace.Source.HostPath!.Path.Value, workspace.Root.Access == AccessMode.ReadWrite)),
+                    .. request.Programs.Select(HostUnitPrograms.Extension),
+                ],
+            },
         };
-    }
-
-    /// <summary>Grants access to a live Windows workspace for the lifetime of this provider module.</summary>
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void BindWindowsWorkspaces(
-        IReadOnlyList<(string Path, AccessMode Access)> roots, CancellationToken cancellationToken)
-    {
-        if (roots.Count == 0 || roots.Any(root =>
-            root.Access is not (AccessMode.ReadOnly or AccessMode.ReadWrite) || !Path.IsPathFullyQualified(root.Path)))
-            throw new ArgumentException("Live Windows workspaces require absolute paths and read-only or read/write access.", nameof(roots));
-        if (_workspaces is not null)
-            throw new InvalidOperationException("The module already owns Windows workspace grants.");
-
-        var paths = roots.Select(root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Path))).ToArray();
-        for (int i = 0; i < paths.Length; i++)
-        {
-            for (int j = 0; j < i; j++)
-            {
-                if (WindowsSandboxWorkspace.ContainsDirectory(paths[i], paths[j]) ||
-                    WindowsSandboxWorkspace.ContainsDirectory(paths[j], paths[i]))
-                    throw new ArgumentException("Windows workspace roots must be disjoint.", nameof(roots));
-            }
-        }
-
-        var profile = new WindowsAppContainerProfile();
-        List<IDisposable> grants = [];
-        try
-        {
-            for (int i = 0; i < paths.Length; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                grants.Add(new WindowsWorkspaceGrant(paths[i], profile.Sid, roots[i].Access == AccessMode.ReadWrite));
-            }
-            _processProvider.SetWindowsWorkspaces(profile, paths);
-            _workspaces = grants;
-            _profile = profile;
-        }
-        catch
-        {
-            try { ReleaseWorkspaceGrants(grants); }
-            finally { profile.Dispose(); }
-            throw;
-        }
     }
 
     /// <summary>Refines Windows capability facts for a specific process policy.</summary>
@@ -211,7 +167,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 StandardSandboxEnvironmentCapabilities.ProcessCancellation,
                 StandardSandboxEnvironmentCapabilities.SessionCleanup,
                 StandardSandboxEnvironmentCapabilities.StandardInput,
-                StandardSandboxEnvironmentCapabilities.Services,
+                StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
             };
             var confined = new HashSet<CapabilityId>
             {
@@ -219,6 +175,9 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
                 StandardSandboxEnvironmentCapabilities.SymlinkHandling,
                 StandardSandboxEnvironmentCapabilities.NetworkBlock,
+                StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
+                StandardSandboxEnvironmentCapabilities.NetworkFiltering,
+                StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
                 StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
             };
             return report with
@@ -255,10 +214,13 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             StandardSandboxEnvironmentCapabilities.SymlinkHandling,
             StandardSandboxEnvironmentCapabilities.SessionCleanup,
             StandardSandboxEnvironmentCapabilities.NetworkBlock,
+            StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
+            StandardSandboxEnvironmentCapabilities.NetworkFiltering,
+            StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
             StandardSandboxEnvironmentCapabilities.StandardInput,
             StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
-            // Services are sidecar processes under the same launcher, driven by the provider-neutral supervisor.
-            StandardSandboxEnvironmentCapabilities.Services,
+            // Long-running processes are sidecars under the same launcher, driven by the provider-neutral supervisor.
+            StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
         };
         return report with
         {
@@ -282,7 +244,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         builder.AddRuntimeHostProvider(
             new HostProcessRuntimeHostProvider(_state));
         builder.AddExecutionUnitProvider(
-            new HostProcessExecutionUnitProvider(_state));
+            new HostProcessExecutionUnitProvider(_state, _isolationManager));
         builder.AddProcessProvider(_processProvider);
         builder.AddContentProjectionProvider(
             new HostProcessContentProjectionProvider(_state));
@@ -299,25 +261,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
     public async ValueTask DisposeAsync()
     {
         try { await _isolationManager.DisposeAsync().ConfigureAwait(false); }
-        finally
-        {
-            try { ReleaseWorkspaceGrants(Interlocked.Exchange(ref _workspaces, null)); }
-            finally { Interlocked.Exchange(ref _profile, null)?.Dispose(); }
-        }
-    }
-
-    private static void ReleaseWorkspaceGrants(List<IDisposable>? grants)
-    {
-        if (!OperatingSystem.IsWindows() || grants is null)
-            return;
-        List<Exception> failures = [];
-        foreach (var grant in grants)
-        {
-            try { grant.Dispose(); }
-            catch (Exception error) { failures.Add(error); }
-        }
-        if (failures.Count > 0)
-            throw new AggregateException("Windows workspace grant cleanup failed.", failures);
+        finally { _state.ReleaseAllWorkspaces(); }
     }
 }
 

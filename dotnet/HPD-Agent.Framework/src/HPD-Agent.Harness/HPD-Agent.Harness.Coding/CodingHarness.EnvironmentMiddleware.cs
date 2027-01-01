@@ -1,4 +1,3 @@
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using System.Runtime.InteropServices;
 using System.Collections.Immutable;
@@ -45,7 +44,7 @@ public sealed class EnvironmentContextMiddleware : IToolHarnessMiddleware
     {
         context.RuntimeCapabilities.TryGet<RuntimeWorkspaceBinding>(out var workspace);
         context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var process);
-        var environmentContext = EnvironmentContext.ForExecution(process, _config.For(context));
+        var environmentContext = EnvironmentContext.ForExecution(process, _config.For(context)) with { Programs = process?.Programs ?? [] };
         var environmentInstructions = environmentContext.SerializeToXml(workspace);
         var state = context.GetMiddlewareState<EnvironmentContextState>();
 
@@ -208,6 +207,9 @@ public sealed record EnvironmentContext
 
     public IReadOnlyList<DetectedShell> AvailableShells { get; init; } = DetectShellInfo(null).AvailableShells;
 
+    /// <summary>Commands that the application put there for the agent. A model that is not told tries others first, or none.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
+
     public string CurrentDate { get; init; } = DateTime.Now.ToString("yyyy-MM-dd");
 
     public string Timezone { get; init; } = TimeZoneInfo.Local.Id;
@@ -337,6 +339,8 @@ public sealed record EnvironmentContext
             builder.AppendLine("      </roots>");
             builder.AppendLine("    </selected_workspace>");
         }
+        if (Programs.Count > 0)
+            builder.AppendLine($"    <provided_commands>{EscapeXml(string.Join(' ', Programs))}</provided_commands>");
         builder.AppendLine("    <available_shells>");
         foreach (var shell in AvailableShells)
         {

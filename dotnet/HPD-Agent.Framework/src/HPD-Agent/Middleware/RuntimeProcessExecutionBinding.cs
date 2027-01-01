@@ -10,13 +10,19 @@ public sealed record RuntimeProcessExecutionBinding
 {
     /// <summary>Identifies the lifetime of this execution binding.</summary>
     public Guid BindingId { get; } = Guid.NewGuid();
+    /// <summary>Identifies the opened environment. It is another one each time the environment opens.</summary>
     public required string EnvironmentId { get; init; }
+    /// <summary>The name the application knows the environment by. It stays the same when the environment opens again.</summary>
+    public string? EnvironmentName { get; init; }
+    /// <summary>The name of the sandbox the processes run in.</summary>
+    public string? SandboxName { get; init; }
     public required long EnvironmentRevision { get; init; }
     /// <summary>Platform of the selected execution environment.</summary>
     public PlatformSpec? Platform { get; init; }
+    /// <summary>The commands that the application put into the sandbox, sorted. Others may be there as well.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = [];
     public SandboxEnforcementLocation? EnforcementLocation { get; init; }
     public required IProcessProvider ProcessProvider { get; init; }
-    public IEnvironmentRuntime? EnvironmentRuntime { get; init; }
     public required TargetHandle<ExecutionUnit> ExecutionTarget { get; init; }
     /// <summary>
     /// Workspace content instance shared with model-facing file tools. The

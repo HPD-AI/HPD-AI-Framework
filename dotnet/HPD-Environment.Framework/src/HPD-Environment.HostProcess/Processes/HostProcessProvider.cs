@@ -2,32 +2,26 @@ namespace HPD.Environment.HostProcess;
 
 using System.Buffers;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using HPD.Environment.HostProcess;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.HostProcess.Sessions;
-using HPD.Environment.HostProcess.Platforms.Windows;
+using HPD.Environment.Sandboxing.Network;
+using HPD.Environment.Sandboxing.Platforms.Windows;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 
 /// <summary>
 /// Executes and enforces sandboxed processes directly on the current host.
 /// </summary>
-internal sealed class HostProcessProcessProvider : IProcessProvider
+internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPortProvider
 {
     private readonly HostProcessProviderState _state;
     private readonly ISandboxPlanner? _sandboxPlanner;
     private readonly ISandboxApplicator? _sandboxApplicator;
-    private WindowsAppContainerProfile? _workspaceProfile;
-    private IReadOnlyList<string>? _workspacePaths;
-
-    internal void SetWindowsWorkspaces(WindowsAppContainerProfile profile, IReadOnlyList<string> paths)
-    {
-        _workspaceProfile = profile;
-        _workspacePaths = paths;
-    }
 
     public HostProcessProcessProvider(
         HostProcessProviderState state,
@@ -59,7 +53,9 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
         RequireReadyUnit(spec.Target);
-        var (prepared, appContainerPlan) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
+        if (spec.Ports.Count > 0)
+            RequirePorts(spec.Isolation);
+        var (prepared, appContainerPlan, filterPort) = await PrepareSandboxAsync(spec, cancellationToken).ConfigureAwait(false);
         // Another account's GUI session (ProcessInteractivePolicy.SessionAccount): its launcher starts the process.
         if (spec.Isolation.Interactive.SessionAccount is { } account && OperatingSystem.IsMacOS())
         {
@@ -99,7 +95,22 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit)
             handle.SharedDesktop = _state.UnitDesktop(unit.Entry!.Resource.Id.Value);
         if (OperatingSystem.IsWindows() && appContainerPlan is not null)
-            await handle.StartAppContainerAsync(appContainerPlan, cancellationToken, _workspaceProfile, _workspacePaths).ConfigureAwait(false);
+        {
+            // One without a unit is alone, in an AppContainer that ends with it.
+            var workspaces = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } owner
+                ? _state.Workspaces(owner.Entry!.Resource.Id.Value)
+                : handle.OwnContainers = new WindowsUnitWorkspaces([]);
+            try
+            {
+                var (profile, wayOut) = await workspaces.EnterAsync(filterPort, cancellationToken).ConfigureAwait(false);
+                await handle.StartAppContainerAsync(appContainerPlan, profile, workspaces.Paths, workspaces.Programs, wayOut, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                handle.OwnContainers?.Dispose();
+                throw;
+            }
+        }
         else
             await handle.StartAsync(cancellationToken).ConfigureAwait(false);
         return handle;
@@ -114,12 +125,12 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
         return await handle.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<(ProcessInvocationSpec Spec, SandboxIsolationPlan? AppContainerPlan)> PrepareSandboxAsync(
+    private async ValueTask<(ProcessInvocationSpec Spec, SandboxIsolationPlan? AppContainerPlan, int? FilterPort)> PrepareSandboxAsync(
         ProcessInvocationSpec spec,
         CancellationToken cancellationToken)
     {
         if (spec.Isolation.Mode is ProcessIsolationMode.Disabled)
-            return (spec, null);
+            return (spec, null, null);
 
         if (_sandboxPlanner is null || _sandboxApplicator is null)
         {
@@ -127,7 +138,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
                 throw new InvalidOperationException(
                     "Process isolation was required, but the Host Process provider was not created with a sandbox planner and applicator.");
 
-            return (spec, null);
+            return (spec, null, null);
         }
 
         PlatformSpec platform = CurrentPlatform();
@@ -142,17 +153,22 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             },
             cancellationToken).ConfigureAwait(false);
 
-        // The unit's processes share one private /tmp, and only it (see HostProcessPrivateTemp).
+        var unit = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } found ? found.Entry : null;
+        string? unitId = unit?.Resource.Id.Value;
+        plan = plan with
+        {
+            Sandbox = unitId,
+            Plan = plan.Plan with { Programs = unit is null ? [] : HostUnitPrograms.Read(unit.Spec) },
+        };
+        // The unit's processes share one private /tmp, and only it (see SandboxPrivateTemp).
         // Not for a process in another account's session: that account could not use a directory of this one's.
-        if (spec.Isolation.Interactive.SessionAccount is null &&
-            HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } unit &&
-            _state.PrivateTemp(unit.Entry!.Resource.Id.Value) is { } privateTemp)
+        if (spec.Isolation.Interactive.SessionAccount is null && unitId is not null && _state.PrivateTemp(unitId) is { } privateTemp)
         {
             plan = plan with
             {
                 Plan = plan.Plan with
                 {
-                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, HostProcessPrivateTemp.Extension(privateTemp)],
+                    ProviderExtensions = [.. plan.Plan.ProviderExtensions, SandboxPrivateTemp.Extension(privateTemp)],
                 },
             };
         }
@@ -161,7 +177,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             CommandInvocation.From(
                 spec.Command.FileName,
                 spec.Command.Arguments,
-                spec.Command.WorkingDirectory),
+                spec.Command.WorkingDirectory) with { Ports = spec.Ports },
             plan,
             cancellationToken).ConfigureAwait(false);
 
@@ -171,11 +187,35 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             {
                 FileName = command.FileName,
                 Arguments = command.ArgumentList,
-                Environment = MergeEnvironment(spec.Command.Environment, command.Environment),
+                Environment = WithHome(spec.Command, WithPrograms(
+                    MergeEnvironment(spec.Command.Environment, command.Environment), plan.Plan.Programs)),
             },
             ProviderExtensions = spec.ProviderExtensions.Concat(plan.ProviderExtensions).ToArray(),
-        }, command.UseWindowsAppContainer ? plan.Plan : null);
+        }, command.UseWindowsAppContainer ? plan.Plan : null, command.WindowsFilterPort);
     }
+
+    /// <summary>On macOS programs are links in a folder that is searched first. On Linux the sandbox itself has them, on Windows its AppContainer.</summary>
+    private static IReadOnlyDictionary<string, string?> WithPrograms(IReadOnlyDictionary<string, string?> environment, IReadOnlyList<SandboxProgram> programs)
+    {
+        if (programs.Count == 0 || !OperatingSystem.IsMacOS())
+            return environment;
+        string? path = environment.TryGetValue("PATH", out string? asked) ? asked : System.Environment.GetEnvironmentVariable("PATH");
+        return new Dictionary<string, string?>(environment, StringComparer.Ordinal)
+        {
+            ["PATH"] = $"{ProgramFiles.LinksTo(programs)}:{(string.IsNullOrEmpty(path) ? "/usr/bin:/bin:/usr/sbin:/sbin" : path)}",
+        };
+    }
+
+    /// <summary>
+    /// The sandbox's temporary folder as the home of a process that asks for it. On Windows an AppContainer has its own folders already.
+    /// </summary>
+    private static IReadOnlyDictionary<string, string?> WithHome(ProcessCommandSpec command, IReadOnlyDictionary<string, string?> environment) =>
+        !command.TemporaryHome || OperatingSystem.IsWindows() || environment.ContainsKey("HOME")
+            ? environment
+            : new Dictionary<string, string?>(environment, StringComparer.Ordinal)
+            {
+                ["HOME"] = environment.GetValueOrDefault("TMPDIR")?.TrimEnd('/') is { Length: > 0 } temporary ? temporary : "/tmp",
+            };
 
     private static IReadOnlyDictionary<string, string?> MergeEnvironment(
         IReadOnlyDictionary<string, string?> invocation,
@@ -189,6 +229,20 @@ internal sealed class HostProcessProcessProvider : IProcessProvider
             merged[key] = value;
 
         return merged;
+    }
+
+    private static void RequirePorts(ProcessIsolationPolicy isolation)
+    {
+        if (!OperatingSystem.IsLinux() || isolation.Mode is not ProcessIsolationMode.Isolated)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, "Only a process in a sandbox with a network of its own can offer ports, which this machine has on Linux.");
+    }
+
+    public async ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default)
+    {
+        RequireReadyUnit(unit);
+        return await SandboxPorts.ConnectAsync(
+            _state.PrivateTemp(HostProcessExecutionUnitProvider.Lookup(_state, unit).Entry!.Resource.Id.Value)!, port, cancellationToken).ConfigureAwait(false);
     }
 
     private void RequireReadyUnit(TargetHandle<ExecutionUnit> unit)
@@ -251,7 +305,6 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     private readonly object _captureLock = new();
     private Process? _process;
     private WindowsRestrictedProcess? _restricted;
-    private IDisposable? _appContainerProfile;
     private IDisposable? _appContainerWorkspace;
     private Task? _pump;
     private DateTimeOffset _startedAt;
@@ -279,6 +332,23 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             TargetHandleAuthority.Observe | TargetHandleAuthority.Control | TargetHandleAuthority.Read,
             ProviderGeneration: 0);
     }
+
+    /// <summary>What a program needs to run at all, and nothing an application keeps a secret in.</summary>
+    private static readonly HashSet<string> BasicVariables = OperatingSystem.IsWindows()
+        ? new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
+            "NUMBER_OF_PROCESSORS", "OS", "PATH", "PATHEXT", "PROCESSOR_ARCHITECTURE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+            "PROGRAMW6432", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
+        }
+        : new(StringComparer.Ordinal) { "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER" };
+
+    private static readonly StringComparer VariableNames = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>Whether the process has this one of the application's variables.</summary>
+    private bool Has(string name) =>
+        !_spec.Isolation.Environment.StripUnlistedVariables || BasicVariables.Contains(name) ||
+        _spec.Isolation.Environment.AllowedVariables.Contains(name, VariableNames);
 
     public TargetHandle<ProcessInvocation> Handle { get; }
 
@@ -310,6 +380,9 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         if (!string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
             startInfo.WorkingDirectory = _spec.Command.WorkingDirectory;
+
+        foreach (string name in startInfo.Environment.Keys.Where(name => !Has(name)).ToArray())
+            startInfo.Environment.Remove(name);
 
         foreach (var (key, value) in _spec.Command.Environment)
         {
@@ -356,7 +429,10 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     {
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
-            environment[(string)entry.Key] = (string)entry.Value!;
+        {
+            if (Has((string)entry.Key))
+                environment[(string)entry.Key] = (string)entry.Value!;
+        }
         foreach (var (name, value) in _spec.Command.Environment)
         {
             if (value is null) environment.Remove(name);
@@ -376,29 +452,31 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, CancellationToken cancellationToken,
-        WindowsAppContainerProfile? sharedProfile = null, IReadOnlyList<string>? sharedPaths = null)
+    internal async ValueTask StartAppContainerAsync(SandboxIsolationPlan plan, WindowsAppContainerProfile profile, IReadOnlyList<string> paths,
+        IReadOnlyList<string> programs, int? wayOut, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!plan.Interactive.AllowStdin && _spec.Io.StandardInput.Kind is not ProcessInputKind.None)
             throw new PlatformNotSupportedException("This Windows sandbox policy disallows standard input.");
 
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var allowed = new HashSet<string>(plan.Environment.AllowedVariables, StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
         {
             string name = (string)entry.Key;
-            if (!plan.Environment.StripUnlistedVariables || allowed.Contains(name))
+            if (Has(name))
                 environment[name] = (string)entry.Value!;
         }
         foreach (var (name, value) in _spec.Command.Environment)
         {
-            if (plan.Environment.StripUnlistedVariables && !allowed.Contains(name) &&
-                !plan.Environment.InjectedVariables.ContainsKey(name))
-                continue;
             if (value is null)
                 environment.Remove(name);
             else
+                environment[name] = value;
+        }
+
+        if (wayOut is { } port)
+        {
+            foreach (var (name, value) in ProxyVariables.At(port))
                 environment[name] = value;
         }
 
@@ -406,34 +484,41 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         environment["LOCALAPPDATA"] = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATH", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
-            environment.TryAdd("PATH", System.Environment.SystemDirectory);
+            environment.TryAdd("PATH", string.Join(Path.PathSeparator, System.Environment.SystemDirectory,
+                environment["SystemRoot"], Path.Combine(System.Environment.SystemDirectory, "WindowsPowerShell", "v1.0")));
         if (!_spec.Command.Environment.Any(entry =>
                 entry.Key.Equals("PATHEXT", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
             environment.TryAdd("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        // Without it Windows PowerShell looks through Program Files before its own folder, which takes long, and in an AppContainer it
+        // then finds none of its commands. Only with both folders named does it keep the order.
+        if (!_spec.Command.Environment.Any(entry =>
+                entry.Key.Equals("PSModulePath", StringComparison.OrdinalIgnoreCase) && entry.Value is null))
+            environment.TryAdd("PSModulePath", string.Join(Path.PathSeparator,
+                Path.Combine(System.Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "Modules"),
+                Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), "WindowsPowerShell", "Modules")));
+        if (programs.Count > 0)
+            environment["PATH"] = string.Join(Path.PathSeparator, environment.TryGetValue("PATH", out string? path) ? programs.Append(path) : programs);
         try
         {
-            var profile = sharedProfile ?? new WindowsAppContainerProfile();
-            if (sharedProfile is null)
-                _appContainerProfile = profile;
-            if (sharedPaths is null && !string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
+            if (paths.Count == 0 && !string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory))
                 throw new PlatformNotSupportedException("Bind the live workspace before specifying an AppContainer working directory.");
 
             var scratch = WindowsSandboxWorkspace.Create(profile.Sid);
             _appContainerWorkspace = scratch;
             string workspacePath = scratch.Path;
-            if (sharedPaths is not null)
+            if (paths.Count > 0)
             {
                 string requested = string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory)
-                    ? sharedPaths[0]
-                    : Path.GetFullPath(_spec.Command.WorkingDirectory, sharedPaths[0]);
-                string root = sharedPaths.FirstOrDefault(path => WindowsSandboxWorkspace.ContainsDirectory(path, requested))
+                    ? paths[0]
+                    : Path.GetFullPath(_spec.Command.WorkingDirectory, paths[0]);
+                string root = paths.FirstOrDefault(path => WindowsSandboxWorkspace.ContainsDirectory(path, requested))
                     ?? throw new UnauthorizedAccessException("The working directory is outside the bound workspaces.");
                 workspacePath = WindowsSandboxWorkspace.ResolveDirectory(root, requested);
             }
             environment["TEMP"] = scratch.Path;
             environment["TMP"] = scratch.Path;
 
-            string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, sharedPaths, environment);
+            string executable = ResolveWindowsExecutable(_spec.Command.FileName, workspacePath, paths, environment, programs);
             var arguments = _spec.Command.Arguments.ToArray();
             // Windows PowerShell can initialize its provider location at the drive root inside AppContainer.
             if (Path.GetFileName(executable) is var executableName &&
@@ -459,7 +544,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static string ResolveWindowsExecutable(string name, string workingDirectory,
-        IReadOnlyList<string>? workspaceRoots, IReadOnlyDictionary<string, string> environment)
+        IReadOnlyList<string>? workspaceRoots, IReadOnlyDictionary<string, string> environment, IReadOnlyList<string>? programs = null)
     {
         if (Path.IsPathFullyQualified(name))
             return name;
@@ -482,8 +567,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         environment.TryGetValue("PATH", out string? pathValue);
-        var directories = (pathValue ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Prepend(System.Environment.SystemDirectory);
+        var directories = (programs ?? []).Append(System.Environment.SystemDirectory)
+            .Concat((pathValue ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
         foreach (string directory in directories)
         {
             string path = directory.Trim().Trim('"');
@@ -676,6 +761,9 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         DisposeAppContainer();
     }
 
+    /// <summary>What only this process uses, and ends with it (Windows).</summary>
+    public WindowsUnitWorkspaces? OwnContainers { get; set; }
+
     private void DisposeAppContainer()
     {
         try
@@ -684,7 +772,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
         finally
         {
-            Interlocked.Exchange(ref _appContainerProfile, null)?.Dispose();
+            OwnContainers?.Dispose();
         }
     }
 
@@ -710,10 +798,10 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         Task stdout = output is not null
-            ? PumpStreamAsync(output, ProcessOutputStream.Stdout, _spec.Io.StandardOutput, linkedCts.Token)
+            ? PumpOutputAsync(output, ProcessOutputStream.Stdout, _spec.Io.StandardOutput, linkedCts.Token)
             : Task.CompletedTask;
         Task stderr = error is not null
-            ? PumpStreamAsync(error, ProcessOutputStream.Stderr, _spec.Io.StandardError, linkedCts.Token)
+            ? PumpOutputAsync(error, ProcessOutputStream.Stderr, _spec.Io.StandardError, linkedCts.Token)
             : Task.CompletedTask;
 
         ProcessCompletionKind completionKind = ProcessCompletionKind.Completed;
@@ -752,10 +840,32 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         _completion.TrySetResult(CreateResult(process, completionKind, exitedAt, outputDrainTimedOut));
     }
 
+    /// <summary>
+    /// Reads what a stream gives. Some pipes on Windows can only be read by a thread that waits. Those get one of their own: taken from the
+    /// shared ones, a few quiet programs would keep them all, and everything else in the application would wait for more.
+    /// </summary>
+    private Task PumpOutputAsync(Stream stream, ProcessOutputStream streamKind, ProcessOutputSpec spec, CancellationToken cancellationToken)
+    {
+        bool waits = OperatingSystem.IsWindows() && stream is not (FileStream { IsAsync: true } or PipeStream { IsAsync: true });
+        if (!waits)
+            return PumpStreamAsync(stream, streamKind, spec, waits, cancellationToken);
+
+        // The read itself cannot be cancelled. It ends with the program.
+        return Task.Factory.StartNew(
+                () => PumpStreamAsync(stream, streamKind, spec, waits, cancellationToken).GetAwaiter().GetResult(),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+            .WaitAsync(cancellationToken)
+            .ContinueWith(static task => task.IsCanceled ? Task.CompletedTask : task,
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
+            .Unwrap();
+    }
+
+    /// <summary>With <paramref name="waits"/> it stays on the thread that called it.</summary>
     private async Task PumpStreamAsync(
         Stream stream,
         ProcessOutputStream streamKind,
         ProcessOutputSpec spec,
+        bool waits,
         CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
@@ -764,12 +874,14 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         {
             while (true)
             {
-                int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                int read = waits
+                    ? stream.Read(buffer)
+                    : await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     break;
 
                 byte[] bytes = buffer.AsSpan(0, read).ToArray();
-                Capture(streamKind, bytes, spec.MaxCapturedBytes);
+                Capture(streamKind, bytes, spec);
 
                 if (spec.Stream)
                 {
@@ -780,9 +892,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                         DateTimeOffset.UtcNow,
                         bytes,
                         ProcessOutputChunkFlags.None);
-                    await _output.Writer.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
-                    if (_sink is not null)
-                        await _sink.OnOutputAsync(chunk, cancellationToken).ConfigureAwait(false);
+                    ValueTask given = _sink is not null
+                        ? _sink.OnOutputAsync(chunk, cancellationToken)
+                        : _output.Writer.WriteAsync(chunk, cancellationToken);
+                    if (waits)
+                        given.AsTask().GetAwaiter().GetResult();
+                    else
+                        await given.ConfigureAwait(false);
                 }
             }
         }
@@ -795,7 +911,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
     }
 
-    private void Capture(ProcessOutputStream stream, byte[] bytes, int? maxCapturedBytes)
+    private void Capture(ProcessOutputStream stream, byte[] bytes, ProcessOutputSpec spec)
     {
         lock (_captureLock)
         {
@@ -805,7 +921,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 : _stderrObserved += bytes.Length;
             _ = observed;
 
-            int max = maxCapturedBytes ?? int.MaxValue;
+            int max = spec.Capture ? spec.MaxCapturedBytes ?? int.MaxValue : 0;
             long captured = stream is ProcessOutputStream.Stdout ? _stdoutCaptured : _stderrCaptured;
             int canWrite = (int)Math.Max(0, Math.Min(bytes.Length, max - captured));
             if (canWrite > 0)
@@ -817,7 +933,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                     _stderrCaptured += canWrite;
             }
 
-            if (canWrite < bytes.Length)
+            if (spec.Capture && canWrite < bytes.Length)
             {
                 if (stream is ProcessOutputStream.Stdout)
                     _stdoutTruncated = true;

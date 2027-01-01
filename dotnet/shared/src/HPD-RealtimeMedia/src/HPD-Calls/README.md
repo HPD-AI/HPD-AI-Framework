@@ -56,9 +56,21 @@ same digit also arrives out-of-band (RFC 4733 or the carrier's events) within 20
 ## Video
 
 `Video` (the camera) and `Screen` (a shared screen) are each a `CallVideo`, never null. `IsSupported` says
-whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` does;
-LiveKit and SIP calls do not yet. `State` (`CallVideoState`:
-`CanReceive`, `CanSend`, `IsReceivePaused`, `IsSendPaused`) and `ReadStatesAsync` follow what can go through.
+whether the call's route and configuration carry it: a WebRTC call given `WebRtcCallOptions.Video` and a
+LiveKit call given `LiveKitCallOptions.Video` do; SIP calls do not yet. `State` (`CallVideoState`:
+`CanReceive`, `CanSend`, `ReceivePause`, `SendPause`) and `ReadStatesAsync` follow what can go through, and why
+a picture stands still (`VideoPause`: the first that holds of `Off`, `Requested`, `NotRead`, `NotWatched` and
+`Bandwidth`).
+
+A video that nobody reads is paused (`NotRead`): until the first read, and once no read has been pending or
+made for `RtpVideoOptions.UnreadTimeout` (60 seconds; null never pauses). `ReceiveRequest`
+(`VideoReceiveRequest`) says what the application wants: `Paused`, the largest width and height, and the highest
+frame rate. It can be set at any time, and starts from `RtpVideoOptions.Receive` or `ScreenReceive`. A video that
+this side pauses is not decoded, no keyframe is asked for, and no frame from before the pause is read afterwards;
+the next one is marked `Discontinuity`. A WebRTC call sends the wish to the page: one with HPD's client sends no
+larger and no faster than asked, and nothing while the video is paused or unread. A page without it sends as it
+decides. A LiveKit call tells the server. Frames above the frame rate that still arrive are dropped after decoding.
+
 `ReadAsync` and `Inbound` give the decoded frames to one reader, which disposes each frame. `Outbound` takes
 frames to send at any time before the call ends: while the call cannot send it keeps only the newest and sends
 it, as a keyframe, once it can. `RequestKeyFrame` asks the sender for a keyframe, and `Statistics`

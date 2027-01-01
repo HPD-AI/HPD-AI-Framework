@@ -83,7 +83,7 @@ public sealed class SendLossTests(ITestOutputHelper output)
                     if (replaceAtCut)
                     {
                         replacements++;
-                        built!.Sender.ReplaceSsrc();
+                        built!.Sender.ReplaceSsrc(0);
                     }
                     else
                     {
@@ -93,7 +93,10 @@ public sealed class SendLossTests(ITestOutputHelper output)
                 }
             },
         });
-        rig.Codecs.Size = key => key ? random.Next(1_000, largestKey) : random.Next(100, Math.Min(3_000, largestKey));
+        // A delta frame is now and then as large as a keyframe (a change of scene): with keyframe requests held back while one is on its way,
+        // those are what still fill the pacer's queue.
+        rig.Codecs.Size = key => key ? random.Next(1_000, largestKey) :
+            random.Next(12) == 0 ? largestKey : random.Next(100, Math.Min(3_000, largestKey));
         rig.Transport.ReportIceRoundTrip(TimeSpan.FromMilliseconds(random.Next(1, 400)));
         var peer = new SendPeer(rig, encoding, mode);
         rig.Received = peer.Receive;
@@ -126,7 +129,7 @@ public sealed class SendLossTests(ITestOutputHelper output)
                 else if (what < 8)
                 {
                     replacements++;
-                    rig.Sender.ReplaceSsrc();
+                    rig.Sender.ReplaceSsrc(0);
                 }
                 else if (what < 10)
                 {

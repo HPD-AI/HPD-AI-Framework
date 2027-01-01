@@ -10,8 +10,8 @@ namespace HPD.Calls.Rtp;
 /// </summary>
 /// <remarks>
 /// While one video is sent it has the whole maximum; while both are, each has the share its priority weighs (W3C
-/// <c>priority</c>: medium weighs twice low). The share is the maximum of the sender's encoding, which the video pipeline
-/// encodes within.
+/// <c>priority</c>: medium weighs twice low). The share is the sender's <see cref="RtpSender.MaxTotalBitrate"/>, which the
+/// allocator divides and the video pipeline encodes within.
 /// </remarks>
 /// <param name="maximum"><see cref="RtpVideoOptions.MaxBitrate"/>.</param>
 public sealed class RtpVideoBudget(long? maximum)
@@ -55,9 +55,7 @@ public sealed class RtpVideoBudget(long? maximum)
 
         foreach ((_, RtpSender sender, int weight) in sending)
         {
-            int share = (int)Math.Clamp(total / weights * weight, 1, int.MaxValue);
-            RtpSendParameters parameters = sender.GetParameters();
-            sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { MaxBitrate = share }] });
+            sender.MaxTotalBitrate = Math.Max(total / weights * weight, 1);
         }
     }
 }

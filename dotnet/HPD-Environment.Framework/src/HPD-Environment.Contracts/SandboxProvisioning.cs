@@ -27,10 +27,9 @@ public sealed record SandboxProvisioningRequest
 {
     public required ProcessIsolationPolicy Isolation { get; init; }
     public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
+    public IReadOnlyList<SandboxProgram> Programs { get; init; } = [];
     public ResourceQuotaPolicy Resources { get; init; } = ResourceQuotaPolicy.Default;
     public LifecyclePolicy Lifecycle { get; init; } = LifecyclePolicy.Default;
-    public SandboxImageRequest? Image { get; init; }
-    public SandboxUnitRequest Unit { get; init; } = SandboxUnitRequest.Default;
 }
 
 /// <summary>
@@ -114,16 +113,11 @@ public sealed record SandboxProvisioningPlan(
     public ProcessIsolationPolicy? Isolation { get; init; }
     public Func<ResourceRef<RuntimeHost>, ExecutionUnitSpec>? CreateUnit { get; init; }
     public ProviderActivationSpec? Activation { get; init; }
-    public Func<IWorkspaceFileStore, CancellationToken, Task>? InitializeWorkspace { get; init; }
-    public Func<IWorkspaceFileStore, Task>? FinalizeWorkspace { get; init; }
 }
 
 /// <summary>Optional provider contract for preparing a sandbox session.</summary>
 public interface ISandboxProvisioningProvider : IProviderModule
 {
-    /// <summary>Creates a provider instance whose state is owned by one sandbox session.</summary>
-    ISandboxProvisioningProvider CreateSessionProvider();
-
     /// <summary>
     /// Prepares provider-owned resources and returns the host plan for one request.
     /// Any resources acquired during preparation belong to the provider module.

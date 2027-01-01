@@ -5,8 +5,9 @@ using HPD.Agent.ErrorHandling;
 using HPD.Agent.Permissions;
 using HPD.Agent.Planning;
 using HPD.Agent.Providers;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Tests;
+using HPD.Agent.Tests.Shared;
 using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI;
 
@@ -29,7 +30,7 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
                 .WithEventComposition(CodingEventTestCodec.Composition)
                 .WithFileSessionStore(Path.Combine(root.FullName, "sessions"))
                 .WithPermissions(AuthorizationMode.Bypass)
-                .WithSandbox(new HostProcessProviderModule(), HostProcessSandbox.ForDirectory(workspace.FullName))
+                .WithEnvironment(new LocalEnvironment(workspace.FullName))
                 .AddAgent("coding-parent", new AgentConfig { Name = "coding-parent", MaxAgenticIterations = 8 }
                     .WithProvider(ScriptedProvider.Key, "scripted-model", "sk-literal-coding-subagent-key")
                     .WithPlanMode()
@@ -63,96 +64,6 @@ public sealed class CodingSubAgentInvocationTests(Xunit.Abstractions.ITestOutput
         finally
         {
             root.Delete(recursive: true);
-        }
-    }
-
-    /// <summary>A provider whose every chat client is the shared scripted client.</summary>
-    internal static class ScriptedProvider
-    {
-        internal const string Key = "scripted";
-
-        internal static ProviderComposition Composition(IChatClient client) =>
-            ProviderComposition.Create([
-                new ProviderManifestFragment(
-                    [new Descriptor()],
-                    [new ProviderRuntimeFactoryRegistration(Key, ["local"], [ProviderClientFamily.Chat],
-                        () => new Factory(client))],
-                    [],
-                    [])
-            ]);
-
-        private sealed class Factory(IChatClient client) : IProvider, IProviderClientFactory<IChatClient>
-        {
-            public string ProviderKey => Key;
-            public string DisplayName => "Scripted";
-
-            public ProviderClientCredentialBinding ResolveCredentialBinding(ProviderClientBindingDescriptor descriptor) =>
-                ProviderClientCredentialBinding.ConstructionTime;
-
-            public ValueTask<ProviderClientConstruction<IChatClient>> CreateAsync(
-                ProviderClientConstructionContext context, CancellationToken cancellationToken = default) =>
-                ValueTask.FromResult(new ProviderClientConstruction<IChatClient>
-                {
-                    Client = client,
-                    Owner = ProviderClientConstructionUtilities.Own()
-                });
-
-            public IProviderErrorHandler CreateErrorHandler() => new GenericErrorHandler();
-
-            public ProviderMetadata GetMetadata() => new()
-            {
-                ProviderKey = Key,
-                DisplayName = DisplayName,
-                Families = new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor>
-                {
-                    [ProviderClientFamily.Chat] = new()
-                    {
-                        Family = ProviderClientFamily.Chat,
-                        Capabilities = new Dictionary<string, object?>
-                        {
-                            ["SupportsStreaming"] = true,
-                            ["SupportsFunctionCalling"] = true
-                        }
-                    }
-                }
-            };
-
-            public ProviderValidationResult ValidateConfiguration(EffectiveProviderClientConfig config) =>
-                ProviderValidationResult.Success();
-        }
-
-        private sealed class Descriptor : IProviderDescriptor
-        {
-            private static readonly ProviderFamilyDescriptor Family = new() { Family = ProviderClientFamily.Chat };
-            public string ProviderKey => Key;
-            public string DisplayName => "Scripted";
-            public Uri? DocumentationUri => null;
-            public IReadOnlyDictionary<ProviderClientFamily, ProviderFamilyDescriptor> Families { get; } =
-                new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor> { [ProviderClientFamily.Chat] = Family };
-            public IReadOnlyDictionary<string, ProviderBackendDescriptor> Backends { get; } =
-                new Dictionary<string, ProviderBackendDescriptor>
-                {
-                    ["local"] = new()
-                    {
-                        BackendKey = "local",
-                        IsDefault = true,
-                        Families = new Dictionary<ProviderClientFamily, ProviderFamilyDescriptor>
-                        {
-                            [ProviderClientFamily.Chat] = Family
-                        },
-                        Authentication =
-                        [
-                            new ProviderAuthenticationDescriptor
-                            {
-                                Kind = ProviderAuthenticationKind.ApiKey,
-                                IsDefault = true,
-                                DefaultSecretKey = "scripted:ApiKey",
-                                SupportedFamilies = new HashSet<ProviderClientFamily> { ProviderClientFamily.Chat }
-                            }
-                        ]
-                    }
-                };
-            public IReadOnlyList<string> Aliases => [];
         }
     }
 

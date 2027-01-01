@@ -429,6 +429,26 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// Gets a service of the environment the agent was given, such as a database, started when it was not. Every agent given it gets the same
+    /// object. An agent is given what its harness needs (<see cref="UsesEnvironmentAttribute"/>), and what its definition names.
+    /// </summary>
+    /// <typeparam name="T">What the service's definition starts (<see cref="HPD.Environment.Contracts.ServiceDefinition{T}"/>), or a type it has.</typeparam>
+    /// <param name="name">Its name; null when the agent was given only one of this type.</param>
+    /// <param name="cancellationToken">A token that stops the start.</param>
+    /// <exception cref="HPD.Environment.Contracts.AgentEnvironmentException">The agent was given no such service, or several and none was named.</exception>
+    public async ValueTask<T> OpenServiceAsync<T>(string? name = null, CancellationToken cancellationToken = default) where T : class
+    {
+        var given = RuntimeCapabilities.TryGet<HPD.Environment.Contracts.IAgentEnvironmentAccess>(out var access) ? access.Services : [];
+        var found = given.Where(service => service.Type.IsAssignableTo(typeof(T)) && (name is null || service.Name == name)).ToArray();
+        return found.Length == 1
+            ? (T)await found[0].OpenAsync(cancellationToken).ConfigureAwait(false)
+            : throw new HPD.Environment.Contracts.AgentEnvironmentException(HPD.Environment.Contracts.EnvironmentErrorCodes.PartMissing,
+                found.Length > 1
+                    ? $"The agent was given several services of type '{typeof(T).Name}'. Name one of them: {string.Join(", ", found.Select(static service => service.Name))}."
+                    : $"The agent was given no service of type '{typeof(T).Name}'{(name is null ? "" : $" named '{name}'")}. Its definition gives it one with UseEnvironment(e => e.Services(...)).");
+    }
+
     /// <summary>Gets the capture surface owned by this function invocation.</summary>
     public FunctionContentOutputs Outputs => _outputs;
 
@@ -482,6 +502,8 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         async ValueTask<AgentOperationReceipt> StartAsync()
         {
             var clientExecutionOwner = AcquireOperationExecutionOwner();
+            // The operation keeps them for the turn that reports it.
+            using var limits = RunLimits.Enter(RunConfig);
             try
             {
                 return await AgentLocalOperationScheduler.StartAsync(
@@ -493,7 +515,7 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                     InvocationSnapshot,
                     metadata,
                     notification,
-                    work,
+                    WorkAsync,
                     _toolHarnessExecutionScope,
                     clientExecutionOwner,
                     cancellationToken,
@@ -505,6 +527,16 @@ public sealed partial class FunctionExecutionContext : IConfigContext
                     await clientExecutionOwner.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
+        }
+        // The work outlives the function that started it.
+        async ValueTask<AgentOperationCompletion> WorkAsync(string id, CancellationToken token)
+        {
+            using var limits = RunLimits.Enter(RunConfig);
+            // A subagent and a workflow run are runs of their own, wherever they work.
+            using var use = sourceKind == AgentOperationSourceKind.LocalTool && RuntimeCapabilities.TryGet<EnvironmentUse>(out var run)
+                ? run.For($"background work '{name}'")
+                : null;
+            return await work(id, token).ConfigureAwait(false);
         }
         return _operationCommitGate is null
             ? StartAsync()

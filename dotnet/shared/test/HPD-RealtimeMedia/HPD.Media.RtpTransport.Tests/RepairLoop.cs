@@ -270,7 +270,7 @@ internal sealed class RepairLoop : IAsyncDisposable
     /// <summary>Sends one 20 ms audio packet on A, at the current fake time.</summary>
     public async Task SendMediaAsync()
     {
-        Sender.Send(new RtpOutgoingPayload { Payload = new byte[60], Timestamp = timestamp += 960 });
+        Sender.Send(0, new RtpOutgoingPayload { Payload = new byte[60], Timestamp = timestamp += 960 });
         await SettleAsync();
         Collect();
     }

@@ -548,6 +548,16 @@
       "review_status": "unreviewed"
     },
     {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Sandboxing/HPD-Environment.Sandboxing.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
+      "project": "../HPD-Environment.Framework/src/HPD-Environment.Sandboxing.Programs/HPD-Environment.Sandboxing.Programs.csproj",
+      "candidate_role": "runtime-library-candidate",
+      "review_status": "unreviewed"
+    },
+    {
       "project": "../HPD-Environment.Framework/src/HPD-Environment.Search.Ripgrep/HPD-Environment.Search.Ripgrep.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

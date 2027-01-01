@@ -347,7 +347,8 @@ public abstract class HookContext : IConfigContext
                 Result = result,
                 Delivery = delivery ?? new AgentNotificationDelivery()
             },
-            new AgentNotificationAddress(AgentId, SessionId, ThreadId, ThreadExecutionId));
+            new AgentNotificationAddress(AgentId, SessionId, ThreadId, ThreadExecutionId),
+            RunLimits.Of(CapturedRunConfig));
     }
 
     /// <summary>

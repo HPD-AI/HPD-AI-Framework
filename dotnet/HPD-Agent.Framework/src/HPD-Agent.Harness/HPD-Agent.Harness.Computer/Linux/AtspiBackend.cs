@@ -1138,9 +1138,10 @@ internal sealed partial class AtspiBackend : IAccessibilityBackend, IAccessibili
     /// </summary>
     internal static long ProcessStart(int pid)
     {
+        if (ProcessFiles.Folder(pid) is not { } process) return -1;
         try
         {
-            var stat = File.ReadAllText($"/proc/{pid.ToString(CultureInfo.InvariantCulture)}/stat");
+            var stat = File.ReadAllText($"{process}/stat");
             var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
             return long.Parse(fields[19], CultureInfo.InvariantCulture); // field 22 overall; 3rd after the command
         }

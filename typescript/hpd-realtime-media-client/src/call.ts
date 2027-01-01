@@ -2,6 +2,7 @@
 // this file unchanged; only the signaling operations and models are generated.
 import { CandidateTrickler } from './candidates.js';
 import { checkDtmf, playDtmf } from './dtmf.js';
+import { ControlChannel, applyRequest, checkRequest } from './control.js';
 import type { WebRtcCandidate, WebRtcOfferResponse } from './generated/models.js';
 import { hangUp, sendCandidates, sendOffer, signalingPath } from './generated/services.js';
 import { RealtimeMediaError } from './http.js';
@@ -18,8 +19,12 @@ import type {
   RealtimeCallState,
   RealtimeCallStats,
   ReconnectPolicy,
+  VideoRequest,
+  VideoRequestSource,
 } from './types.js';
 
+// How often a request the server made is applied again: a source can change its size without saying, as a resized window does.
+const REQUEST_CHECK_MS = 500;
 /** How long `close()` waits for the server to confirm a hang-up. */
 const HANG_UP_WAIT_MS = 2000;
 
@@ -30,6 +35,9 @@ const DefaultReconnect: Required<ReconnectPolicy> = { attempts: 3, delayMs: 500,
  * section is the camera, the second the screen.
  */
 const Roles: readonly MediaKind[] = ['audio', 'video', 'screen'];
+
+/** The sections that send a picture, by the name requests use. */
+const RequestSources: Record<VideoRequestSource, MediaKind> = { camera: 'video', screen: 'screen' };
 
 /** One section of the offer and the transceiver held for it. */
 interface Section {
@@ -80,6 +88,15 @@ export class RealtimeCall {
   private current: RealtimeCallState = 'new';
   private noVideo = false;
   private noAudio = false;
+  private receiveVideo: boolean;
+  private receiveAudio: boolean;
+  private control: ControlChannel | null = null;
+  /** What the page wants of the server's pictures; it stays for the life of the call. */
+  private readonly wishes = new Map<VideoRequestSource, VideoRequest>();
+  /** What the server asks of the page's pictures, by what it asked of this connection. */
+  private readonly asked = new Map<MediaKind, VideoRequest>();
+  private readonly applying = new Map<MediaKind, { queued: boolean; done: Promise<void>; failures: number }>();
+  private requestTimer: ReturnType<typeof setInterval> | null = null;
   private readonly negotiations = new NegotiationQueue(iceRestart => this.runNegotiation(iceRestart));
   private readonly candidates = new CandidateTrickler(candidates => this.sendCandidates(candidates));
   private disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -91,6 +108,8 @@ export class RealtimeCall {
 
   private constructor(options: RealtimeCallOptions) {
     this.options = options;
+    this.receiveVideo = options.receiveVideo === true;
+    this.receiveAudio = options.receiveAudio !== false;
     this.reconnect = options.reconnect === false ? null : { ...DefaultReconnect, ...options.reconnect };
     this.attemptsLeft = this.reconnect?.attempts ?? 0;
     this.playback = new Playback(options, state => this.emit('playback', state));
@@ -224,6 +243,54 @@ export class RealtimeCall {
     return this.set('screen', false);
   }
 
+  /**
+   * Starts or stops receiving the server's camera or avatar and its screen. The missing sections are added, or their
+   * direction changed, and offered: ICE is not restarted and the voice goes on.
+   *
+   * @throws {RealtimeMediaError} `media_not_supported` when the server refuses video, `invalid_state` when the call is closed.
+   */
+  setReceiveVideo(receive: boolean): Promise<void> {
+    if (this.closed) {
+      return Promise.reject(new RealtimeMediaError('invalid_state', 'The call is closed.'));
+    }
+    if (receive && this.noVideo) {
+      return Promise.reject(refusal('video'));
+    }
+    this.receiveVideo = receive;
+    return this.receiving(receive ? ['video', 'screen'] : [], ['video', 'screen']);
+  }
+
+  /**
+   * Starts or stops receiving the server's voice, as {@link setReceiveVideo} does the pictures. While it is not received
+   * the elements play muted.
+   *
+   * @throws {RealtimeMediaError} `media_not_supported` when the server refuses audio, `invalid_state` when the call is closed.
+   */
+  setReceiveAudio(receive: boolean): Promise<void> {
+    if (this.closed) {
+      return Promise.reject(new RealtimeMediaError('invalid_state', 'The call is closed.'));
+    }
+    this.receiveAudio = receive;
+    this.playback.setSilent(!receive);
+    return this.receiving(receive ? ['audio'] : [], ['audio']);
+  }
+
+  /**
+   * Asks the server for less of one of its pictures, or for all of it again with `{}`. It is a wish, kept before there is
+   * a picture and sent again when the call starts over. A server whose application takes no video ignores it.
+   *
+   * @throws {RealtimeMediaError} `invalid_state` when the call is closed.
+   * @throws {RangeError} When a size or frame rate is out of bounds.
+   */
+  setVideoRequest(source: VideoRequestSource, request: VideoRequest): void {
+    const wish = checkRequest(request);
+    if (this.closed) {
+      throw new RealtimeMediaError('invalid_state', 'The call is closed.');
+    }
+    this.wishes.set(source, wish);
+    this.control?.send(source);
+  }
+
   /** Plays every element that has the server's media. Call it from a click after a `blocked` playback event. */
   startPlayback(): Promise<void> {
     return this.playback.start();
@@ -313,6 +380,8 @@ export class RealtimeCall {
     }
     this.released = true;
     globalThis.removeEventListener?.('pagehide', this.onPageHide);
+    this.control?.close();
+    this.forgetRequests();
     this.pc?.close();
     for (const kind of Roles) {
       this.sources[kind].generation++;
@@ -536,7 +605,7 @@ export class RealtimeCall {
 
   private directionOf(kind: MediaKind): RTCRtpTransceiverDirection {
     const send = this.sources[kind].track !== null;
-    const receive = kind === 'audio' ? this.options.receiveAudio !== false : this.options.receiveVideo === true;
+    const receive = kind === 'audio' ? this.receiveAudio : this.receiveVideo;
     return send ? (receive ? 'sendrecv' : 'sendonly') : receive ? 'recvonly' : 'inactive';
   }
 
@@ -551,7 +620,108 @@ export class RealtimeCall {
       sendEncodings: [{ priority: kind === 'audio' ? 'high' : kind === 'screen' ? 'medium' : 'low' }],
     });
     transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
-    return (this.sections[kind] = { transceiver, offered: null, refused: false });
+    const section = (this.sections[kind] = { transceiver, offered: null, refused: false });
+    // Whoever offers video offers the control channel with it; a call that is only audio has none.
+    if (kind !== 'audio') {
+      this.control ??= this.createControl();
+      this.request(kind);
+    }
+    return section;
+  }
+
+  // --- receiving and requests ----------------------------------------------------------------------------------
+
+  /** Adds the sections that are missing to receive, gives the others their new direction, and offers. */
+  private async receiving(needed: MediaKind[], changed: MediaKind[]): Promise<void> {
+    if (this.pc) {
+      for (const kind of needed) {
+        const section = this.sections[kind];
+        // A refused audio section cannot be revived, so another is added.
+        if (!section || (section.refused && kind === 'audio')) {
+          this.addSection(kind);
+        }
+      }
+      for (const kind of changed) {
+        const section = this.sections[kind];
+        if (section && !section.refused) {
+          section.transceiver.direction = this.directionOf(kind);
+        }
+      }
+    }
+    await this.negotiations.negotiate();
+    const refused = needed.find(kind => this.sections[kind]?.refused);
+    if (refused) {
+      throw refusal(refused);
+    }
+  }
+
+  private createControl(): ControlChannel {
+    const pc = this.pc!;
+    return new ControlChannel(
+      pc,
+      this.wishes,
+      (source, request) => {
+        if (pc === this.pc && !this.closed) {
+          this.asked.set(RequestSources[source], request);
+          this.request(RequestSources[source]);
+        }
+      },
+      () => {
+        // Nothing could take back a pause any more, so what was asked ends with the channel.
+        if (pc === this.pc && !this.closed) {
+          for (const kind of this.asked.keys()) {
+            this.asked.set(kind, {});
+            this.request(kind);
+          }
+        }
+      });
+  }
+
+  /** Applies what the server asks of a picture to its sender, after whatever is being applied to it now. */
+  private request(kind: MediaKind): void {
+    if (!this.asked.has(kind)) {
+      return;
+    }
+    this.requestTimer ??= setInterval(() => {
+      for (const asked of this.asked.keys()) {
+        this.request(asked);
+      }
+    }, REQUEST_CHECK_MS);
+    let state = this.applying.get(kind);
+    if (!state) {
+      this.applying.set(kind, (state = { queued: false, done: Promise.resolve(), failures: 0 }));
+    }
+    const turn = state;
+    if (turn.queued) {
+      return;
+    }
+    turn.queued = true;
+    turn.done = turn.done.then(async () => {
+      turn.queued = false;
+      const request = this.asked.get(kind);
+      const section = this.sections[kind];
+      if (!request || !section || section.refused || this.closed) {
+        return;
+      }
+      try {
+        await applyRequest(section.transceiver.sender, request);
+        turn.failures = 0;
+      } catch (error) {
+        // A negotiation can come between reading and setting; the next turn tries again. One that keeps failing is said once.
+        if (++turn.failures === 5 && !this.closed) {
+          this.emitError(error);
+        }
+      }
+    });
+  }
+
+  private forgetRequests(): void {
+    this.asked.clear();
+    this.applying.clear();
+    if (this.requestTimer) {
+      clearInterval(this.requestTimer);
+      this.requestTimer = null;
+    }
   }
 
   /** Puts what a source sends now into its section, adding the section when it is first needed. */
@@ -576,7 +746,8 @@ export class RealtimeCall {
     }
     const { transceiver } = section;
     if (transceiver.sender.track !== source.track) {
-      void transceiver.sender.replaceTrack(source.track).catch(error => this.emitError(error));
+      // Another source may be another size.
+      void transceiver.sender.replaceTrack(source.track).then(() => this.request(kind), error => this.emitError(error));
     }
     transceiver.direction = this.directionOf(kind);
   }
@@ -703,6 +874,9 @@ export class RealtimeCall {
       section.offered = direction;
     }
     this.readAnswer(first);
+    for (const kind of this.asked.keys()) {
+      this.request(kind);
+    }
     await this.candidates.answered();
   }
 
@@ -749,6 +923,10 @@ export class RealtimeCall {
     const old = this.sections;
     this.pc = pc;
     this.generation++;
+    // A new call on the server asks anew; until it does, the page sends as it does by itself.
+    this.control?.close();
+    this.control = null;
+    this.forgetRequests();
     this.sections = {};
     this.candidates.reset();
     // A new call on the server: what the lost one refused is asked again.
@@ -763,11 +941,11 @@ export class RealtimeCall {
     pc.addEventListener('connectionstatechange', () => this.onConnectionState(pc));
 
     // The same sections as before, or those of the options at the start. The audio section comes first.
-    const receiveVideo = this.options.receiveVideo === true;
+    const receiveVideo = this.receiveVideo;
     const present: Record<MediaKind, boolean> = previous
       ? { audio: !!old.audio, video: !!old.video, screen: !!old.screen }
       : {
-          audio: this.sources.audio.track !== null || this.options.receiveAudio !== false,
+          audio: this.sources.audio.track !== null || this.receiveAudio,
           video: this.sources.video.track !== null || receiveVideo,
           screen: receiveVideo,
         };

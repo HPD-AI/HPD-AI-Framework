@@ -128,17 +128,34 @@ internal sealed class DockerCompatibleEngineProbe(
         string[] existing = wellKnownCandidates
             .Where(static path => !string.IsNullOrWhiteSpace(path))
             .Select(CanonicalSocketPath)
-            .Distinct(StringComparer.Ordinal)
             .Where(exists)
+            .DistinctBy(WithoutLinkedFolders, StringComparer.Ordinal)
             .ToArray();
         return existing.Length switch
         {
             1 => existing[0],
             0 => throw new InvalidOperationException(
-                "No supported local container-engine socket was found. Configure EngineSocketPath explicitly."),
+                "No container engine was found on this machine. Start it, or set EngineSocketPath to its socket."),
             _ => throw new InvalidOperationException(
-                "Multiple local container-engine sockets were found. Configure EngineSocketPath explicitly."),
+                $"Several container engines were found: {string.Join(", ", existing)}. Set EngineSocketPath to the one to use."),
         };
+    }
+
+    /// <summary><c>/var/run</c> is a link to <c>/run</c> on most Linux systems, so one socket has two paths.</summary>
+    private static string WithoutLinkedFolders(string path)
+    {
+        if (Path.GetDirectoryName(path) is not { } folder)
+            return path;
+        folder = WithoutLinkedFolders(folder);
+        try
+        {
+            folder = Directory.ResolveLinkTarget(folder, returnFinalTarget: true)?.FullName ?? folder;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return Path.Combine(folder, Path.GetFileName(path));
     }
 
     private static string CanonicalSocketPath(string path)

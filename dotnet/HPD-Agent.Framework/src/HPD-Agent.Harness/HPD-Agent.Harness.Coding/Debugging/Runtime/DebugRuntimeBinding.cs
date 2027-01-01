@@ -1,6 +1,5 @@
 using HPD.Agent.Middleware;
 using HPD.Agent.Security;
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
@@ -13,112 +12,6 @@ public sealed record DebugEventScope(
     string? DebugTreeId = null,
     string? DebugSessionId = null,
     string? AdapterId = null);
-
-/// <summary>Stable capability identifiers used by portable debugging.</summary>
-public static class DebugEnvironmentCapabilityIds
-{
-    public const string AdapterLaunch = "hpd.environment.debug.adapter.launch";
-    public const string AdapterStdio = "hpd.environment.debug.adapter.stdio";
-    public const string Launch = "hpd.environment.debug.launch";
-    public const string Attach = "hpd.environment.debug.attach";
-    public const string ProcessControl = "hpd.environment.debug.process-control";
-    public const string UnitOwnership = "hpd.environment.debug.unit-ownership";
-    public const string Ptrace = "hpd.environment.debug.ptrace";
-    public const string Symbols = "hpd.environment.debug.symbols";
-    public const string SourceMapping = "hpd.environment.debug.source-mapping";
-    public const string Breakpoints = "hpd.environment.debug.breakpoint-observation";
-    public const string Exceptions = "hpd.environment.debug.exception-inspection";
-}
-
-/// <summary>
-/// Effective debug capabilities of one selected Environment session.
-/// </summary>
-public sealed record DebugEnvironmentCapabilities
-{
-    public bool AdapterLaunch { get; init; }
-    public bool AdapterStdio { get; init; }
-    public bool Launch { get; init; }
-    public bool Attach { get; init; }
-    public bool ProcessControl { get; init; }
-    public bool UnitOwnership { get; init; }
-    public bool Ptrace { get; init; }
-    public bool Symbols { get; init; }
-    public bool SourceMapping { get; init; }
-    public bool BreakpointObservation { get; init; }
-    public bool ExceptionInspection { get; init; }
-    public string Topology { get; init; } = "unavailable";
-
-    /// <summary>Capabilities that can be proven from the captured bindings.</summary>
-    public static DebugEnvironmentCapabilities From(
-        RuntimeProcessExecutionBinding? processExecution,
-        RuntimeWorkspaceBinding workspace,
-        ISandboxSession? session)
-    {
-        ArgumentNullException.ThrowIfNull(workspace);
-        bool process = processExecution is not null;
-        Dictionary<string, CapabilityState> facts = session?
-            .Capabilities.ProviderReport.Capabilities
-            .Where(fact => fact.Id.Value.StartsWith(
-                "hpd.environment.debug.",
-                StringComparison.Ordinal))
-            .GroupBy(fact => fact.Id.Value, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.Last().State,
-                StringComparer.Ordinal) ??
-            new Dictionary<string, CapabilityState>(
-                StringComparer.Ordinal);
-        bool Supports(string id, bool baseline) =>
-            facts.TryGetValue(id, out CapabilityState state)
-                ? state == CapabilityState.Supported
-                : baseline;
-
-        return new DebugEnvironmentCapabilities
-        {
-            AdapterLaunch = process &&
-                Supports(DebugEnvironmentCapabilityIds.AdapterLaunch, true),
-            AdapterStdio = process &&
-                Supports(DebugEnvironmentCapabilityIds.AdapterStdio, true) &&
-                facts.GetValueOrDefault(
-                    DebugEnvironmentCapabilityIds.Attach,
-                    CapabilityState.Supported) !=
-                    CapabilityState.Unsupported,
-            Launch = process &&
-                Supports(DebugEnvironmentCapabilityIds.Launch, true),
-            Attach = process && Supports(
-                DebugEnvironmentCapabilityIds.Attach,
-                baseline: true),
-            ProcessControl = process &&
-                Supports(DebugEnvironmentCapabilityIds.ProcessControl, true),
-            UnitOwnership = process &&
-                Supports(DebugEnvironmentCapabilityIds.UnitOwnership, true),
-            Ptrace = process &&
-                Supports(DebugEnvironmentCapabilityIds.Ptrace, true),
-            Symbols = Supports(
-                DebugEnvironmentCapabilityIds.Symbols,
-                baseline: false),
-            SourceMapping = workspace.Paths is not null &&
-                Supports(
-                    DebugEnvironmentCapabilityIds.SourceMapping,
-                    baseline: true),
-            BreakpointObservation = process &&
-                Supports(
-                    DebugEnvironmentCapabilityIds.Breakpoints,
-                    baseline: true),
-            ExceptionInspection = process &&
-                Supports(
-                    DebugEnvironmentCapabilityIds.Exceptions,
-                    baseline: true),
-            Topology = session?.EnforcementLocation switch
-            {
-                SandboxEnforcementLocation.Host => "host-process",
-                SandboxEnforcementLocation.Container => "retained-container",
-                SandboxEnforcementLocation.Guest => "guest-vm",
-                _ => "process-binding",
-            },
-        };
-    }
-}
 
 public sealed class DebugRuntimeBindingState
 {
@@ -187,12 +80,15 @@ public sealed record DebugRuntimeBinding
     public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
     /// <summary>Workspace shared by debug planning, adapters, and the debuggee.</summary>
     public required RuntimeWorkspaceBinding Workspace { get; init; }
-    /// <summary>Effective debug capabilities reported by the Environment.</summary>
-    public DebugEnvironmentCapabilities Capabilities { get; init; } =
-        new();
     /// <summary>Gets the invocation-wide process sandbox policy selected by the host.</summary>
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
-    public IEnvironmentRuntime? EnvironmentRuntime => ProcessExecution?.EnvironmentRuntime;
+
+    /// <summary>
+    /// The limits of a debugger and its program: the agent's own, like those of its commands. When nobody set any, they are still isolated.
+    /// </summary>
+    internal static ProcessIsolationPolicy Limits(ProcessIsolationPolicy agent) =>
+        agent.Mode == ProcessIsolationMode.ProviderDefault ? agent with { Mode = ProcessIsolationMode.Isolated } : agent;
+
     public required DebugEventScope EventScope { get; init; }
     public required DebugRuntimeBindingState State { get; init; }
 
@@ -217,8 +113,6 @@ public sealed record DebugRuntimeBinding
             throw new InvalidOperationException(
                 "The selected runtime does not expose a workspace binding for debug planning.");
         }
-        context.RuntimeCapabilities.TryGet<ISandboxSession>(
-            out var sandboxSession);
         if (requireProcessExecution && processExecution is null)
         {
             throw new InvalidOperationException(
@@ -239,10 +133,6 @@ public sealed record DebugRuntimeBinding
             SessionManager = manager,
             ProcessExecution = processExecution,
             Workspace = workspace,
-            Capabilities = DebugEnvironmentCapabilities.From(
-                processExecution,
-                workspace,
-                sandboxSession),
             ProcessSandbox = processExecution?.Isolation ?? ProcessIsolationPolicy.Default,
             EventScope = new DebugEventScope(
                 context.TraceId,

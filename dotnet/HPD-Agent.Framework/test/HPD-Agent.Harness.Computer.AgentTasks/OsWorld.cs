@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 using HPD.Agent.Evaluations;
 using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Evaluators;
-using HPD.Agent.Sandbox.Desktop;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.ToolHarness.Computer.AgentTasks;
 
@@ -57,7 +57,7 @@ internal sealed record OsWorld(string Checkout, string Python)
 
         public override string Ask => _task["instruction"]!.GetValue<string>();
 
-        public override HostDesktopApp App => new("osworld",
+        public override DesktopApp App => new("osworld",
         [
             "/usr/bin/env", $"PATH={_world.Python}/guest/bin:/usr/local/bin:/usr/bin:/bin", "XDG_CURRENT_DESKTOP=X-Generic",
             // Apps keep their settings where the checks look for them; GTK 2 apps (GIMP) load accessibility as modules.
@@ -69,7 +69,7 @@ internal sealed record OsWorld(string Checkout, string Python)
             [Path.Combine(AppContext.BaseDirectory, "osworld"), Path.Combine(_world.Python, "guest"), Path.Combine(_world.Checkout, "desktop_env", "server")];
 
         /// <summary>The screen of OSWorld's machine.</summary>
-        public override string Screen => "1920x1080x24";
+        public override DesktopScreen? Screen => new(1920, 1080);
 
         public override string Ready => $"test -S '{_socket}'";
 

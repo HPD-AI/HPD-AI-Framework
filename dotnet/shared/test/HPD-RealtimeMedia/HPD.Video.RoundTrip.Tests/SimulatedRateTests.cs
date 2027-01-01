@@ -25,7 +25,7 @@ public sealed class SimulatedStartTests(ITestOutputHelper output)
 
             // The source fills what the encoder is given, up to 2.5 Mbit/s and more.
             double steady = Sent(call.Samples.Count - 1);
-            long asked = call.Simulation.SendingPipeline!.Statistics.Send!.TargetBitrate;
+            long asked = call.Simulation.SendingPipeline!.Statistics.Send!.Encodings[0].TargetBitrate;
             output.WriteLine($"seed {seed}: 2 Mbit/s sent after {atRate.TotalSeconds:F2} s, 1280x720 delivered after {fullSize.TotalSeconds:F2} s; in the last second {steady / 1000:F0} kbit/s sent of {asked / 1000} asked of the encoder");
             if (atRate > TimeSpan.FromSeconds(15) || fullSize > TimeSpan.FromSeconds(15))
             {

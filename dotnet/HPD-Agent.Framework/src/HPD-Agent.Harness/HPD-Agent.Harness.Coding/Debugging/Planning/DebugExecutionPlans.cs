@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Text;
 using HPD.Agent.Middleware;
 using HPD.Agent.Security;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 
@@ -20,6 +19,8 @@ internal sealed record DebugExecutionPlanningContext
     public required WorkspaceRootMarkerResolution Evidence { get; init; }
     public string? ExplicitAdapterId { get; init; }
     public string? LanguageHint { get; init; }
+    /// <summary>Which debuggers the settings turn on and off.</summary>
+    public DebugAdapterSelectionPolicy Adapters { get; init; } = new();
 }
 
 /// <summary>Indicates whether an execution planner owns a semantic target.</summary>

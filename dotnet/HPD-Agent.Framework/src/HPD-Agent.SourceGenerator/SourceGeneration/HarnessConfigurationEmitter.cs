@@ -15,6 +15,8 @@ internal static class HarnessConfigurationEmitter
             .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
         return types.SingleOrDefault(candidate => types.All(required => Assignable(candidate, required)));
     }
+    /// <summary>Whether a middleware's settings record is the one of the harness that declares it, or a base of it: it then reads the harness's settings and has none of its own.</summary>
+    internal static bool IsHarnessConfig(INamedTypeSymbol? harness, INamedTypeSymbol config) => ConfigType(harness) is { } own && Assignable(own, config);
     private static bool Assignable(INamedTypeSymbol candidate, INamedTypeSymbol required)
     {
         for (var type = candidate; type is not null; type = type.BaseType)

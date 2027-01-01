@@ -19,7 +19,6 @@ internal static class DebugAdapterGeneratorDiagnostics
     public static readonly DiagnosticDescriptor InvalidRootMarker = Create("HPDDBG011", "Invalid debug adapter root marker", "Debug adapter declaration '{0}' has unsafe or blank root marker '{1}'");
     public static readonly DiagnosticDescriptor InvalidCommandHint = Create("HPDDBG012", "Invalid debug adapter command hint", "Debug adapter declaration '{0}' has a blank, path-containing, or NUL-containing command hint");
     public static readonly DiagnosticDescriptor InvalidArgumentHint = Create("HPDDBG013", "Invalid debug adapter argument hint", "Debug adapter declaration '{0}' has a blank or NUL-containing argument hint");
-    public static readonly DiagnosticDescriptor InvalidInstallGuidance = Create("HPDDBG014", "Invalid install guidance id", "Debug adapter declaration '{0}' has an invalid install guidance id '{1}'");
     public static readonly DiagnosticDescriptor UnsupportedTargetKinds = Create("HPDDBG015", "Unsupported debug target flags", "Debug adapter declaration '{0}' contains unsupported target-kind bits '{1}'");
     public static readonly DiagnosticDescriptor InvalidPriority = Create("HPDDBG016", "Invalid debug adapter priority", "Debug adapter declaration '{0}' has priority '{1}' outside the supported range -10000..10000");
     public static readonly DiagnosticDescriptor ExplicitStandardFactory = Create("HPDDBG017", "Shared standard factory must be implicit", "Debug adapter declaration '{0}' must omit DebugAdapterFactory when using StandardDebugAdapterFactory");

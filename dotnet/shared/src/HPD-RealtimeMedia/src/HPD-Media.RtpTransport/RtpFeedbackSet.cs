@@ -85,6 +85,7 @@ internal enum RtpCongestionMechanism
 /// <param name="ReceiverEstimatedMaximumBitrateCap">A sending codec has <c>goog-remb</c>: a received REMB caps the rate.</param>
 /// <param name="TransportSequenceKind">The transport-wide sequence number extension in use, or null.</param>
 /// <param name="SendRtx">A sending codec has <c>nack</c> and an RTX format is paired with it (<see cref="RtpSenderParameters.Rtx"/>): the transport answers a NACK with an RTX packet on its own SSRC (RFC 4588).</param>
+/// <param name="GenerateRemb">A receiving codec has <c>goog-remb</c> and the absolute send time may be received: the transport estimates what it can receive and says so (V-S6 group video design section 5).</param>
 internal sealed record RtpFeedbackSet(
     bool GenerateNack,
     bool ResendOnNack,
@@ -97,10 +98,11 @@ internal sealed record RtpFeedbackSet(
     bool ConsumeCongestionFeedback,
     bool ReceiverEstimatedMaximumBitrateCap,
     RtpHeaderExtensionKind? TransportSequenceKind,
-    bool SendRtx)
+    bool SendRtx,
+    bool GenerateRemb)
 {
     /// <summary>The set of a transport that negotiated nothing.</summary>
-    public static RtpFeedbackSet None { get; } = new(false, false, false, false, false, false, RtpCongestionMechanism.None, false, false, false, null, false);
+    public static RtpFeedbackSet None { get; } = new(false, false, false, false, false, false, RtpCongestionMechanism.None, false, false, false, null, false, false);
 
     /// <summary>
     /// Derives the set from the codecs of the sections that send and receive, the extension map, and the previous mechanism.
@@ -175,8 +177,24 @@ internal sealed record RtpFeedbackSet(
             ConsumeCongestionFeedback: consume,
             ReceiverEstimatedMaximumBitrateCap: send.ReceiverEstimatedMaximumBitrate,
             TransportSequenceKind: sequenceKind,
-            SendRtx: rtxPaired && send.Nack);
+            SendRtx: rtxPaired && send.Nack,
+            // RFC 8888 states every packet's arrival to the sender, which then judges the path itself: no estimate of ours beside it.
+            GenerateRemb: receive.ReceiverEstimatedMaximumBitrate && map.CanReceive(RtpHeaderExtensionKind.AbsoluteSendTime) &&
+                mechanism != RtpCongestionMechanism.CongestionControlFeedback);
     }
+
+    /// <summary>
+    /// Whether the peer reports the arrival of what is sent with <paramref name="codec"/>. A peer may take the mechanism for one codec of the group and not for
+    /// another: LiveKit's server has <c>transport-cc</c> for video only, and a number on an audio packet is a gap in its reports. While the
+    /// transport uses no congestion feedback the answer is true: nothing is concluded from what stays unreported.
+    /// </summary>
+    /// <param name="codec">The codec a sender negotiated, or null.</param>
+    public bool Reports(RtpCodecParameters? codec) => !ConsumeCongestionFeedback || Mechanism switch
+    {
+        RtpCongestionMechanism.TransportCc => RtpCodecFeedback.Of(codec).TransportCc,
+        RtpCongestionMechanism.CongestionControlFeedback => RtpCodecFeedback.Of(codec).CongestionControlFeedback,
+        _ => true
+    };
 
     private static RtpCodecFeedback Union(IReadOnlyList<RtpCodecParameters> codecs)
     {

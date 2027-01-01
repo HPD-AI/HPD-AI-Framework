@@ -1,9 +1,9 @@
 # HPD-Media.LiveKit
 
 A native LiveKit room client for HPD realtime media. It joins a LiveKit room over the bundled WebRTC peer connection of
-`HPD-Media.WebRTC` (no LiveKit SDK, no native WebRTC library), publishes audio tracks, subscribes to the audio of selected
-participants, and reports what happens in the room. It carries no audio types: audio pipelines run on the senders and
-receivers it hands out, and codecs come from the layer above (the peer connection's capabilities).
+`HPD-Media.WebRTC` (no LiveKit SDK, no native WebRTC library), publishes audio and video tracks, subscribes to the tracks of
+selected participants, and reports what happens in the room. It carries no audio or video types: media pipelines run on the
+senders and receivers it hands out, and codecs come from the layer above (the peer connection's capabilities).
 
 - **Signal connection:** `/rtc/v1` (single peer connection), protocol 18, SDK `DOTNET`, binary protobuf only. The join
   request travels base64url-encoded in the query (gzip above 4 KiB), the token in `Authorization: Bearer`. A refused
@@ -43,7 +43,13 @@ await using LiveKitRoomConnection room = await LiveKitRoomConnection.ConnectAsyn
     Url = new Uri("wss://livekit.example.com"),
     Token = token,
     PeerConnection = peerConnectionOptions,             // DTLS and SRTP providers, Opus as the audio format
-    SubscribeAudio = participant => participant.Kind is LiveKitParticipantKind.Standard or LiveKitParticipantKind.Sip
+    Subscriptions = new LiveKitSubscriptions
+    {
+        Audio = new LiveKitTrackSubscription
+        {
+            Participants = participant => participant.Kind is LiveKitParticipantKind.Standard or LiveKitParticipantKind.Sip
+        }
+    }
 });
 
 await foreach (LiveKitRoomEvent next in room.ReadEventsAsync())
@@ -64,15 +70,13 @@ await foreach (LiveKitRoomEvent next in room.ReadEventsAsync())
 stay current as messages are processed. When the event queue is full (`EventCapacity`), further events are dropped and
 counted in `DroppedEvents`; the snapshots stay current.
 
-Remote tracks are `LiveKitRemoteTrack` and published ones `LiveKitLocalTrack`, each with a `Kind`. The room subscribes to audio
-tracks only. A video track the room reports appears in `LiveKitParticipantInfo.Tracks` with its `Width`, `Height`, `Layers` and
-`Codecs`, but it is not subscribed, and the video receive sections the server asks for are ignored and logged ("video
-subscription is not enabled").
+Remote tracks are `LiveKitRemoteTrack` and published ones `LiveKitLocalTrack`, each with a `Kind`. Nothing is subscribed
+unless `Subscriptions` says so.
 
 ## Publish Audio
 
 ```csharp
-LiveKitLocalTrack track = await room.PublishAudioTrackAsync(new LiveKitAudioTrackOptions
+LiveKitLocalTrack track = await room.PublishTrackAsync(new LiveKitTrackOptions
 {
     Cid = "call-42",          // the a=msid track id; stable across reconnects
     Name = "hpd:bob",
@@ -100,12 +104,45 @@ await room.SetSubscriptionPermissionsAsync(new LiveKitSubscriptionPermissions(Al
 Permissions name tracks by cid and are sent again after every publish and unpublish, so a track published later is
 covered as soon as the server assigns its id. `null` lets everyone subscribe.
 
-Subscriptions follow `SubscribeAudio` (a predicate over `LiveKitParticipantInfo`; fast, non-blocking, no calls back into
-the connection) and `SubscribedAudioSources` (microphone by default): every such track, or with
-`AudioTrackSelection = FirstPerSource` one per participant and source (the first one published; a later one is
-subscribed only once that one is unpublished). End-to-end encrypted tracks are never subscribed;
-they are reported as `LiveKitTrackRefusedEvent`. `SetAudioSelectionAsync` replaces the predicate and
-`RefreshSubscriptionsAsync` applies a changed one.
+`Subscriptions` has one `LiveKitTrackSubscription` for audio and one for video: `Participants` (a predicate over
+`LiveKitParticipantInfo`; fast, non-blocking, no calls back into the connection), `Sources` (by default the microphone, or
+the camera and the screen share) and `Selection` (every such track, or with `FirstPerSource` one per participant and
+source: the first one published; a later one is subscribed only once that one is unpublished). End-to-end encrypted tracks
+are never subscribed; they are reported as `LiveKitTrackRefusedEvent`. `SetSubscriptionsAsync` replaces the subscriptions
+and `RefreshSubscriptionsAsync` applies a selection that changed.
+
+## Video
+
+Video needs video codecs in `PeerConnection`. A camera or screen share is published with `LiveKitVideoTrackOptions`, once
+its sizes are known: up to three, smallest first, with the first of the video codecs, and sent with that codec only. With
+several, the track's sender has one encoding for each, with the rids `q`, `h` and `f` (two sizes are `q` and `h`), and
+media is sent in each as simulcast; one size has no rid.
+
+```csharp
+LiveKitLocalTrack camera = await room.PublishTrackAsync(new LiveKitVideoTrackOptions
+{
+    Cid = "call-42-camera",
+    StreamId = "call-42",     // the voice's stream, so that a browser may keep the two in step
+    Sizes =
+    [
+        new LiveKitVideoSize { Width = 640, Height = 360, ScaleResolutionDownBy = 2 },
+        new LiveKitVideoSize { Width = 1280, Height = 720 }
+    ]
+});
+```
+
+The server asks for the sizes somebody watches (`SubscribedQualityUpdate`). The room client turns the other encodings off
+on the sender (`RtpSuspendReason.NotWatched`), and reports when nobody watches the track at all
+(`LiveKitLocalTrack.IsWatched`, `LiveKitLocalTrackWatchedChangedEvent`). After a rejoin every size is on until the server
+says otherwise.
+
+A subscribed video track starts disabled: the server sends nothing until `SetTrackSettingsAsync` says what is wanted
+(disabled, largest width and height, highest frame rate). Each message replaces the one before, so the settings are always
+the whole wish. They are sent at most every 100 ms for a track and again after a resume or a rejoin.
+
+With video codecs the join asks for `subscriber_allow_pause`, and `StreamStateUpdate` is reported as
+`LiveKitTrackStreamStateChangedEvent`. A server joined over one peer connection, as this client joins, pauses without
+sending it (livekit-server 1.14.1). `LiveKitRemoteTrackMutedEvent` reports a publisher's mute and unmute.
 
 ## Participants
 
@@ -148,9 +185,9 @@ An audio layer builds calls on this package without touching the protocol:
 | It needs | It uses |
 | --- | --- |
 | A participant appears, changes, rejoins or leaves | `LiveKitParticipantJoinedEvent`, `…UpdatedEvent`, `…RejoinedEvent`, `…LeftEvent` (`Reason` maps to how a call ends) |
-| Which participants become calls | `SubscribeAudio`, `SetAudioSelectionAsync`, `RefreshSubscriptionsAsync` |
+| Which participants become calls | `Subscriptions`, `SetSubscriptionsAsync`, `RefreshSubscriptionsAsync` |
 | A participant's audio | `LiveKitRemoteTrackSubscribedEvent.Track.Receiver` (and `…UnsubscribedEvent` with its reason) |
-| Audio out, one track per call | `PublishAudioTrackAsync` → `LiveKitLocalTrack.Sender`; `UnpublishTrackAsync`; `SetTrackMutedAsync` |
+| Audio out, one track per call | `PublishTrackAsync` → `LiveKitLocalTrack.Sender`; `UnpublishTrackAsync`; `SetTrackMutedAsync` |
 | Private tracks | `SetSubscriptionPermissionsAsync` with cids |
 | The session recovering | `LiveKitConnectionStateChangedEvent` (`Reconnecting`, `Connected`), `LiveKitLocalTrackRepublishedEvent` (a new `Sender` after a rejoin) |
 | The membership ending | `Completion`, `Disconnect`, the last `LiveKitConnectionStateChangedEvent` |

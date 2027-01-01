@@ -1,5 +1,4 @@
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware;
 using System.Linq;

@@ -1932,6 +1932,12 @@ public sealed class AppleVirtualizationRuntimeHostProvider :
             CpuCount = CpuCount(spec),
             MemorySizeBytes = MemorySizeBytes(spec),
             GuestImage = _options.GuestImage,
+            SharedDirectories = _options.GuestImage.SharedDirectories.Select(share => new AppleVirtualizationVmConfigurationSharedDirectory
+            {
+                Tag = share.Tag,
+                HostPath = share.HostPath,
+                ReadOnly = share.ReadOnly,
+            }).ToArray(),
             IncludeSerialConsole = true,
             IncludeVirtioSocketPlaceholder = GuestControlExpected(spec),
         };

@@ -50,7 +50,11 @@ internal sealed partial class GoalMiddleware
                 }
                 catch (ThreadAppendConflictException) { continue; }
             }
-            await ActivateAndAdmitAsync(store, publisher, thread, goal, runConfig, null, null, admit).ConfigureAwait(false);
+            // The run that last worked on the goal may have been limited, and this one carries on for it.
+            var events = await store.CollectThreadEventsAsync(key, CancellationToken.None).ConfigureAwait(false);
+            var limits = RunLimits.Of(events ?? [], goal.Accounting.LastAccountedExecutionId ?? goal.Continuation?.SourceExecutionId)?.ToContinue();
+            await ActivateAndAdmitAsync(store, publisher, thread, goal, runConfig, null, null,
+                input => admit(input with { Limits = limits })).ConfigureAwait(false);
             return;
         }
     }

@@ -43,6 +43,8 @@ public sealed class AgentConfigUpdate
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ToolGraphSettings ToolGraph { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EnvironmentSettings Environment { get; init; } = null!;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Goals.GoalSettings Goals { get; init; } = null!;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Planning.PlanModeConfig PlanMode { get; init; } = null!;
@@ -101,6 +103,7 @@ public sealed class AgentConfigUpdate
         AddClear(clear, "privacy", config.Privacy);
         AddClear(clear, "compaction", config.Compaction);
         AddClear(clear, "toolGraph", config.ToolGraph);
+        AddClear(clear, "environment", config.Environment);
         AddClear(clear, "goals", config.Goals);
         AddClear(clear, "planMode", config.PlanMode);
         if (config.EnableParentCommunication is null)
@@ -129,6 +132,7 @@ public sealed class AgentConfigUpdate
             Privacy = config.Privacy!,
             Compaction = config.Compaction!,
             ToolGraph = config.ToolGraph!,
+            Environment = config.Environment!,
             Goals = config.Goals!,
             PlanMode = config.PlanMode!,
             Security = config.Security,
@@ -166,6 +170,7 @@ public sealed class AgentConfigUpdate
                 case "privacy": config.Privacy = null; break;
                 case "compaction": config.Compaction = null; break;
                 case "toolGraph": config.ToolGraph = null; break;
+                case "environment": config.Environment = null; break;
                 case "goals": config.Goals = null; break;
                 case "planMode": config.PlanMode = null; break;
                 case "enableParentCommunication": config.EnableParentCommunication = null; break;
@@ -199,6 +204,7 @@ public sealed class AgentConfigUpdate
         if (Privacy is not null) config.Privacy = Privacy;
         if (Compaction is not null) config.Compaction = Compaction;
         if (ToolGraph is not null) config.ToolGraph = ToolGraph;
+        if (Environment is not null) config.Environment = Environment;
         if (Goals is not null) config.Goals = Goals;
         if (PlanMode is not null) config.PlanMode = PlanMode;
         if (Security is not null) config.Security = Security;

@@ -46,7 +46,6 @@ public partial class AgentRunConfig
         RunSections.Compose(result, layer);
         result.AllowUserQuestions = layer.AllowUserQuestions ?? result.AllowUserQuestions;
         result.EnableParentCommunication = layer.EnableParentCommunication ?? result.EnableParentCommunication;
-        result.Workspace = layer.Workspace ?? result.Workspace;
         if (layer.RuntimeMiddleware is { Count: > 0 } middleware)
             result.RuntimeMiddleware = [.. result.RuntimeMiddleware ?? [], .. middleware];
         if (layer.UploadStrategy != Middleware.UploadStrategy.Auto)

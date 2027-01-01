@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using System.Xml;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
@@ -40,7 +39,7 @@ public partial class CodingToolHarness
     /// Searches the Environment workspace and returns bounded XML results.
     /// Backend implementations may accelerate the operation with ripgrep.
     /// </summary>
-    [AIFunction]
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
     [RequiresPermission]
     [Description("Searches file contents through the active Environment workspace. Defaults to files_with_matches for broad discovery. Use outputMode=Content for matching lines and optional context, or outputMode=Count for per-file counts. Use includeGlobs/excludeGlobs, path, fixedStrings, wordRegexp, and multiline to narrow searches.")]
     public async Task<string> Grep(

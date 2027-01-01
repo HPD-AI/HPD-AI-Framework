@@ -71,6 +71,13 @@ internal sealed class VideoSizeLadder
         return (long)(bitrate * Math.Clamp(frameRate / 30, 0.5, 1));
     }
 
+    /// <summary>Forgets the base and the step: the next base starts anew.</summary>
+    public void Reset()
+    {
+        count = 0;
+        index = 0;
+    }
+
     /// <summary>Takes the base size; a new one has its step chosen again at once.</summary>
     public void SetBase(VideoSize size)
     {

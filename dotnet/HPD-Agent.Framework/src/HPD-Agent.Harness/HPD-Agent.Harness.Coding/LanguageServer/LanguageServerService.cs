@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 using HPD.Agent.Middleware;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Environment.Contracts;
 using HPDOS.ToolHarnesses.Middleware.Generated;
@@ -12,7 +12,7 @@ public sealed class LanguageServerService : ILanguageServerService
 {
     private readonly LanguageServerOptions _options;
     private readonly IReadOnlyList<ILanguageServerRegistryProvider> _registryProviders;
-    private readonly ILanguageServerToolResolver _toolResolver;
+    private readonly ILanguageServerToolResolver? _toolResolver;
     private ILanguageServerToolResolver? _environmentToolResolver;
     private readonly ConcurrentDictionary<string, ClientSession> _clients = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task<ClientSession?>> _startupTasks = new(StringComparer.Ordinal);
@@ -35,7 +35,7 @@ public sealed class LanguageServerService : ILanguageServerService
         _options = options;
         _registryProviders = registryProviders?.Concat([new GeneratedLanguageServerRegistryProvider()]).ToArray()
             ?? [new GeneratedLanguageServerRegistryProvider()];
-        _toolResolver = toolResolver ?? new LanguageServerToolResolver();
+        _toolResolver = toolResolver;
     }
 
     /// <inheritdoc />
@@ -61,12 +61,9 @@ public sealed class LanguageServerService : ILanguageServerService
                     StringComparison.Ordinal);
             _processExecution = processExecution;
             _workspace = workspace;
-            _environmentToolResolver =
-                _toolResolver is LanguageServerToolResolver
-                    ? new EnvironmentLanguageServerToolResolver(
-                        processExecution,
-                        workspace)
-                    : null;
+            _environmentToolResolver = new EnvironmentLanguageServerToolResolver(
+                processExecution,
+                workspace);
             if (!changed)
             {
                 return;
@@ -322,7 +319,8 @@ public sealed class LanguageServerService : ILanguageServerService
             return existing;
 
         var unavailableKey = CreateUnavailableKey(candidate.Definition.Id, candidate.Root);
-        if (_unavailable.ContainsKey(unavailableKey))
+        if (_unavailable.TryGetValue(unavailableKey, out var unavailable) &&
+            (!unavailable.NotFound || DateTimeOffset.UtcNow - unavailable.LastAttemptedAt < LookAgainAfter))
             return null;
 
         var startup = _startupTasks.GetOrAdd(key, _ => StartClientAsync(candidate, key, unavailableKey, cancellationToken));
@@ -351,6 +349,8 @@ public sealed class LanguageServerService : ILanguageServerService
         };
         try
         {
+            var tools = new MissingToolNotes(_toolResolver ?? _environmentToolResolver ??
+                throw new InvalidOperationException("Language services require a process execution binding."));
             var launch = await candidate.Definition.Provider.ResolveLaunchAsync(
                 new LanguageServerLaunchContext
                 {
@@ -361,14 +361,13 @@ public sealed class LanguageServerService : ILanguageServerService
                             "Language services require a workspace binding."),
                     Definition = candidate.Definition,
                     Options = _options,
-                    ToolResolver = _environmentToolResolver ??
-                        _toolResolver
+                    ToolResolver = tools
                 },
                 cancellationToken).ConfigureAwait(false);
 
             if (launch is null)
             {
-                RecordUnavailable(candidate, unavailableKey, "Launcher did not return a launch descriptor.");
+                RecordUnavailable(candidate, unavailableKey, tools.Explain(), notFound: true);
                 return null;
             }
 
@@ -382,10 +381,12 @@ public sealed class LanguageServerService : ILanguageServerService
                             "Language services require a workspace binding."),
                     Definition = candidate.Definition,
                     Options = _options,
-                    ToolResolver = _environmentToolResolver ??
-                        _toolResolver
+                    ToolResolver = tools
                 },
                 cancellationToken).ConfigureAwait(false);
+
+            if (candidate.Definition.LanguageIds.Values.Contains("python", StringComparer.Ordinal))
+                (launch, initialization) = await InPythonEnvironmentAsync(candidate.Root, launch, initialization, cancellationToken).ConfigureAwait(false);
 
             if (initialization.InitializationOptions.Count > 0)
                 launch = launch with { InitializationOptions = MergeInitializationOptions(launch, initialization) };
@@ -401,6 +402,7 @@ public sealed class LanguageServerService : ILanguageServerService
             await client.StartAsync(cancellationToken).ConfigureAwait(false);
             var session = new ClientSession(candidate.Definition, candidate.Root, client);
             _clients[key] = session;
+            _unavailable.TryRemove(unavailableKey, out _);
             stopwatch.Stop();
             return session;
         }
@@ -419,7 +421,43 @@ public sealed class LanguageServerService : ILanguageServerService
         }
     }
 
-    private void RecordUnavailable(ResolvedLanguageServerCandidate candidate, string unavailableKey, string reason)
+    /// <summary>How long a server that was not found is left alone. It may be installed meanwhile, also by the agent.</summary>
+    internal TimeSpan LookAgainAfter { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Has a Python server work with the project's virtual environment, so that it finds the packages installed there. Some take it from the
+    /// variable an activated environment sets, the others ask for the interpreter. What the developer configured stays.
+    /// </summary>
+    private async ValueTask<(LanguageServerLaunchDescriptor, LanguageServerInitialization)> InPythonEnvironmentAsync(
+        string root,
+        LanguageServerLaunchDescriptor launch,
+        LanguageServerInitialization initialization,
+        CancellationToken cancellationToken)
+    {
+        if (_processExecution is null || _workspace is null ||
+            await EnvironmentPrograms.FindPythonEnvironmentAsync(_processExecution, _workspace, root, cancellationToken).ConfigureAwait(false) is not { } python)
+            return (launch, initialization);
+
+        var variables = new Dictionary<string, string>(launch.Environment, StringComparer.Ordinal);
+        variables.TryAdd("VIRTUAL_ENV", python.Directory);
+        var configuration = new Dictionary<string, object?>(initialization.WorkspaceConfiguration, StringComparer.Ordinal);
+        if (!configuration.ContainsKey("python"))
+        {
+            var section = new Dictionary<string, object?>(StringComparer.Ordinal);
+            if (_options.WorkspaceConfiguration.TryGetValue("python", out var configured))
+            {
+                if (configured is not JsonElement { ValueKind: JsonValueKind.Object } values)
+                    return (launch with { Environment = variables }, initialization);
+                foreach (var property in values.EnumerateObject())
+                    section[property.Name] = property.Value;
+            }
+            section.TryAdd("pythonPath", python.Python);
+            configuration["python"] = section;
+        }
+        return (launch with { Environment = variables }, initialization with { WorkspaceConfiguration = configuration });
+    }
+
+    private void RecordUnavailable(ResolvedLanguageServerCandidate candidate, string unavailableKey, string reason, bool notFound = false)
     {
         _unavailable[unavailableKey] = new LanguageServerUnavailableServer
         {
@@ -427,6 +465,7 @@ public sealed class LanguageServerService : ILanguageServerService
             Root = candidate.Root,
             ConfigVersion = _options.ConfigVersion,
             Reason = reason,
+            NotFound = notFound,
             LastAttemptedAt = DateTimeOffset.UtcNow
         };
     }

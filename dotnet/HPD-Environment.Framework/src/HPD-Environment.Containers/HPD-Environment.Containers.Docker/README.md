@@ -29,47 +29,69 @@ Docker Containers reports Linux kernel sharing on Linux and degraded/unknown
 topology on macOS. It does not claim hardware virtualization unless a provider
 actually owns and proves that boundary.
 
-## Retained Agent sandbox
+## Agent environment
 
-The Agent-facing adapter creates one retained sandbox container per execution
-unit. Workspace directories are validated and converted into explicit bind
-mounts during container creation. Commands and language servers use
-`docker exec` inside that retained namespace, while model-facing file tools use
-the verified local bind source through `IWorkspaceFileStore`.
+`DockerEnvironment` runs the agents of a runtime in a container. Agents with the
+same rights share a sandbox; an agent with fewer gets one of its own, in the
+same container. Each is the operating system's sandbox, as on a machine without
+a container: a sandbox sees only the folders its agents were given, has its own
+`/tmp`, and cannot touch the processes of another.
 
 ```csharp
-using HPD.Agent.Sandbox;
 using HPD.Environment.Containers.Docker;
 
-var provider = new DockerContainersProviderModule(new DockerContainersProviderOptions
+builder.WithEnvironment(new DockerEnvironment("hpd/coding-toolchain@sha256:...", workspacePath)
 {
-    SandboxImage = "hpd/coding-toolchain@sha256:...",
-    EngineSocketPath = "/var/run/docker.sock",
+    Engine = new() { EngineSocketPath = "/run/podman/podman.sock" }, // only for an engine at another place, or when there are several
 });
-
-builder.WithSandbox(provider, DockerContainersSandbox.ForDirectory(workspacePath));
 ```
 
-The factory blocks container network egress and uses the default mount path
-`/workspace`. Container processes can follow symlinks within the mounted view.
-Workspace file tools deny symlinks.
+The folder is mounted at `/workspace`, and folders added by name at
+`/workspaces/{name}`. `Internet` is blocked unless it says otherwise;
+`SandboxInternet.Only("example.com")` lets through only what goes to those names.
+
+The image needs nothing installed for this: the package brings static programs
+(`hpd-sandbox` next to your app) and mounts them read-only. The container's root
+filesystem is read-only, so write to a folder or to `/tmp`.
+
+**On a machine with AppArmor, such as Ubuntu, load the package's profile once.**
+The engine's own profile forbids every sandbox in a container. Without ours,
+opening the environment fails and gives you this command:
+
+```sh
+sudo install -m 644 hpd-sandbox/apparmor/hpd-sandbox /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/hpd-sandbox
+```
+
+`Engine = new() { SandboxAppArmorProfile = "unconfined" }` goes without it. The
+sandboxes, the seccomp profile and the container still hold.
+
+A folder with `Copy = true` is copied into the container and written back when
+the environment closes; its sandboxes share the copy. The copy is held in the
+container's memory. A folder with links in it is refused. A container that is
+killed takes its copies with it, and your folder stays as it was.
+
+A desktop runs in a sandbox of its own in the same container, so it sees the
+folders you gave it, a copied one included. The image needs the programs of a
+desktop; `Desktop/Dockerfile` installs them. A desktop has all of the internet
+or none. A browser on it must be started with `--no-sandbox`: it cannot make its
+own sandbox inside ours, which confines the browser instead.
+
+The rest of this section is about the provider itself.
 
 Use a `ContentSelector` with `ProviderSource` for content already present in the
-image or an engine-owned volume. Set `CopyInOut` on a writable host-directory
-request to stage content rather than bind-mount it.
+image or an engine-owned volume.
 
 The provider supports local Unix-socket engines, validated directory bind
 mounts, provider-owned content already present in the container, retained
 command execution, and read-only container roots. Provider-owned workspaces use
 bounded container-side file operations and do not require a host path.
 
-Agent copy-in/copy-out workspaces compose this provider-owned mode with explicit
-session materialization and finalization; they do not use an implicit bind
-mount or infer container paths from host paths.
+Public endpoint publication, PTY execution, detached process adoption, and
+non-Unix-socket engine transports are unsupported.
 
-Filtered egress, public endpoint publication, PTY execution, detached process
-adoption, and non-Unix-socket engine transports remain explicit unsupported
-capabilities.
+In this repository, `eng/build-sandbox-helper.sh` builds the programs; the tests
+with a real engine and `dotnet pack` need them.
 
 ## Configuration
 

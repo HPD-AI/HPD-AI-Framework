@@ -174,7 +174,6 @@ public final class HelperService {
     ) -> Bool {
         switch operation {
         case .hostStart,
-             .projectionConfigure,
              .projectionMount,
              .projectionSync,
              .projectionFinalize,

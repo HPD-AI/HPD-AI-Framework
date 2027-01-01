@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>HPD in a LiveKit room</title>
+  <style>video { background: #000 }</style>
+</head>
+<body>
+  <p>A participant of a LiveKit room with LiveKit's own client, beside HPD's agent. <code>ci/livekit-chrome.mjs</code> drives it.</p>
+  <script src="/lk/livekit-client.umd.js"></script>
+  <script type="module">
+    import { pattern } from '/video/source.js';
+
+    const PAGE_CAMERA = 1, PAGE_SCREEN = 2;
+    const { Room, RoomEvent, Track, VideoQuality } = window.LivekitClient;
+    const now = () => performance.timeOrigin + performance.now();
+    const sources = { camera: Track.Source.Camera, screen: Track.Source.ScreenShare, microphone: Track.Source.Microphone };
+
+    // What the agent sends to a watching client, read from its tracks by video-watch.js as on /video.
+    const pictures = { video: [], screen: [] };
+    const windows = [], events = [], clients = [], written = {};
+    const watcher = new Worker('/video/watch.js', { type: 'module' });
+    watcher.onmessage = ({ data }) => {
+      if (data.error) events.push([now(), 'watch', data.kind, data.error]);
+      else if (data.kind === 'audio') windows.push(data.record);
+      else if (data.kind !== 'beep') pictures[data.kind].push(data.record);
+    };
+
+    const agent = client => [...client.room.remoteParticipants.values()].find(p => p.isAgent);
+    const publication = (i, source, name) => [...(agent(clients[i])?.trackPublications.values() ?? [])]
+      .find(p => p.source === sources[source] && (name === undefined || p.trackName === name));
+    const subscribed = (i, source) => [...(agent(clients[i])?.trackPublications.values() ?? [])]
+      .find(p => p.source === sources[source] && p.track);
+
+    function track(i, client, remote, pub) {
+      events.push([now(), 'subscribed', `${i} ${pub.source} ${pub.trackName}`]);
+      if (!client.watch) {
+        if (remote.kind === 'video') document.body.append(Object.assign(remote.attach(), { muted: true, width: 160 }));
+        return;
+      }
+      const kind = remote.kind === 'audio' ? 'audio' : pub.source === Track.Source.ScreenShare ? 'screen' : 'video';
+      // Sound is played, as an application plays it; with adaptive stream off a picture needs no element.
+      if (remote.kind === 'audio') document.body.append(remote.attach());
+      const { readable } = new MediaStreamTrackProcessor({ track: remote.mediaStreamTrack.clone() });
+      watcher.postMessage({ kind, readable }, [readable]);
+    }
+
+    let audio = null;
+    function tone() {
+      audio ??= new AudioContext({ sampleRate: 48000 });
+      const oscillator = new OscillatorNode(audio, { frequency: 440 });
+      const destination = new MediaStreamAudioDestinationNode(audio);
+      oscillator.connect(new GainNode(audio, { gain: 0.25 })).connect(destination);
+      oscillator.start();
+      return destination.stream.getAudioTracks()[0];
+    }
+
+    window.lk = {
+      /** Joins and returns the client's number. A watching client reads the pictures; the others only count them. */
+      async join({ url, token, adaptiveStream = false, dynacast = false, autoSubscribe = true, watch = true }) {
+        const room = new Room({ adaptiveStream, dynacast });
+        const client = { room, watch, local: {} };
+        const i = clients.push(client) - 1;
+        room.on(RoomEvent.TrackSubscribed, (remote, pub) => track(i, client, remote, pub));
+        room.on(RoomEvent.TrackUnsubscribed, (remote, pub) => { events.push([now(), 'unsubscribed', `${i} ${pub.source} ${pub.trackName}`]); remote.detach().forEach(e => e.remove()); });
+        room.on(RoomEvent.Disconnected, reason => events.push([now(), 'disconnected', `${i} ${reason}`]));
+        room.on(RoomEvent.Reconnecting, () => events.push([now(), 'reconnecting', `${i}`]));
+        room.on(RoomEvent.TrackSubscriptionFailed, sid => events.push([now(), 'subscriptionFailed', `${i} ${sid}`]));
+        room.on(RoomEvent.MediaDevicesError, e => events.push([now(), 'error', `${i} ${e.message}`]));
+        await room.connect(url, token, { autoSubscribe });
+        return i;
+      },
+      async publish(i, source) {
+        const client = clients[i];
+        let media, made = null;
+        if (source === 'microphone') media = tone();
+        else {
+          made = pattern(source === 'screen' ? PAGE_SCREEN : PAGE_CAMERA);
+          media = made.stream.getVideoTracks()[0];
+        }
+        const options = { source: sources[source], name: source };
+        // Chrome starts a 720p source smaller otherwise, and takes its time: as chrome-video.mjs keeps the size.
+        if (source !== 'microphone') Object.assign(options, { videoCodec: 'vp8', degradationPreference: 'maintain-resolution' });
+        client.local[source] = { made, publication: await client.room.localParticipant.publishTrack(media, options) };
+      },
+      async unpublish(i, source) {
+        const { made, publication: pub } = clients[i].local[source];
+        delete clients[i].local[source];
+        await clients[i].room.localParticipant.unpublishTrack(pub.track, true);
+        made?.stop();
+      },
+      stopDrawing: i => { for (const { made } of Object.values(clients[i].local)) made?.stop(); },
+      written: () => Object.fromEntries(Object.entries(clients[0]?.local ?? {}).filter(([, v]) => v.made).map(([k, v]) => [k, v.made.written()])),
+      /** The agent's tracks as LiveKit's client lists them. */
+      publications: i => [...(agent(clients[i])?.trackPublications.values() ?? [])]
+        .map(p => ({ name: p.trackName, source: p.source, sid: p.trackSid, subscribed: p.isSubscribed })),
+      subscribe: (i, source, name) => publication(i, source, name).setSubscribed(true),
+      setSubscribed: (i, source, on) => publication(i, source).setSubscribed(on),
+      quality: (i, source, quality) => subscribed(i, source).setVideoQuality(VideoQuality[quality]),
+      attach(i, source, width) {
+        const element = subscribed(i, source).track.attach();
+        Object.assign(element, { id: `${i}-${source}`, muted: true });
+        element.style.cssText = `width:${width}px;height:${width * 9 / 16}px;display:block`;
+        document.body.append(element);
+      },
+      size(i, source, width) {
+        const element = document.getElementById(`${i}-${source}`);
+        element.style.display = width ? 'block' : 'none';
+        if (width) Object.assign(element.style, { width: `${width}px`, height: `${width * 9 / 16}px` });
+      },
+      /** What LiveKit's client receives and sends of video, from the browser's statistics. */
+      async stats(i) {
+        const client = clients[i];
+        const inbound = [], outbound = [];
+        for (const pub of agent(client)?.trackPublications.values() ?? []) {
+          if (!pub.track?.receiver || pub.kind !== 'video') continue;
+          for (const r of (await pub.track.receiver.getStats()).values()) {
+            if (r.type === 'inbound-rtp') inbound.push({ source: pub.source, name: pub.trackName, framesDecoded: r.framesDecoded ?? 0,
+              freezeCount: r.freezeCount ?? 0, frozenSeconds: r.totalFreezesDuration ?? 0, width: r.frameWidth ?? 0 });
+          }
+        }
+        for (const [source, { publication: pub }] of Object.entries(client.local)) {
+          if (pub.kind !== 'video' || !pub.track?.sender) continue;
+          for (const r of (await pub.track.sender.getStats()).values()) {
+            if (r.type === 'outbound-rtp') outbound.push({ source, rid: r.rid, framesEncoded: r.framesEncoded ?? 0, width: r.frameWidth ?? 0, active: r.active });
+          }
+        }
+        return { inbound, outbound, state: client.room.state };
+      },
+      status: (video = 0, screenFrom = 0, audioFrom = 0) => ({
+        pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
+        windows: windows.slice(audioFrom),
+        written: window.lk.written(),
+        events,
+      }),
+      close: () => Promise.all(clients.map(c => c.room.disconnect())),
+    };
+    window.ready = true;
+  </script>
+</body>
+</html>

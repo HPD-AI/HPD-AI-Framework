@@ -122,8 +122,6 @@
     <InternalsVisibleTo Include="HPD-Agent.Evaluations.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Sandbox.Docker.Tests" />
-    <InternalsVisibleTo Include="HPD-Agent.Sandbox.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.AIFunctionContracts.AotSmoke" />
     <InternalsVisibleTo Include="HPD-Agent.ToolHarness.AotSmoke" />
     <InternalsVisibleTo Include="HPD-Agent.ProviderAuthentication.AotSmoke" />

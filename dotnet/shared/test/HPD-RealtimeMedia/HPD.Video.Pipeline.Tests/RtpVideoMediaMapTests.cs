@@ -1,5 +1,6 @@
 #nullable enable
 
+using HPD.Media.Tests.Shared;
 using HPD.Media.RtpTransport;
 using HPD.Media.Sdp;
 using HPD.Video.Codecs;
@@ -155,11 +156,54 @@ public sealed class RtpVideoMediaMapTests
 
         // The peer lists no RTX for H.264, so its pair is not taken.
         Assert.Equal(new byte[] { 96, 102, 97 }, receiving.Codecs.Select(static codec => codec.PayloadType));
-        Assert.Equal([RtpRtcpFeedback.Nack, RtpRtcpFeedback.PictureLossIndication], receiving.Codecs[0].RtcpFeedback);
-        Assert.Equal(All[..4], receiving.Codecs[1].RtcpFeedback);
+        // goog-remb says what this side can receive: the received formats take it, the sent one does not.
+        Assert.Equal([RtpRtcpFeedback.Nack, RtpRtcpFeedback.PictureLossIndication, RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate], receiving.Codecs[0].RtcpFeedback);
+        Assert.Equal(All, receiving.Codecs[1].RtcpFeedback);
 
         RtpTransportParameters none = map.CreateTransportParameters(null, null);
         Assert.Empty(none.Senders);
         Assert.Empty(none.Receivers);
+    }
+
+    // A section that sends and receives, goog-remb listed by both sides: a REMB that names the sent stream does not move the target.
+    [Fact]
+    public async Task AReceivedRemb_DoesNotBoundWhatIsSent()
+    {
+        const uint Ours = 0x1111;
+        RtpCodecParameters codec = Maps.Vp8() with
+        {
+            RtcpFeedback = [RtpRtcpFeedback.Nack, RtpRtcpFeedback.TransportCc, RtpRtcpFeedback.ReceiverEstimatedMaximumBitrate]
+        };
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        await using RtpTransport transport = RtpTransport.Create(new RtpTransportOptions
+        {
+            Path = new QueuePath(),
+            ReadPath = false,
+            Keying = RtpKeying.None,
+            TimeProvider = time,
+            CanonicalName = "hpd-video-test",
+            Congestion = new RtpCongestionOptions { StartBitrate = 1_000_000, CircuitBreaker = new RtpCircuitBreakerOptions { DisabledForTesting = true } },
+        });
+        RtpSender sender = transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video, Ssrc = Ours });
+        RtpReceiver receiver = transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+        transport.Apply(Maps.Create([codec], SdpMediaDirection.SendRecv).CreateTransportParameters(sender, receiver));
+        time.Advance(TimeSpan.FromSeconds(1));
+        long before = transport.Bandwidth.TargetBitrate;
+        Assert.True(before > 100_000);
+
+        // An empty receiver report, then the REMB (draft-alvestrand-rmcat-remb-03 section 2.2) of 100 000 bit/s for our SSRC.
+        byte[] rtcp =
+        [
+            0x80, 201, 0, 1, 0, 0, 0, 9,
+            0x8F, 206, 0, 5, 0, 0, 0, 9, 0, 0, 0, 0, (byte)'R', (byte)'E', (byte)'M', (byte)'B',
+            1, 0x01, 0x86, 0xA0, 0, 0, 0x11, 0x11
+        ];
+        for (int i = 0; i < 10; i++)
+        {
+            transport.ProcessDatagram(rtcp, rtcp.Length, null);
+            time.Advance(TimeSpan.FromMilliseconds(200));
+        }
+
+        Assert.Equal(before, transport.Bandwidth.TargetBitrate);
     }
 }

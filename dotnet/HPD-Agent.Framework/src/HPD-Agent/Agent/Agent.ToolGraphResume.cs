@@ -57,7 +57,8 @@ internal sealed partial class Agent
             return;
 
         var record = ledger.Record;
-        var runConfig = _runtimeContext?.RunConfig ?? new AgentRunConfig();
+        var runConfig = CaptureRunConfig(_runtimeContext?.RunConfig);
+        operation.Snapshot.Limits?.ToContinue().ApplyTo(runConfig, Config?.Security);
         var cancellation = new CancellationTokenSource();
         var sessionState = MiddlewareState.LoadFromSession(session, _stateFactories);
         var threadState = MiddlewareState.LoadFromThread(thread, _stateFactories);
@@ -65,6 +66,7 @@ internal sealed partial class Agent
         var coordinator = GetActiveEventCoordinator();
         var clientLease = _clientSet?.AcquireBorrowedLease();
         AgentChatClientLease? chatLease = null;
+        EnvironmentUse? environmentUse = null;
         try
         {
             if (runConfig.Clients.Chat?.Override is not null || runConfig.Clients.GetFamilyConfig(HPD.Agent.Providers.ProviderClientFamily.Chat) is not null || Config?.Clients.Chat?.Override is not null || _defaultChatClientHandle is not null)
@@ -73,6 +75,13 @@ internal sealed partial class Agent
                     new AgentChatClientResolutionRequest { AgentConfig = Config!, RunConfig = runConfig, BuilderDefault = _defaultChatClientHandle },
                     CancellationToken.None).ConfigureAwait(false);
             }
+            var capabilities = new RuntimeCapabilityRegistry(_runtimeContext?.RuntimeCapabilities);
+            var place = runConfig.Place = RunPlace.Of(runConfig, Config?.Environment);
+            // Not for the thread: that its sandbox is a new one is for the agent's next turn to say.
+            if (EnvironmentFor(place, runConfig) is { } environment)
+                (environmentUse, _) = await environment.BindAsync(capabilities, thread: null, Config, NeedsOfEnvironment, runConfig, RuntimeOptions.RuntimeStopping).ConfigureAwait(false);
+            capabilities.Set(new AgentCompanions(Runtime, Config!, runConfig));
+            capabilities.Seal();
             var context = new AgentContext(
                 agentName: _name,
                 initialState: state,
@@ -84,7 +93,7 @@ internal sealed partial class Agent
                 effectiveChatClient: chatLease?.Handle,
                 chatClientResolver: _chatClientResolver,
                 services: _serviceProvider,
-                runtimeCapabilities: new RuntimeCapabilityRegistry(_runtimeContext?.RuntimeCapabilities),
+                runtimeCapabilities: capabilities,
                 traceId: record.TraceId,
                 threadExecutionId: record.ThreadExecutionId,
                 agentId: AgentId,
@@ -98,7 +107,11 @@ internal sealed partial class Agent
                 agentResources: _agentResources.Resources);
             context.GetInvocationScope();
             await EndStaleRequestsAsync(context, sessions, record).ConfigureAwait(false);
-            var options = runConfig.Clients.Chat?.MergeWith(_messageProcessor.DefaultOptions) ?? _messageProcessor.DefaultOptions ?? new ChatOptions();
+            var options = (runConfig.Clients.Chat?.MergeWith(_messageProcessor.DefaultOptions) ?? _messageProcessor.DefaultOptions)?.Clone() ?? new ChatOptions();
+            // A function that must be opened first has the name of what opens it. A turn shows one of the two; the plan's steps are the functions.
+            options.Tools = options.Tools?.Where(static tool =>
+                tool.AdditionalProperties.GetValueOrDefault(HPDCapabilityMetadata.AdditionalPropertiesKey) is not
+                    HPDCapabilityMetadata { Kind: HPDCapabilityKind.FunctionActivation }).ToList();
             var parent = new InvocationIdentity(record.InvocationId, record.IdentityExecutionId, null, record.ProviderCallId, record.GroupId, record.GroupOrder);
             var scope = new BodyInvocationScope(
                 new InvocationCoordinator(_functionExecutionCore, _stateFactories, Config!.AgenticLoop), options, context, runConfig, parent, operationId, cancellation);
@@ -106,6 +119,7 @@ internal sealed partial class Agent
 
             await AgentLocalOperationScheduler.ResumeAsync(operation, async (_, token) =>
             {
+                using var limits = RunLimits.Enter(runConfig);
                 // Cancelling the operation cancels what the plan's steps wait for (an approval), as it does for a plan that was never stopped.
                 using var cancelling = token.Register(static state => ((BodyInvocationScope)state!).CancelOperation(), scope);
                 try
@@ -115,6 +129,7 @@ internal sealed partial class Agent
                 finally
                 {
                     scope.EndOperation();
+                    environmentUse?.Dispose();
                     if (chatLease is not null)
                         await chatLease.DisposeAsync().ConfigureAwait(false);
                     if (clientLease is not null)
@@ -125,6 +140,7 @@ internal sealed partial class Agent
         }
         catch
         {
+            environmentUse?.Dispose();
             if (chatLease is not null)
                 await chatLease.DisposeAsync().ConfigureAwait(false);
             if (clientLease is not null)

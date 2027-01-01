@@ -120,7 +120,7 @@ internal static class NodeRunConfigs
             foreach (var config in configs)
             {
                 if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-                    config.Evaluations is not null || config.Tools?.Additional is { Length: > 0 })
+                    config.Evaluations is not null || RunSections.All.Any(section => section.LocalSet(config).Count > 0))
                     return null;
                 written.Add(JsonNode.Parse(providers is null
                     ? HpdAgentConfigSerializer.Serialize(config)
@@ -166,7 +166,7 @@ internal static class NodeRunConfigs
     internal static JsonObject? TryWrite(AgentRunConfig config, ProviderComposition? providers)
     {
         if (config.RuntimeMiddleware is { Count: > 0 } || config.FeatureRunConfigs is { Count: > 0 } ||
-            config.Evaluations is not null || config.Tools?.Additional is { Length: > 0 })
+            config.Evaluations is not null || RunSections.All.Any(section => section.LocalSet(config).Count > 0))
             return null;
         try
         {

@@ -34,7 +34,7 @@ internal sealed class McpConfigurationActivator : IMcpConfigurationActivator
                 options.Catalog.LoadMode == McpCatalogLoadMode.Deferred
                     ? CapabilitySourceInitialLoadPolicy.Deferred
                     : CapabilitySourceInitialLoadPolicy.Required,
-                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
+                CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood) { LoadTimeout = McpConfigurationActivation.LoadTimeout });
         }
 
         foreach (var manifest in config.Manifests)

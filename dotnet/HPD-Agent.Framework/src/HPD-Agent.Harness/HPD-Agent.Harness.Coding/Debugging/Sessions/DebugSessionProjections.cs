@@ -1,5 +1,5 @@
 using System.Text.Json;
-using HPD.Agent.Sandbox;
+using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated;
 
@@ -282,6 +282,30 @@ internal sealed class DebugSessionProjections
             _tokens[token] = new(threadId, frameId, kind, adapterReference, null, null, threadGeneration, frameGeneration);
             return token;
         }
+    }
+
+    /// <summary>A token for a scope or a value with entries. The adapter may say how many of them have a name and how many a number.</summary>
+    public string CreateVariablesToken(int threadId, int? frameId, int adapterReference, int? named, int? indexed)
+    {
+        var token = threadId > 0
+            ? CreateSuspensionToken(threadId, frameId, "variables", adapterReference)
+            : CreateSessionToken("variables", adapterReference);
+        lock (_gate)
+            if (_tokens.TryGetValue(token, out var created))
+                _tokens[token] = created with { Named = named, Indexed = indexed };
+        return token;
+    }
+
+    /// <summary>How many entries there are to page through, when the adapter said so.</summary>
+    public int? EntryCount(string variablesToken, string? filter)
+    {
+        lock (_gate)
+            return !_tokens.TryGetValue(variablesToken, out var token) ? null : filter switch
+            {
+                "named" => token.Named,
+                "indexed" => token.Indexed,
+                _ => token.Named is null && token.Indexed is null ? null : token.Named.GetValueOrDefault() + token.Indexed.GetValueOrDefault()
+            };
     }
 
     public string CreateSessionToken(string kind, int adapterReference)
@@ -667,6 +691,6 @@ internal sealed class DebugSessionProjections
     private sealed record MemoryRange(string Reference, long Offset, long Count);
     private sealed record SuspensionToken(
         int ThreadId, int? FrameId, string Kind, int AdapterReference, string? AdapterText, JsonElement? AdapterData,
-        long ThreadGeneration, long FrameGeneration);
+        long ThreadGeneration, long FrameGeneration, int? Named = null, int? Indexed = null);
     private sealed record StackCache(long SuspensionEpoch, IReadOnlyList<DebugStackFrameSnapshot> Frames);
 }

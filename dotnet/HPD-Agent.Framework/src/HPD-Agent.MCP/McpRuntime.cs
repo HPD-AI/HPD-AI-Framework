@@ -7,7 +7,6 @@ using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using HPD.Agent;
 using HPD.Environment.Contracts;
-using System.Collections;
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -24,7 +23,10 @@ internal sealed class McpRuntime : IAsyncDisposable
 {
     private sealed class McpToolContractException(string message, Exception inner) : Exception(message, inner);
 
-    private readonly Dictionary<string, McpClient> _clients = new();
+    private readonly McpConnections _connections;
+    // What a local server says about its files is only true for one place.
+    private readonly McpCatalogPageCache _localPages;
+    private Action<string>? _invalidate;
     private readonly Dictionary<string, McpServerConfig> _serverConfigs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _oauthClientSecrets = new(StringComparer.Ordinal);
     private readonly ILogger _logger;
@@ -125,12 +127,18 @@ internal sealed class McpRuntime : IAsyncDisposable
     internal McpRuntime(
         ILogger logger,
         McpOptions? options,
-        McpCatalogPageCache? catalogPages)
+        McpCatalogPageCache? catalogPages,
+        AgentCompanions? home = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? new McpOptions();
         _options.Validate();
         _catalogPages = catalogPages ?? new McpCatalogPageCache(_options.Catalog);
+        _localPages = new McpCatalogPageCache(_options.Catalog);
+        _connections = new McpConnections(logger, _options, home, CreateClientAsync)
+        {
+            HomeReplaced = name => Volatile.Read(ref _invalidate)?.Invoke($"MCP server '{name}' was started again."),
+        };
     }
 
     /// <summary>
@@ -218,7 +226,7 @@ internal sealed class McpRuntime : IAsyncDisposable
         }
 
         _logger.LogInformation("Successfully loaded {TotalCount} MCP tools from {ServerCount} servers",
-            allTools.Count, _clients.Count);
+            allTools.Count, _connections.Home.Count);
 
         return allTools;
     }
@@ -307,7 +315,7 @@ internal sealed class McpRuntime : IAsyncDisposable
         }
 
         _logger.LogInformation("Successfully loaded {TotalCount} MCP tools from {ServerCount} servers",
-            allTools.Count, _clients.Count);
+            allTools.Count, _connections.Home.Count);
 
         return allTools;
     }
@@ -390,7 +398,7 @@ internal sealed class McpRuntime : IAsyncDisposable
         PermissionDeclarationSource permissionSource,
         CancellationToken cancellationToken)
     {
-        var client = await GetOrCreateClientAsync(serverConfig, cancellationToken);
+        var client = (await _connections.AtHomeAsync(serverConfig, cancellationToken).ConfigureAwait(false)).Client;
 
         // Use only the provided description from config (no reflection-based extraction for AOT compatibility)
         // If description is not provided, it will be empty
@@ -402,6 +410,7 @@ internal sealed class McpRuntime : IAsyncDisposable
             var pageCursor = cursor;
             var partition = CatalogPartition(serverConfig.Name, "tools", pageCursor);
             var page = await GetCatalogPageAsync(
+                serverConfig,
                 partition,
                 ct => client.ListToolsAsync(
                     new ListToolsRequestParams { Cursor = pageCursor }, ct),
@@ -439,7 +448,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                                 ToolName = originalAIFunction.Name,
                                 Arguments = args,
                                 ParentContext = functionContext,
-                                Client = client,
+                                Runtime = this,
                                 InvocationOptions = _options.Invocation,
                                 InvokeToolAsync = InvokeOriginalMcpToolAsync
                             },
@@ -456,9 +465,16 @@ internal sealed class McpRuntime : IAsyncDisposable
                                 serverConfig.Name,
                                 originalAIFunction.Name,
                                 invocationContext);
-                            return McpToolResults.ToModel(await tool.CallAsync(
-                                McpToolInvocationRuntime.CreateExternalArguments(invocationArgs),
-                                cancellationToken: invocationToken).ConfigureAwait(false));
+                            return McpToolResults.ToModel(await _connections.UseAsync(
+                                serverConfig,
+                                invocationContext,
+                                connection => (connection.Client == client
+                                    ? tool
+                                    : new McpClientTool(connection.Client, tool.ProtocolTool, McpJsonUtilities.DefaultOptions))
+                                    .CallAsync(
+                                        McpToolInvocationRuntime.CreateExternalArguments(invocationArgs),
+                                        cancellationToken: invocationToken).AsTask(),
+                                invocationToken).ConfigureAwait(false));
                         }
                     };
 
@@ -543,7 +559,7 @@ internal sealed class McpRuntime : IAsyncDisposable
             return new List<AIFunction>();
         }
 
-        var client = await GetOrCreateClientAsync(serverConfig, cancellationToken).ConfigureAwait(false);
+        var client = (await _connections.AtHomeAsync(serverConfig, cancellationToken).ConfigureAwait(false)).Client;
         if (client.ServerCapabilities.Resources == null)
         {
             _logger.LogInformation(
@@ -555,11 +571,10 @@ internal sealed class McpRuntime : IAsyncDisposable
         var serverFunctionName = SanitizeFunctionNamePart(serverConfig.Name);
         return new List<AIFunction>
         {
-            CreateListResourcesFunction(serverConfig, client, serverFunctionName),
-            CreateListResourceTemplatesFunction(serverConfig, client, serverFunctionName),
+            CreateListResourcesFunction(serverConfig, serverFunctionName),
+            CreateListResourceTemplatesFunction(serverConfig, serverFunctionName),
             CreateReadResourceFunction(
                 serverConfig,
-                client,
                 serverFunctionName,
                 permissionSource)
         };
@@ -567,11 +582,10 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private AIFunction CreateListResourcesFunction(
         McpServerConfig serverConfig,
-        McpClient client,
         string serverFunctionName)
     {
         return HPDAIFunctionFactory.Create(
-            async (args, _, ct) =>
+            async (args, context, ct) =>
             {
                 var json = args.GetJson();
                 var serializerOptions = args.GetJsonSerializerOptions();
@@ -593,12 +607,13 @@ internal sealed class McpRuntime : IAsyncDisposable
                 do
                 {
                     var pageCursor = request.Cursor;
-                    var page = await _catalogPages.GetAsync(
+                    var page = await ReadPageAsync(
+                        serverConfig,
+                        context,
                         CatalogPartition(serverConfig.Name, "resources", pageCursor),
-                        token => client.ListResourcesAsync(
+                        (client, token) => client.ListResourcesAsync(
                             new ListResourcesRequestParams { Cursor = pageCursor }, token),
-                        ct,
-                        _catalogPrivateScope).ConfigureAwait(false);
+                        ct).ConfigureAwait(false);
                     foreach (var resource in page.Resources)
                     {
                         if (result.Resources.Count >= maxResults)
@@ -645,11 +660,10 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private AIFunction CreateListResourceTemplatesFunction(
         McpServerConfig serverConfig,
-        McpClient client,
         string serverFunctionName)
     {
         return HPDAIFunctionFactory.Create(
-            async (args, _, ct) =>
+            async (args, context, ct) =>
             {
                 var json = args.GetJson();
                 var serializerOptions = args.GetJsonSerializerOptions();
@@ -671,12 +685,13 @@ internal sealed class McpRuntime : IAsyncDisposable
                 do
                 {
                     var pageCursor = request.Cursor;
-                    var page = await _catalogPages.GetAsync(
+                    var page = await ReadPageAsync(
+                        serverConfig,
+                        context,
                         CatalogPartition(serverConfig.Name, "resource-templates", pageCursor),
-                        token => client.ListResourceTemplatesAsync(
+                        (client, token) => client.ListResourceTemplatesAsync(
                             new ListResourceTemplatesRequestParams { Cursor = pageCursor }, token),
-                        ct,
-                        _catalogPrivateScope).ConfigureAwait(false);
+                        ct).ConfigureAwait(false);
                     foreach (var template in page.ResourceTemplates)
                     {
                         if (result.ResourceTemplates.Count >= maxResults)
@@ -723,12 +738,11 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private AIFunction CreateReadResourceFunction(
         McpServerConfig serverConfig,
-        McpClient client,
         string serverFunctionName,
         PermissionDeclarationSource permissionSource)
     {
         return HPDAIFunctionFactory.Create(
-            async (args, _, ct) =>
+            async (args, context, ct) =>
             {
                 var json = args.GetJson();
                 var serializerOptions = args.GetJsonSerializerOptions();
@@ -737,12 +751,13 @@ internal sealed class McpRuntime : IAsyncDisposable
                     BindOptionalPositiveInt(json, "maxChars", serverConfig.MaxResourceContentLength, serializerOptions),
                     serverConfig.MaxResourceContentLength);
 
-                var readResult = await _catalogPages.GetAsync(
+                var readResult = await ReadPageAsync(
+                    serverConfig,
+                    context,
                     CatalogPartition(serverConfig.Name, "resource", uri),
-                    token => client.ReadResourceAsync(
+                    (client, token) => client.ReadResourceAsync(
                         new ReadResourceRequestParams { Uri = uri }, token),
-                    ct,
-                    _catalogPrivateScope).ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
                 var result = new McpResourceReadResult
                 {
                     Server = serverConfig.Name,
@@ -833,8 +848,6 @@ internal sealed class McpRuntime : IAsyncDisposable
             writer.WriteString("endpoint", config.Endpoint?.AbsoluteUri);
             writer.WriteString("command", config.Command);
             writer.WriteString("workingDirectory", config.WorkingDirectory);
-            writer.WriteBoolean("inheritEnvironment", config.InheritEnvironmentVariables);
-            writer.WriteBoolean("defaultEnvironment", config.UseDefaultEnvironmentVariables);
             writer.WriteString("protocol", config.ExactVersion);
             writer.WriteStartArray("arguments");
             foreach (var argument in config.Arguments) writer.WriteStringValue(argument);
@@ -880,7 +893,7 @@ internal sealed class McpRuntime : IAsyncDisposable
     internal ImmutableDictionary<string, string> GetSourceMetadata()
     {
         var metadata = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
-        foreach (var (serverName, client) in _clients.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        foreach (var (serverName, client) in _connections.Home)
         {
             metadata[$"mcp.server.{serverName}.protocol"] =
                 client.NegotiatedProtocolVersion ?? "unknown";
@@ -897,14 +910,33 @@ internal sealed class McpRuntime : IAsyncDisposable
         return metadata.ToImmutable();
     }
 
+    private McpCatalogPageCache PagesOf(McpServerConfig config) => config.IsStdio ? _localPages : _catalogPages;
+
+    /// <summary>Reads a page where the run works. Only what the server says where the agent's definition puts it is kept.</summary>
+    private Task<T> ReadPageAsync<T>(
+        McpServerConfig config,
+        FunctionExecutionContext? context,
+        string partition,
+        Func<McpClient, CancellationToken, ValueTask<T>> fetch,
+        CancellationToken cancellationToken) where T : class, ICacheableResult =>
+        _connections.UseAsync(
+            config,
+            context,
+            connection => (connection.Home
+                ? PagesOf(config).GetAsync(partition, token => fetch(connection.Client, token), cancellationToken, _catalogPrivateScope)
+                : fetch(connection.Client, cancellationToken)).AsTask(),
+            cancellationToken);
+
     private async ValueTask<T> GetCatalogPageAsync<T>(
+        McpServerConfig config,
         string partition,
         Func<CancellationToken, ValueTask<T>> fetch,
         CancellationToken cancellationToken) where T : class, ICacheableResult
     {
-        var page = await _catalogPages.GetAsync(
+        var pages = PagesOf(config);
+        var page = await pages.GetAsync(
             partition, fetch, cancellationToken, _catalogPrivateScope).ConfigureAwait(false);
-        if (_catalogPages.TryGetMetadata(partition, _catalogPrivateScope, out var metadata))
+        if (pages.TryGetMetadata(partition, _catalogPrivateScope, out var metadata))
         {
             if (_aggregateCatalogFreshUntil is null || metadata.FreshUntil < _aggregateCatalogFreshUntil)
                 _aggregateCatalogFreshUntil = metadata.FreshUntil;
@@ -924,7 +956,7 @@ internal sealed class McpRuntime : IAsyncDisposable
             return new List<AIFunction>();
         }
 
-        var client = await GetOrCreateClientAsync(serverConfig, cancellationToken).ConfigureAwait(false);
+        var client = (await _connections.AtHomeAsync(serverConfig, cancellationToken).ConfigureAwait(false)).Client;
         if (client.ServerCapabilities.Prompts == null)
         {
             _logger.LogInformation(
@@ -936,10 +968,9 @@ internal sealed class McpRuntime : IAsyncDisposable
         var serverFunctionName = SanitizeFunctionNamePart(serverConfig.Name);
         return new List<AIFunction>
         {
-            CreateListPromptsFunction(serverConfig, client, serverFunctionName),
+            CreateListPromptsFunction(serverConfig, serverFunctionName),
             CreateGetPromptFunction(
                 serverConfig,
-                client,
                 serverFunctionName,
                 permissionSource)
         };
@@ -947,11 +978,10 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private AIFunction CreateListPromptsFunction(
         McpServerConfig serverConfig,
-        McpClient client,
         string serverFunctionName)
     {
         return HPDAIFunctionFactory.Create(
-            async (args, _, ct) =>
+            async (args, context, ct) =>
             {
                 var json = args.GetJson();
                 var serializerOptions = args.GetJsonSerializerOptions();
@@ -973,12 +1003,13 @@ internal sealed class McpRuntime : IAsyncDisposable
                 do
                 {
                     var pageCursor = request.Cursor;
-                    var page = await _catalogPages.GetAsync(
+                    var page = await ReadPageAsync(
+                        serverConfig,
+                        context,
                         CatalogPartition(serverConfig.Name, "prompts", pageCursor),
-                        token => client.ListPromptsAsync(
+                        (client, token) => client.ListPromptsAsync(
                             new ListPromptsRequestParams { Cursor = pageCursor }, token),
-                        ct,
-                        _catalogPrivateScope).ConfigureAwait(false);
+                        ct).ConfigureAwait(false);
                     foreach (var prompt in page.Prompts)
                     {
                         if (result.Prompts.Count >= maxResults)
@@ -1029,14 +1060,13 @@ internal sealed class McpRuntime : IAsyncDisposable
             });
     }
 
-    private static AIFunction CreateGetPromptFunction(
+    private AIFunction CreateGetPromptFunction(
         McpServerConfig serverConfig,
-        McpClient client,
         string serverFunctionName,
         PermissionDeclarationSource permissionSource)
     {
         return HPDAIFunctionFactory.Create(
-            async (args, _, ct) =>
+            async (args, context, ct) =>
             {
                 var json = args.GetJson();
                 var serializerOptions = args.GetJsonSerializerOptions();
@@ -1046,12 +1076,16 @@ internal sealed class McpRuntime : IAsyncDisposable
                     serverConfig.MaxPromptContentLength);
 
                 var promptArguments = BindPromptArguments(json);
-                var promptResult = await client.GetPromptAsync(
-                    new GetPromptRequestParams
-                    {
-                        Name = name,
-                        Arguments = promptArguments
-                    },
+                var promptResult = await _connections.UseAsync(
+                    serverConfig,
+                    context,
+                    connection => connection.Client.GetPromptAsync(
+                        new GetPromptRequestParams
+                        {
+                            Name = name,
+                            Arguments = promptArguments
+                        },
+                        ct).AsTask(),
                     ct).ConfigureAwait(false);
 
                 var result = new McpPromptGetResult
@@ -1377,37 +1411,37 @@ internal sealed class McpRuntime : IAsyncDisposable
         return resolved.Value.Value;
     }
 
-    /// <summary>
-    /// Gets or creates an MCP client for the specified server
-    /// </summary>
-    private async Task<McpClient> GetOrCreateClientAsync(McpServerConfig serverConfig, CancellationToken cancellationToken)
+    /// <summary>Connects to a server: a remote one, or a local one that runs already.</summary>
+    private async Task<McpClient> CreateClientAsync(
+        McpServerConfig serverConfig, IAgentCompanion? server, CancellationToken cancellationToken)
     {
-        if (_clients.TryGetValue(serverConfig.Name, out var existingClient))
+        var timeout = server is null ? _options.Protocol.DiscoveryTimeout : _options.Protocol.StartupTimeout;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        IClientTransport transport = server is null
+            ? CreateHttpTransport(serverConfig)
+            : new McpPipeClientTransport(serverConfig.Name, server);
+        McpClient client;
+        try
         {
-            return existingClient;
+            client = await McpClient.CreateAsync(
+                transport, CreateClientOptions(serverConfig, timeout, local: server is not null), cancellationToken: limit.Token).ConfigureAwait(false);
         }
-
-        _logger.LogDebug("Creating new MCP client for server '{ServerName}'", serverConfig.Name);
-
-        var transport = CreateTransport(serverConfig);
-        var clientOptions = CreateClientOptions(serverConfig);
-
-        using var timeoutCts = new CancellationTokenSource(_options.Protocol.DiscoveryTimeout);
-        using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
-
-        var client = await McpClient.CreateAsync(transport, clientOptions, cancellationToken: combinedCts.Token);
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"MCP server '{serverConfig.Name}' did not answer within {timeout.TotalSeconds:0.#} seconds.", error);
+        }
 
         if (string.IsNullOrWhiteSpace(serverConfig.Description))
-        {
             serverConfig.Description = CreateDescriptionFromServerInfo(client);
-        }
-
-        _clients[serverConfig.Name] = client;
-
-        _logger.LogDebug("Successfully created MCP client for server '{ServerName}' using {Transport} transport",
-            serverConfig.Name, serverConfig.Transport);
+        _logger.LogDebug("Connected to MCP server '{ServerName}' using {Transport} transport", serverConfig.Name, serverConfig.Transport);
         return client;
     }
+
+    /// <summary>Uses the server's client where the run of <paramref name="context"/> works.</summary>
+    internal Task<T> UseClientAsync<T>(
+        McpServerConfig config, FunctionExecutionContext? context, Func<McpClient, Task<T>> work, CancellationToken cancellationToken) =>
+        _connections.UseAsync(config, context, connection => work(connection.Client), cancellationToken);
 
     internal async ValueTask<McpClient?> TryGetRecoveryClientAsync(
         string serverName,
@@ -1415,7 +1449,7 @@ internal sealed class McpRuntime : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serverName);
         return _serverConfigs.TryGetValue(serverName, out var config)
-            ? await GetOrCreateClientAsync(config, cancellationToken).ConfigureAwait(false)
+            ? (await _connections.AtHomeAsync(config, cancellationToken).ConfigureAwait(false)).Client
             : null;
     }
 
@@ -1424,106 +1458,6 @@ internal sealed class McpRuntime : IAsyncDisposable
 
     private static string CatalogPartitionPrefix(string serverName, string kind) =>
         $"{serverName}\n{kind}\n";
-
-    private IClientTransport CreateTransport(McpServerConfig serverConfig)
-    {
-        if (serverConfig.IsStdio)
-        {
-            return CreateStdioTransport(serverConfig);
-        }
-
-        if (serverConfig.IsHttp)
-        {
-            return CreateHttpTransport(serverConfig);
-        }
-
-        throw new InvalidOperationException($"Unsupported MCP transport '{serverConfig.Transport}' for server '{serverConfig.Name}'.");
-    }
-
-    private IClientTransport CreateStdioTransport(McpServerConfig serverConfig)
-    {
-        if (serverConfig.ProcessIsolation?.Enabled == true)
-        {
-            if (_options.ProcessProvider is null)
-            {
-                throw new InvalidOperationException(
-                    $"MCP server '{serverConfig.Name}' requested process isolation, but McpOptions.ProcessProvider was not configured.");
-            }
-
-            return new McpProcessClientTransport(
-                serverConfig,
-                _options.ProcessProvider,
-                CreateProcessEnvironmentVariables(serverConfig));
-        }
-
-        return CreateSdkStdioTransport(serverConfig);
-    }
-
-    private static StdioClientTransport CreateSdkStdioTransport(McpServerConfig serverConfig)
-    {
-        var environment = CreateEnvironmentVariables(serverConfig);
-        var transportOptions = new StdioClientTransportOptions
-        {
-            Name = serverConfig.Name,
-            Command = serverConfig.Command!,
-            Arguments = [.. serverConfig.Arguments],
-            WorkingDirectory = serverConfig.WorkingDirectory,
-            InheritEnvironmentVariables = serverConfig.InheritEnvironmentVariables,
-            EnvironmentVariables = environment,
-            ShutdownTimeout = TimeSpan.FromSeconds(5)
-        };
-
-        return new StdioClientTransport(transportOptions);
-    }
-
-    private static IReadOnlyDictionary<string, string?> CreateProcessEnvironmentVariables(McpServerConfig serverConfig)
-    {
-        var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-
-        if (!serverConfig.InheritEnvironmentVariables)
-        {
-            foreach (DictionaryEntry entry in global::System.Environment.GetEnvironmentVariables())
-            {
-                if (entry.Key is string key)
-                    environment[key] = null;
-            }
-        }
-
-        if (serverConfig.UseDefaultEnvironmentVariables)
-        {
-            foreach (var (key, value) in StdioClientTransportOptions.GetDefaultEnvironmentVariables())
-                environment[key] = value;
-        }
-
-        if (serverConfig.Environment is { Count: > 0 })
-        {
-            foreach (var (key, value) in serverConfig.Environment)
-                environment[key] = value;
-        }
-
-        return environment;
-    }
-
-    private static IDictionary<string, string?>? CreateEnvironmentVariables(McpServerConfig serverConfig)
-    {
-        Dictionary<string, string?>? environment = null;
-
-        if (serverConfig.UseDefaultEnvironmentVariables)
-        {
-            environment = StdioClientTransportOptions.GetDefaultEnvironmentVariables();
-        }
-
-        if (serverConfig.Environment is { Count: > 0 })
-        {
-            environment ??= new Dictionary<string, string?>();
-            foreach (var (key, value) in serverConfig.Environment)
-            {
-                environment[key] = value;
-            }
-        }
-
-        return environment;
-    }
 
     private HttpClientTransport CreateHttpTransport(McpServerConfig serverConfig)
     {
@@ -1573,16 +1507,17 @@ internal sealed class McpRuntime : IAsyncDisposable
         return options;
     }
 
-    private McpClientOptions CreateClientOptions(McpServerConfig serverConfig)
+    private McpClientOptions CreateClientOptions(McpServerConfig serverConfig, TimeSpan timeout, bool local)
     {
         var options = new McpClientOptions
         {
             ProtocolVersion = serverConfig.ExactVersion ?? _options.Protocol.ExactVersion,
-            InitializationTimeout = _options.Protocol.DiscoveryTimeout,
+            InitializationTimeout = timeout,
             Handlers = McpClientHandlerAdapter.Create(serverConfig.Name, _options.Invocation)
         };
 
-        options.DiscoverProbeTimeout = _options.Protocol.DiscoveryTimeout;
+        // An older server may not answer the probe, and then there must be time left to greet it the old way.
+        options.DiscoverProbeTimeout = local ? timeout / 2 : timeout;
 
         return options;
     }
@@ -1683,6 +1618,8 @@ internal sealed class McpRuntime : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(invalidate);
+        Volatile.Write(ref _invalidate, invalidate);
+        var clients = _connections.Home.ToDictionary(StringComparer.Ordinal);
 
         foreach (var (serverName, config) in _serverConfigs)
         {
@@ -1692,7 +1629,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                 continue;
             }
 
-            if (!_clients.TryGetValue(serverName, out var client))
+            if (!clients.TryGetValue(serverName, out var client))
             {
                 continue;
             }
@@ -1740,7 +1677,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                 NotificationMethods.ToolListChangedNotification,
                 (_, _) =>
                 {
-                    _catalogPages.Invalidate(CatalogPartitionPrefix(config.Name, "tools"));
+                    PagesOf(config).Invalidate(CatalogPartitionPrefix(config.Name, "tools"));
                     invalidate($"MCP server '{config.Name}' tools changed.");
                     return ValueTask.CompletedTask;
                 }));
@@ -1752,7 +1689,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                 NotificationMethods.PromptListChangedNotification,
                 (_, _) =>
                 {
-                    _catalogPages.Invalidate(CatalogPartitionPrefix(config.Name, "prompts"));
+                    PagesOf(config).Invalidate(CatalogPartitionPrefix(config.Name, "prompts"));
                     invalidate($"MCP server '{config.Name}' prompts changed.");
                     return ValueTask.CompletedTask;
                 }));
@@ -1764,8 +1701,8 @@ internal sealed class McpRuntime : IAsyncDisposable
                 NotificationMethods.ResourceListChangedNotification,
                 (_, _) =>
                 {
-                    _catalogPages.Invalidate(CatalogPartitionPrefix(config.Name, "resources"));
-                    _catalogPages.Invalidate(CatalogPartitionPrefix(config.Name, "resource-templates"));
+                    PagesOf(config).Invalidate(CatalogPartitionPrefix(config.Name, "resources"));
+                    PagesOf(config).Invalidate(CatalogPartitionPrefix(config.Name, "resource-templates"));
                     invalidate($"MCP server '{config.Name}' resources changed.");
                     return ValueTask.CompletedTask;
                 }));
@@ -1776,7 +1713,7 @@ internal sealed class McpRuntime : IAsyncDisposable
                 NotificationMethods.ResourceUpdatedNotification,
                 (_, _) =>
                 {
-                    _catalogPages.Invalidate(CatalogPartitionPrefix(config.Name, "resource"));
+                    PagesOf(config).Invalidate(CatalogPartitionPrefix(config.Name, "resource"));
                     invalidate($"MCP server '{config.Name}' resource changed.");
                     return ValueTask.CompletedTask;
                 }));
@@ -1876,7 +1813,7 @@ internal sealed class McpRuntime : IAsyncDisposable
     {
         var results = new Dictionary<string, bool>();
         
-        foreach (var (serverName, client) in _clients)
+        foreach (var (serverName, client) in _connections.Home)
         {
             try
             {
@@ -1900,7 +1837,7 @@ internal sealed class McpRuntime : IAsyncDisposable
     /// </summary>
     internal IReadOnlyDictionary<string, bool> GetServerStatus()
     {
-        return _clients.ToDictionary(kvp => kvp.Key, kvp => true);
+        return _connections.Home.ToDictionary(kvp => kvp.Key, kvp => true);
     }
 
     /// <summary>Asynchronously closes all connections owned by this runtime revision.</summary>
@@ -1908,7 +1845,7 @@ internal sealed class McpRuntime : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _logger.LogInformation("Disposing McpRuntime and {Count} clients", _clients.Count);
+        _logger.LogInformation("Disposing McpRuntime and {Count} clients", _connections.Home.Count);
 
         foreach (var cancellation in _subscriptionCancellationSources)
             await cancellation.CancelAsync().ConfigureAwait(false);
@@ -1927,29 +1864,7 @@ internal sealed class McpRuntime : IAsyncDisposable
         _subscriptionCancellationSources.Clear();
         _subscriptionRegistrations.Clear();
         _subscriptionTasks.Clear();
-            
-            foreach (var (serverName, client) in _clients)
-            {
-                try
-                {
-                    if (client is IAsyncDisposable asyncDisposable)
-                    {
-                        await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-                    }
-                    else if (client is IDisposable disposable)
-                    {
-                        disposable.Dispose();
-                    }
-                    
-                    _logger.LogDebug("Disposed MCP client for server '{ServerName}'", serverName);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error disposing MCP client for server '{ServerName}': {Error}", serverName, ex.Message);
-                }
-            }
-            
-        _clients.Clear();
+        await _connections.DisposeAsync().ConfigureAwait(false);
         _serverConfigs.Clear();
     }
 }

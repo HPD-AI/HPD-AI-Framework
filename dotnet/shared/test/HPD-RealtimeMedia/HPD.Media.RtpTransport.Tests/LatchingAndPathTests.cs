@@ -344,9 +344,9 @@ public sealed class LatchingAndPathTests
         path.Inject(new byte[] { 22, 254, 253, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });           // a DTLS record (RFC 7983): not the transport's
         path.Inject(Wire.Rtp(Wire.PeerSsrc, 1, 960));
         rtcp.Inject(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc, Wire.Block(Wire.LocalSsrc, highest: 5150))));
-        await SendPathTests.WaitUntilAsync(() => kit.Receiver.Statistics.PacketsReceived == 1 && kit.Sender.Statistics.RemoteReport is not null);
+        await SendPathTests.WaitUntilAsync(() => kit.Receiver.Statistics.PacketsReceived == 1 && kit.Sender.GetStatistics(0).RemoteReport is not null);
 
-        Assert.Equal(5150u, kit.Sender.Statistics.RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);
+        Assert.Equal(5150u, kit.Sender.GetStatistics(0).RemoteReport!.Value.ExtendedHighestSequenceNumberReceived);
         Assert.Equal(1, kit.Transport.Statistics.ReceivedRtpPackets);
     }
 
@@ -370,7 +370,7 @@ public sealed class LatchingAndPathTests
         Assert.Same(newPath, kit.Transport.Path);
         Assert.Equal(1, oldPath.SentCount);
         Assert.Equal(1, newPath.SentCount);
-        Assert.Equal(Wire.LocalSsrc, kit.Sender.Ssrc);
+        Assert.Equal(Wire.LocalSsrc, kit.Sender.CurrentEncoding(0).Ssrc.GetValueOrDefault());
     }
 
     [Fact]

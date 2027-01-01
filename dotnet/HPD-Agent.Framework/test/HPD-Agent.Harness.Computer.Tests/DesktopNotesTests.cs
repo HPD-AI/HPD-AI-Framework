@@ -149,9 +149,9 @@ public sealed class DesktopNotesTests
     [Fact]
     public async Task Two_conversations_on_one_desktop_each_hear_of_a_change_once()
     {
-        var (desk, memory) = (new ActRunnerTests.Desk(), new DesktopMemory());
+        var (desk, memory) = (new ActRunnerTests.Desk(), new DesktopConnection(_ => throw new NotSupportedException(), numbers: new()));
         memory.Picture.ListenTo(desk.Subscribe);
-        var (one, two) = (memory.Conversation("one"), memory.Conversation("two"));
+        var (one, two) = (memory.Conversation(new("s", "one", null)), memory.Conversation(new("s", "two", null)));
         foreach (var state in (ObserveState[])[one, two])
         {
             await ComputerObserver.RunAsync(desk, state, new ObserveWindows(), Options, default);

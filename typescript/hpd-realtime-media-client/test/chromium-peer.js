@@ -52,6 +52,11 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
     requests: [],
     roles: new Map(),
     connections: 0,
+    /** The server's end of the control channel, and every message it got over it. */
+    channel: null,
+    wishes: [],
+    /** The server asks something of the page's picture. */
+    ask(message) { this.channel.send(JSON.stringify({ type: 'video-request', ...message })); },
     refuseAudio,
     refuseVideo,
     /** The server loses the call: the next offer for it is refused with unknown_call. */
@@ -93,11 +98,17 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
       peer.pcId = body.pc_id ?? 'pc_chromium';
       peer.roles = new Map();
       peer.connections++;
+      // As HPD does: the channel is agreed in advance, so both ends just open it, and only where video was offered.
+      peer.channel = null;
     }
     const pc = peer.pc;
     const sections = sectionsOf(body.sdp);
     peer.offers.push(sections);
     await pc.setRemoteDescription({ type: 'offer', sdp: body.sdp });
+    if (!peer.channel && sections.some(s => s.kind === 'application')) {
+      peer.channel = pc.createDataChannel('hpd', { negotiated: true, id: 100 });
+      peer.channel.onmessage = event => peer.wishes.push(JSON.parse(event.data));
+    }
 
     // A stopped section, or one whose slot a new section took, gives its role back before the new ones are taken.
     for (const mid of [...peer.roles.keys()]) {
@@ -105,7 +116,7 @@ export async function createPeer({ refuseAudio = false, refuseVideo = false, cap
       if (!section || (section.port === 0 && !section.bundleOnly)) peer.roles.delete(mid);
     }
     for (const section of sections) {
-      if ((section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
+      if (section.kind === 'application' || (section.port === 0 && !section.bundleOnly) || peer.roles.has(section.mid)) continue;
       const names = section.kind === 'audio' ? ['audio', 'screenAudio'] : ['video', 'screen'];
       const free = names.find(name => ![...peer.roles.values()].includes(name));
       if (free) peer.roles.set(section.mid, free);

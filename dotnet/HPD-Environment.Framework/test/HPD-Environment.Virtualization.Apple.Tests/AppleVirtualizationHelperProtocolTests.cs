@@ -145,8 +145,8 @@ public sealed class AppleVirtualizationHelperProtocolTests
             .Should().Be("host.ensure");
         AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.GuestControlWaitReady)
             .Should().Be("guestControl.waitReady");
-        AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.ProjectionConfigure)
-            .Should().Be("projection.configure");
+        AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.ProjectionMount)
+            .Should().Be("projection.mount");
         AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.ProcessCloseStdin)
             .Should().Be("process.closeStdin");
         AppleVirtualizationHelperOperationNames.ToWireName(AppleVirtualizationHelperOperation.ProcessResize)
@@ -464,20 +464,7 @@ public sealed class AppleVirtualizationHelperProtocolTests
                         Mode = NetworkEgressMode.Unrestricted,
                     },
                 },
-                SandboxPlan = new SandboxPlanEnvelope
-                {
-                    SchemaId = SandboxPlanEnvelope.DefaultSchemaId,
-                    ExecutionPlatform = new PlatformSpec("linux", "arm64"),
-                    EnforcementLocation = SandboxEnforcementLocation.Guest,
-                    Plan = SandboxIsolationCompiler.Compile(ProcessIsolationPolicy.Default with
-                    {
-                        Mode = ProcessIsolationMode.Isolated,
-                        Network = new NetworkEgressPolicy
-                        {
-                            Mode = NetworkEgressMode.Unrestricted,
-                        },
-                    }),
-                },
+                HoldOutput = true,
                 RequiredProjectionId = "projection-bridge",
                 RequiredProjectionGuestPath = "/workspace",
                 RequireVerifiedProjection = true,
@@ -520,7 +507,6 @@ public sealed class AppleVirtualizationHelperProtocolTests
             {
                 ProcessId = "process-bridge",
                 AfterOutputSequence = 7,
-                OutputLimit = 4,
                 ScriptedReadinessState = VirtualizationGuestAgentReadinessState.Ready,
                 ScriptedGuestProjectionState = AppleVirtualizationHelperProjectionScriptedGuestState.Verified,
             },
@@ -560,9 +546,7 @@ public sealed class AppleVirtualizationHelperProtocolTests
         startRoundTrip.ProcessStartRequest!.RequireVerifiedProjection.Should().BeTrue();
         startRoundTrip.ProcessStartRequest.RequiredProjectionGuestPath.Should().Be("/workspace");
         startRoundTrip.ProcessStartRequest.Identity!.User.Should().Be("hpd");
-        startRoundTrip.ProcessStartRequest.SandboxPlan.Should().NotBeNull();
-        startRoundTrip.ProcessStartRequest.SandboxPlan!.EnforcementLocation.Should().Be(SandboxEnforcementLocation.Guest);
-        startRoundTrip.ProcessStartRequest.SandboxPlan.ExecutionPlatform.OperatingSystem.Should().Be("linux");
+        startRoundTrip.ProcessStartRequest.HoldOutput.Should().BeTrue();
         startRoundTrip.ProcessStatusResponse!.ProcessPhase.Should().Be(ProcessInvocationPhase.Running);
 
         AppleVirtualizationHelperEnvelope stdinRoundTrip = JsonSerializer.Deserialize(
@@ -575,7 +559,6 @@ public sealed class AppleVirtualizationHelperProtocolTests
             JsonSerializer.SerializeToUtf8Bytes(lifecycle, AppleVirtualizationJsonContext.Default.AppleVirtualizationHelperEnvelope),
             AppleVirtualizationJsonContext.Default.AppleVirtualizationHelperEnvelope)!;
         lifecycleRoundTrip.ProcessLifecycleRequest!.AfterOutputSequence.Should().Be(7);
-        lifecycleRoundTrip.ProcessLifecycleRequest.OutputLimit.Should().Be(4);
 
         AppleVirtualizationHelperEnvelope stopRoundTrip = JsonSerializer.Deserialize(
             JsonSerializer.SerializeToUtf8Bytes(stop, AppleVirtualizationJsonContext.Default.AppleVirtualizationHelperEnvelope),

@@ -311,7 +311,7 @@ public abstract class RtpCall : Call
         {
             foreach (RtpSender sender in carrying.Senders)
             {
-                if (sender.Statistics.RoundTripTime is { } measured)
+                if (sender.GetStatistics(0).RoundTripTime is { } measured)
                 {
                     return measured;
                 }

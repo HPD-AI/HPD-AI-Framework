@@ -1944,7 +1944,6 @@ public sealed class AppleVirtualizationRealContainerAcceptanceToolHarnessTests
                 },
                 Isolation = ProcessIsolationPolicy.Default with
                 {
-                    Mode = ProcessIsolationMode.Isolated,
                     Network = new NetworkEgressPolicy { Mode = NetworkEgressMode.Blocked },
                     AuthorityBindings = Array.Empty<ResourceRef<AuthorityBinding>>(),
                 },

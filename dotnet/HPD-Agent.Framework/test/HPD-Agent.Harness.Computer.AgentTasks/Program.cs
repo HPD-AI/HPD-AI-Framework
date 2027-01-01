@@ -3,17 +3,13 @@ using HPD.Agent;
 using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Providers.DeepSeek;
-using HPD.Agent.Sandbox;
-using HPD.Agent.Sandbox.Desktop;
 using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.AgentTasks;
 using HPD.Agent.ToolHarness.Computer.Remote;
-using HPD.Agent.ToolHarness.Computer.Sandbox;
 using HPD.Environment.Contracts;
-using HPD.Environment.HostProcess;
 using Microsoft.Extensions.AI.Evaluation;
 
-// Runs tasks with a real model against a sandboxed desktop, one fresh app and agent per task:
+// Runs tasks with a real model against a desktop of its own, one fresh app and agent per task:
 //   hpd-computer-agent-tasks --helper <hpd-computer-helper> [--model deepseek-flash] [--turns 25] [--out <dir>] [--toolgraph] [--compact <tool>]... [--dry] [task...]
 //   hpd-computer-agent-tasks --mcp <manifest> [--instructions <file>] ...
 //   hpd-computer-agent-tasks --helper <hpd-computer-helper> --osworld <checkout> --osworld-python <dir> [...] <OSWorld task id>...
@@ -95,8 +91,7 @@ if (dry)
     foreach (var task in tasks)
     {
         await using var desk = await Desk.OpenAsync(task, mcp, default);
-        await using var desktops = new ComputerDesktops();
-        var desktop = (await desktops.GetSessionAsync(desk.Unit.Session!, new ComputerBindingOptions(Diagnostics: Console.Error.Write), default)).Desktop;
+        await using var desktop = await HelperProcess.StartAsync(desk.Desktop, new ComputerHostOptions { Diagnostics = Console.Error.Write });
         var tools = new ComputerDesk(desktop.Accessibility!, desktop.Input, desktop.Windows, capture: desktop.Capture, documents: desktop.Documents, automaticView: settings.AutomaticView);
         Console.WriteLine($"{task.Name}: {desk.Run.Ask}");
         ObserveResult windows;
@@ -142,12 +137,12 @@ var report = await RunEvals.ExecuteAsync(
                     .WithDeepSeek(model: model, endpoint: endpoint)
                     .WithReasoning(reasoning)
                     .WithInstructions(guide is null ? Instructions : $"{Instructions}\n{guide}");
-                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings with { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp, desk.Unit.Session!);
+                agent = mcp is null ? agent.WithToolHarness<ComputerToolHarness>(o => o.Configure(settings with { DesktopAwareness = awareness })) : agent.WithMcpDesktop(mcp);
                 foreach (var function in only) agent = agent.WithTool<ComputerToolHarness>(function);
                 if (toolGraph) agent = agent.WithToolGraph();
                 if (compact.Count > 0) agent = agent.WithToolInputs(t => t.Use(InputSchemaMode.Compact, [.. compact]));
                 var builder = new AgentRuntimeBuilder();
-                if (mcp is null) builder = builder.ReplaceMiddleware<EnvironmentSandboxMiddleware>(desk.Unit);
+                if (mcp is null) builder = builder.WithEnvironment(desk.Environment);
                 var runtime = await builder.AddAgent("operator", agent).BuildAsync(ct);
                 var calls = desk.Run.Calls;
                 // Seconds since the start before each line: what passes from a call to its answer is the tool's, the rest the model's.

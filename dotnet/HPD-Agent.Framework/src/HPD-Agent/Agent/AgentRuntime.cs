@@ -135,6 +135,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         ChannelStore = composition.ChannelStore;
         ChannelOpenedTimeout = composition.ChannelOpenedTimeout;
         DefaultTransport = composition.DefaultTransport;
+        Id = composition.RuntimeId;
+        Environments = new RuntimeEnvironments(composition.Environments, Id, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         ContentStore = composition.ContentStore;
         Models = new RuntimeModels(composition.DeclaredModels, composition.HostServices?.GetService(typeof(TimeProvider)) as TimeProvider);
         _ownsSessionStore = composition.OwnsSessionStore;
@@ -147,6 +149,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         SharedMiddlewares = composition.SharedMiddlewares;
         ToolGraphFunctions = composition.ToolGraphFunctions;
         Composition = composition.AgentComposition;
+        Composition.Follow(Environments);
         ChatClientMiddleware = composition.ChatClientMiddleware;
         Logging = composition.Logging;
         SensitiveLogging = composition.SensitiveLogging;
@@ -184,6 +187,15 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         Content = new AgentContent(this);
         ChannelRegistry = new HPD.Agent.Channels.AgentChannels(this);
     }
+
+    /// <summary>The runtime's id: the one given to <see cref="AgentRuntimeBuilder.WithRuntimeId"/>, or a new one.</summary>
+    public string Id { get; }
+
+    /// <summary>The environment of agents that name none, or null when the runtime was built without one.</summary>
+    public RuntimeEnvironment? Environment => Environments.Default;
+
+    /// <summary>Every environment the runtime was built with, the default one included.</summary>
+    public RuntimeEnvironments Environments { get; }
 
     /// <summary>
     /// The agents this runtime runs: code agents (registered on the runtime builder and by harness subagents,
@@ -342,6 +354,7 @@ public sealed partial class AgentRuntime : IAsyncDisposable
                 Admission = signal,
                 WhenBusy = options?.WhenBusy,
                 Scope = AgentRunScope.From(options) ?? input.Scope,
+                Limits = input.Limits ?? RunLimits.Current,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -446,6 +459,8 @@ public sealed partial class AgentRuntime : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(input);
         ThrowIfDisposed();
+        // Read before the first wait: the function that starts this run may not wait for it.
+        input = input with { Limits = input.Limits ?? RunLimits.Current };
         var agent = await GetAgentAsync(input.AgentId, cancellationToken).ConfigureAwait(false);
         return await agent.RunStructuredAsync<T>(input with { AgentId = null }, cancellationToken).ConfigureAwait(false);
     }
@@ -798,6 +813,9 @@ public sealed partial class AgentRuntime : IAsyncDisposable
         await StopSharedMiddlewareAsync(failures).ConfigureAwait(false);
         foreach (var middleware in SharedMiddlewares.OfType<IAgentOwnedMiddleware>().Reverse())
             await AttemptAsync(middleware.DisposeAsync).ConfigureAwait(false);
+        // Nothing can use the environments any more.
+        foreach (var environment in Environments.Close())
+            await AttemptAsync(environment.CloseAsync).ConfigureAwait(false);
         _runtimeCancellation.Dispose();
         _stopping.Dispose();
 

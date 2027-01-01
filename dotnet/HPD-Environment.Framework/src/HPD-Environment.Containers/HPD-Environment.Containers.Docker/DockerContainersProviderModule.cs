@@ -4,12 +4,19 @@ using System.Runtime.InteropServices;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 
-public sealed partial class DockerContainersProviderModule : ISandboxProvisioningProvider
+public sealed partial class DockerContainersProviderModule : ISandboxProvisioningProvider, IAsyncDisposable
 {
     private readonly DockerContainersProviderOptions _options;
     private readonly IContainerEngineProbe _engineProbe;
     private readonly IContainerEngineNetworkClient _networkClient;
     private readonly DockerContainersProviderState _state;
+
+    /// <summary>Closes the container of the sandboxes. Its copied folders are written back here, however long that takes: the runtime gives a host seconds to end.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_state.Shared is { } shared)
+            await shared.CloseAsync().ConfigureAwait(false);
+    }
 
     public DockerContainersProviderModule()
         : this(new DockerContainersProviderOptions())
@@ -25,13 +32,14 @@ public sealed partial class DockerContainersProviderModule : ISandboxProvisionin
     internal DockerContainersProviderModule(
         DockerContainersProviderOptions options,
         IContainerEngineProbe? engineProbe,
-        IContainerEngineNetworkClient? networkClient = null)
+        IContainerEngineNetworkClient? networkClient = null,
+        SharedSandboxContainerDefinition? shared = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _engineProbe = engineProbe ?? new DockerCompatibleEngineProbe(options);
         _networkClient =
             networkClient ?? new DockerCompatibleNetworkClient();
-        _state = new DockerContainersProviderState(_options);
+        _state = new DockerContainersProviderState(_options, shared);
     }
 
     public ProviderDescriptor Descriptor =>
@@ -236,25 +244,21 @@ internal sealed class DockerContainersCapabilityReporter(
         CapabilityState available = supported
             ? CapabilityState.Supported
             : CapabilityState.Unsupported;
-        bool engineConfigured =
-            !string.IsNullOrWhiteSpace(options.EngineSocketPath) &&
-            File.Exists(options.EngineSocketPath);
-        bool dockerCliAvailable;
+        CapabilityState sandboxAvailable = CapabilityState.Unsupported;
+        string? missing = null;
         try
         {
             _ = DockerContainersCli.ResolvePath(options);
-            dockerCliAvailable = true;
+            sandboxAvailable = CapabilityState.RequiresConfiguration;
+            _ = DockerContainersCli.ResolveEngineSocket(options);
+            sandboxAvailable = available;
         }
-        catch
+        catch (InvalidOperationException error)
         {
-            dockerCliAvailable = false;
+            missing = error.Message;
         }
-        CapabilityState sandboxAvailable =
-            !supported || !dockerCliAvailable
-                ? CapabilityState.Unsupported
-                : engineConfigured
-                    ? CapabilityState.Supported
-                    : CapabilityState.RequiresConfiguration;
+
+        CapabilityFact Sandbox(CapabilityId id, string detail) => SandboxFact(id, sandboxAvailable, missing ?? detail);
         return ValueTask.FromResult(new ProviderCapabilityReport
         {
             ProviderId = providerId,
@@ -313,117 +317,70 @@ internal sealed class DockerContainersCapabilityReporter(
                     ProviderContractKind.EndpointPublication,
                     available,
                     "HPD-owned loopback TCP publications mediate private App service access."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessExecution,
-                    sandboxAvailable,
                     "Commands execute through Docker exec inside the retained sandbox container."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessOutput,
-                    sandboxAvailable,
                     "Docker exec standard output and standard error are captured and streamed."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessCancellation,
-                    sandboxAvailable,
                     "Retained process handles support stop and process-tree cleanup."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.RetainedProcessObservation,
-                    sandboxAvailable,
                     "The provider retains process status and output."),
                 SandboxFact(
                     StandardSandboxEnvironmentCapabilities.BackgroundProcessOwnership,
                     CapabilityState.Unsupported,
                     "A detached Docker exec process cannot yet be adopted and owned through a scoped container-side process authority."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ProcessOutputReplay,
-                    sandboxAvailable,
                     "Completed output remains replayable by the retained process handle."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.FilesystemReadRestrictions,
-                    sandboxAvailable,
-                    "The container root filesystem and validated bind mounts define visible content."),
-                SandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.FilesystemWriteRestrictions,
-                    sandboxAvailable,
-                    "A read-only root filesystem and mount flags enforce writes."),
-                SandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.SymlinkHandling,
-                    sandboxAvailable == CapabilityState.Supported
-                        ? CapabilityState.Degraded
-                        : sandboxAvailable,
-                    "Workspace file access denies symlinks; the container process view preserves mount-provided symlinks."),
-                SandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkBlock,
-                    sandboxAvailable,
-                    "Network-none containers provide a blocked network namespace."),
-                SandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.UnixSocketRestriction,
-                    sandboxAvailable,
                     "The host engine socket is never mounted into sandbox containers."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.EnvironmentFiltering,
-                    sandboxAvailable,
                     "Only provider-validated environment entries are injected."),
-                SandboxFact(
+                .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.ProcessIdentity,
-                    sandboxAvailable,
-                    "Docker exec applies the requested container user."),
-                SandboxFact(
+                    "Every process of a sandbox runs as the container's user."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.StandardInput,
-                    sandboxAvailable,
                     "Docker exec interactive stdin is connected to the process handle."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ResourceLimits,
-                    sandboxAvailable,
                     "Container CPU, memory, and PID limits are applied at creation."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.ContentProjection,
-                    sandboxAvailable,
                     "Validated bind mounts realize directory content projections."),
-                SandboxFact(
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.SessionCleanup,
-                    sandboxAvailable,
-                    "Processes, projections, and the retained container are released in order."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitImage,
-                    sandboxAvailable,
-                    "A request may name its image; digest pinning and the repository allow-list are host policy."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitStartCommand,
-                    sandboxAvailable,
-                    "The start command is the container's primary process; its exit fails the unit."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitScratchMounts,
-                    sandboxAvailable,
-                    "Scratch mounts are private tmpfs mounts with optional size and noexec."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitSharedMemory,
-                    sandboxAvailable,
-                    "Shared memory is sized with the engine's shm-size."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.UnitUser,
-                    sandboxAvailable,
-                    "The container and its exec processes run as the requested user."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.BrowserSandbox,
-                    DockerContainersProviderModule.BrowserSandboxAvailable()
-                        ? sandboxAvailable
-                        : CapabilityState.Unsupported,
-                    DockerContainersProviderModule.BrowserSandboxAvailable()
-                        ? "A shipped seccomp profile allows namespace creation; no privileged mode, no added capabilities."
-                        : "User namespaces in the engine's kernel cannot be proven on this host."),
-                SandboxFact(
-                    StandardSandboxEnvironmentCapabilities.Services,
-                    sandboxAvailable,
-                    "Services run as sidecar exec processes, gated on readiness and restarted per policy."),
-                .. UnsupportedSandboxFact(
+                    "Processes, projections, and the sandbox are released in order."),
+                Sandbox(
+                    StandardSandboxEnvironmentCapabilities.LongRunningProcesses,
+                    "Long-running processes are sidecar exec processes, gated on readiness and restarted per policy."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkAllowlist,
-                    "Container sandboxing currently supports blocked or engine-default networks only."),
-                .. UnsupportedSandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkFiltering,
-                    "Container sandboxing does not mediate filtered egress."),
-                .. UnsupportedSandboxFact(
+                    "The operating system's sandbox inside the container enforces it."),
+                Sandbox(
                     StandardSandboxEnvironmentCapabilities.NetworkProxyMediation,
-                    "Container sandboxing does not inject an HPD egress proxy."),
+                    "The operating system's sandbox inside the container enforces it."),
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.Pty,
                     "Retained-process Docker exec does not expose a PTY in this provider."),
@@ -433,7 +390,9 @@ internal sealed class DockerContainersCapabilityReporter(
                 .. UnsupportedSandboxFact(
                     StandardSandboxEnvironmentCapabilities.ViolationObservation,
                     "Container policy violations are not exported as provider events."),
-                .. WorkspaceFacts(sandboxAvailable),
+                .. WorkspaceFacts(
+                    sandboxAvailable,
+                    missing ?? "Workspace operations use a verified local bind source or provider-owned content through the retained container process lane."),
             ],
             HostDependencies =
             [
@@ -441,12 +400,8 @@ internal sealed class DockerContainersCapabilityReporter(
                     new HostDependencyRef(
                         HostDependencyKind.ProviderDefined,
                         "local-container-engine"),
-                    string.IsNullOrWhiteSpace(options.EngineSocketPath)
-                        ? DependencyState.Missing
-                        : DependencyState.Present,
-                    Detail: string.IsNullOrWhiteSpace(options.EngineSocketPath)
-                        ? "No explicit engine socket is configured; bounded well-known discovery may resolve one during activation."
-                        : "An explicit local engine socket is configured."),
+                    missing is null ? DependencyState.Present : DependencyState.Missing,
+                    Detail: missing ?? "A local engine socket was found."),
             ],
             PreflightChecks =
             [
@@ -499,7 +454,8 @@ internal sealed class DockerContainersCapabilityReporter(
     ];
 
     private static CapabilityFact[] WorkspaceFacts(
-        CapabilityState state) =>
+        CapabilityState state,
+        string detail) =>
         StandardWorkspaceEnvironmentCapabilities
             .RequiredFor(AccessMode.ReadWrite)
             .Select(id => new CapabilityFact
@@ -510,8 +466,7 @@ internal sealed class DockerContainersCapabilityReporter(
                 AppliesTo =
                     ProviderContractKind.WorkspaceFileStore,
                 State = state,
-                Detail =
-                    "Workspace operations use a verified local bind source or provider-owned content through the retained container process lane.",
+                Detail = detail,
             })
             .ToArray();
 }

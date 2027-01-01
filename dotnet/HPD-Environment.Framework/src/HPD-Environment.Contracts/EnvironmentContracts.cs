@@ -931,6 +931,8 @@ public sealed record ProcessInvocationSpec
     public ProcessIoSpec Io { get; init; } = ProcessIoSpec.Default;
     public ProcessInvocationPolicy Policy { get; init; } = ProcessInvocationPolicy.Default;
     public ProcessIsolationPolicy Isolation { get; init; } = ProcessIsolationPolicy.Default;
+    /// <summary>The ports of 127.0.0.1 it listens at that <see cref="IProcessPortProvider"/> connects to. Only a process in a sandbox has any.</summary>
+    public IReadOnlyList<int> Ports { get; init; } = [];
     public bool PersistResource { get; init; }
     public ObservationRetentionPolicy ObservationRetention { get; init; } = ObservationRetentionPolicy.ResultAndDiagnostics;
     public IReadOnlyList<ProviderExtensionData> ProviderExtensions { get; init; } = Array.Empty<ProviderExtensionData>();
@@ -940,7 +942,19 @@ public sealed record ProcessInvocationStatus : ResourceStatus { public required 
 public enum ProcessRole { Primary, Exec, Task, Sidecar }
 public enum ProcessInvocationPhase { Unknown, Created, Prepared, Running, Stopping, Stopped, Exited, Failed }
 public enum ObservationRetentionPolicy { None, ResultAndDiagnostics, EventsAndResult, DurableResource }
-public sealed record ProcessCommandSpec { public required string FileName { get; init; } public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>(); public string? WorkingDirectory { get; init; } public IReadOnlyDictionary<string, string?> Environment { get; init; } = Empty.NullableStringDictionary; }
+/// <summary>What a process runs.</summary>
+public sealed record ProcessCommandSpec
+{
+    public required string FileName { get; init; }
+    public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>();
+    public string? WorkingDirectory { get; init; }
+
+    /// <summary>Variables to set, or with a null value to leave out.</summary>
+    public IReadOnlyDictionary<string, string?> Environment { get; init; } = Empty.NullableStringDictionary;
+
+    /// <summary>Whether its home, in a sandbox on the application's own machine, is the sandbox's temporary folder, which it can write to.</summary>
+    public bool TemporaryHome { get; init; }
+}
 public sealed record ProcessIdentitySpec(string? User = null, string? Group = null, IReadOnlyList<string>? SupplementalGroups = null);
 public sealed record ProcessLimitSpec(int? ProcessCount = null, long? MemoryBytes = null, TimeSpan? CpuTime = null);
 public sealed record ProcessIoSpec { public static ProcessIoSpec Default { get; } = new(); public ProcessInputSpec StandardInput { get; init; } = ProcessInputSpec.None; public ProcessOutputSpec StandardOutput { get; init; } = ProcessOutputSpec.CaptureAndStream; public ProcessOutputSpec StandardError { get; init; } = ProcessOutputSpec.CaptureAndStream; public bool MergeStandardError { get; init; } public TerminalSpec? Terminal { get; init; } public ProcessLogPolicy LogPolicy { get; init; } = ProcessLogPolicy.Default; }
@@ -982,10 +996,31 @@ public sealed record ParentProxyPolicy { public Uri? ProxyUri { get; init; } pub
 public sealed record RequestFilterPolicy { public string? PolicyName { get; init; } public ProviderExtensionData? ProviderRuleSet { get; init; } }
 public sealed record UnixSocketAccessPolicy { public static UnixSocketAccessPolicy None { get; } = new(); public bool AllowAll { get; init; } public IReadOnlyList<UnixSocketAccessRule> AllowedSockets { get; init; } = Array.Empty<UnixSocketAccessRule>(); }
 public sealed record UnixSocketAccessRule { public required UnixSocketPath Path { get; init; } public SensitiveAuthorityClass AuthorityClass { get; init; } = SensitiveAuthorityClass.ProviderDefined; public string? Purpose { get; init; } }
-public sealed record EnvironmentAccessPolicy { public static EnvironmentAccessPolicy Default { get; } = new(); public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>(); public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary; public bool StripUnlistedVariables { get; init; } = true; }
+
+/// <summary>
+/// Which of the application's variables a process on the application's own machine has. They often hold keys, so by default it has only the ones
+/// every program needs, such as <c>PATH</c>. The variables its own command names it always has. A process elsewhere never has the application's.
+/// </summary>
+public sealed record EnvironmentAccessPolicy
+{
+    public static EnvironmentAccessPolicy Default { get; } = new();
+
+    /// <summary>More of the application's variables, by name.</summary>
+    public IReadOnlyList<string> AllowedVariables { get; init; } = Array.Empty<string>();
+
+    /// <summary>Variables set for every process, whatever the application has.</summary>
+    public IReadOnlyDictionary<string, string> InjectedVariables { get; init; } = Empty.StringDictionary;
+
+    /// <summary>Whether the application's other variables are left out.</summary>
+    public bool StripUnlistedVariables { get; init; } = true;
+}
+
 public sealed record TlsTrustPolicy { public static TlsTrustPolicy None { get; } = new(); public TlsTrustMode Mode { get; init; } = TlsTrustMode.None; public ResourceRef<AuthorityBinding>? TrustAuthority { get; init; } public bool InjectTrustEnvironmentVariables { get; init; } }
 public enum TlsTrustMode { None, ExistingAuthority, EphemeralProviderAuthority, ExternalMitmProxy }
-public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>(); /// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
+public sealed record ProcessInteractivePolicy { public static ProcessInteractivePolicy Default { get; } = new(); public bool AllowPty { get; init; } public bool AllowStdin { get; init; } = true; public bool AllowLocalBinding { get; init; } public IReadOnlyList<string> AllowedMachLookups { get; init; } = Array.Empty<string>();
+/// <summary>The names under which the sandbox's programs may offer services to each other (macOS); one that ends in <c>.*</c> stands for all that start so.</summary>
+public IReadOnlyList<string> OwnMachNames { get; init; } = Array.Empty<string>();
+/// <summary>The execution unit's processes share one desktop that is never shown, instead of the user's (Windows: a desktop of their own in the window station). Providers that cannot give one refuse it.</summary>
 public bool PrivateDesktop { get; init; }
 /// <summary>
 /// The processes run in the GUI session of this local account, as that account and on its desktop, not the user's,
@@ -1011,8 +1046,22 @@ public readonly record struct ProcessOutputQuery(TargetHandle<ProcessInvocation>
 public readonly record struct ProcessOutputChunk(TargetHandle<ProcessInvocation> Process, ProcessOutputStream Stream, long Sequence, DateTimeOffset ObservedAt, ReadOnlyMemory<byte> Bytes, ProcessOutputChunkFlags Flags);
 public enum ProcessOutputStream { Stdout, Stderr }
 [Flags] public enum ProcessOutputChunkFlags { None = 0, Final = 1, Truncated = 2, BorrowedBuffer = 4 }
+/// <summary>
+/// Receives what a process writes, one piece after another; the process has to wait while it does. A process started with one gives nothing to
+/// <see cref="IProcessInvocationHandle.ReadOutputAsync"/>.
+/// </summary>
 public interface IProcessOutputSink { ValueTask OnOutputAsync(ProcessOutputChunk chunk, CancellationToken cancellationToken = default); }
 public interface IProcessOutputReader { IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(ProcessOutputQuery query, CancellationToken cancellationToken = default); }
+/// <summary>Optional, on an <see cref="IProcessProvider"/>: reaches the ports its processes offer.</summary>
+public interface IProcessPortProvider
+{
+    /// <summary>
+    /// Connects to a port that a running process of the unit named in <see cref="ProcessInvocationSpec.Ports"/>. Throws an
+    /// <see cref="IOException"/> when nothing answers there. The connection is the stream, and ends with the process.
+    /// </summary>
+    ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default);
+}
+
 public interface IProcessInvocationHandle : IAsyncDisposable { TargetHandle<ProcessInvocation> Handle { get; } ResourceRef<ProcessInvocation>? Resource { get; } ProcessInvocationSpec Spec { get; } ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default); ValueTask CloseStdinAsync(CancellationToken cancellationToken = default); ValueTask SignalAsync(ProcessSignal signal, CancellationToken cancellationToken = default); ValueTask StopAsync(ProcessStopRequest request, CancellationToken cancellationToken = default); ValueTask ResizeTerminalAsync(TerminalSpec size, CancellationToken cancellationToken = default); ValueTask<ProcessInvocationResult> WaitAsync(CancellationToken cancellationToken = default); IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(CancellationToken cancellationToken = default); }
 
 // ---------------------------------------------------------------------------

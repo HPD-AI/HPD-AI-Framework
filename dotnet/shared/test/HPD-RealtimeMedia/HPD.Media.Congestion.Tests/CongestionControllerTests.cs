@@ -413,6 +413,66 @@ public sealed class CongestionControllerTests
         Assert.True(with > without, $"{with} with a probe result, {without} without");
     }
 
+    // Only what a probe cannot have measured: the senders are turned down, the estimate stays, and the probe asked for when they are
+    // turned up again is sized from the capped target, far below that estimate.
+    [Theory]
+    [InlineData(10, true)]      // received as fast as it was sent: the path carries at least that much, and says nothing of more
+    [InlineData(20, false)]     // received at half the rate it was sent: the path is what it delivered
+    public void AProbeSlowerThanTheEstimate_LowersItOnlyWhenThePathDidNotKeepUp(int arrivalMilliseconds, bool kept)
+    {
+        var rig = new ControllerRig();
+        AllocationLimits Senders(long maximum) => new() { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = maximum };
+        void Probe(int cluster, int sendMicroseconds, int receiveMicroseconds)
+        {
+            var observations = new List<PacketObservation>();
+            long first = 0;
+            for (int i = 0; i < 20; i++)
+            {
+                long number = rig.Send(1000, cluster: cluster);
+                first = i == 0 ? rig.Now : first;
+                long arrival = first + (i * TimeSpan.TicksPerMicrosecond * receiveMicroseconds) + (TimeSpan.TicksPerMillisecond * 25);
+                observations.Add(rig.Received(number, TimeSpan.Zero) with { ArrivalTicks = arrival + ControllerRig.RemoteOffset });
+                rig.Advance(TimeSpan.FromMicroseconds(sendMicroseconds));
+            }
+
+            rig.Advance(TimeSpan.FromMilliseconds(50));
+            rig.Controller.OnTransportFeedback(observations.ToArray(), rig.Now);
+            rig.Controller.Process(rig.Now);
+        }
+
+        // 8 Mbit/s are found.
+        rig.Controller.OnAllocationLimits(Senders(4_000_000));
+        Probe(rig.Controller.Process(rig.Now).GetProbeCluster(0).Id, 1000, 1000);
+        for (int i = 0; i < 30; i++)
+        {
+            rig.SteadyRound();
+            rig.Controller.Process(rig.Now);
+        }
+
+        long found = rig.Controller.State.TargetBitrate;
+        Assert.True(found > 4_000_000, $"The estimate reached only {found}.");
+
+        rig.Controller.OnAllocationLimits(Senders(250_000));
+        rig.SteadyRound();
+        rig.Controller.Process(rig.Now);
+        Assert.Equal(500_000, rig.Controller.State.TargetBitrate);
+
+        rig.Controller.OnAllocationLimits(Senders(3_200_000));
+        CongestionUpdate update = rig.Controller.Process(rig.Now);
+        Assert.True(update.ProbeClusterCount > 0, "No probe for the senders that came back.");
+
+        // 0.8 Mbit/s.
+        Probe(update.GetProbeCluster(0).Id, 10_000, arrivalMilliseconds * 1000);
+        for (int i = 0; i < 3; i++)
+        {
+            rig.SteadyRound();
+            rig.Controller.Process(rig.Now);
+        }
+
+        long after = rig.Controller.State.TargetBitrate;
+        Assert.True(kept ? after > 3_200_000 : after < 1_000_000, $"The target is {after}.");
+    }
+
     // A path with one queue at a bottleneck: each packet leaves it a service time after the one before, and takes 10 ms more.
     private sealed class Bottleneck
     {
@@ -481,6 +541,29 @@ public sealed class CongestionControllerTests
 
         // 0.85 of the delivered rate, which is 320 kbit/s at the most here: whole packets in 300 ms.
         Assert.InRange(path.Rig.Controller.State.TargetBitrate, 200_000, 272_000);
+    }
+
+    // With every video paused, padding is all that is sent. Were it to stop here, no feedback would come to end the overuse.
+    [Fact]
+    public void APathThatIsOverused_OrWhoseQueueDrains_IsStillPadded()
+    {
+        var path = new Bottleneck();
+        path.Rig.Controller.OnAllocationLimits(new AllocationLimits { MinAllocatableBitrate = 6_000, MaxAllocatableBitrate = 2_000_000, MaxPaddingBitrate = 150_000 });
+        path.Run(TimeSpan.FromSeconds(8), 2_000_000);
+
+        void Padded()
+        {
+            CongestionState state = path.Rig.Controller.State;
+            Assert.Equal(Math.Min(150_000, state.TargetBitrate), state.PaddingBitrate);
+        }
+
+        path.Run(TimeSpan.FromSeconds(1), 300_000, rate: 1_000_000, until: () => path.Rig.Controller.State.State == BandwidthState.Decreasing);
+        Assert.Equal(BandwidthState.Decreasing, path.Rig.Controller.State.State);
+        Padded();
+        path.Run(TimeSpan.FromSeconds(1), 300_000);
+        path.Run(TimeSpan.FromSeconds(1), 300_000, rate: 300_000);
+        Assert.InRange(path.Rig.Controller.State.TargetBitrate, 1, 190_000);
+        Padded();
     }
 
     [Fact]
@@ -724,6 +807,64 @@ public sealed class CongestionControllerTests
         // It never goes below the minimum.
         long floor = Run(TimeSpan.FromSeconds(30));
         Assert.Equal(5_000, floor);
+    }
+
+    [Fact]
+    public void NoFeedback_ForPacketsThePeerDoesNotReport_ChangesNothing()
+    {
+        // The video paused and the voice goes on, whose arrival the peer never reports: silence is what is expected.
+        var rig = new ControllerRig();
+        for (int i = 0; i < 20; i++)
+        {
+            rig.SteadyRound();
+        }
+
+        long held = rig.Controller.Process(rig.Now).TargetBitrate;
+        for (int i = 0; i < 1500; i++)
+        {
+            rig.Controller.OnUnreportedPacketSent(rig.Now, 100);
+            rig.Advance(TimeSpan.FromMilliseconds(20));
+            rig.Controller.Process(rig.Now);
+        }
+
+        Assert.NotEqual(BandwidthState.NoFeedback, rig.Controller.State.State);
+        Assert.Equal(held, rig.Controller.State.TargetBitrate);
+
+        // What the voice sent in the 30 s is no burst of the first video packet after it.
+        long before = rig.Controller.State.AcknowledgedBitrate;
+        rig.SteadyRound();
+        Assert.InRange(rig.Controller.State.AcknowledgedBitrate, 0, before * 3 / 2);
+    }
+
+    [Fact]
+    public void PacketsThePeerDoesNotReport_CountInTheAcknowledgedRate()
+    {
+        long Acknowledged(int unreported)
+        {
+            var rig = new ControllerRig();
+            for (int round = 0; round < 40; round++)
+            {
+                var observations = new List<PacketObservation>();
+                for (int i = 0; i < 10; i++)
+                {
+                    if (unreported > 0)
+                    {
+                        rig.Controller.OnUnreportedPacketSent(rig.Now, unreported);
+                    }
+
+                    observations.Add(rig.Received(rig.Send(500), TimeSpan.FromMilliseconds(25)));
+                    rig.Advance(TimeSpan.FromMilliseconds(10));
+                }
+
+                rig.Controller.OnTransportFeedback(observations.ToArray(), rig.Now + TimeSpan.FromMilliseconds(20).Ticks);
+            }
+
+            return rig.Controller.State.AcknowledgedBitrate;
+        }
+
+        // 500 bytes every 10 ms is 400 kbit/s, with as much again unreported 800 kbit/s.
+        Assert.InRange(Acknowledged(0), 380_000, 420_000);
+        Assert.InRange(Acknowledged(500), 760_000, 840_000);
     }
 
     [Fact]

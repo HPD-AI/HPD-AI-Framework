@@ -130,7 +130,7 @@ internal sealed class SimulatedCall : IDisposable
         {
             ran += TimeSpan.FromMilliseconds(10);
             Simulation.RunUntil(ran);
-            samples.Add(new CallSample(ran, Simulation.VideoSender!.QueuedDuration, Simulation.Sender.Bandwidth.TargetBitrate, Simulation.VideoSender.Statistics.OctetCount));
+            samples.Add(new CallSample(ran, Simulation.VideoSender!.QueuedDuration(0), Simulation.Sender.Bandwidth.TargetBitrate, Simulation.VideoSender.GetStatistics(0).OctetCount));
         }
     }
 

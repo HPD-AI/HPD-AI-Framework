@@ -65,6 +65,16 @@ public sealed record SimulatedVideoPipelines
     /// records and asserts afterwards.
     /// </summary>
     public required IOwnedVideoFrameSink Sink { get; init; }
+
+    /// <summary>
+    /// Gets where larger sizes are delivered, the next larger one first; empty for one size. With n of them the video sender has n + 1
+    /// encodings, the smallest first, each received by a transport receiver and a receiving pipeline of its own that are told apart by
+    /// SSRC (no MID is negotiated then). <see cref="Sink"/> is the smallest size's.
+    /// </summary>
+    public IReadOnlyList<IOwnedVideoFrameSink> LargerSizeSinks { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether the sending pipeline keeps each size from going quiet (<c>VideoPipelineOptions.KeepSizesAlive</c>).</summary>
+    public bool KeepSizesAlive { get; init; }
 }
 
 /// <summary>A change of the bottleneck capacity at a time.</summary>
@@ -192,6 +202,9 @@ public sealed record SimulationOptions
 
     /// <summary>Gets how congestion feedback reaches the sender.</summary>
     public SimulatedFeedback Feedback { get; init; } = SimulatedFeedback.TransportCc;
+
+    /// <summary>Gets a value indicating whether the audio negotiates the feedback too. LiveKit's server takes it for video only.</summary>
+    public bool AudioFeedback { get; init; } = true;
 
     /// <summary>Gets the windows in which congestion feedback is lost (RR still arrives).</summary>
     public IReadOnlyList<Blackout> FeedbackBlackouts { get; init; } = [];

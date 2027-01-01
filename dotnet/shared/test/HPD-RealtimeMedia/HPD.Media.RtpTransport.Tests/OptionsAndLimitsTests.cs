@@ -83,7 +83,7 @@ public sealed class OptionsAndLimitsTests
         await FakePath.SettleAsync();
 
         Assert.Equal(7, kit.Path.SentCount);                      // only the newest of four stored packets is still there
-        Assert.Equal(1, kit.Sender.Statistics.RetransmissionsSkipped);
+        Assert.Equal(1, kit.Sender.GetStatistics(0).RetransmissionsSkipped);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public sealed class OptionsAndLimitsTests
         Assert.Equal(64, RtpTransportLimits.MaxRemoteSources);
         Assert.Equal(31, RtpTransportLimits.MaxReportBlocksPerReport);
         Assert.Equal(256, RtpTransportLimits.MaxInboundContexts);
-        Assert.Equal(128, RtpTransportLimits.MaxOutboundContexts);
+        Assert.Equal(384, RtpTransportLimits.MaxOutboundContexts);      // three encodings, each with an RTX stream, of 64 senders
         Assert.Equal(64, RtpTransportLimits.MaxSendersAndReceivers);
         Assert.Equal(TimeSpan.FromMilliseconds(250), RtpTransportLimits.ByeSendTimeout);
         Assert.Equal(TimeSpan.FromSeconds(2), RtpTransportLimits.RekeyGrace);

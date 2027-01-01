@@ -71,7 +71,7 @@ public static class AgentConfigMcpExtensions
             options.Catalog.LoadMode == McpCatalogLoadMode.Deferred
                 ? CapabilitySourceInitialLoadPolicy.Deferred
                 : CapabilitySourceInitialLoadPolicy.Required,
-            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood));
+            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood) { LoadTimeout = McpConfigurationActivation.LoadTimeout });
     }
 
     /// <summary>Adds final MCP manifest JSON using a deterministic content identity.</summary>
@@ -124,5 +124,5 @@ public static class AgentConfigMcpExtensions
             options.Catalog.LoadMode == McpCatalogLoadMode.Deferred
                 ? CapabilitySourceInitialLoadPolicy.Deferred
                 : CapabilitySourceInitialLoadPolicy.Required,
-            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood);
+            CapabilitySourceRefreshFailurePolicy.RetainLastKnownGood) { LoadTimeout = McpConfigurationActivation.LoadTimeout };
 }

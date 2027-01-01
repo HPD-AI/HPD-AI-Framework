@@ -24,9 +24,12 @@
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/queue.ts" LogicalName="SdkSource.src/queue.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/candidates.ts" LogicalName="SdkSource.src/candidates.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/dtmf.ts" LogicalName="SdkSource.src/dtmf.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/control.ts" LogicalName="SdkSource.src/control.ts" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/browser.ts" LogicalName="SdkSource.src/browser.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/src/index.ts" LogicalName="SdkSource.src/index.ts" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/call.test.mjs" LogicalName="SdkSource.test/call.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/media.test.mjs" LogicalName="SdkSource.test/media.test.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/control.test.mjs" LogicalName="SdkSource.test/control.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/fake-webrtc.mjs" LogicalName="SdkSource.test/fake-webrtc.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium.mjs" LogicalName="SdkSource.test/chromium.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium-peer.js" LogicalName="SdkSource.test/chromium-peer.js" />

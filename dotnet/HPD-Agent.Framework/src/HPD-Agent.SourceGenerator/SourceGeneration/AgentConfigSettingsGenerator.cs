@@ -144,12 +144,12 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
     private sealed class Member
     {
         public string Name = "", Camel = "", Accessibility = "public", TypeText = "", ItemTypeText = "", Codec = "", PropertyType = "";
-        public Kind Kind; public bool Run, Nullable, OutOfBand; public int Combine; public bool IsEnum; public string GroupType = ""; public bool GroupRun;
+        public Kind Kind; public bool Run, CodeOnly, Nullable, OutOfBand; public int Combine; public bool IsEnum; public string GroupType = ""; public string? LimitRule; public bool GroupRun;
     }
 
     private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-    private static readonly string[] CombineNames = { "Replace", "Narrow", "Subset" };
+    private static readonly string[] CombineNames = { "Replace", "Narrow", "Subset", "Limit" };
 
     private static bool IsSettingsValue(ITypeSymbol type) =>
         type is INamedTypeSymbol { IsRecord: true, IsSealed: true, TypeKind: TypeKind.Class, IsGenericType: false }
@@ -252,14 +252,15 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 continue;
             }
             member.Run = run is not null;
+            member.CodeOnly = run?.NamedArguments.FirstOrDefault(pair => pair.Key == "CodeOnly").Value.Value is true;
             if (member.Kind == Kind.ProcessLocal && run is { ConstructorArguments: { Length: 1 } localArguments } && localArguments[0].Value is int localRule && localRule != 0)
             { diagnostics.Add(new DiagnosticInfo(InvalidMember, where, property.Name, "is a [ProcessLocal] member, which a run replaces as a whole; only Combine.Replace is valid")); continue; }
             if (run is { ConstructorArguments: { Length: 1 } arguments } && arguments[0].Value is int rule) member.Combine = rule;
             if (member.Run && !ValidCombine(member))
             {
-                var name = CombineNames[Math.Min(Math.Max(member.Combine, 0), 2)];
+                var name = CombineNames[Math.Min(Math.Max(member.Combine, 0), 3)];
                 diagnostics.Add(new DiagnosticInfo(InvalidCombine, where, property.Name, name,
-                    member.Combine == 1 ? "ImmutableArray<T> or non-nullable enum members" : "ImmutableArray<T> members"));
+                    member.Combine switch { 1 => "ImmutableArray<T> or non-nullable enum members", 3 => "nullable bool, enum, AgentFileAccess, AgentServiceNames or AgentDesktopChoice members", _ => "ImmutableArray<T> members" }));
                 continue;
             }
             members.Add(member);
@@ -369,8 +370,26 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         _ when member.Kind == Kind.ProcessLocal => false,
         1 => member.Kind == Kind.List || member.Kind == Kind.Enum && !member.Nullable,
         2 => member.Kind == Kind.List,
+        3 => member.LimitRule is not null,
         _ => false,
     };
+
+    private const string DesktopChoice = "HPD.Environment.Contracts.AgentDesktopChoice";
+
+    private static bool IsFileAccess(ITypeSymbol type) =>
+        type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == "HPD.Environment.Contracts.AgentFileAccess";
+
+    private static bool IsServiceNames(ITypeSymbol type) =>
+        type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString() == "HPD.Environment.Contracts.AgentServiceNames";
+
+    /// <summary>The Combine.Limit rule of a nullable member, or null when the type has none.</summary>
+    private static string? LimitRule(ITypeSymbol inner) =>
+        inner.SpecialType == SpecialType.System_Boolean ? "global::HPD.Agent.SettingsLimits.Boolean"
+        : inner.TypeKind == TypeKind.Enum ? $"global::HPD.Agent.SettingsLimits.Enum<{inner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>"
+        : inner.ToDisplayString() == DesktopChoice ? "global::HPD.Agent.SettingsLimits.Desktop"
+        : IsFileAccess(inner) ? "global::HPD.Agent.SettingsLimits.Files"
+        : IsServiceNames(inner) ? "global::HPD.Agent.SettingsLimits.Services"
+        : null;
 
     private static string? ScalarCodec(ITypeSymbol type)
     {
@@ -392,6 +411,9 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         }
         if (type.TypeKind == TypeKind.Enum) return $"global::HPD.Agent.SettingsCodecs.Enum<{type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>()";
         if (type.ToDisplayString() == "System.TimeSpan") return "global::HPD.Agent.SettingsCodecs.TimeSpan";
+        if (IsFileAccess(type)) return "global::HPD.Agent.SettingsCodecs.FileAccess";
+        if (IsServiceNames(type)) return "global::HPD.Agent.SettingsCodecs.ServiceNames";
+        if (type.ToDisplayString() == DesktopChoice) return "global::HPD.Agent.SettingsCodecs.DesktopChoice";
         return null;
     }
 
@@ -426,7 +448,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         {
             var inner = ScalarCodec(nullable.TypeArguments[0]);
             if (inner is null) return null;
-            member.Kind = Kind.Value; member.Nullable = true; member.TypeText = member.PropertyType; member.Codec = $"global::HPD.Agent.SettingsCodecs.Nullable({inner})";
+            member.Kind = Kind.Value; member.Nullable = true; member.TypeText = member.PropertyType; member.Codec = $"global::HPD.Agent.SettingsCodecs.Nullable({inner})"; member.LimitRule = LimitRule(nullable.TypeArguments[0]);
             return member;
         }
         if (type is INamedTypeSymbol { OriginalDefinition: { Name: "ImmutableArray", ContainingNamespace: { Name: "Immutable" } } } list && list.TypeArguments.Length == 1)
@@ -483,6 +505,7 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
         member.IsEnum = type.TypeKind == TypeKind.Enum;
         member.Nullable = type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
         member.TypeText = member.PropertyType; member.Codec = scalar;
+        if (member.Nullable) member.LimitRule = LimitRule(type);
         return member;
     }
 
@@ -547,9 +570,13 @@ public sealed class AgentConfigSettingsGenerator : IIncrementalGenerator
                 case Kind.Enum:
                     call = $"global::HPD.Agent.SettingsMember.Enum<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {combine}, {bit}, {get}, {set}, {clear}, {isSet})"; break;
                 default:
+                    if (m.Run && m.Combine == 3)
+                    {
+                        call = $"global::HPD.Agent.SettingsMember.Limit<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {get}, {set}, {clear}, {isSet}, {m.Codec}, {m.LimitRule})"; break;
+                    }
                     call = $"global::HPD.Agent.SettingsMember.Value<{self}, {m.TypeText}>(\"{m.Camel}\", \"{m.Name}\", {run}, {bit}, {(m.Nullable ? "true" : "false")}, {get}, {set}, {clear}, {isSet}, {m.Codec})"; break;
             }
-            sb.AppendLine($"        {call},");
+            sb.AppendLine($"        {call}{(m.CodeOnly ? ".OnlyInCode()" : "")},");
         }
         sb.AppendLine("    };");
         sb.AppendLine("}");

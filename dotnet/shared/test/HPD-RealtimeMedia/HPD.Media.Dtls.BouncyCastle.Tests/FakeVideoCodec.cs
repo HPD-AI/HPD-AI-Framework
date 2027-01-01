@@ -25,6 +25,12 @@ internal sealed class FakeVideoCodecs : IVideoCodecFactory
 
     public bool RefuseEncoder { get; set; }
 
+    /// <summary>
+    /// The width and height written into the payload in place of the encoded size: the decoder then makes pictures of this
+    /// size, as of a sender whose pictures are smaller than HPD's own pipeline sends.
+    /// </summary>
+    public int? ShownSide { get; set; }
+
     public int EncodersMade => Volatile.Read(ref encodersMade);
 
     public int EncodersDisposed => Volatile.Read(ref encodersDisposed);
@@ -125,8 +131,8 @@ internal sealed class FakeVideoCodecs : IVideoCodecFactory
             }
 
             data[10] = frame.Y.Data.Span[0];
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(11), (ushort)configuration.Width);
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(13), (ushort)configuration.Height);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(11), (ushort)(owner.ShownSide ?? configuration.Width));
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(13), (ushort)(owner.ShownSide ?? configuration.Height));
             bool taken = sink.TryWrite(new EncodedVideoFrame
             {
                 Format = configuration.Format,

@@ -110,13 +110,13 @@ internal static partial class LiveKitLog
     public static partial void MetadataUpdateRequested(ILogger logger, uint requestId, int attributes);
 
     [LoggerMessage(EventId = 5431, EventName = "LiveKitSelectionFailed", Level = LogLevel.Warning,
-        Message = "LiveKit: the audio subscription selector threw for {Identity}; the participant is treated as not selected.")]
+        Message = "LiveKit: a subscription selector threw for {Identity}; the participant is treated as not selected.")]
     public static partial void SelectionFailed(ILogger logger, string identity, Exception exception);
 
-    // ---- negotiation: 5440-5454 ----
+    // ---- negotiation: 5440-5449 ----
 
     [LoggerMessage(EventId = 5440, EventName = "LiveKitOfferSent", Level = LogLevel.Debug,
-        Message = "LiveKit: offer {OfferId} sent ({Transceivers} audio m-lines).")]
+        Message = "LiveKit: offer {OfferId} sent ({Transceivers} media m-lines).")]
     public static partial void OfferSent(ILogger logger, long offerId, int transceivers);
 
     [LoggerMessage(EventId = 5441, EventName = "LiveKitAnswerApplied", Level = LogLevel.Debug,
@@ -135,10 +135,6 @@ internal static partial class LiveKitLog
         Message = "LiveKit: the server asks for {Audios} audio and {Videos} video receive sections; re-offering.")]
     public static partial void MediaSectionsRequired(ILogger logger, uint audios, uint videos);
 
-    [LoggerMessage(EventId = 5445, EventName = "LiveKitVideoSectionsIgnored", Level = LogLevel.Warning,
-        Message = "LiveKit: the server asks for {Videos} video receive sections; video subscription is not enabled, so none are added.")]
-    public static partial void VideoSectionsIgnored(ILogger logger, uint videos);
-
     [LoggerMessage(EventId = 5446, EventName = "LiveKitRemoteOfferAnswered", Level = LogLevel.Debug,
         Message = "LiveKit: the server offered ({OfferId}); answered.")]
     public static partial void RemoteOfferAnswered(ILogger logger, uint offerId);
@@ -147,10 +143,18 @@ internal static partial class LiveKitLog
         Message = "LiveKit: a trickled candidate is ignored: {Reason}")]
     public static partial void RemoteCandidateRejected(ILogger logger, string reason);
 
-    // ---- tracks: 5455-5466 ----
+    // ---- tracks: 5450-5466 ----
+
+    [LoggerMessage(EventId = 5450, EventName = "LiveKitSubscribedQualities", Level = LogLevel.Debug,
+        Message = "LiveKit: the server asks for the qualities {Qualities} (bit 0 low, 1 medium, 2 high) of track {TrackSid}.")]
+    public static partial void SubscribedQualities(ILogger logger, string trackSid, int qualities);
+
+    [LoggerMessage(EventId = 5451, EventName = "LiveKitSubscribedQualitiesIgnored", Level = LogLevel.Debug,
+        Message = "LiveKit: qualities for track {TrackSid}, which this side no longer publishes, are ignored.")]
+    public static partial void SubscribedQualitiesIgnored(ILogger logger, string trackSid);
 
     [LoggerMessage(EventId = 5455, EventName = "LiveKitSubscriptionUpdated", Level = LogLevel.Debug,
-        Message = "LiveKit: {Action} {Count} audio tracks.")]
+        Message = "LiveKit: {Action} {Count} tracks.")]
     public static partial void SubscriptionUpdated(ILogger logger, string action, int count);
 
     [LoggerMessage(EventId = 5456, EventName = "LiveKitRemoteTrackMapped", Level = LogLevel.Debug,
@@ -170,23 +174,31 @@ internal static partial class LiveKitLog
     public static partial void EncryptedTrackRefused(ILogger logger, string trackSid, string identity, LiveKitTrackEncryption encryption);
 
     [LoggerMessage(EventId = 5460, EventName = "LiveKitPublishRequested", Level = LogLevel.Debug,
-        Message = "LiveKit: publishing audio track {Cid} ({Name}).")]
+        Message = "LiveKit: publishing track {Cid} ({Name}).")]
     public static partial void PublishRequested(ILogger logger, string cid, string name);
 
     [LoggerMessage(EventId = 5461, EventName = "LiveKitPublished", Level = LogLevel.Information,
-        Message = "LiveKit: audio track {Cid} published as {TrackSid} on m-line {Mid}.")]
+        Message = "LiveKit: track {Cid} published as {TrackSid} on m-line {Mid}.")]
     public static partial void Published(ILogger logger, string cid, string trackSid, string mid);
 
     [LoggerMessage(EventId = 5462, EventName = "LiveKitPublishFailed", Level = LogLevel.Warning,
-        Message = "LiveKit: publishing audio track {Cid} failed: {Detail}")]
+        Message = "LiveKit: publishing track {Cid} failed: {Detail}")]
     public static partial void PublishFailed(ILogger logger, string cid, string detail);
 
     [LoggerMessage(EventId = 5463, EventName = "LiveKitUnpublished", Level = LogLevel.Information,
-        Message = "LiveKit: audio track {TrackSid} ({Cid}) unpublished (by the server: {ByServer}).")]
+        Message = "LiveKit: track {TrackSid} ({Cid}) unpublished (by the server: {ByServer}).")]
     public static partial void Unpublished(ILogger logger, string trackSid, string cid, bool byServer);
 
+    [LoggerMessage(EventId = 5448, EventName = "LiveKitTrackSettingsSent", Level = LogLevel.Debug,
+        Message = "LiveKit: track settings of {TrackSid} sent: disabled {Disabled}, {Width}x{Height}, {FrameRate} frames a second (0: no limit).")]
+    public static partial void TrackSettingsSent(ILogger logger, string trackSid, bool disabled, uint width, uint height, uint frameRate);
+
+    [LoggerMessage(EventId = 5449, EventName = "LiveKitStreamStateChanged", Level = LogLevel.Debug,
+        Message = "LiveKit: the server's stream of {TrackSid} is held back: {Paused}.")]
+    public static partial void StreamStateChanged(ILogger logger, string trackSid, bool paused);
+
     [LoggerMessage(EventId = 5464, EventName = "LiveKitTrackMuted", Level = LogLevel.Debug,
-        Message = "LiveKit: audio track {TrackSid} muted: {Muted} (by the server: {ByServer}).")]
+        Message = "LiveKit: track {TrackSid} muted: {Muted} (by the server: {ByServer}).")]
     public static partial void TrackMuted(ILogger logger, string trackSid, bool muted, bool byServer);
 
     [LoggerMessage(EventId = 5465, EventName = "LiveKitPermissionsSent", Level = LogLevel.Debug,
@@ -288,7 +300,7 @@ internal static partial class LiveKitLog
     public static partial void Rejoined(ILogger logger, string participantSid, string previousSid, int tracks);
 
     [LoggerMessage(EventId = 5491, EventName = "LiveKitTrackRepublished", Level = LogLevel.Information,
-        Message = "LiveKit: audio track {Cid} published again as {TrackSid} (was {PreviousSid}) on m-line {Mid}.")]
+        Message = "LiveKit: track {Cid} published again as {TrackSid} (was {PreviousSid}) on m-line {Mid}.")]
     public static partial void TrackRepublished(ILogger logger, string cid, string trackSid, string previousSid, string mid);
 
     [LoggerMessage(EventId = 5492, EventName = "LiveKitMediaDown", Level = LogLevel.Debug,

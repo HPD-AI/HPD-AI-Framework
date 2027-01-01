@@ -106,6 +106,19 @@ public sealed class ToolHarnessActivationContext : IConfigContext
         return (IConfig<T>)definition.Contract.CreateHarnessMiddlewareHandle(execution.AgentToken, HarnessIdentity, definition.Identity, defaults);
     }
 
+    /// <summary>Creates the handle of the harness's own configuration for a middleware it declares. Used by generated code.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public IConfig<T> CreateHarnessConfig<T>() where T : class
+    {
+        var execution = RunConfig.HarnessConfiguration
+            ?? throw ConfigContract.Error("HarnessConfigurationUnbound", "harnesses", "No execution configuration binding is available.");
+        execution.AgentValues.TryGetValue(HarnessIdentity, out var value);
+        var defaults = (value is ComposedHarnessConfig composed ? composed.OwnerConfig : value) as T
+            ?? throw ConfigContract.Error("HarnessConfigurationUnbound", "harnesses",
+                $"Harness '{HarnessIdentity}' has no configuration of type '{typeof(T)}'.");
+        return new ConfigHandle<T>(execution.AgentToken, HarnessIdentity, defaults);
+    }
+
     private readonly IReadOnlyDictionary<Type, object> _agentResources;
     private readonly Type? _middlewareType;
     private readonly string? _activationHook;

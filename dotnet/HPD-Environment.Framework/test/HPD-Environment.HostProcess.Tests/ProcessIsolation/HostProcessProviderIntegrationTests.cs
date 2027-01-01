@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using FluentAssertions;
 using HPD.Environment.HostProcess;
-using HPD.Environment.HostProcess.ProcessIsolation;
+using HPD.Environment.Sandboxing;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Runtime.Workspaces;
@@ -14,44 +14,6 @@ using Xunit;
 
 public sealed class HostProcessProviderIntegrationTests
 {
-    [Theory]
-    [InlineData("Darwin", "arm64", "osx-arm64")]
-    [InlineData("Darwin", "x86_64", "osx-x64")]
-    [InlineData("Linux", "x86_64", "linux-x64")]
-    [InlineData("Linux", "aarch64", "linux-arm64-musl")]
-    public void Bundled_ripgrep_target_selection_is_explicit(
-        string operatingSystem,
-        string architecture,
-        string expected)
-    {
-        BundledRipgrepToolProvisioner.ResolveTarget(
-                operatingSystem,
-                architecture)
-            .Should()
-            .Be(expected);
-    }
-
-    [Fact]
-    public void Bundled_ripgrep_command_uses_absolute_path_instead_of_path_lookup()
-    {
-        var tool = new WorkspaceRipgrepTool(
-            "/tmp/hpd-ripgrep-test",
-            "/tmp/hpd-ripgrep-test/rg",
-            [],
-            "15.1.0",
-            "osx-arm64",
-            "digest",
-            "bundled");
-
-        string command = WorkspaceRipgrep.BuildCommand(
-            tool,
-            ["--version"]);
-
-        command.Should().Be(
-            "exec '/tmp/hpd-ripgrep-test/rg' '--version'");
-        command.Should().NotContain("command -v");
-    }
-
     [SkippableFact]
     [Trait("Category", "RealAdapter")]
     public async Task Netcoredbg_initializes_through_production_sidecar_isolation()
@@ -267,70 +229,40 @@ public sealed class HostProcessProviderIntegrationTests
         System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.ToArray())
             .Trim()
             .Should()
-            .Be("local-provider-ok");
+            .Be("local-provider-ok", "{0}", result.Output);
     }
 
-    [SkippableFact]
-    public async Task Bundled_ripgrep_is_provisioned_through_environment_process_lane()
+    /// <summary>On Windows each of them once kept two shared threads, and a short program beside eight took a second.</summary>
+    [Fact]
+    public async Task Quiet_programs_do_not_slow_down_the_others()
     {
-        Skip.If(
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
-            "The portable bundled ripgrep test currently requires a POSIX Environment.");
-        Skip.If(
-            RipgrepBundledBinaries.Manifest.Count == 0,
-            "Run prepare-ripgrep-binaries.cs before this acceptance test.");
-        await SkipIfLocalSandboxUnavailableAsync();
+        await using HostProcessTestEnvironment environment = await HostProcessTestEnvironment.CreateAsync();
+        ProcessInvocationSpec Invocation(ProcessCommandSpec command) => new()
+        {
+            Target = environment.ExecutionTarget,
+            Command = command,
+            Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled },
+        };
+        var quiet = new List<IProcessInvocationHandle>();
+        for (int i = 0; i < 16; i++)
+        {
+            quiet.Add(await environment.ProcessProvider.StartAsync(Invocation(OperatingSystem.IsWindows()
+                ? new ProcessCommandSpec { FileName = "cmd.exe", Arguments = ["/c", "ping -n 60 127.0.0.1 >nul"] }
+                : new ProcessCommandSpec { FileName = "/bin/sleep", Arguments = ["60"] })));
+        }
 
-        await using HostProcessTestEnvironment environment =
-            await HostProcessTestEnvironment.CreateAsync();
-        var provisioner = new BundledRipgrepToolProvisioner(
-            environment.ProcessProvider,
-            environment.ExecutionTarget);
-        WorkspaceRipgrepTool? tool =
-            await provisioner.EnsureAsync();
-        tool.Should().NotBeNull(provisioner.FailureReason);
-        tool!.Source.Should().Be("bundled");
-        tool.ExecutablePath.Should().StartWith("/tmp/hpd-ripgrep-");
+        var times = new List<TimeSpan>();
+        for (int i = 0; i < 10; i++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            ProcessInvocationResult result = await environment.ProcessProvider.RunAsync(Invocation(ShellInvocation("here")));
+            times.Add(Stopwatch.GetElapsedTime(start));
+            System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.ToArray()).Trim().Should().Be("here", "{0}", result.Output);
+        }
 
-        ProcessInvocationResult result =
-            await environment.ProcessProvider.RunAsync(
-                new ProcessInvocationSpec
-                {
-                    Target = environment.ExecutionTarget,
-                    Command = new ProcessCommandSpec
-                    {
-                        FileName = tool.ExecutablePath,
-                        Arguments =
-                        [
-                            .. tool.ArgumentsPrefix,
-                            "--version",
-                        ],
-                        WorkingDirectory = "/tmp",
-                    },
-                    Io = new ProcessIoSpec
-                    {
-                        StandardInput = ProcessInputSpec.None,
-                        StandardOutput = new ProcessOutputSpec
-                        {
-                            Capture = true,
-                            Stream = false,
-                        },
-                        StandardError = new ProcessOutputSpec
-                        {
-                            Capture = true,
-                            Stream = false,
-                        },
-                        MergeStandardError = false,
-                    },
-                    Isolation = MinimalExecutableIsolation(),
-                });
-
-        result.CompletionKind.Should().Be(ProcessCompletionKind.Completed);
-        result.ExitCode.Should().Be(0);
-        Encoding.UTF8.GetString(
-                result.Output.Stdout.CapturedBytes.Span)
-            .Should()
-            .StartWith("ripgrep ");
+        foreach (var process in quiet)
+            await process.DisposeAsync();
+        times.Order().ElementAt(5).Should().BeLessThan(TimeSpan.FromMilliseconds(500));
     }
 
     [SkippableFact]

@@ -1,0 +1,137 @@
+#!/bin/sh
+# One headless accessible desktop part per call, for sandbox-unit services:
+#   hpd-desktop <part>          run the part in the foreground (a service's command)
+#   hpd-desktop ready <part>    exit 0 once the part answers (its readiness command)
+#   hpd-desktop session [--no-window-manager] [--app NAME=COMMAND]...
+#                               every part in order, each gated on its readiness, then the apps (each writes its
+#                               process id to $HPD_APP_PIDS/NAME.pid); stops them in reverse on TERM. A sandbox's
+#                               commands do not share a PID namespace: one process tree keeps the ids D-Bus reports
+#                               and the ids X11 windows carry in the same one. Apps that are open survive when the
+#                               registry or the window manager ends, so those start again, three times at most.
+#                               Without the display the apps are gone, and without either bus their accessibility tree
+#                               is, for good: then the session ends.
+#   hpd-desktop ready session   exit 0 once the session has started everything
+# Parts: display (Xvfb), session-bus (D-Bus), a11y-bus (AT-SPI bus launcher),
+#        a11y-registry (AT-SPI registry), window-manager (Openbox).
+# The environment (DISPLAY, DBUS_SESSION_BUS_ADDRESS, XDG_RUNTIME_DIR, HOME) comes from the sandbox.
+set -eu
+
+# Readiness must never start what it checks: both buses activate names on demand, and a probe that called a method
+# on org.a11y.Bus or the registry would launch a second copy that races the supervised one. NameHasOwner does not.
+owned() { # owned <bus option> <name>
+  dbus-send "$1" --dest=org.freedesktop.DBus --print-reply=literal /org/freedesktop/DBus \
+    org.freedesktop.DBus.NameHasOwner "string:$2" 2>/dev/null | grep -q true
+}
+
+a11y_address() {
+  dbus-send --session --dest=org.a11y.Bus --print-reply=literal /org/a11y/bus org.a11y.Bus.GetAddress | tr -d ' '
+}
+
+run() {
+  case "$1" in
+    display)
+      mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+      # Xvfb creates its socket directory only as root; the unit's processes are not.
+      mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+      # -noreset: without it the server forgets everything when its last client leaves, also the accessibility bus
+      # address its launcher put on the root window. A Qt 5 that does not find it there may register before the session
+      # bus has told it the address, and never tries again.
+      # Without MIT-SHM: an app in a sandbox of its own has shared memory of its own, whose numbers start at 0 as they do
+      # here. The server would show the memory of another app that has the same number.
+      exec Xvfb "$DISPLAY" -screen 0 "${HPD_SCREEN:-1280x1024x24}" -extension MIT-SHM -noreset -nolisten tcp -nolisten local ;;
+    session-bus)
+      mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+      exec dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" ;;
+    a11y-bus)
+      exec /usr/libexec/at-spi-bus-launcher --launch-immediately ;;
+    a11y-registry)
+      # Before any app starts: Chromium asks once, at startup, whether accessibility is on, and Qt likewise.
+      dbus-send --session --dest=org.a11y.Bus --print-reply /org/a11y/bus org.freedesktop.DBus.Properties.Set \
+        string:org.a11y.Status string:IsEnabled variant:boolean:true >/dev/null
+      exec /usr/libexec/at-spi2-registryd ;;
+    window-manager)
+      exec openbox --sm-disable ;;
+    *) echo "hpd-desktop: unknown part '$1'" >&2; exit 2 ;;
+  esac
+}
+
+ready() {
+  case "$1" in
+    display) test -S "/tmp/.X11-unix/X${DISPLAY#:}" && xdpyinfo >/dev/null 2>&1 ;;
+    session-bus) dbus-send --session --dest=org.freedesktop.DBus --print-reply / org.freedesktop.DBus.GetId >/dev/null 2>&1 ;;
+    a11y-bus) owned --session org.a11y.Bus ;;
+    a11y-registry)
+      owned --session org.a11y.Bus || exit 1
+      address=$(a11y_address 2>/dev/null) || exit 1
+      owned --bus="$address" org.a11y.atspi.Registry ;;
+    window-manager) xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id' ;;
+    *) echo "hpd-desktop: unknown part '$1'" >&2; exit 2 ;;
+  esac
+}
+
+session() {
+  parts="display session-bus a11y-bus a11y-registry window-manager"
+  apps=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --no-window-manager) parts="display session-bus a11y-bus a11y-registry" ;;
+      --app) apps="$apps
+$2"; shift ;;
+      *) echo "hpd-desktop session: unknown argument '$1'" >&2; exit 2 ;;
+    esac
+    shift
+  done
+  mkdir -p "$HOME" "${HPD_APP_PIDS:?}"
+  rm -f "$HPD_APP_PIDS/.started"
+  pids="" watched=""
+  trap 'for p in $pids; do kill -TERM "$p" 2>/dev/null; done; wait; exit 0' TERM INT
+  for part in $parts; do
+    sh "$0" "$part" &
+    pids="$! $pids"
+    watched="$watched $part:$!"
+    i=0
+    until sh "$0" ready "$part"; do
+      i=$((i + 1))
+      if [ "$i" -gt 300 ]; then echo "hpd-desktop session: $part not ready after 30 s" >&2; exit 1; fi
+      sleep 0.1
+    done
+    echo "hpd-desktop session: $part ready" >&2
+  done
+  printf '%s\n' "$apps" | while IFS= read -r app; do
+    [ -n "$app" ] || continue
+    name=${app%%=*}
+    command=${app#*=}
+    # exec keeps the id written to the pid file: the app's windows carry it as _NET_WM_PID.
+    sh -c 'echo $$ > "$1"; eval "exec $2"' sh "$HPD_APP_PIDS/$name.pid" "$command" &
+  done
+  touch "$HPD_APP_PIDS/.started"
+  restarts=0
+  while :; do
+    sleep 1 &
+    wait "$!" || true # Unlike sleep itself, this ends at once on TERM.
+    still=""
+    for entry in $watched; do
+      part=${entry%:*} pid=${entry#*:}
+      # The wait above also took note of every other child that ended. (/proc may show another PID namespace than ours.)
+      if ! kill -0 "$pid" 2>/dev/null; then
+        echo "hpd-desktop session: $part ended" >&2
+        case "$part" in display | session-bus | a11y-bus) kill -TERM "$$"; continue 2 ;; esac
+        [ "$restarts" -lt 3 ] || continue
+        restarts=$((restarts + 1))
+        sh "$0" "$part" &
+        pid=$!
+        pids="$pid $pids"
+      fi
+      still="$still $part:$pid"
+    done
+    watched=$still
+  done
+}
+
+case "${1:-}" in
+  ready)
+    if [ "${2:-}" = session ]; then test -f "${HPD_APP_PIDS:?}/.started"; else ready "${2:?part}"; fi ;;
+  session) shift; session "$@" ;;
+  "") echo "usage: hpd-desktop <part> | hpd-desktop ready <part>" >&2; exit 2 ;;
+  *) run "$1" ;;
+esac

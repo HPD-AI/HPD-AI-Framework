@@ -565,6 +565,21 @@ internal sealed partial class Agent : IAsyncDisposable
     /// </summary>
     public ChatOptions? DefaultOptions => _messageProcessor.DefaultOptions;
 
+    /// <summary>Whether a harness of the agent, or a part its definition names, uses the runtime's environment. A run of one that does not never opens it.</summary>
+    internal bool UsesEnvironment { get; set; }
+
+    /// <summary>The features of an environment that its harnesses cannot work without.</summary>
+    internal IReadOnlyList<string> NeedsOfEnvironment { get; set; } = [];
+
+    /// <summary>The environment a run works in, or null when the agent has no tools for one. A place the run names must exist either way.</summary>
+    private RuntimeEnvironment? EnvironmentFor(RunPlace place, AgentRunConfig run)
+    {
+        if (!UsesEnvironment && run.Environment?.NamesPlace() != true)
+            return null;
+        var environment = Runtime.Environments.For(place, Config!, Runtime.Composition);
+        return UsesEnvironment ? environment : null;
+    }
+
     internal void SetToolHarnessInspections(IReadOnlyList<AgentToolHarnessInspection> harnesses) =>
         _toolHarnessInspections = harnesses ?? throw new ArgumentNullException(nameof(harnesses));
 
@@ -2763,6 +2778,7 @@ internal sealed partial class Agent : IAsyncDisposable
             {
                 Admission = signal,
                 WhenBusy = options?.WhenBusy,
+                Limits = input.Limits ?? RunLimits.Current,
                 ResponseFormat = options?.ResponseFormat ?? input.ResponseFormat
             },
             cancellationToken);
@@ -3532,6 +3548,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 $"Input '{input.GetType().Name}' cannot invoke model tools and does not accept subagent run configuration.");
         }
         var runConfig = AgentRunConfigSnapshot.Capture(input.RunConfig, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        input.Limits?.ApplyTo(runConfig, Config?.Security);
         // A run that would widen what the agent narrowed (drop a permission decision, lift a sandbox denial, drop an excluded tool) is
         // refused when the run is captured, not when the setting is first read.
         _ = RunSections.Security.Resolve(Config?.Security, runConfig);
@@ -3745,6 +3762,9 @@ internal sealed partial class Agent : IAsyncDisposable
         errorScope ??= new TurnErrorScope(effectiveRunConfig);
         errorScope.RunConfig = effectiveRunConfig;
 
+        var place = effectiveRunConfig.Place = RunPlace.Of(effectiveRunConfig, Config?.Environment);
+        EnvironmentUse? environmentUse = null;
+
         try
         {
             // Emit MESSAGE TURN started event
@@ -3755,7 +3775,11 @@ internal sealed partial class Agent : IAsyncDisposable
             {
                 TraceId      = traceId,
                 SpanId       = turnSpanId,
-                ParentSpanId = null   // root span
+                ParentSpanId = null,  // root span
+                Security     = effectiveRunConfig.Security,
+                Environment  = EnvironmentSettings.LimitsOf(effectiveRunConfig.Environment),
+                // Also the default one, when the definition says another.
+                Place        = place == RunPlace.Default && RunPlace.OfAgent(Config?.Environment, null) == place ? null : place
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)
@@ -3926,6 +3950,34 @@ internal sealed partial class Agent : IAsyncDisposable
             var originalRuntimeInputs = newInputMessages
                 .Where(static message => message.GetSource() != AgentMessageSource.UserInput)
                 .ToArray();
+
+            var environment = EnvironmentFor(place, effectiveRunConfig);
+            beforeTurnContext.RuntimeCapabilities.Set(new AgentCompanions(Runtime, Config!, effectiveRunConfig));
+
+            IReadOnlyList<EnvironmentPartReplacedEvent> replacedParts = [];
+            if (environment is not null)
+                (environmentUse, replacedParts) = await environment.BindAsync(
+                    beforeTurnContext.RuntimeCapabilities,
+                    thread is null ? null : new ThreadKey(thread.SessionId, thread.Id),
+                    Config, NeedsOfEnvironment, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
+
+            foreach (var replaced in replacedParts)
+            {
+                await beforeTurnContext.PublishAsync(replaced, effectiveCancellationToken).ConfigureAwait(false);
+                await beforeTurnContext.NotifyAsync(
+                    new EnvironmentNotificationSource(replaced.PartKind, replaced.PartName),
+                    new ToolResultPayload(Text: replaced.PartKind switch
+                    {
+                        HPD.Environment.Contracts.EnvironmentPartKinds.Desktop =>
+                            "The desktop you worked on before ended, and you now have a new one. The windows and apps that were open are gone, and so is " +
+                            "what was not saved in one of its folders. Look at it again before you act on it.",
+                        HPD.Environment.Contracts.EnvironmentPartKinds.Service =>
+                            $"'{replaced.PartName}', which your tools used before, ended, and you now have a new one. What it had not saved is gone.",
+                        _ => "The sandbox you worked in before ended, and you now have a new one. Its folders are the same, but files outside them, " +
+                            "programs that were installed, and commands that were still running are gone. Work you had not saved in a folder must be done again.",
+                    }),
+                    new AgentNotificationDelivery { WhenIdle = AgentNotificationWhenIdle.NextTurn }).ConfigureAwait(false);
+            }
 
             await turnPipeline.ExecuteBeforeMessageTurnAsync(beforeTurnContext, effectiveCancellationToken);
             beforeTurnContext.RuntimeCapabilities.Seal();
@@ -5374,6 +5426,9 @@ internal sealed partial class Agent : IAsyncDisposable
 
                         // A terminating function still owns a tool result. Commit and emit it before stopping.
                         if (state.IsTerminated) break;
+
+                        if (environment is not null)
+                            await environment.ThrowIfLostAsync(agentContext.RuntimeCapabilities, Config, NeedsOfEnvironment, effectiveRunConfig, effectiveCancellationToken).ConfigureAwait(false);
                     }
                     else
                     {
@@ -5649,6 +5704,7 @@ internal sealed partial class Agent : IAsyncDisposable
                 toolHarnessDeactivationReason = ToolHarnessDeactivationReason.Cancelled;
             try { await toolHarnessExecutionScope.ReleaseForegroundAsync(toolHarnessDeactivationReason).ConfigureAwait(false); }
             catch (Exception ex) { cleanupFailures.Add(ex); }
+            environmentUse?.Dispose();
             _activeTurnCancellations.TryRemove(activeTurnId, out _);
             if (chatClientLease is not null)
                 try { await chatClientLease.DisposeAsync().ConfigureAwait(false); } catch (Exception ex) { cleanupFailures.Add(ex); }
@@ -6746,6 +6802,7 @@ internal sealed partial class Agent : IAsyncDisposable
         CancellationToken cancellationToken = default) where T : class
     {
         ArgumentNullException.ThrowIfNull(input);
+        input = input with { Limits = input.Limits ?? RunLimits.Current };
         StructuredResultEvent<T>? finalResult = null;
         StructuredOutputErrorEvent? outputError = null;
 
@@ -6841,7 +6898,9 @@ internal sealed partial class Agent : IAsyncDisposable
                     $"Event type {input.GetType().Name} cannot be used as structured agent input.");
         }
 
-        options ??= new AgentRunConfig();
+        // The caller's object is not ours to change.
+        options = AgentRunConfigSnapshot.Capture(options, _chatClientResolver.Composition) ?? new AgentRunConfig();
+        input.Limits?.ApplyTo(options, Config?.Security);
         options.StructuredOutput ??= new StructuredOutputOptions();
 
         return (messages, session, thread, options);
@@ -7598,7 +7657,7 @@ internal sealed partial class Agent : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "No session store configured. Use WithSessionStore() on AgentRuntimeBuilder to configure persistence.");
 
-        await store.SaveSessionAsync(session, cancellationToken);
+        await store.SaveSessionAsync(session, cancellationToken).ConfigureAwait(false);
 
         var descriptor = await store.GetThreadAsync(
             new ThreadKey(session.Id, thread.Id),

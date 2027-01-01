@@ -1,0 +1,7 @@
+<Project>
+  <!-- What runs sandboxes in a container or virtual machine, next to the app. -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../hpd-sandbox/**" Link="hpd-sandbox/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+</Project>

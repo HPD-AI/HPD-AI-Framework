@@ -4,18 +4,28 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
+using System.Text;
 using HPD.Environment.Virtualization.Apple.Authority;
 using HPD.Environment.Virtualization.Apple.Hosts;
 using HPD.Environment.Virtualization.Apple.Protocol;
+using HPD.Environment.Virtualization.Apple.Sandboxing;
 using HPD.Environment.Virtualization.Apple.State;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
+using HPD.Environment.Sandboxing;
+using HPD.Environment.Sandboxing.Container;
+using HPD.Environment.Sandboxing.Programs;
 
-public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IRetainedProcessProvider
+public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IRetainedProcessProvider, IProcessPortProvider
 {
-    private const int MaxReadOutputChunksPerCall = 1024;
+    /// <summary>How long one request may wait in the guest: the helper answers the next one only after it.</summary>
+    private static readonly TimeSpan LongestRequest = TimeSpan.FromMilliseconds(20);
+
+    /// <summary>How long nobody asks for output: at first, and when there has been none for a while.</summary>
+    private static readonly (TimeSpan Shortest, TimeSpan Longest)
+        Pauses = (TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(200)),
+        PausesOfOneThatAnswers = (TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(50));
 
     private static readonly SchemaVersion SchemaVersion = new("v1");
     private static readonly ResourceKind ProcessKind = new("process-invocation");
@@ -24,50 +34,22 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
     private readonly IAppleVirtualizationHelperClient _helper;
     private readonly AppleVirtualizationRuntimeHostProvider?
         _runtimeHostProvider;
-    private readonly ISandboxPlanner _sandboxPlanner;
-    private readonly ConcurrentDictionary<string, long> _lastOutputSequenceByProcess = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, AppleVirtualizationProcessHostRoute> _hostRouteByProcess = new(StringComparer.Ordinal);
+    private readonly SharedSandboxGuest? _shared;
+    private readonly ConcurrentDictionary<string, GuestProcess> _processes = new(StringComparer.Ordinal);
     private long _processSequence;
     private long _requestSequence;
     private long _stdinSequence;
 
     internal AppleVirtualizationProcessProvider(
         AppleVirtualizationProviderStateLedger ledger,
-        IAppleVirtualizationHelperClient helper)
-        : this(ledger, helper, new SandboxIsolationPlanner(), null)
-    {
-    }
-
-    internal AppleVirtualizationProcessProvider(
-        AppleVirtualizationProviderStateLedger ledger,
         IAppleVirtualizationHelperClient helper,
-        AppleVirtualizationRuntimeHostProvider runtimeHostProvider)
-        : this(
-            ledger,
-            helper,
-            new SandboxIsolationPlanner(),
-            runtimeHostProvider)
-    {
-    }
-
-    internal AppleVirtualizationProcessProvider(
-        AppleVirtualizationProviderStateLedger ledger,
-        IAppleVirtualizationHelperClient helper,
-        ISandboxPlanner sandboxPlanner)
-        : this(ledger, helper, sandboxPlanner, null)
-    {
-    }
-
-    internal AppleVirtualizationProcessProvider(
-        AppleVirtualizationProviderStateLedger ledger,
-        IAppleVirtualizationHelperClient helper,
-        ISandboxPlanner sandboxPlanner,
-        AppleVirtualizationRuntimeHostProvider? runtimeHostProvider)
+        AppleVirtualizationRuntimeHostProvider? runtimeHostProvider = null,
+        SharedSandboxGuest? shared = null)
     {
         _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
         _helper = helper ?? throw new ArgumentNullException(nameof(helper));
-        _sandboxPlanner = sandboxPlanner ?? throw new ArgumentNullException(nameof(sandboxPlanner));
         _runtimeHostProvider = runtimeHostProvider;
+        _shared = shared;
     }
 
     public ProviderId ProviderId => AppleVirtualizationProviderDescriptor.ProviderId;
@@ -76,6 +58,149 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         ProcessInvocationSpec spec,
         IProcessOutputSink? output = null,
         CancellationToken cancellationToken = default)
+    {
+        AppleVirtualizationProcessInvocationHandle handle = await StartUnlimitedAsync(spec, cancellationToken).ConfigureAwait(false);
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle.Handle);
+        if (!_processes.TryGetValue(entry.Resource.Id.Value, out GuestProcess? process))
+            return handle;
+        if (output is not null && !IsTerminal(entry.Status))
+            process.Delivery = DeliverAsync(entry, process, output);
+        if (spec.Policy.Timeout is { } timeout)
+            _ = EndAfterAsync(handle.Handle, process, timeout);
+        return handle;
+    }
+
+    /// <summary>Gives the output to the one who asked for it at the start. The process has to wait while that one does.</summary>
+    private async Task DeliverAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, IProcessOutputSink output)
+    {
+        await Task.Yield();
+        try
+        {
+            await foreach (ProcessOutputChunk chunk in ReadAsync(entry, process, CancellationToken.None).ConfigureAwait(false))
+            {
+                if (ShouldStream(process.Spec.Io, chunk.Stream))
+                    await output.OnOutputAsync(chunk, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The guest cannot be asked anymore; whoever waits for the process learns that.
+        }
+    }
+
+    /// <summary>Ends a process that runs for longer than it may, whether anybody waits for it or not.</summary>
+    private async Task EndAfterAsync(TargetHandle<ProcessInvocation> handle, GuestProcess process, TimeSpan timeout)
+    {
+        try
+        {
+            await Task.Delay(timeout, process.Finished).ConfigureAwait(false);
+            if (IsTerminal((await GetStatusAsync(handle, process.Finished).ConfigureAwait(false)).ProcessPhase))
+                return;
+            process.TimedOut = true;
+            await TryStopForRunCancellationAsync(ResolveProcess(handle), process.Spec.Policy.Stop, ProcessCompletionKind.TimedOut, default)
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
+        {
+            // It has ended, or the guest cannot be asked; whoever waits for the process learns that.
+        }
+    }
+
+    /// <summary>A process in the guest carries the connection, because nothing on this Mac reaches into the guest's network.</summary>
+    public async ValueTask<Stream> ConnectAsync(TargetHandle<ExecutionUnit> unit, int port, CancellationToken cancellationToken = default)
+    {
+        AppleVirtualizationLedgerLookup<AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus>> lookup = _ledger.TryGetExecutionUnit(unit);
+        if (!lookup.Succeeded)
+            throw ProcessDiagnostics.ToException(lookup.Diagnostic, "process.connect");
+        if (SandboxUnitExtension.TryRead(_ledger.TryGetExecutionUnitSpec(lookup.Entry!.Resource)) is null)
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "Only a process in a sandbox can offer ports.");
+
+        AppleVirtualizationProcessInvocationHandle handle = await StartUnlimitedAsync(
+            new ProcessInvocationSpec
+            {
+                Target = unit,
+                Command = new ProcessCommandSpec { FileName = SandboxPrograms.Run },
+                Io = new ProcessIoSpec
+                {
+                    StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream },
+                    StandardOutput = new ProcessOutputSpec { Stream = true },
+                    StandardError = new ProcessOutputSpec { Stream = true },
+                },
+            },
+            cancellationToken, new ConnectToSandbox { Sandbox = lookup.Entry.Resource.Id.Value, Port = port }).ConfigureAwait(false);
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle.Handle);
+        if (entry.Status.ProcessPhase == ProcessInvocationPhase.Failed)
+            throw SandboxPorts.NothingAnswers(port, reason: entry.Status.Diagnostics.LastOrDefault()?.Message);
+
+        GuestProcess process = Process(entry);
+        Interlocked.Increment(ref process.Readers);
+        ReadOnlyMemory<byte> rest = default;
+        var said = new StringBuilder();
+        var reason = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        return await SandboxPorts.AnsweredAsync(new CarriedConnection(ReadAsync, WriteAsync, CloseAsync), port, cancellationToken, reason.Task)
+            .ConfigureAwait(false);
+
+        async ValueTask<int> ReadAsync(Memory<byte> into, CancellationToken token)
+        {
+            while (rest.IsEmpty)
+            {
+                if (await NextOutputAsync(entry, process, token).ConfigureAwait(false) is not { } chunk)
+                {
+                    reason.TrySetResult(said.ToString());
+                    return 0;
+                }
+
+                if (chunk.Stream == ProcessOutputStream.Stderr)
+                    said.Append(Encoding.UTF8.GetString(chunk.Bytes.Span));
+                else
+                    rest = chunk.Bytes;
+            }
+
+            int size = Math.Min(rest.Length, into.Length);
+            rest[..size].CopyTo(into);
+            rest = rest[size..];
+            return size;
+        }
+
+        async ValueTask WriteAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+        {
+            try
+            {
+                await SendStdinAsync(entry, bytes, closeAfterWrite: false, token).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException error)
+            {
+                throw new IOException($"The connection to port {port} has ended.", error);
+            }
+        }
+
+        async Task CloseAsync()
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                Interlocked.Decrement(ref process.Readers);
+                try { await SendStdinAsync(entry, default, closeAfterWrite: true, limit.Token).ConfigureAwait(false); }
+                catch (InvalidOperationException)
+                {
+                    // It has ended already.
+                }
+
+                await WaitAsync(handle.Handle, limit.Token).ConfigureAwait(false);
+                await ReleaseAsync(entry.Resource, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
+            {
+                // The guest is gone or does not answer, and the process with it.
+            }
+        }
+    }
+
+    /// <summary>Starts a process without keeping it to its time.</summary>
+    /// <param name="connection">What the program that reaches into sandboxes is asked for instead of the command.</param>
+    private async ValueTask<AppleVirtualizationProcessInvocationHandle> StartUnlimitedAsync(
+        ProcessInvocationSpec spec, CancellationToken cancellationToken, ConnectToSandbox? connection = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
@@ -88,6 +213,9 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         }
 
         AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus> unit = unitLookup.Entry!;
+        ContainerSandboxRequest? sandbox = SandboxUnitExtension.TryRead(_ledger.TryGetExecutionUnitSpec(unit.Resource)) is { } options
+            ? connection ?? (ContainerSandboxRequest)SandboxCommand(unit.Resource.Id.Value, options, spec)
+            : null;
         string processId = "process-" + Interlocked.Increment(ref _processSequence).ToString(CultureInfo.InvariantCulture);
         ResourceMetadata<ProcessInvocation> metadata = CreateMetadata(unit.Resource.Scope, processId);
 
@@ -126,8 +254,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             return new AppleVirtualizationProcessInvocationHandle(this, entry.TargetHandle, entry.Resource, spec);
         }
 
-        SandboxPlanEnvelope? sandboxPlan = await CreateSandboxPlanAsync(spec, cancellationToken).ConfigureAwait(false);
-        _hostRouteByProcess[processId] = hostRoute!;
+        string? socket = sandbox is null ? null : await _shared!.EnsureAsync(hostRoute!, cancellationToken).ConfigureAwait(false);
+        _processes[processId] = new GuestProcess(hostRoute!, spec, sandbox as RunInSandbox);
 
         AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
             Request(AppleVirtualizationHelperOperation.ProcessStart) with
@@ -143,13 +271,16 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 {
                     ProcessId = processId,
                     UnitId = unit.Resource.Id.Value,
-                    Command = spec.Command,
+                    // A sandbox's command is in the first input of the program that carries it there.
+                    Command = sandbox is null
+                        ? spec.Command
+                        : new ProcessCommandSpec { FileName = SandboxPrograms.Run, Arguments = [socket!], WorkingDirectory = "/" },
                     Identity = spec.Identity,
                     Limits = spec.Limits,
-                    Io = spec.Io,
+                    Io = sandbox is null ? spec.Io : spec.Io with { StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream } },
                     Policy = spec.Policy,
-                    Isolation = spec.Isolation,
-                    SandboxPlan = sandboxPlan,
+                    Isolation = sandbox is null ? spec.Isolation : ProcessIsolationPolicy.Default,
+                    HoldOutput = true,
                     RequiredProjectionId = projection.ProjectionId,
                     RequiredProjectionGuestPath = projection.GuestPath,
                     RequireVerifiedProjection = projection.Required,
@@ -197,10 +328,17 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         entry = _ledger.UpsertProcessInvocation(metadata, running);
         _ledger.AttachProcessToExecutionUnit(unit.Resource, entry.Resource);
 
-        if (spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
+        ReadOnlyMemory<byte> inline = spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes ? spec.Io.StandardInput.InlineBytes : default;
+        if (sandbox is not null)
         {
-            await SendStdinAsync(entry, spec.Io.StandardInput.InlineBytes, closeAfterWrite: true, cancellationToken)
+            byte[] first = [.. sandbox.ToBytes(), .. inline.Span];
+            await SendStdinAsync(
+                    entry, first, closeAfterWrite: spec.Io.StandardInput.Kind is ProcessInputKind.None or ProcessInputKind.InlineBytes, cancellationToken)
                 .ConfigureAwait(false);
+        }
+        else if (spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
+        {
+            await SendStdinAsync(entry, inline, closeAfterWrite: true, cancellationToken).ConfigureAwait(false);
         }
 
         return new AppleVirtualizationProcessInvocationHandle(this, entry.TargetHandle, entry.Resource, spec);
@@ -227,31 +365,37 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             .ConfigureAwait(false);
     }
 
-    private async ValueTask<SandboxPlanEnvelope?> CreateSandboxPlanAsync(
-        ProcessInvocationSpec spec,
-        CancellationToken cancellationToken)
+    /// <summary>What a sandbox's process is asked to be. Throws for one that its sandbox cannot start.</summary>
+    private RunInSandbox SandboxCommand(string unit, SandboxUnitOptions options, ProcessInvocationSpec spec)
     {
-        if (spec.Isolation.Mode is not ProcessIsolationMode.Isolated)
-            return null;
-
-        return await _sandboxPlanner.PlanAsync(
-            spec,
-            new SandboxExecutionContext
-            {
-                HostPlatform = CurrentHostPlatform(),
-                ExecutionPlatform = new PlatformSpec("linux", RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()),
-                EnforcementLocation = SandboxEnforcementLocation.Guest,
-                Scope = spec.Target.Route.Scope,
-            },
-            cancellationToken).ConfigureAwait(false);
+        if (_shared is null)
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported, $"Sandboxes in a guest need the guest of an {nameof(AppleVirtualizationEnvironment)}.");
+        if (spec.Io.Terminal is not null || spec.Isolation.Interactive.AllowPty)
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "A process of a sandbox in a guest cannot have a terminal.");
+        if (spec.Identity is not null)
+            throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "Every process of a sandbox runs as the same user of the guest.");
+        if (spec.Command.FileName.Contains('\0') || spec.Command.Arguments.Any(argument => argument.Contains('\0')))
+            throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, "A command cannot contain NUL characters.");
+        string directory = spec.Command.WorkingDirectory ?? options.WorkingDirectory;
+        if (!directory.StartsWith('/') || directory.Contains('\0') || directory.Contains('\\'))
+            throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"'{directory}' is not a full path in the guest.");
+        if (spec.Command.Environment.Any(variable =>
+                variable.Key.Length == 0 || variable.Key.Contains('=') || variable.Key.Contains('\0') || variable.Value?.Contains('\0') == true))
+            throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, "An environment variable needs a name, and neither it nor its value a NUL character.");
+        return new RunInSandbox
+        {
+            Sandbox = unit,
+            Process = Guid.NewGuid().ToString("N"),
+            Rules = SandboxRules.ForProcess(
+                options.Rules, spec.Isolation.Mode is ProcessIsolationMode.Isolated ? SandboxIsolationCompiler.Compile(spec.Isolation) : null),
+            FileName = spec.Command.FileName,
+            Arguments = spec.Command.Arguments,
+            WorkingDirectory = directory,
+            Ports = spec.Ports,
+            Environment = spec.Command.Environment,
+        };
     }
-
-    private static PlatformSpec CurrentHostPlatform() =>
-        new(
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "windows" :
-            RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "macos" :
-            RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "linux" : "unknown",
-            RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant());
 
     public async ValueTask<ProcessInvocationResult> RunAsync(
         ProcessInvocationSpec spec,
@@ -262,33 +406,26 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         AppleVirtualizationProcessInvocationHandle? handle = null;
         try
         {
-            handle = (AppleVirtualizationProcessInvocationHandle)await StartAsync(spec, output, cancellationToken).ConfigureAwait(false);
+            handle = await StartUnlimitedAsync(spec, cancellationToken).ConfigureAwait(false);
 
             if (TryGetStoredResult(handle.Handle, out ProcessInvocationResult? stored))
             {
                 return stored;
             }
 
-            ProcessOutputCapture capture = new(spec.Io, spec.Policy.OutputDrainTimeout);
-            await foreach (ProcessOutputChunk chunk in ReadOutputAsync(handle.Handle, cancellationToken).ConfigureAwait(false))
+            // The time is that of the whole run, and most of it passes while the output is read.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (spec.Policy.Timeout is { } timeout)
+                limit.CancelAfter(timeout);
+            await foreach (ProcessOutputChunk chunk in ReadOutputAsync(handle.Handle, limit.Token).ConfigureAwait(false))
             {
-                ProcessOutputChunk normalized = capture.Record(chunk);
-                if (output is not null && ShouldStream(spec.Io, normalized.Stream))
+                if (output is not null && ShouldStream(spec.Io, chunk.Stream))
                 {
-                    await output.OnOutputAsync(normalized, cancellationToken).ConfigureAwait(false);
+                    await output.OnOutputAsync(chunk, limit.Token).ConfigureAwait(false);
                 }
             }
 
-            ProcessInvocationResult waited = await WaitAsync(handle.Handle, spec.Policy.Timeout, cancellationToken).ConfigureAwait(false);
-            ProcessInvocationResult result = waited with
-            {
-                Output = capture.HasEvents
-                    ? capture.ToOutput(waited.Output.OutputDrainTimedOut)
-                    : BoundStoredOutput(waited.Output, spec.Io),
-            };
-
-            UpdateResult(handle.Handle, result);
-            return result;
+            return await WaitAsync(handle.Handle, limit.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (handle is not null)
         {
@@ -306,6 +443,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             }
 
             ProcessInvocationResult result = FailedResult(entry, spec, completionKind, diagnostic);
+            if (Process(entry).Capture is { HasEvents: true } capture)
+                result = result with { Output = capture.ToOutput(outputDrainTimedOut: false) };
             Update(entry, entry.Status with
             {
                 Phase = ResourcePhase.Ready,
@@ -329,6 +468,18 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         if (IsTerminal(entry.Status))
         {
             throw ProcessDiagnostics.ToException(ProcessDiagnostics.AlreadyExited(entry.Resource.Id.Value, "process.signal"));
+        }
+
+        if (Process(entry).Sandbox is not null)
+        {
+            StopKind kind = signal.Name.ToUpperInvariant() switch
+            {
+                "KILL" or "SIGKILL" => StopKind.Kill,
+                "TERMINATE" or "TERM" or "SIGTERM" => StopKind.Graceful,
+                _ => throw new NotSupportedException("A process of a sandbox can only be asked to end or be ended."),
+            };
+            await StopInSandboxAsync(entry, kind, null, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
@@ -365,14 +516,6 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         TargetHandle<ProcessInvocation> process,
         CancellationToken cancellationToken = default)
     {
-        return await WaitAsync(process, timeout: null, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async ValueTask<ProcessInvocationResult> WaitAsync(
-        TargetHandle<ProcessInvocation> process,
-        TimeSpan? timeout,
-        CancellationToken cancellationToken)
-    {
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(process);
         if (entry.Status.Result is { } stored &&
             entry.Status.ProcessPhase is ProcessInvocationPhase.Failed or ProcessInvocationPhase.Exited or ProcessInvocationPhase.Stopped)
@@ -380,49 +523,10 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             return stored;
         }
 
+        GuestProcess guestProcess = Process(entry);
         AppleVirtualizationHelperEnvelope response;
-        DateTimeOffset? deadline = timeout is { } requestedTimeout
-            ? DateTimeOffset.UtcNow + requestedTimeout
-            : null;
-        bool firstWaitRequest = true;
-        while (true)
+        for (var pause = new GuestProcessRequests.Pause(); ; await pause.WaitAsync(cancellationToken).ConfigureAwait(false))
         {
-            TimeSpan requestTimeout = TimeSpan.FromSeconds(25);
-            if (deadline is { } value)
-            {
-                TimeSpan remaining = firstWaitRequest &&
-                    timeout is { } initialTimeout
-                        ? initialTimeout
-                        : value - DateTimeOffset.UtcNow;
-                if (remaining <= TimeSpan.Zero)
-                {
-                    Diagnostic timeoutDiagnostic =
-                        ProcessDiagnostics.RunTimedOut(
-                            entry.Resource.Id.Value,
-                            timeout);
-                    ProcessInvocationResult timedOut = FailedResult(
-                        entry,
-                        null,
-                        ProcessCompletionKind.TimedOut,
-                        timeoutDiagnostic);
-                    Update(entry, entry.Status with
-                    {
-                        Phase = ResourcePhase.Ready,
-                        ProcessPhase = ProcessInvocationPhase.Stopped,
-                        IoState = ProcessIoState.Closed,
-                        Result = timedOut,
-                        Diagnostics = AppendDiagnostic(
-                            entry.Status.Diagnostics,
-                            timeoutDiagnostic),
-                        ExitedAt = timedOut.ExitedAt,
-                        LastTransitionAt = DateTimeOffset.UtcNow,
-                    });
-                    return timedOut;
-                }
-                requestTimeout = remaining < requestTimeout
-                    ? remaining
-                    : requestTimeout;
-            }
             response = await _helper.SendAsync(
                 Request(AppleVirtualizationHelperOperation.ProcessWait) with
                 {
@@ -436,11 +540,10 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                     ProcessLifecycleRequest = new AppleVirtualizationProcessLifecycleRequest
                     {
                         ProcessId = entry.Resource.Id.Value,
-                        Timeout = requestTimeout,
+                        Timeout = LongestRequest,
                     },
                 },
                 cancellationToken).ConfigureAwait(false);
-            firstWaitRequest = false;
 
             if (response.ResponseStatus !=
                     AppleVirtualizationHelperResponseStatus.Error)
@@ -451,10 +554,17 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             Diagnostic diagnostic = ProcessDiagnostics.ToDiagnostic(
                 response.Error,
                 "process.wait");
-            if (diagnostic.Code.Value is
-                "AppleVirtualization.GuestAgentProcessWaitTimeout" or
-                "AppleVirtualization.GuestAgentProcessReadFailed")
+            // An answer that was lost can be asked for again.
+            if (diagnostic.Code.Value == "AppleVirtualization.GuestAgentProcessReadFailed")
             {
+                continue;
+            }
+
+            if (diagnostic.Code.Value == "AppleVirtualization.GuestAgentProcessWaitTimeout")
+            {
+                // It may be waiting for someone to take its output, and nobody else does.
+                if (guestProcess.Readers == 0)
+                    await TakeOutputAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -474,6 +584,40 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         AppleVirtualizationProcessStatusResponse? status = response.ProcessStatusResponse;
         ProcessInvocationResult result = status?.Result ?? CompletedResult(entry, status);
+        // The result holds only the beginning of a long output.
+        if (guestProcess.Capture.HasEvents || result.Output.Stdout.Truncated || result.Output.Stderr.Truncated)
+        {
+            long ended = System.Environment.TickCount64;
+            while (!guestProcess.OutputEnded &&
+                System.Environment.TickCount64 - ended <= guestProcess.Spec.Policy.OutputDrainTimeout.TotalMilliseconds)
+                await TakeOutputAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (guestProcess.Delivery is { } delivery)
+        {
+            try { await delivery.WaitAsync(guestProcess.Spec.Policy.OutputDrainTimeout, cancellationToken).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                // The one who asked for the output does not take it.
+            }
+        }
+
+        guestProcess.Finish();
+        if (guestProcess.TimedOut)
+        {
+            result = result with
+            {
+                CompletionKind = ProcessCompletionKind.TimedOut,
+                ExitCode = null,
+            };
+        }
+
+        result = result with
+        {
+            Output = guestProcess.Capture.HasEvents
+                ? guestProcess.Capture.ToOutput(result.Output.OutputDrainTimedOut || !guestProcess.OutputEnded)
+                : BoundStoredOutput(result.Output, guestProcess.Spec.Io),
+        };
         ProcessInvocationPhase phase = CompletionToPhase(result.CompletionKind, status?.ProcessPhase);
         ResourcePhase resourcePhase = phase == ProcessInvocationPhase.Failed ? ResourcePhase.Failed : ResourcePhase.Ready;
 
@@ -508,50 +652,101 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(process);
-        string processId = entry.Resource.Id.Value;
-        long afterSequence = _lastOutputSequenceByProcess.GetOrAdd(processId, 0);
-        AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
-            Request(AppleVirtualizationHelperOperation.ProcessReadOutput) with
-            {
-                ResourceKind = ProcessKind,
-                ResourceId = processId,
-                ResourceScope = entry.Resource.Scope,
-                ResourceGeneration = entry.Resource.Generation,
-                ProviderHandle = entry.ProviderHandle,
-                ProviderGeneration = _ledger.ProviderGeneration,
-                ProcessHost = Route(entry),
-                ProcessLifecycleRequest = new AppleVirtualizationProcessLifecycleRequest
-                {
-                    ProcessId = processId,
-                    AfterOutputSequence = afterSequence == 0 ? null : afterSequence,
-                    OutputLimit = MaxReadOutputChunksPerCall,
-                },
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        ThrowIfHelperError(response, "process.readOutput");
-
-        int emitted = 0;
-        if (TryCreateOutputChunk(entry, response.ProcessOutputEvent, out ProcessOutputChunk responseChunk))
+        GuestProcess guestProcess = Process(entry);
+        if (guestProcess.Delivery is { } delivery)
         {
-            RecordLastOutputSequence(processId, responseChunk.Sequence);
-            emitted++;
-            yield return responseChunk;
+            await delivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+            yield break;
         }
 
-        await foreach (AppleVirtualizationHelperEnvelope helperEvent in _helper
-            .ReadEventsAsync(cancellationToken)
-            .ConfigureAwait(false))
+        await foreach (ProcessOutputChunk chunk in ReadAsync(entry, guestProcess, cancellationToken).ConfigureAwait(false))
+            yield return chunk;
+    }
+
+    private async IAsyncEnumerable<ProcessOutputChunk> ReadAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry,
+        GuestProcess process,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref process.Readers);
+        try
         {
-            if (emitted >= MaxReadOutputChunksPerCall)
-                break;
-            if (!TryCreateOutputChunk(entry, helperEvent.ProcessOutputEvent, out ProcessOutputChunk outputChunk))
-            {
+            while (await NextOutputAsync(entry, process, cancellationToken).ConfigureAwait(false) is { } chunk)
+                yield return chunk;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref process.Readers);
+        }
+    }
+
+    /// <summary>Waits for the next piece of output, or for the end of it: null.</summary>
+    private async ValueTask<ProcessOutputChunk?> NextOutputAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, CancellationToken cancellationToken)
+    {
+        (TimeSpan shortest, TimeSpan longest) = process.Spec.Io.StandardInput.Kind == ProcessInputKind.Stream ? PausesOfOneThatAnswers : Pauses;
+        TimeSpan pause = shortest;
+        while (true)
+        {
+            // In this order: the last piece is there before the end is.
+            bool ended = process.OutputEnded;
+            if (process.Unread.TryDequeue(out ProcessOutputChunk chunk))
+                return chunk;
+            if (ended)
+                return null;
+            await TakeOutputAsync(entry, process, cancellationToken).ConfigureAwait(false);
+            if (!process.Unread.IsEmpty || process.OutputEnded)
                 continue;
+            // Whoever has just written usually waits for an answer.
+            pause = await process.Wrote.WaitAsync(pause, cancellationToken).ConfigureAwait(false) ? shortest
+                : pause * 1.5 < longest ? pause * 1.5 : longest;
+        }
+    }
+
+    /// <summary>Takes the next piece of output from the guest, which then forgets it.</summary>
+    private async ValueTask TakeOutputAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry,
+        GuestProcess process,
+        CancellationToken cancellationToken)
+    {
+        await process.Output.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (process.OutputEnded)
+                return;
+            AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
+                Request(AppleVirtualizationHelperOperation.ProcessReadOutput) with
+                {
+                    ResourceKind = ProcessKind,
+                    ResourceId = entry.Resource.Id.Value,
+                    ResourceScope = entry.Resource.Scope,
+                    ResourceGeneration = entry.Resource.Generation,
+                    ProviderHandle = entry.ProviderHandle,
+                    ProviderGeneration = _ledger.ProviderGeneration,
+                    ProcessHost = process.Route,
+                    ProcessLifecycleRequest = new AppleVirtualizationProcessLifecycleRequest
+                    {
+                        ProcessId = entry.Resource.Id.Value,
+                        AfterOutputSequence = process.LastSequence,
+                    },
+                },
+                cancellationToken).ConfigureAwait(false);
+
+            ThrowIfHelperError(response, "process.readOutput");
+            if (TryCreateOutputChunk(entry, response.ProcessOutputEvent, out ProcessOutputChunk chunk))
+            {
+                process.LastSequence = chunk.Sequence;
+                process.Unread.Enqueue(process.Capture.Record(chunk));
+                process.OutputEnded = (chunk.Flags & ProcessOutputChunkFlags.Final) != 0;
             }
-            RecordLastOutputSequence(processId, outputChunk.Sequence);
-            emitted++;
-            yield return outputChunk;
+            else
+            {
+                process.OutputEnded = response.ProcessStatusResponse is not { } status || IsTerminal(status.ProcessPhase);
+            }
+        }
+        finally
+        {
+            process.Output.Release();
         }
     }
 
@@ -614,20 +809,21 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             });
         ValidateObservedIdentity(entry, response, status);
 
+        if (IsTerminal(status.ProcessPhase))
+        {
+            // It alone knows the whole result: what the guest reports here holds only the beginning of a long output.
+            await WaitAsync(process, cancellationToken).ConfigureAwait(false);
+            return ResolveProcess(process).Status;
+        }
+
         ProcessInvocationStatus observed = entry.Status with
         {
-            Phase = status.ProcessPhase == ProcessInvocationPhase.Failed
-                ? ResourcePhase.Failed
-                : ResourcePhase.Ready,
+            Phase = ResourcePhase.Ready,
             ProcessPhase = status.ProcessPhase,
             IoState = status.IoState,
             ProviderProcessId = status.ProviderProcessId,
             SystemProcessId = status.SystemProcessId,
-            Result = status.Result ?? entry.Status.Result,
             Conditions = status.Conditions,
-            ExitedAt = IsTerminal(status.ProcessPhase)
-                ? status.Result?.ExitedAt ?? entry.Status.ExitedAt ?? DateTimeOffset.UtcNow
-                : entry.Status.ExitedAt,
             LastTransitionAt = DateTimeOffset.UtcNow,
         };
         Update(entry, observed);
@@ -642,6 +838,12 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(process);
         if (IsTerminal(entry.Status))
         {
+            return;
+        }
+
+        if (await StopInSandboxAsync(entry, request.Kind, request.GracePeriod, cancellationToken).ConfigureAwait(false))
+        {
+            Update(entry, entry.Status with { ProcessPhase = ProcessInvocationPhase.Stopping, LastTransitionAt = DateTimeOffset.UtcNow });
             return;
         }
 
@@ -702,8 +904,11 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                     Message = $"Process '{process.Id.Value}' must stop before its retained resource can be released.",
                 });
         }
-        _lastOutputSequenceByProcess.TryRemove(process.Id.Value, out _);
-        _hostRouteByProcess.TryRemove(process.Id.Value, out _);
+        if (_processes.TryRemove(process.Id.Value, out GuestProcess? released))
+        {
+            released.Finish();
+        }
+
         _ledger.RemoveProcessInvocation(process);
         return ValueTask.CompletedTask;
     }
@@ -722,7 +927,7 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         AppleVirtualizationHelperOperation operation = closeAfterWrite && bytes.IsEmpty
             ? AppleVirtualizationHelperOperation.ProcessCloseStdin
             : AppleVirtualizationHelperOperation.ProcessStdin;
-        AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
+        AppleVirtualizationHelperEnvelope response = await GuestProcessRequests.SendInputAsync(bytes, closeAfterWrite, (piece, close, token) => _helper.SendAsync(
             Request(operation) with
             {
                 ResourceKind = ProcessKind,
@@ -731,21 +936,23 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 ResourceGeneration = entry.Resource.Generation,
                 ProviderHandle = entry.ProviderHandle,
                 ProviderGeneration = _ledger.ProviderGeneration,
-                ProcessHost = Route(entry),
+                ProcessHost = Process(entry).Route,
                 ProcessStdinRequest = new AppleVirtualizationProcessStdinRequest
                 {
                     ProcessId = entry.Resource.Id.Value,
-                    Bytes = bytes,
-                    CloseAfterWrite = closeAfterWrite,
+                    Bytes = piece,
+                    CloseAfterWrite = close,
                     Sequence = Interlocked.Increment(ref _stdinSequence),
                 },
-            },
-            cancellationToken).ConfigureAwait(false);
+            }, token), cancellationToken).ConfigureAwait(false);
 
         if (TryHandleHelperError(entry, response, AppleVirtualizationHelperOperationNames.ToWireName(operation), out Diagnostic? diagnostic))
         {
             throw ProcessDiagnostics.ToException(diagnostic);
         }
+
+        if (Process(entry).Wrote is { CurrentCount: 0 } wrote)
+            wrote.Release();
     }
 
     private async ValueTask TryStopForRunCancellationAsync(
@@ -760,10 +967,11 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         }
 
         _ = cancellationToken;
-        using CancellationTokenSource stopCts = new(policy.GracePeriod);
-        stopCts.CancelAfter(policy.GracePeriod);
+        using CancellationTokenSource stopCts = new(policy.GracePeriod + TimeSpan.FromSeconds(5));
         try
         {
+            if (await StopInSandboxAsync(entry, policy.Kind, policy.GracePeriod, stopCts.Token).ConfigureAwait(false))
+                return;
             AppleVirtualizationHelperEnvelope response = await _helper.SendAsync(
                 Request(AppleVirtualizationHelperOperation.ProcessStop) with
                 {
@@ -784,10 +992,27 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
             _ = TryHandleHelperError(entry, response, "process.stop", out _);
         }
-        catch (OperationCanceledException)
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
         {
             // Cancellation already owns the final RunAsync result; stop failure is represented by that result.
         }
+    }
+
+    /// <summary>
+    /// Stops a sandbox's process and all it started. False for a process that is in no sandbox: ending the program that carries a command into
+    /// one would leave the command running.
+    /// </summary>
+    private async ValueTask<bool> StopInSandboxAsync(
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, StopKind kind, TimeSpan? gracePeriod,
+        CancellationToken cancellationToken)
+    {
+        if (Process(entry) is not { Sandbox: { } sandbox } process)
+            return false;
+        var grace = SandboxRules.Grace(kind, gracePeriod);
+        await _shared!.RequestAsync(
+            process.Route, new StopInSandbox { Sandbox = sandbox.Sandbox, Process = sandbox.Process, Grace = grace },
+            (grace ?? TimeSpan.Zero) + TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> ResolveProcess(
@@ -801,18 +1026,6 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         }
 
         return lookup.Entry!;
-    }
-
-    private void UpdateResult(TargetHandle<ProcessInvocation> handle, ProcessInvocationResult result)
-    {
-        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle);
-        Update(entry, entry.Status with
-        {
-            Result = result,
-            ProcessPhase = CompletionToPhase(result.CompletionKind, entry.Status.ProcessPhase),
-            ExitedAt = result.ExitedAt ?? entry.Status.ExitedAt,
-            LastTransitionAt = DateTimeOffset.UtcNow,
-        });
     }
 
     private AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> Update(
@@ -838,6 +1051,12 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         projection = ResolveProjectionRequirement(unit, spec.Command.WorkingDirectory);
         hostRoute = null;
 
+        if (spec.Isolation.Mode is ProcessIsolationMode.Isolated &&
+            SandboxUnitExtension.TryRead(_ledger.TryGetExecutionUnitSpec(unit.Resource)) is null)
+        {
+            return ProcessDiagnostics.IsolationNeedsSandbox(unit.Resource.Id.Value);
+        }
+
         if (unit.Status.Phase != ResourcePhase.Ready ||
             (unit.Status.UnitPhase != ExecutionUnitPhase.Ready && unit.Status.UnitPhase != ExecutionUnitPhase.Running))
         {
@@ -862,17 +1081,7 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
             {
                 return ProcessDiagnostics.GuestNotReady(unit.Resource.Id.Value, spec.Command.FileName);
             }
-            (string? guestBootId, ulong guestBootGeneration) =
-                ParseGuestBootGeneration(host.Generations.GuestBootGeneration);
-            hostRoute = new AppleVirtualizationProcessHostRoute
-            {
-                HostId = assignedHost.Id.Value,
-                HostStartGeneration = checked((ulong)(host.Generations.HostStartGeneration?.Value ?? 0)),
-                GuestBootId = guestBootId,
-                GuestBootGeneration = guestBootGeneration,
-                GuestAgentGeneration = checked((ulong)(
-                    host.Generations.GuestAgentGeneration?.Value ?? 0)),
-            };
+            hostRoute = GuestProcessRequests.Route(assignedHost, host.Generations);
         }
 
         if (projection.Required && !projection.Verified)
@@ -892,30 +1101,17 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
     }
 
     private AppleVirtualizationProcessHostRoute Route(
-        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry) =>
-        _hostRouteByProcess.TryGetValue(entry.Resource.Id.Value, out AppleVirtualizationProcessHostRoute? route)
-            ? route
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry) => Process(entry).Route;
+
+    private GuestProcess Process(AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry) =>
+        _processes.TryGetValue(entry.Resource.Id.Value, out GuestProcess? process)
+            ? process
             : throw ProcessDiagnostics.ToException(new Diagnostic
             {
                 Code = new DiagnosticCode("AppleVirtualization.ProcessHostRouteMissing"),
                 Message = $"Process '{entry.Resource.Id.Value}' has no accepted runtime-host route.",
                 Severity = DiagnosticSeverity.Error,
             });
-
-    private static (string? GuestBootId, ulong Generation) ParseGuestBootGeneration(
-        GuestBootGeneration? generation)
-    {
-        string? value = generation?.Value;
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return (null, 0);
-        }
-        int separator = value.LastIndexOf(':');
-        string numeric = separator >= 0 ? value[(separator + 1)..] : value;
-        return ulong.TryParse(numeric, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsed)
-            ? (separator > 0 ? value[..separator] : null, parsed)
-            : (null, 0);
-    }
 
     private Diagnostic? ValidateAuthorityBindings(
         AppleVirtualizationLedgerEntry<ExecutionUnit, ExecutionUnitStatus> unit,
@@ -1265,14 +1461,6 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         return true;
     }
 
-    private void RecordLastOutputSequence(string processId, long sequence)
-    {
-        _lastOutputSequenceByProcess.AddOrUpdate(
-            processId,
-            sequence,
-            (_, current) => sequence > current ? sequence : current);
-    }
-
     private static IReadOnlyList<Diagnostic> AppendDiagnostic(IReadOnlyList<Diagnostic> existing, Diagnostic diagnostic)
     {
         Diagnostic[] diagnostics = new Diagnostic[existing.Count + 1];
@@ -1375,6 +1563,43 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         {
             throw ProcessDiagnostics.ToException(ProcessDiagnostics.ToDiagnostic(response.Error, operation));
         }
+    }
+
+    /// <summary>What is known of a process while it runs, besides its status.</summary>
+    private sealed class GuestProcess(AppleVirtualizationProcessHostRoute route, ProcessInvocationSpec spec, RunInSandbox? sandbox)
+    {
+        public AppleVirtualizationProcessHostRoute Route => route;
+        public ProcessInvocationSpec Spec => spec;
+
+        /// <summary>What it is in its sandbox, or null for one that is in none.</summary>
+        public RunInSandbox? Sandbox => sandbox;
+
+        /// <summary>Held by whoever takes output from the guest.</summary>
+        public SemaphoreSlim Output { get; } = new(1, 1);
+
+        /// <summary>How many are reading. They set the pace: a command waits when nobody takes its output.</summary>
+        public int Readers;
+
+        /// <summary>It got input.</summary>
+        public SemaphoreSlim Wrote { get; } = new(0);
+
+        /// <summary>Ends when all output was given to the one who asked for it at the start; null when nobody did.</summary>
+        public Task? Delivery { get; set; }
+
+        public ConcurrentQueue<ProcessOutputChunk> Unread { get; } = new();
+        public ProcessOutputCapture Capture { get; } = new(spec.Io, spec.Policy.OutputDrainTimeout);
+        public long? LastSequence { get; set; }
+        public volatile bool OutputEnded;
+
+        /// <summary>It was ended because its time was over.</summary>
+        public volatile bool TimedOut;
+
+        private readonly CancellationTokenSource _finished = new();
+
+        /// <summary>Cancelled when its result is known.</summary>
+        public CancellationToken Finished => _finished.Token;
+
+        public void Finish() => _finished.Cancel();
     }
 
     private sealed class ProcessOutputCapture
@@ -1543,6 +1768,16 @@ internal static class ProcessDiagnostics
     private static readonly DiagnosticCode RunCancelledCode = new("AppleVirtualization.ProcessRunCancelled");
     private static readonly DiagnosticCode RunTimedOutCode = new("AppleVirtualization.ProcessRunTimedOut");
     private static readonly DiagnosticCode AlreadyExitedCode = new("AppleVirtualization.ProcessAlreadyExited");
+
+    public static Diagnostic IsolationNeedsSandbox(string unitId) =>
+        new()
+        {
+            Severity = DiagnosticSeverity.Error,
+            Code = new DiagnosticCode("AppleVirtualization.ProcessIsolationUnsupported"),
+            Message = $"Execution unit '{unitId}' is no sandbox, so nothing in the guest would keep the process to its limits.",
+            ProviderId = AppleVirtualizationProviderDescriptor.ProviderId,
+            TargetPath = "process.isolation",
+        };
 
     public static Diagnostic GuestNotReady(string unitId, string command) =>
         new()

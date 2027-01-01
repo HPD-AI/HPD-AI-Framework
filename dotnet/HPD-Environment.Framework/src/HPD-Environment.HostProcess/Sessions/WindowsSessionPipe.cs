@@ -39,10 +39,24 @@ internal static partial class WindowsSessionPipe
 
     /// <summary>
     /// The launcher's loop: serves the pipe until cancelled, each connection on its own task, after the peer check.
-    /// <paramref name="serve"/> runs one connection (<see cref="SessionLauncherServer.RunAsync"/>).
+    /// <paramref name="serve"/> runs one connection (<see cref="SessionLauncherServer.RunAsync"/>). When the loop ends it ends
+    /// its connections and waits for them, so that nothing holds the pipe's name afterwards.
     /// </summary>
-    public static async Task ServeAsync(string account, IReadOnlyCollection<SecurityIdentifier> allowed, Func<Stream, Func<bool>, Task> serve,
-        Action<string> log, CancellationToken ct)
+    public static async Task ServeAsync(string account, IReadOnlyCollection<SecurityIdentifier> allowed,
+        Func<Stream, Func<bool>, CancellationToken, Task> serve, Action<string> log, CancellationToken ct)
+    {
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var connections = new List<Task>();
+        try { await AcceptAsync(account, allowed, serve, log, connections, ending.Token).ConfigureAwait(false); }
+        finally
+        {
+            await ending.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(connections).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task AcceptAsync(string account, IReadOnlyCollection<SecurityIdentifier> allowed,
+        Func<Stream, Func<bool>, CancellationToken, Task> serve, Action<string> log, List<Task> connections, CancellationToken ct)
     {
         var agent = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("The launcher's account has no SID.");
         var security = Security(agent, allowed);
@@ -54,9 +68,16 @@ internal static partial class WindowsSessionPipe
             var server = NamedPipeServerStreamAcl.Create(Name(account), PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
                 PipeTransmissionMode.Byte, options, 0, 0, security);
             first = false;
-            try { await server.WaitForConnectionAsync(ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { await server.DisposeAsync().ConfigureAwait(false); return; }
-            _ = Task.Run(async () =>
+            try { await WaitForClientAsync(server, ct).ConfigureAwait(false); }
+            catch (Exception e)
+            {
+                await server.DisposeAsync().ConfigureAwait(false);
+                if (e is OperationCanceledException) return;
+                throw;
+            }
+
+            connections.RemoveAll(static connection => connection.IsCompleted);
+            connections.Add(Task.Run(async () =>
             {
                 await using (server)
                 {
@@ -68,10 +89,29 @@ internal static partial class WindowsSessionPipe
                         log($"refused a connection from {peer?.Value ?? $"an unknown user (error {error})"}");
                         return false;
                     }
-                    try { await serve(server, Admit).ConfigureAwait(false); }
+                    try { await serve(server, Admit, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
                     catch (Exception e) { log($"{e.GetType().Name}: {e.Message}"); }
                 }
-            }, CancellationToken.None);
+            }, CancellationToken.None));
+        }
+    }
+
+    /// <summary>
+    /// Waits for a client that is still there. One can connect as soon as the pipe exists, and be gone before anybody waits for
+    /// it. Windows then reports an error, which must not end the launcher, and wants the pipe disconnected before the next client.
+    /// </summary>
+    private static async Task WaitForClientAsync(NamedPipeServerStream server, CancellationToken ct)
+    {
+        const int ClientHasLeft = unchecked((int)0x800700E8); // ERROR_NO_DATA
+        while (true)
+        {
+            try
+            {
+                await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                return;
+            }
+            catch (IOException e) when (e.HResult == ClientHasLeft && DisconnectNamedPipe(server.SafePipeHandle)) { }
         }
     }
 
@@ -141,6 +181,10 @@ internal static partial class WindowsSessionPipe
         }
         finally { CloseHandle(token); }
     }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DisconnectNamedPipe(Microsoft.Win32.SafeHandles.SafePipeHandle pipe);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using HPD.Agent;
-using HPD.Agent.Sandbox;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.Middleware;
 using HPD.Environment.Contracts;
@@ -23,7 +22,7 @@ public partial class CodingToolHarness
     /// <summary>
     /// Lists files and folders under a directory as a bounded XML fragment.
     /// </summary>
-    [AIFunction]
+    [AIFunction(ReadOnly = true, Replay = ReplayPolicy.Idempotent)]
     [RequiresPermission]
     [Description("Lists files and folders under a directory. Use this to understand project structure before reading specific files. Directories end with '/'. Use typed parameters for common ls/find behavior: includeHidden for hidden entries, includeMetadata for size and timestamps, kind for files/directories, maxDepth for bounded recursive tree views, and sortBy/sortDirection for ordering. Prefer GlobSearch for filename patterns and Grep for content search.")]
     public async Task<string> ListDirectory(

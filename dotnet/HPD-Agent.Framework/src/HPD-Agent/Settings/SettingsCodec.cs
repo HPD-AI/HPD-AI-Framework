@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent;
 
@@ -60,6 +61,45 @@ public static class SettingsCodecs
     public static SettingsCodec<TimeSpan> TimeSpan { get; } = new(
         (e, path) => e.ValueKind == JsonValueKind.String && System.TimeSpan.TryParseExact(e.GetString(), "c", CultureInfo.InvariantCulture, out var v) ? v : throw Invalid(path),
         (w, v) => w.WriteStringValue(v.ToString("c", CultureInfo.InvariantCulture)), () => new JsonObject { ["type"] = "string", ["format"] = "duration" });
+
+    /// <summary>The folders an agent may use: one access for all of them, or an access per folder name.</summary>
+    public static SettingsCodec<AgentFileAccess> FileAccess { get; } = new(
+        (e, path) => ReadWith(e, path, FileAccessConverter),
+        (w, v) => FileAccessConverter.Write(w, v, ConverterOptions),
+        () => new JsonObject
+        {
+            ["oneOf"] = new JsonArray(FolderAccessSchema(),
+                new JsonObject { ["type"] = "object", ["additionalProperties"] = FolderAccessSchema() }),
+        });
+
+    /// <summary>The names of the services an agent may use.</summary>
+    public static SettingsCodec<AgentServiceNames> ServiceNames { get; } = new(
+        (e, path) => ReadWith(e, path, ServiceNamesConverter),
+        (w, v) => ServiceNamesConverter.Write(w, v, ConverterOptions),
+        () => new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } });
+
+    /// <summary>A desktop: <c>false</c>, <c>true</c> for the default one, or a name.</summary>
+    public static SettingsCodec<AgentDesktopChoice> DesktopChoice { get; } = new(
+        (e, path) => ReadWith(e, path, DesktopChoiceConverter),
+        (w, v) => DesktopChoiceConverter.Write(w, v, ConverterOptions),
+        () => new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" }, new JsonObject { ["type"] = "string" }) });
+
+    // The converters do not read their options; the default ones need code generated while running.
+    private static JsonSerializerOptions ConverterOptions { get; } = new();
+    private static AgentFileAccessJsonConverter FileAccessConverter { get; } = new();
+    private static AgentDesktopChoiceJsonConverter DesktopChoiceConverter { get; } = new();
+    private static AgentServiceNamesJsonConverter ServiceNamesConverter { get; } = new();
+
+    private static JsonObject FolderAccessSchema() =>
+        new() { ["type"] = "string", ["enum"] = new JsonArray("none", "readOnly", "readWrite") };
+
+    private static V ReadWith<V>(JsonElement element, string path, System.Text.Json.Serialization.JsonConverter<V> converter)
+    {
+        var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(element.GetRawText()));
+        reader.Read();
+        try { return converter.Read(ref reader, typeof(V), ConverterOptions)!; }
+        catch (JsonException exception) { throw Settings.Error("override_invalid_value", path, $"{path}: {exception.Message}"); }
+    }
 
     /// <summary>An enum written by camel-case member name; numbers are refused and names match in any letter case.</summary>
     public static SettingsCodec<E> Enum<E>() where E : struct, Enum => new(

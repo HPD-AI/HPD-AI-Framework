@@ -22,14 +22,38 @@ public readonly record struct CallVideoState
     public bool CanSend { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether a server holds the peer's picture back, such as for bandwidth. The peer has not
-    /// stopped sending: what has arrived stays. False whenever <see cref="CanReceive"/> is.
+    /// Gets why the peer's picture stands still. <see cref="VideoPause.Off"/> exactly when <see cref="CanReceive"/> is false.
     /// </summary>
-    public bool IsReceivePaused { get; init; }
+    public VideoPause ReceivePause { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether no picture can leave now, for whatever reason, so that rendering one is wasted
-    /// work. True whenever <see cref="CanSend"/> is false.
+    /// Gets why no picture can leave now, so that rendering one is wasted work. <see cref="VideoPause.Off"/> whenever
+    /// <see cref="CanSend"/> is false, and while the call is not connected.
     /// </summary>
-    public bool IsSendPaused { get; init; }
+    public VideoPause SendPause { get; init; }
+}
+
+/// <summary>
+/// Why a picture stands still, as <see cref="CallVideoState.ReceivePause"/> and <see cref="CallVideoState.SendPause"/> say.
+/// Several reasons may hold at once; the state shows the first of them in the order declared here.
+/// </summary>
+public enum VideoPause
+{
+    /// <summary>Nothing holds the picture back.</summary>
+    None,
+
+    /// <summary>The direction does not run: the peer sends or takes nothing, it failed, or the call is not connected.</summary>
+    Off,
+
+    /// <summary>Receiving: this side paused it (<see cref="CallVideo.ReceiveRequest"/>). Sending: the peer paused it.</summary>
+    Requested,
+
+    /// <summary>Receiving only: nobody reads it here.</summary>
+    NotRead,
+
+    /// <summary>Sending only: nobody in the room looks at it.</summary>
+    NotWatched,
+
+    /// <summary>Receiving: a server holds it back. Sending: the link carries none of the sizes that are wanted.</summary>
+    Bandwidth
 }

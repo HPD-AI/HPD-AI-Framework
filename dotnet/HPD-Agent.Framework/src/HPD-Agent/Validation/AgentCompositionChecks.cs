@@ -1,4 +1,6 @@
+using System.Text.Json;
 using HPD.Agent.Providers;
+using HPD.Environment.Contracts;
 
 namespace HPD.Agent.Validation;
 
@@ -16,6 +18,7 @@ internal static class AgentCompositionChecks
         CheckProviders(config, composition, errors);
         CheckHarnesses(config, composition, errors);
         CheckMiddleware(config, composition, errors);
+        CheckEnvironment(config, config.Environment ?? new EnvironmentSettings(), composition, errors);
     }
 
     private static void CheckProviders(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)
@@ -93,6 +96,147 @@ internal static class AgentCompositionChecks
                     (closest is null ? "." : $". Did you mean '{closest}'?"));
             }
         }
+    }
+
+    internal static void CheckEnvironment(AgentConfig config, EnvironmentSettings settings, AgentRuntimeComposition composition, List<string> errors)
+    {
+        var environment = settings.Name ?? EnvironmentPartNames.Default;
+        if (!composition.Environments.TryGetValue(environment, out var offered))
+        {
+            if (settings.Name is not null)
+            {
+                errors.Add($"{EnvironmentErrorCodes.PartMissing}: 'environment.name': {RuntimeEnvironments.MissingText(environment, composition.Environments.Keys)}");
+                return;
+            }
+
+            var none = composition.Environments.Count == 0
+                ? "the runtime has no environment. Add one with WithEnvironment"
+                : $"the runtime has no default environment. Name one of its others in 'environment.name': {string.Join(", ", composition.Environments.Keys.Order(StringComparer.Ordinal))}";
+            if (settings.AsksForSomething())
+                errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: 'environment' asks for something, but {none}.");
+            foreach (var reference in config.ToolHarnesses ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(reference.Name) && composition.Components.Harnesses.TryGetValue(reference.Name, out var needing))
+                    errors.AddRange(needing.RequiredEnvironmentFeatures.Select(feature =>
+                        $"{EnvironmentErrorCodes.FeatureMissing}: harness '{needing.Name}' needs '{feature}', but {none}."));
+            }
+
+            return;
+        }
+
+        var place = settings.Name is null ? "the runtime's environment" : $"environment '{environment}'";
+        // What a harness needs and nobody mentioned is given; the rest is checked as if the definition said so.
+        var written = settings;
+        settings = EnvironmentSettings.WithNeeds(settings, HarnessesOf(config, composition).SelectMany(static harness => harness.RequiredEnvironmentFeatures),
+            composition.DeclaredBy(environment));
+        if (settings.Sandbox is { } sandbox)
+            CheckPart("environment.sandbox", "sandbox", sandbox, EnvironmentFeatureIds.Commands);
+        if (settings.Desktop?.Name is { } desktop &&
+            CheckPart("environment.desktop", "desktop", desktop, EnvironmentFeatureIds.Desktop) is { } screen)
+            CheckLimitsReach(desktop, screen);
+        foreach (var service in settings.Services ?? [])
+            CheckPart("environment.services", "service", service, EnvironmentFeatureIds.Services);
+        if (settings.Commands == true && !offered.Has(EnvironmentFeatureIds.Commands))
+            Missing("environment.commands", "commands");
+
+        var filesRefused = settings.Files is { GrantsNothing: true };
+        if (filesRefused && settings.Commands == true)
+            errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: 'environment' has commands but no files, and a command can read files.");
+        if (settings.Files is { GrantsNothing: false } files)
+        {
+            if (!offered.Has(EnvironmentFeatureIds.Files))
+                Missing("environment.files", "files");
+            else
+            {
+                foreach (var (name, access) in files.Folders)
+                {
+                    if (CheckPart("environment.files", "folder", name, EnvironmentFeatureIds.Files) is { } folder && access == FolderAccess.ReadWrite &&
+                        folder.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Access) == "readOnly")
+                        errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: 'environment.files' asks to write to folder '{name}', which is read-only in {place}.");
+                }
+            }
+        }
+
+        foreach (var reference in config.ToolHarnesses ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(reference.Name) || !composition.Components.Harnesses.TryGetValue(reference.Name, out var harness))
+                continue;
+            foreach (var feature in harness.RequiredEnvironmentFeatures)
+            {
+                if (!offered.Has(feature))
+                    errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: harness '{harness.Name}' needs '{feature}', which {place} does not offer.");
+                else if (!settings.Grants(feature, offered))
+                    errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: harness '{harness.Name}' needs '{feature}', {NotGiven(feature)}");
+            }
+            foreach (var conflict in ConflictsOf(reference, harness))
+                errors.Add($"{EnvironmentErrorCodes.SettingsInvalid}: {conflict}");
+        }
+
+        IEnumerable<string> ConflictsOf(ToolHarnessReference reference, ToolHarnessFactory harness)
+        {
+            if (reference.Config is not { } json || harness.Configuration is not { } contract || !contract.ConfigurationType.IsAssignableTo(typeof(IChecksEnvironment)))
+                return [];
+            try { return ((IChecksEnvironment)contract.Decode(json)).FindConflicts(settings, offered).ToArray(); }
+            // Settings that cannot be read are reported where the harness is composed.
+            catch (Exception error) when (error is AgentRunConfigurationException or JsonException or FormatException or OverflowException
+                or InvalidOperationException or KeyNotFoundException)
+            {
+                return [];
+            }
+        }
+
+        // Either the definition says otherwise, or nobody can know which one is meant.
+        string NotGiven(string feature)
+        {
+            var (path, mentioned) = feature == EnvironmentFeatureIds.Desktop ? ("environment.desktop", written.Desktop is not null)
+                : EnvironmentSettings.IsService(feature) ? ("environment.services", written.Services is not null)
+                : ("environment", true);
+            if (path == "environment")
+                return "which 'environment' does not give the agent.";
+            var names = string.Join(", ", offered[feature]!.Parts.Select(static part => part.Name));
+            return mentioned
+                ? $"which '{path}' does not give the agent. Leave '{path}' out, or name the one it uses: {names}."
+                : $"and {place} has {names}. Name the one it uses in '{path}'.";
+        }
+
+        // An agent can use everything on its desktop, so a limit of its own means nothing where the desktop has more.
+        void CheckLimitsReach(string name, EnvironmentFeaturePart screen)
+        {
+            foreach (var folder in (screen.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Folders) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var readOnly = offered[EnvironmentFeatureIds.Files]?.Parts.FirstOrDefault(part => part.Name == folder)?
+                    .Facts.GetValueOrDefault(EnvironmentFeatureFacts.Access) == "readOnly";
+                var most = readOnly ? FolderAccess.ReadOnly : FolderAccess.ReadWrite;
+                if (settings.Files is { } limit && (limit.Every ?? limit.Folders.GetValueOrDefault(folder)) < most)
+                    errors.Add($"{EnvironmentErrorCodes.LimitNotEnforceable}: 'environment.files' limits folder '{folder}', but desktop '{name}' has more access to it, and the agent can use everything on its desktop.");
+            }
+            if (settings.Internet == AgentInternetAccess.Blocked && screen.Facts.GetValueOrDefault(EnvironmentFeatureFacts.Internet) is { } internet && internet != "none")
+                errors.Add($"{EnvironmentErrorCodes.LimitNotEnforceable}: 'environment.internet' is blocked, but desktop '{name}' has internet access, and the agent can use everything on its desktop.");
+        }
+
+        void Missing(string path, string feature) =>
+            errors.Add($"{EnvironmentErrorCodes.FeatureMissing}: '{path}' asks for {feature}, which {place} does not offer.");
+
+        EnvironmentFeaturePart? CheckPart(string path, string kind, string name, string feature)
+        {
+            if (offered[feature] is not { } found)
+            {
+                Missing(path, feature);
+                return null;
+            }
+
+            var part = found.Parts.FirstOrDefault(candidate => candidate.Name == name);
+            if (part is null && (name != EnvironmentPartNames.Default || found.Parts.Count > 0))
+                errors.Add($"{EnvironmentErrorCodes.PartMissing}: '{path}' names {kind} '{name}', which {place} does not have. It has {(found.Parts.Count == 0 ? "none" : string.Join(", ", found.Parts.Select(static candidate => candidate.Name)))}.");
+            return part;
+        }
+    }
+
+    private static IEnumerable<ToolHarnessFactory> HarnessesOf(AgentConfig config, AgentRuntimeComposition composition)
+    {
+        foreach (var reference in config.ToolHarnesses ?? [])
+            if (!string.IsNullOrWhiteSpace(reference.Name) && composition.Components.Harnesses.TryGetValue(reference.Name, out var harness))
+                yield return harness;
     }
 
     private static void CheckMiddleware(AgentConfig config, AgentRuntimeComposition composition, List<string> errors)

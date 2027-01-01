@@ -31,6 +31,28 @@ the screen has its own. An offer without audio (`OfferAudio = false`, or a brows
 video call, and audio can be added by renegotiation. Renegotiation works from the first exchange, before the call
 connects. A video direction that is off has no packets, and a section that sends no frames sends none either.
 
+## Receive requests
+
+A call with video has one data channel, `hpd` (negotiated, stream id 100), which both sides open; the data channel
+section comes with whichever offer first has video, and an audio call is unchanged. One message goes in both
+directions:
+
+```json
+{"type":"video-request","source":"camera","maxWidth":640,"maxHeight":360,"maxFrameRate":15,"paused":false}
+```
+
+It is the whole wish for its source (`camera` or `screen`): what it leaves out is not limited. Unknown types and members
+are ignored, a message over 1 KB is ignored, a value out of bounds (sizes 16 to 8192, frame rates 0.1 to 120) counts as
+not set, and more than 20 messages a second close the channel.
+
+- The call sends what `CallVideo.ReceiveRequest` says and whether the video is read, first as the channel opens. A page
+  with HPD's client then sends no more than is wanted, and nothing while nobody reads.
+- What the page asks (`call.setVideoRequest` in the client) is applied to what this side sends: a smaller size, a lower
+  frame rate, or nothing, with `SendPause = Requested`.
+
+A page without the channel is asked nothing: it sends as it decides, and a pause or a lower frame rate still spare this
+side the decoding. The page's own data channels get no answer: a call has no data API.
+
 ## Install
 
 ```bash

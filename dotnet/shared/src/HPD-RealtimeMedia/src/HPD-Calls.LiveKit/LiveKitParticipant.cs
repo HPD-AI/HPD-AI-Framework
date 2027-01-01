@@ -1,3 +1,7 @@
+using HPD.Video.Pipeline;
+using HPD.Video.Codecs;
+using HPD.Media.Rtp.Video.Sdp;
+using HPD.Media.Rtp.Audio;
 using System.Security.Cryptography;
 using System.Text;
 using HPD.Calls;
@@ -149,6 +153,71 @@ internal static class LiveKitMedia
 
         return codecs;
     }
+
+    /// <summary>Received pictures smaller than this in either direction are a server's blank frames, and dropped.</summary>
+    public const int MinimumPictureSide = 16;
+
+    /// <summary>The call's video options when they have a codec that runs here; null leaves the call without video.</summary>
+    public static RtpVideoOptions? VideoOf(LiveKitCallOptions options) =>
+        options.Video is { Codecs.Capabilities.Count: > 0 } video ? video : null;
+
+    /// <summary>The video codecs the room's peer connection offers and accepts.</summary>
+    public static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions video)
+    {
+        var codecs = new List<RtpCodecCapability>();
+        foreach (VideoCodecCapability capability in video.Codecs.Capabilities)
+        {
+            foreach (SdpMediaFormat format in VideoSdpCapabilities.CreateFormats([capability], 96))
+            {
+                codecs.Add(new RtpCodecCapability
+                {
+                    Kind = RtpMediaKind.Video,
+                    MimeType = "video/" + format.RtpMap.EncodingName,
+                    ClockRate = format.RtpMap.ClockRate,
+                    SdpFmtpLine = format.Fmtp,
+                    CanEncode = capability.CanEncode,
+                    CanDecode = capability.CanDecode,
+                    RtcpFeedback = [.. format.RtcpFeedback.ToArray().Select(item => new RtpRtcpFeedback(item.Type, string.IsNullOrEmpty(item.Parameters) ? null : item.Parameters))]
+                });
+            }
+        }
+
+        return codecs;
+    }
+
+    /// <summary>The media map of a transceiver's latest audio negotiation (RFC 3264 section 6.1: receive with the local section, send with the remote one).</summary>
+    public static RtpAudioMediaMap CreateAudioMap(WebRtcTransceiver transceiver)
+    {
+        if (transceiver.Negotiation is not { } negotiated ||
+            RtpAudioMediaMap.TryCreate(
+                RtpAudioMediaMapSide.FromSdp(negotiated.LocalSection),
+                RtpAudioMediaMapSide.FromSdp(negotiated.RemoteSection),
+                negotiated.LocalRole == WebRtcNegotiationRole.Answerer ? RtpAudioNegotiationRole.Answerer : RtpAudioNegotiationRole.Offerer,
+                negotiated.Direction,
+                transceiver.Mid,
+                negotiated.Generation,
+                null,
+                out RtpAudioMediaMap? created) != RtpAudioMediaMapStatus.Success ||
+            created is null)
+        {
+            throw new CallException(CallFailure.NoCommonCodec, $"The negotiated audio of m-line {transceiver.Mid} has no usable codec.");
+        }
+
+        return created;
+    }
+
+    /// <summary>The video map of a transceiver's latest negotiation, or null when it has none that can be used.</summary>
+    public static RtpVideoMediaMap? CreateVideoMap(WebRtcTransceiver transceiver, RtpVideoMediaMap? previous) =>
+        transceiver.Negotiation is not { } negotiated
+            ? null
+            : RtpVideoChannel.CreateMediaMap(
+                negotiated.LocalSection,
+                negotiated.RemoteSection,
+                negotiated.LocalRole == WebRtcNegotiationRole.Answerer,
+                negotiated.Direction,
+                transceiver.Mid,
+                negotiated.Generation,
+                previous);
 
     /// <summary>The call id of a participant's call: <c>lk:{room}:{identity}</c>, stable across their rejoins and this side's.</summary>
     public static string CallId(string room, string identity) => "lk:" + room + ":" + identity;

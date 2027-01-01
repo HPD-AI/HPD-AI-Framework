@@ -1,7 +1,10 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using HPD.Agent;
+using HPD.Agent.ToolHarness.Coding.Debugging;
+using HPD.Agent.ToolHarness.Coding.Debugging.Generated;
 using HPDOS.ToolHarnesses.Middleware;
+using HPDOS.ToolHarnesses.Middleware.Generated;
 
 /// <summary>Portable, deeply immutable settings for the complete coding capability.</summary>
 [AgentConfig(Section = "coding")]
@@ -11,6 +14,10 @@ public sealed partial record CodingHarnessConfig : IConfigValidator
     public partial GlobSearchOptions Glob { get; init; } = new();
     public partial EditFileConfig EditFile { get; init; } = new();
     public partial FileMutationConfig Files { get; init; } = new();
+    /// <summary>Gets the language servers that report errors after an edit.</summary>
+    public partial LanguageServerSettings LanguageServers { get; init; } = new();
+    /// <summary>Gets the debuggers the agent may use.</summary>
+    public partial DebuggerSettings Debuggers { get; init; } = new();
 
     public void Validate()
     {
@@ -29,6 +36,19 @@ public sealed partial record CodingHarnessConfig : IConfigValidator
 
         EditFile.Validate();
         Files.Validate();
+        if (LanguageServers is null || Debuggers is null)
+            throw new AgentRunConfigurationException("CodingToolSettingsInvalid", "config", "Language server and debugger settings are required.");
+        LanguageServers.Validate();
+        Debuggers.Validate();
+    }
+
+    /// <summary>Refuses a name nothing has, with the names there are.</summary>
+    internal static void RequireKnown(string what, string path, IEnumerable<string> names, IEnumerable<string> known)
+    {
+        var there = known.Order(StringComparer.Ordinal).ToArray();
+        if (names.FirstOrDefault(name => !there.Contains(name, StringComparer.Ordinal)) is { } unknown)
+            throw new AgentRunConfigurationException("CodingToolUnknown", path,
+                $"There is no {what} '{unknown}'. There are: {string.Join(", ", there)}.");
     }
 }
 
@@ -132,8 +152,35 @@ public sealed partial record FileMutationConfig
     }
 }
 
+/// <summary>Which debuggers the agent may use. Those that work out of the box are on without naming them.</summary>
+[AgentConfig(Section = "debuggers")]
+public sealed partial record DebuggerSettings
+{
+    /// <summary>Gets the ids of debuggers to use that are off by default.</summary>
+    public partial ImmutableArray<string> EnabledAdapters { get; init; } = [];
+    /// <summary>Gets the ids of debuggers never to use, also when the agent names one.</summary>
+    public partial ImmutableArray<string> DisabledAdapters { get; init; } = [];
+    /// <summary>Gets the ids of experimental debuggers to use.</summary>
+    public partial ImmutableArray<string> EnabledExperimentalAdapters { get; init; } = [];
+
+    internal void Validate()
+    {
+        var known = GeneratedDebugAdapterCatalogProvider_HPD_Agent_Harness_Coding.All.Select(static entry => entry.Descriptor.Id).ToArray();
+        CodingHarnessConfig.RequireKnown("debugger", "config.debuggers.enabledAdapters", EnabledAdapters, known);
+        CodingHarnessConfig.RequireKnown("debugger", "config.debuggers.disabledAdapters", DisabledAdapters, known);
+        CodingHarnessConfig.RequireKnown("debugger", "config.debuggers.enabledExperimentalAdapters", EnabledExperimentalAdapters, known);
+    }
+
+    internal DebugAdapterSelectionPolicy ToPolicy() => new()
+    {
+        EnabledAdapters = EnabledAdapters.ToImmutableHashSet(StringComparer.Ordinal),
+        DisabledAdapters = DisabledAdapters.ToImmutableHashSet(StringComparer.Ordinal),
+        EnabledExperimentalAdapters = EnabledExperimentalAdapters.ToImmutableHashSet(StringComparer.Ordinal)
+    };
+}
+
 /// <summary>Settings only. Provider implementations remain in the language-server registry.</summary>
-[AgentConfig(Section = "languageServer")]
+[AgentConfig(Section = "languageServers")]
 public sealed partial record LanguageServerSettings
 {
     public partial bool Enabled { get; init; } = true;
@@ -144,6 +191,14 @@ public sealed partial record LanguageServerSettings
     public partial ImmutableArray<string> WorkspaceFolders { get; init; } = [];
     public partial ImmutableDictionary<string, object>? WorkspaceConfiguration { get; init; }
     public partial int ConfigVersion { get; init; }
+
+    internal void Validate()
+    {
+        var known = LanguageServerRegistry.All.Select(static server => server.Id).ToArray();
+        CodingHarnessConfig.RequireKnown("language server", "config.languageServers.enabledServers", EnabledServers, known);
+        CodingHarnessConfig.RequireKnown("language server", "config.languageServers.disabledServers", DisabledServers, known);
+        CodingHarnessConfig.RequireKnown("language server", "config.languageServers.enabledExperimentalServers", EnabledExperimentalServers, known);
+    }
 
     public LanguageServerOptions ToRuntime()
     {
