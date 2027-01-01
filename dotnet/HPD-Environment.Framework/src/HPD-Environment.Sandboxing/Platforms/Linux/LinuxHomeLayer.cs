@@ -111,6 +111,9 @@ internal sealed class LinuxHomeLayer
             }
         }
 
+        // Root on an ordinary host may do it. For anyone else the kernel does not let a mount be taken away from what is under it.
+        if (MountsIn(home, File.ReadLines("/proc/self/mountinfo")) is [_, ..] mounts)
+            reasons.Insert(0, $"Something else is mounted inside it, which Linux does not allow here: {string.Join(", ", mounts)}");
         logger?.LogWarning(
             "The home folder {Home} can only be read in this sandbox, because no layer could be made over it. {Reasons}", home, string.Join("; ", reasons));
         return null;
