@@ -244,24 +244,24 @@ test('setReceiveVideo adds the sections and offers, without restarting ICE, and 
   await call.setReceiveVideo(true);
   assert.equal(pc().restarts, 0);
   assert.equal(FakePeerConnection.instances.length, 1);
-  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video recvonly', 'video recvonly']);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video recvonly', 'video recvonly', 'audio recvonly']);
   assert.equal(pc().channels.length, 1);
   assert.notEqual(call.remoteVideo, null);
 
   await call.setReceiveVideo(false);
-  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'video inactive']);
+  assert.deepEqual(sectionsOf(server.posts()[2]), ['audio sendrecv', 'video inactive', 'video inactive', 'audio inactive']);
   assert.equal(call.remoteVideo, null);
   assert.notEqual(call.remoteAudio, null);
 
   await call.setReceiveVideo(true);
-  assert.deepEqual(sectionsOf(server.posts()[3]), ['audio sendrecv', 'video recvonly', 'video recvonly']);
+  assert.deepEqual(sectionsOf(server.posts()[3]), ['audio sendrecv', 'video recvonly', 'video recvonly', 'audio recvonly']);
 });
 
 test('setReceiveVideo widens the camera\'s section and adds the screen\'s', async () => {
   const server = answeringServer();
   const call = await connect({ camera: true }, server);
   await call.setReceiveVideo(true);
-  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendrecv', 'video recvonly']);
+  assert.deepEqual(sectionsOf(server.posts()[1]), ['audio sendrecv', 'video sendrecv', 'video recvonly', 'audio recvonly']);
 });
 
 test('setReceiveVideo rejects when the server refuses video, at once the next time', async () => {

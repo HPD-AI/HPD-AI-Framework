@@ -13,7 +13,7 @@ const started = Date.now();
 
 const page = `<!doctype html><body><button id="play">play</button><script type="module">
   import { RealtimeCall, RealtimeMediaError } from '/dist/index.js';
-  import { createPeer } from '/test/chromium-peer.js';
+  import { createPeer, separation, stereoTone } from '/test/chromium-peer.js';
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const element = () => document.body.appendChild(document.createElement('video'));
   async function until(what, check, ms = 8000) {
@@ -53,7 +53,9 @@ const page = `<!doctype html><body><button id="play">play</button><script type="
   const kinds = el => (el.srcObject?.getTracks() ?? []).map(t => t.kind).sort().join('+');
   // An offer in words; the data channel's section has no direction.
   const shape = offer => offer.map(s => s.kind + (s.direction ? ' ' + s.direction : '')).join(', ');
-  window.t = { shape, RealtimeCall, RealtimeMediaError, createPeer, sleep, element, until, connect, flowing, advancing, kinds, events };
+  // The channels of the sound that carries the stereo=1 of its section, by the offer the server was sent.
+  const stereoSections = sdp => sdp.split(/(?=^m=)/m).slice(1).map(part => /[ ;]stereo=1/.test(part));
+  window.t = { separation, stereoTone, stereoSections, shape, RealtimeCall, RealtimeMediaError, createPeer, sleep, element, until, connect, flowing, advancing, kinds, events };
   window.ready = true;
 
   // Playwright's evaluate counts as a user's gesture, so what must run without one starts here.
@@ -89,7 +91,7 @@ const scenarios = {
     const { peer, call } = await t.connect({}, { camera: true, receiveVideo: true, videoElement, screenElement });
     const offer = peer.offers[0];
     const shape = t.shape(offer);
-    if (shape !== 'audio sendrecv, video sendrecv, video recvonly, application') throw new Error(shape);
+    if (shape !== 'audio sendrecv, video sendrecv, video recvonly, audio recvonly, application') throw new Error(shape);
     if (!offer[0].msid || offer[0].msid !== offer[1].msid) throw new Error('voice and camera are not one stream: ' + offer[0].msid + ' ' + offer[1].msid);
     await t.flowing(peer, 'video');
     await t.until('pictures', () => videoElement.videoWidth === 320 && screenElement.videoWidth === 640);
@@ -156,7 +158,7 @@ const scenarios = {
   'screen then camera, on a call that had no video': async () => {
     const { peer, call } = await t.connect();
     if (peer.offers[0].length !== 1) throw new Error('an audio call offered video');
-    await call.shareScreen();
+    await call.shareScreen({ audio: false });
     await t.flowing(peer, 'screen');
     const before = t.shape(peer.offers.at(-1));
     await call.setCamera(true);
@@ -181,12 +183,58 @@ const scenarios = {
     await call.setMicrophone(true);
     await t.flowing(peer, 'audio', 'packets');
     const after = t.shape(peer.offers.at(-1));
-    if (after !== 'video sendrecv, video recvonly, application, audio sendonly') throw new Error(after);
+    if (after !== 'video sendrecv, video recvonly, audio recvonly, application, audio sendonly') throw new Error(after);
     const offer = peer.offers.at(-1);
-    if (offer[3].msid !== offer[0].msid) throw new Error('the voice is not with the camera');
+    if (offer[4].msid !== offer[0].msid) throw new Error('the voice is not with the camera');
     await t.flowing(peer, 'video');
     await call.close();
     return `before [${before}], after [${after}], server received the voice`;
+  },
+
+  'the screen\'s sound: stereo both ways in a section of its own, and both tracks end together': async () => {
+    const context = new AudioContext({ sampleRate: 48000 });
+    await context.resume();
+    const videoElement = t.element();
+    const screenElement = t.element();
+    const { peer, call } = await t.connect({ screenSound: t.stereoTone(context, 500, 1300) }, { receiveVideo: true, videoElement, screenElement });
+    await t.until('the screen\'s sound', () => call.remoteScreenAudio);
+    const canvas = document.createElement('canvas');
+    canvas.getContext('2d').fillRect(0, 0, 4, 4);
+    const share = new MediaStream([canvas.captureStream(5).getVideoTracks()[0], t.stereoTone(context, 700, 1900)]);
+    await call.shareScreen(share);
+    await t.flowing(peer, 'screenAudio', 'packets');
+    const stereo = t.stereoSections(call.peerConnection.localDescription.sdp);
+    // The fourth section, after the voice and the two pictures; the data channel's follows.
+    if (stereo.join() !== 'false,false,false,true,false') throw new Error('stereo=1 in ' + stereo);
+    const element = [...document.querySelectorAll('audio')].find(audio => audio.srcObject?.getTracks()[0] === call.remoteScreenAudio.getTracks()[0]);
+    if (!element || element.muted || element.paused || !screenElement.muted) throw new Error('the screen\'s sound has no element of its own');
+    const heard = await t.separation(context, call.remoteScreenAudio.getTracks()[0], 500, 1300);
+    const got = await t.separation(context, peer.receiver('screenAudio'), 700, 1900);
+    if (Math.min(...heard, ...got) < 25) throw new Error('left and right are not apart: ' + JSON.stringify({ heard, got }));
+    const stats = await call.stats();
+    if (!(stats.screenAudio.sentPackets > 0 && stats.screenAudio.receivedPackets > 0)) throw new Error(JSON.stringify(stats.screenAudio));
+    await call.stopScreenShare();
+    if (share.getTracks().some(track => track.readyState !== 'live')) throw new Error('a track of the page\'s was stopped');
+    await call.close();
+    return `separation received by the server ${got} dB, by the page ${heard} dB; stereo=1 only in the screen sound's section`;
+  },
+
+  'a server that takes no screen sound: the capture of it stops, the picture goes on': async () => {
+    const { peer, call } = await t.connect({}, {});
+    // What Chrome itself gives when asked, with every setting the client states.
+    let tracks;
+    const share = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = async constraints => {
+      const stream = await share(constraints);
+      tracks = stream.getTracks();
+      return stream;
+    };
+    await call.shareScreen();
+    await t.flowing(peer, 'screen');
+    const sound = tracks.find(track => track.kind === 'audio');
+    if (call.videoRefused || !call.localScreen || sound?.readyState === 'live') throw new Error('sound ' + sound?.readyState);
+    await call.close();
+    return `Chrome gave ${tracks.map(track => track.kind).join(' and ')}; events [${t.events.join(', ')}]`;
   },
 
   'video refused: the call is audio, the camera stops': async () => {

@@ -2,6 +2,9 @@
 import { RealtimeMediaError } from './http.js';
 import type { MediaKind, MediaRequest, RealtimeCallOptions } from './types.js';
 
+/** Whether a section of this kind carries sound, and not a picture. */
+export const isSound = (kind: MediaKind): boolean => kind === 'audio' || kind === 'screenAudio';
+
 /** What the page wants to send in one role, and the track that carries it now. */
 export class LocalSource {
   /** The page asked for it and has not turned it off; a camera that ended stays wanted, a screen does not. */
@@ -49,6 +52,8 @@ export class LocalSource {
 export interface Captured {
   track: MediaStreamTrack;
   owned: boolean;
+  /** The sound captured with a screen's picture. */
+  sound?: Captured;
 }
 
 export function isStream(value: unknown): value is MediaStream {
@@ -59,20 +64,23 @@ export function stopCaptured(captured: Captured): void {
   if (captured.owned) {
     captured.track.stop();
   }
+  if (captured.sound) {
+    stopCaptured(captured.sound);
+  }
 }
 
 /** The first live track of the kind in a stream the page passed. */
 export function trackOf(stream: MediaStream, kind: MediaKind, owned: boolean): Captured {
-  const track = (kind === 'audio' ? stream.getAudioTracks() : stream.getVideoTracks())[0];
+  const track = (isSound(kind) ? stream.getAudioTracks() : stream.getVideoTracks())[0];
   if (!track || track.readyState === 'ended') {
-    throw new RealtimeMediaError('media_unavailable', `The stream has no live ${kind === 'audio' ? 'audio' : 'video'} track.`);
+    throw new RealtimeMediaError('media_unavailable', `The stream has no live ${isSound(kind) ? 'audio' : 'video'} track.`);
   }
   return { track, owned };
 }
 
 /** A microphone or camera the call opened, so it may open one again: never a screen, never a stream of the page's. */
 export function recoverable(source: LocalSource): boolean {
-  return source.kind !== 'screen' && source.owned && !isStream(source.last);
+  return (source.kind === 'audio' || source.kind === 'video') && source.owned && !isStream(source.last);
 }
 
 /** The constraints to open a source with: what was asked, on the device the page had unless it names one. */
@@ -162,20 +170,57 @@ export async function openDevices(options: RealtimeCallOptions, constraints: Med
   }
 }
 
-/** Captures one source. Nothing is awaited before the browser's capture call: `getDisplayMedia` needs the click. */
-export async function capture(options: RealtimeCallOptions, source: LocalSource, request: Exclude<MediaRequest, false>): Promise<Captured> {
+/**
+ * What is asked of the sound of a shared screen. Every setting is stated: left to itself, a browser takes the sound for a
+ * voice, and processes it and makes it mono. The call's own sound is kept out of what is shared where the browser can do
+ * that (`restrictOwnAudio`); where it cannot, echo cancellation is on, which sounds worse and still sends nobody their own voice.
+ */
+function sharedSound(): MediaTrackConstraints {
+  const supported = globalThis.navigator?.mediaDevices?.getSupportedConstraints?.() as { restrictOwnAudio?: boolean } | undefined;
+  const restricts = supported?.restrictOwnAudio === true;
+  const constraints = {
+    echoCancellation: !restricts,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 2,
+    ...(restricts && { restrictOwnAudio: true }),
+  };
+  return constraints;
+}
+
+/** A shared screen's picture, and its sound when the stream has one that is live. */
+function shareOf(stream: MediaStream, owned: boolean): Captured {
+  const picture = trackOf(stream, 'screen', owned);
+  const sound = stream.getAudioTracks().find(track => track.readyState !== 'ended');
+  return sound ? { ...picture, sound: { track: sound, owned } } : picture;
+}
+
+/**
+ * Captures one source; a screen with its sound, where `sound` asks for it. Nothing is awaited before the browser's capture
+ * call: `getDisplayMedia` needs the click.
+ */
+export async function capture(
+  options: RealtimeCallOptions, source: LocalSource, request: Exclude<MediaRequest, false>, sound: boolean,
+): Promise<Captured> {
   if (source.kind === 'screen') {
+    if (isStream(request)) {
+      return shareOf(request, false);
+    }
     const getDisplayMedia = options.getDisplayMedia ?? globalThis.navigator?.mediaDevices?.getDisplayMedia?.bind(globalThis.navigator.mediaDevices);
     if (!getDisplayMedia) {
       throw new RealtimeMediaError('media_unavailable', 'No screen capture API is available; pass options.getDisplayMedia.');
     }
     let stream: MediaStream;
     try {
-      stream = await getDisplayMedia({ video: true });
+      stream = await getDisplayMedia({ video: true, audio: sound ? sharedSound() : false });
     } catch (error) {
       throw new RealtimeMediaError('media_unavailable', `The screen could not be shared: ${String(error)}`, undefined, undefined, nameOf(error));
     }
-    const captured = trackOf(stream, 'screen', true);
+    // A function of the page's may give sound that was not asked for.
+    if (!sound) {
+      stream.getAudioTracks().forEach(track => track.stop());
+    }
+    const captured = shareOf(stream, true);
     // Text stays readable: the encoder gives up frame rate before size.
     captured.track.contentHint = 'detail';
     return captured;

@@ -37,12 +37,14 @@ const CANNOT_RUN = [
   { bar: /^no audio gap, HPD to|^no gap in the voice, HPD to|^setReceiveVideo during/, feature: 'concealedSamples', why: 'the browser counts no concealed samples' },
   { path: '13', feature: 'hides', why: 'another tab in front does not hide a page of this browser under WebDriver' },
   { path: 'own', feature: 'microphone', why: 'Chrome on GitHub\'s Mac never answers a request for a microphone, a fake one either, and its sound stops with it' },
+  { path: 's4', feature: 'tabSound', why: 'the browser gives no sound with a tab it is asked to share under WebDriver' },
   { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
 ];
 setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)
   && (entry.bar === undefined || (what !== undefined && entry.bar.test(what)))
   && (entry.feature === undefined || features[entry.feature] === false))?.why ?? null);
 
+const launchOptions = { driver: option('driver', undefined, undefined), binary: option('binary', 'BROWSER_BINARY', undefined) };
 let base;
 let browser;
 const shotsIn = directory => { try { return readdirSync(directory).filter(f => f.endsWith('.png')); } catch { return []; } };
@@ -75,8 +77,8 @@ async function open() {
   await page.click('#go');
   const call = {
     page, pcId: null,
-    server: { camera: [], screen: [], windows: [], beeps: [], bandwidth: [], reports: [], status: null },
-    shown: { video: [], screen: [], windows: [], beeps: [], own: { flashes: [], beeps: [] }, events: [], written: {} },
+    server: { camera: [], screen: [], windows: [], beeps: [], sides: [], sideBeeps: [], bandwidth: [], reports: [], status: null },
+    shown: { video: [], screen: [], windows: [], beeps: [], sides: [], screenBeeps: [], own: { flashes: [], beeps: [] }, events: [], written: {} },
     run: (method, ...args) => page.evaluate((n, a) => window.harness[n](...a), method, args),
     async connect(options) {
       const connected = await call.run('connect', options);
@@ -89,7 +91,7 @@ async function open() {
     control: (command, value = 0) => post(`/video/control?id=${call.pcId}&command=${command}&value=${value}`),
     async collect() {
       const s = call.server;
-      const response = await fetch(`${base}/video/status?id=${call.pcId}&camera=${s.camera.length}&screen=${s.screen.length}&windows=${s.windows.length}&beeps=${s.beeps.length}`);
+      const response = await fetch(`${base}/video/status?id=${call.pcId}&camera=${s.camera.length}&screen=${s.screen.length}&windows=${s.windows.length}&beeps=${s.beeps.length}&sides=${s.sides.length}&sideBeeps=${s.sideBeeps.length}`);
       if (!response.ok) throw new Error(`status: ${response.status}`);
       s.status = await response.json();
       if (s.status.error) throw new Error(`the harness's call failed: ${s.status.error}`);
@@ -97,11 +99,15 @@ async function open() {
       s.screen.push(...s.status.screen.pictures);
       s.windows.push(...s.status.audio.windows);
       s.beeps.push(...s.status.audio.beeps);
+      s.sides.push(...s.status.screenAudio.windows);
+      s.sideBeeps.push(...s.status.screenAudio.beeps);
       for (const r of s.status.senderReports) if (!s.reports.some(h => h[0] === r[0] && h[1] === r[1])) s.reports.push(r);
       const { targetBitrate, limit, lossFraction, state } = s.status.bandwidth ?? {};
       s.bandwidth.push([round((Date.now() - (call.connectedAt ?? Date.now())) / 1000, 1), round(targetBitrate / 1000), limit, round(lossFraction, 2), state]);
       const p = call.shown;
-      const shown = await call.run('status', p.video.length, p.screen.length, p.windows.length);
+      const shown = await call.run('status', p.video.length, p.screen.length, p.windows.length, p.sides.length);
+      p.sides.push(...shown.sides);
+      p.screenBeeps = shown.screenBeeps;
       p.video.push(...shown.pictures.video);
       p.screen.push(...shown.pictures.screen);
       p.windows.push(...shown.windows);
@@ -562,8 +568,11 @@ async function videoOnly() {
       await call.during(6000);
       const sections = (await call.run('sdp')).filter(l => l.startsWith('m=')).map(l => l.split(' ')[0]);
       if (!receiveAudio) {
-        bar(`connects without audio and shows the picture, ${name}`, 'no audio section; more than 30 pictures both ways',
-          { sections, page: call.shown.video.length, server: call.server.camera.length }, !sections.includes('m=audio') && call.shown.video.length > 30 && call.server.camera.length > 30);
+        // The one audio section of such a call is the screen's sound, which comes with receiveVideo and HPD only sends on.
+        const audio = sectionsOf(await call.run('sdp'), 'audio');
+        bar(`connects without the voice and shows the picture, ${name}`, 'no audio section but the screen sound\'s; more than 30 pictures both ways',
+          { sections, audio, page: call.shown.video.length, server: call.server.camera.length },
+          audio.join() === 'sendonly' && call.shown.video.length > 30 && call.server.camera.length > 30);
       } else {
         const heard = pageSnr(call);
         note(`page hears before its microphone, ${name}`, heard);
@@ -1059,6 +1068,195 @@ async function outage(seconds, signaling, said, label) {
   }
 }
 
+// ---- the sound of a shared screen (V-S8 design 7, rows 1 to 3) ----
+
+/**
+ * The two tones of a shared screen's sound, left on 700 or 800 Hz and right on 1100 or 1300, in the windows of one end: the
+ * median of each side's SNR against its own tone, and of how far its own tone lies above the other side's. The window's
+ * layout is the same at both ends: [arrival, SNR, own, other] of the left, and [SNR, own, other] of the right.
+ */
+function sidesOf(windows, from = 0, to = Infinity) {
+  const present = windows.filter(w => w[0] >= from && w[0] < to && w[2] > 1000 && w[5] > 1000);
+  const apart = (own, other) => 20 * Math.log10(own / Math.max(1, other));
+  const of = value => present.length === 0 ? null : round(median(present.map(value)), 1);
+  return { windows: present.length, leftSnrDb: of(w => w[1]), rightSnrDb: of(w => w[4]),
+    leftOverRightDb: of(w => apart(w[2], w[3])), rightOverLeftDb: of(w => apart(w[5], w[6])) };
+}
+function sidesBars(what, measured) {
+  bar(`${what}: each side's tone`, 'median SNR >= 25 dB, left and right', measured, measured.windows > 40 && measured.leftSnrDb >= 25 && measured.rightSnrDb >= 25);
+  bar(`${what}: left and right apart`, 'each side\'s tone at least 25 dB above the other\'s', measured,
+    measured.windows > 40 && measured.leftOverRightDb >= 25 && measured.rightOverLeftDb >= 25);
+}
+/** The first picture of each flash against the beep nearest to it: `offset` of the two. */
+function offsetsOf(pictures, beeps, pictureAt, offset) {
+  return pictures.filter((p, i) => p[5] === 1 && pictures[i - 1]?.[5] === 0 && p[pictureAt] !== null).map(p => {
+    const nearest = beeps.reduce((best, b) => best === null || Math.abs(p[pictureAt] - b) < Math.abs(p[pictureAt] - best) ? b : best, null);
+    return nearest !== null && Math.abs(p[pictureAt] - nearest) < 500 ? offset(p[pictureAt], nearest) : null;
+  }).filter(value => value !== null);
+}
+function syncBar(what, values) {
+  const result = { samples: values.length, medianMs: round(median(values), 0), medianAbsoluteMs: round(median(values.map(Math.abs)), 0),
+    minMs: values.length ? round(Math.min(...values), 0) : null, maxMs: values.length ? round(Math.max(...values), 0) : null };
+  bar(`${what}: sound and picture in step`, 'median offset <= 80 ms', result, values.length >= 8 && result.medianAbsoluteMs <= 80);
+}
+const statusOfCall = call => ({ missingMs: call.server.status.audio.missingMs, lost: call.server.status.audioLost });
+
+/** What HPD hears of a shared screen that the page already sends: its sound on call.ScreenAudio, and none of it in the voice. */
+async function heardByHpd(call, what, microphone) {
+  await call.during(3000);
+  const from = Date.now();
+  const before = statusOfCall(call);
+  await call.during(12000);
+  const heard = sidesOf(call.server.sides, from);
+  sidesBars(`${what}, ${Name} to HPD`, heard);
+  note(`${what}: call.ScreenAudio`, { channels: call.server.status.screenAudio.channels, state: call.server.status.screenAudio.state });
+  syncBar(`${what}, ${Name} to HPD (CaptureTime of flash and beep)`, offsetsOf(call.server.screen.filter(p => p[0] >= from), call.server.sideBeeps.map(b => b[0]), 4, (p, b) => p - b));
+  // The voice, measured apart from it: the tones of the screen are not in it, and it is as clean as ever.
+  const windows = call.server.windows.filter(w => w[0] >= from);
+  const loudest = Math.max(0, ...windows.map(w => w[5]));
+  if (microphone) {
+    const voice = serverSnr(call, from);
+    const measured = { ...voice, loudestScreenToneInTheVoice: loudest, missingMs: round(call.server.status.audio.missingMs - before.missingMs),
+      lostPackets: call.server.status.audioLost - before.lost };
+    bar(`${what}: the voice on call.Audio stays the voice`, 'SNR >= 30 dB, no tone of the screen above 100 of 32768, no gap', measured,
+      voice.medianDb >= 30 && voice.withTone > 40 && loudest < 100 && measured.missingMs === 0 && measured.lostPackets === 0);
+  } else {
+    const measured = { voiceWindows: windows.length, voiceFrames: call.server.status.audio.frames, loudestScreenToneInTheVoice: loudest };
+    bar(`${what}: nothing of it on call.Audio`, 'no tone of the screen above 100 of 32768', measured, loudest < 100);
+  }
+}
+
+async function screenSoundIn() {
+  await network();
+  for (const microphone of ['tone', false]) {
+    const what = microphone ? 'with a microphone' : 'without a microphone';
+    const call = await open();
+    try {
+      await call.connect({ endpoint: '/video/sharp/offer', microphone, maintainResolution: true });
+      await call.run('shareSound');
+      await heardByHpd(call, what, microphone);
+      note(`${what}: audio sections of the answer`, sectionsOf(await call.run('sdp'), 'audio'));
+    } finally {
+      await call.close();
+    }
+  }
+}
+
+async function screenSoundOut() {
+  await network();
+  for (const microphone of ['tone', false]) {
+    const what = microphone ? 'with a microphone' : 'without a microphone';
+    const call = await open();
+    try {
+      await call.connect({ endpoint: '/video/sharp/offer', microphone, maintainResolution: true });
+      await call.during(2000);
+      await call.control('screenPlay', 24);
+      await call.during(4000);
+      const from = Date.now();
+      const concealed = inbound(await call.report(), 'audio').concealedSamples;
+      await call.during(14000);
+      sidesBars(`${what}, HPD to ${Name}`, sidesOf(call.shown.sides, from));
+      syncBar(`${what}, HPD to ${Name} (as both leave the page's tracks)`,
+        offsetsOf(call.shown.screen.filter(p => p[0] >= from), call.shown.screenBeeps, 0, (p, b) => b - p));
+      const voice = pageSnr(call, from);
+      const loudest = Math.max(0, ...call.shown.windows.filter(w => w[0] >= from).map(w => w[4]));
+      // Counted on the first audio section, which is the voice's.
+      const after = inbound(await call.report(), 'audio').concealedSamples;
+      bar(`${what}, HPD to ${Name}: the voice stays the voice`, 'SNR >= 30 dB, no tone of the screen above 100 of 32768',
+        { ...voice, loudestScreenToneInTheVoice: loudest }, voice.medianDb >= 30 && voice.withTone > 40 && loudest < 100);
+      bar(`no gap in the voice, HPD to ${Name}, beside the screen's sound, ${what}`, 'concealedSamples 0', { concealedSamples: after - concealed }, after === concealed);
+    } finally {
+      await call.close();
+    }
+  }
+}
+
+/** Waits for both of the screen's tracks to have ended at HPD and at the page, and says how long it took from `at`. */
+async function shareEnded(call, at) {
+  const took = { hpd: null, page: null };
+  while (Date.now() - at < 5000 && (took.hpd === null || took.page === null)) {
+    await call.collect();
+    const status = call.server.status;
+    if (took.hpd === null && status.screenAudio.state.canReceive === false && status.screen.state.canReceive === false) took.hpd = Date.now() - at;
+    const shared = await call.run('shared');
+    if (took.page === null && !shared.screen && shared.sending.filter(kind => kind === 'video').length === 0) took.page = Date.now() - at;
+    await sleep(50);
+  }
+  return took;
+}
+
+/** The voice goes on through the end of a share: what the page sends and what it gets. */
+async function endsBoth(call, what, end) {
+  await call.during(2000);
+  const before = statusOfCall(call);
+  const frames = call.server.status.audio.frames;
+  const concealed = inbound(await call.report(), 'audio').concealedSamples;
+  const at = Date.now();
+  await end();
+  const took = await shareEnded(call, at);
+  await call.during(3000);
+  bar(`${what}: the screen and its sound end`, 'both within 1000 ms, at HPD and at the page', { ms: took, sending: (await call.run('shared')).sending },
+    took.hpd !== null && took.hpd <= 1000 && took.page !== null && took.page <= 1000);
+  const voice = { framesSince: call.server.status.audio.frames - frames, missingMs: round(call.server.status.audio.missingMs - before.missingMs),
+    lostPackets: call.server.status.audioLost - before.lost };
+  // Read every 20 ms: the three seconds after the end are 150 frames and more.
+  bar(`${what}: the voice goes on, ${Name} to HPD`, 'its frames go on, no time without one, no packet lost', voice, voice.framesSince >= 150 && voice.missingMs === 0 && voice.lostPackets === 0);
+  const after = inbound(await call.report(), 'audio').concealedSamples;
+  bar(`no gap in the voice, HPD to ${Name}, when ${what}`, 'concealedSamples 0', { concealedSamples: after - concealed }, after === concealed);
+}
+
+async function shareEnds() {
+  await network();
+  const call = await open();
+  try {
+    await call.connect({ endpoint: '/video/sharp/offer', maintainResolution: true });
+    await call.run('shareSound');
+    await endsBoth(call, 'the page stops the share', () => call.run('stopShare'));
+  } finally {
+    await call.close();
+  }
+}
+
+/** A real tab with sound through getDisplayMedia, where the browser can be made to share one under WebDriver. */
+async function sharedTab() {
+  await network();
+  // A browser of its own for Chrome: the flag that grants the camera without asking also shares a made-up screen in place of
+  // any tab, and --mute-audio is left out so that the tab has sound to share. What it shares is named instead.
+  const shared = browser;
+  if (name === 'chrome') {
+    browser = await launch(name, { ...launchOptions, args: ['--auto-select-tab-capture-source-by-title=hpd-shared-tab'],
+      without: ['--use-fake-ui-for-media-stream', '--mute-audio'] });
+  }
+  let tab = null;
+  let call = null;
+  try {
+    tab = await openPage('/video/shared-tab');
+    call = await open();
+    await call.connect({ endpoint: '/video/sharp/offer', tab: true });
+    await call.page.click('#share');
+    let shared = await call.run('shared');
+    for (const end = Date.now() + 10000; Date.now() < end && !(shared.screen && shared.sending.length > 2); await sleep(200)) shared = await call.run('shared');
+    // The microphone's track and the screen's: the third is the screen's sound.
+    const both = shared.screen && shared.sending.filter(kind => kind === 'audio').length === 2;
+    // Chrome has it: finding none there is a miss.
+    features.tabSound = both || name === 'chrome';
+    bar('a shared tab gives its picture and its sound', 'getDisplayMedia gives both, and both are sent', { ...shared, events: (await call.run('status')).events }, both);
+    if (!both) return;
+    await heardByHpd(call, 'a shared tab', 'tone');
+    await endsBoth(call, 'a shared tab is closed', async () => {
+      await tab.close();
+      tab = null;
+    });
+  } finally {
+    await call?.close();
+    await tab?.close();
+    if (browser !== shared) {
+      await browser.quit().catch(() => {});
+      browser = shared;
+    }
+  }
+}
+
 const all = [
   ['1', 'clean', clean], ['2', '5 % random loss', randomLoss], ['3', '100 ms and 500 kbit/s', narrowPath], ['4', 'camera off and on', offAndOn],
   ['5', 'camera and screen', cameraAndScreen], ['6', 'ICE restart', iceRestart], ['7', 'lip sync', async () => { await lipSync(); await avatar(); }], ['8', 'a server without video', serverWithoutVideo],
@@ -1066,6 +1264,8 @@ const all = [
   ['10', 'receive requests', async () => { await nobodyReads(); await receiveLater(); }],
   ['own', 'the browser\'s own camera and microphone', ownDevices], ['11', 'a device ends', lostDevices],
   ['12', 'a permission is taken away', permissionTaken], ['13', 'the page is hidden', hiddenPage],
+  ['s1', 'the screen\'s sound to HPD', screenSoundIn], ['s2', 'the screen\'s sound from HPD', screenSoundOut],
+  ['s3', 'a share ends', shareEnds], ['s4', 'a real tab with sound', sharedTab],
   ['14', '25 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
   }],
@@ -1094,7 +1294,7 @@ try {
   });
   harness = await startHarness(['--size', size]);
   base = harness.base;
-  browser = await launch(name, { driver: option('driver', undefined, undefined), binary: option('binary', 'BROWSER_BINARY', undefined) });
+  browser = await launch(name, launchOptions);
   version = browser.version;
   console.log(`      ${version}, pictures of ${size}`);
   const probe = await openPage('/video');

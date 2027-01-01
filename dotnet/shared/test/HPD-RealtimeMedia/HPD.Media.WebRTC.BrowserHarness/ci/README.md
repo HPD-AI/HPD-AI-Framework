@@ -44,9 +44,9 @@ Options: `--driver PATH`, `--binary PATH`, `--out DIR`, `--loss 0.05`, `--loss-s
 
 Browser video between HPD and the browser, through the built TypeScript client on the harness's `/video` page, in the ten
 paths of the V-S5 design, section 8, one call with the browser's own camera and microphone, and the recovery paths of the V-S8
-design, rows 11 to 15, each with its bar, in Chrome, Firefox or Safari. Every number is written, passed or not, to
+design, rows 1 to 3 (the sound of a shared screen) and 11 to 15, each with its bar, in Chrome, Firefox or Safari. Every number is written, passed or not, to
 `browser-video-<browser>.json` and `.md` (also appended to `$GITHUB_STEP_SUMMARY`), with the machine's load during each path;
-a path that misses keeps a picture of its pages. The exit code is 1 when a bar is missed. A run takes about eighteen minutes, ten
+a path that misses keeps a picture of its pages. The exit code is 1 when a bar is missed. A run takes about twenty minutes, ten
 of them in rows 14 and 15: eight cuts of 25 or 60 s, each with a call to warm up and its recovery.
 
 ```bash
@@ -91,7 +91,7 @@ rate, delay and loss with plain datagrams; the run starts with it.
 | 6 ICE restart | with the camera going off, then on | new ICE credentials; no gap over 2 s; no failed state or error |
 | 7 lip sync | from 15 s, after `PauseAsync`, after a source underrun and after `ClearAsync` | median offset at most 80 ms: out by Chrome's `estimatedPlayoutTimestamp`, in by the `CaptureTime` of the page's flash and beep, less what Chrome said they were apart (the picture's time by Chrome's own sender reports, and the relay sees the beep in the size of the Opus packets). The same for an avatar (`call.PlayAsync(audio, video)`), before and after a pause, by its flash and beep as they leave the page's tracks |
 | 8 no video | the client with a camera against `/offer` | video refused, audio both ways |
-| 9 video only | `microphone: false, receiveAudio: false`, and `microphone: false`, then the microphone on | connects and shows the picture; SNR at least 30 dB afterwards; no freeze |
+| 9 video only | `microphone: false, receiveAudio: false`, and `microphone: false`, then the microphone on | connects and shows the picture (its one audio section is the screen sound's); SNR at least 30 dB afterwards; no freeze |
 | 10 receive requests | a server that does not read the page's camera, then reads it, then wants 320 wide at 10 a second (the page keeping its size: left to itself Chrome scales down from the smaller size it has adapted to); the page pauses the server's camera and asks for 320 wide; an audio call that calls `setReceiveVideo` | nothing encoded 2 s after connecting; a picture within 1 s of the read; a request followed within 1 s; the audio call's answer has one audio section and no data channel; a picture within 2 s of `setReceiveVideo`, the same ICE credentials and no more than 40 ms of sound concealed or missing |
 
 The harness's frame counts and the statistics on both sides are what "frames" and "freezes" are taken from; painted frames
@@ -105,9 +105,18 @@ miss beside the load printed with its path.
 | 11 a device ends | camera, then microphone: unplugged with another there; then the last one unplugged, and one plugged in | back at HPD within 3 s with no new offer; with none, no offer before 3 s and then one that no longer sends it (by 4 s); back within 2 s of one appearing |
 | 12 permission taken away | the camera's permission is denied; the devices change twice | one `media_denied`, `getUserMedia` not called again |
 | 13 page hidden | another tab in front for 15 s | no picture sent to it from 6 s on; no gap in the voice either way; a picture within 1 s of its return |
+| s1 screen sound to HPD | the page's own screen with a tone on each side (700 and 1100 Hz), passed to the client, with a microphone and without one | on `call.ScreenAudio`: each side's tone at least 25 dB SNR, and at least 25 dB above the other side's; flash and beep within 80 ms by `CaptureTime`. On `call.Audio`: the voice at least 30 dB, no tone of the screen, no gap |
+| s2 screen sound from HPD | `call.PlayScreenAsync` of the server's numbered screen and a tone on each side (800 and 1300 Hz), with a microphone and without | the same at the page, sound and picture as they leave the page's tracks; no concealed sample of the voice |
+| s3 a share ends | the page stops the share | picture and sound ended at both ends within 1 s; the voice goes on both ways without a gap |
+| s4 a real tab | Chrome only: a tab with sound, shared through `getDisplayMedia` (a browser of its own, without the flags that answer for the user and mute), then closed | as s1, and as s3 when the tab is closed |
 | 14 25 s without a network | media cut, and with signaling too; with the browser's `offline` and `online` events and without | the same call, media both ways within 5 s of the mend with the event and 10 s without; the camera at 90 % of its bitrate, each way, within 10 s more |
 | 14b the same in a bridge | not in the harness yet | not run |
 | 15 60 s without a network | as row 14 | a new call, the same times, the page told with `restarted` |
+
+The tones of a screen's sound are measured at their own frequency, to 0.05 Hz, as the voice's is. A level
+change (the beep) is in a few windows of each second, so the figures are medians. Path s4 runs where the page finds that
+`getDisplayMedia` gives a shared tab's sound; in Chrome, finding none is a miss. Sound and picture are measured under the
+machine's load: a miss there is read beside it.
 
 The devices of rows 11 and 12 are the page's own (`getUserMedia`, `enumerateDevices`, `queryPermission` and the device event,
 which the client takes as options): they test HPD's client and server, not that a browser raises the events. The network of rows

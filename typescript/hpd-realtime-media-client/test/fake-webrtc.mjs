@@ -59,6 +59,8 @@ export function fakeDevices() {
     broken: new Set(),
     /** Raises `devicechange`; with it, the list and the permission, a call's device options. */
     changes: new EventTarget(),
+    /** Whether a screen share gives sound when it is asked for. */
+    screenSound: false,
     change() { devices.changes.dispatchEvent(new Event('devicechange')); },
     enumerateDevices: async () => ['audio', 'video'].flatMap(kind =>
       devices.present[kind].map(deviceId => ({ kind: `${kind}input`, deviceId }))),
@@ -75,7 +77,8 @@ export function fakeDevices() {
       for (const status of devices.statuses) if (status.name === name) status.dispatchEvent(new Event('change'));
     },
     getUserMedia: constraints => open(constraints, ['audio', 'video'].filter(kind => constraints[kind])),
-    getDisplayMedia: constraints => open(constraints, ['video'], { video: ['video-device'] }),
+    getDisplayMedia: constraints => open(constraints, constraints.audio && devices.screenSound ? ['video', 'audio'] : ['video'],
+      { video: ['video-device'], audio: ['screen-audio'] }),
   };
   function open(constraints, kinds, plugged) {
     devices.requests.push(constraints);
@@ -285,7 +288,9 @@ export class FakePeerConnection extends EventTarget {
   async createOffer() {
     this.offers++;
     this.offered = this.transceivers.map(transceiver => [transceiver, transceiver.direction]);
-    const lines = this.offered.map(([t, direction]) => `m=${t.kind} ${t.stopped ? 'stopped' : direction}\r\n`).join('');
+    // As a browser writes them: a mid for each section, and for audio the codec with its parameters.
+    const lines = this.offered.map(([t, direction], index) => `m=${t.kind} ${t.stopped ? 'stopped' : direction}\r\na=mid:${t.mid ?? index}\r\n`
+      + (t.kind === 'audio' ? 'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n' : '')).join('');
     return { type: 'offer', sdp: `v=0\r\na=ice-ufrag:u${this.restarts}\r\n${lines}` };
   }
 
@@ -371,6 +376,8 @@ export function fakeDocument(extra = {}) {
   const document = Object.assign(new EventTarget(), {
     visibilityState: 'visible',
     pictureInPictureElement: null,
+    createElement: () => new FakeElement(),
+    body: { appendChild() {} },
     hide() { this.visibilityState = 'hidden'; this.dispatchEvent(new Event('visibilitychange')); },
     show() { this.visibilityState = 'visible'; this.dispatchEvent(new Event('visibilitychange')); },
     restore() { delete globalThis.document; },

@@ -29,14 +29,14 @@ const drivers = {
 };
 
 const capabilities = {
-  chrome: ({ binary, args }) => ({
+  chrome: ({ binary, args, without }) => ({
     'goog:chromeOptions': {
       ...binary ? { binary } : {},
       // The driver starts Chrome with these, which keep a page that is away as busy as one in front.
       excludeSwitches: ['disable-background-timer-throttling', 'disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding'],
       // The fake camera and microphone without asking, sound without a click and into no device.
       args: ['--headless=new', '--no-sandbox', '--no-first-run', '--window-size=1280,720', '--mute-audio', '--use-fake-device-for-media-stream',
-        '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...args],
+        '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', ...args].filter(arg => !without.includes(arg)),
     },
   }),
   firefox: ({ binary }) => ({
@@ -56,8 +56,8 @@ const capabilities = {
 /** The last lines the driver said, for a run that failed. */
 export const driverLog = [];
 
-/** Starts the driver of `name` and a session in it. `args` are added to Chrome's. */
-export async function launch(name, { driver, binary, args = [] } = {}) {
+/** Starts the driver of `name` and a session in it. `args` are added to Chrome's, and those in `without` left out of them. */
+export async function launch(name, { driver, binary, args = [], without = [] } = {}) {
   if (!drivers[name]) throw new Error(`unknown browser ${name}`);
   const command = driver ?? drivers[name].command();
   const port = await freePort();
@@ -86,7 +86,7 @@ export async function launch(name, { driver, binary, args = [] } = {}) {
     if (failed || child.exitCode !== null || i > 200) throw new Error(`the driver ${command} did not start: ${failed ?? driverLog.slice(-5).join(' | ')}`);
     try { await send('GET', '/status'); break; } catch { await sleep(100); }
   }
-  const created = await send('POST', '/session', { capabilities: { alwaysMatch: { browserName: name, ...capabilities[name]({ binary, args }) } } });
+  const created = await send('POST', '/session', { capabilities: { alwaysMatch: { browserName: name, ...capabilities[name]({ binary, args, without }) } } });
   const session = `/session/${created.sessionId}`;
   await send('POST', `${session}/timeouts`, { script: 120000, pageLoad: 60000 });
   const home = await send('GET', `${session}/window`);

@@ -19,12 +19,13 @@
   <p>A video call with HPD through the TypeScript client. <code>ci/browser-video.mjs</code> drives it; open it and call
   <code>harness.connect({ camera: true })</code> in the console to look at it.</p>
   <button id="go">Allow sound</button>
+  <button id="share">Share a tab</button>
   <video id="remote" autoplay playsinline></video>
   <video id="screen" autoplay playsinline muted></video>
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
 
-    import { explainConnections, pattern } from '/video/source.js';
+    import { PAGE_SOUND, explainConnections, pattern, sides } from '/video/source.js';
 
     explainConnections();
 
@@ -49,6 +50,15 @@
     }
     let beep = null;
 
+    // A shared screen of the page's own: the numbered screen, and a tone on each side that is louder with each flash.
+    function sharedScreen() {
+      audioContext();
+      const destination = new MediaStreamAudioDestinationNode(audio);
+      const tones = sides(audio, PAGE_SOUND, destination);
+      const picture = pattern(PAGE_SCREEN, number => { if (number % 30 === 0) tones.beep(); });
+      return { ...picture, stream: new MediaStream([...picture.stream.getTracks(), ...destination.stream.getTracks()]) };
+    }
+
     function cameraPattern(source) {
       return pattern(source, number => {
         if (source !== PAGE_CAMERA || number % 30 !== 0) return;
@@ -64,12 +74,14 @@
     // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude, frequency].
     const pictures = { video: [], screen: [] };
     const windows = [], beeps = [];
+    // The screen's sound, side by side.
+    const sideWindows = [], screenBeeps = [];
     // The page's own flashes, when drawn, and beeps, as they leave the sound graph: what the source itself is out of step.
     const own = { flashes: [], beeps: [] };
     const watcher = new Worker('/video/watch.js', { type: 'module' });
     watcher.onmessage = ({ data }) => {
       if (data.error) events.push(`error reading ${data.kind}: ${data.error}`);
-      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : data.kind === 'ownBeep' ? own.beeps : pictures[data.kind]).push(data.record);
+      else ({ audio: windows, beep: beeps, ownBeep: own.beeps, screenAudio: sideWindows, screenBeep: screenBeeps }[data.kind] ?? pictures[data.kind]).push(data.record);
     };
 
     // Sound and playback that a browser allows only after a click.
@@ -77,26 +89,34 @@
       void audioContext().resume();
       void call?.startPlayback();
     });
+    // The browser asks what to share only for a click.
+    document.getElementById('share').addEventListener('click', () => {
+      void call?.shareScreen().catch(e => events.push(`error sharing ${e.reason} ${e.browserError}`));
+    });
 
     // What a worker cannot read of a track itself: each picture an element shows, or each piece of sound Web Audio renders.
     let tap = null;
     async function hear(kind, track) {
+      // The screen's sound is read side by side; everything else is one channel.
+      const channels = kind === 'screenAudio' ? 2 : 1;
       const context = audioContext();
       tap ??= context.audioWorklet.addModule(URL.createObjectURL(new Blob([`
         registerProcessor('tap', class extends AudioWorkletProcessor {
-          constructor() { super(); this.held = new Float32Array(960); this.length = 0; }
+          constructor(options) { super(); this.held = Array.from({ length: options.processorOptions.channels }, () => new Float32Array(960)); this.length = 0; }
           process(inputs) {
-            const input = inputs[0][0] ?? new Float32Array(128);
-            for (let i = 0; i < input.length; i++) {
-              this.held[this.length++] = input[i];
-              if (this.length === this.held.length) { this.port.postMessage(this.held.slice()); this.length = 0; }
+            const count = inputs[0][0]?.length ?? 128;
+            for (let i = 0; i < count; i++) {
+              this.held.forEach((held, channel) => held[this.length] = inputs[0][channel]?.[i] ?? 0);
+              if (++this.length === 960) { this.port.postMessage(this.held.map(held => held.slice())); this.length = 0; }
             }
             return true;
           }
         });`], { type: 'text/javascript' })));
       await tap;
-      const node = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 1 });
-      node.port.onmessage = ({ data }) => watcher.postMessage({ kind, samples: data, rate: context.sampleRate, at: now() }, [data.buffer]);
+      const node = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 1, processorOptions: { channels },
+        ...channels === 2 && { channelCount: 2, channelCountMode: 'explicit' } });
+      node.port.onmessage = ({ data }) => watcher.postMessage({ kind, samples: channels === 2 ? data : data[0], rate: context.sampleRate, at: now() },
+        data.map(samples => samples.buffer));
       const silent = new GainNode(context, { gain: 0 });
       context.createMediaStreamSource(new MediaStream([track])).connect(node).connect(silent).connect(context.destination);
     }
@@ -124,7 +144,7 @@
     }
     function read(kind, track) {
       if (byElements) {
-        if (kind === 'audio' || kind === 'ownAudio') hear(kind, track).catch(error => events.push(`error reading ${kind}: ${error}`));
+        if (kind === 'audio' || kind === 'ownAudio' || kind === 'screenAudio') hear(kind, track).catch(error => events.push(`error reading ${kind}: ${error}`));
         else look(kind, track);
         return;
       }
@@ -277,7 +297,8 @@
       },
       // microphone: 'tone' (default), 'beep' or false.
       // microphone: 'tone' (default), 'beep' or false. simulated: the call opens its devices itself, from simulate().
-      async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, simulated = false, ...options } = {}) {
+      // tab: the browser's own screen capture, for #share, in place of the page's numbered screen.
+      async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, simulated = false, tab = false, ...options } = {}) {
         sharp = maintainResolution;
         if (withCamera && !simulated) camera = cameraPattern(PAGE_CAMERA);
         let voice = false;
@@ -301,7 +322,7 @@
           screenElement: screen,
           microphone: voice,
           camera: simulated ? withCamera : camera ? camera.stream : false,
-          getDisplayMedia: async () => (share = cameraPattern(PAGE_SCREEN)).stream,
+          ...!tab && { getDisplayMedia: async () => (share = cameraPattern(PAGE_SCREEN)).stream },
           on: {
             state: value => { events.push(`state ${value}`); mark('state', value); },
             track: onTrack,
@@ -330,6 +351,22 @@
         await keepSize();
       },
       microphoneOn: () => call.setMicrophone(sound(440, 0.25).stream),
+      // The page's own shared screen with its sound, passed to the client as a stream.
+      async shareSound() {
+        share = sharedScreen();
+        await call.shareScreen(share.stream);
+        await keepSize();
+      },
+      stopShare: async () => {
+        await call.stopScreenShare();
+        share?.stop();
+      },
+      // What is being shared now, as the browser describes it.
+      shared: () => ({
+        sending: call.peerConnection.getTransceivers().flatMap(t => t.sender.track?.readyState === 'live' ? [t.sender.track.kind] : []),
+        screen: !!call.localScreen,
+        restrictOwnAudio: navigator.mediaDevices.getSupportedConstraints().restrictOwnAudio === true,
+      }),
       // An audio section the client does not know of; the next negotiation offers it.
       addSecondAudio: () => {
         call.peerConnection.addTransceiver(sound(1500, 0.25).stream.getAudioTracks()[0], { direction: 'sendonly' });
@@ -373,9 +410,11 @@
       sdp: () => call.peerConnection.remoteDescription.sdp.split('\r\n')
         .filter(line => /^(m=|a=(mid|sendrecv|sendonly|recvonly|inactive|msid|group))/.test(line)),
       // Everything after what was read before.
-      status: (video = 0, screenFrom = 0, audioFrom = 0) => ({
+      status: (video = 0, screenFrom = 0, audioFrom = 0, sidesFrom = 0) => ({
         pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
         windows: windows.slice(audioFrom),
+        sides: sideWindows.slice(sidesFrom),
+        screenBeeps,
         beeps,
         own,
         written: { camera: camera?.written(), screen: share?.written() },
