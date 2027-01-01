@@ -1,3 +1,4 @@
+# Second run.
 # Temporary: the tests of the local environment in Windows 11 on x64, in a virtual machine.
 name: tmp windows probe
 on:
