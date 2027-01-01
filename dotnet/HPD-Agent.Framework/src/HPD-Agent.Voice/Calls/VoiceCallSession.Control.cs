@@ -2,8 +2,8 @@ using HPD.Agent.Channels;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Agent.Voice.Pipeline.Realtime;
 using HPD.Agent.Voice.Pipeline.Recording;
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Calls.Sip;
 using Microsoft.Extensions.Logging;
 
@@ -23,8 +23,8 @@ namespace HPD.Agent.Voice;
 /// <para>
 /// <b>Bridge.</b> The agent is held off the call first (its speech cut with the heard text kept, the call's speech
 /// player held, the inbound pump paused, since the bridge must be the call's only audio reader), then the other party is
-/// dialled through the runtime's dialer and, once connected, joined with <see cref="AudioBridge"/> (which clears both
-/// legs' outbound audio). The other party leaving gives the caller back to the agent: the pump and the player resume,
+/// dialled through the runtime's dialer and, once connected, joined with <see cref="CallBridge"/>, which passes the
+/// voice only, so that a handoff does not begin to pass pictures by itself (it clears both legs' outbound audio). The other party leaving gives the caller back to the agent: the pump and the player resume,
 /// and the agent hears the caller's next words. The caller leaving ends the call and hangs up the other party.
 /// </para>
 /// </remarks>
@@ -98,7 +98,7 @@ internal sealed partial class VoiceCallSession
             throw new InvalidOperationException($"Call {_call.Id} is bridged already.");
 
         Call? other = null;
-        AudioBridge bridge;
+        CallBridge bridge;
         try
         {
             await HoldAgentAsync(cancellationToken).ConfigureAwait(false);
@@ -113,7 +113,7 @@ internal sealed partial class VoiceCallSession
             }
             if (_call.State != CallState.Connected)
                 throw new CallBridgeException(to, "The caller hung up before the bridge started.");
-            bridge = AudioBridge.Start(_call, other, new AudioBridgeOptions { HangUpTogether = false });
+            bridge = CallBridge.Start(_call, other, new CallBridgeOptions { Media = CallBridgeMedia.Voice, HangUpTogether = false });
         }
         catch
         {
@@ -288,9 +288,9 @@ internal sealed partial class VoiceCallSession
             await context.PublishAsync(thread, evt, cancellationToken).ConfigureAwait(false);
     }
 
-    private sealed class ActiveBridge(AudioBridge bridge, Call other, string to, long startedAt)
+    private sealed class ActiveBridge(CallBridge bridge, Call other, string to, long startedAt)
     {
-        public AudioBridge Bridge { get; } = bridge;
+        public CallBridge Bridge { get; } = bridge;
 
         public Call Other { get; } = other;
 

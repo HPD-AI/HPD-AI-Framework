@@ -55,8 +55,8 @@ node dotnet/shared/test/HPD-RealtimeMedia/HPD.Media.WebRTC.BrowserHarness/ci/bro
 ```
 
 Options: `--browser chrome|firefox|safari` (`BROWSER_NAME`, default Chrome); `--size WxH`; `--driver`, `--binary`, `--libopus PATH`,
-`--out DIR`, `--harness-dll PATH` as above; `--address A` (default: the first LAN IPv4 address; HPD, the relay and the browser
-must reach each other there); `--paths shaper,1,own,14` runs only those; `--reader elements` reads what arrives from elements
+`--out DIR`, `--harness-dll PATH` as above; `--send-queue MS` tries another `MaxSendQueue` than the default; `--address A` (default: the first LAN IPv4 address; HPD, the relay and the browser
+must reach each other there); `--paths shaper,1,own,14` runs only those, `--without b5` all but that; `--reader elements` reads what arrives from elements
 and Web Audio, as a browser without `MediaStreamTrackProcessor` does.
 
 **Not run.** What cannot run in a browser is in one table at the top of the script, with the reason. A bar it names is written
@@ -110,7 +110,7 @@ miss beside the load printed with its path.
 | s3 a share ends | the page stops the share | picture and sound ended at both ends within 1 s; the voice goes on both ways without a gap |
 | s4 a real tab | Chrome only: a tab with sound, shared through `getDisplayMedia` (a browser of its own, without the flags that answer for the user and mute), then closed | as s1, and as s3 when the tab is closed |
 | 14 25 s without a network | media cut, and with signaling too; with the browser's `offline` and `online` events and without | the same call, media both ways within 5 s of the mend with the event and 10 s without; the camera at 90 % of its bitrate, each way, within 10 s more |
-| 14b the same in a bridge | not in the harness yet | not run |
+| 14b the same in a bridge | two pages joined, one through the relay; media cut 25 s, with the browser's `offline` and `online` events and without | row 14's bars, each way through the bridge |
 | 15 60 s without a network | as row 14 | a new call, the same times, the page told with `restarted` |
 
 The tones of a screen's sound are measured at their own frequency, to 0.05 Hz, as the voice's is. A level
@@ -121,6 +121,19 @@ machine's load: a miss there is read beside it.
 The devices of rows 11 and 12 are the page's own (`getUserMedia`, `enumerateDevices`, `queryPermission` and the device event,
 which the client takes as options): they test HPD's client and server, not that a browser raises the events. The network of rows
 14 and 15 is the harness's relay and its cut (`POST /net/cut?media=&signaling=`); cut signaling is answered by nothing at all.
+
+**A bridge** (V-S8 design, section 7, rows 5 and 7 to 10; `bridge-paths.mjs` and `BridgeHarness.cs`): two pages of one
+browser, each in a window of its own, call HPD, which joins them with `CallBridge`. In path b5 each page sends two pictures
+and receives two, and HPD decodes four and encodes four: at 1280x720 that is too much for four processors, so read b5 there
+with `--size 640x360`.
+
+| path | what runs | bars |
+|---|---|---|
+| b5 | camera, screen and voice both ways; one page beeps and the other shows when the beep and its flash arrive | 95 % of the encoded pictures decoded and no freeze, each way; the voice; lip sync at the viewer at most 80 ms (the added delay is written); the screen's sound |
+| b7 | a page with a camera and a SIP phone in the harness's process | the voice both ways; no picture decoded |
+| b8 | the viewer asks for a smaller picture, for full size again, pauses and resumes | the sending page follows within 2 s and is back at full size; nothing decoded while paused; a picture within 2 s of the resume |
+| b9 | a camera off and on, twice | gone at the viewer within 2 s, seen again within 2 s; no gap in the voice |
+| b10 | the application plays a message to one side | that side hears it alone, then the other again; the other side hears no message and no gap |
 
 ## Waiting for a quiet machine, and stalls (`common.mjs`)
 

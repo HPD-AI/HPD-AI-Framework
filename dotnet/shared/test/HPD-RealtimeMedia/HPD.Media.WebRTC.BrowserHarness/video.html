@@ -291,6 +291,7 @@
     }
 
     window.harness = {
+      screenSound: () => call?.remoteScreenAudio ?? null,
       // What this browser can do, found out here.
       async features() {
         return { trackProcessor: !!window.MediaStreamTrackProcessor, ...await loopback().catch(error => ({ loopback: String(error) })) };

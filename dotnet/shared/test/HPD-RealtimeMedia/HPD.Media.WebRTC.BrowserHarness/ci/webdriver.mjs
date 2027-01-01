@@ -157,14 +157,14 @@ export async function launch(name, { driver, binary, args = [], without = [] } =
 
   return {
     version: `${created.capabilities.browserName} ${created.capabilities.browserVersion}`,
-    /** A new tab, in front. */
-    async newPage() {
+    /** A new tab, in front; or a window of its own, in which a page is not hidden by the others. */
+    async newPage(type = 'tab') {
       const handle = await exclusive(async () => {
         if (front !== home) {
           await send('POST', `${session}/window`, { handle: home });
           front = home;
         }
-        return (await send('POST', `${session}/window/new`, { type: 'tab' })).handle;
+        return (await send('POST', `${session}/window/new`, { type })).handle;
       });
       const made = page(handle);
       await made.front();

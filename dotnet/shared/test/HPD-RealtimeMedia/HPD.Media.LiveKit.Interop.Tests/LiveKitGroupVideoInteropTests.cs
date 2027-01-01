@@ -410,7 +410,7 @@ internal sealed class GroupAgent : IAsyncDisposable
     public LiveKitRoomConnection Connection => ((LiveKitConnectionMembership)Room.Membership).Connection;
 
     public static async Task<GroupAgent> StartAsync(
-        Uri url, string room, ITestOutputHelper output, IVideoCodecFactory? codecs = null, bool relayOnly = false)
+        Uri url, string room, ITestOutputHelper output, IVideoCodecFactory? codecs = null, bool relayOnly = false, int sizes = 3)
     {
         var log = new EventCapture(line => output.WriteLine($"agent {line}"));
         var host = new CallHost(
@@ -424,7 +424,11 @@ internal sealed class GroupAgent : IAsyncDisposable
             {
                 BindAddress = IPAddress.Loopback,
                 IcePolicy = relayOnly ? HPD.Media.WebRTC.IceGatheringPolicy.RelayOnly : RealtimeMediaDefaults.LiveKit.IcePolicy,
-                Video = RealtimeMediaDefaults.Video with { Codecs = codecs ?? RealtimeMediaDefaults.Video.Codecs }
+                Video = RealtimeMediaDefaults.Video with
+                {
+                    Codecs = codecs ?? RealtimeMediaDefaults.Video.Codecs,
+                    Send = RealtimeMediaDefaults.Video.Send with { MaxEncodings = sizes }
+                }
             },
             LoggerFactory = log
         });

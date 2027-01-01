@@ -2,7 +2,7 @@
 
 using HPD.Audio.Primitives;
 
-namespace HPD.Audio.Bridging.Tests;
+namespace HPD.Calls.Bridging.Tests;
 
 public sealed class ChannelMixingAudioSinkTests
 {

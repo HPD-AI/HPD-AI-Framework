@@ -4,7 +4,7 @@
 // and writes every number, passed or not, to browser-video-<browser>.json and .md in the output directory. A bar that cannot run
 // in the browser is reported as not run, never as passed (the table below). Exits 1 when a bar is missed. See README.md.
 //
-//   node browser-video.mjs --browser chrome|firefox|safari [--size 1280x720] [--paths shaper,1,2,...] [--libopus PATH]
+//   node browser-video.mjs --browser chrome|firefox|safari [--size 1280x720] [--paths shaper,1,2,...] [--without b5,...] [--libopus PATH]
 //     [--out DIR] [--address A] [--driver PATH] [--binary PATH] [--reader elements]
 //
 // Environment: BROWSER_NAME, BROWSER_BINARY, HPD_LIBOPUS_PATH, HARNESS_DLL, INTEROP_OUT, QUIET_WAIT, GITHUB_STEP_SUMMARY. The
@@ -16,12 +16,14 @@ import { readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { bar, currentPath, harnessDll, longestGap, median, note, option, outDir, pageStalls, post, psnrOf,
   round, runPath, setCannotRun, sleep, startHarness, summarise, timeUntil, watchStalls } from './common.mjs';
+import { bridgePaths } from './bridge-paths.mjs';
 import { BROWSERS, driverLog, launch } from './webdriver.mjs';
 
 const name = option('browser', 'BROWSER_NAME', 'chrome');
 if (!BROWSERS.includes(name)) throw new Error(`unknown browser ${name}`);
 const Name = name[0].toUpperCase() + name.slice(1);
 const only = option('paths', undefined, undefined)?.split(',');
+const without = option('without', undefined, '').split(',');
 // A Mac runner has three processors and runs both ends of the call: its pictures are smaller (V-S8 design 6.2).
 const size = option('size', undefined, process.platform === 'darwin' ? '640x360' : '1280x720');
 const [WIDTH, HEIGHT] = size.split('x').map(Number);
@@ -40,7 +42,6 @@ const CANNOT_RUN = [
   { path: 'own', feature: 'microphone', why: 'Chrome on GitHub\'s Mac never answers a request for a microphone, a fake one either, and its sound stops with it' },
   { path: '10', bar: /^no more is encoded/, feature: 'limitsRate', why: 'Safari takes a limit of its picture rate (maxFramerate), says that it has it, and encodes every picture' },
   { path: 's4', feature: 'tabSound', why: 'the browser gives no sound with a tab it is asked to share under WebDriver' },
-  { path: '14b', why: 'the harness has no bridge of two browser calls (CallBridge, V-S8 B6)' },
 ];
 setCannotRun((path, what) => CANNOT_RUN.find(entry => (entry.path === undefined || entry.path === path)
   && (entry.bar === undefined || (what !== undefined && entry.bar.test(what)))
@@ -1332,17 +1333,17 @@ const all = [
   ['14', '25 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
   }],
-  ['14b', '25 s without a network, in a bridge', async () => {}],
   ['15', '60 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(60, signaling, said);
-  }]];
+  }],
+  ...bridgePaths({ Name, WIDTH, HEIGHT, network, open, base: () => base, browser: () => browser })];
 
 const started = Date.now();
 let version = null;
 let fatal = null;
 let harness = null;
 const run = async (id, title, path) => {
-  if (only && !only.includes(id)) return;
+  if (only && !only.includes(id) || without.includes(id)) return;
   const before = new Set(shotsIn(outDir));
   await runPath(id, title, path);
   // The pictures of its pages are kept when it missed something.
@@ -1355,7 +1356,9 @@ try {
     const report = JSON.parse(test.stdout.trim().split('\n').at(-1));
     for (const check of report.checks) bar(check.name, 'rate 500 +/- 10 kbit/s; delay as stated +/- 5 ms (30 ms with a full queue); loss 5 +/- 0.5 %', check.measured, check.pass);
   });
-  harness = await startHarness(['--size', size]);
+  // --send-queue <ms> tries another MaxSendQueue than the default (bridge paths, M6).
+  const sendQueue = option('send-queue', undefined, undefined);
+  harness = await startHarness(['--size', size, ...(sendQueue ? ['--send-queue', sendQueue] : [])]);
   base = harness.base;
   browser = await launch(name, launchOptions);
   version = browser.version;

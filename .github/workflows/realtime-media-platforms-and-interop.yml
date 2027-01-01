@@ -260,7 +260,7 @@ jobs:
 
   # Every browser path of video and recovery, in each browser, through the runners' own browsers and WebDrivers (V-S5 design 8,
   # V-S8 designs 6 and 7). Nothing is downloaded for them, and a browser that does not start fails the job. What a browser cannot
-  # do is reported as not run. About twenty minutes of paths; the recovery paths' cuts of 25 and 60 s are more than half.
+  # do is reported as not run. About 25 minutes of paths; the recovery paths' cuts of 25 and 60 s are more than half.
   browser-video:
     name: ${{ matrix.browser }} video and recovery (${{ matrix.os }})
     if: ${{ !inputs.pbx_probe }}
@@ -268,10 +268,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { browser: chrome, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 45, minutes: 30, quiet: 0 }
-          - { browser: firefox, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 45, minutes: 30, quiet: 0 }
-          - { browser: chrome, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 45, minutes: 35, quiet: 60 }
-          - { browser: safari, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 45, minutes: 30, quiet: 15 }
+          - { browser: chrome, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 55, minutes: 40, quiet: 0 }
+          - { browser: firefox, os: ubuntu-24.04, rid: linux-x64, lib: libopus.so, limit: 55, minutes: 40, quiet: 0 }
+          - { browser: chrome, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 55, minutes: 45, quiet: 60 }
+          - { browser: safari, os: macos-latest, rid: osx-arm64, lib: libopus.dylib, limit: 55, minutes: 40, quiet: 15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.limit }}
     env:
@@ -338,7 +338,13 @@ jobs:
         # On the Mac, at the priority of a program in use: see the script.
         run: |
           foreground=(); if [ "$RUNNER_OS" = "macOS" ]; then foreground=("$HARNESS/ci/mac-foreground.sh"); fi
-          ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/browser-video.mjs" --browser ${{ matrix.browser }} --quiet-wait ${{ matrix.quiet }} --out "$RUNNER_TEMP/browser-video"
+          status=0
+          run() { ${foreground[@]+"${foreground[@]}"} node "$HARNESS/ci/browser-video.mjs" --browser ${{ matrix.browser }} --quiet-wait ${{ matrix.quiet }} "$@" || status=1; }
+          # Path b5 has HPD decode four pictures and encode four, beside two pages that do the same: more than the runner's four
+          # processors do at 1280x720.
+          run --without b5 --out "$RUNNER_TEMP/browser-video"
+          run --paths b5 --size 640x360 --out "$RUNNER_TEMP/browser-video/b5"
+          exit $status
 
       - name: Upload results
         if: always()

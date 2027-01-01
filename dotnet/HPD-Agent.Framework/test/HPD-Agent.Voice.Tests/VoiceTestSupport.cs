@@ -5,6 +5,8 @@ using HPD.Agent.Middleware;
 using HPD.Agent.Voice.Pipeline;
 using HPD.Calls;
 using HPD.Audio.Primitives;
+using HPD.Buffers;
+using HPD.Video.Primitives;
 using Microsoft.Extensions.AI;
 using Pipe = System.Threading.Channels;
 
@@ -14,9 +16,10 @@ namespace HPD.Agent.Voice.Tests;
 internal sealed class FakeCall : Call
 {
     private readonly CallAudioRoute voice;
+    private int picturesSent;
     private static readonly AudioFormat Pcm16k = new() { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = 16000, ChannelCount = 1 };
 
-    public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound, bool canReceive = true, bool canSend = true)
+    public FakeCall(string from, string? id = null, CallDirection direction = CallDirection.Inbound, bool canReceive = true, bool canSend = true, bool camera = false)
         : base(
             id ?? "call-" + Guid.NewGuid().ToString("N"),
             direction,
@@ -28,11 +31,60 @@ internal sealed class FakeCall : Call
     {
         voice = SupportAudio(Audio);
         voice.CreateEndpoints(Pcm16k, canReceive, canSend);
+        if (camera)
+        {
+            // A camera that receives and sends, as a call with video has.
+            Camera = SupportVideo(Video);
+            Camera.SetDirections(true, true);
+            Camera.AttachSender(new Counting(this), static () => { });
+        }
+
         SetConnected();
+    }
+
+    /// <summary>The camera's route, for a call made with one.</summary>
+    public CallVideoRoute? Camera { get; }
+
+    /// <summary>The pictures sent to this call's camera.</summary>
+    public int PicturesSent => Volatile.Read(ref picturesSent);
+
+    /// <summary>A picture arrives on the camera.</summary>
+    public void Show()
+    {
+        var picture = new Picture();
+        var frame = new OwnedVideoFrame
+        {
+            Frame = VideoFrame.CreateContiguous(
+                new VideoFrameFormat { PixelFormat = VideoPixelFormat.I420, Width = 64, Height = 48 }, picture.Memory),
+            Lease = picture
+        };
+        if (!Camera!.InboundSink.TryWrite(frame))
+        {
+            frame.Dispose();
+        }
+    }
+
+    private sealed class Picture : IByteBufferLease
+    {
+        public Memory<byte> Memory { get; } = new byte[64 * 48 * 3 / 2];
+
+        public void Dispose()
+        {
+        }
     }
 
     /// <summary>The call's audio changes direction, as after a renegotiation.</summary>
     public void SetDirections(bool canReceive, bool canSend) => voice.SetDirections(canReceive, canSend);
+
+    /// <summary>The call's audio is written to <paramref name="sink"/>.</summary>
+    public void AttachOutbound(IAudioSink sink)
+    {
+        voice.AttachOutbound(sink);
+        voice.OpenOutbound();
+    }
+
+    /// <summary>The caller speaks.</summary>
+    public void Say() => voice.InboundSink!.TryWrite(new AudioFrameView(new byte[640], Pcm16k, 320));
 
     public override CallStatistics Statistics => default;
 
@@ -42,6 +94,24 @@ internal sealed class FakeCall : Call
     protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 
     private sealed record FakeCallOptions : CallOptions;
+
+    private sealed class Counting(FakeCall call) : IVideoSink
+    {
+        public bool TryWrite(in VideoFrame frame)
+        {
+            Interlocked.Increment(ref call.picturesSent);
+            return true;
+        }
+
+        public bool TryWrite(in OwnedVideoFrame frame)
+        {
+            frame.Dispose();
+            Interlocked.Increment(ref call.picturesSent);
+            return true;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 }
 
 internal static class VoiceTestRuntime

@@ -3,35 +3,55 @@
 #:project ../src/HPD-RealtimeMedia/HPD-RealtimeMedia.csproj
 #:project ../src/HPD-RealtimeMedia.AspNetCore/HPD-RealtimeMedia.AspNetCore.csproj
 
-// Bridge call: the server pairs two browser callers and connects them with AudioBridge.
+// Bridge call: the server pairs two browser callers and joins them with CallBridge: voice, camera,
+// and shared screen.
 //
 //   dotnet run dotnet/shared/src/HPD-RealtimeMedia/examples/bridge-call.cs
 //
 // Then open http://localhost:5206/ in two Chrome tabs and click Call in each. The first caller
-// waits; when the second connects, AudioBridge forwards each caller's audio to the other,
-// converting the sample rate and channel count when the two calls negotiated different codecs.
-// With both tabs on one machine, each tab plays the other tab's microphone, which is the same
-// microphone, so wear headphones. Hang up one tab and the bridge hangs up the other call too.
-// A third caller waits for the next caller.
+// waits; when the second connects, each caller sees and hears the other. "Share screen" shows your
+// screen to the other caller. With both tabs on one machine, each tab plays the other tab's
+// microphone, which is the same microphone, so wear headphones. Hang up one tab and the bridge
+// hangs up the other call too. A third caller waits for the next caller.
+//
+// The other page must ask for video. A server answers what a page offers and cannot add to it, so a
+// camera is seen on the other side only if that page asked to receive video. Here both pages do,
+// with `receiveVideo: true`. To a page that does not, no picture is passed or decoded.
+//
+// The page loads the client's built ES modules from the repository's client package, served at
+// /client. Build them once: `npm install && npm run build` in typescript/hpd-realtime-media-client.
 // In your own app, reference the packages instead of the projects:
 //   dotnet add package HPD-RealtimeMedia
 //   dotnet add package HPD-RealtimeMedia.AspNetCore
 // Docs: /guides/bridge-calls, /getting-started/work-with-audio
 
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
+using HPD.RealtimeMedia;
+using Microsoft.Extensions.FileProviders;
+
+string client = Path.GetFullPath(Path.Combine(Here(), "..", "..", "..", "..", "..", "typescript", "hpd-realtime-media-client", "dist"));
+if (!File.Exists(Path.Combine(client, "index.js")))
+{
+    Console.Error.WriteLine($"The browser client is not built: {client} has no index.js.");
+    Console.Error.WriteLine($"Build it with: cd {Path.GetDirectoryName(client)} && npm install && npm run build");
+    return 1;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://localhost:5206");
 
 var lobby = new Lobby();
 builder.Services.AddCalls(BridgeAsync)
-    .AddWebRtc();
+    // Video is off without this: VP8, with the bundled libvpx.
+    .AddWebRtc(webrtc => webrtc with { Calls = RealtimeMediaDefaults.WebRtc with { Video = RealtimeMediaDefaults.Video } });
 var app = builder.Build();
 
+app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(client), RequestPath = "/client" });
 app.MapGet("/", () => Results.Content(Page, "text/html"));
 app.MapCalls(); // POST, PATCH, and DELETE /offer
 app.Run();
+return 0;
 
 // Runs once each call connects.
 async Task BridgeAsync(Call call, CancellationToken ct)
@@ -57,18 +77,25 @@ async Task BridgeAsync(Call call, CancellationToken ct)
     try
     {
         // Completion completes when either caller hangs up, after the bridge hangs up the other.
-        await using var bridge = AudioBridge.Start(partner, call);
+        await using var bridge = CallBridge.Start(partner, call);
         await bridge.Completion;
 
-        AudioBridgeStatistics stats = bridge.Statistics;
+        CallBridgeStatistics stats = bridge.Statistics;
         string who = ReferenceEquals(bridge.EndedBy, call) ? "Second" : "First";
-        Console.WriteLine($"{who} caller left: bridge ended ({stats.FirstToSecondFrames} and {stats.SecondToFirstFrames} frames forwarded, {stats.DroppedForLatency} dropped for latency)");
+        Console.WriteLine($"{who} caller left: bridge ended");
+        foreach ((string direction, CallBridgeDirectionStatistics passed) in
+            new[] { ("first to second", stats.FirstToSecond), ("second to first", stats.SecondToFirst) })
+        {
+            Console.WriteLine($"  {direction}: {passed.Voice.Frames} voice frames, {passed.Camera.Frames} camera pictures, {passed.Screen.Frames} screen pictures");
+        }
     }
     catch (Exception exception)
     {
         Console.WriteLine($"Bridge failed: {exception.Message}");
     }
 }
+
+static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
 // Holds at most one waiting caller. The next caller pairs with it; a caller after that waits
 // for the one after. One lock keeps pairing and leaving consistent.
@@ -112,38 +139,60 @@ partial class Program
         <meta charset="utf-8">
         <title>Bridge call</title>
         <button id="call">Call</button>
-        <audio id="remote" autoplay></audio>
+        <button id="share" disabled>Share screen</button>
+        <button id="hang-up" disabled>Hang up</button>
+        <p>state: <span id="state">idle</span></p>
+        <video id="self" autoplay muted playsinline width="240"></video>
+        <video id="other" autoplay playsinline width="640"></video>
+        <video id="screen" autoplay muted playsinline width="640"></video>
         <pre id="log"></pre>
         <script type="module">
-        const log = text => document.getElementById('log').textContent += text + '\n';
-        let pc;
+        import { RealtimeCall, RealtimeMediaError } from '/client/index.js';
 
-        document.getElementById('call').onclick = async () => {
-          pc = new RTCPeerConnection();
-          pc.onconnectionstatechange = () => log('connection: ' + pc.connectionState);
-          pc.ontrack = event => {
-            document.getElementById('remote').srcObject = event.streams[0] ?? new MediaStream([event.track]);
-          };
+        const $ = id => document.getElementById(id);
+        const log = text => $('log').textContent += text + '\n';
+        const why = error => error instanceof RealtimeMediaError ? `${error.reason}: ${error.message}` : String(error);
+        let call = null;
 
-          const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
-          microphone.getTracks().forEach(track => pc.addTrack(track, microphone));
+        function show(state) {
+          $('state').textContent = state;
+          if (state === 'failed' || state === 'closed') {
+            $('call').disabled = false;
+            $('share').disabled = true;
+            $('hang-up').disabled = true;
+          }
+        }
 
-          await pc.setLocalDescription(await pc.createOffer());
-          await new Promise(resolve => {
-            if (pc.iceGatheringState === 'complete') return resolve();
-            pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
-            setTimeout(resolve, 1000);
-          });
+        $('call').onclick = async () => {
+          $('call').disabled = true;
+          try {
+            call = await RealtimeCall.connect({
+              endpoint: '/offer',
+              camera: true,
+              receiveVideo: true,          // without it, the other caller's picture is not sent here
+              videoElement: $('other'),    // their voice and camera
+              screenElement: $('screen'),  // their shared screen
+              on: {
+                local: ({ kind, stream }) => { if (kind === 'video') $('self').srcObject = stream; },
+                error: error => log(`error: ${why(error)}`),
+              },
+            });
+          } catch (error) {
+            $('call').disabled = false;
+            return log(`refused: ${why(error)}`);
+          }
+          show(call.state);
+          call.on('state', show);
+          $('share').disabled = false;
+          $('hang-up').disabled = false;
+        };
 
-          const response = await fetch('/offer', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sdp: pc.localDescription.sdp, type: 'offer', pc_id: null }),
-          });
-          const body = await response.json();
-          if (!response.ok) return log(`refused (${response.status}): ${body.reason}: ${body.detail}`);
-          log('pc_id: ' + body.pc_id);
-          await pc.setRemoteDescription({ type: body.type, sdp: body.sdp });
+        $('share').onclick = () => (call.localScreen ? call.stopScreenShare() : call.shareScreen())
+          .catch(error => log(`screen: ${why(error)}`));
+
+        $('hang-up').onclick = async () => {
+          await call.close();
+          show('closed');
         };
         </script>
         """;

@@ -6,8 +6,8 @@ using System.Net.WebSockets;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using HPD.Audio.Bridging;
 using HPD.Calls;
+using HPD.Calls.Bridging;
 using HPD.Calls.Carriers;
 using HPD.Calls.Carriers.Twilio;
 using HPD.Audio.Codecs;
@@ -2045,7 +2045,7 @@ static void SmokeBridge()
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     phone.Connect();
     browser.Connect();
-    AudioBridge bridge = AudioBridge.Start(phone, browser);
+    CallBridge bridge = CallBridge.Start(phone, browser);
     try
     {
         // One second of 1 kHz from the phone and 440 Hz from the browser, in 20 ms frames.

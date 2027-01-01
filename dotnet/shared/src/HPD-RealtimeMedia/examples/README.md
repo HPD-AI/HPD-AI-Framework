@@ -32,7 +32,7 @@ except the ones that need a provider account.
 | File | Demonstrates | Port |
 | --- | --- | --- |
 | [`two-calls.cs`](two-calls.cs) | HPD places a call to itself over loopback; no browser. | none |
-| [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and connect them with `AudioBridge`. | 5206 |
+| [`bridge-call.cs`](bridge-call.cs) | Pair two browser callers and connect them with `CallBridge`: voice, camera, and shared screen. | 5206 |
 | [`own-signaling.cs`](own-signaling.cs) | Serve signaling from `HttpListener` instead of ASP.NET Core. | 5207 |
 | [`dtmf-ivr.cs`](dtmf-ivr.cs) | Read the keys a browser caller presses (RFC 4733) and answer with DTMF of your own. | 5212 |
 
@@ -44,7 +44,7 @@ except the ones that need a provider account.
 | [`phone-agent.cs`](phone-agent.cs) | A phone service on the generic host: a handler class with injected services, a WAV greeting, a SIP trunk from configuration. | 5218 (SIP) |
 | [`sip-answer.cs`](sip-answer.cs) | Answer SIP calls from a PBX, a trunk, or a softphone: echo plus a DTMF menu; no trunk needed on localhost. | 5213 (SIP) |
 | [`sip-dial.cs`](sip-dial.cs) | Place a call with `ICallDialer` and print its progress and outcome; `--check` tests audio and DTMF against `sip-answer.cs`. | 5214 (SIP) |
-| [`dial-and-bridge.cs`](dial-and-bridge.cs) | A browser call places a phone call (SIP or Twilio) and is bridged to it with `AudioBridge`. | 5215, 5216 (SIP) |
+| [`dial-and-bridge.cs`](dial-and-bridge.cs) | A browser call places a phone call (SIP or Twilio) and is bridged to it with `CallBridge`. | 5215, 5216 (SIP) |
 | [`sip-transfer.cs`](sip-transfer.cs) | Answer a SIP call, then blind-transfer the caller with REFER when they press 1. | 5217 (SIP) |
 
 ## LiveKit Rooms
@@ -88,7 +88,7 @@ npm install @hpd/realtime-media-client
 ```
 
 Both hosting packages bring in `HPD-RealtimeMedia`, which holds every call kind and route.
-`browser-client.cs` loads the client's built ES modules from `typescript/hpd-realtime-media-client`;
+`browser-client.cs` and `bridge-call.cs` load the client's built ES modules from `typescript/hpd-realtime-media-client`;
 build them once with `npm install && npm run build` in that folder.
 
 ## Tests
