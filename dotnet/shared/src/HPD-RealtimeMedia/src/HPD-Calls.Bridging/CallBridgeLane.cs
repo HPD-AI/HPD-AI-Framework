@@ -251,6 +251,7 @@ internal sealed class CallBridgeLane
         var queue = new PictureQueue();
         ValueTask<OwnedVideoFrame?> read = default;
         bool reading = false;
+        var turn = new PictureTurn();
         int seen = Volatile.Read(ref offs);
         try
         {
@@ -302,7 +303,7 @@ internal sealed class CallBridgeLane
                 }
 
                 OwnedVideoFrame head = queue.Peek(out long arrivedAt);
-                if (head.Frame.CaptureTime is not { } captureTime || pair.IsDue(captureTime, arrivedAt))
+                if (head.Frame.CaptureTime is not { } captureTime || (pair.IsDue(captureTime, arrivedAt) && turn.Comes(captureTime, clock)))
                 {
                     HandOver(queue.Take(out _));
                 }
@@ -509,6 +510,37 @@ internal sealed class CallBridgeLane
                 ? before + ((transit - before) / 16)
                 : transit;
             return captured + usual.Value;
+        }
+    }
+
+    /// <summary>
+    /// Lets pictures that are due together, as after a stall, leave one after the other: a call takes the newest picture, so one
+    /// handed over before the last was taken to be encoded would replace it. They catch up at twice the source's pace.
+    /// </summary>
+    internal struct PictureTurn
+    {
+        /// <summary>The longest a picture waits for the one before it.</summary>
+        public static readonly TimeSpan LongestWait = TimeSpan.FromMilliseconds(20);
+
+        private TimeSpan? lastCaptured;
+        private long lastAt;
+
+        /// <summary>Whether the picture of this capture time may leave now; if so, it is taken as the last that left.</summary>
+        public bool Comes(TimeSpan captured, TimeProvider clock)
+        {
+            long now = clock.GetTimestamp();
+            if (lastCaptured is { } last && captured > last)
+            {
+                TimeSpan wait = (captured - last) / 2;
+                if (clock.GetElapsedTime(lastAt, now) < (wait < LongestWait ? wait : LongestWait))
+                {
+                    return false;
+                }
+            }
+
+            lastCaptured = captured;
+            lastAt = now;
+            return true;
         }
     }
 

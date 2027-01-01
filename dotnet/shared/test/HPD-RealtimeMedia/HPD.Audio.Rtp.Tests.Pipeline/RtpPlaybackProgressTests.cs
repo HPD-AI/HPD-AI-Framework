@@ -13,6 +13,7 @@ using HPD.Audio.Rtp;
 using HPD.Media.Rtp.Audio.Sdp;
 using HPD.Media.Sdp;
 using HPD.Media.Transport;
+using Xunit.Abstractions;
 
 namespace HPD.Audio.Rtp.Tests.Pipeline;
 
@@ -22,7 +23,7 @@ namespace HPD.Audio.Rtp.Tests.Pipeline;
 /// the exact sent position, and the timeline survives session replacement. Two plain-RTP sessions over loopback UDP;
 /// every packet sent arrives, so the peer's count checks the sender's.
 /// </summary>
-public sealed class RtpPlaybackProgressTests
+public sealed class RtpPlaybackProgressTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(20);
@@ -75,6 +76,39 @@ public sealed class RtpPlaybackProgressTests
         await WaitUntilAsync(() => pair.Peer.ReceivedRtpPackets >= packets + 10);
         tracker.GetPlaybackPosition(out played, out _);
         Assert.Equal(TimeSpan.FromMilliseconds(30), played);
+    }
+
+    /// <summary>A browser's sound comes in unevenly. Idle fill closes the first hole, and that gives the time the next late frame needs.</summary>
+    [Fact]
+    public async Task IdleFill_LeavesOneHoleInUnevenAudio_NotOneForEveryLateFrame()
+    {
+        var heard = new QuietCounter();
+        await using var pair = await Pair.StartAsync(paced: true, idleFill: RtpIdleFill.Silence, peerHears: heard);
+        IAudioPlaybackTracker tracker = pair.Tracker;
+        long started = Stopwatch.GetTimestamp();
+        for (int i = 0; i < 200; i++)
+        {
+            // Every fifth frame is 15 ms late, more than a packet may be before the fill takes its slot.
+            double at = (i * 20) + (i % 5 == 4 ? 15 : 0);
+            while (Stopwatch.GetElapsedTime(started).TotalMilliseconds < at)
+            {
+                await Task.Delay(1);
+            }
+
+            Assert.True(pair.Sender.OutboundAudio!.TryWrite(Tone(i)));
+        }
+
+        await WaitUntilAsync(() =>
+        {
+            tracker.GetPlaybackPosition(out TimeSpan played, out TimeSpan written);
+            return played == written;
+        });
+        await WaitUntilAsync(() => heard.Loud >= 199);
+        int holes = heard.QuietBetweenLoud;
+        output.WriteLine($"{holes} packets of silence within 200 frames, 40 of them late.");
+
+        // One for the lateness, and a few for a machine that stalls; it was one for each late frame.
+        Assert.InRange(holes, 0, 8);
     }
 
     [Fact]
@@ -415,6 +449,34 @@ public sealed class RtpPlaybackProgressTests
     }
 
     /// <summary>Two plain-RTP sessions over loopback UDP: the sender under test and the peer that counts what arrives.</summary>
+    private sealed class QuietCounter : IAudioFrameViewSink
+    {
+        private int quiet;
+        private int loud;
+        private int between;
+
+        public int Loud => Volatile.Read(ref loud);
+
+        public int QuietBetweenLoud => Volatile.Read(ref between);
+
+        public bool TryWrite(in AudioFrameView frame)
+        {
+            if (System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(frame.Data).ContainsAnyExceptInRange((short)-500, (short)500))
+            {
+                // Silence before the first sound and after the last is not a hole.
+                between += loud > 0 ? quiet : 0;
+                quiet = 0;
+                Volatile.Write(ref loud, loud + 1);
+            }
+            else
+            {
+                quiet++;
+            }
+
+            return true;
+        }
+    }
+
     private sealed class Pair : IAsyncDisposable
     {
         private readonly IDatagramPath senderPath;

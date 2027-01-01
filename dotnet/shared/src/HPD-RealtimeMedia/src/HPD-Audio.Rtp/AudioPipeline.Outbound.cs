@@ -47,6 +47,9 @@ public sealed partial class AudioPipeline
         /// <summary>The least room a queued access unit gets: an Opus packet of 1275 bytes fits whatever the payload budget.</summary>
         private const int MinUnitBytes = 1280;
 
+        /// <summary>A hole filled with more packets than this is a pause of the producer.</summary>
+        private const int MaxFilledHole = 5;
+
         private readonly AudioFormat format;
 
         // The sender's transport clock: the one its sender reports are written from. Times below are its timestamps.
@@ -56,6 +59,7 @@ public sealed partial class AudioPipeline
         private readonly long catchUpTicks;
         private readonly long idleTicks;
         private readonly long maxFillGraceTicks;
+        private readonly long reserveTicks;
         private readonly long comfortNoiseRefreshTicks;
         private readonly long levelWindowTicks;
         private readonly ILogger logger;
@@ -83,6 +87,11 @@ public sealed partial class AudioPipeline
         private uint slotUnits;
         private long slotTicks;
         private long fillGraceTicks;
+
+        // A hole that idle fill closed in audio that goes on leaves the audio a packet behind: a reserve for the next late frame.
+        // Kept until then, so that a producer that is unsteady gets one hole and not one for every late frame. 0: none is kept.
+        private long reserveUntil;
+        private int fillRun;
         private byte[] silence = [];
         private long lastWriteTicks;
 
@@ -134,6 +143,7 @@ public sealed partial class AudioPipeline
             catchUpTicks = Ticks(TimeSpan.FromMilliseconds(60));
             idleTicks = Ticks(TimeSpan.FromMilliseconds(30));
             maxFillGraceTicks = Ticks(TimeSpan.FromMilliseconds(15));
+            reserveTicks = Ticks(TimeSpan.FromMinutes(1));
             comfortNoiseRefreshTicks = Ticks(TimeSpan.FromSeconds(1));
             levelWindowTicks = Ticks(TimeSpan.FromSeconds(1));
             this.format = format;
@@ -544,8 +554,16 @@ public sealed partial class AudioPipeline
             // The fast path: a frame written on time is sent now, on the caller's thread. With
             // nothing queued ahead of it, a frame up to three quarters of its duration early is
             // a real-time producer slightly ahead of the schedule: it is sent now and the schedule
-            // moves to it, rather than waiting for the pacer's next tick.
-            SendDueLocked(now, inline: wasEmpty);
+            // moves to it, rather than waiting for the pacer's next tick. After a filled hole it waits for its slot: the
+            // schedule moved to it would give the reserve away, and the next late frame would leave a hole again.
+            if (fillRun > 0)
+            {
+                // A longer fill was a pause of the producer, not a late frame: what comes now starts anew.
+                reserveUntil = fillRun <= MaxFilledHole ? now + reserveTicks : 0;
+                fillRun = 0;
+            }
+
+            SendDueLocked(now, inline: wasEmpty && now >= reserveUntil);
             return WriteResult.Accepted;
         }
 
@@ -762,12 +780,14 @@ public sealed partial class AudioPipeline
                 if (stagedBytes > 0 && now - lastWriteTicks > slotTicks)
                 {
                     // The producer stopped mid-packet: complete it with silence rather than hold it back.
+                    fillRun++;
                     FlushStagingLocked(now);
                 }
                 else if (idleFill == RtpIdleFill.Silence && (!hasSent || now - nextDue > fillGraceTicks))
                 {
                     // Encoded silence keeps RTP flowing for PBX RTP timeouts and NAT bindings (pjmedia
                     // stream.c:1218-1240 sends zero frames when there is nothing to send).
+                    fillRun++;
                     if (stagedBytes > 0)
                     {
                         FlushStagingLocked(now);

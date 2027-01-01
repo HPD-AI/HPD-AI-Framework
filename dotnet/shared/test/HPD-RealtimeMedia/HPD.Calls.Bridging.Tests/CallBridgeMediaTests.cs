@@ -426,6 +426,30 @@ public sealed class CallBridgeMediaTests
     }
 
     [Fact]
+    public void Turn_LetsPicturesThatAreDueTogetherLeaveOneByOne_AtTwiceTheirPace_AndHoldsUpNoOther()
+    {
+        var time = new TestTimeProvider();
+        var turn = new CallBridgeLane.PictureTurn();
+        static TimeSpan Ms(double value) => TimeSpan.FromMilliseconds(value);
+        Assert.True(turn.Comes(Ms(1000), time));
+        Assert.False(turn.Comes(Ms(1032), time));
+        time.Advance(Ms(15));
+        Assert.False(turn.Comes(Ms(1032), time));
+        time.Advance(Ms(1));
+        Assert.True(turn.Comes(Ms(1032), time));
+
+        // After a pause of the source, 20 ms at most; a clock that went back, at once.
+        Assert.False(turn.Comes(Ms(4000), time));
+        time.Advance(Ms(20));
+        Assert.True(turn.Comes(Ms(4000), time));
+        Assert.True(turn.Comes(Ms(500), time));
+
+        // One that comes in its own time never waits.
+        time.Advance(Ms(33));
+        Assert.True(turn.Comes(Ms(533), time));
+    }
+
+    [Fact]
     public async Task APicture_WaitsNeitherForASoundThatIsDroppedNorForOneThatPaused_AndHalfASecondAtMost()
     {
         var time = new TestTimeProvider();
@@ -444,7 +468,10 @@ public sealed class CallBridgeMediaTests
         a.Voice.Say(1000);
         await UntilAsync(() => bridge.Statistics.FirstToSecond.Voice.DroppedForLatency == 1);
         a.Camera.Show(2, 1010);
-        await UntilAsync(() => b.Camera.Count == 2);
+        await UntilAsync(() => b.Camera.Count == 2, () => time.Advance(PairClock.Tick));
+
+        // Only for the picture before it, half the 10 ms between the two.
+        Assert.True(time.Elapsed < PairClock.SoundPause);
 
         // Voice that stays queued is waited for half a second.
         b.Voice.Sent.ReportedQueue = null;
