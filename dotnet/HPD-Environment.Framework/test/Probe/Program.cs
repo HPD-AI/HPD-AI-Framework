@@ -10,15 +10,29 @@ const string Tools = @"C:\Program Files\probe";
 switch (args[0])
 {
     case "fence":
-        WindowsNetworkFence.Install(args[1], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), int.Parse(args[2]));
-        Console.WriteLine("fence " + args[1]);
-        return 0;
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid();
+        WindowsNetworkFence.Install(args[1], a, b, c, int.Parse(args[2]));
+        try
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            await client.ConnectAsync("github.com", 443).WaitAsync(TimeSpan.FromSeconds(8));
+            Console.WriteLine($"RESULT fence {args[1]}: this machine still reaches the internet");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            WindowsNetworkFence.Remove(a, b, c);
+            Console.WriteLine($"RESULT fence {args[1]}: BLOCKED THE WHOLE MACHINE, removed again: {e.Message}");
+            return 1;
+        }
+    }
 
     case "container":
     {
         var environment = new LocalEnvironment { Internet = SandboxInternet.Only("registry.npmjs.org", "github.com", "pypi.org") };
         var names = Directory.GetFiles(Tools, "*.cmd").Select(f => Path.GetFileNameWithoutExtension(f)!).Order().ToArray();
-        foreach (var name in names) environment.Services[name] = new Tool { Command = ["cmd.exe", "/d", "/c", $@"{Tools}\{name}.cmd"] };
+        foreach (var name in names) environment.Services[name] = new Tool { Sandbox = new() { Folders = [], Programs = [] }, Command = ["cmd.exe", "/d", "/c", $@"{Tools}\{name}.cmd"] };
         await using var session = await ((IAgentEnvironment)environment).OpenAsync(new() { RuntimeId = "probe" });
         var services = (await session.ForAgentAsync(new() { Files = AgentFileAccess.None, Services = [.. names] })).Services;
         foreach (var pair in names.Chunk(3))

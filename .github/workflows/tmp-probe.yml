@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [container, tools, browsers]
+        what: [container, "tools control,account", "tools account+token", "tools account+loopback", "browsers hpdstrict/plain", "browsers hpdstrict/restricted", "browsers hpdloop/plain", "browsers hpdloop/restricted"]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 11
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
@@ -40,4 +40,5 @@ jobs:
             Add-LocalGroupMember -SID S-1-5-32-545 -Member $a[0]
             & "$env:ProgramFiles\probe\HPD-Environment.HostProcess.Tests.exe" fence $a[0] $a[1]
           }
-          node "$env:ProgramFiles\probe\drive.mjs" ${{ matrix.what }}
+          $what, $part = '${{ matrix.what }}' -split ' ', 2
+          node "$env:ProgramFiles\probe\drive.mjs" $what $part

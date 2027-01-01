@@ -71,10 +71,10 @@ internal static unsafe partial class WindowsNetworkFence
                     {
                         conditions[0] = condition;
                         conditions[1] = new() { Field = new("632ce23b-5167-435c-86d7-e903684aa80c"), MatchType = 8, Value = new() { Type = 3, Pointer = 1 } };
-                        AddBlock(engine, Guid.NewGuid(), layer, sublayerKey, (IntPtr)name, conditions, 2);
+                        AddBlock(engine, layer == ConnectV4 ? ipv4Key : ipv6Key, layer, sublayerKey, (IntPtr)name, conditions, 2);
                         if (port == 0) continue;
-                        conditions[1] = new() { Field = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"), MatchType = 11, Value = new() { Type = 2, Pointer = port } };
-                        AddBlock(engine, Guid.NewGuid(), layer, sublayerKey, (IntPtr)name, conditions, 2);
+                        conditions[1] = new() { Field = new("c35a604d-d22b-4e1a-91b4-68f674ee674b"), MatchType = 10, Value = new() { Type = 2, Pointer = port } };
+                        AddBlock(engine, Extra(Guid.NewGuid()), layer, sublayerKey, (IntPtr)name, conditions, 2);
                     }
                     return;
                 }
@@ -89,12 +89,16 @@ internal static unsafe partial class WindowsNetworkFence
         }
     }
 
+    internal static readonly List<Guid> Extras = [];
+    private static Guid Extra(Guid key) { Extras.Add(key); return key; }
+
     public static void Remove(Guid sublayerKey, Guid ipv4Key, Guid ipv6Key)
     {
         ValidateKeys(sublayerKey, ipv4Key, ipv6Key);
 
         RunTransaction(engine =>
         {
+            foreach (var extra in Extras) Delete(FwpmFilterDeleteByKey0(engine, in extra), FilterNotFound, "delete extra block");
             Delete(FwpmFilterDeleteByKey0(engine, in ipv4Key), FilterNotFound, "delete IPv4 block");
             Delete(FwpmFilterDeleteByKey0(engine, in ipv6Key), FilterNotFound, "delete IPv6 block");
             Delete(FwpmSubLayerDeleteByKey0(engine, in sublayerKey), SublayerNotFound, "delete sublayer");

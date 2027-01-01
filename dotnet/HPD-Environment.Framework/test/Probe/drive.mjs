@@ -20,16 +20,18 @@ async function run(account, token, program, args) {
   c.on('exit', x => c.code = x); return c;
 }
 const stop = c => new Promise(ok => c.code !== undefined ? ok() : spawn('taskkill', ['/pid', c.pid, '/t', '/f'], { stdio: 'ignore' }).on('exit', ok));
+globalThis.setTimeout(() => { console.log('RESULT stopped: out of time'); process.exit(0); }, 300000);
+const part = process.argv[3]?.split(',');
 const tail = s => s.replace(/\r?\n/g, ' | ').slice(-330);
 
 if (process.argv[2] === 'tools') {
   const names = fs.readdirSync('C:\\Program Files\\probe').filter(x => x.endsWith('.cmd')).sort();
-  const jobs = []; for (const [where, account] of [['control', null], ['account', 'hpdstrict'], ['account+token', 'hpdstrict'], ['account, all loopback', 'hpdloop']]) for (const t of names) jobs.push([where, account, t]);
+  const jobs = []; for (const [where, account] of [['control', null], ['account', 'hpdstrict'], ['account+token', 'hpdstrict'], ['account+loopback', 'hpdloop']]) if (!part || part.includes(where)) for (const t of names) jobs.push([where, account, t]);
   await Promise.all([0, 1, 2, 3].map(async () => { for (let j; j = jobs.shift();) {
     const [where, account, t] = j, file = 'C:\\Program Files\\probe\\' + t, from = Date.now(); let c;
     if (account) c = await run(account, where.includes('token') ? 'restricted' : 'plain', 'C:\\Windows\\System32\\cmd.exe', ['/d', '/c', file]);
     else { c = spawn('cmd.exe', ['/d', '/c', file], { env: { ...process.env, LOCALAPPDATA: folder('control') } }); c.said = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => c.said += d); c.on('exit', x => c.code = x); }
-    while (c.code === undefined && Date.now() - from < 60000) await sleep(100);
+    while (c.code === undefined && Date.now() - from < 30000) await sleep(100);
     const hangs = c.code === undefined; await stop(c); await sleep(100);
     console.log(`RESULT ${where} ${t.slice(0, -4)}: ${c.said.includes('PROBE-OK') ? 'works' : 'FAILS'}${hangs ? ' HANGS' : ''} (${Date.now() - from} ms) ${tail(c.said.replace('PROBE-OK', ''))}`);
   } }));
@@ -47,7 +49,7 @@ if (process.argv[2] === 'tools') {
     const c = await run(account, token, files[name], flags.map(String)); let ws, out = [];
     try {
       let url = fox ? `ws://127.0.0.1:${at}/session` : null;
-      for (;;) { if (Date.now() - from > 40000) throw new Error('never listened'); try { if (fox) { await new Promise((y, z) => net.connect(at, '127.0.0.1', function () { this.destroy(); y(); }).on('error', z)); } else url = (await (await fetch(`http://127.0.0.1:${at}/json/version`)).json()).webSocketDebuggerUrl; break; } catch { if (c.code !== undefined) throw new Error('ended with ' + c.code); await sleep(150); } }
+      for (;;) { if (Date.now() - from > 25000) throw new Error('never listened'); try { if (fox) { await new Promise((y, z) => net.connect(at, '127.0.0.1', function () { this.destroy(); y(); }).on('error', z)); } else url = (await (await fetch(`http://127.0.0.1:${at}/json/version`)).json()).webSocketDebuggerUrl; break; } catch { if (c.code !== undefined) throw new Error('ended with ' + c.code); await sleep(150); } }
       ws = new WebSocket(url); await new Promise((y, z) => { ws.onopen = y; ws.onerror = () => z(new Error('no websocket')); });
       let id = 0; const open = new Map(); ws.onmessage = m => { m = JSON.parse(m.data); const o = open.get(m.id); if (o) { open.delete(m.id); m.error ? o[1](new Error(JSON.stringify(m.error).slice(0, 200) + (m.message ?? ''))) : o[0](m.result); } };
       const ask = (method, params = {}, sessionId) => Promise.race([new Promise((y, z) => { open.set(++id, [y, z]); ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })); }), sleep(20000, null, { ref: false }).then(() => { throw new Error('no answer to ' + method); })]);
@@ -61,7 +63,7 @@ if (process.argv[2] === 'tools') {
     } catch (e) { console.log(`RESULT ${label}: FAILS ${e.message} (${Date.now() - from} ms) ${out.join('; ')} ## ${tail(c.said)}`); }
     ws?.close(); await stop(c); await sleep(300);
   }
-  for (const [account, token] of [['hpdstrict', 'plain'], ['hpdstrict', 'restricted'], ['hpdloop', 'plain'], ['hpdloop', 'restricted']])
+  for (const [account, token] of [['hpdstrict', 'plain'], ['hpdstrict', 'restricted'], ['hpdloop', 'plain'], ['hpdloop', 'restricted']]) if (!part || part.includes(account + '/' + token))
     for (const name of ['chrome', 'firefox']) for (const window of [false, true]) { await one(name, window, account, token, true); if (token === 'restricted') await one(name, window, account, token, false); }
 }
 process.exit(0);
