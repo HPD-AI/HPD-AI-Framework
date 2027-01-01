@@ -100,6 +100,21 @@ public abstract class LinuxSandboxConformanceTests : AgentEnvironmentConformance
         Assert.Equal("out: Connection refused", (await RunAsync(without, Knock("/tmp/own"))).Output);
     }
 
+    /// <summary>An agent is told that its command failed when a provider says anything else of one that did not.</summary>
+    [SkippableTheory]
+    [InlineData(0, ProcessCompletionKind.Completed)]
+    [InlineData(3, ProcessCompletionKind.Exited)]
+    public async Task HowACommandEnded_IsSaidTheSameEverywhere(int code, ProcessCompletionKind expected)
+    {
+        RequireLinuxSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        await using var process = await StartAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), $"exit {code}");
+
+        var result = await process.WaitAsync();
+
+        Assert.Equal((code, expected), (result.ExitCode, result.CompletionKind));
+    }
+
     /// <summary>Compilers build there and start the result: tests in Go, the manifest of a Swift package.</summary>
     [SkippableFact]
     public async Task ACommand_RunsAProgramItPutInTmp()
