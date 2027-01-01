@@ -97,7 +97,7 @@ internal sealed class HostProcessProcessProvider : IProcessProvider, IProcessPor
             handle.SharedDesktop = _state.UnitDesktop(unit.Entry!.Resource.Id.Value);
         if (OperatingSystem.IsWindows() && appContainerPlan is not null)
         {
-            // One without a unit is alone, in an AppContainer that ends with it.
+            // One without a unit is alone, in a sandbox that ends with it.
             var workspaces = HostProcessExecutionUnitProvider.Lookup(_state, spec.Target) is { Succeeded: true } owner
                 ? _state.Workspaces(owner.Entry!.Resource.Id.Value)
                 : handle.OwnContainers = new WindowsUnitWorkspaces([]);

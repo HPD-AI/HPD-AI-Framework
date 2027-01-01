@@ -34,18 +34,26 @@ desktops and MCP servers. Behind a company's proxy, `HTTPS_PROXY` and
 - macOS uses Seatbelt through `sandbox-exec` when dependency checks pass.
 - Linux uses bubblewrap, namespaces, seccomp, and provider-mediated networking
   when the required kernel and executable features are available.
-- Windows supports a restricted AppContainer command profile when the requested
-  policy can be enforced: network egress must be blocked, filesystem rules and
-  authority bindings must be empty, TLS interception and interactive features
+- Windows uses a container of Windows 11 where there are any, and an AppContainer
+  elsewhere. Which one it is needs no setting:
+
+  | | Container | AppContainer |
+  | --- | --- | --- |
+  | Needs | Windows 11 24H2 or later, kept up to date | nothing |
+  | Git, Node.js, npm, Python, .NET, PowerShell | work | only after an administrator has run `hpd-session-launcher sandbox setup` once |
+  | Programs that start others and read what they say (`child_process`, `multiprocessing`) | work | often wait for ever |
+  | The folders above a project | the names in them can be seen | only that they are there |
+  | Access lists of the granted folders | unchanged | an entry for the sandbox, taken back at its end |
+
+  Both have no network but among their own programs, and one way out, to the
+  filter. Git Bash works in neither. Programs on a desktop of their own always get
+  an AppContainer.
+- For either of them network egress must be blocked or filtered, filesystem rules
+  and authority bindings must be empty, TLS interception and interactive features
   must be disabled, and the process violation action must be `ObserveOnly`.
   Unsupported policies fail capability admission unless provider-degraded
   execution is explicitly allowed; degraded execution has no OS filesystem,
   network, or process-tree confinement.
-- Windows workspace access is currently limited. The provider can provision
-  live, disjoint host-directory roots with read-only or read/write ACL grants
-  for an AppContainer profile, but the current capability refinement does not
-  admit sessions that require workspace bindings. Such requests fail closed.
-  Workspace grants are released when the provider session is disposed.
 - Agent permissions remain a separate decision layer. This provider enforces
   the compiled Environment isolation plan and does not inspect Agent prompts,
   tools, or conversation state.

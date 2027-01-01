@@ -228,10 +228,10 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             {
                 State = supported ? CapabilityState.Supported : CapabilityState.Unsupported,
                 Detail = supported
-                    ? "Supported by the Windows AppContainer command launcher."
+                    ? "Supported by the Windows sandbox launcher."
                     : hasWorkspaceBindings
                         ? "Windows AppContainer sessions with shared workspace bindings require a supported live workspace grant."
-                        : "The requested process policy cannot be enforced by the Windows AppContainer launcher.",
+                        : "The requested process policy cannot be enforced by the Windows sandbox launcher.",
             }).ToArray(),
         };
     }

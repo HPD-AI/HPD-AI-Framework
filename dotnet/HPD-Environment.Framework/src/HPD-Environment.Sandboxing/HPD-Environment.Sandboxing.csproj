@@ -11,7 +11,7 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>HPD-Environment.Sandboxing</PackageId>
-    <Description>The operating system's sandbox around one command: bubblewrap and seccomp on Linux, Seatbelt on macOS, AppContainer on Windows, with a filter for internet access by name.</Description>
+    <Description>The operating system's sandbox around one command: bubblewrap and seccomp on Linux, Seatbelt on macOS, containers and AppContainers on Windows, with a filter for internet access by name.</Description>
     <PackageTags>environment;sandbox;seatbelt;bubblewrap;seccomp;appcontainer;network</PackageTags>
     <SandboxInitDirectory>$(MSBuildProjectDirectory)/obj/native</SandboxInitDirectory>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddSandboxInitToPackage</TargetsForTfmSpecificContentInPackage>

@@ -99,7 +99,7 @@ public sealed class LocalEnvironment : ProvisionedEnvironment
         catch (FileNotFoundException) { return command; }
     }
 
-    // On Windows an AppContainer sees only what it was granted.
+    // On Windows a sandbox sees only what it was granted.
     protected override ProcessIsolationPolicy Hide(
         ProcessIsolationPolicy isolation, IReadOnlyList<FolderDefinition> notGranted) =>
         OperatingSystem.IsWindows() || notGranted.Count == 0 ? isolation : isolation with

@@ -22,6 +22,6 @@ public sealed record PreparedSandboxCommand
 
     internal bool UseWindowsAppContainer { get; init; }
 
-    /// <summary>The filter for its internet access, which an AppContainer reaches only through a <c>WindowsNetworkRelay</c>.</summary>
+    /// <summary>The filter for its internet access, which a sandbox there reaches only through a <c>WindowsNetworkRelay</c>.</summary>
     internal int? WindowsFilterPort { get; init; }
 }

@@ -89,7 +89,7 @@ internal sealed class HostProcessCapabilityReporter
                 ? CapabilityState.Supported
                 : isolation;
         string platformDetail = windows
-            ? "What an AppContainer can enforce depends on the policy; this is not claimed for all of them."
+            ? "What a sandbox of Windows can enforce depends on the policy; this is not claimed for all of them."
             : supported
             ? "Available through the selected and dependency-checked host enforcement mechanism."
             : string.Join("; ", dependency.Errors);
