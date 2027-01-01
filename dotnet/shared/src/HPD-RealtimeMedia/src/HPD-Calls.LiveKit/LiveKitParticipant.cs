@@ -169,6 +169,10 @@ internal static class LiveKitMedia
     public static RtpVideoOptions? VideoOf(LiveKitCallOptions options) =>
         options.Video is { Codecs.Capabilities.Count: > 0 } video ? video : null;
 
+    /// <summary>What calls with these options carry.</summary>
+    public static CallMediaKinds KindsOf(LiveKitCallOptions options) =>
+        VideoOf(options) is null ? CallMediaKinds.Audio : CallMediaKinds.Audio | CallMediaKinds.Video;
+
     /// <summary>The video codecs the room's peer connection offers and accepts.</summary>
     public static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions video)
     {

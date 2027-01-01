@@ -207,6 +207,12 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     /// <inheritdoc />
     protected override TimeProvider TimeProvider => room.TimeProvider;
 
+    /// <summary>
+    /// Gets the kinds of media the call carries: <see cref="CallMediaKinds.Audio"/>, and <see cref="CallMediaKinds.Video"/>
+    /// when the room's calls have <see cref="LiveKitCallOptions.Video"/>.
+    /// </summary>
+    public override CallMediaKinds Media => LiveKitMedia.KindsOf(options);
+
     /// <summary>Gets the room the call is in.</summary>
     public LiveKitRoom Room => room;
 

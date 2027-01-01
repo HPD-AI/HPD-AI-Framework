@@ -700,7 +700,13 @@ internal sealed class LiveKitPublisher(
         // Under the state's lock.
         private void ApplyWatchedLocked(LiveKitLocalTrack track)
         {
-            video.SetWatched(track.IsWatched);
+            bool watched = track.IsWatched;
+
+            // The pause covers the change of the request: between the two nobody is to read a larger one than either.
+            if (!watched)
+            {
+                video.SetWatched(false);
+            }
 
             // The server names sizes by rank. The largest, and none, are no limit; another is the size the picture was
             // published with at that rank, and the publication keeps its size while the source is asked for less.
@@ -708,6 +714,10 @@ internal sealed class LiveKitPublisher(
             video.SetPeerRequest(largest >= 0 && largest < sizes.Length - 1
                 ? new VideoReceiveRequest { MaxWidth = sizes[largest].Width, MaxHeight = sizes[largest].Height }
                 : VideoReceiveRequest.Full);
+            if (watched)
+            {
+                video.SetWatched(true);
+            }
         }
 
         /// <summary>Publishes the picture with the sizes of its first frame, and gives it the m-line to send on.</summary>

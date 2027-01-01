@@ -99,8 +99,9 @@ public sealed partial class LiveKitVideoTests
         await sfu.SendAsync(Qualities(track.Sid, 0b001));
         await CallsHarness.EventuallyAsync(() => bob.Video.State.PeerRequest != VideoReceiveRequest.Full, "No limit again.");
         await sfu.SendAsync(Qualities(track.Sid, 0));
-        await CallsHarness.EventuallyAsync(() => bob.Video.State.SendPause == VideoPause.NotWatched, "Nobody watching was not said.");
-        Assert.Same(VideoReceiveRequest.Full, bob.Video.State.PeerRequest);
+        await CallsHarness.EventuallyAsync(
+            () => bob.Video.State is { SendPause: VideoPause.NotWatched } state && state.PeerRequest == VideoReceiveRequest.Full,
+            "Nobody watching, with no limit, was not said.");
     }
 
     [Fact]

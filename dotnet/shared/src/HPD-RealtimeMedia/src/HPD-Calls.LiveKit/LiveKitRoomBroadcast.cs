@@ -100,6 +100,12 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
         }
     }
 
+    /// <summary>
+    /// Gets the kinds of media the broadcast carries: <see cref="CallMediaKinds.Audio"/>, and <see cref="CallMediaKinds.Video"/>
+    /// when the room's calls have <see cref="LiveKitCallOptions.Video"/>.
+    /// </summary>
+    public override CallMediaKinds Media => LiveKitMedia.KindsOf(options);
+
     /// <summary>Gets the room the broadcast is in.</summary>
     public LiveKitRoom Room => room;
 
