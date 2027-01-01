@@ -1,0 +1,94 @@
+autofill.trigger autofill-event
+bluetooth.disableSimulation web-bluetooth
+bluetooth.handleRequestDevicePrompt web-bluetooth
+bluetooth.simulateAdapter web-bluetooth
+bluetooth.simulateAdvertisement web-bluetooth
+bluetooth.simulateCharacteristic web-bluetooth
+bluetooth.simulateCharacteristicResponse web-bluetooth
+bluetooth.simulateDescriptor web-bluetooth
+bluetooth.simulateDescriptorResponse web-bluetooth
+bluetooth.simulateGattConnectionResponse web-bluetooth
+bluetooth.simulateGattDisconnection web-bluetooth
+bluetooth.simulatePreconnectedPeripheral web-bluetooth
+bluetooth.simulateService web-bluetooth
+browser.close
+browser.createUserContext
+browser.getClientWindows
+browser.getUserContexts
+browser.removeUserContext
+browser.setClientWindowState
+browser.setDownloadBehavior
+browser.setFileDialogBehavior
+browsingContext.activate
+browsingContext.captureScreenshot
+browsingContext.close
+browsingContext.create
+browsingContext.getTree
+browsingContext.handleUserPrompt
+browsingContext.locateNodes
+browsingContext.navigate
+browsingContext.print
+browsingContext.reload
+browsingContext.setBypassCSP
+browsingContext.setViewport
+browsingContext.startScreencast
+browsingContext.stopScreencast
+browsingContext.traverseHistory
+digitalCredentials.setVirtualWalletBehavior digital-credentials
+emulation.setForcedColorsModeThemeOverride
+emulation.setGeolocationOverride
+emulation.setLocaleOverride
+emulation.setMediaFeaturesOverride
+emulation.setNetworkConditions
+emulation.setScreenOrientationOverride
+emulation.setScreenSettingsOverride
+emulation.setScriptingEnabled
+emulation.setScrollbarTypeOverride
+emulation.setTextLayoutModeOverride
+emulation.setTimezoneOverride
+emulation.setTouchOverride
+emulation.setUserAgentOverride
+emulation.setViewportMetaOverride
+goog:browsingContext.getAccessibilityTree goog
+goog:cdp.getSession goog
+goog:cdp.resolveRealm goog
+goog:cdp.sendCommand goog
+goog:session.requestAccess goog
+goog:session.revokeAccess goog
+goog:webmcp.cancelInvocation goog
+goog:webmcp.getTools goog
+goog:webmcp.invokeTool goog
+input.performActions
+input.releaseActions
+input.setFiles
+network.addDataCollector
+network.addIntercept
+network.continueRequest
+network.continueResponse
+network.continueWithAuth
+network.disownData
+network.failRequest
+network.getData
+network.provideResponse
+network.removeDataCollector
+network.removeIntercept
+network.setCacheBehavior
+network.setExtraHeaders
+permissions.setPermission permissions
+script.addPreloadScript
+script.callFunction
+script.disown
+script.evaluate
+script.getRealms
+script.removePreloadScript
+session.end
+session.new
+session.status
+session.subscribe
+session.unsubscribe
+storage.deleteCookies
+storage.getCookies
+storage.setCookie
+userAgentClientHints.setClientHintsOverride ua-client-hints
+webExtension.install
+webExtension.uninstall

@@ -1,0 +1,562 @@
+; Copyright 2026 Google LLC.
+;
+; Licensed under the Apache License, Version 2.0 (the "License");
+; you may not use this file except in compliance with the License.
+; You may obtain a copy of the License at
+;
+;     http://www.apache.org/licenses/LICENSE-2.0
+;
+; Unless required by applicable law or agreed to in writing, software
+; distributed under the License is distributed on an "AS IS" BASIS,
+; WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+; See the License for the specific language governing permissions and
+; limitations under the License.
+
+; Chromium-specific `goog:` extensions of the WebDriver BiDi protocol (BiDi+).
+;
+; This file is the source of truth for `goog:` commands, events, and fields
+; extending standard types. Types referenced from the WebDriver BiDi
+; specification (e.g. `browsingContext.BrowsingContext`) are imported from the
+; core generated types.
+;
+; After editing, regenerate and format the TypeScript and Zod definitions:
+;   tools/update_bidi_types.py --cddl-file src/protocol/goog.cddl \
+;     --ts-file src/protocol/generated/goog.ts \
+;     --zod-file src/protocol-parser/generated/goog.ts
+;   ./tools/node.py node_modules/prettier/bin/prettier.cjs --write \
+;     src/protocol/generated/goog.ts src/protocol-parser/generated/goog.ts
+; The full `tools/update_bidi_types.py` run regenerates them as well.
+;
+; Convention:
+; * Command `goog:<module>.<command>` is described by the group
+;   `goog_<module>.<Command>` (generated as `Goog<Module>.<Command>`), so
+;   `<module>` never shadows a core WebDriver BiDi module import.
+; * Core type `<module>.<Type>` extended with `goog:` fields is described by
+;   the map `goog_<module>.<Type>` (generated as `Goog<Module>.<Type>`). List
+;   `<module>.<Type>` as its first entry (strict CDDL would write
+;   `~<module>.<Type>`, which `cddlconv` does not support), so `cddlconv`
+;   generates `<Module>.<Type> & {...}` and `<Module>.<Type>Schema.and(...)`.
+;   For example, for `browser.createUserContext` (see below):
+;     goog_browser.CreateUserContextParameters = {
+;       browser.CreateUserContextParameters,
+;       ? "goog:proxyServer": text,
+;     }
+
+GoogCommand = (
+  goog_browsingContext.GetAccessibilityTree //
+  goog_cdp.GetSession //
+  goog_cdp.ResolveRealm //
+  goog_cdp.SendCommand //
+  goog_session.RequestAccess //
+  goog_session.RevokeAccess //
+  goog_webmcp.CancelInvocation //
+  goog_webmcp.GetTools //
+  goog_webmcp.InvokeTool
+)
+
+GoogResult = (
+  goog_browsingContext.GetAccessibilityTreeResult /
+  goog_cdp.GetSessionResult /
+  goog_cdp.ResolveRealmResult /
+  goog_cdp.SendCommandResult /
+  goog_session.RequestAccessResult /
+  goog_webmcp.GetToolsResult /
+  goog_webmcp.InvokeToolResult
+)
+
+GoogEvent = (
+  goog_cdp.Event //
+  goog_session.Changed //
+  goog_webmcp.ToolInvoked //
+  goog_webmcp.ToolResponded //
+  goog_webmcp.ToolsAdded //
+  goog_webmcp.ToolsRemoved
+)
+
+; `goog:` extensions of the `browser` module types.
+
+goog_browser.CreateUserContextParameters = {
+  browser.CreateUserContextParameters,
+  ; Legacy proxy parameters, used only when `proxy` is absent.
+  ; CDP `Target.createBrowserContext.proxyServer`.
+  ? "goog:proxyServer": text,
+  ; Joined with "," into CDP `Target.createBrowserContext.proxyBypassList`.
+  ? "goog:proxyBypassList": [* text],
+}
+
+; `goog:browsingContext` module: extensions of the `browsingContext` module.
+
+; An accessibility node and its descendants in the accessibility tree. The type
+; mirrors `browsingContext.AccessibilityNode` of the specification draft
+; https://github.com/w3c/webdriver-bidi/pull/1216.
+goog_browsingContext.AccessibilityNode = {
+  accessibilityId: text,
+  children: [* goog_browsingContext.AccessibilityNode],
+  ; The accessible name. The field is absent if the name is the empty string.
+  ? name: text,
+  ; The other computed accessibility properties, e.g. `focusable`. The value of
+  ; a relation property, e.g. `labelledby`, is the space-separated list of the
+  ; shared IDs of the related DOM nodes.
+  ? properties: { * text => text },
+  ? role: text,
+  ; The shared ID of the DOM node, if the accessibility node has a DOM node.
+  ? sharedId: script.SharedId,
+}
+
+; Returns the accessibility tree of the active document of the given top-level
+; browsing context. The tree excludes the documents of the child contexts.
+goog_browsingContext.GetAccessibilityTree = (
+  method: "goog:browsingContext.getAccessibilityTree",
+  params: goog_browsingContext.GetAccessibilityTreeParameters
+)
+
+goog_browsingContext.GetAccessibilityTreeParameters = {
+  context: browsingContext.BrowsingContext,
+}
+
+goog_browsingContext.GetAccessibilityTreeResult = {
+  root: goog_browsingContext.AccessibilityNode,
+}
+
+; `goog:cdp` module: direct access to the Chrome DevTools Protocol.
+; https://chromedevtools.github.io/devtools-protocol
+
+goog_cdp.SessionId = text
+
+; Returns the default CDP session of the given browsing context.
+goog_cdp.GetSession = (
+  method: "goog:cdp.getSession",
+  params: goog_cdp.GetSessionParameters
+)
+
+goog_cdp.GetSessionParameters = {
+  context: browsingContext.BrowsingContext,
+}
+
+goog_cdp.GetSessionResult = {
+  ? session: goog_cdp.SessionId,
+}
+
+; Resolves a BiDi realm to its CDP execution context ID.
+goog_cdp.ResolveRealm = (
+  method: "goog:cdp.resolveRealm",
+  params: goog_cdp.ResolveRealmParameters
+)
+
+goog_cdp.ResolveRealmParameters = {
+  realm: script.Realm,
+}
+
+goog_cdp.ResolveRealmResult = {
+  executionContextId: int,
+}
+
+; Runs the given CDP command and returns its result.
+goog_cdp.SendCommand = (
+  method: "goog:cdp.sendCommand",
+  params: goog_cdp.SendCommandParameters
+)
+
+; CDDL cannot tie `method` and `params` to the CDP command types, so
+; `src/protocol/cdp.ts` narrows both with `devtools-protocol`.
+goog_cdp.SendCommandParameters = {
+  ; CDP method, e.g. `Page.navigate`.
+  method: text,
+  ? params: { * text => any },
+  ? session: goog_cdp.SessionId,
+}
+
+goog_cdp.SendCommandResult = {
+  result: any,
+  ? session: goog_cdp.SessionId,
+}
+
+; A CDP event. The `method` is `"goog:cdp." + params.event`, e.g.
+; `"goog:cdp.Page.loadEventFired"`. CDDL cannot tie `method` to `params.event`,
+; nor to the CDP event types, so `src/protocol/cdp.ts` narrows both with
+; `devtools-protocol`.
+goog_cdp.Event = (
+  method: text,
+  params: goog_cdp.EventParameters
+)
+
+goog_cdp.EventParameters = {
+  ; CDP event name, e.g. `Page.loadEventFired`.
+  event: text,
+  params: any,
+  ? session: goog_cdp.SessionId,
+}
+
+; `goog:` extensions of the `network` module types.
+
+; CDP `Network.CookiePriority`.
+goog_network.CookiePriority = "Low" / "Medium" / "High"
+
+; CDP `Network.CookieSourceScheme`.
+goog_network.CookieSourceScheme = "Unset" / "NonSecure" / "Secure"
+
+; CDP `Network.CookiePartitionKey`.
+goog_network.CookiePartitionKey = {
+  topLevelSite: text,
+  hasCrossSiteAncestor: bool,
+}
+
+; A cookie with the CDP `Network.Cookie` fields that BiDi does not define.
+goog_network.Cookie = {
+  network.Cookie,
+  ? "goog:session": bool,
+  ? "goog:priority": goog_network.CookiePriority,
+  ? "goog:sourceScheme": goog_network.CookieSourceScheme,
+  ; Valid values are -1 (unspecified) and 1..65535.
+  ? "goog:sourcePort": int,
+  ? "goog:partitionKey": goog_network.CookiePartitionKey,
+  ? "goog:partitionKeyOpaque": bool,
+}
+
+; Request data with the CDP `Network.Request` and `Network.requestWillBeSent`
+; fields that BiDi does not define.
+goog_network.RequestData = {
+  network.RequestData,
+  cookies: [* goog_network.Cookie],
+  ? "goog:postData": text,
+  ? "goog:hasPostData": bool,
+  ; CDP `Network.ResourceType`.
+  ? "goog:resourceType": text,
+  ; CDP `Network.Initiator`.
+  ? "goog:resourceInitiator": any,
+}
+
+; Response data with the CDP `Network.Response` fields that BiDi does not
+; define.
+goog_network.ResponseData = {
+  network.ResponseData,
+  ; CDP `Network.SecurityDetails`.
+  ? "goog:securityDetails": any,
+}
+
+; `goog:` extensions of the `script` module types.
+
+goog_script.CallFunctionParameters = {
+  script.CallFunctionParameters,
+  ; Runs in a Blink `SandboxWorld` in restricted sessions when `true` (requires
+  ; a non-empty `target.sandbox`); valid values are ignored in unrestricted
+  ; sessions.
+  ? "goog:useSandboxWorld": bool,
+}
+
+goog_script.EvaluateParameters = {
+  script.EvaluateParameters,
+  ; Runs in a Blink `SandboxWorld` in restricted sessions when `true` (requires
+  ; a non-empty `target.sandbox`); valid values are ignored in unrestricted
+  ; sessions.
+  ? "goog:useSandboxWorld": bool,
+}
+
+; `goog:session` module: restricted sessions with an access control list (ACL).
+
+; Unique identifier for an access grant within a restricted session.
+goog_session.GrantId = text
+
+; Party that added an access grant.
+goog_session.GrantSource = "agent" / "user" / "userAgent"
+
+; An access grant in a restricted session.
+; * `grant` is a session-unique grant ID.
+; * `source` identifies who added the grant; clients can only revoke `"agent"`
+;   grants.
+; * `reason` is the `reason` text of the `goog:session.requestAccess` call that
+;   requested the grant, or `null`.
+; * `context: null` scopes the grant to commands and events that do not target
+;   a navigable; a navigable ID scopes it to that top-level navigable.
+; * `active` is `true` while the grant gives access, or `false` if suspended.
+goog_session.AccessGrant = {
+  grant: goog_session.GrantId,
+  source: goog_session.GrantSource,
+  reason: text / null,
+  commands: [* text],
+  events: [* text],
+  context: browsingContext.BrowsingContext / null,
+  active: bool,
+}
+
+; Single access grant entry requested by `goog:session.requestAccess`.
+; * At least one of `commands` or `events` must be non-empty.
+; * When `context` is absent or `null`, only non-navigable commands and events
+;   are valid; when `context` is a navigable ID, only navigable commands and
+;   events and a known top-level navigable are valid.
+; * `browsingContext.getTree` is valid in both: without `context` for the tab
+;   overview, or with `context` for `root` in that navigable.
+goog_session.AccessGrantRequest = {
+  commands: [* text],
+  events: [* text],
+  ? context: browsingContext.BrowsingContext / null,
+}
+
+; Requests one or more independent access grants for a restricted session.
+; * `grants` must be non-empty and is approved or rejected all-or-nothing.
+; * The result has one new grant per item in `grants`, in the same order.
+; * `reason` tells the user why the access is needed; it is untrusted client
+;   text.
+; * Always allowed in restricted sessions without an ACL grant.
+goog_session.RequestAccess = (
+  method: "goog:session.requestAccess",
+  params: goog_session.RequestAccessParameters
+)
+
+goog_session.RequestAccessParameters = {
+  grants: [+ goog_session.AccessGrantRequest],
+  ? reason: text,
+}
+
+goog_session.RequestAccessResult = {
+  grants: [+ goog_session.AccessGrant],
+}
+
+; Retracts `"agent"` grants by ID. Unknown, already-revoked, and non-`"agent"`
+; grant IDs are ignored. Returns `EmptyResult`.
+; * Always allowed in restricted sessions without an ACL grant.
+goog_session.RevokeAccess = (
+  method: "goog:session.revokeAccess",
+  params: goog_session.RevokeAccessParameters
+)
+
+goog_session.RevokeAccessParameters = {
+  grants: [+ goog_session.GrantId],
+}
+
+; Emitted whenever the browser changes the access grants of a restricted
+; session (e.g. when the user revokes access or a top-level navigable is
+; closed).
+; * `grants` is the full list of the session's grants, active and suspended.
+; * Always delivered to restricted sessions without `session.subscribe` and
+;   not controlled by the ACL.
+goog_session.Changed = (
+  method: "goog:session.changed",
+  params: goog_session.ChangedParameters
+)
+
+goog_session.ChangedParameters = {
+  grants: [* goog_session.AccessGrant],
+  ? reason: text,
+}
+
+; `goog:` extensions of the `storage` module types.
+
+; A partition key with the CDP `Network.CookiePartitionKey` field that BiDi
+; does not define.
+goog_storage.PartitionKey = {
+  storage.PartitionKey,
+  ; CDP `Network.CookiePartitionKey.hasCrossSiteAncestor`.
+  ? "goog:hasCrossSiteAncestor": bool,
+}
+
+goog_storage.StorageKeyPartitionDescriptor = {
+  storage.StorageKeyPartitionDescriptor,
+  ; CDP `Network.CookiePartitionKey.hasCrossSiteAncestor`. Setting a cookie
+  ; requires `sourceOrigin` or the cookie's `goog:partitionKey`.
+  ? "goog:hasCrossSiteAncestor": bool,
+}
+
+goog_storage.PartitionDescriptor = (
+  storage.BrowsingContextPartitionDescriptor /
+  goog_storage.StorageKeyPartitionDescriptor
+)
+
+; A cookie to set with the CDP `Network.CookieParam` fields that BiDi does
+; not define.
+goog_storage.PartialCookie = {
+  storage.PartialCookie,
+  ? "goog:url": text,
+  ? "goog:priority": goog_network.CookiePriority,
+  ? "goog:sourceScheme": goog_network.CookieSourceScheme,
+  ; Valid values are -1 (unspecified) and 1..65535.
+  ? "goog:sourcePort": int,
+  ; Overrides the partition key derived from `partition`.
+  ? "goog:partitionKey": goog_network.CookiePartitionKey,
+}
+
+goog_storage.DeleteCookiesParameters = {
+  storage.DeleteCookiesParameters,
+  ? partition: goog_storage.PartitionDescriptor,
+}
+
+goog_storage.DeleteCookiesResult = {
+  storage.DeleteCookiesResult,
+  partitionKey: goog_storage.PartitionKey,
+}
+
+goog_storage.GetCookiesParameters = {
+  storage.GetCookiesParameters,
+  ? partition: goog_storage.PartitionDescriptor,
+}
+
+goog_storage.GetCookiesResult = {
+  storage.GetCookiesResult,
+  cookies: [* goog_network.Cookie],
+  partitionKey: goog_storage.PartitionKey,
+}
+
+goog_storage.SetCookieParameters = {
+  storage.SetCookieParameters,
+  cookie: goog_storage.PartialCookie,
+  ? partition: goog_storage.PartitionDescriptor,
+}
+
+goog_storage.SetCookieResult = {
+  storage.SetCookieResult,
+  partitionKey: goog_storage.PartitionKey,
+}
+
+; `goog:webmcp` module: the WebMCP tools registered by documents.
+; https://webmachinelearning.github.io/webmcp
+;
+; The module mirrors the CDP `WebMCP` domain with WebDriver BiDi types. The
+; shapes match the `webmcp` module of the WebMCP specification draft, without
+; the `goog:` prefix. Unresolved design choices are listed in the draft.
+; * Tools are scoped to the browsing context of the document that registered
+;   them. Events are emitted per browsing context.
+; * Known limitation: tools that a same-process iframe registered before the
+;   mapper enabled the CDP `WebMCP` domain are missing, because
+;   `WebMCP.enable` replays only the tools of the target's root frame.
+
+goog_webmcp.ToolId = text
+
+goog_webmcp.InvocationId = text
+
+; The status of a finished tool invocation.
+goog_webmcp.InvocationStatus = "completed" / "canceled" / "error"
+
+; Tool annotations. An absent field is false.
+goog_webmcp.Annotations = {
+  ? readOnly: bool,
+  ? untrustedContent: bool,
+  ? consequential: bool,
+  ? debugging: bool,
+  ? autosubmit: bool,
+}
+
+; A registered tool.
+goog_webmcp.ToolInfo = {
+  tool: goog_webmcp.ToolId,
+  context: browsingContext.BrowsingContext,
+  name: text,
+  description: text,
+  ? inputSchema: { * text => any },
+  ? outputSchema: { * text => any },
+  ? annotations: goog_webmcp.Annotations,
+  ; The stack trace at the time of the registration.
+  ? stackTrace: script.StackTrace,
+}
+
+; A removed tool.
+goog_webmcp.RemovedToolInfo = {
+  tool: goog_webmcp.ToolId,
+  name: text,
+}
+
+; Returns the tools registered in the given browsing context and its
+; descendants, like `browsingContext.getTree` with `root`, since a page's tools
+; include those of its iframes. The tools are ordered by browsing context, in
+; tree order (the context, then the subtree of each child in the order the
+; children were attached), and by registration within a browsing context.
+goog_webmcp.GetTools = (
+  method: "goog:webmcp.getTools",
+  params: goog_webmcp.GetToolsParameters
+)
+
+goog_webmcp.GetToolsParameters = {
+  context: browsingContext.BrowsingContext,
+}
+
+goog_webmcp.GetToolsResult = {
+  tools: [* goog_webmcp.ToolInfo],
+}
+
+; Starts an invocation of a tool registered in the given browsing context. The
+; result is reported by the `goog:webmcp.toolResponded` event.
+goog_webmcp.InvokeTool = (
+  method: "goog:webmcp.invokeTool",
+  params: goog_webmcp.InvokeToolParameters
+)
+
+goog_webmcp.InvokeToolParameters = {
+  context: browsingContext.BrowsingContext,
+  tool: goog_webmcp.ToolId,
+  input: { * text => any },
+}
+
+goog_webmcp.InvokeToolResult = {
+  invocation: goog_webmcp.InvocationId,
+}
+
+; Cancels a pending tool invocation in the given browsing context. `context`
+; is required even though `invocation` is unique: the access rules of restricted
+; sessions apply per browsing context, and it selects the CDP session. Returns
+; `EmptyResult`.
+goog_webmcp.CancelInvocation = (
+  method: "goog:webmcp.cancelInvocation",
+  params: goog_webmcp.CancelInvocationParameters
+)
+
+goog_webmcp.CancelInvocationParameters = {
+  context: browsingContext.BrowsingContext,
+  invocation: goog_webmcp.InvocationId,
+}
+
+; Tools were registered in the browsing context.
+goog_webmcp.ToolsAdded = (
+  method: "goog:webmcp.toolsAdded",
+  params: goog_webmcp.ToolsAddedParameters
+)
+
+goog_webmcp.ToolsAddedParameters = {
+  context: browsingContext.BrowsingContext,
+  tools: [+ goog_webmcp.ToolInfo],
+}
+
+; Tools were unregistered in the browsing context.
+goog_webmcp.ToolsRemoved = (
+  method: "goog:webmcp.toolsRemoved",
+  params: goog_webmcp.ToolsRemovedParameters
+)
+
+goog_webmcp.ToolsRemovedParameters = {
+  context: browsingContext.BrowsingContext,
+  tools: [+ goog_webmcp.RemovedToolInfo],
+}
+
+; A registered tool started running in the browsing context, by any caller.
+; `input` is the JSON value the tool was called with, normally an object. It is
+; the raw input text if the caller passed text that is not valid JSON. An
+; invocation of a tool that is not registered emits no `toolInvoked` event,
+; only a `toolResponded` event with status "error".
+goog_webmcp.ToolInvoked = (
+  method: "goog:webmcp.toolInvoked",
+  params: goog_webmcp.ToolInvokedParameters
+)
+
+goog_webmcp.ToolInvokedParameters = {
+  context: browsingContext.BrowsingContext,
+  invocation: goog_webmcp.InvocationId,
+  tool: goog_webmcp.ToolId,
+  name: text,
+  input: any,
+}
+
+; A tool invocation finished. `output` is untrusted content of the page: the
+; JSON value the tool returned (e.g. `null` or `{}`), present only if `status`
+; is "completed". A primitive that is not valid JSON once converted to text,
+; e.g. `undefined` or a string, is reported as that text.
+goog_webmcp.ToolResponded = (
+  method: "goog:webmcp.toolResponded",
+  params: goog_webmcp.ToolRespondedParameters
+)
+
+goog_webmcp.ToolRespondedParameters = {
+  context: browsingContext.BrowsingContext,
+  invocation: goog_webmcp.InvocationId,
+  status: goog_webmcp.InvocationStatus,
+  ? output: any,
+  ? errorText: text,
+  ? exception: script.RemoteValue,
+}

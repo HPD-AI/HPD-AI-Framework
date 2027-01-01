@@ -13,6 +13,7 @@
   <Folder Name="/Engineering/">
     <Project Path="eng/HPD-Agent.DebugProtocol.CodeGen/HPD-Agent.DebugProtocol.CodeGen.csproj" />
     <Project Path="eng/HPD-Agent.ComputerUse.CodeGen/HPD-Agent.ComputerUse.CodeGen.csproj" />
+    <Project Path="eng/HPD-Agent.Browser.CodeGen/HPD-Agent.Browser.CodeGen.csproj" />
     <Project Path="src/HPD-Agent.ClientGenerator/HPD-Agent.ClientGenerator.csproj" />
     <Project Path="src/HPD-Agent.GoGenerator/HPD-Agent.GoGenerator.csproj" />
     <Project Path="src/HPD-Agent.PythonGenerator/HPD-Agent.PythonGenerator.csproj" />
@@ -115,6 +116,7 @@
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding/HPD-Agent.Harness.Coding.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.TUI/HPD-Agent.Harness.Coding.TUI.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Coding.SourceGenerator/HPD-Agent.Harness.Coding.SourceGenerator.csproj" />
+    <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Browser/HPD-Agent.Harness.Browser.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/HPD-Agent.Harness.Computer.csproj" />
     <Project Path="src/HPD-Agent.Harness/HPD-Agent.Harness.Computer.Helper/HPD-Agent.Harness.Computer.Helper.csproj" />
   </Folder>
@@ -193,6 +195,7 @@
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Runtime.Tests/HPD-Environment.Runtime.Tests.csproj" />
     <Project Path="../HPD-Environment.Framework/test/HPD-Environment.Virtualization.Apple.Tests/HPD-Environment.Virtualization.Apple.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.Tests/HPD-Agent.Harness.Coding.Tests.csproj" />
+    <Project Path="test/HPD-Agent.Harness.Browser.Tests/HPD-Agent.Harness.Browser.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Computer.Tests/HPD-Agent.Harness.Computer.Tests.csproj" />
     <Project Path="test/HPD-Agent.Harness.Coding.TUI.Tests/HPD-Agent.Harness.Coding.TUI.Tests.csproj" />
     <Project Path="test/HPD-Agent.TUI.Tests/HPD-Agent.TUI.Tests.csproj" />

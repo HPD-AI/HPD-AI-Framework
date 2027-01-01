@@ -1,0 +1,34 @@
+bluetooth.characteristicEventGenerated web-bluetooth
+bluetooth.descriptorEventGenerated web-bluetooth
+bluetooth.gattConnectionAttempted web-bluetooth
+bluetooth.requestDevicePromptUpdated web-bluetooth
+browsingContext.contextCreated
+browsingContext.contextDestroyed
+browsingContext.domContentLoaded
+browsingContext.downloadEnd
+browsingContext.downloadWillBegin
+browsingContext.fragmentNavigated
+browsingContext.historyUpdated
+browsingContext.load
+browsingContext.navigationAborted
+browsingContext.navigationCommitted
+browsingContext.navigationFailed
+browsingContext.navigationStarted
+browsingContext.userPromptClosed
+browsingContext.userPromptOpened
+goog:session.changed goog
+goog:webmcp.toolInvoked goog
+goog:webmcp.toolResponded goog
+goog:webmcp.toolsAdded goog
+goog:webmcp.toolsRemoved goog
+input.fileDialogOpened
+log.entryAdded
+network.authRequired
+network.beforeRequestSent
+network.fetchError
+network.responseCompleted
+network.responseStarted
+script.message
+script.realmCreated
+script.realmDestroyed
+speculation.prefetchStatusUpdated nav-speculation

@@ -1,0 +1,32 @@
+UserAgentClientHintsCommand = (
+  userAgentClientHints.SetClientHintsOverrideCommand
+)
+
+userAgentClientHints.SetClientHintsOverrideCommand = {
+    method: "userAgentClientHints.setClientHintsOverride",
+    params: {
+        clientHints: userAgentClientHints.ClientHintsMetadata / null,
+        ? contexts: [+text],
+        ? userContexts: [+text],
+    }
+}
+
+userAgentClientHints.ClientHintsMetadata = {
+    ? brands: [* userAgentClientHints.BrandVersion],
+    ? fullVersionList: [* userAgentClientHints.BrandVersion],
+    ? platform: text,
+    ? platformVersion: text,
+    ? architecture: text,
+    ? model: text,
+    ? mobile: bool,
+    ? bitness: text,
+    ? wow64: bool,
+    ? formFactors: [* text];
+}
+
+userAgentClientHints.BrandVersion = {
+    brand: text,
+    version: text
+}
+
+userAgentClientHints.SetClientHintsOverrideResult = {}

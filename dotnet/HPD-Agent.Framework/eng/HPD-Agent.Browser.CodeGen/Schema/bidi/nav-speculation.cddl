@@ -1,0 +1,16 @@
+speculation.PreloadingStatus = "pending" / "ready" / "success" / "failure"
+
+SpeculationEvent = (
+  speculation.PrefetchStatusUpdated
+)
+
+speculation.PrefetchStatusUpdated = (
+   method: "speculation.prefetchStatusUpdated",
+   params: speculation.PrefetchStatusUpdatedParameters
+)
+
+speculation.PrefetchStatusUpdatedParameters = {
+   context: text,
+   url: text,
+   status: speculation.PreloadingStatus
+}

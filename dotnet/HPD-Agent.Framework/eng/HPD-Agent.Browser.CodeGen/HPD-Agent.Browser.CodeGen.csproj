@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Generates the browser harness vocabulary from the pinned specs in Schema/: HPD's own actions mapped to CDP and WebDriver BiDi,
+    events, keys, the tables the page script reads with, and every raw command of both protocols with its parameters and access class.
+    The counterpart of HPD-Agent.ComputerUse.CodeGen, whose YAML reader and pinned roles, states and refusals it uses.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>HPD.Agent.Browser.CodeGen</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../HPD-Agent.ComputerUse.CodeGen/Yaml.cs" Link="Yaml.cs" />
+    <None Include="Schema/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../HPD-Agent.ComputerUse.CodeGen/Schema/accessibility-vocabulary.yaml;../HPD-Agent.ComputerUse.CodeGen/Schema/physical-vocabulary.yaml"
+          LinkBase="Computer" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

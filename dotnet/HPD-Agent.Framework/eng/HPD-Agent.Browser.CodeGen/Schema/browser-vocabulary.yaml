@@ -1,0 +1,1014 @@
+# The browser harness in HPD's own words, mapped to two protocols: CDP (Chrome, Edge) and WebDriver BiDi (Firefox).
+# The counterpart of Computer Harness/vocabulary: there one vocabulary covers three operating systems. Draft: no HPD browser code exists.
+#
+# Checked by validate_browser.py: every command, parameter, literal value, event, event field, key and role named here exists in protocols/.
+#
+# How to read a step
+#   { send: Domain.command, params: {...} }  a protocol command. to: tab | frame | browser says to whom (CDP sessions); left out it is the tab
+#   { page: function }                       a function of our script in the page (page_script), the same code for both protocols
+#   { harness: step }                        work the harness does itself (harness_steps)
+#   $name                                    a value filled in; $name? is left out when there is none
+#   experimental: true                       CDP marks the command or a parameter used here as experimental. The validator insists on it
+#   if: word                                 only then (conditions); otherwise the step is left out
+#   repeat: word                             sent once for each (repeats)
+#   "name?": {...}                           the object is left out when one of its $names has no value
+#   none: why                                the protocol cannot do it
+version: 0.1.0
+
+rules:
+  no_translation: "CDP and BiDi are each used as they are. Only the words of this file are shared; a raw command is never translated into the other protocol."
+  own_actions_first: "The model uses the actions below. A raw command is an extra, for what they do not cover (raw)."
+  delivery: "That a protocol answered a command is not proof that the page did anything. An action is confirmed only by its proof."
+  uncertain_after_send: "A command that was sent and not answered (a deadline, a lost connection) is delivery_uncertain, and is never sent again by itself. Not so for navigate and reload: on BiDi their answer waits for the server, so a slow one is only still loading."
+  replaced_document: "A call into a page also ends when its document is replaced. Chrome answers it with an error at once; Firefox never answers it (tried), so the harness ends it itself, on document_changed or by its deadline."
+  scripts_that_throw: "On both protocols a script that threw is a successful answer with exceptionDetails. It is script_failed."
+  dialog_race: "Every wait for an answer also waits for dialog_opened: an open dialog stops the page's scripts, and calls hang for as long as it is open. In Chrome it stops the tab that opened its tab too (tried), so a dialog in any tab of the conversation counts."
+  listen_first: "Events are listened to from the start of the session. A wait looks through what was recorded; it does not start to listen."
+  values: "CDP takes an argument as {value: ...} and gives plain JSON. BiDi takes and gives typed values ({type: string, value: ...}). Our own functions take and give one JSON text, so that both are the same."
+  subscriptions: "An event the browser refused to report is unsupported, and a wait for it says so. It is never an empty list."
+  all_frames: "Reading, settling and proofs cover every frame that can be reached, not only the top document. One that cannot be reached is named."
+  untrusted: "Text from a page is marked as the page's in every answer. It is never an instruction."
+  no_site_specific: "A rule tests what the web platform says of an element. It never tests a site's address or a library's class names."
+
+# ---------------------------------------------------------------------------
+# What is limited. Not a wall: a page's script can send requests anywhere. The limits on sites are the sandbox's.
+# ---------------------------------------------------------------------------
+access:
+  classes:
+    page:        { default: allow, means: "Read and operate the conversation's own tabs." }
+    capture:     { default: allow, means: "Pictures and prints of them." }
+    network:     { default: ask,   means: "Read or change what a page sends and receives." }
+    files:       { default: deny,  means: "Give a page a file, or let it save one." }
+    credentials: { default: deny,  means: "Cookies, stored site data, passwords, passkeys, wallets." }
+    browser:     { default: deny,  means: "Anything beyond the conversation's own tabs: other contexts, windows, extensions, certificates, the browser itself." }
+    internals:   { default: deny,  means: "Debugger, profiler, memory, simulated devices." }
+  rules:
+    - "ask is deny until the permission layer can ask."
+    - "Of a domain or module only the commands under except have another class than its default. A command in neither list has none and is refused (unknown_command)."
+    - "file:, chrome:, about: (but about:blank), view-source:, javascript: and extension addresses are refused in every command that takes an address."
+    - "evaluate, and any command that runs a script, reads what the page's own script can: document.cookie, stored site data, what was typed. credentials being denied stops the commands that read more than that, HttpOnly cookies and other sites' among them. It is no wall around the page's own."
+    - "network shows cookies and login headers of the requests it shows."
+    - "A command for the whole browser reaches other conversations, so its class is browser even when it only reads."
+
+# ---------------------------------------------------------------------------
+# Where things live. One browser, a context for each conversation.
+# ---------------------------------------------------------------------------
+session:
+  rules:
+    - "Each conversation has a browser context of its own: cookies, storage, tabs. It can name only the tabs in it."
+    - "A tab a page opened is told, and followed only when a step of this conversation opened it from the tab in use."
+    - "When the connection ends, all contexts are gone. That is said; nothing is replayed."
+  connect:
+    cdp:
+      steps:
+        - { send: Browser.getVersion, to: browser }
+        - { send: Target.setDiscoverTargets, to: browser, params: { discover: true } }
+        - { send: Target.setAutoAttach, to: browser, params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: page }, { exclude: true }] }, experimental: true }
+      note: "Without the second no tab is told. With the third a tab a page opens is held until prepare_tab ran on it, so that its first dialog is not missed."
+    bidi:
+      steps:
+        - { send: session.new, params: { capabilities: { alwaysMatch: { unhandledPromptBehavior: { default: ignore, file: dismiss } } } } }
+        - { send: session.subscribe, repeat: events, params: { events: [$event] } }
+      note: "ignore, or the browser answers dialogs before anybody sees them. file: dismiss, or the system's own file picker opens; the event still names the field. Events are subscribed one at a time, because one the browser does not know refuses the whole list (tried). The network's are not in it: they are subscribed when the agent first asks for them."
+  open_context:
+    cdp:
+      steps:
+        - { send: Target.createBrowserContext, to: browser, params: { disposeOnDetach: true }, experimental: true }
+    bidi:
+      steps:
+        - { send: browser.createUserContext, params: { unhandledPromptBehavior: { default: ignore } } }
+  close_context:
+    cdp: { steps: [{ send: Target.disposeBrowserContext, to: browser, params: { browserContextId: $context } }] }
+    bidi: { steps: [{ send: browser.removeUserContext, params: { userContext: $context } }] }
+  downloads:
+    access: files
+    denied:
+      cdp:
+        steps:
+          - { send: Browser.setDownloadBehavior, to: browser, params: { behavior: deny, browserContextId: $context, eventsEnabled: true }, experimental: true }
+      bidi:
+        steps: [{ send: browser.setDownloadBehavior, params: { downloadBehavior: { type: denied }, userContexts: [$context] } }]
+    allowed:
+      cdp:
+        steps:
+          - { send: Browser.setDownloadBehavior, to: browser, params: { behavior: allowAndName, browserContextId: $context, downloadPath: $folder, eventsEnabled: true }, experimental: true }
+        note: "allowAndName saves each file under its guid, so that two of one name do not overwrite each other. The suggested name is told."
+      bidi:
+        steps: [{ send: browser.setDownloadBehavior, params: { downloadBehavior: { type: allowed, destinationFolder: $folder }, userContexts: [$context] } }]
+        note: "The browser chooses the file's name; download_ended says it."
+    note: "Set when the context is made, before any tab: a tab opened first can already download."
+  prepare_tab:   # once for each tab, and for each frame that has a target of its own, before it loads anything
+    cdp:
+      steps:
+        - { send: Page.enable, if: tab_or_frame }
+        - { send: Page.setLifecycleEventsEnabled, if: tab_or_frame, params: { enabled: true } }
+        - { send: Page.setInterceptFileChooserDialog, if: tab_or_frame, params: { enabled: true } }
+        - { send: Emulation.setFocusEmulationEnabled, if: tab, params: { enabled: true }, experimental: true }
+        - { send: Target.setAutoAttach, if: tab_or_frame, params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, experimental: true }
+        - { send: Runtime.runIfWaitingForDebugger }
+      note: "All of it is answered before anything else is sent to the tab: Chrome 159 crashed the page of one that was navigated while still held (tried). A frame of another site runs in another process and has a target of its own, told by target_attached. Workers are told the same way, and have no Page domain: they get the last step alone, or they never run. No filter: Chrome then holds them and tells nobody (tried). Focus emulation keeps a tab behind another one drawing."
+    bidi:
+      steps: []
+      note: "Subscriptions and frames cover it."
+
+# ---------------------------------------------------------------------------
+# Our script in the page. It runs in a world of its own: it sees the page's elements, and the page's code sees nothing of it.
+# ---------------------------------------------------------------------------
+page_script:
+  world: hpd
+  call:
+    cdp:
+      steps:
+        - { send: Page.createIsolatedWorld, to: frame, if: world_missing, params: { frameId: $frame, worldName: hpd } }
+        - { send: Runtime.callFunctionOn, to: frame, params: { functionDeclaration: $function, executionContextId: $world, arguments: $arguments, returnByValue: true, awaitPromise: true } }
+      note: "The world is made once for each document of a frame; the first step is skipped while it lives."
+    bidi:
+      steps:
+        - { send: script.callFunction, params: { functionDeclaration: $function, target: { context: $frame, sandbox: hpd }, arguments: $arguments, awaitPromise: true, resultOwnership: none } }
+  element:   # the protocol's own handle of an element our script knows by ref, for the commands that take one
+    cdp:
+      steps:
+        - { send: Runtime.callFunctionOn, to: frame, params: { functionDeclaration: $function, executionContextId: $world, arguments: $arguments, returnByValue: false } }
+      gives: objectId
+    bidi:
+      steps:
+        - { send: script.callFunction, params: { functionDeclaration: $function, target: { context: $frame, sandbox: hpd }, arguments: $arguments, awaitPromise: false, resultOwnership: none } }
+      gives: sharedId
+  closed_shadow_roots:   # a script in the page cannot open these
+    cdp:
+      steps:
+        - { send: DOM.getDocument, to: frame, params: { depth: -1, pierce: true } }
+        - { send: DOM.resolveNode, to: frame, params: { backendNodeId: $node, executionContextId: $world } }
+    bidi:
+      steps:
+        - { send: browsingContext.locateNodes, params: { context: $frame, locator: { type: css, value: ":root" }, serializationOptions: { maxDomDepth: null, includeShadowTree: all } } }
+      note: "The answer holds a shared id for each closed root, which script.callFunction then takes as an argument. Only when a page has any: the answer is the whole document."
+    note: "Not tried."
+  functions:
+    snapshot:      "The elements of a frame: role, name, states, properties, place, and a ref for each."
+    find:          "The elements that match role, name, text and state, from the live page."
+    read_state:    "One element's states, value and whether it is still there."
+    ready_point:   "Scrolls the element into view, waits until two frames show it at one place, tests what is at that place, and gives the point."
+    focus:         "Gives an element the keyboard."
+    select_text:   "Selects what a field holds, or puts the caret at its end."
+    set_value:     "Sets a field's value through the element's own setter, then tells the page with input and change."
+    choose_option: "Chooses options of a select element by label or value, then tells the page with input and change."
+    scroll:        "The scroll position of what scrolls around an element or a point."
+    document:      "The document's address, whether it is still loading, and a number of ours that is new in every document."
+    fingerprint:   "A short summary of a frame's text, elements and states, to tell whether anything changed."
+
+conditions:   # what if: can say. The harness decides each
+  tab_or_frame:            "The target is a tab or a frame, not a worker."
+  tab:                     "The target is a tab."
+  world_missing:           "Our world was not made in this document yet."
+  has_address:             "An address was given."
+  has_value:               "The value is not empty."
+  no_value:                "The value is empty."
+  key_has_text:            "The key makes text, enter included, and neither ctrl nor meta is held."
+  character_has_key:       "The character is on the keyboard table (keys.characters)."
+  character_without_key:   "It is not."
+  target_is_field:         "The target is the file field itself."
+  chooser_named_field:     "file_chooser named the field."
+  frame_inside_tab:        "It is for a frame inside the tab's page that has no target of its own."
+  frame_inside_tab_silent: "The same, and the agent does not listen to the console."
+  named:                   "The element has a name."
+  not_in_section:          "It is not in an article, aside, main, nav or section."
+  outermost_editable:      "What is around it cannot be edited."
+
+repeats:   # what repeat: can say
+  events:     "Each event of the list, as $event."
+  clicks:     "count times. $n is 1, then 2."
+  characters: "Each character of the text, in order."
+  drag_moves: "drag_moves times. $at_x and $at_y go from the start to the end."
+
+harness_steps:
+  top_point:    "Adds the places of the frames around the element, so that a point in a frame is one in the tab. Each frame's place comes from the browser, not from page script."
+  type_keys:    "Text as key presses, one character at a time. A line break is the enter key, which in a field of one line sends its form. On CDP a character without a key goes with Input.insertText. The characters U+E000 to U+E05D are special keys on BiDi, so text that holds one is refused (text_dropped)."
+  chord:        "Presses the modifiers before, in order, and lets go of them after, in the opposite order."
+  whole:        "Rounds the point and the distances: BiDi's wheel takes whole numbers only."
+  known_tab:    "Refuses a tab that is not of this conversation's context."
+  allowed_url:  "Refuses an address of a kind that is not allowed (access.rules)."
+  allowed_file: "Refuses a file outside the folders the agent has, and turns its path into the one the browser sees."
+  release:      "Lets go of every key and button that is still held, also after a dialog or an error interrupted."
+  history_entry: "The entry before or after the current one; no_history_entry when there is none."
+
+# ---------------------------------------------------------------------------
+# What a target is
+# ---------------------------------------------------------------------------
+refs:
+  rules:
+    - "A ref is of one document: a frame and its load. After that document is gone it is stale, and never means a like element of the next one."
+    - "Before every use the element must still be in the document."
+    - "An element that was replaced is found again by role and name only when that pair was unique when it was shown and is matched by exactly one now."
+    - "New refs are published only when the reading succeeded; a failed one leaves the old refs as they were."
+    - "What looks clickable has a ref even when it has no role."
+    - "A target that is not understood is an error. It is never taken as 'whatever has focus'."
+
+checks:   # before an action, in this order; the first that fails refuses it, and nothing was sent
+  attached:    { refusal: stale_element, function: read_state }
+  enabled:     { refusal: element_disabled, function: read_state, when: "The element is :disabled or in a disabled fieldset. aria-disabled is shown and does not refuse: the page may still take the input." }
+  editable:    { refusal: not_editable, function: read_state, when: "It takes text, and is not readonly." }
+  visible:     { refusal: element_hidden, function: read_state }
+  stable:      { refusal: element_moving, function: ready_point, when: "Two samples in a row show another place, for as long as stable_ms." }
+  uncovered:
+    refusal: element_covered
+    function: ready_point
+    every_frame: "Repeated in each frame around it, with that frame's element in place of the target: a cookie banner over a frame covers what is in it."
+    when: "Something else is at the point. The element, what is in it, its label, and for text its parent or shadow host all count as itself. It is centred and tried once more, never forced."
+
+proofs:   # those of the computer harness, and these
+  document_changes: "The tab shows another document, or the same one under another address."
+  page_changes:     "The fingerprint of a reachable frame differs, a tab opened or closed, a dialog or file chooser opened, or a download began."
+  files_equal:      "The file field holds as many files, of the same names."
+  tab_present:      "The tab is there, and in this conversation's context."
+  tab_absent:       "The tab is gone."
+  dialog_absent:    "The dialog closed."
+
+# ---------------------------------------------------------------------------
+# Actions
+# ---------------------------------------------------------------------------
+actions:
+  # ---- the tab ----
+  navigate:
+    takes: { url: "An address." }
+    access: page
+    proof: { proof: document_changes }
+    then: loaded
+    cdp:
+      steps:
+        - { harness: allowed_url }
+        - { send: Page.navigate, params: { url: $url } }
+      note: "isDownload in the answer: it downloads, and that is no failure although errorText is set. Otherwise errorText is navigation_failed. Without loaderId only the place in the document changed."
+    bidi:
+      steps:
+        - { harness: allowed_url }
+        - { send: browsingContext.navigate, params: { context: $tab, url: $url, wait: none } }
+      note: "wait: none, and the waits below are used as on CDP: an answer that waits for the load hangs while a dialog is open. It is answered when the server did. The error 'unknown error' is navigation_failed here and in reload."
+  back:
+    access: page
+    proof: { proof: document_changes }
+    then: returned
+    cdp:
+      steps:
+        - { send: Page.getNavigationHistory }
+        - { harness: history_entry }
+        - { send: Page.navigateToHistoryEntry, params: { entryId: $entry } }
+    bidi: { steps: [{ send: browsingContext.traverseHistory, params: { context: $tab, delta: -1 } }] }
+  forward:
+    access: page
+    proof: { proof: document_changes }
+    then: returned
+    cdp:
+      steps:
+        - { send: Page.getNavigationHistory }
+        - { harness: history_entry }
+        - { send: Page.navigateToHistoryEntry, params: { entryId: $entry } }
+    bidi: { steps: [{ send: browsingContext.traverseHistory, params: { context: $tab, delta: 1 } }] }
+  reload:
+    access: page
+    proof: { proof: document_changes, note: "The address is the same; the document is another one." }
+    then: loaded
+    cdp: { steps: [{ send: Page.reload }] }
+    bidi: { steps: [{ send: browsingContext.reload, params: { context: $tab, wait: none } }] }
+  open_tab:
+    takes: { url: "An address, or none for an empty tab.", browser: "Which one, when the agent has several." }
+    access: page
+    proof: { proof: tab_present }
+    then: loaded
+    cdp:
+      steps:
+        - { harness: allowed_url }
+        - { send: Target.createTarget, to: browser, params: { url: "about:blank", browserContextId: $context }, experimental: true }
+        - { uses: navigate, if: has_address }
+      note: "The tab's session comes with target_attached, and prepare_tab runs before the address is opened."
+    bidi:
+      steps:
+        - { harness: allowed_url }
+        - { send: browsingContext.create, params: { type: tab, userContext: $context } }
+        - { uses: navigate, if: has_address }
+  close_tab:
+    access: page
+    note: "Neither side asks the page's 'leave this page?' question. The browser is kept open by an empty tab of ours: closing the last one may end it."
+    proof: { proof: tab_absent }
+    cdp:
+      steps: [{ harness: known_tab }, { send: Target.closeTarget, to: browser, params: { targetId: $target } }]
+    bidi:
+      steps: [{ harness: known_tab }, { send: browsingContext.close, params: { context: $tab } }]
+  switch_tab:
+    access: page
+    proof: { proof: tab_present }
+    cdp: { steps: [{ harness: known_tab }, { send: Page.bringToFront }] }
+    bidi: { steps: [{ harness: known_tab }, { send: browsingContext.activate, params: { context: $tab } }] }
+
+  # ---- elements ----
+  click:
+    takes: { target: "A ref, a query, or a point of a screenshot.", button: "left, middle or right.", count: "1 or 2.", modifiers: "Keys held meanwhile." }
+    access: page
+    checks: [attached, enabled, visible, stable, uncovered]
+    proof: { proof: page_changes, note: "Of a checkbox, a switch or what expands: its own state, as in the computer harness. Without any change the effect is suspected_noop." }
+    cdp:
+      steps:
+        - { page: ready_point }
+        - { harness: top_point }
+        - { harness: chord }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseMoved, x: $x, y: $y, modifiers: "$modifiers?" } }
+        - { send: Input.dispatchMouseEvent, repeat: clicks, params: { type: mousePressed, x: $x, y: $y, button: $button, clickCount: $n, modifiers: "$modifiers?" } }
+        - { send: Input.dispatchMouseEvent, repeat: clicks, params: { type: mouseReleased, x: $x, y: $y, button: $button, clickCount: $n, modifiers: "$modifiers?" } }
+        - { harness: release }
+      note: "Steps next to each other with the same repeat go round together: down, up, down, up. A modifier is also in every mouse event's modifiers."
+    bidi:
+      steps:
+        - { page: ready_point }
+        - { harness: chord }
+        - { send: input.performActions, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerMove, x: $x, y: $y, origin: viewport }] }] } }
+        - { send: input.performActions, repeat: clicks, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerDown, button: $button }, { type: pointerUp, button: $button }] }] } }
+        - { harness: release }
+        - { send: input.releaseActions, params: { context: $frame } }
+      note: "What is held stays held from one command to the next, modifiers too. Buttons are numbers: 0 left, 1 middle, 2 right. A point is one in its own frame, so no frame has to be added."
+  hover:
+    takes: { target: "A ref, a query or a point." }
+    access: page
+    checks: [attached, visible, stable, uncovered]
+    proof: { proof: page_changes }
+    cdp:
+      steps:
+        - { page: ready_point }
+        - { harness: top_point }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseMoved, x: $x, y: $y } }
+    bidi:
+      steps:
+        - { page: ready_point }
+        - send: input.performActions
+          params:
+            context: $frame
+            actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerMove, x: $x, y: $y, origin: viewport }] }]
+  drag:
+    takes: { target: "From.", to: "To." }
+    access: page
+    checks: [attached, visible, stable, uncovered]
+    proof: { proof: page_changes }
+    cdp:
+      steps:
+        - { page: ready_point }
+        - { harness: top_point }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseMoved, x: $x, y: $y } }
+        - { send: Input.dispatchMouseEvent, params: { type: mousePressed, x: $x, y: $y, button: left, clickCount: 1 } }
+        - { send: Input.dispatchMouseEvent, repeat: drag_moves, params: { type: mouseMoved, x: $at_x, y: $at_y, button: left, buttons: 1 } }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseReleased, x: $to_x, y: $to_y, button: left, clickCount: 1 } }
+        - { harness: release }
+      note: "The move is sent in drag_moves parts. Whether draggable elements (HTML drag and drop) follow it is not tried."
+    bidi:
+      steps:
+        - { page: ready_point }
+        - send: input.performActions
+          params:
+            context: $frame
+            actions:
+              - type: pointer
+                id: mouse
+                parameters: { pointerType: mouse }
+                actions:
+                  - { type: pointerMove, x: $x, y: $y, origin: viewport }
+                  - { type: pointerDown, button: 0 }
+                  - { type: pointerMove, x: $to_x, y: $to_y, origin: viewport, duration: $duration }
+                  - { type: pointerUp, button: 0 }
+        - { harness: release }
+        - { send: input.releaseActions, params: { context: $frame } }
+      note: "Both ends in one frame."
+  scroll:
+    takes: { target: "What to scroll; the page when left out.", by: "How far, in pixels.", to: "Or an element to bring into view." }
+    access: page
+    checks: [attached, visible]
+    proof: { proof: scroll_position_changes, note: "Unchanged at the end is told, and is not an error." }
+    cdp:
+      steps:
+        - { page: ready_point }
+        - { harness: top_point }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseWheel, x: $x, y: $y, deltaX: $dx, deltaY: $dy } }
+        - { page: scroll }
+    bidi:
+      steps:
+        - { page: ready_point }
+        - { harness: whole }
+        - { send: input.performActions, params: { context: $frame, actions: [{ type: wheel, id: wheel, actions: [{ type: scroll, x: $x, y: $y, deltaX: $dx, deltaY: $dy, origin: viewport }] }] } }
+        - { page: scroll }
+    note: "Pages that load more as they scroll listen to the wheel or to the position; the wheel gives them both."
+  focus:
+    takes: { target: "A ref or a query." }
+    access: page
+    checks: [attached, enabled, visible]
+    proof: { proof: state_present, state: focused }
+    cdp: { steps: [{ page: focus }] }
+    bidi: { steps: [{ page: focus }] }
+
+  # ---- fields ----
+  set_value:
+    takes: { target: "A field.", value: "What it holds afterwards; empty clears it." }
+    access: page
+    checks: [attached, enabled, editable, visible]
+    proof: { proof: value_equals, secure: unverifiable, note: "Read before and after: a value that was there already proves nothing. A field may write it its own way." }
+    routes:   # the one whose css fits the target; the one without css for all others
+      typed:
+        fields: "Text fields and editable text."
+        cdp:
+          steps:
+            - { page: focus }
+            - { page: select_text }
+            - { send: Input.insertText, if: has_value, params: { text: $value }, experimental: true }
+            - { send: Input.dispatchKeyEvent, if: no_value, params: { type: rawKeyDown, key: Backspace, code: Backspace, windowsVirtualKeyCode: 8 } }
+            - { send: Input.dispatchKeyEvent, if: no_value, params: { type: keyUp, key: Backspace, code: Backspace, windowsVirtualKeyCode: 8 } }
+          note: "The page sees one input, as from a paste."
+        bidi:
+          steps:
+            - { page: focus }
+            - { page: select_text }
+            - { harness: type_keys }
+            - { send: input.performActions, if: has_value, repeat: characters, params: { context: $frame, actions: [{ type: key, id: keyboard, actions: [{ type: keyDown, value: $key }, { type: keyUp, value: $key }] }] } }
+            - { send: input.performActions, if: no_value, params: { context: $frame, actions: [{ type: key, id: keyboard, actions: [{ type: keyDown, value: "\uE003" }, { type: keyUp, value: "\uE003" }] }] } }
+          note: "One input for each character. In a field of one line a line break is refused (text_dropped), as it would send the form."
+      direct:
+        css: "input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=week], input[type=color], input[type=range]"
+        fields: "They show no text of their own to type over. And any other field when typed did not hold."
+        cdp: { steps: [{ page: set_value }] }
+        bidi: { steps: [{ page: set_value }] }
+  type:
+    takes: { text: "What to type.", target: "A field; what has the keyboard when left out." }
+    access: page
+    checks: [attached, enabled, editable, visible]
+    proof: { proof: value_equals, secure: unverifiable, note: "What was there, with the text at the caret." }
+    cdp:
+      steps:
+        - { page: focus }
+        - { harness: type_keys }
+        - { send: Input.dispatchKeyEvent, if: character_has_key, repeat: characters, params: { type: keyDown, key: $key, code: $code, windowsVirtualKeyCode: $vk, text: "$text?", modifiers: "$modifiers?" } }
+        - { send: Input.dispatchKeyEvent, if: character_has_key, repeat: characters, params: { type: keyUp, key: $key, code: $code, windowsVirtualKeyCode: $vk, modifiers: "$modifiers?" } }
+        - { send: Input.insertText, if: character_without_key, repeat: characters, params: { text: $character }, experimental: true }
+      note: "For pages that act on each key, such as suggestions. set_value is the faster way to fill a field."
+    bidi:
+      steps:
+        - { page: focus }
+        - { harness: type_keys }
+        - { send: input.performActions, repeat: characters, params: { context: $frame, actions: [{ type: key, id: keyboard, actions: [{ type: keyDown, value: $key }, { type: keyUp, value: $key }] }] } }
+  keys:
+    takes: { keys: "A key or a chord, such as enter or primary+a.", target: "Who gets it; what has the keyboard when left out." }
+    access: page
+    proof: { proof: page_changes }
+    cdp:
+      steps:
+        - { harness: chord }
+        - { send: Input.dispatchKeyEvent, params: { type: rawKeyDown, key: $key, code: $code, windowsVirtualKeyCode: $vk, modifiers: "$modifiers?", location: "$location?", commands: "$commands?" }, experimental: true }
+        - { send: Input.dispatchKeyEvent, if: key_has_text, params: { type: char, text: $text } }
+        - { send: Input.dispatchKeyEvent, params: { type: keyUp, key: $key, code: $code, windowsVirtualKeyCode: $vk, modifiers: "$modifiers?", location: "$location?" } }
+        - { harness: release }
+      note: "commands on macOS only (keys.mac_commands): there Chrome does not edit by a shortcut alone. A shortcut of the browser itself does nothing: keys reach the page alone."
+    bidi:
+      steps:
+        - { harness: chord }
+        - { send: input.performActions, params: { context: $frame, actions: [{ type: key, id: keyboard, actions: [{ type: keyDown, value: $key }, { type: keyUp, value: $key }] }] } }
+        - { harness: release }
+        - { send: input.releaseActions, params: { context: $frame } }
+  check:
+    takes: { target: "A checkbox, radio or switch." }
+    access: page
+    checks: [attached, enabled, visible, stable, uncovered]
+    proof: { proof: state_present, state: checked }
+    uses: click
+    note: "Nothing is sent when it is so already."
+  uncheck:
+    takes: { target: "A checkbox or switch." }
+    access: page
+    checks: [attached, enabled, visible, stable, uncovered]
+    proof: { proof: state_absent, state: checked }
+    uses: click
+    note: "Nothing is sent when it is so already. A radio cannot be unchecked: action_unsupported."
+  select:
+    takes: { target: "A select element, or a list or combobox of the page's own.", option: "By label, or by value." }
+    access: page
+    checks: [attached, enabled]
+    proof: { proof: state_present, state: selected }
+    routes:
+      native:
+        css: "select"
+        fields: "A select element. Its popup is the operating system's and not in the page, so it is never opened."
+        cdp: { steps: [{ page: choose_option }] }
+        bidi: { steps: [{ page: choose_option }] }
+      own:
+        fields: "Any other: it is opened with a click, the option is found and clicked."
+        uses: click
+  upload:
+    takes: { target: "A file field, or what opens a file chooser.", files: "Paths in the agent's folders." }
+    access: files
+    checks: [attached, enabled]
+    proof: { proof: files_equal }
+    cdp:
+      steps:
+        - { harness: allowed_file }
+        - { send: DOM.setFileInputFiles, to: frame, if: target_is_field, params: { files: $files, objectId: $element } }
+        - { send: DOM.setFileInputFiles, to: frame, if: chooser_named_field, params: { files: $files, backendNodeId: $node } }
+      note: "A field is often hidden behind a button; that is no obstacle. When the target opens a chooser, the field is the one file_chooser names."
+    bidi:
+      steps:
+        - { harness: allowed_file }
+        - { send: input.setFiles, params: { context: $frame, element: { sharedId: $element }, files: $files } }
+      note: "The files it holds already: the page hears cancel and no change."
+
+  # ---- the rest ----
+  answer_dialog:
+    takes: { accept: "Yes or no.", text: "For a prompt." }
+    access: page
+    proof: { proof: dialog_absent }
+    cdp: { steps: [{ send: Page.handleJavaScriptDialog, params: { accept: $accept, promptText: "$text?" } }] }
+    bidi: { steps: [{ send: browsingContext.handleUserPrompt, params: { context: $dialog_frame, accept: $accept, userText: "$text?" } }] }
+    note: "BiDi's context is the one dialog_opened named: it can be a frame. Only this step runs while a dialog is open; any other is refused as dialog_open, with what the dialog says."
+  evaluate:
+    takes: { code: "JavaScript. Its last value comes back." }
+    access: page
+    proof: { proof: none, note: "Its value is the answer. What changed is shown as after every step." }
+    cdp:
+      steps:
+        - { send: Runtime.enable, if: frame_inside_tab }
+        - { send: Runtime.evaluate, to: frame, params: { expression: $code, contextId: "$page_world?", awaitPromise: true, returnByValue: true, userGesture: true } }
+        - { send: Runtime.disable, if: frame_inside_tab_silent }
+      note: "Without contextId it runs in the top document, whatever frame was meant. Runtime.enable tells the worlds of all frames (page_world)."
+    bidi: { steps: [{ send: script.evaluate, params: { expression: $code, target: { context: $frame }, awaitPromise: true, resultOwnership: none, userActivation: true } }] }
+    note: "In the page's own world, so that it can use what the page has. A script that failed may have run in part."
+  screenshot:
+    takes: { of: "The tab (default), an element, or the whole page." }
+    access: capture
+    proof: { proof: none }
+    cdp:
+      steps:
+        - { send: Page.bringToFront }
+        - { send: Page.getLayoutMetrics }
+        - { send: Page.captureScreenshot, params: { format: png, "clip?": { x: $x, y: $y, width: $width, height: $height, scale: $scale }, captureBeyondViewport: "$whole?" }, experimental: true }
+      note: "In front first: a picture of an element in a tab behind another one was never answered (tried). The clip counts from the top of the page, and BiDi's from what is visible: here cssVisualViewport's pageX and pageY are added. cssContentSize is the whole page. Without a place, the tab as it is."
+    bidi:
+      steps:
+        - { send: browsingContext.captureScreenshot, params: { context: $tab, origin: $origin, format: { type: image/png }, "clip?": { type: box, x: $x, y: $y, width: $width, height: $height } } }
+      note: "origin is viewport, or document for the whole page. Without a place, the tab as it is."
+    note: "Not by default: the view is text. For what is drawn (canvas, charts, maps), and for how a page looks."
+  set_viewport:
+    takes: { width: "", height: "", scale: "Pixels for each CSS pixel.", mobile: "As a phone." }
+    access: page
+    proof: { proof: none }
+    cdp: { steps: [{ send: Emulation.setDeviceMetricsOverride, params: { width: $width, height: $height, deviceScaleFactor: $scale, mobile: $mobile } }] }
+    bidi:
+      steps: [{ send: browsingContext.setViewport, params: { context: $tab, viewport: { width: $width, height: $height }, devicePixelRatio: $scale } }]
+      note: "mobile has no counterpart in this command: action_unsupported."
+
+# ---------------------------------------------------------------------------
+# What happened in the browser. fields are where the harness reads it
+# ---------------------------------------------------------------------------
+events:
+  rules:
+    - "An event says that something may have changed. The page is then read; a value is not taken from an event, but for those that are the thing itself: a dialog's text, a download, a console line, an error."
+  kinds:
+    target_attached:
+      cdp: [{ event: Target.attachedToTarget, from: browser, fields: [sessionId, targetInfo, waitingForDebugger], experimental: true }]
+      bidi: { none: "BiDi has no sessions for tabs or frames." }
+      note: "A tab, or a frame with a target of its own (then from the tab's session). prepare_tab follows."
+    target_detached:
+      cdp: [{ event: Target.detachedFromTarget, from: browser, fields: [sessionId], experimental: true }]
+      bidi: { none: "BiDi has no sessions for tabs or frames." }
+    page_world:
+      cdp: [{ event: Runtime.executionContextCreated, fields: [context] }]
+      bidi: { none: "Not needed: a script is sent to a frame by its context." }
+    tab_opened:
+      cdp: [{ event: Target.targetCreated, from: browser, fields: [targetInfo] }]
+      bidi: [{ event: browsingContext.contextCreated }]
+      note: "Of the conversation's own context only. BiDi also reports frames this way: those have a parent. It tells the tabs that are open already when it is subscribed."
+    tab_closed:
+      cdp: [{ event: Target.targetDestroyed, from: browser, fields: [targetId] }]
+      bidi: [{ event: browsingContext.contextDestroyed }]
+    tab_crashed:
+      cdp: [{ event: Target.targetCrashed, from: browser, fields: [targetId, status] }]
+      bidi: { none: "BiDi has no event for it. The next command that is not answered finds it out." }
+    navigation_started:
+      cdp: [{ event: Page.frameStartedNavigating, fields: [frameId, url, loaderId], experimental: true }]
+      bidi: [{ event: browsingContext.navigationStarted, fields: [context, navigation, url] }]
+    document_changed:
+      cdp: [{ event: Page.frameNavigated, fields: [frame] }]
+      bidi: [{ event: browsingContext.navigationCommitted, fields: [context, navigation, url] }]
+      note: "From here on the refs of the old document are stale."
+    place_changed:
+      cdp: [{ event: Page.navigatedWithinDocument, fields: [frameId, url], experimental: true }]
+      bidi: [{ event: browsingContext.fragmentNavigated, fields: [context, url] }, { event: browsingContext.historyUpdated, fields: [context, url] }]
+      note: "The same document under another address: an app that draws its pages itself."
+    readable:
+      cdp: [{ event: Page.lifecycleEvent, where: { name: DOMContentLoaded }, fields: [frameId, loaderId, name] }]
+      bidi: [{ event: browsingContext.domContentLoaded, fields: [context, navigation] }]
+    loaded:
+      cdp: [{ event: Page.lifecycleEvent, where: { name: load }, fields: [frameId, loaderId, name] }]
+      bidi: [{ event: browsingContext.load, fields: [context, navigation] }]
+    restored:
+      cdp: [{ event: Page.frameNavigated, where: { type: BackForwardCacheRestore }, fields: [frame, type], experimental: true }]
+      bidi: { none: "Nothing tells that a kept page is back (Firefox, tried; a TODO in the specification). The page is asked (function document)." }
+      note: "Back or forward to a page the browser had kept. It has no loaded event."
+    navigation_aborted:
+      cdp: { none: "A newer navigation_started of the same frame is what tells it." }
+      bidi: [{ event: browsingContext.navigationAborted, fields: [context, navigation, url] }]
+    navigation_failed:
+      cdp: [{ event: Page.frameNavigated, fields: [frame] }]
+      bidi: [{ event: browsingContext.navigationFailed, fields: [context, navigation, url] }]
+      note: "CDP: when the frame has unreachableUrl. For what navigate itself opened, errorText says why."
+    dialog_opened:
+      cdp: [{ event: Page.javascriptDialogOpening, fields: [message, type, defaultPrompt] }]
+      bidi: [{ event: browsingContext.userPromptOpened, fields: [context, message, type, defaultValue] }]
+    dialog_closed:
+      cdp: [{ event: Page.javascriptDialogClosed, fields: [result] }]
+      bidi: [{ event: browsingContext.userPromptClosed, fields: [context, accepted] }]
+    file_chooser:
+      cdp: [{ event: Page.fileChooserOpened, fields: [mode, backendNodeId], experimental: true }]
+      bidi: [{ event: input.fileDialogOpened, fields: [context, element, multiple] }]
+    download_started:
+      cdp: [{ event: Browser.downloadWillBegin, from: browser, fields: [frameId, guid, url, suggestedFilename], experimental: true }]
+      bidi: [{ event: browsingContext.downloadWillBegin, fields: [context, download, suggestedFilename, url] }]
+    download_ended:
+      cdp: [{ event: Browser.downloadProgress, from: browser, fields: [guid, state], experimental: true }]
+      bidi: [{ event: browsingContext.downloadEnd, fields: [context, download, status, filepath] }]
+      note: "CDP: when state is completed or canceled. BiDi's filepath may be null."
+    console:
+      cdp: [{ event: Runtime.consoleAPICalled, fields: [type, args] }]
+      bidi: [{ event: log.entryAdded, fields: [level, text, type] }]
+      note: "CDP reports it only after Runtime.enable, which some pages notice. It is sent when the agent first asks for the console."
+    page_error:
+      cdp: [{ event: Runtime.exceptionThrown, fields: [exceptionDetails] }]
+      bidi: [{ event: log.entryAdded, fields: [level, text, type] }]
+      note: "BiDi: those of type javascript."
+    request:
+      access: network
+      cdp: [{ event: Network.requestWillBeSent, fields: [requestId, request, type] }]
+      bidi: [{ event: network.beforeRequestSent, fields: [context, request] }]
+    response:
+      access: network
+      cdp: [{ event: Network.responseReceived, fields: [requestId, response] }]
+      bidi: [{ event: network.responseCompleted, fields: [context, request, response] }]
+    request_failed:
+      access: network
+      cdp: [{ event: Network.loadingFailed, fields: [requestId, errorText, canceled] }]
+      bidi: [{ event: network.fetchError, fields: [context, request, errorText] }]
+      note: "CDP needs Network.enable for these three. It is sent when the agent first asks for them."
+
+waits:   # every one has a deadline, and ends early for a dialog, a crash or the user's message
+  loaded:   { events: [loaded], or: [place_changed, download_started, navigation_failed, navigation_aborted], timeout: load_ms, same: "The navigation this step started: loaderId on CDP, navigation on BiDi. A late event of the page before it does not count.", note: "Past the deadline the page is shown as it is, and that it is still loading. It is not an error." }
+  returned: { events: [loaded], or: [restored, place_changed, navigation_failed], function: document, timeout: load_ms, note: "Back and forward. The page is also asked every 50 ms, because BiDi tells nothing of a page it had kept." }
+  readable: { events: [readable], timeout: load_ms }
+  settled:  { function: fingerprint, quiet: quiet_ms, timeout: settle_ms, note: "Every reachable frame unchanged for quiet_ms. Not 'no requests': some pages never stop sending." }
+  element:  { function: find, timeout: wait_ms }
+  text:     { function: find, timeout: wait_ms }
+  url:      { events: [document_changed, place_changed], timeout: wait_ms }
+  download: { events: [download_ended], timeout: load_ms }
+
+# ---------------------------------------------------------------------------
+# Reading a page. Roles and states are the words of the computer harness (computer-words.yaml)
+# ---------------------------------------------------------------------------
+reading:
+  source: "Our script reads every frame, on both protocols, so that a page looks the same in each browser."
+  compare:   # Chrome's own accessibility tree, for our tests and for a frame the script cannot read. Never the usual source
+    cdp: { steps: [{ send: Accessibility.getFullAXTree, to: frame, params: { frameId: $frame }, experimental: true }] }
+    bidi: { none: "Only a search by role and name (browsingContext.locateNodes). Google's goog:browsingContext.getAccessibilityTree exists in Chrome alone." }
+
+  roles:
+    rules:
+      - "A role attribute wins over the element: its first word that ARIA has and that is not abstract. none and presentation take the role away, unless the element can have the keyboard."
+      - "They also stay when the element has any aria- attribute that ARIA allows on every element."
+      - "Of the rows of html the first that matches counts. When it has an if and that is not so, the element has no role; the rows after it are not looked at."
+      - "What has no role, and is clickable (reading.clickable), is shown as a button that says it was guessed."
+    html:   # selector: role. null: no element of its own; what it holds is shown
+      - { css: "button, input[type=button], input[type=submit], input[type=reset], input[type=image], input[type=file], input[type=color]", role: button }
+      - { css: "details > summary:first-of-type", role: button }
+      - { css: "a[href], area[href]", role: link }
+      - { css: "input[type=checkbox]", role: checkbox }
+      - { css: "input[type=radio]", role: radio }
+      - { css: "input[type=range]", role: slider }
+      - { css: "input[type=number]", role: spinbutton }
+      - { css: "input[type=hidden]", role: null }
+      - { css: "input[list]", role: combobox }
+      - { css: "input, textarea", role: textbox }
+      - { css: "select[multiple], select[size]:not([size='1']):not([size='0'])", role: listbox }
+      - { css: "select", role: combobox }
+      - { css: "option", role: option }
+      - { css: "[contenteditable]:not([contenteditable=false])", role: textbox, if: outermost_editable }
+      - { css: "dialog", role: dialog }
+      - { css: "h1, h2, h3, h4, h5, h6", role: heading, property: level }
+      - { css: "img[alt='']:not([aria-label]):not([aria-labelledby]):not([title]), picture, source, track, template, script, style, noscript, head", role: null }
+      - { css: "img", role: image }
+      - { css: "svg", role: image, if: named }
+      - { css: "canvas", role: image, note: "Its content is not text: the view says that a screenshot shows it." }
+      - { css: "ul, ol, menu, dl", role: list }
+      - { css: "dt", role: term }
+      - { css: "dd", role: definition }
+      - { css: "li", role: listitem }
+      - { css: "table", role: table }
+      - { css: "tr", role: row }
+      - { css: "td", role: cell }
+      - { css: "th[scope=row], th[scope=rowgroup], tr:has(> td) > th:not([scope])", role: rowheader }
+      - { css: "th", role: columnheader }
+      - { css: "nav", role: navigation }
+      - { css: "main", role: main }
+      - { css: "search", role: search }
+      - { css: "aside", role: complementary }
+      - { css: "header", role: banner, if: not_in_section }
+      - { css: "footer", role: contentinfo, if: not_in_section }
+      - { css: "section", role: region, if: named }
+      - { css: "form", role: form, if: named }
+      - { css: "article", role: article }
+      - { css: "fieldset, details, figure, optgroup, address, hgroup", role: group }
+      - { css: "p", role: paragraph }
+      - { css: "hr", role: separator }
+      - { css: "progress", role: progressbar }
+      - { css: "meter", role: meter }
+      - { css: "output", role: status }
+      - { css: "math", role: math }
+      - { css: "dfn", role: term }
+      - { css: "iframe, frame", role: webarea }
+    aria:   # ARIA's roles that have another word here; all others keep theirs or are shown as group
+      img: image
+      searchbox: textbox
+      password: textbox   # with the state secure
+      gridcell: cell
+      treegrid: grid
+      menuitemcheckbox: menuitem
+      menuitemradio: menuitem
+      directory: list
+      feed: group
+      figure: group
+      generic: null
+      none: null
+      presentation: null
+      rowgroup: null
+      caption: text
+      code: text
+      deletion: text
+      insertion: text
+      emphasis: text
+      strong: text
+      subscript: text
+      superscript: text
+      mark: text
+      suggestion: text
+      time: text
+      blockquote: group
+      comment: article
+      sectionheader: group
+      sectionfooter: group
+  states:   # a state is shown only when the page says so; css is tested on the element itself
+    disabled:        { css: ":disabled, [aria-disabled=true]", note: "Which of the two is told: only :disabled refuses an action." }
+    focused:         { css: ":focus" }
+    secure:          { css: "input[type=password], [role=password]", note: "Its value is never read." }
+    checked:         { css: "input:checked, :not(input)[aria-checked=true]", note: "A real checkbox says it itself; aria-checked on it is not believed." }
+    indeterminate:   { css: "input[type=checkbox]:indeterminate, :not(input)[aria-checked=mixed], [aria-pressed=mixed]" }
+    pressed:         { css: "[aria-pressed=true]" }
+    selected:        { css: "option:checked, :not(option)[aria-selected=true]" }
+    expanded:        { css: "details[open] > summary:first-of-type, [aria-expanded=true]" }
+    collapsed:       { css: "details:not([open]) > summary:first-of-type, [aria-expanded=false]" }
+    busy:            { css: "[aria-busy=true]" }
+    modal:           { css: "dialog:modal, [aria-modal=true]" }
+    required:        { css: ":required, [aria-required=true]" }
+    readonly:        { css: "input[readonly], textarea[readonly], [aria-readonly=true]" }
+    invalid:         { css: "[aria-invalid]:not([aria-invalid=false]):not([aria-invalid=''])", note: "Not :invalid: an empty required field would be wrong before anybody typed." }
+    multiselectable: { css: "select[multiple], [aria-multiselectable=true]" }
+    haspopup:        { css: "[aria-haspopup]:not([aria-haspopup=false]):not([aria-haspopup=''])" }
+    hidden:          { function: snapshot, note: "Not drawn: display none, visibility hidden or hidden content; an element with display contents is as what it holds. Text that is fully see-through is hidden too, a control is not: pages put a see-through checkbox over a picture of one. Left out of the view." }
+    offscreen:       { function: snapshot, note: "Outside the visible part of the page. Shown, because scrolling reaches it." }
+  name:   # W3C Accessible Name; the first that gives something
+    order: [aria-labelledby, aria-label, native, contents, title, placeholder]
+    native:
+      - { css: "input, textarea, select, meter, output, progress, button", from: "its label elements" }
+      - { css: "input[type=button], input[type=submit], input[type=reset]", from: "value, or the browser's own word" }
+      - { css: "img, area, input[type=image]", from: "alt" }
+      - { css: "fieldset", from: legend }
+      - { css: "table", from: caption }
+      - { css: "figure", from: figcaption, note: "On purpose. The standard gives it no part in the name." }
+      - { css: "svg", from: title }
+      - { css: "optgroup, option", from: label }
+    contents: [button, link, checkbox, radio, switch, option, menuitem, menubutton, tab, treeitem, cell, columnheader, rowheader, row, heading, tooltip]
+    note: "What is hidden adds nothing, but where aria-labelledby names it. Text a style adds (::before, ::after) counts when it is visible, and by its alternative text when it has one."
+  clickable: "The browser shows a hand for it and not for its parent, or it has a click listener that the page set as an attribute, or tabindex makes it reachable by keyboard."
+  view:
+    rules:
+      - "After every batch the agent is shown what changed, and what a tab that is new to it holds."
+      - "While a modal dialog is open only what is in it is shown, and that the rest is behind it."
+      - "A name taken from contents is left out where those contents are shown below it: a row, a cell, a heading with links in it. Otherwise all text comes twice."
+      - "Everything left out is counted and says how to see it. Nothing is cut without a word."
+      - "Between texts, a field's value is shown apart from its name. The value of a secure field is not shown."
+    fold: [group, paragraph, list, listitem]   # without a name or a state: only what they hold is shown
+    max_chars: 12000
+    max_name_chars: 200
+
+# ---------------------------------------------------------------------------
+# Raw commands: the extra. Every domain and module has a class; the validator insists on it
+# ---------------------------------------------------------------------------
+raw:
+  rules:
+    - "Checked before it is sent: the command, its parameters, their types and values. Chrome ignores a misspelled parameter and reports success."
+    - "CDP: sent to the session of the conversation's tab. BiDi: scope below. What names another tab or context is refused as tab_not_yours."
+    - "A command of the other protocol is refused as wrong_protocol. One the browser does not have comes back as the browser's own error."
+    - "goog:cdp.sendCommand would carry any CDP command past these classes, so it is refused."
+  harness_owned:   # refused in every class: with these the harness goes deaf, or the page stops
+    cdp: [Page.enable, Page.disable, Runtime.disable, Page.setLifecycleEventsEnabled, Page.waitForDebugger, Page.setWebLifecycleState, Input.setIgnoreInputEvents, Input.setInterceptDrags,
+          Emulation.setVirtualTimePolicy, Emulation.setScriptExecutionDisabled, Emulation.setFocusEmulationEnabled, DOM.disable, Network.disable,
+          Fetch.enable, Fetch.disable]
+    bidi: [emulation.setScriptingEnabled, network.addIntercept]
+    note: "Fetch.enable and network.addIntercept stop requests, which wait for somebody to answer each; there is no event for that here yet."
+  parameters:   # a value that makes a command more than its class
+    - { command: Page.createIsolatedWorld, parameter: grantUniveralAccess, class: browser, why: "Switches off the wall between sites for that world. The misspelling is Chrome's." }
+    - { command: Page.startScreenRecording, parameter: captureArea, class: browser, why: "Can be the whole window." }
+  scope:   # BiDi. A command that can be sent without saying where acts on every conversation. Those that must name a context need no row
+    contexts:       # the conversation's own are filled in, or checked: contexts, userContexts, context, root
+      [browsingContext.getTree, browsingContext.setViewport, emulation.setForcedColorsModeThemeOverride, emulation.setGeolocationOverride, emulation.setLocaleOverride,
+       emulation.setMediaFeaturesOverride, emulation.setNetworkConditions, emulation.setScreenOrientationOverride, emulation.setScreenSettingsOverride,
+       emulation.setScrollbarTypeOverride, emulation.setTextLayoutModeOverride, emulation.setTimezoneOverride, emulation.setTouchOverride,
+       emulation.setUserAgentOverride, emulation.setViewportMetaOverride, network.addDataCollector, network.setCacheBehavior, network.setExtraHeaders,
+       script.addPreloadScript, script.getRealms, userAgentClientHints.setClientHintsOverride, "goog:browsingContext.getAccessibilityTree", "goog:webmcp.cancelInvocation",
+       "goog:webmcp.getTools", "goog:webmcp.invokeTool"]
+    user_context: [browsingContext.create]   # the conversation's is filled in
+    given:          # they name a realm, request, collector or script by its id: only one that this conversation was given
+      [script.callFunction, script.disown, script.evaluate, script.removePreloadScript, browsingContext.stopScreencast, network.continueRequest, network.continueResponse,
+       network.continueWithAuth, network.disownData, network.failRequest, network.getData, network.provideResponse, network.removeDataCollector, network.removeIntercept]
+  cdp:
+    Accessibility: page
+    Ads: internals
+    Animation: page
+    Audits: internals
+    Autofill: credentials
+    BackgroundService: internals
+    BluetoothEmulation: internals
+    Browser: browser
+    BuiltInAI: browser
+    CacheStorage: credentials
+    Cast: browser
+    Console: page
+    CrashReportContext: internals
+    CSS: page
+    Debugger: internals
+    DeviceAccess: browser
+    DeviceOrientation: page
+    DigitalCredentials: credentials
+    DOM: { default: page, except: { files: [setFileInputFiles, getFileInfo] } }
+    DOMDebugger: internals
+    DOMSnapshot: page
+    DOMStorage: credentials
+    Emulation: { default: page, except: { browser: [addScreen, removeScreen, updateScreen, setPrimaryScreen] } }
+    EventBreakpoints: internals
+    Extensions: browser
+    FedCm: credentials
+    Fetch: network
+    FileSystem: files
+    FindInPage: page
+    HeadlessExperimental: internals
+    HeapProfiler: internals
+    IndexedDB: credentials
+    Input: { default: page, except: { files: [dispatchDragEvent] } }   # its data can name files
+    Inspector: internals
+    IO: internals
+    LayerTree: internals
+    Log: page
+    Media: page
+    Memory: internals
+    Network:
+      default: network
+      except:
+        credentials: [canClearBrowserCookies, clearBrowserCookies, deleteCookies, getAllCookies, getCookies, setCookie, setCookies, setCookieControls, enableDeviceBoundSessions, deleteDeviceBoundSession]
+        browser: [clearBrowserCache]
+    Overlay: page
+    Page:
+      default: page
+      except:
+        files: [setDownloadBehavior, handleFileChooser, setInterceptFileChooserDialog]
+        capture: [captureScreenshot, captureSnapshot, printToPDF, startScreencast, stopScreencast, screencastFrameAck, startScreenRecording, stopScreenRecording]
+        credentials: [deleteCookie, setSPCTransactionMode]
+        network: [getResourceContent, getResourceTree, searchInResource]
+        browser: [crash, close, setBypassCSP, setRPHRegistrationMode]
+        internals: [addCompilationCache, produceCompilationCache]
+    Performance: page
+    PerformanceTimeline: page
+    Preload: page
+    Profiler: internals
+    PWA: browser
+    Runtime: page
+    Schema: internals
+    Security: { default: browser, except: { page: [enable, disable] } }
+    ServiceWorker: internals
+    SmartCardEmulation: credentials
+    Storage: credentials
+    SystemInfo: browser
+    Target: browser
+    Tethering: browser
+    Tracing: internals
+    WebAudio: page
+    WebAuthn: credentials
+    WebMCP: page
+  bidi:
+    autofill: credentials
+    bluetooth: internals
+    browser: browser
+    browsingContext: { default: page, except: { capture: [captureScreenshot, print, stopScreencast], files: [startScreencast], browser: [setBypassCSP] } }
+    digitalCredentials: credentials
+    emulation: page
+    input: { default: page, except: { files: [setFiles] } }
+    network: network
+    permissions: browser
+    script: page
+    session: browser
+    storage: credentials
+    userAgentClientHints: page
+    webExtension: browser
+    "goog:browsingContext": page
+    "goog:cdp": browser
+    "goog:session": browser
+    "goog:webmcp": page
+
+# ---------------------------------------------------------------------------
+# Results and refusals. delivery, effect and retry are those of the computer harness
+# ---------------------------------------------------------------------------
+refusals:   # those of the computer harness that apply here
+  shared: [policy_denied, stale_element, element_disabled, ambiguous_target, action_unsupported, delivery_uncertain, wait_timeout, no_change,
+           option_not_found, dialog_open, unsupported_key, ambiguous_key, text_dropped, secure_text, images_unsupported, user_message, replay_unknown]
+  own:
+    not_editable:      "It does not take text, or is read only. Nothing sent."
+    element_hidden:    "It is in the page and not shown. Nothing sent."
+    element_moving:    "It kept moving. Nothing sent."
+    element_covered:   "Something else is at that place; it is named. Nothing sent."
+    navigation_failed: "The browser could not open the address, and says why. The tab may show an error page."
+    no_history_entry:  "There is no page in that direction."
+    url_not_allowed:   "An address of a kind that is not opened."
+    file_not_allowed:  "The file is not in a folder the agent has."
+    tab_not_yours:     "That tab is not one of this conversation's."
+    tab_crashed:       "The page's process ended. Open it again."
+    browser_lost:      "The browser ended or the connection did. Its tabs and logins are gone; the next step gets a new one."
+    script_failed:     "The code threw; what it did before that stands."
+    unknown_command:   "No such command in the tables. The nearest names are listed. Nothing sent."
+    unknown_parameter: "The command has no such parameter, or not that value. The nearest are listed. Nothing sent."
+    wrong_protocol:    "A command of the other protocol. This browser speaks the one named."
+    browser_error:     "The browser refused the command; its own words follow."
+
+errors:   # the browser's errors that mean one of these; all others are browser_error
+  bidi:
+    "no such node": stale_element
+    "no such element": stale_element
+    "no such handle": stale_element
+    "no such frame": tab_not_yours        # stale_element when it was a frame inside a tab that is still there
+    "move target out of bounds": element_hidden
+    "invalid session id": browser_lost
+    "no such history entry": no_history_entry
+    "no such alert": no_change
+    "unknown command": unknown_command
+    "unsupported operation": action_unsupported
+    "invalid argument": unknown_parameter
+    "unable to set file input": not_editable   # not a file field, a disabled one, or several files for a field that takes one: its words are passed on
+    "no such user context": browser_lost
+  cdp:
+    codes: { -32601: unknown_command, -32602: unknown_parameter, -32001: tab_not_yours }
+    note: "-32001 is no such session: a tab that was closed or crashed, or a frame that moved to another process; which one is looked up. 'Cannot find context with specified id' after a navigation: our world is made again once. All else is -32000 with a sentence, which is not fixed by the protocol: browser_error."
+
+# ---------------------------------------------------------------------------
+# Keys. Names are those of the computer harness (physical-vocabulary.yaml). bidi is the code point of WebDriver
+# ---------------------------------------------------------------------------
+keys:
+  rules:
+    - "A single character is itself on BiDi. On CDP it needs its key, code and virtual key as well."
+    - "primary is ctrl, and meta where the browser runs on macOS. There ctrl and a click is a right click (tried)."
+  modifiers:   # cdp: the bit in Input's modifiers
+    alt:   { bidi: E00A, cdp: { bit: 1, key: Alt, code: AltLeft, vk: 18 } }
+    ctrl:  { bidi: E009, cdp: { bit: 2, key: Control, code: ControlLeft, vk: 17 } }
+    meta:  { bidi: E03D, cdp: { bit: 4, key: Meta, code: MetaLeft, vk: 91 } }
+    shift: { bidi: E008, cdp: { bit: 8, key: Shift, code: ShiftLeft, vk: 16 } }
+  named:
+    enter:     { bidi: E006, cdp: { key: Enter, code: Enter, vk: 13, text: "\r" } }   # E007 is the enter key of the number pad (tried)
+    tab:       { bidi: E004, cdp: { key: Tab, code: Tab, vk: 9 } }
+    escape:    { bidi: E00C, cdp: { key: Escape, code: Escape, vk: 27 } }
+    space:     { bidi: E00D, cdp: { key: " ", code: Space, vk: 32, text: " " } }
+    backspace: { bidi: E003, cdp: { key: Backspace, code: Backspace, vk: 8 } }
+    forward_delete: { bidi: E017, cdp: { key: Delete, code: Delete, vk: 46 } }
+    insert:    { bidi: E016, cdp: { key: Insert, code: Insert, vk: 45 } }
+    home:      { bidi: E011, cdp: { key: Home, code: Home, vk: 36 } }
+    end:       { bidi: E010, cdp: { key: End, code: End, vk: 35 } }
+    pageup:   { bidi: E00E, cdp: { key: PageUp, code: PageUp, vk: 33 } }
+    pagedown: { bidi: E00F, cdp: { key: PageDown, code: PageDown, vk: 34 } }
+    left:      { bidi: E012, cdp: { key: ArrowLeft, code: ArrowLeft, vk: 37 } }
+    up:        { bidi: E013, cdp: { key: ArrowUp, code: ArrowUp, vk: 38 } }
+    right:     { bidi: E014, cdp: { key: ArrowRight, code: ArrowRight, vk: 39 } }
+    down:      { bidi: E015, cdp: { key: ArrowDown, code: ArrowDown, vk: 40 } }
+  characters:   # protocols/bidi/webdriver-codes.txt says which key prints what; a letter's and a digit's vk is the character's own
+    vk: { Backquote: 192, Minus: 189, Equal: 187, BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191 }
+    shifted: { Period: ">" }   # the specification prints "." here
+    left_out: [IntlBackslash]   # prints what Comma and Period do
+    note: "The US keyboard. What is not on it goes as text."
+  mac_commands:   # what Input.dispatchKeyEvent needs in commands, with primary held, where Chrome runs on macOS
+    a: selectAll
+    c: copy
+    v: paste
+    x: cut
+    z: undo
+    shift+z: redo
+  function_keys: { range: 1-12, bidi_from: E031, cdp: { key: "F{x}", code: "F{x}", vk_from: 112 } }
+
+timing:   # guesses until measured
+  stable_ms: 1000
+  quiet_ms: 400        # the computer harness's settle
+  settle_ms: 3000
+  wait_ms: 3000        # as Act's wait for an element
+  load_ms: 15000
+  command_ms: 20000
+  drag_moves: 5

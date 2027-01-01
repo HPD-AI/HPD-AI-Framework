@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The browser harness. So far its vocabulary: HPD's own actions mapped to CDP (Chrome, Edge) and WebDriver BiDi (Firefox), and the
+    check of raw commands. Vocabulary/Generated is produced by eng/HPD-Agent.Browser.CodeGen from the pinned specs: plain C#, no YAML
+    or reflection at runtime. Not packed until there is a harness in it.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>HPD.Agent.ToolHarness.Browser</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <HpdAgentEventPrecompileRequireAnalyzer>false</HpdAgentEventPrecompileRequireAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Browser.Tests" />
+  </ItemGroup>
+
+</Project>
