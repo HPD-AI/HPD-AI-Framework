@@ -7,15 +7,16 @@ namespace HPD.Agent.ToolHarness.Browser;
 
 /// <summary>Firefox. It is spoken to with WebDriver BiDi, which it offers at a port only.</summary>
 /// <remarks>
-/// On Linux, in a container and on Windows the port is the sandbox's own. <b>On macOS a sandbox has no network of its own, so every program on
-/// the Mac can connect to it while Firefox runs</b>; Firefox refuses web pages that try. Do not use it there on a machine that others work on.
+/// On Linux and in a container the port is the sandbox's own. <b>On macOS a sandbox has no network of its own, so every program on the Mac can
+/// connect to it while Firefox runs</b>; Firefox refuses web pages that try. Do not use it there on a machine that others work on.
+/// <para>On Windows it needs an environment that is a container: its processes find each other by names that a sandbox of Windows refuses.</para>
 /// </remarks>
 public sealed record FirefoxBrowser : BrowserService
 {
     private const int OwnNetworkPort = 9222;
 
     private protected override (string, string[], string[], string[]) Programs => ("Firefox", ["firefox", "firefox-esr"], ["/Applications/Firefox.app/Contents/MacOS/firefox"],
-        [System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), "Mozilla Firefox\\firefox.exe")]);
+        ["firefox.exe"]);
 
     // Firefox confines its own pages, which does not work inside another sandbox. The rest keeps it from asking the person, and from calling home.
     private const string Settings =
@@ -23,7 +24,6 @@ public sealed record FirefoxBrowser : BrowserService
         user_pref("security.sandbox.content.level", 0);
         user_pref("security.sandbox.gpu.level", 0);
         user_pref("security.sandbox.socket.process.level", 0);
-        user_pref("browser.launcherProcess.enabled", false);
         user_pref("browser.shell.checkDefaultBrowser", false);
         user_pref("browser.startup.page", 0);
         user_pref("browser.aboutwelcome.enabled", false);
@@ -35,6 +35,8 @@ public sealed record FirefoxBrowser : BrowserService
 
     private protected override async ValueTask<StartedBrowser> StartAsync(IServiceStart start, Place place, string path, CancellationToken cancellationToken)
     {
+        if (place == Place.Windows)
+            throw new AgentEnvironmentException(EnvironmentErrorCodes.FeatureMissing, "Firefox does not work in a sandbox of Windows. Use EdgeBrowser, which can have a window, ChromeBrowser with chrome-headless-shell, or an environment that is a container.");
         var port = place == Place.Mac ? FreePort() : OwnNetworkPort;
         string[] flags = Window ? [] : ["--headless"];
         var sandbox = await start.OpenSandboxAsync(new()
@@ -48,13 +50,12 @@ public sealed record FirefoxBrowser : BrowserService
                 {
                     // Where the sandbox has a network that can be reached from here, it is, and the pipe only brings what Firefox says. Elsewhere the pipe is the connection.
                     Name = Process, Pipe = true, TemporaryHome = true, Restart = SandboxProcessRestart.Never, Ports = place == Place.Linux ? [port] : [], ReadinessTimeout = TimeSpan.FromSeconds(60),
-                    Environment = place == Place.Windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = path, ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags), ["HPD_BROWSER_SETTINGS"] = Settings } : new Dictionary<string, string>(),
-                    Command = place == Place.Windows ? PowerShell(PrepareOnWindows + ListenOnWindows + RelayOnWindows) : ["/bin/sh", "-c", Prepare + Start, "sh", .. Arguments(path), $"{port}", Settings, .. flags],
+                    Command = ["/bin/sh", "-c", Prepare + Start, "sh", .. Arguments(path), $"{port}", Settings, .. flags],
                 },
             ],
         }, cancellationToken).ConfigureAwait(false);
 
-        var files = new SandboxBrowserFiles(sandbox, place == Place.Windows);
+        var files = new SandboxBrowserFiles(sandbox, windows: false);
         // Opened here once, so that asking why it ended is the same for all.
         var pipe = sandbox.OpenPipe(Process);
         return await ListenAsync(BrowserProtocol.Bidi, sandbox, place == Place.Linux ? await sandbox.ConnectAsync(port, cancellationToken).ConfigureAwait(false) : pipe,
@@ -87,18 +88,5 @@ public sealed record FirefoxBrowser : BrowserService
         echo "$port /session"
         nc 127.0.0.1 "$port"
         kill $firefox 2>/dev/null; wait $firefox
-        """;
-
-    private const string ListenOnWindows =
-        """
-        $free = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $free.Start(); $port = $free.LocalEndpoint.Port; $free.Stop(); $path = '/session'
-        $env:MOZ_CRASHREPORTER_DISABLE = '1'; $env:MOZ_DISABLE_CONTENT_SANDBOX = '1'; $env:MOZ_LAUNCHER_PROCESS = '0'
-        $settings = $env:HPD_BROWSER_SETTINGS
-        if ($env:HTTP_PROXY) { $at = [Uri]$env:HTTP_PROXY; foreach ($kind in 'http', 'ssl') { $settings += "user_pref(`"network.proxy.$kind`", `"$($at.Host)`");`nuser_pref(`"network.proxy.${kind}_port`", $($at.Port));`n" }; $settings += "user_pref(`"network.proxy.type`", 1);`n" }
-        [void][IO.Directory]::CreateDirectory($profile); [IO.File]::WriteAllText("$profile\user.js", $settings)
-        $start.Arguments = "$env:HPD_BROWSER_FLAGS --remote-debugging-port $port --profile `"$profile`" --no-remote"
-        $start.RedirectStandardOutput = $true
-        $process = [Diagnostics.Process]::Start($start)
-        [void]$process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
         """;
 }

@@ -86,6 +86,35 @@ public abstract record ChromiumBrowser : BrowserService
         exec "$browser" --user-data-dir="$HOME/profile" ${HTTP_PROXY:+--proxy-server="$HTTP_PROXY"} "$@" 3<&0 4>&1 </dev/null >&2
         """;
 
+    private static string[] PowerShell(string script) => ["powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script];
+
+    /// <summary>What the scripts for Windows begin with.</summary>
+    private const string PrepareOnWindows =
+        """
+        $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+        $browser = $env:HPD_BROWSER; $profile = "$env:TEMP\profile"
+        if (-not [IO.File]::Exists($browser)) { [Console]::Error.WriteLine("there is no program '$browser' that its sandbox can read"); exit 127 }
+        $start = New-Object Diagnostics.ProcessStartInfo $browser
+        $start.UseShellExecute = $false
+
+        """;
+
+    /// <summary>
+    /// What the scripts for Windows end with, for one that listens at a port: it says <c>$port $path</c>, and then is the connection to it.
+    /// The port is the sandbox's own; nothing outside can reach it.
+    /// </summary>
+    private const string RelayOnWindows =
+        """
+
+        $output = [Console]::OpenStandardOutput(); $client = New-Object Net.Sockets.TcpClient; $client.NoDelay = $true
+        while ($true) { try { $client.Connect('127.0.0.1', $port); break } catch { if ($process.HasExited) { exit $process.ExitCode }; Start-Sleep -Milliseconds 50 } }
+        $line = [Text.Encoding]::ASCII.GetBytes("$port $path`n"); $output.Write($line, 0, $line.Length); $output.Flush()
+        $in = [Console]::OpenStandardInput().CopyToAsync($client.GetStream()); $out = $client.GetStream().CopyToAsync($output)
+        [void][Threading.Tasks.Task]::WaitAny($in, $out)
+        if (-not $process.WaitForExit(2000)) { $process.Kill(); $process.WaitForExit() }
+        exit $process.ExitCode
+        """;
+
     private const string ArgumentsOnWindows =
         """
         $start.Arguments = "$env:HPD_BROWSER_FLAGS --user-data-dir=`"$profile`""

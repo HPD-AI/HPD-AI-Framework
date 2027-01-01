@@ -139,7 +139,7 @@ public sealed class LiveTests(ITestOutputHelper output)
     public async Task A_browser_as_a_service(string name, bool window)
     {
         var definition = Named(name, window);
-        Skip.If(OperatingSystem.IsWindows() && name == "chrome", "full Chrome does not start in a sandbox of Windows");
+        Skip.If(OperatingSystem.IsWindows() && name is ("chrome" or "firefox"), "it does not work in a sandbox of Windows");
         var (session, service) = await OpenAsync(definition);
         await using var _ = session;
         var clock = Stopwatch.StartNew();
@@ -159,11 +159,13 @@ public sealed class LiveTests(ITestOutputHelper output)
         await UseAsync((IBrowser)await service.OpenAsync());
     }
 
-    [SkippableFact]
-    public async Task Full_Chrome_on_Windows_says_what_to_do()
+    [SkippableTheory]
+    [InlineData("chrome")]
+    [InlineData("firefox")]
+    public async Task One_that_does_not_work_on_Windows_says_what_to_use(string name)
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "it starts elsewhere");
-        var (session, service) = await OpenAsync(Named("chrome", true));
+        var (session, service) = await OpenAsync(Named(name, true));
         await using var _ = session;
         (await FluentActions.Awaiting(async () => await service.OpenAsync()).Should().ThrowAsync<AgentEnvironmentException>()).WithMessage("*EdgeBrowser*");
     }
