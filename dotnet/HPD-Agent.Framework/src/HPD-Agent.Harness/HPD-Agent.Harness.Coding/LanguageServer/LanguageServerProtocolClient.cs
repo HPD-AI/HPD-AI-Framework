@@ -36,6 +36,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     // Its beginning says what failed; what follows is often a stack trace.
     private const int MaxTrouble = 500;
     private volatile string? _trouble;
+    private string? _troubleToken;
     // What the server had published about a file before its last change.
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _beforeChange = new(StringComparer.Ordinal);
     // The files whose opening the server has not answered yet, and since when.
@@ -178,8 +179,15 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             pair => (string?)pair.Value,
             StringComparer.Ordinal);
         if (!_launchDescriptor.Traits.HasFlag(LanguageServerTraits.KeepsPartsInCache))
-            foreach (var (name, value) in await EnvironmentPrograms.CacheVariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
+            foreach (var (name, value) in await EnvironmentPrograms.VariablesAsync(execution, workingDirectory, cancellationToken).ConfigureAwait(false))
                 environment.TryAdd(name, value);
+        string[] arguments = [.. _launchDescriptor.Arguments];
+        if (arguments.Any(static argument => argument.Contains("{temporary}", StringComparison.Ordinal)))
+        {
+            var folder = await EnvironmentPrograms.FindTemporaryFolderAsync(execution, workingDirectory, environment, cancellationToken).ConfigureAwait(false);
+            arguments = [.. arguments.Where(argument => folder is not null || !argument.Contains("{temporary}", StringComparison.Ordinal))
+                .Select(argument => argument.Replace("{temporary}", folder, StringComparison.Ordinal))];
+        }
         IProcessInvocationHandle process =
             await execution.ProcessProvider.StartAsync(
                 new ProcessInvocationSpec
@@ -190,7 +198,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                     {
                         FileName = _launchDescriptor.FileName,
                         Arguments =
-                            _launchDescriptor.Arguments.ToArray(),
+                            arguments,
                         WorkingDirectory = workingDirectory,
                         Environment = environment,
                     },
@@ -521,10 +529,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             // After its work it has the time again to say what it found, but not without end when it always begins anew.
             var workLimit = _ready ? WorkLimit : FirstWorkLimit;
             var since = working ? started : Later(started, workEnded);
-            var patience = PausesNow && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
+            // The first question may make it read all of its own modules, which takes long in a folder that a container only has mounted.
+            var patience = (PausesNow || !_ready && unanswered) && request.Timeout < LongFirstPause ? LongFirstPause : request.Timeout;
             if (now - since >= (working ? workLimit : patience) || now - started >= workLimit + patience)
             {
-                _ready |= working;
+                _ready |= working || unanswered;
                 if (working)
                     _work.Clear(); // It comes back when the server says more about it. What never ends delays no later edit.
                 return answered && !working && !unanswered && quiet != TimeSpan.MaxValue ? Answers(request) : Unfinished(request, pulled);
@@ -702,7 +711,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["uri"] = ExecutionPaths.ToUri(_root),
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -710,19 +719,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             // Servers watch this process and end when they do not see it, which in a sandbox they never do. The environment ends them.
             ["processId"] = null,
-            ["rootUri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["rootUri"] = ExecutionPaths.ToUri(_root),
             ["workspaceFolders"] = workspaceFolders,
             ["capabilities"] = CreateClientCapabilities(),
             ["initializationOptions"] = initializationOptions
         };
-    }
-
-    private static Uri CreateDirectoryUri(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        return OperatingSystem.IsWindows()
-            ? new Uri($"file:///{fullPath.Replace('\\', '/')}")
-            : new Uri(fullPath);
     }
 
     private JsonObject CreateClientCapabilities()
@@ -955,7 +956,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         var workspaceFolders = new JsonArray();
         workspaceFolders.Add((JsonNode)new JsonObject
         {
-            ["uri"] = CreateDirectoryUri(_root).AbsoluteUri,
+            ["uri"] = ExecutionPaths.ToUri(_root),
             ["name"] = Path.GetFileName(_root)
         });
 
@@ -1131,6 +1132,16 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     {
         if (parameters?["token"]?.ToJsonString() is not { } token || parameters["value"] is not JsonObject value)
             return;
+        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.ShowsTroubleAsWork))
+        {
+            if (value["title"]?.ToString().StartsWith("Error", StringComparison.Ordinal) == true)
+                _troubleToken = token;
+            if (token == _troubleToken)
+            {
+                _trouble = value["kind"]?.ToString() == "end" ? null : Shortened(value["message"]?.ToString()) ?? _trouble ?? Shortened(value["title"]?.ToString());
+                return;
+            }
+        }
         switch (value["kind"]?.ToString())
         {
             case "begin":
@@ -1169,8 +1180,9 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             HandleProgress(parameters);
             return;
         }
-        if (_launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) &&
-            (method == LanguageProtocolDescriptors.LogMessageNotification.Method || method == LanguageProtocolDescriptors.ShowMessageNotification.Method) &&
+        if ((method == LanguageProtocolDescriptors.LogMessageNotification.Method && _launchDescriptor.Traits.HasFlag(LanguageServerTraits.TellsWhenItCannotCheck) ||
+             method == LanguageProtocolDescriptors.ShowMessageNotification.Method &&
+             (_launchDescriptor.Traits & (LanguageServerTraits.TellsWhenItCannotCheck | LanguageServerTraits.ShowsTroubleAsWork)) != 0) &&
             parameters?["type"]?.GetValue<int>() == 1 /* an error */ &&
             Shortened(parameters["message"]?.ToString()) is { } trouble)
         {
@@ -1186,9 +1198,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(uri))
             return;
 
-        var path = TryGetPathFromUri(uri);
+        var path = ExecutionPaths.FromUri(uri);
         if (path is null)
             return;
+        uri = ExecutionPaths.ToUri(path); // as the harness writes it
 
         _opened.TryRemove(uri, out _);
         var version = parameters?["version"]?.GetValue<int?>();
@@ -1458,13 +1471,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         {
             foreach (var related in relatedDocuments)
             {
-                var relatedPath = TryGetPathFromUri(related.Key);
+                var relatedPath = ExecutionPaths.FromUri(related.Key);
                 if (relatedPath is null)
                     continue;
 
                 if (related.Value?["kind"]?.GetValue<string>() == "unchanged")
                 {
-                    if (_pullDiagnostics.TryGetValue(related.Key, out var existingRelated))
+                    if (_pullDiagnostics.TryGetValue(ExecutionPaths.ToUri(relatedPath), out var existingRelated))
                     {
                         sets.Add(existingRelated with
                         {
@@ -1492,7 +1505,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         }
 
         foreach (var set in sets)
-            _pullDiagnostics[new Uri(set.Path).AbsoluteUri] = set;
+            _pullDiagnostics[ExecutionPaths.ToUri(set.Path)] = set;
 
         return new LanguageServerDiagnosticPullResult
         {
@@ -1519,11 +1532,11 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(uri))
                 continue;
 
-            var path = TryGetPathFromUri(uri);
+            var path = ExecutionPaths.FromUri(uri);
             if (path is null)
                 continue;
 
-            diagnosticSetsByUri[uri] = new LanguageServerDiagnosticSet
+            diagnosticSetsByUri[ExecutionPaths.ToUri(path)] = new LanguageServerDiagnosticSet
             {
                 Path = path,
                 ServerId = _serverId,
@@ -1658,18 +1671,6 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             DiagnosticIdentifier = (capabilities?["diagnosticProvider"] as JsonObject)?["identifier"]?.GetValue<string>(),
             WorkspaceDiagnostics = capabilities?["diagnosticProvider"]?["workspaceDiagnostics"]?.GetValue<bool?>() ?? false
         };
-    }
-
-    private static string? TryGetPathFromUri(string uri)
-    {
-        try
-        {
-            return new Uri(uri).LocalPath;
-        }
-        catch
-        {
-            return null;
-        }
     }
 }
 

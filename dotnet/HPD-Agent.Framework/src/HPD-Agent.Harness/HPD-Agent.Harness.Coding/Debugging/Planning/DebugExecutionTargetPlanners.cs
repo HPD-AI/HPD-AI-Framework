@@ -299,7 +299,7 @@ internal sealed class DotNetApplicationDebugExecutionTargetPlanner(
             selected.Resolution,
             new DebugSemanticLaunchConfiguration(
                 evaluation.TargetPath,
-                Path.GetDirectoryName(project)!,
+                ExecutionPaths.Directory(project)!,
                 DebugTargetKind.Executable,
                 DebugAdapterProgramKind.ExecutableFile,
                 target.Arguments,
@@ -311,7 +311,7 @@ internal sealed class DotNetApplicationDebugExecutionTargetPlanner(
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
             EnvironmentRevision = adapter.EnvironmentRevision,
-            CanonicalWorkingDirectory = Path.GetDirectoryName(project)!,
+            CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 effectiveContext.Operation.InitialConfiguration,
                 effectiveContext.Operation.StopOnEntry,
@@ -418,7 +418,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             SemanticStartKind = DebugSemanticStartKind.HostedLaunchAttach,
             EnvironmentId = process.EnvironmentId,
             EnvironmentRevision = process.EnvironmentRevision,
-            CanonicalWorkingDirectory = Path.GetDirectoryName(project)!,
+            CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
                 context.Operation.StopOnEntry,
@@ -435,7 +435,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
                     {
                         FileName = DotNetDebugExecutable.Resolve(),
                         Arguments = arguments,
-                        WorkingDirectory = Path.GetDirectoryName(project),
+                        WorkingDirectory = ExecutionPaths.Directory(project),
                         Environment = new Dictionary<string, string?>
                         {
                             ["VSTEST_HOST_DEBUG"] = "1",
@@ -470,7 +470,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             {
                 AdapterId = selected.Descriptor.Id,
                 Resolution = selected.Resolution,
-                WorkingDirectory = Path.GetDirectoryName(project)!
+                WorkingDirectory = ExecutionPaths.Directory(project)!
             }
         });
     }
@@ -498,7 +498,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             selected.Resolution,
             new DebugSemanticLaunchConfiguration(
                 evaluation.AppHostPath ?? evaluation.TargetPath,
-                Path.GetDirectoryName(project)!,
+                ExecutionPaths.Directory(project)!,
                 DebugTargetKind.Executable,
                 DebugAdapterProgramKind.ExecutableFile,
                 arguments,
@@ -510,7 +510,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
             EnvironmentRevision = adapter.EnvironmentRevision,
-            CanonicalWorkingDirectory = Path.GetDirectoryName(project)!,
+            CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
                 context.Operation.StopOnEntry,

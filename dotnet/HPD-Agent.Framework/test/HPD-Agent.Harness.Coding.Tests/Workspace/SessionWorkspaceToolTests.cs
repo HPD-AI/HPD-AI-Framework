@@ -204,6 +204,31 @@ public sealed class SessionWorkspaceToolTests
         }
     }
 
+    [Fact]
+    public async Task OnWindows_programs_are_found_on_the_path_also_with_a_space_in_their_name()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        string root = Directory.CreateTempSubdirectory("hpd-coding-programs-").FullName;
+        string? path = System.Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "hpd tool.cmd"), "@echo off\r\n");
+            System.Environment.SetEnvironmentVariable("PATH", $"{path};{root}");
+            await using var opened = await OpenAsync(root);
+            var (workspace, execution) = Bindings(await opened.ForAgentAsync(new AgentEnvironmentSettings()));
+            string folder = workspace.WorkingDirectory is { } directory ? workspace.Paths.ToExecutionPath(directory).Value : root;
+
+            (await EnvironmentPrograms.FindAsync(execution, workspace, ["hpd tool", "ping"], folder, onPath: true, default))
+                .Select(Path.GetFileName).Should().Equal(["hpd tool.cmd", "PING.EXE"], StringComparer.OrdinalIgnoreCase.Equals);
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("PATH", path);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static ValueTask<IEnvironmentSession> OpenAsync(string folder) =>
         new LocalEnvironment(folder).OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
 

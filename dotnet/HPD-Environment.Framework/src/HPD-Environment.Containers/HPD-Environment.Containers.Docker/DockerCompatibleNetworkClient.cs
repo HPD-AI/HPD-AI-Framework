@@ -228,14 +228,7 @@ internal sealed class DockerCompatibleNetworkClient : IContainerEngineNetworkCli
         byte[]? body,
         CancellationToken cancellationToken)
     {
-        using var socket = new Socket(
-            AddressFamily.Unix,
-            SocketType.Stream,
-            ProtocolType.Unspecified);
-        await socket.ConnectAsync(
-            new UnixDomainSocketEndPoint(socketPath),
-            cancellationToken).ConfigureAwait(false);
-        using var stream = new NetworkStream(socket, ownsSocket: false);
+        await using Stream stream = await EngineSocket.ConnectAsync(socketPath, cancellationToken).ConfigureAwait(false);
         int bodyLength = body?.Length ?? 0;
         byte[] headers = Encoding.ASCII.GetBytes(
             $"{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {bodyLength}\r\n\r\n");

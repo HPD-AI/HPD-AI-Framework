@@ -71,6 +71,16 @@ public sealed class GdbAdapterFactory(StandardDebugAdapterFactory standardFactor
     }
 }
 
+/// <summary>On Windows the program writes to CodeLLDB's own output, so CodeLLDB must not speak there (see <see cref="WindowsConsoleRelay"/>).</summary>
+public sealed class CodeLldbAdapterFactory(StandardDebugAdapterFactory standardFactory)
+    : BuiltInBehavioralDebugAdapterFactory(standardFactory)
+{
+    protected override DebugAdapterStartPlan Configure(DebugAdapterStartPlan plan) =>
+        plan.ProcessExecution is { } processes && EnvironmentPrograms.OnWindows(processes)
+            ? plan with { Transport = WindowsConsoleRelay.Through(plan.Transport) }
+            : plan;
+}
+
 /// <summary>
 /// Asked to stop at the start, Delve stops before Go itself has started, where there is no goroutine to look at. The program stops at its
 /// main function instead.

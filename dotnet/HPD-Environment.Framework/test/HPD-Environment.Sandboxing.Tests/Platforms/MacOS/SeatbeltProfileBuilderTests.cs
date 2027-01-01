@@ -46,6 +46,39 @@ public class SeatbeltProfileBuilderTests
     }
 
     [Fact]
+    public void AllowUnixSocketsIn_OpensOneFolder_AndKeepsTheSocketsOfOthersOut()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // paths of macOS
+        var root = Directory.CreateTempSubdirectory("hpd.sockets-");
+        try
+        {
+            var link = Path.Combine(root.FullName, "link");
+            var folder = root.CreateSubdirectory("real").FullName;
+            Directory.CreateSymbolicLink(link, folder);
+
+            // On macOS the folder for temporary files is behind a link.
+            var real = OperatingSystem.IsMacOS() && Directory.Exists("/private" + folder) ? "/private" + folder : folder;
+            var closed = new SeatbeltProfileBuilder("t").WithNetwork(false).AllowWrite("/tmp").AllowUnixSocketsIn(link).Build();
+
+            var inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(real)}/[^/]+$\")";
+            Assert.Contains($"(allow network-outbound (remote unix-socket {inside}))", closed);
+            var guard = closed.IndexOf($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))", StringComparison.Ordinal);
+            Assert.True(guard > closed.LastIndexOf("(allow file-write", StringComparison.Ordinal), "the last rule that fits is the one that counts");
+            Assert.Contains($"  (literal \"{real}\")\n  (literal \"{Path.GetDirectoryName(real)}\")", closed);
+
+            // With all of the internet the sockets of others are closed, and then this folder is opened.
+            var online = new SeatbeltProfileBuilder("t").WithNetwork(true).AllowUnixSocketsIn(link).Build();
+            Assert.True(online.IndexOf("(deny network-outbound (remote unix-socket))", StringComparison.Ordinal) is > 0 and var others &&
+                others < online.IndexOf($"(allow network-outbound (remote unix-socket {inside}))", StringComparison.Ordinal));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Build_IncludesLogTag()
     {
         var builder = new SeatbeltProfileBuilder("my-log-tag-123");
