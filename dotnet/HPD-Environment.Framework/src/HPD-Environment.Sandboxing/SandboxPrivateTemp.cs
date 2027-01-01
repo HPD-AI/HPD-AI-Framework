@@ -14,11 +14,14 @@ internal static class SandboxPrivateTemp
 {
     public static SchemaId Schema { get; } = new("hpd.environment.sandbox.private-temp.v1");
 
+    /// <summary>How the directory of every unit begins, by which the macOS sandbox knows those of others.</summary>
+    public const string Prefix = "hpd-unit-";
+
     /// <summary>Creates the unit's directory (owner-only) with its tmp and var-tmp halves.</summary>
     public static string Create()
     {
         // A short name: a Unix socket's path holds about 100 characters, and macOS's own temp path takes half of them.
-        var root = Directory.CreateTempSubdirectory("hpd-unit-").FullName;
+        var root = Directory.CreateTempSubdirectory(Prefix).FullName;
         foreach (var path in new[] { Tmp(root), VarTmp(root) })
         {
             Directory.CreateDirectory(path);
