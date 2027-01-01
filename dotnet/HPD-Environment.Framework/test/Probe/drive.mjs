@@ -50,7 +50,7 @@ if (process.argv[2] === 'tools') {
     const c = await run(account, token, files[name], flags.map(String)); let ws, out = [];
     try {
       let url = fox ? `ws://127.0.0.1:${at}/session` : null;
-      for (;;) { if (Date.now() - from > 25000) throw new Error('never listened'); try { if (fox) { await new Promise((y, z) => net.connect(at, '127.0.0.1', function () { this.destroy(); y(); }).on('error', z)); } else url = (await (await fetch(`http://127.0.0.1:${at}/json/version`)).json()).webSocketDebuggerUrl; break; } catch { if (c.code !== undefined) throw new Error('ended with ' + c.code); await sleep(150); } }
+      for (;;) { if (Date.now() - from > 70000) throw new Error('never listened'); try { if (fox) { await new Promise((y, z) => net.connect(at, '127.0.0.1', function () { this.destroy(); y(); }).on('error', z)); } else url = (await (await fetch(`http://127.0.0.1:${at}/json/version`)).json()).webSocketDebuggerUrl; break; } catch { if (c.code !== undefined) throw new Error('ended with ' + c.code); await sleep(150); } }
       ws = new WebSocket(url); await new Promise((y, z) => { ws.onopen = y; ws.onerror = () => z(new Error('no websocket')); });
       let id = 0; const open = new Map(); ws.onmessage = m => { m = JSON.parse(m.data); const o = open.get(m.id); if (o) { open.delete(m.id); m.error ? o[1](new Error(JSON.stringify(m.error).slice(0, 200) + (m.message ?? ''))) : o[0](m.result); } };
       const ask = (method, params = {}, sessionId) => Promise.race([new Promise((y, z) => { open.set(++id, [y, z]); ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) })); }), sleep(20000, null, { ref: false }).then(() => { throw new Error('no answer to ' + method); })]);
@@ -65,6 +65,6 @@ if (process.argv[2] === 'tools') {
     ws?.close(); await stop(c); await sleep(300);
   }
   for (const [account, token] of [['self', 'plain'], ['hpdstrict', 'plain'], ['hpdstrict', 'medium']]) if (!part || part.includes(account + '/' + token))
-    for (const name of ['chrome', 'edge', 'firefox']) for (const window of [false, true]) { await one(name, window, account, token, true); if (token === 'medium') await one(name, window, account, token, false); }
+    for (const name of ['chrome', 'chrome', 'chrome']) for (const window of [false]) { await one(name, window, account, token, true); if (token === 'medium') await one(name, window, account, token, false); }
 }
 process.exit(0);

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [container, "tools control,account", "browsers hpdstrict/plain"]
+        what: ["browsers hpdstrict/plain", "browsers self/plain"]
     runs-on: windows-latest
     timeout-minutes: 11
     defaults: { run: { shell: pwsh } }
