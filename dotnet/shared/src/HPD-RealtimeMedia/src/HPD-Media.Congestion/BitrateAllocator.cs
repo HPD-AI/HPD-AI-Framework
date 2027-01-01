@@ -114,6 +114,12 @@ public readonly struct AllocationConfig
     public long? MaxTotalBitrate { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the sender has nothing to send for now: the others have its share, and its encodings are as they were when it
+    /// is back. Its maximum still counts in <see cref="AllocationLimits.MaxAllocatableBitrate"/>, which bounds what is believed of the network.
+    /// </summary>
+    public bool Idle { get; init; }
+
+    /// <summary>
     /// Gets the encodings, the smallest first. A sender's minimum is its first active encoding's minimum; its maximum is the targets of the
     /// active encodings before the last one and the maximum of the last.
     /// </summary>
@@ -227,6 +233,8 @@ public sealed class BitrateAllocator
         public long?[] BackSince = [];
         public long Min;
         public long Max;
+        // The maximum when it sends: an idle sender is given nothing, and may be back at any moment.
+        public long Room;
         public double Weight;
         public double MediaRatio = 1.0;
         public long LastAllocated = -1;
@@ -365,6 +373,17 @@ public sealed class BitrateAllocator
             for (int i = 0; i < count; i++)
             {
                 Sender sender = senders[i];
+                if (sender.Config.Idle)
+                {
+                    for (int e = 0; e < sender.Encodings.Length; e++)
+                    {
+                        sender.CoveredSince[e] = null;
+                        result[index++] = new EncodingAllocation { Handle = new AllocationHandle(sender.Id), EncodingIndex = e, Paused = true };
+                    }
+
+                    continue;
+                }
+
                 long total = allocation[i];
                 FillEncodings(sender, total, now, time, result, ref index, out bool anyEnabled, ref next);
                 sender.LastAllocated = total;
@@ -496,8 +515,9 @@ public sealed class BitrateAllocator
             min = Math.Min(min, total);
         }
 
-        sender.Min = min;
-        sender.Max = max;
+        sender.Min = config.Idle ? 0 : min;
+        sender.Max = config.Idle ? 0 : max;
+        sender.Room = max;
         sender.Weight = config.Priority switch
         {
             AllocationPriority.VeryLow => 0.5,
@@ -988,6 +1008,7 @@ public sealed class BitrateAllocator
         long maxPadding = 0;
         foreach (Sender sender in senders)
         {
+            maxAllocatable += sender.Room;
             if (sender.Max == 0)
             {
                 continue;
@@ -1004,7 +1025,6 @@ public sealed class BitrateAllocator
             }
 
             maxPadding += padding;
-            maxAllocatable += sender.Max;
         }
 
         limits = new AllocationLimits

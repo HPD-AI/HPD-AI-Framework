@@ -447,12 +447,12 @@ await launched(['--autoplay-policy=document-user-activation-required'], browser 
       const element = document.querySelector('video');
       const first = element.currentTime;
       await t.sleep(500);
-      return { paused: element.paused, advanced: element.currentTime > first, events: t.events.filter(e => /^(playback|track)/.test(e)) };
+      return { paused: element.paused, advanced: element.currentTime > first, events: t.events.filter(e => e.startsWith('playback')) };
     });
     assert.ok(!after.paused && after.advanced, JSON.stringify(after));
-    // A picture that comes before the sound has nothing to block, and plays; the sound then is blocked.
-    const pictureFirst = after.events.indexOf('track video') < after.events.indexOf('track audio') && after.events.indexOf('playback playing') < after.events.indexOf('playback blocked');
-    assert.deepEqual(after.events.filter(e => e.startsWith('playback')), [...(pictureFirst ? ['playback playing'] : []), 'playback blocked', 'playback playing'], after.events.join(', '));
+    // The screen's element is muted, so it plays without a click: when it does so before the camera's is refused, that is said first.
+    const states = after.events[0] === 'playback playing' ? after.events.slice(1) : after.events;
+    assert.deepEqual(states, ['playback blocked', 'playback playing'], after.events.join(', '));
     assert.deepEqual(problems, [], 'page errors');
     return `paused before the click, playing after; events [${after.events.join(', ')}]`;
   }));

@@ -1006,7 +1006,7 @@ public sealed class RtpSender
 
     /// <summary>
     /// What the sender asks the allocator for now: its kind's defaults or its <see cref="RtpSenderInit.Allocation"/>, completed by the encoding's maximum
-    /// and priority. The encoding is active only while the sender can send what was negotiated, and is not idle.
+    /// and priority. The encoding is active only while the sender can send what was negotiated.
     /// </summary>
     internal AllocationConfig BuildAllocationConfig()
     {
@@ -1017,7 +1017,7 @@ public sealed class RtpSender
         lock (gate)
         {
             current = encodings;
-            sending = canSend && negotiated && !removed && !Volatile.Read(ref idle);
+            sending = canSend && negotiated && !removed;
             total = maxTotalBitrate;
             for (int i = 0; i < streams.Length; i++)
             {
@@ -1067,6 +1067,7 @@ public sealed class RtpSender
             Elastic = allocationParameters.Elastic,
             ScreenContent = allocationParameters.ScreenContent,
             MaxTotalBitrate = total,
+            Idle = IsIdle,
             Encodings = ranges
         };
     }

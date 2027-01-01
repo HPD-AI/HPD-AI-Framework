@@ -808,8 +808,10 @@ public sealed class SimulcastTests
         Assert.False(screen.IsIdle);
         Assert.Equal(shared, camera.Allocation!.Value.Bitrate);
 
+        long believed = kit.Transport.Bandwidth.TargetBitrate;
         Pass(kit, TimeSpan.FromSeconds(0.2), camera);
         Assert.True(screen.IsIdle);
+        Assert.Equal(believed, kit.Transport.Bandwidth.TargetBitrate);
         Assert.False(camera.IsIdle);
         Assert.InRange(camera.Allocation!.Value.Bitrate, 900_000, 1_000_000);
 

@@ -314,6 +314,41 @@ public sealed class BitrateAllocatorTests
     }
 
     [Fact]
+    public void AnIdleSender_LeavesItsShare_ButNotTheLimits_AndIsBackAsItWas()
+    {
+        var time = new ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero));
+        var allocator = new BitrateAllocator(time);
+        AllocationConfig Camera(bool idle) => new()
+        {
+            Kind = AllocationKind.Video,
+            Idle = idle,
+            Encodings = new EncodingRange[] { new(30_000, 200_000, 200_000), new(150_000, 700_000, 700_000) }
+        };
+        AllocationHandle camera = allocator.Register(Camera(false));
+        allocator.Register(new AllocationConfig { Kind = AllocationKind.Video, Encodings = new EncodingRange[] { new(30_000, 1_000_000, 1_000_000) } });
+        var result = new EncodingAllocation[3];
+        allocator.Allocate(1_200_000, result);
+        time.Advance(BitrateAllocator.EnableAfter);
+        allocator.Allocate(1_200_000, result);
+        long[] before = [.. result.Select(r => r.Bitrate)];
+        long room = allocator.Limits.MaxAllocatableBitrate;
+        Assert.False(result[1].Paused);
+
+        allocator.Update(camera, Camera(true));
+        allocator.Allocate(1_200_000, result);
+        Assert.True(result[0].Paused && result[1].Paused);
+        Assert.Equal(1_000_000, result[2].Bitrate);
+        Assert.Equal(room, allocator.Limits.MaxAllocatableBitrate);
+
+        // Long after, its larger size is on at once: that the rate has room for it was found before.
+        time.Advance(TimeSpan.FromMinutes(1));
+        allocator.Allocate(1_200_000, result);
+        allocator.Update(camera, Camera(false));
+        allocator.Allocate(1_200_000, result);
+        Assert.Equal(before, result.Select(r => r.Bitrate));
+    }
+
+    [Fact]
     public void Limits_AudioNeverAsksForPadding()
     {
         var allocator = new BitrateAllocator(TimeProvider.System);
