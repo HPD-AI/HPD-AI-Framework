@@ -289,7 +289,7 @@ internal sealed partial class VideoSendHalf
         {
             // A lone encoding is on whenever the sender is not paused, which the step has seen to.
             bool on = !Several ||
-                (allocation is { } given && layer.Index < given.EncodingCount && !given.GetEncoding(layer.Index).Paused && !sender.IsSuspended(layer.Index));
+                (allocation is { } given && layer.Index < given.EncodingCount && !given.GetLayer(new(layer.Index)).Paused && !sender.IsSuspended(new(layer.Index)));
             uint current = sender.CurrentEncoding(layer.Index).Ssrc!.Value;
             lock (gate)
             {

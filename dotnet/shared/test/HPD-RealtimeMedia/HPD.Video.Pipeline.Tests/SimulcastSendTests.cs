@@ -106,8 +106,8 @@ public sealed class SimulcastSendTests
             {
                 if (off && ++packets == 2)
                 {
-                    made!.Sender.SetSuspended(1, RtpSuspendReason.NotWatched, true);
-                    made.Sender.SetSuspended(2, RtpSuspendReason.NotWatched, true);
+                    made!.Sender.SetSuspended(new(1), RtpSuspendReason.NotWatched, true);
+                    made.Sender.SetSuspended(new(2), RtpSuspendReason.NotWatched, true);
                 }
             },
         });
@@ -124,6 +124,30 @@ public sealed class SimulcastSendTests
         Assert.Equal(0, logs.Count(7254));
     }
 
+    [Theory]
+    [InlineData(VideoScalabilityMode.L1T3)]
+    [InlineData(VideoScalabilityMode.L1T2)]
+    [InlineData(VideoScalabilityMode.L1T1)]
+    public async Task AScalabilityMode_ReachesTheEncoderOfEachSize_OrTheMostLayersItHas(VideoScalabilityMode most)
+    {
+        await using SendRig rig = await CreateAsync();
+        rig.Codecs.Refuses = configuration => configuration.ScalabilityMode > most;
+        rig.Sender.UpdateEncodings(static encoding => encoding with { ScalabilityMode = "L1T3" });
+
+        await rig.SourceAsync(3, 1280, 720);
+
+        Assert.Equal([true, true, true], On(rig));
+        Assert.All(rig.Codecs.Configurations, configuration => Assert.Equal(most, configuration.ScalabilityMode));
+        Assert.All(rig.Half.Statistics.Encodings, encoding => Assert.Equal(most, encoding.ScalabilityMode));
+
+        // Changed while it is sent: the encoders are configured anew, and start with a keyframe.
+        int before = rig.Codecs.Configurations.Count;
+        rig.Sender.UpdateEncodings(static encoding => encoding with { ScalabilityMode = null });
+        await rig.SourceAsync(1, 1280, 720);
+        Assert.Equal(before + 3, rig.Codecs.Configurations.Count);
+        Assert.All(rig.Half.Statistics.Encodings, static encoding => Assert.Equal(VideoScalabilityMode.L1T1, encoding.ScalabilityMode));
+    }
+
     [Fact]
     public async Task ASizeTheSourceIsTooSmallFor_IsOffUntilItIsNot()
     {
@@ -132,7 +156,7 @@ public sealed class SimulcastSendTests
         // A quarter of 640 pixels is under 240: no smallest size. The others are on.
         await rig.SourceAsync(3, 640, 360);
         Assert.Equal([false, true, true], On(rig));
-        Assert.True(rig.Sender.IsSuspended(0));
+        Assert.True(rig.Sender.IsSuspended(new(0)));
         Assert.Equal(VideoQualityLimitationReason.Other, rig.Half.Statistics.Encodings[0].QualityLimitationReason);
         Assert.Empty(Timestamps(rig, 0));
         Assert.DoesNotContain(rig.Codecs.Inputs, static input => input.Width == 160);
@@ -140,7 +164,7 @@ public sealed class SimulcastSendTests
         // Grown again, the size starts with a key frame.
         await rig.SourceAsync(1, 1280, 720);
         Assert.Equal([true, true, true], On(rig));
-        Assert.False(rig.Sender.IsSuspended(0));
+        Assert.False(rig.Sender.IsSuspended(new(0)));
         Assert.True(rig.Codecs.Inputs.First(static input => input.Width == 320 && input.Height == 180 && input.KeyFrame).Id >= 0);
         var peer = new SendPeer(rig, VideoEncoding.Vp8, default);
         foreach (WirePacket packet in rig.Packets.Where(packet => packet.Ssrc == SsrcOf(rig, 0)))
@@ -157,8 +181,8 @@ public sealed class SimulcastSendTests
         // Stopping takes the reasons this half set back.
         rig.Half.Stop();
         rig.Half.Close();
-        Assert.False(rig.Sender.IsSuspended(0));
-        Assert.False(rig.Sender.IsSuspended(1));
+        Assert.False(rig.Sender.IsSuspended(new(0)));
+        Assert.False(rig.Sender.IsSuspended(new(1)));
     }
 
     [Theory]
@@ -281,7 +305,7 @@ public sealed class SimulcastSendTests
                 Assert.True(rig.Write(960, 540, capture: rig.Now));
                 await rig.PumpAsync();
                 await rig.RunAsync(Math.Max(1, (due - rig.Now).TotalMilliseconds));
-                if (rig.Sender.IsSuspended(2) != suspended)
+                if (rig.Sender.IsSuspended(new(2)) != suspended)
                 {
                     suspended = !suspended;
                     changes.Add((rig.Now.TotalSeconds, !suspended));
@@ -294,7 +318,7 @@ public sealed class SimulcastSendTests
         Assert.False(on);
         Assert.InRange(offAt, 10, 20);
         Assert.Equal(VideoQualityLimitationReason.Cpu, rig.Half.Statistics.Encodings[2].QualityLimitationReason);
-        Assert.False(rig.Sender.IsSuspended(1));
+        Assert.False(rig.Sender.IsSuspended(new(1)));
 
         // Still costly: with what the large size took, it would be 30 of 33 ms. It stays off.
         await RunAsync(40);

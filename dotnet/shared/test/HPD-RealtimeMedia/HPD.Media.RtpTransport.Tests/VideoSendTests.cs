@@ -445,6 +445,46 @@ public sealed class VideoSendTests
     }
 
     [Fact]
+    public async Task ADependencyDescriptor_IsSentOnlyWithTwoByteElements_AndThePayloadLeavesRoomForTheShortOne()
+    {
+        await using TransportKit kit = TransportKit.Create(RtpKeying.None, negotiate: false);
+        RtpSender video = kit.Transport.AddSender(new RtpSenderInit { Kind = RtpMediaKind.Video });
+        var parameters = new RtpTransportParameters
+        {
+            Senders = [new RtpSenderParameters { Sender = video, Codec = new RtpCodecParameters { PayloadType = 98, MimeType = "video/VP9", ClockRate = 90_000 } }],
+            AllowMixedHeaderExtensions = true,
+        };
+        kit.Transport.Apply(parameters);
+        int without = video.MaxPayloadSize;
+        Assert.False(video.SendsDependencyDescriptor);
+
+        RtpHeaderExtension descriptor = new() { Id = 9, Uri = RtpHeaderExtension.DependencyDescriptorUri };
+        kit.Transport.Apply(parameters with { HeaderExtensions = [descriptor], AllowMixedHeaderExtensions = false });
+        Assert.False(video.SendsDependencyDescriptor);
+        kit.Transport.Apply(parameters with { HeaderExtensions = [descriptor with { Direction = RtpHeaderExtensionDirection.ReceiveOnly }] });
+        Assert.False(video.SendsDependencyDescriptor);
+
+        kit.Transport.Apply(parameters with { HeaderExtensions = [descriptor] });
+        Assert.True(video.SendsDependencyDescriptor);
+        Assert.Equal(12, without - video.MaxPayloadSize);
+
+        // The first packet of a keyframe has a longer one, and as much less payload.
+        byte[] bytes = [.. Enumerable.Range(1, 20).Select(static i => (byte)i)];
+        video.Send(0, new RtpOutgoingPayload
+        {
+            Payload = new byte[video.MaxPayloadSize - 20],
+            Timestamp = 1,
+            Extensions = new RtpExtensionValues { DependencyDescriptor = new RtpExtensionBytes(bytes) },
+            Priority = RtpPacketPriority.Video,
+        });
+        await kit.Path.WaitForMediaAsync(1);
+        byte[] sent = kit.Path.Sent.First(FakePath.IsMedia);
+        Assert.True(RtpWire.TryParse(sent, out RtpWireView view));
+        Assert.Equal(bytes, RtpHeaderExtensionReader.Read(kit.Transport.ExtensionMap, sent, view).DependencyDescriptor.ToArray());
+        Assert.InRange(sent.Length, 1180, 1200);
+    }
+
+    [Fact]
     public async Task MaxPayloadSize_LeavesRoomForTheOsnOnlyWithRtx_AndAudioLosesNothingToVideoExtensions()
     {
         (TransportKit plain, RtpSender without) = Create(rtx: false);

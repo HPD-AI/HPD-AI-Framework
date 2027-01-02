@@ -44,6 +44,9 @@ internal sealed class VideoSendLayer(int index, IRtpVideoPacketizer packetizer, 
 
     public VideoEncoderSetting Setting;
 
+    /// <summary>The mode of the encoder there is, which may have fewer layers than were asked for.</summary>
+    public VideoScalabilityMode Mode;
+
     public VideoEncoderSetting? Refused;
 
     public long GivenBitrate;
@@ -84,5 +87,6 @@ internal readonly record struct VideoEncoderSetting(
     int Width,
     int Height,
     double FrameRate,
+    VideoScalabilityMode Mode,
     VideoEncoderLimits Limits,
     int Unit);

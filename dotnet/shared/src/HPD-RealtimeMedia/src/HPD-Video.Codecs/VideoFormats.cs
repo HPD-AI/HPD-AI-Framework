@@ -11,7 +11,13 @@ public enum VideoEncoding
     Vp8 = 1,
 
     /// <summary>H.264 (ITU-T H.264).</summary>
-    H264 = 2
+    H264 = 2,
+
+    /// <summary>VP9 (the VP9 Bitstream and Decoding Process Specification).</summary>
+    Vp9 = 3,
+
+    /// <summary>AV1 (the AV1 Bitstream and Decoding Process Specification).</summary>
+    Av1 = 4
 }
 
 /// <summary>

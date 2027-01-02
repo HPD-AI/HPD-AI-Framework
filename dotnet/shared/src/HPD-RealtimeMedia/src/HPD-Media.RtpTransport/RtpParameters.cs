@@ -148,7 +148,7 @@ public sealed record RtpCodecParameters : RtpCodec
 /// <remarks>
 /// A video sender takes one to three encodings (simulcast), an audio sender one. <see cref="ScaleResolutionDownBy"/> and <see cref="MaxFramerate"/>
 /// are video members that an audio sender drops (W3C WebRTC <c>addTransceiver</c> step "If kind is audio, remove the
-/// scaleResolutionDownBy and maxFramerate members"), and <see cref="ScalabilityMode"/> is refused with
+/// scaleResolutionDownBy and maxFramerate members"). A <see cref="ScalabilityMode"/> that is not supported is refused with
 /// <see cref="NotSupportedException"/>.
 /// </remarks>
 public sealed record RtpEncodingParameters
@@ -171,7 +171,10 @@ public sealed record RtpEncodingParameters
     /// <summary>Gets the factor the video is scaled down by in each dimension, at least 1.0, or null. Video only; an audio sender drops it.</summary>
     public double? ScaleResolutionDownBy { get; init; }
 
-    /// <summary>Gets the scalability mode (W3C WebRTC-SVC), or null. Refused in this release.</summary>
+    /// <summary>
+    /// Gets the scalability mode (W3C WebRTC-SVC section 5), or null for the sender's choice. Video only: <c>L1T1</c>, <c>L1T2</c> and <c>L1T3</c>,
+    /// one size in one, two or three temporal layers. An encoder that has fewer gives those it has, and the statistics say which.
+    /// </summary>
     public string? ScalabilityMode { get; init; }
 
     /// <summary>Gets the codec the encoding is sent with, or null for the sender's negotiated codec.</summary>
@@ -247,7 +250,13 @@ public enum RtpHeaderExtensionKind
     VideoOrientation = 7,
 
     /// <summary>The playout delay a video sender asks for (<see cref="RtpHeaderExtension.PlayoutDelayUri"/>).</summary>
-    PlayoutDelay = 8
+    PlayoutDelay = 8,
+
+    /// <summary>
+    /// Which frame a video packet is of, and which others the frame refers to (<see cref="RtpHeaderExtension.DependencyDescriptorUri"/>). The
+    /// transport carries its bytes and does not read them.
+    /// </summary>
+    DependencyDescriptor = 9
 }
 
 /// <summary>A negotiated RTP header extension: an identifier and a URI in the transport's one identifier space (RFC 9143 section 12).</summary>
@@ -255,6 +264,9 @@ public sealed record RtpHeaderExtension
 {
     /// <summary>The URI of the video orientation extension (3GPP TS 26.114 section 7.4.5).</summary>
     public const string VideoOrientationUri = "urn:3gpp:video-orientation";
+
+    /// <summary>The URI of the dependency descriptor (RTP Payload Format For AV1, appendix A.9), which is for any video codec.</summary>
+    public const string DependencyDescriptorUri = "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension";
 
     /// <summary>The URI of the playout delay extension.</summary>
     public const string PlayoutDelayUri = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";

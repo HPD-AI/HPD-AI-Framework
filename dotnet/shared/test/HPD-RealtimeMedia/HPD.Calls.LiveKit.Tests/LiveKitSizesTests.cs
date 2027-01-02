@@ -60,13 +60,13 @@ public sealed partial class LiveKitVideoTests
 
         await sfu.SendAsync(Qualities(track.Sid, 0));
         await CallsHarness.EventuallyAsync(() => bob.Video.State.SendPause == VideoPause.NotWatched, "Nobody watching was not said.");
-        Assert.True(track.Sender.IsSuspended(0) && track.Sender.IsSuspended(1));
+        Assert.True(track.Sender.IsSuspended(new(0)) && track.Sender.IsSuspended(new(1)));
         Assert.True(bob.Video.State.CanSend);
         Assert.True(bob.Video.Outbound.TryWrite(Picture(6, 640, 360)));
 
         await sfu.SendAsync(Qualities(track.Sid, 0b111));
         await CallsHarness.EventuallyAsync(() => bob.Video.State.SendPause == VideoPause.None, "The picture stayed paused.");
-        Assert.False(track.Sender.IsSuspended(0) || track.Sender.IsSuspended(1));
+        Assert.False(track.Sender.IsSuspended(new(0)) || track.Sender.IsSuspended(new(1)));
     }
 
     // A lone size is not marked for a keyframe by coming back, as one of several is.
@@ -206,7 +206,7 @@ public sealed partial class LiveKitVideoTests
         Assert.Equal((first.Cid, Layers(first)), (again.Cid, Layers(again)));
         await CallsHarness.EventuallyAsync(() => bob.Video.State.SendPause == VideoPause.None, "The pause was assumed to last.");
         await CallsHarness.EventuallyAsync(() => track.Sid == replacement.PublishedSids.GetValueOrDefault(first.Cid), "Not published again.");
-        Assert.All(Enumerable.Range(0, 3), i => Assert.False(track.Sender.IsSuspended(i)));
+        Assert.All(Enumerable.Range(0, 3), i => Assert.False(track.Sender.IsSuspended(new(i))));
     }
 
     // Writing a picture into a publication of three sizes, with the room's own code in the way: the pipeline and the sender are

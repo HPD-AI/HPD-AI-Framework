@@ -32,6 +32,77 @@ public sealed class LibVpxCodecTests
         Assert.Equal((90, 0), (decoded.Count, encoded.Drops));
     }
 
+    [LibVpxTheory]
+    [InlineData(VideoScalabilityMode.L1T2)]
+    [InlineData(VideoScalabilityMode.L1T3)]
+    public async Task UpperTemporalLayers_MayBeLeftOut_AndWhatStaysDecodesToTheSamePictures(VideoScalabilityMode mode)
+    {
+        using LibVpxProviderFactory providers = Load();
+        await using Vp8Encoder encoder = Encoder(providers, Video.Configuration() with { ScalabilityMode = mode }, 600_000);
+        var encoded = new EncodedSink();
+        VideoFrame frame = Video.Frame(640, 360);
+        var frames = new List<(VideoLayerIds Layers, EncodedVideoFrame Frame)>();
+        var bytes = new long[3];
+        for (int i = 0; i < 180; i++)
+        {
+            Video.Draw(frame, i, noise: 6);
+            if (i == 90)
+            {
+                encoder.RequestKeyFrame();
+            }
+
+            int before = encoded.Count;
+            Assert.Equal(VideoCodecStatus.Success, encoder.Encode(frame, encoded));
+            if (encoded.Count > before)
+            {
+                frames.Add((encoded.Last.Layers, Copy(encoded.Last, encoded.Last.Data.ToArray())));
+                bytes[encoded.Last.Layers.TemporalId] += encoded.Last.Data.Length;
+            }
+        }
+
+        int top = mode == VideoScalabilityMode.L1T2 ? 1 : 2;
+        Assert.Equal(top, frames.Max(static one => one.Layers.TemporalId));
+
+        // What a receiver of every layer sees, by frame.
+        Dictionary<int, byte[]> all = await PicturesAsync(static _ => true);
+        Assert.Equal(frames.Count, all.Count);
+        for (int kept = 0; kept < top; kept++)
+        {
+            Dictionary<int, byte[]> some = await PicturesAsync(one => frames[one].Layers.TemporalId <= kept);
+            Assert.All(some, one => Assert.True(one.Value.AsSpan().SequenceEqual(all[one.Key]), $"picture {one.Key} differs with layers up to {kept}"));
+        }
+
+        // Down to the base in the middle, and up again at a frame that says it may be gone up at.
+        bool up = true;
+        Dictionary<int, byte[]> switched = await PicturesAsync(one =>
+        {
+            byte layer = frames[one].Layers.TemporalId;
+            up = one is < 30 or > 50 && (up || one < 30 || (layer == top && frames[one].Layers.LayerSync));
+            return layer == 0 || up;
+        });
+        Assert.All(switched, one => Assert.True(one.Value.AsSpan().SequenceEqual(all[one.Key]), $"picture {one.Key} differs after going up again"));
+
+        // The base has the most for each of its frames.
+        Assert.True(bytes[0] / (double)bytes.Sum() > 0.35, $"the layers have {string.Join(", ", bytes)} bytes");
+
+        async Task<Dictionary<int, byte[]>> PicturesAsync(Func<int, bool> keep)
+        {
+            await using IVideoDecoder decoder = Decoder(providers);
+            using var decoded = new OwnedSink();
+            var pictures = new Dictionary<int, byte[]>();
+            for (int i = 0; i < frames.Count; i++)
+            {
+                if (keep(i))
+                {
+                    Assert.Equal(VideoCodecStatus.Success, decoder.Decode(frames[i].Frame, decoded));
+                    pictures.Add(i, Luma(decoded.Last));
+                }
+            }
+
+            return pictures;
+        }
+    }
+
     [LibVpxFact]
     public async Task AKeyFrame_ComesOnRequest()
     {
@@ -81,7 +152,7 @@ public sealed class LibVpxCodecTests
         VideoFrame frame = Video.Frame(640, 360);
 
         long high = EncodedBytes(encoder, encoded, frame, 0, 60);
-        encoder.SetRates(VideoEncoderRates.SingleLayer(300_000, 30));
+        encoder.SetRates(new VideoEncoderRates(300_000, 30));
         EncodedBytes(encoder, encoded, frame, 60, 30);
         long low = EncodedBytes(encoder, encoded, frame, 90, 60);
 
@@ -90,7 +161,7 @@ public sealed class LibVpxCodecTests
         Assert.InRange(low * 4, 150_000, 450_000);
 
         // A lower frame rate is applied too.
-        encoder.SetRates(VideoEncoderRates.SingleLayer(300_000, 10));
+        encoder.SetRates(new VideoEncoderRates(300_000, 10));
         Assert.Equal(VideoCodecStatus.Success, encoder.Encode(frame, encoded));
     }
 
@@ -292,6 +363,18 @@ public sealed class LibVpxCodecTests
         Assert.Equal((0, 0L), (failed, allocated));
     }
 
+    private static byte[] Luma(in VideoFrame frame)
+    {
+        var view = new VideoFrameView(frame);
+        byte[] luma = new byte[frame.Format.Width * frame.Format.Height];
+        for (int y = 0; y < frame.Format.Height; y++)
+        {
+            view.Y.Slice(y * view.StrideY, frame.Format.Width).CopyTo(luma.AsSpan(y * frame.Format.Width));
+        }
+
+        return luma;
+    }
+
     private static LibVpxProviderFactory Load()
     {
         var options = new LibVpxOptions { LibraryPath = LibVpxFactAttribute.LibraryPath };
@@ -302,7 +385,7 @@ public sealed class LibVpxCodecTests
     private static Vp8Encoder Encoder(IVp8ProviderFactory providers, VideoEncoderConfiguration configuration, long bitrate)
     {
         var encoder = new Vp8Encoder(providers);
-        encoder.SetRates(VideoEncoderRates.SingleLayer(bitrate, configuration.MaxFrameRate));
+        encoder.SetRates(new VideoEncoderRates(bitrate, configuration.MaxFrameRate));
         Assert.Equal(VideoCodecStatus.Success, encoder.Configure(configuration, out string? reason));
         Assert.Null(reason);
         return encoder;

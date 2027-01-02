@@ -572,7 +572,7 @@ internal sealed partial class LiveKitRoomEngine
         for (int i = 0; i < count; i++)
         {
             bool wanted = lone ? qualities != 0 : IsSizeWanted(qualities, i, count);
-            sender.SetSuspended(i, RtpSuspendReason.NotWatched, !wanted);
+            sender.SetSuspended(new(i), RtpSuspendReason.NotWatched, !wanted);
             largest = wanted ? i : largest;
         }
 

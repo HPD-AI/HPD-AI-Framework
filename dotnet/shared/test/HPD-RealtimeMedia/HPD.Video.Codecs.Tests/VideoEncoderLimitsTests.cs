@@ -129,7 +129,7 @@ public sealed class VideoEncoderLimitsTests
     [Fact]
     public void Rates_SumTheirLayers()
     {
-        Assert.Equal(500_000, VideoEncoderRates.SingleLayer(500_000, 30).TotalBitrate);
-        Assert.Equal(6, new VideoEncoderRates(new long[] { 1, 2, 3 }, 15).TotalBitrate);
+        Assert.Equal(500_000, new VideoEncoderRates(500_000, 30).TotalBitrate);
+        Assert.Equal(6, new VideoEncoderRates([1, 2, 3], 3, 15).TotalBitrate);
     }
 }

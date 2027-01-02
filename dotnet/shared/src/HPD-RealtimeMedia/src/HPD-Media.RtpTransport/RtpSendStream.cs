@@ -293,7 +293,7 @@ internal sealed class RtpSendStream
         sentClockRate = Codec!.ClockRate;
 
         RtpExtensionValues values = payload.Extensions;
-        values = Kind == RtpMediaKind.Video ? values with { AudioLevel = default } : values with { VideoOrientation = null, PlayoutDelay = null };
+        values = Kind == RtpMediaKind.Video ? values with { AudioLevel = default } : values with { VideoOrientation = null, PlayoutDelay = null, DependencyDescriptor = default };
 
         // The sequence number and the SSRC are written when the send loop takes the packet (TryRelease).
         transport.Enqueue(new PacerItem

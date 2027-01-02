@@ -17,7 +17,7 @@ public readonly ref struct RtpVideoPacketInfo
         this.payload = payload;
         this.frameDataOffset = frameDataOffset;
         Encoding = encoding;
-        FrameDataLength = frameDataLength;
+        MaxFrameDataLength = frameDataLength;
     }
 
     /// <summary>Gets the encoding of the payload.</summary>
@@ -72,51 +72,15 @@ public readonly ref struct RtpVideoPacketInfo
     /// <summary>Gets the number of H.264 NAL units, or fragments of one, in the packet; zero for VP8.</summary>
     public int NalUnitCount { get; init; }
 
-    /// <summary>Gets the number of bytes the packet adds to the encoded frame.</summary>
-    public int FrameDataLength { get; }
+    /// <summary>Gets the most bytes the packet adds to the encoded frame (<see cref="RtpVideoFrameAssembly"/>).</summary>
+    public int MaxFrameDataLength { get; }
 
     /// <summary>Enumerates the H.264 NAL units of the packet, in order; nothing for VP8.</summary>
     public H264RtpNalUnitEnumerator EnumerateNalUnits() =>
         Encoding == VideoEncoding.H264 ? new H264RtpNalUnitEnumerator(payload) : default;
 
-    /// <summary>
-    /// Writes what the packet adds to the encoded frame: the VP8 bytes after the descriptor, or the H.264 NAL units as an
-    /// Annex B byte stream, a four-byte start code and the header before each unit that starts here. The frame is what the
-    /// packets of it write, one after the other in sequence order.
-    /// </summary>
-    /// <param name="destination">Receives <see cref="FrameDataLength"/> bytes.</param>
-    /// <param name="bytesWritten">The bytes written.</param>
-    /// <returns>False, with nothing written, when <paramref name="destination"/> is too small.</returns>
-    public bool TryWriteFrameData(Span<byte> destination, out int bytesWritten)
-    {
-        bytesWritten = 0;
-        if (destination.Length < FrameDataLength)
-        {
-            return false;
-        }
-
-        if (Encoding != VideoEncoding.H264)
-        {
-            payload[frameDataOffset..].CopyTo(destination);
-            bytesWritten = FrameDataLength;
-            return true;
-        }
-
-        foreach (H264RtpNalUnit unit in EnumerateNalUnits())
-        {
-            if (unit.IsStart)
-            {
-                H264RtpNalUnit.StartCode.CopyTo(destination[bytesWritten..]);
-                bytesWritten += H264RtpNalUnit.StartCode.Length;
-                destination[bytesWritten++] = unit.Header;
-            }
-
-            unit.Data.CopyTo(destination[bytesWritten..]);
-            bytesWritten += unit.Data.Length;
-        }
-
-        return true;
-    }
+    // What VP8 adds to the frame: the bytes after the descriptor.
+    internal ReadOnlySpan<byte> FrameData => payload[frameDataOffset..];
 }
 
 /// <summary>

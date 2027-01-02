@@ -11,7 +11,7 @@ namespace HPD.Media.RtpTransport;
 internal static class RtpHeaderExtensionRegistry
 {
     /// <summary>The number of kinds.</summary>
-    public const int KindCount = 9;
+    public const int KindCount = 10;
 
     /// <summary>The longest element data the one- and two-byte forms carry (RFC 8285 section 4.3: a length byte).</summary>
     public const int MaxElementLength = 255;
@@ -26,7 +26,8 @@ internal static class RtpHeaderExtensionRegistry
         RtpHeaderExtension.RidUri,
         RtpHeaderExtension.RepairedRidUri,
         RtpHeaderExtension.VideoOrientationUri,
-        RtpHeaderExtension.PlayoutDelayUri
+        RtpHeaderExtension.PlayoutDelayUri,
+        RtpHeaderExtension.DependencyDescriptorUri
     ];
 
     /// <summary>Resolves a URI to its kind (ordinal comparison); false for an extension the transport does not know.</summary>
@@ -55,7 +56,8 @@ internal static class RtpHeaderExtensionRegistry
     public static bool Writes(RtpMediaKind media, RtpHeaderExtensionKind kind) => kind switch
     {
         RtpHeaderExtensionKind.AudioLevel => media == RtpMediaKind.Audio,
-        RtpHeaderExtensionKind.VideoOrientation or RtpHeaderExtensionKind.PlayoutDelay => media == RtpMediaKind.Video,
+        RtpHeaderExtensionKind.VideoOrientation or RtpHeaderExtensionKind.PlayoutDelay or RtpHeaderExtensionKind.DependencyDescriptor =>
+            media == RtpMediaKind.Video,
         _ => true
     };
 
@@ -68,6 +70,9 @@ internal static class RtpHeaderExtensionRegistry
         RtpHeaderExtensionKind.AbsoluteSendTime => 3,
         RtpHeaderExtensionKind.VideoOrientation => 1,
         RtpHeaderExtensionKind.PlayoutDelay => 3,
+
+        // What every packet of a frame carries. The one that brings a structure is longer, and its payload as much shorter.
+        RtpHeaderExtensionKind.DependencyDescriptor => 3,
         _ => variableLength
     };
 }
@@ -348,6 +353,9 @@ internal ref struct RtpReceivedExtensions
 
     /// <summary>The 24-bit absolute send time.</summary>
     public uint AbsoluteSendTime;
+
+    /// <summary>The dependency descriptor, unread, or empty.</summary>
+    public ReadOnlySpan<byte> DependencyDescriptor;
 }
 
 /// <summary>Writes RTP header extension elements for the egress path (RFC 8285).</summary>
@@ -501,7 +509,15 @@ internal static class RtpHeaderExtensionWriter
                 destination[cursor++] = (byte)((element.Id << 4) | (element.Length - 1));
             }
 
-            DataOf(element.Kind, small, transport).CopyTo(destination[cursor..]);
+            if (element.Kind == RtpHeaderExtensionKind.DependencyDescriptor)
+            {
+                values.DependencyDescriptor.CopyTo(destination[cursor..]);
+            }
+            else
+            {
+                DataOf(element.Kind, small, transport).CopyTo(destination[cursor..]);
+            }
+
             cursor += element.Length;
         }
 
@@ -587,6 +603,8 @@ internal static class RtpHeaderExtensionWriter
                 return transport.Rid?.Length ?? 0;
             case RtpHeaderExtensionKind.RepairedRid:
                 return transport.RepairedRid?.Length ?? 0;
+            case RtpHeaderExtensionKind.DependencyDescriptor:
+                return values.DependencyDescriptor.Length;
             default:
                 return 0;
         }
@@ -793,6 +811,9 @@ internal static class RtpHeaderExtensionReader
                 return data.Length > 0;
             case RtpHeaderExtensionKind.RepairedRid:
                 result.RepairedRid = data;
+                return data.Length > 0;
+            case RtpHeaderExtensionKind.DependencyDescriptor:
+                result.DependencyDescriptor = data;
                 return data.Length > 0;
             default:
                 return false;

@@ -27,13 +27,15 @@ internal static class VideoTestData
         SinglePacketReduction = single,
     };
 
-    public static EncodedVideoFrame Frame(EncodedVideoFormat format, byte[] data, Vp8Info? vp8 = null) => new()
+    public static EncodedVideoFrame Frame(EncodedVideoFormat format, byte[] data, Vp8Info? vp8 = null, VideoLayerIds layers = default, int temporalLayers = 1) => new()
     {
         Format = format,
         Data = data,
         IsKeyFrame = false,
         Width = 0,
         Height = 0,
+        Layers = layers,
+        Dependencies = new VideoFrameDependencies(temporalLayers),
         CodecInfo = new VideoCodecInfo { Vp8 = vp8 },
     };
 
@@ -99,17 +101,18 @@ internal static class VideoTestData
     // Parses every packet and concatenates what each adds to the frame.
     public static byte[] Reassemble(IRtpVideoDepacketizer depacketizer, List<(byte[] Payload, bool Marker)> packets)
     {
-        var frame = new List<byte>();
+        byte[] frame = new byte[packets.Sum(static packet => packet.Payload.Length + 64)];
+        var assembly = new RtpVideoFrameAssembly(frame);
         foreach ((byte[] payload, bool marker) in packets)
         {
             Assert.True(depacketizer.TryParse(payload, marker, out RtpVideoPacketInfo info));
-            byte[] part = new byte[info.FrameDataLength];
-            Assert.True(info.TryWriteFrameData(part, out int written));
-            Assert.Equal(part.Length, written);
-            frame.AddRange(part);
+            int before = assembly.Length;
+            Assert.True(assembly.TryAdd(info));
+            Assert.InRange(assembly.Length - before, 0, info.MaxFrameDataLength);
         }
 
-        return [.. frame];
+        Assert.True(assembly.IsWhole);
+        return frame[..assembly.Length];
     }
 
     private static byte[] Pattern(int length, int seed)

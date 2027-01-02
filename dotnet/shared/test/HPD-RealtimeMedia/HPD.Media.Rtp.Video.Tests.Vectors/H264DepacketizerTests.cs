@@ -26,7 +26,7 @@ public sealed class H264DepacketizerTests
         Assert.True(info.FrameStartCandidate);
         Assert.Equal((1280, 720), (info.Width, info.Height));
         Assert.Equal(1, info.NalUnitCount);
-        Assert.Equal(Sps720.Length + 4, info.FrameDataLength);
+        Assert.Equal(Sps720.Length + 4, info.MaxFrameDataLength);
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class H264DepacketizerTests
         }
 
         Assert.Equal([H264NalUnitType.Sps, H264NalUnitType.Pps, (H264NalUnitType)14, H264NalUnitType.Idr], types);
-        byte[] frame = new byte[info.FrameDataLength];
-        Assert.True(info.TryWriteFrameData(frame, out _));
+        byte[] frame = new byte[info.MaxFrameDataLength];
+        Assert.True(new RtpVideoFrameAssembly(frame).TryAdd(info));
         Assert.Equal(AnnexB(Sps720, Pps, prefix, idr), frame);
     }
 
@@ -68,9 +68,20 @@ public sealed class H264DepacketizerTests
         Assert.Equal((start, end), (info.FuStart, info.FuEnd));
         Assert.True(info.HasIdr);
         Assert.Equal(1, info.NalUnitCount);
-        byte[] frame = new byte[info.FrameDataLength];
-        Assert.True(info.TryWriteFrameData(frame, out _));
-        Assert.Equal(frameData, Convert.ToHexStringLower(frame));
+        byte[] frame = new byte[100];
+        var assembly = new RtpVideoFrameAssembly(frame);
+        if (!start)
+        {
+            // Of its own it continues nothing.
+            Assert.False(assembly.TryAdd(info));
+            Assert.True(mode1.TryParse([0x7C, 0x85], marker: false, out RtpVideoPacketInfo before));
+            Assert.True(assembly.TryAdd(before));
+        }
+
+        int length = assembly.Length;
+        Assert.True(assembly.TryAdd(info));
+        Assert.Equal(end, assembly.IsWhole);
+        Assert.Equal((info.MaxFrameDataLength, frameData), (assembly.Length - length, Convert.ToHexStringLower(frame.AsSpan(length, assembly.Length - length))));
         foreach (H264RtpNalUnit unit in info.EnumerateNalUnits())
         {
             Assert.Equal(0x65, unit.Header);

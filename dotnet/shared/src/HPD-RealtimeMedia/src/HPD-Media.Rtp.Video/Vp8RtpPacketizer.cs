@@ -9,8 +9,9 @@ namespace HPD.Media.Rtp.Video;
 /// </summary>
 /// <remarks>
 /// Every packet has a descriptor with a 15-bit PictureID, which goes up by one for each frame begun with success and wraps
-/// from 0x7FFF to 0. A gap would stall a receiver that follows it, so a frame that is not sent is not begun. TL0PICIDX and
-/// the temporal layer are written when <see cref="Vp8Info"/> has them; the key index never is.
+/// from 0x7FFF to 0. A gap would stall a receiver that follows it, so a frame that is not sent is not begun. The temporal layer
+/// and TL0PICIDX, which goes up by one for each frame of the base layer, are written for a stream with temporal layers
+/// (<see cref="EncodedVideoFrame.Dependencies"/>); the key index never is.
 /// </remarks>
 public sealed class Vp8RtpPacketizer : IRtpVideoPacketizer
 {
@@ -22,6 +23,7 @@ public sealed class Vp8RtpPacketizer : IRtpVideoPacketizer
     private PayloadSplitter splitter;
     private int offset;
     private ushort nextPictureId;
+    private byte tl0PicIdx = (byte)Random.Shared.Next(0x100);
 
     /// <summary>Initializes a stream whose PictureID starts at a random value.</summary>
     public Vp8RtpPacketizer()
@@ -50,7 +52,8 @@ public sealed class Vp8RtpPacketizer : IRtpVideoPacketizer
         }
 
         Vp8Info info = frame.CodecInfo.Vp8 ?? default;
-        if (frame.Data.IsEmpty || info.TemporalId > 3 || (info.Tl0PicIdx is not null && info.TemporalId is null))
+        bool layered = frame.Dependencies is { TemporalLayers: > 1 };
+        if (frame.Data.IsEmpty || frame.Layers.TemporalId > 3)
         {
             return VideoCodecStatus.InvalidInput;
         }
@@ -65,9 +68,9 @@ public sealed class Vp8RtpPacketizer : IRtpVideoPacketizer
             NonReference = info.NonReference,
             PictureId = nextPictureId,
             HasLongPictureId = true,
-            Tl0PicIdx = info.Tl0PicIdx,
-            TemporalId = info.TemporalId,
-            LayerSync = info.TemporalId is not null && info.LayerSync,
+            Tl0PicIdx = layered ? (byte)(tl0PicIdx + (frame.Layers.TemporalId == 0 ? 1 : 0)) : null,
+            TemporalId = layered ? frame.Layers.TemporalId : null,
+            LayerSync = layered && frame.Layers.LayerSync,
         };
 
         // A receiver reads the VP8 payload header from the first packet alone, so it is not split.
@@ -91,6 +94,7 @@ public sealed class Vp8RtpPacketizer : IRtpVideoPacketizer
         descriptor = next;
         splitter = split;
         nextPictureId = (ushort)((nextPictureId + 1) & 0x7FFF);
+        tl0PicIdx = next.Tl0PicIdx ?? tl0PicIdx;
         return VideoCodecStatus.Success;
     }
 

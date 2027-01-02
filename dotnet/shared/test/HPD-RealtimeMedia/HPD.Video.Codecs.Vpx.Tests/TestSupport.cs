@@ -23,6 +23,18 @@ public sealed class LibVpxFactAttribute : FactAttribute
         Environment.GetEnvironmentVariable("HPD_LIBVPX_PATH") is { Length: > 0 } path ? path : null;
 }
 
+/// <summary>A theory that needs the real libvpx; see <see cref="LibVpxFactAttribute"/>.</summary>
+public sealed class LibVpxTheoryAttribute : TheoryAttribute
+{
+    public LibVpxTheoryAttribute()
+    {
+        if (LibVpxFactAttribute.LibraryPath is null)
+        {
+            Skip = "HPD_LIBVPX_PATH is not set: it names a libvpx 1.17 shared library.";
+        }
+    }
+}
+
 internal static class Video
 {
     public static readonly EncodedVideoFormat Vp8 = new() { Encoding = VideoEncoding.Vp8 };
@@ -135,6 +147,8 @@ internal sealed class EncodedSink : IEncodedVideoFrameSink
             Height = frame.Height,
             RtpTimestamp = frame.RtpTimestamp,
             CaptureTime = frame.CaptureTime,
+            Layers = frame.Layers,
+            Dependencies = frame.Dependencies,
             CodecInfo = frame.CodecInfo,
         };
         Count++;
@@ -264,15 +278,18 @@ internal sealed class FakeEncoderProvider(Vp8EncoderSettings settings) : IVp8Enc
 
     public int RateChanges { get; private set; }
 
-    public long Bitrate { get; private set; } = settings.Bitrate;
+    public VideoEncoderRates Rates { get; private set; } = settings.Rates;
 
-    public double FrameRate { get; private set; } = settings.FrameRate;
+    public long Bitrate => Rates.TotalBitrate;
 
-    public VideoCodecStatus SetRates(long bitrate, double frameRate)
+    public double FrameRate => Rates.FrameRate;
+
+    public VideoTemporalStep LastStep { get; private set; }
+
+    public VideoCodecStatus SetRates(in VideoEncoderRates rates)
     {
         RateChanges++;
-        Bitrate = bitrate;
-        FrameRate = frameRate;
+        Rates = rates;
         return VideoCodecStatus.Success;
     }
 
@@ -281,9 +298,11 @@ internal sealed class FakeEncoderProvider(Vp8EncoderSettings settings) : IVp8Enc
         long presentationTime,
         uint duration,
         bool forceKeyFrame,
+        in VideoTemporalStep step,
         out Vp8EncodedPacket packet)
     {
         Frames++;
+        LastStep = step;
         LastPresentationTime = presentationTime;
         LastDuration = duration;
         LastForced = forceKeyFrame;

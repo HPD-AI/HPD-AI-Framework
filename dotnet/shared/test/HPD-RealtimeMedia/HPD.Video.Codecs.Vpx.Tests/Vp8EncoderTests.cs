@@ -30,7 +30,7 @@ public sealed class Vp8EncoderTests
     public static TheoryData<VideoEncoderConfiguration, VideoCodecStatus> Refusals => new()
     {
         { Video.Configuration() with { Format = new EncodedVideoFormat { Encoding = VideoEncoding.H264 } }, VideoCodecStatus.UnsupportedFormat },
-        { Video.Configuration() with { ScalabilityMode = VideoScalabilityMode.L1T2 }, VideoCodecStatus.UnsupportedConfiguration },
+        { Video.Configuration() with { ScalabilityMode = (VideoScalabilityMode)9 }, VideoCodecStatus.UnsupportedConfiguration },
         { Video.Configuration(0, 360), VideoCodecStatus.UnsupportedConfiguration },
         { Video.Configuration(640, 16384), VideoCodecStatus.UnsupportedConfiguration },
         { Video.Configuration(frameRate: 0), VideoCodecStatus.UnsupportedConfiguration },
@@ -103,7 +103,7 @@ public sealed class Vp8EncoderTests
         FakeEncoderProvider provider = providers.Encoders[0];
         Assert.Equal(300_000, provider.Bitrate);
 
-        await Task.Run(() => encoder.SetRates(VideoEncoderRates.SingleLayer(800_000, 15)));
+        await Task.Run(() => encoder.SetRates(new VideoEncoderRates(800_000, 15)));
         Assert.Equal(0, provider.RateChanges);
 
         encoder.Encode(Video.Frame(640, 360), sink);
@@ -113,11 +113,11 @@ public sealed class Vp8EncoderTests
         encoder.Encode(Video.Frame(640, 360), sink);
         Assert.Equal(1, provider.RateChanges);
 
-        encoder.SetRates(VideoEncoderRates.SingleLayer(0, 90));
+        encoder.SetRates(new VideoEncoderRates(0, 90));
         encoder.Encode(Video.Frame(640, 360), sink);
         Assert.Equal((encoder.Info.MinBitrate, 30.0), (provider.Bitrate, provider.FrameRate));
 
-        encoder.SetRates(VideoEncoderRates.SingleLayer(long.MaxValue, double.NaN));
+        encoder.SetRates(new VideoEncoderRates(long.MaxValue, double.NaN));
         encoder.Encode(Video.Frame(640, 360), sink);
         Assert.Equal((encoder.Info.MaxBitrate, 30.0), (provider.Bitrate, provider.FrameRate));
     }
@@ -126,11 +126,11 @@ public sealed class Vp8EncoderTests
     public void Rates_SetBeforeConfigure_AreTheStartingRates_AndRespectThePeer()
     {
         var encoder = new Vp8Encoder(providers);
-        encoder.SetRates(VideoEncoderRates.SingleLayer(2_000_000, 20));
+        encoder.SetRates(new VideoEncoderRates(2_000_000, 20));
         encoder.Configure(Video.Configuration() with { PeerLimits = new VideoEncoderLimits { MaxBitrate = 500_000 } });
 
-        Assert.Equal(500_000, providers.Encoders[0].Settings.Bitrate);
-        Assert.Equal(20, providers.Encoders[0].Settings.FrameRate);
+        Assert.Equal(500_000, providers.Encoders[0].Settings.Rates.TotalBitrate);
+        Assert.Equal(20, providers.Encoders[0].Settings.Rates.FrameRate);
     }
 
     [Fact]
@@ -225,8 +225,41 @@ public sealed class Vp8EncoderTests
         Assert.False(factory.TryCreateEncoder(h264, Video.Configuration(), out _, out string? reason));
         Assert.Contains("VP8", reason, StringComparison.Ordinal);
         Assert.False(factory.TryCreateDecoder(h264, out _, out _));
-        Assert.False(factory.TryCreateEncoder(Video.Vp8, Video.Configuration() with { ScalabilityMode = VideoScalabilityMode.L1T3 }, out _, out reason));
-        Assert.Contains("L1T1", reason, StringComparison.Ordinal);
+        Assert.False(factory.TryCreateEncoder(Video.Vp8, Video.Configuration() with { ScalabilityMode = (VideoScalabilityMode)9 }, out _, out reason));
+        Assert.Contains("scalability", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TemporalLayers_FollowThePattern_WhichWaitsForAFrameTheEncoderDropped()
+    {
+        var encoder = new Vp8Encoder(providers);
+        Assert.Equal(VideoCodecStatus.Success, encoder.Configure(Video.Configuration() with { ScalabilityMode = VideoScalabilityMode.L1T3 }));
+        FakeEncoderProvider provider = providers.Encoders[0];
+        Assert.Equal(VideoEncoderRates.Divide(VideoScalabilityMode.L1T3, 300_000, 30), provider.Rates);
+
+        var layers = new List<byte>();
+        for (int i = 0; i < 7; i++)
+        {
+            provider.Drop = i == 2;
+            encoder.Encode(Video.Frame(640, 360), sink);
+            Assert.Equal(i is 2 or 3 ? 1 : provider.LastStep.Layers.TemporalId, provider.LastStep.Layers.TemporalId);
+            if (i != 2)
+            {
+                layers.Add(sink.Last.Layers.TemporalId);
+                Assert.Equal(provider.LastStep.Dependencies, sink.Last.Dependencies);
+            }
+        }
+
+        Assert.Equal([0, 2, 1, 2, 0, 2], layers);
+
+        // Rates of the encoder's own layers are given as they are, others are divided.
+        var own = new VideoEncoderRates([100_000, 50_000, 60_000], 3, 30);
+        encoder.SetRates(own);
+        encoder.Encode(Video.Frame(640, 360), sink);
+        Assert.Equal(own, provider.Rates);
+        encoder.SetRates(new VideoEncoderRates(500_000, 30));
+        encoder.Encode(Video.Frame(640, 360), sink);
+        Assert.Equal(VideoEncoderRates.Divide(VideoScalabilityMode.L1T3, 500_000, 30), provider.Rates);
     }
 
     [Fact]
@@ -236,7 +269,7 @@ public sealed class Vp8EncoderTests
         var frame = Video.Frame(640, 360);
         Assert.Equal(0, SteadyState.AllocatedBytes(() =>
         {
-            encoder.SetRates(new VideoEncoderRates(default, 30));
+            encoder.SetRates(new VideoEncoderRates(0, 30));
             encoder.RequestKeyFrame();
             encoder.Encode(frame, sink);
         }));

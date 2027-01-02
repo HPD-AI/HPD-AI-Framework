@@ -16,8 +16,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
 
     // The layers from the largest picture to the smallest, for the frame being encoded.
     private readonly int[] bySize;
-    private readonly long[] layerBitrates = new long[1];
-    private readonly RtpEncodingBitrates[] askedEncodings;
+    private readonly RtpLayerBitrates[] askedEncodings;
     private long? askedMaximum;
     private byte[] payload = [];
     private double targetFrameRate = 30;
@@ -101,13 +100,13 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
     }
 
     // What the sender asks of the allocator: the picture's maximum for a lone encoding, or the range of each size.
-    private void AskAllocation(long? maximum, IReadOnlyList<RtpEncodingBitrates>? encodings) => sender.SetAllocationParameters(new RtpAllocationParameters
+    private void AskAllocation(long? maximum, IReadOnlyList<RtpLayerBitrates>? sizes) => sender.SetAllocationParameters(new RtpAllocationParameters
     {
         MinBitrate = VideoSendRate.MinBitrate,
         EnforceMinimum = false,
         Elastic = true,
         MaxBitrate = maximum,
-        Encodings = encodings,
+        Layers = sizes,
         ScreenContent = options.IsScreenContent,
     });
 
@@ -121,7 +120,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             if (small != layer.OffTooSmall)
             {
                 layer.OffTooSmall = small;
-                sender.SetSuspended(layer.Index, RtpSuspendReason.SourceTooSmall, small);
+                sender.SetSuspended(new(layer.Index), RtpSuspendReason.SourceTooSmall, small);
                 VideoPipelineLog.SizeTooSmall(logger, layer.Index, small);
             }
         }
@@ -166,7 +165,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             if (Several && can)
             {
                 (long min, long target, long max) = VideoSendSizes.Bitrates(layer.Fitted.Pixels);
-                var range = new RtpEncodingBitrates(min, target, max);
+                var range = new RtpLayerBitrates(new(layer.Index), min, target, max);
                 askChanged |= askedEncodings[layer.Index] != range;
                 askedEncodings[layer.Index] = range;
             }
@@ -341,7 +340,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             ? Lower(encoding.MaxBitrate, askedEncodings[layer.Index].MaxBitrate)
             : Lower(encoding.MaxBitrate, sender.MaxTotalBitrate);
         long rate = VideoSendRate.Encoder(
-            allocation.GetEncoding(layer.Index).Bitrate,
+            allocation.GetLayer(new(layer.Index)).Bitrate,
             sender.PacketOverheadBytes,
             maxPayload,
             measured,
@@ -390,6 +389,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             quarter ? size.Height : size.Width,
             quarter ? size.Width : size.Height,
             frameRate,
+            ModeOf(encoding),
             limits,
             maxPayload);
         if (!TryConfigure(layer, wanted))
@@ -440,8 +440,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         double planned = PlannedFrameRate(measured, target);
         if (rate != layer.GivenBitrate || Math.Abs(planned - layer.GivenFrameRate) >= 1)
         {
-            layerBitrates[0] = rate;
-            layer.Encoder!.SetRates(new VideoEncoderRates(layerBitrates, planned));
+            layer.Encoder!.SetRates(VideoEncoderRates.Divide(layer.Mode, rate, planned));
             layer.GivenBitrate = rate;
             layer.GivenFrameRate = planned;
         }
@@ -609,7 +608,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         }
 
         layers[changed].OffForProcessor = off;
-        sender.SetSuspended(changed, RtpSuspendReason.Processor, off);
+        sender.SetSuspended(new(changed), RtpSuspendReason.Processor, off);
         if (off)
         {
             VideoPipelineLog.SizeOffProcessor(logger, changed);
@@ -630,7 +629,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             {
                 reason = layer.OffForProcessor ? VideoQualityLimitationReason.Cpu
                     : layer.OffTooSmall ? VideoQualityLimitationReason.Other
-                    : sender.IsSuspended(layer.Index) || !sender.CurrentEncoding(layer.Index).Active ? VideoQualityLimitationReason.None
+                    : sender.IsSuspended(new(layer.Index)) || !sender.CurrentEncoding(layer.Index).Active ? VideoQualityLimitationReason.None
                     : VideoQualityLimitationReason.Bandwidth;
             }
             else if (!layer.Encode)
@@ -687,30 +686,12 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
             return false;
         }
 
-        var configuration = new VideoEncoderConfiguration
-        {
-            Format = wanted.Format,
-            Width = wanted.Width,
-            Height = wanted.Height,
-            MaxFrameRate = wanted.FrameRate,
-            ContentHint = options.EffectiveContentHint,
-            KeyFrameInterval = options.KeyFrameInterval,
-            MaxEncodedUnitSize = wanted.Unit,
-            PeerLimits = wanted.Limits,
-        };
+        // An encoder that has fewer temporal layers than were asked for gives those it has: the picture matters more.
         string? reason = null;
-        if (layer.Encoder is null)
+        VideoScalabilityMode mode = wanted.Mode;
+        while (!TryEncoder(layer, wanted, mode, out reason) && mode != VideoScalabilityMode.L1T1)
         {
-            codecs.TryCreateEncoder(wanted.Format, configuration, out layer.Encoder, out reason);
-        }
-        else
-        {
-            VideoCodecStatus status = layer.Encoder.Configure(configuration);
-            if (status != VideoCodecStatus.Success)
-            {
-                reason = status.ToString();
-                ReleaseEncoder(layer);
-            }
+            mode--;
         }
 
         if (layer.Encoder is null)
@@ -727,16 +708,58 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         }
 
         configured = true;
+        layer.Mode = mode;
         layer.Setting = wanted;
         layer.GivenBitrate = 0;
         lock (gate)
         {
+            layer.Statistics.ScalabilityMode = mode;
             layer.Broken = true;
             layer.Forced = true;
         }
 
         VideoPipelineLog.SendConfigured(logger, wanted.Format.Encoding, wanted.Width, wanted.Height, wanted.FrameRate);
         return true;
+    }
+
+    // W3C names the modes, and the sender has taken only those there are here.
+    private static VideoScalabilityMode ModeOf(RtpEncodingParameters encoding) => encoding.ScalabilityMode switch
+    {
+        "L1T2" => VideoScalabilityMode.L1T2,
+        "L1T3" => VideoScalabilityMode.L1T3,
+        _ => VideoScalabilityMode.L1T1,
+    };
+
+    private bool TryEncoder(VideoSendLayer layer, in VideoEncoderSetting wanted, VideoScalabilityMode mode, out string? reason)
+    {
+        var configuration = new VideoEncoderConfiguration
+        {
+            Format = wanted.Format,
+            Width = wanted.Width,
+            Height = wanted.Height,
+            MaxFrameRate = wanted.FrameRate,
+            ScalabilityMode = mode,
+            ContentHint = options.EffectiveContentHint,
+            KeyFrameInterval = options.KeyFrameInterval,
+            MaxEncodedUnitSize = wanted.Unit,
+            PeerLimits = wanted.Limits,
+        };
+        reason = null;
+        if (layer.Encoder is null)
+        {
+            codecs.TryCreateEncoder(wanted.Format, configuration, out layer.Encoder, out reason);
+        }
+        else
+        {
+            VideoCodecStatus status = layer.Encoder.Configure(configuration);
+            if (status != VideoCodecStatus.Success)
+            {
+                reason = status.ToString();
+                ReleaseEncoder(layer);
+            }
+        }
+
+        return layer.Encoder is not null;
     }
 
     bool IEncodedVideoFrameSink.TryWrite(in EncodedVideoFrame frame)

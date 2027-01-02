@@ -1,5 +1,7 @@
 #nullable enable
 
+using HPD.Video.Codecs;
+
 namespace HPD.Video.Pipeline;
 
 /// <summary>Why the video sent is less than it could be (W3C webrtc-stats <c>qualityLimitationReason</c>).</summary>
@@ -75,6 +77,9 @@ public sealed record VideoSendEncodingStatistics
 
     /// <summary>Gets the height of the last encoded frame.</summary>
     public int FrameHeight { get; internal set; }
+
+    /// <summary>Gets the scalability mode of the encoder.</summary>
+    public VideoScalabilityMode ScalabilityMode { get; internal set; }
 
     /// <summary>Gets the rate the encoder was last given, in bit/s.</summary>
     public long TargetBitrate { get; internal set; }

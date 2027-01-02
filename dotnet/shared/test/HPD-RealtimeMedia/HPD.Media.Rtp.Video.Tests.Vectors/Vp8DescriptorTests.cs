@@ -25,7 +25,7 @@ public sealed class Vp8DescriptorTests
         Assert.Equal((ushort)17, descriptor.PictureId);
         Assert.False(descriptor.HasLongPictureId);
         Assert.False(descriptor.NonReference);
-        Assert.Equal(10, info.FrameDataLength);
+        Assert.Equal(10, info.MaxFrameDataLength);
     }
 
     // RFC 7741 section 4.6.2: an interframe with X = 0.
@@ -38,7 +38,7 @@ public sealed class Vp8DescriptorTests
         Assert.True(info.FrameStartCandidate);
         Assert.False(info.IsKeyFrameStart);
         Assert.Equal((0, 0), (info.Width, info.Height));
-        Assert.Equal(4, info.FrameDataLength);
+        Assert.Equal(4, info.MaxFrameDataLength);
     }
 
     // RFC 7741 sections 4.6.3 and 4.6.4: the second packet starts partition 1, which is not a frame start.
@@ -133,7 +133,7 @@ public sealed class Vp8DescriptorTests
         Assert.Equal((ushort)17, descriptor.PictureId);
         Assert.True(descriptor.StartOfPartition);
         Assert.Equal(0, descriptor.PartitionId);
-        Assert.Equal(3, info.FrameDataLength);
+        Assert.Equal(3, info.MaxFrameDataLength);
     }
 
     [Fact]
@@ -193,12 +193,13 @@ public sealed class Vp8DescriptorTests
     }
 
     [Fact]
-    public void WriteFrameData_RefusesASmallDestination()
+    public void AnAssembly_RefusesASmallDestination()
     {
         Assert.True(depacketizer.TryParse([0x00, 1, 2, 3], marker: false, out RtpVideoPacketInfo info));
 
-        Assert.False(info.TryWriteFrameData(new byte[2], out int written));
-        Assert.Equal(0, written);
+        var assembly = new RtpVideoFrameAssembly(new byte[2]);
+        Assert.False(assembly.TryAdd(info));
+        Assert.Equal(0, assembly.Length);
         Assert.Equal(0, info.NalUnitCount);
         Assert.False(info.EnumerateNalUnits().MoveNext());
     }

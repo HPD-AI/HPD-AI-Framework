@@ -13,7 +13,16 @@ internal static class RtpEncodingValidation
 
     // The longest rid the one-byte header extension form carries (RFC 8285 section 4.2): a longer one could be left out of the packets.
     private const int MaxRidLength = 16;
-    internal const string ScalabilityRefusal = "scalability modes are not supported";
+    // The modes an encoding is sent in: one size each, which needs no more than a name of W3C's list for the encoder.
+    private static void CheckScalability(RtpMediaKind kind, string? mode)
+    {
+        if (mode is not null && (kind != RtpMediaKind.Video || mode is not ("L1T1" or "L1T2" or "L1T3")))
+        {
+            throw new NotSupportedException(kind == RtpMediaKind.Video
+                ? $"The scalability mode '{mode}' is not supported: L1T1, L1T2 and L1T3 are."
+                : "Audio has no scalability mode.");
+        }
+    }
 
     /// <summary>Refuses a media kind that is not defined.</summary>
     internal static void CheckKind(RtpMediaKind kind)
@@ -64,7 +73,7 @@ internal static class RtpEncodingValidation
             }
         }
 
-        RefuseUnsupported(encodings);
+        RefuseUnsupported(kind, encodings);
         RtpEncodingParameters[] result = Normalize(kind, encodings);
 
         // W3C addTransceiver: without any scale, several encodings halve from one to the next, the last one full size.
@@ -108,11 +117,7 @@ internal static class RtpEncodingValidation
 
         foreach (RtpEncodingParameters encoding in encodings)
         {
-            if (encoding.ScalabilityMode is not null)
-            {
-                throw new NotSupportedException(ScalabilityRefusal);
-            }
-
+            CheckScalability(kind, encoding.ScalabilityMode);
             if (encoding.Codec is { } codec && (negotiatedCodec is null || !codec.Matches(negotiatedCodec)))
             {
                 throw new InvalidOperationException("The encoding's codec is not a negotiated send codec.");
@@ -201,14 +206,11 @@ internal static class RtpEncodingValidation
         }
     }
 
-    private static void RefuseUnsupported(IReadOnlyList<RtpEncodingParameters> encodings)
+    private static void RefuseUnsupported(RtpMediaKind kind, IReadOnlyList<RtpEncodingParameters> encodings)
     {
         foreach (RtpEncodingParameters encoding in encodings)
         {
-            if (encoding.ScalabilityMode is not null)
-            {
-                throw new NotSupportedException(ScalabilityRefusal);
-            }
+            CheckScalability(kind, encoding.ScalabilityMode);
         }
     }
 

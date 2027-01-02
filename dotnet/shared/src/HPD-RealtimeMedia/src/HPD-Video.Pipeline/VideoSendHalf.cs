@@ -130,9 +130,13 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         }
 
         bySize = new int[layers.Length];
-        askedEncodings = new RtpEncodingBitrates[layers.Length];
+        askedEncodings = new RtpLayerBitrates[layers.Length];
         (long least, long aim, long most) = VideoSendSizes.Bitrates(0);
-        Array.Fill(askedEncodings, new RtpEncodingBitrates(least, aim, most));
+        for (int i = 0; i < askedEncodings.Length; i++)
+        {
+            askedEncodings[i] = new RtpLayerBitrates(new(i), least, aim, most);
+        }
+
         processor = layers.Length > 1 ? new VideoCpuRule(time, layers.Length) : null;
         AskAllocation(null, null);
         sender.SetClock(this);
@@ -159,7 +163,7 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         {
             for (int i = 0; i < layers.Length; i++)
             {
-                if (sender.CurrentEncoding(i).Active && !sender.IsSuspended(i))
+                if (sender.CurrentEncoding(i).Active && !sender.IsSuspended(new(i)))
                 {
                     return true;
                 }
@@ -180,8 +184,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             for (int i = 0; i < layers.Length; i++)
             {
                 VideoSendLayer layer = layers[i];
-                bool active = allocation is { } given && i < given.EncodingCount && !given.GetEncoding(i).Paused &&
-                    sender.CurrentEncoding(i).Active && !sender.IsSuspended(i);
+                bool active = allocation is { } given && i < given.EncodingCount && !given.GetLayer(new(i)).Paused &&
+                    sender.CurrentEncoding(i).Active && !sender.IsSuspended(new(i));
                 lock (gate)
                 {
                     VideoSendEncodingStatistics current = layer.Statistics with { Active = active, QualityLimitationReason = layer.Limitation };
@@ -469,12 +473,12 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             // The reasons this half holds sizes off for are its own, and end with it.
             if (layer.OffForProcessor)
             {
-                sender.SetSuspended(layer.Index, RtpSuspendReason.Processor, false);
+                sender.SetSuspended(new(layer.Index), RtpSuspendReason.Processor, false);
             }
 
             if (layer.OffTooSmall)
             {
-                sender.SetSuspended(layer.Index, RtpSuspendReason.SourceTooSmall, false);
+                sender.SetSuspended(new(layer.Index), RtpSuspendReason.SourceTooSmall, false);
             }
         }
 

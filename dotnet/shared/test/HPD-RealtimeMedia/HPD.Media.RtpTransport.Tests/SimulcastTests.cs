@@ -64,7 +64,7 @@ public sealed class SimulcastTests
             var rates = new long[allocation.EncodingCount];
             for (int i = 0; i < rates.Length; i++)
             {
-                rates[i] = allocation.GetEncoding(i).Bitrate;
+                rates[i] = allocation.GetLayer(new(i)).Bitrate;
             }
 
             Allocations.Enqueue(rates);
@@ -417,14 +417,14 @@ public sealed class SimulcastTests
         var observer = new Observer();
         video.SetObserver(observer);
 
-        await AllocatedAsync(kit, video, static a => !a.Paused && a.GetEncoding(0).Bitrate > 0);
+        await AllocatedAsync(kit, video, static a => !a.Paused && a.GetLayer(new(0)).Bitrate > 0);
         foreach (int encoding in off)
         {
-            video.SetSuspended(encoding, RtpSuspendReason.PeerRequest, true);
-            Assert.True(video.IsSuspended(encoding));
+            video.SetSuspended(new(encoding), RtpSuspendReason.PeerRequest, true);
+            Assert.True(video.IsSuspended(new(encoding)));
         }
 
-        await AllocatedAsync(kit, video, a => Enumerable.Range(0, 3).All(i => off.Contains(i) == (a.GetEncoding(i).Bitrate == 0)));
+        await AllocatedAsync(kit, video, a => Enumerable.Range(0, 3).All(i => off.Contains(i) == (a.GetLayer(new(i)).Bitrate == 0)));
         for (int i = 0; i < 3; i++)
         {
             Assert.Equal(off.Contains(i) ? RtpSendResult.Suppressed : RtpSendResult.Queued, Send(video, i, 3000));
@@ -443,7 +443,7 @@ public sealed class SimulcastTests
 
         foreach (int encoding in off)
         {
-            video.SetSuspended(encoding, RtpSuspendReason.PeerRequest, false);
+            video.SetSuspended(new(encoding), RtpSuspendReason.PeerRequest, false);
         }
 
         Assert.All(Enumerable.Range(0, 3), i => Assert.Equal(RtpSendResult.Queued, Send(video, i, 6000)));
@@ -458,25 +458,25 @@ public sealed class SimulcastTests
 
         foreach (RtpSuspendReason reason in reasons)
         {
-            video.SetSuspended(1, reason, true);
+            video.SetSuspended(new(1), reason, true);
             Assert.Equal(RtpSendResult.Suppressed, Send(video, 1, 3000));
-            video.SetSuspended(1, reason, false);
+            video.SetSuspended(new(1), reason, false);
             Assert.Equal(RtpSendResult.Queued, Send(video, 1, 3000));
         }
 
         foreach (RtpSuspendReason reason in reasons)
         {
-            video.SetSuspended(1, reason, true);
+            video.SetSuspended(new(1), reason, true);
         }
 
         foreach (RtpSuspendReason reason in reasons)
         {
             Assert.Equal(RtpSendResult.Suppressed, Send(video, 1, 3000));
-            video.SetSuspended(1, reason, false);
+            video.SetSuspended(new(1), reason, false);
         }
 
         Assert.Equal(RtpSendResult.Queued, Send(video, 1, 3000));
-        Assert.Throws<ArgumentOutOfRangeException>(() => video.SetSuspended(1, (RtpSuspendReason)99, true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => video.SetSuspended(new(1), (RtpSuspendReason)99, true));
     }
 
     [Fact]
@@ -690,7 +690,7 @@ public sealed class SimulcastTests
     {
         (TransportKit kit, RtpSender video) = Create();
         await using TransportKit _ = kit;
-        await AllocatedAsync(kit, video, static a => !a.GetEncoding(2).Paused);
+        await AllocatedAsync(kit, video, static a => !a.GetLayer(new(2)).Paused);
         Send(video, 2, 500);
         ushort large = Wire.Sequence((await MediaAsync(kit, 1))[0]);
         kit.Time.Advance(TimeSpan.FromMilliseconds(200));
@@ -708,7 +708,7 @@ public sealed class SimulcastTests
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 2), large)));
         await SendPathTests.WaitUntilAsync(() => kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission) == 1);
         video.MaxTotalBitrate = 100_000;
-        await AllocatedAsync(kit, video, static a => a.GetEncoding(2).Paused && !a.GetEncoding(0).Paused);
+        await AllocatedAsync(kit, video, static a => a.GetLayer(new(2)).Paused && !a.GetLayer(new(0)).Paused);
 
         await SendPathTests.WaitUntilAsync(() => video.QueuedDuration(2) == TimeSpan.Zero);
         Assert.Equal(0, kit.Transport.Pacer.QueuedPackets(RtpPacketPriority.Retransmission));
@@ -728,7 +728,7 @@ public sealed class SimulcastTests
     {
         (TransportKit kit, RtpSender video) = Create(rate: 4_000_000);
         await using TransportKit _ = kit;
-        await AllocatedAsync(kit, video, static a => !a.GetEncoding(1).Paused);
+        await AllocatedAsync(kit, video, static a => !a.GetLayer(new(1)).Paused);
 
         async Task<List<byte[]>> SentAsync(int count)
         {
@@ -758,7 +758,7 @@ public sealed class SimulcastTests
 
         Assert.True(video.GetStatistics(1).RetransmissionsSkipped > 0);
         video.MaxTotalBitrate = 100_000;
-        await AllocatedAsync(kit, video, static a => a.GetEncoding(1).Paused && !a.GetEncoding(0).Paused);
+        await AllocatedAsync(kit, video, static a => a.GetLayer(new(1)).Paused && !a.GetLayer(new(0)).Paused);
         await SendPathTests.WaitUntilAsync(() => video.QueuedDuration(1) == TimeSpan.Zero);
 
         kit.Process(Wire.Join(Wire.ReceiverReport(Wire.PeerSsrc), Wire.Nack(Wire.PeerSsrc, Ssrc(video, 0), small)));

@@ -74,7 +74,7 @@ public sealed class NativeTests : IDisposable
         Assert.StartsWith("OpenH264 2.", library.Implementation);
         IVideoEncoder encoder = Encoder(TestData.Configuration(mode: mode));
         IVideoDecoder decoder = Decoder();
-        encoder.SetRates(VideoEncoderRates.SingleLayer(800_000, 30));
+        encoder.SetRates(new VideoEncoderRates(800_000, 30));
         using var decoded = new KeepingFrameSink();
         var sink = new CapturingSink();
         int largestNal = 0;
@@ -126,7 +126,7 @@ public sealed class NativeTests : IDisposable
     {
         using var library = new LibraryProbe(new OpenH264Options { LibraryPath = TestData.LibraryPath });
         IVideoEncoder encoder = library.Encoder(TestData.Configuration(mode: H264PacketizationMode.SingleNal) with { Threads = threads, MaxEncodedUnitSize = limit });
-        encoder.SetRates(VideoEncoderRates.SingleLayer(2_000_000, 30));
+        encoder.SetRates(new VideoEncoderRates(2_000_000, 30));
         int largest = Encode(encoder, 10).SelectMany(frame => Nals(frame.Data)).Max(nal => nal.Length);
         output.WriteLine($"limit {limit}: largest NAL {largest}");
         Assert.True(largest <= limit);
@@ -162,7 +162,7 @@ public sealed class NativeTests : IDisposable
     public void WithoutAsymmetryTheSpsCarriesTheNegotiatedLevel(H264Level level, int width, int height)
     {
         IVideoEncoder encoder = Encoder(TestData.Configuration(width, height, level == H264Level.Level1b ? 15 : 30, level: level, asymmetry: false));
-        encoder.SetRates(VideoEncoderRates.SingleLayer(50_000_000, 30));
+        encoder.SetRates(new VideoEncoderRates(50_000_000, 30));
         var frames = Encode(encoder, 2, 0, width, height);
         H264Sps sps = Sps(frames[0].Data);
         output.WriteLine($"negotiated {level}: SPS {sps.ProfileIdc:x2}{sps.ProfileIop:x2}{sps.LevelIdc:x2}");
@@ -217,7 +217,7 @@ public sealed class NativeTests : IDisposable
     public void ALostFrameOrSliceNeedsAKeyFrameAndTheNextOneRecovers(int lost)
     {
         IVideoEncoder encoder = Encoder(TestData.Configuration(mode: H264PacketizationMode.SingleNal));
-        encoder.SetRates(VideoEncoderRates.SingleLayer(1_500_000, 30));
+        encoder.SetRates(new VideoEncoderRates(1_500_000, 30));
         var frames = Encode(encoder, 8);
         IVideoDecoder decoder = Decoder();
         var sink = new CountingSink();
@@ -271,7 +271,7 @@ public sealed class NativeTests : IDisposable
     public void ARateChangeTakesEffect()
     {
         IVideoEncoder encoder = Encoder(TestData.Configuration());
-        encoder.SetRates(VideoEncoderRates.SingleLayer(1_500_000, 30));
+        encoder.SetRates(new VideoEncoderRates(1_500_000, 30));
         var random = new Random(1);
         var sink = new CapturingSink();
         int BytesOver(int first, int count)
@@ -294,7 +294,7 @@ public sealed class NativeTests : IDisposable
 
         BytesOver(0, 60);
         int high = BytesOver(60, 90);
-        encoder.SetRates(VideoEncoderRates.SingleLayer(200_000, 30));
+        encoder.SetRates(new VideoEncoderRates(200_000, 30));
         BytesOver(150, 60);
         int low = BytesOver(210, 90);
         output.WriteLine($"3 s at 1.5 Mbit/s: {high} bytes; at 200 kbit/s: {low} bytes, {sink.Dropped.Count} dropped");
@@ -347,7 +347,7 @@ public sealed class NativeTests : IDisposable
     {
         IVideoEncoder encoder = Encoder(TestData.Configuration());
         IVideoDecoder decoder = Decoder();
-        encoder.SetRates(VideoEncoderRates.SingleLayer(600_000, 30));
+        encoder.SetRates(new VideoEncoderRates(600_000, 30));
         VideoFrame[] sources = [.. Enumerable.Range(0, 8).Select(i => TestData.Pattern(640, 360, i))];
         var loop = new Loop(decoder);
         for (int i = 0; i < 120; i++)

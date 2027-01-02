@@ -35,7 +35,7 @@ public sealed class AllocationTests
     private static void Gate(RtpVideoPayloadFormat format, EncodedVideoFrame large, EncodedVideoFrame small)
     {
         byte[] payload = new byte[100];
-        byte[] frame = new byte[200];
+        byte[] frame = new byte[20_000];
         int warm = Run(format, large, payload, frame) + Run(format, small, payload, frame);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -57,10 +57,11 @@ public sealed class AllocationTests
         }
 
         int packets = 0;
+        var assembly = new RtpVideoFrameAssembly(frame);
         while (format.Packetizer.TryNext(payload, out int length, out bool marker))
         {
             if (!format.Depacketizer.TryParse(payload.AsSpan(0, length), marker, out RtpVideoPacketInfo info) ||
-                !info.TryWriteFrameData(frame, out _))
+                !assembly.TryAdd(info))
             {
                 throw new InvalidOperationException("The packet was refused.");
             }

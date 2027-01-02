@@ -17,6 +17,8 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
     private byte* image;
     private byte[] chromaScratch = [];
     private double frameRate;
+    private bool layered;
+    private VideoEncoderRates given;
 
     private LibVpxEncoderProvider(LibVpxNative native, int width, int height)
     {
@@ -46,23 +48,24 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
         return true;
     }
 
-    public VideoCodecStatus SetRates(long bitrate, double newFrameRate)
+    public VideoCodecStatus SetRates(in VideoEncoderRates rates)
     {
         if (context == null)
         {
             return VideoCodecStatus.Disposed;
         }
 
-        uint previous = Read(LibVpxAbi.TargetBitrate);
-        uint kilobits = Kilobits(bitrate);
-        if (kilobits != previous)
+        double newFrameRate = rates.FrameRate;
+        if (rates != given)
         {
-            Write(LibVpxAbi.TargetBitrate, kilobits);
+            WriteBitrates(rates);
             if (native.EncoderConfigSet(context, config) != LibVpxNative.Ok)
             {
-                Write(LibVpxAbi.TargetBitrate, previous);
+                WriteBitrates(given);
                 return VideoCodecStatus.UnsupportedConfiguration;
             }
+
+            given = rates;
         }
 
         if (newFrameRate != frameRate)
@@ -83,6 +86,7 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
         long presentationTime,
         uint duration,
         bool forceKeyFrame,
+        in VideoTemporalStep step,
         out Vp8EncodedPacket packet)
     {
         packet = default;
@@ -104,6 +108,18 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
             v = RepackV(frame);
         }
 
+        int flags = forceKeyFrame ? LibVpxAbi.ForceKeyFrame : 0;
+        if (layered)
+        {
+            if (native.Control(context, LibVpxAbi.SetTemporalLayerId, step.Layers.TemporalId) != LibVpxNative.Ok)
+            {
+                return VideoCodecStatus.UnsupportedConfiguration;
+            }
+
+            // A keyframe replaces every picture, whatever the flags say of it.
+            flags |= forceKeyFrame ? 0 : Flags(step);
+        }
+
         int status;
         fixed (byte* yPointer = frame.Y)
         fixed (byte* uPointer = frame.U)
@@ -120,7 +136,7 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
             strides[0] = frame.StrideY;
             strides[1] = frame.StrideU;
             strides[2] = frame.StrideU;
-            status = native.Encode(context, image, presentationTime, duration, forceKeyFrame ? LibVpxAbi.ForceKeyFrame : 0);
+            status = native.Encode(context, image, presentationTime, duration, flags);
             planes[0] = planes[1] = planes[2] = null;
         }
 
@@ -160,11 +176,57 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
     // libwebrtc's MaxIntraTarget: half the optimal buffer (600 ms) in frame intervals, as a percentage, at least 300.
     private static int MaxIntraPercent(double rate) => (int)Math.Max(300, LibVpxAbi.BufferOptimalMilliseconds * 0.5 * rate / 10);
 
+    // The base layer's picture is libvpx's last, and the middle layer's its golden one. What a frame above the base learns of the
+    // probabilities ends with it, since the next frame of the base may come to a receiver that never had it.
+    private static int Flags(in VideoTemporalStep step) =>
+        LibVpxAbi.NoReferenceAlternative | LibVpxAbi.NoUpdateAlternative |
+        (step.RefersToMiddle ? 0 : LibVpxAbi.NoReferenceGolden) |
+        (step.ReplacesMiddle ? 0 : LibVpxAbi.NoUpdateGolden) |
+        (step.ReplacesBase ? 0 : LibVpxAbi.NoUpdateLast | LibVpxAbi.NoUpdateEntropy);
+
     private static uint Kilobits(long bitrate) => (uint)Math.Clamp(bitrate / 1000, 1, int.MaxValue);
 
     private uint Read(int offset) => *(uint*)(config + offset);
 
     private void Write(int offset, uint value) => *(uint*)(config + offset) = value;
+
+    private void WriteBitrates(in VideoEncoderRates rates)
+    {
+        // libvpx counts the layers below into each one's, and wants each above the one before it.
+        uint total = Kilobits(rates.TotalBitrate);
+        if (layered)
+        {
+            long sum = 0;
+            uint below = 0;
+            for (int i = 0; i < rates.TemporalLayers; i++)
+            {
+                sum += rates[0, i];
+                below = Math.Max(Kilobits(sum), below + 1);
+                Write(LibVpxAbi.TemporalTargetBitrates + (4 * i), below);
+            }
+
+            total = below;
+        }
+
+        Write(LibVpxAbi.TargetBitrate, total);
+    }
+
+    private void WriteLayers(VideoScalabilityMode mode)
+    {
+        ReadOnlySpan<byte> order = mode == VideoScalabilityMode.L1T2 ? [0, 1] : [0, 2, 1, 2];
+        int layers = mode == VideoScalabilityMode.L1T2 ? 2 : 3;
+        Write(LibVpxAbi.TemporalLayers, (uint)layers);
+        Write(LibVpxAbi.TemporalPeriodicity, (uint)order.Length);
+        for (int i = 0; i < layers; i++)
+        {
+            Write(LibVpxAbi.TemporalRateDecimators + (4 * i), 1u << (layers - 1 - i));
+        }
+
+        for (int i = 0; i < order.Length; i++)
+        {
+            Write(LibVpxAbi.TemporalLayerIds + (4 * i), order[i]);
+        }
+    }
 
     private bool TryInitialize(in Vp8EncoderSettings settings, [NotNullWhen(false)] out string? reason)
     {
@@ -181,13 +243,15 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
         Write(LibVpxAbi.Height, (uint)settings.Height);
         Write(LibVpxAbi.TimebaseNumerator, 1);
         Write(LibVpxAbi.TimebaseDenominator, 90_000);
-        Write(LibVpxAbi.ErrorResilient, 0);
+        layered = settings.ScalabilityMode != VideoScalabilityMode.L1T1;
+        Write(LibVpxAbi.ErrorResilient, layered ? LibVpxAbi.ErrorResilientDefault : 0);
         Write(LibVpxAbi.Pass, LibVpxAbi.OnePass);
         Write(LibVpxAbi.LagInFrames, 0);
         Write(LibVpxAbi.DropFrameThreshold, 30);
         Write(LibVpxAbi.ResizeAllowed, 0);
         Write(LibVpxAbi.EndUsage, LibVpxAbi.ConstantBitrate);
-        Write(LibVpxAbi.TargetBitrate, Kilobits(settings.Bitrate));
+        given = settings.Rates;
+        WriteBitrates(given);
         Write(LibVpxAbi.MinQuantizer, screen ? 12u : 2u);
         Write(LibVpxAbi.MaxQuantizer, 56);
         Write(LibVpxAbi.UndershootPercent, 100);
@@ -198,6 +262,10 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
         Write(LibVpxAbi.KeyFrameMode, settings.KeyFrameInterval is null ? LibVpxAbi.KeyFramesDisabled : LibVpxAbi.KeyFramesAutomatic);
         Write(LibVpxAbi.KeyFrameMinDistance, 0);
         Write(LibVpxAbi.KeyFrameMaxDistance, (uint)(settings.KeyFrameInterval ?? 0));
+        if (layered)
+        {
+            WriteLayers(settings.ScalabilityMode);
+        }
 
         status = native.EncoderInit(context, config, LibVpxAbi.EncoderAbiVersion);
         if (status != LibVpxNative.Ok)
@@ -206,7 +274,7 @@ internal sealed unsafe class LibVpxEncoderProvider : IVp8EncoderProvider
             return false;
         }
 
-        frameRate = settings.FrameRate;
+        frameRate = settings.Rates.FrameRate;
         int cpuUsed = (long)settings.Width * settings.Height < 352 * 288 ? -4 : -6;
 
         // The denoiser stays off by choice (design B1): the consumer is machine vision, and it costs CPU.

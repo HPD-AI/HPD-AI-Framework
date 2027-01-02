@@ -57,7 +57,7 @@ public sealed partial class RtpTransport
     void IRtpDeliverySink.Deliver(RtpReceiver target, ReadOnlySpan<byte> packet, in RtpWireView view, in RtpReceivedExtensions extensions, DateTimeOffset arrival, bool recovered)
     {
         var values = new RtpExtensionValues { AudioLevel = extensions.AudioLevel, VideoOrientation = extensions.VideoOrientation, PlayoutDelay = extensions.PlayoutDelay };
-        target.Deliver(packet, view, values, arrival, recovered);
+        target.Deliver(packet, view, values, extensions.DependencyDescriptor, arrival, recovered);
     }
 
     void IRtpDeliverySink.DeliverSkipped(RtpReceiver target, in RtpWireView view, DateTimeOffset arrival) => target.DeliverSkipped(view, arrival);

@@ -302,7 +302,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     {
         for (int i = 0; peerSender is not null && i < peerSender.EncodingCount; i++)
         {
-            peerSender.SetSuspended(i, RtpSuspendReason.PeerRequest, peerRequest.IsPaused);
+            peerSender.SetSuspended(new(i), RtpSuspendReason.PeerRequest, peerRequest.IsPaused);
         }
     }
 
@@ -1134,6 +1134,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                     Ssrc = one.Sender!.CurrentEncoding(i).Ssrc!.Value,
                     Active = encoding.Active && one.Pipeline.MediaMap.CanSend && !one.Pipeline.IsSendPaused,
                     Codec = MimeType(one.Pipeline.MediaMap.SendFormat.Encoding),
+                    ScalabilityMode = encoding.FramesEncoded > 0 ? encoding.ScalabilityMode.ToString() : null,
                     Frames = encoding.FramesEncoded,
                     KeyFrames = encoding.KeyFramesEncoded,
                     Width = encoding.FrameWidth,
@@ -1218,6 +1219,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     {
         VideoEncoding.Vp8 => "video/VP8",
         VideoEncoding.H264 => "video/H264",
+        VideoEncoding.Vp9 => "video/VP9",
+        VideoEncoding.Av1 => "video/AV1",
         _ => null,
     };
 

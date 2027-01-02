@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace HPD.Video.Codecs.Vpx;
 
 /// <summary>
-/// The VP8 encoder over a provider: one spatial and one temporal layer, constant bitrate, keyframes on demand.
+/// The VP8 encoder over a provider: one spatial and up to three temporal layers, constant bitrate, keyframes on demand.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,7 +27,8 @@ public sealed class Vp8Encoder : IVideoEncoder
     private const long MinBitrate = 30_000;
     private const long MaxBitrate = 100_000_000;
 
-    private static readonly IReadOnlyList<VideoScalabilityMode> Modes = [VideoScalabilityMode.L1T1];
+    private static readonly IReadOnlyList<VideoScalabilityMode> Modes =
+        [VideoScalabilityMode.L1T1, VideoScalabilityMode.L1T2, VideoScalabilityMode.L1T3];
 
     private readonly IVp8ProviderFactory providers;
     private readonly IByteBufferPool buffers;
@@ -37,11 +38,11 @@ public sealed class Vp8Encoder : IVideoEncoder
 
     private IVp8EncoderProvider? provider;
     private VideoEncoderConfiguration configuration;
-    private long requestedBitrate;
+    private VideoTemporalPattern pattern = new(VideoScalabilityMode.L1T1);
+    private VideoEncoderRates requested;
     private double requestedFrameRate;
     private bool ratesChanged;
-    private long bitrate;
-    private double frameRate;
+    private VideoEncoderRates given;
     private long presentationTime;
     private int keyFrameRequested;
     private bool failing;
@@ -79,7 +80,7 @@ public sealed class Vp8Encoder : IVideoEncoder
     /// <remarks>Each success makes a new provider encoder. A refusal leaves the encoder as it was.</remarks>
     public VideoCodecStatus Configure(in VideoEncoderConfiguration configuration) => Configure(configuration, out _);
 
-    internal VideoCodecStatus Configure(in VideoEncoderConfiguration requested, out string? reason)
+    internal VideoCodecStatus Configure(in VideoEncoderConfiguration wanted, out string? reason)
     {
         if (disposed)
         {
@@ -87,31 +88,29 @@ public sealed class Vp8Encoder : IVideoEncoder
             return VideoCodecStatus.Disposed;
         }
 
-        VideoCodecStatus status = Check(requested, out reason);
+        VideoCodecStatus status = Check(wanted, out reason);
         if (status != VideoCodecStatus.Success)
         {
             VpxLog.ConfigurationRefused(logger, reason!);
             return status;
         }
 
-        long startAt;
-        double planAt;
+        VideoEncoderRates startAt;
         lock (rates)
         {
-            startAt = ClampBitrate(requestedBitrate > 0 ? requestedBitrate : startBitrate, requested.PeerLimits);
-            planAt = ClampFrameRate(requestedFrameRate, requested.MaxFrameRate);
+            startAt = Resolve(requested.TotalBitrate > 0 ? requested : new VideoEncoderRates(startBitrate, 0), wanted);
             ratesChanged = false;
         }
 
         var settings = new Vp8EncoderSettings
         {
-            Width = requested.Width,
-            Height = requested.Height,
-            Threads = ChooseThreads(requested.Width, requested.Height, Environment.ProcessorCount, requested.Threads),
-            Bitrate = startAt,
-            FrameRate = planAt,
-            ContentHint = requested.ContentHint,
-            KeyFrameInterval = requested.KeyFrameInterval,
+            Width = wanted.Width,
+            Height = wanted.Height,
+            Threads = ChooseThreads(wanted.Width, wanted.Height, Environment.ProcessorCount, wanted.Threads),
+            Rates = startAt,
+            ScalabilityMode = wanted.ScalabilityMode,
+            ContentHint = wanted.ContentHint,
+            KeyFrameInterval = wanted.KeyFrameInterval,
         };
         if (!providers.TryCreateEncoderProvider(settings, out IVp8EncoderProvider? created, out reason))
         {
@@ -121,25 +120,24 @@ public sealed class Vp8Encoder : IVideoEncoder
 
         provider?.Dispose();
         provider = created;
-        configuration = requested;
-        bitrate = startAt;
-        frameRate = planAt;
+        configuration = wanted;
+        pattern = new VideoTemporalPattern(wanted.ScalabilityMode);
+        given = startAt;
         presentationTime = 0;
         failing = false;
         Volatile.Write(ref keyFrameRequested, 1);
-        VpxLog.EncoderConfigured(logger, settings.Width, settings.Height, planAt, settings.Threads);
+        VpxLog.EncoderConfigured(logger, settings.Width, settings.Height, startAt.FrameRate, settings.Threads);
         return VideoCodecStatus.Success;
     }
 
     /// <inheritdoc />
     public void SetRates(in VideoEncoderRates targets)
     {
-        long total = targets.TotalBitrate;
         double rate = targets.FrameRate;
         lock (rates)
         {
             // A target of nothing is the lowest the encoder does.
-            requestedBitrate = Math.Max(total, MinBitrate);
+            requested = targets.TotalBitrate >= MinBitrate ? targets : new VideoEncoderRates(MinBitrate, rate);
             if (rate > 0 && double.IsFinite(rate))
             {
                 requestedFrameRate = rate;
@@ -180,8 +178,8 @@ public sealed class Vp8Encoder : IVideoEncoder
 
         ApplyRates();
         bool force = Interlocked.Exchange(ref keyFrameRequested, 0) != 0;
-        uint duration = (uint)Math.Clamp(Math.Round(ClockRate / frameRate), 1, uint.MaxValue);
-        VideoCodecStatus status = provider.Encode(view, presentationTime, duration, force, out Vp8EncodedPacket packet);
+        uint duration = (uint)Math.Clamp(Math.Round(ClockRate / given.FrameRate), 1, uint.MaxValue);
+        VideoCodecStatus status = provider.Encode(view, presentationTime, duration, force, pattern.Next(force), out Vp8EncodedPacket packet);
         presentationTime += duration;
 
         // A request is met only by a keyframe that comes out.
@@ -208,6 +206,8 @@ public sealed class Vp8Encoder : IVideoEncoder
             return VideoCodecStatus.Success;
         }
 
+        VideoTemporalStep step = pattern.Next(packet.IsKeyFrame);
+        pattern.Encoded(packet.IsKeyFrame);
         using IByteBufferLease lease = buffers.Rent(packet.Data.Length);
         Memory<byte> data = lease.Memory[..packet.Data.Length];
         packet.Data.CopyTo(data.Span);
@@ -220,6 +220,8 @@ public sealed class Vp8Encoder : IVideoEncoder
             Height = configuration.Height,
             RtpTimestamp = frame.RtpTimestamp,
             CaptureTime = frame.CaptureTime,
+            Layers = step.Layers,
+            Dependencies = step.Dependencies,
             CodecInfo = new VideoCodecInfo { Vp8 = new Vp8Info { NonReference = packet.IsDroppable } },
         };
         if (!sink.TryWrite(encoded))
@@ -269,9 +271,9 @@ public sealed class Vp8Encoder : IVideoEncoder
             return VideoCodecStatus.UnsupportedFormat;
         }
 
-        if (requested.ScalabilityMode != VideoScalabilityMode.L1T1)
+        if (!Enum.IsDefined(requested.ScalabilityMode))
         {
-            reason = $"The VP8 encoder does L1T1 only, not {requested.ScalabilityMode}: temporal layers are not supported.";
+            reason = "The scalability mode is not known.";
         }
         else if (requested.Width is < 1 or > MaxSize || requested.Height is < 1 or > MaxSize)
         {
@@ -307,10 +309,20 @@ public sealed class Vp8Encoder : IVideoEncoder
     private static double ClampFrameRate(double requested, double maximum) =>
         requested > 0 ? Math.Clamp(requested, Math.Min(1, maximum), maximum) : maximum;
 
+    // What the encoder is given of the rates asked for: within its limits and the peer's, for the layers of its mode. Under the lock.
+    private VideoEncoderRates Resolve(in VideoEncoderRates asked, in VideoEncoderConfiguration configured)
+    {
+        long total = ClampBitrate(asked.TotalBitrate, configured.PeerLimits);
+        double rate = ClampFrameRate(requestedFrameRate, configured.MaxFrameRate);
+        VideoEncoderRates divided = VideoEncoderRates.Divide(configured.ScalabilityMode, total, rate);
+        return total == asked.TotalBitrate && asked.SpatialLayers == 1 && asked.TemporalLayers == divided.TemporalLayers
+            ? asked.WithFrameRate(rate)
+            : divided;
+    }
+
     private void ApplyRates()
     {
-        long targetBitrate;
-        double targetFrameRate;
+        VideoEncoderRates target;
         lock (rates)
         {
             if (!ratesChanged)
@@ -319,23 +331,21 @@ public sealed class Vp8Encoder : IVideoEncoder
             }
 
             ratesChanged = false;
-            targetBitrate = ClampBitrate(requestedBitrate, configuration.PeerLimits);
-            targetFrameRate = ClampFrameRate(requestedFrameRate, configuration.MaxFrameRate);
+            target = Resolve(requested, configuration);
         }
 
-        if (targetBitrate == bitrate && targetFrameRate == frameRate)
+        if (target == given)
         {
             return;
         }
 
-        VideoCodecStatus status = provider!.SetRates(targetBitrate, targetFrameRate);
+        VideoCodecStatus status = provider!.SetRates(target);
         if (status != VideoCodecStatus.Success)
         {
-            VpxLog.RatesRefused(logger, targetBitrate, targetFrameRate, status);
+            VpxLog.RatesRefused(logger, target.TotalBitrate, target.FrameRate, status);
             return;
         }
 
-        bitrate = targetBitrate;
-        frameRate = targetFrameRate;
+        given = target;
     }
 }

@@ -87,6 +87,7 @@ internal sealed class SimulatedCodecs(bool h264) : IVideoCodecFactory, IDisposab
                 RtpTimestamp = frame.RtpTimestamp,
                 CaptureTime = frame.CaptureTime,
                 Layers = frame.Layers,
+                Dependencies = frame.Dependencies,
                 CodecInfo = frame.CodecInfo,
             });
         }

@@ -180,10 +180,8 @@ internal sealed class TestSender
             IsKeyFrame = frame.IsKeyFrame,
             Width = 320,
             Height = 240,
-            CodecInfo = new VideoCodecInfo
-            {
-                Vp8 = layered ? new Vp8Info { TemporalId = frame.TemporalId, Tl0PicIdx = frame.Tl0, LayerSync = frame.LayerSync } : default(Vp8Info),
-            },
+            Layers = new VideoLayerIds(0, frame.TemporalId, frame.LayerSync),
+            Dependencies = new VideoFrameDependencies(layered ? Math.Max(shape.Layers, 2) : 1),
         };
         var limits = new RtpVideoPayloadLimits
         {

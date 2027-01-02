@@ -113,50 +113,6 @@ public readonly record struct VideoEncoderConfiguration
 }
 
 /// <summary>
-/// The rate targets of a video encoder.
-/// </summary>
-public readonly record struct VideoEncoderRates
-{
-    /// <summary>Initializes a new instance of the <see cref="VideoEncoderRates"/> struct.</summary>
-    /// <param name="layerBitrates">
-    /// The target of each layer in bit/s, lowest layer first. An encoder copies them while it takes the rates, so the caller
-    /// may reuse the memory afterwards.
-    /// </param>
-    /// <param name="frameRate">The frame rate to plan for, in frames per second.</param>
-    public VideoEncoderRates(ReadOnlyMemory<long> layerBitrates, double frameRate)
-    {
-        LayerBitrates = layerBitrates;
-        FrameRate = frameRate;
-    }
-
-    /// <summary>Gets the target of each layer in bit/s, lowest layer first.</summary>
-    public ReadOnlyMemory<long> LayerBitrates { get; }
-
-    /// <summary>Gets the frame rate to plan for, in frames per second.</summary>
-    public double FrameRate { get; }
-
-    /// <summary>Gets the sum of the layers' targets in bit/s.</summary>
-    public long TotalBitrate
-    {
-        get
-        {
-            long total = 0;
-            foreach (long bitrate in LayerBitrates.Span)
-            {
-                total += bitrate;
-            }
-
-            return total;
-        }
-    }
-
-    /// <summary>Makes the rates of a stream with one layer. It allocates the one-element list.</summary>
-    /// <param name="bitrate">The target in bit/s.</param>
-    /// <param name="frameRate">The frame rate in frames per second.</param>
-    public static VideoEncoderRates SingleLayer(long bitrate, double frameRate) => new(new[] { bitrate }, frameRate);
-}
-
-/// <summary>
 /// Describes what a video encoder is and what it accepts.
 /// </summary>
 public sealed record VideoEncoderInfo
@@ -222,7 +178,8 @@ public interface IVideoEncoder : IAsyncDisposable
 
     /// <summary>
     /// Sets the rate targets. The call only records them: the encoder applies them before its next encode, with each bitrate
-    /// clamped to <see cref="VideoEncoderInfo.MinBitrate"/> and <see cref="VideoEncoderInfo.MaxBitrate"/>.
+    /// clamped to <see cref="VideoEncoderInfo.MinBitrate"/> and <see cref="VideoEncoderInfo.MaxBitrate"/>. Rates that
+    /// are clamped, or are for another number of layers than the encoder's, are divided anew (<see cref="VideoEncoderRates.Divide"/>).
     /// </summary>
     void SetRates(in VideoEncoderRates rates);
 

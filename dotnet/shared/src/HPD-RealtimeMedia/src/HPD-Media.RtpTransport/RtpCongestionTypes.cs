@@ -160,11 +160,19 @@ public enum RtpPriority
     High = 3
 }
 
-/// <summary>What one encoding of a sender with several asks of the bitrate allocator.</summary>
+/// <summary>
+/// One of the picture sizes a sender sends: an encoding, or one spatial layer of an encoding that holds several sizes in one stream.
+/// </summary>
+/// <param name="Encoding">The encoding's index.</param>
+/// <param name="SpatialLayer">The spatial layer in it, lowest first; zero for an encoding of one size.</param>
+public readonly record struct RtpSendLayer(int Encoding, int SpatialLayer = 0);
+
+/// <summary>What one size of a sender with several asks of the bitrate allocator.</summary>
+/// <param name="Layer">The size.</param>
 /// <param name="MinBitrate">The least at which the encoding is worth sending, in bit/s. The smallest encoding that is on needs only the sender's <see cref="RtpAllocationParameters.MinBitrate"/>.</param>
 /// <param name="TargetBitrate">What the encoding is given before a larger one gets anything, in bit/s.</param>
 /// <param name="MaxBitrate">What it may be given while it is the largest that is on, in bit/s.</param>
-public readonly record struct RtpEncodingBitrates(long MinBitrate, long TargetBitrate, long MaxBitrate);
+public readonly record struct RtpLayerBitrates(RtpSendLayer Layer, long MinBitrate, long TargetBitrate, long MaxBitrate);
 
 /// <summary>
 /// What a sender asks of the bitrate allocator (design section 3.11). The sender's own defaults come from its kind: an audio sender enforces a
@@ -195,11 +203,11 @@ public sealed record RtpAllocationParameters
     public long? MaxBitrate { get; init; }
 
     /// <summary>
-    /// Gets the bit rates of each encoding of a sender with several, in the order of its encodings, or null when <see cref="MinBitrate"/> and
+    /// Gets the bit rates of each size of a sender with several, in the order of its encodings, or null when <see cref="MinBitrate"/> and
     /// <see cref="MaxBitrate"/> are all there is to say. An encoding's <see cref="RtpEncodingParameters.MaxBitrate"/> still bounds its
     /// maximum and target.
     /// </summary>
-    public IReadOnlyList<RtpEncodingBitrates>? Encodings { get; init; }
+    public IReadOnlyList<RtpLayerBitrates>? Layers { get; init; }
 
     /// <summary>Gets a value indicating whether the sender shows a screen, which waits for more rate before it turns a larger encoding on.</summary>
     public bool ScreenContent { get; init; }
@@ -216,11 +224,11 @@ public sealed record RtpAllocationParameters
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegative(MinBitrate, "init.Allocation.MinBitrate");
-        foreach (RtpEncodingBitrates encoding in Encodings ?? [])
+        foreach (RtpLayerBitrates encoding in Layers ?? [])
         {
             if (encoding.MinBitrate < 0 || encoding.TargetBitrate < encoding.MinBitrate || encoding.MaxBitrate < encoding.TargetBitrate || encoding.MaxBitrate <= 0)
             {
-                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= TargetBitrate <= MaxBitrate and a maximum above zero.", "init.Allocation.Encodings");
+                throw new ArgumentException("An encoding needs 0 <= MinBitrate <= TargetBitrate <= MaxBitrate and a maximum above zero.", "init.Allocation.Layers");
             }
         }
 
@@ -236,16 +244,16 @@ public sealed record RtpAllocationParameters
     }
 }
 
-/// <summary>One encoding's share of an allocation.</summary>
-/// <param name="Bitrate">The rate allocated to the encoding, in bit/s; zero when paused.</param>
-/// <param name="Paused">Whether the encoding is paused: nothing is allocated to it.</param>
-public readonly record struct RtpEncodingAllocation(long Bitrate, bool Paused);
+/// <summary>The share of an allocation that one size of a sender has.</summary>
+/// <param name="Bitrate">The rate allocated to the size, in bit/s; zero when paused.</param>
+/// <param name="Paused">Whether the size is paused: nothing is allocated to it.</param>
+public readonly record struct RtpLayerAllocation(long Bitrate, bool Paused);
 
 /// <summary>The encodings' allocations of one sender, inline.</summary>
 [InlineArray(BitrateAllocator.MaxEncodingsPerSender)]
-internal struct RtpEncodingAllocationBuffer
+internal struct RtpLayerAllocationBuffer
 {
-    private RtpEncodingAllocation element0;
+    private RtpLayerAllocation element0;
 }
 
 /// <summary>
@@ -255,10 +263,10 @@ internal struct RtpEncodingAllocationBuffer
 /// </summary>
 public readonly struct RtpSenderAllocation : IEquatable<RtpSenderAllocation>
 {
-    private readonly RtpEncodingAllocationBuffer encodings;
+    private readonly RtpLayerAllocationBuffer encodings;
     private readonly int count;
 
-    internal RtpSenderAllocation(in RtpEncodingAllocationBuffer encodings, int count)
+    internal RtpSenderAllocation(in RtpLayerAllocationBuffer encodings, int count)
     {
         this.encodings = encodings;
         this.count = count;
@@ -266,7 +274,7 @@ public readonly struct RtpSenderAllocation : IEquatable<RtpSenderAllocation>
         bool allPaused = true;
         for (int i = 0; i < count; i++)
         {
-            RtpEncodingAllocation encoding = this.encodings[i];
+            RtpLayerAllocation encoding = this.encodings[i];
             total += encoding.Bitrate;
             allPaused &= encoding.Paused;
         }
@@ -284,17 +292,17 @@ public readonly struct RtpSenderAllocation : IEquatable<RtpSenderAllocation>
     /// <summary>Gets the number of encodings.</summary>
     public int EncodingCount => count;
 
-    /// <summary>Gets the allocation of one encoding.</summary>
-    /// <param name="index">The encoding's index, below <see cref="EncodingCount"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The index is out of range.</exception>
-    public RtpEncodingAllocation GetEncoding(int index)
+    /// <summary>Gets the allocation of one size.</summary>
+    /// <param name="layer">The size: an encoding below <see cref="EncodingCount"/>, and the spatial layer in it.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The sender does not have the layer.</exception>
+    public RtpLayerAllocation GetLayer(RtpSendLayer layer)
     {
-        if ((uint)index >= (uint)count)
+        if ((uint)layer.Encoding >= (uint)count || layer.SpatialLayer != 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(index));
+            throw new ArgumentOutOfRangeException(nameof(layer), layer, "The sender does not have the layer.");
         }
 
-        return encodings[index];
+        return encodings[layer.Encoding];
     }
 
     /// <summary>Whether <paramref name="other"/> differs enough to be worth a callback: a pause changed, or a rate moved by 5% (at least 1 kbit/s) of the larger.</summary>
@@ -307,8 +315,8 @@ public readonly struct RtpSenderAllocation : IEquatable<RtpSenderAllocation>
 
         for (int i = 0; i < count; i++)
         {
-            RtpEncodingAllocation a = encodings[i];
-            RtpEncodingAllocation b = other.encodings[i];
+            RtpLayerAllocation a = encodings[i];
+            RtpLayerAllocation b = other.encodings[i];
             if (a.Paused != b.Paused)
             {
                 return true;

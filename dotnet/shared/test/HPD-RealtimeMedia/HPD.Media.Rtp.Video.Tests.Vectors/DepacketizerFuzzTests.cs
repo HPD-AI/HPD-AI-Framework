@@ -53,10 +53,11 @@ public sealed class DepacketizerFuzzTests
 
             accepted++;
             destination.AsSpan().Fill(0xEE);
-            Assert.InRange(info.FrameDataLength, 0, destination.Length - 1);
-            Assert.True(info.TryWriteFrameData(destination.AsSpan(0, info.FrameDataLength), out int written));
-            Assert.Equal(info.FrameDataLength, written);
-            Assert.Equal(0xEE, destination[written]);
+            Assert.InRange(info.MaxFrameDataLength, 0, destination.Length - 1);
+            var assembly = new RtpVideoFrameAssembly(destination.AsSpan(0, info.MaxFrameDataLength));
+            Assert.True(assembly.TryAdd(info) || (info.IsFragment && !info.FuStart));
+            Assert.InRange(assembly.Length, 0, info.MaxFrameDataLength);
+            Assert.Equal(0xEE, destination[assembly.Length]);
             int units = 0;
             foreach (H264RtpNalUnit unit in info.EnumerateNalUnits())
             {

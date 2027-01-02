@@ -74,6 +74,7 @@ internal sealed class VideoFrameAssembler
     private readonly H264ParameterSetStore? parameterSets;
     private readonly SequenceHistory history = new();
     private readonly VideoReferenceTracker tracker;
+    private readonly Vp8ReferenceRules? vp8References;
     private readonly FrameBufferPool pool = new(MaxWaitingBytes);
     private readonly List<VideoAssembledFrame> waiting = new(MaxWaitingFrames + 2);
     private readonly Stack<VideoAssembledFrame> spare = new(MaxWaitingFrames + 2);
@@ -103,7 +104,8 @@ internal sealed class VideoFrameAssembler
         depacketizer = RtpVideoPayloadFormats.Create(format).Depacketizer;
         requireSpsPpsIdr = requireSpsPpsIdrInKeyFrame;
         parameterSets = encoding == VideoEncoding.H264 ? new H264ParameterSetStore(descriptionParameterSets ?? []) : null;
-        tracker = new VideoReferenceTracker(history);
+        vp8References = encoding == VideoEncoding.Vp8 ? new Vp8ReferenceRules(history) : null;
+        tracker = new VideoReferenceTracker(vp8References ?? new VideoReferenceRules(history));
     }
 
     /// <summary>Gets what proves references. The caller tells it what was decoded, and when the decoder lost the chain.</summary>
@@ -279,7 +281,7 @@ internal sealed class VideoFrameAssembler
             return;
         }
 
-        (long PictureId, long Tl0PicIdx) counters = info.Vp8 is { } descriptor ? tracker.Observe(descriptor, sequence) : default;
+        (long PictureId, long Tl0PicIdx) counters = info.Vp8 is { } descriptor ? vp8References!.Observe(descriptor, sequence) : default;
 
         if (info.IsKeyFrameStart || info.HasIdr || info.HasSps)
         {
@@ -779,7 +781,6 @@ internal sealed class VideoFrameAssembler
         int length = 0;
         int packets = 0;
         bool sound = true;
-        H264NalUnitType? openFragment = null;
         Vp8RtpDescriptor? head = null;
         for (long at = first; at <= last; at++)
         {
@@ -790,7 +791,7 @@ internal sealed class VideoFrameAssembler
             }
 
             depacketizer.TryParse(slot.Buffer.AsSpan(0, slot.Length), slot.Marker, out RtpVideoPacketInfo info);
-            length += info.FrameDataLength;
+            length += info.MaxFrameDataLength;
             packets++;
             if (info.Vp8 is { } descriptor)
             {
@@ -798,31 +799,11 @@ internal sealed class VideoFrameAssembler
                 sound &= descriptor.PictureId == head.Value.PictureId && descriptor.TemporalId == head.Value.TemporalId &&
                     descriptor.Tl0PicIdx == head.Value.Tl0PicIdx;
             }
-            else if (info.IsFragment)
-            {
-                // RFC 6184 section 5.8: the fragments of a unit follow each other, from the start bit to the end bit.
-                foreach (H264RtpNalUnit unit in info.EnumerateNalUnits())
-                {
-                    sound &= info.FuStart ? openFragment is null : openFragment == unit.Type;
-                    openFragment = info.FuEnd ? null : unit.Type;
-                }
-            }
-            else
-            {
-                sound &= openFragment is null;
-            }
         }
 
-        if (!sound || openFragment is not null || length > MaxWaitingBytes)
+        if (!sound || length > MaxWaitingBytes)
         {
-            // After a gap this may be the tail of a frame whose head is still on its way.
-            if (!afterGap)
-            {
-                CountUndecodableKeyFrame(slots[Find(last)].Timestamp);
-                DropPackets(first, last);
-                Break(VideoKeyFrameNeeds.BrokenFrame, last);
-            }
-
+            Refuse(first, last, afterGap);
             return;
         }
 
@@ -849,7 +830,7 @@ internal sealed class VideoFrameAssembler
         frame.Buffer = pool.Rent(length);
         frame.Length = length;
 
-        int written = 0;
+        var assembly = new RtpVideoFrameAssembly(frame.Buffer.AsSpan(0, length));
         for (long at = first; at <= last; at++)
         {
             ref Slot slot = ref slots[Find(at)];
@@ -859,8 +840,7 @@ internal sealed class VideoFrameAssembler
             }
 
             depacketizer.TryParse(slot.Buffer.AsSpan(0, slot.Length), slot.Marker, out RtpVideoPacketInfo info);
-            info.TryWriteFrameData(frame.Buffer.AsSpan(written, length - written), out int bytes);
-            written += bytes;
+            sound &= assembly.TryAdd(info);
             if (at == first && info.Encoding == VideoEncoding.Vp8)
             {
                 frame.IsKeyFrame = info.IsKeyFrameStart;
@@ -873,16 +853,10 @@ internal sealed class VideoFrameAssembler
             frame.LastArrival = slot.Arrival > frame.LastArrival ? slot.Arrival : frame.LastArrival;
         }
 
-        if (encoding == VideoEncoding.H264 && !TryRead(frame, afterGap))
+        frame.Length = assembly.Length;
+        if (!sound || !assembly.IsWhole || (encoding == VideoEncoding.H264 && !TryRead(frame, afterGap)))
         {
-            // Not proven, or not readable. After a gap the packets stay: repair may still bring what is missing.
-            if (!afterGap)
-            {
-                CountUndecodableKeyFrame(frame.Timestamp);
-                DropPackets(first, last);
-                Break(VideoKeyFrameNeeds.BrokenFrame, last);
-            }
-
+            Refuse(first, last, afterGap);
             Recycle(frame);
             return;
         }
@@ -908,6 +882,17 @@ internal sealed class VideoFrameAssembler
         waiting.Insert(place, frame);
         CompletedFrames++;
         bufferedBytes += frame.Length;
+    }
+
+    // The packets do not make a frame, or not provably. After a gap they stay: they may be the tail of one whose head repair still brings.
+    private void Refuse(long first, long last, bool afterGap)
+    {
+        if (!afterGap)
+        {
+            CountUndecodableKeyFrame(slots[Find(last)].Timestamp);
+            DropPackets(first, last);
+            Break(VideoKeyFrameNeeds.BrokenFrame, last);
+        }
     }
 
     // Reads the access unit: its sets, its slices, and whether its start is proven when a packet before it is missing.

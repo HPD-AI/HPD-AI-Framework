@@ -142,7 +142,7 @@ public sealed class CongestionWiringTests(ITestOutputHelper output)
         Assert.Equal(32_000, audio.Bitrate);          // the encoding's maximum: the target is far above the sum of the maximums for audio
         Assert.False(video.Paused);
         Assert.InRange(video.Bitrate, 150_000, 8_000_000);
-        Assert.Equal(video.Bitrate, video.GetEncoding(0).Bitrate);
+        Assert.Equal(video.Bitrate, video.GetLayer(new(0)).Bitrate);
         Assert.InRange(sim.VideoAllocationCallbacks, 1, 200);       // 5 s of 25 ms ticks is 200: a change under 5% is not delivered, and the rest coalesce
         output.WriteLine($"audio {audio.Bitrate}, video {video.Bitrate}; callbacks audio {sim.AudioAllocationCallbacks}, video {sim.VideoAllocationCallbacks}");
     }

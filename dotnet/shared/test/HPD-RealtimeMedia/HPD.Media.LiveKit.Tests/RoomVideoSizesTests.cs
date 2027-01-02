@@ -138,10 +138,10 @@ public sealed class RoomVideoSizesTests
 
         // Only the lowest is asked for, and the one size there is stays on.
         await SendAsync(harness, Update("TR_pic", Codec("vp8", 0b001)));
-        Assert.False(track.Sender.IsSuspended(2));
+        Assert.False(track.Sender.IsSuspended(new(2)));
 
         await SendAsync(harness, Update("TR_pic", Codec("vp8", 0)));
-        Assert.True(track.Sender.IsSuspended(2));
+        Assert.True(track.Sender.IsSuspended(new(2)));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class RoomVideoSizesTests
         await harness.AnswerPlainAsync(offer);
         LiveKitLocalTrack track = await publishing.WaitAsync(RoomHarness.Timeout);
 
-        Assert.False(track.Sender.IsSuspended(2));
+        Assert.False(track.Sender.IsSuspended(new(2)));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class RoomVideoSizesTests
     }
 
     private static string On(LiveKitLocalTrack track) =>
-        string.Concat(Enumerable.Range(0, track.Sender.EncodingCount).Select(i => track.Sender.IsSuspended(i) ? '0' : '1'));
+        string.Concat(Enumerable.Range(0, track.Sender.EncodingCount).Select(i => track.Sender.IsSuspended(new(i)) ? '0' : '1'));
 
     private static SubscribedCodec Codec(string name, int mask)
     {

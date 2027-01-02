@@ -26,13 +26,23 @@ public sealed class Vp8PacketizerTests
     public void WritesNonReferenceAndTemporalLayers()
     {
         var packetizer = new Vp8RtpPacketizer(0x1234);
-        var info = new Vp8Info { NonReference = true, Tl0PicIdx = 9, TemporalId = 1, LayerSync = true, KeyIndex = 3 };
+        var info = new Vp8Info { NonReference = true, KeyIndex = 3 };
 
-        Assert.Equal(VideoCodecStatus.Success, packetizer.Begin(Frame(Vp8Format, Vp8Frame(5), info), Limits(100)));
+        Assert.Equal(VideoCodecStatus.Success, packetizer.Begin(Frame(Vp8Format, Vp8Frame(5), info, new VideoLayerIds(0, 1, true), 2), Limits(100)));
         byte[] payload = Assert.Single(Drain(packetizer)).Payload;
 
-        // X, N and S; I, L and T with K never set; PictureID; TL0PICIDX; TID 1 and Y.
-        Assert.Equal("b0e092340960", Convert.ToHexStringLower(payload.AsSpan(0, 6)));
+        // X, N and S; I, L and T with K never set; PictureID; TL0PICIDX, which starts anywhere; TID 1 and Y.
+        Assert.Equal("b0e09234", Convert.ToHexStringLower(payload.AsSpan(0, 4)));
+        Assert.Equal(0x60, payload[5]);
+        byte tl0 = payload[4];
+
+        // Each frame of the base layer takes it up by one, and the frames above say the one they are of.
+        foreach ((byte layer, int count) in new (byte, int)[] { (0, 1), (2, 1), (1, 1), (2, 1), (0, 2), (2, 2) })
+        {
+            packetizer.Begin(Frame(Vp8Format, Vp8Frame(5), null, new VideoLayerIds(0, layer, false), 3), Limits(100));
+            payload = Assert.Single(Drain(packetizer)).Payload;
+            Assert.Equal(((byte)(tl0 + count), (byte)(layer << 6)), (payload[4], payload[5]));
+        }
     }
 
     [Theory]
@@ -189,14 +199,12 @@ public sealed class Vp8PacketizerTests
         Assert.Empty(Drain(packetizer));
     }
 
-    [Theory]
-    [InlineData(null, 4)]
-    [InlineData((byte)1, null)]
-    public void RefusesLayersTheDescriptorCannotCarry(byte? tl0, int? temporalId)
+    [Fact]
+    public void RefusesALayerTheDescriptorCannotCarry()
     {
-        var info = new Vp8Info { Tl0PicIdx = tl0, TemporalId = (byte?)temporalId };
+        EncodedVideoFrame frame = Frame(Vp8Format, Vp8Frame(10), null, new VideoLayerIds(0, 4, false), 3);
 
-        Assert.Equal(VideoCodecStatus.InvalidInput, new Vp8RtpPacketizer(1).Begin(Frame(Vp8Format, Vp8Frame(10), info), Limits(100)));
+        Assert.Equal(VideoCodecStatus.InvalidInput, new Vp8RtpPacketizer(1).Begin(frame, Limits(100)));
     }
 
     [Fact]

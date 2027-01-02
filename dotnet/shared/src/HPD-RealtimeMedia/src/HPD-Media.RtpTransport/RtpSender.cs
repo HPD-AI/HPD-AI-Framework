@@ -143,10 +143,28 @@ public sealed class RtpSender
 
     private static void RequireOneForEach(RtpAllocationParameters allocation, int encodingCount)
     {
-        if (allocation.Encodings is { } each && each.Count != encodingCount)
+        if (allocation.Layers is not { } each)
         {
-            throw new ArgumentException($"The sender has {encodingCount} encodings; the allocation names {each.Count}.", nameof(allocation));
+            return;
         }
+
+        bool matches = each.Count == encodingCount;
+        for (int i = 0; matches && i < encodingCount; i++)
+        {
+            matches = each[i].Layer == new RtpSendLayer(i);
+        }
+
+        if (!matches)
+        {
+            throw new ArgumentException($"The sender has {encodingCount} encodings of one spatial layer each; the allocation must name them in order.", nameof(allocation));
+        }
+    }
+
+    // Each encoding is one picture size, so it has the one layer.
+    private RtpSendStream Stream(RtpSendLayer layer)
+    {
+        ArgumentOutOfRangeException.ThrowIfNotEqual(layer.SpatialLayer, 0, nameof(layer));
+        return Stream(layer.Encoding);
     }
 
     /// <summary>
@@ -230,13 +248,13 @@ public sealed class RtpSender
     /// negotiated, and no reason holds. Each owner sets and clears its own reason only. The allocator gives an encoding that is off nothing, and the
     /// observer hears of it as of any other allocation (<see cref="IRtpSenderObserver.BitrateAllocated"/>). Turning one back on needs a key frame of it.
     /// </summary>
-    /// <param name="encoding">The encoding's index.</param>
+    /// <param name="layer">The encoding, or the spatial layer of it.</param>
     /// <param name="reason">The reason.</param>
     /// <param name="suspended">Whether the reason holds now.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The index is out of range, or the reason is not defined.</exception>
-    public void SetSuspended(int encoding, RtpSuspendReason reason, bool suspended)
+    /// <exception cref="ArgumentOutOfRangeException">The sender does not have the layer, or the reason is not defined.</exception>
+    public void SetSuspended(RtpSendLayer layer, RtpSuspendReason reason, bool suspended)
     {
-        RtpSendStream stream = Stream(encoding);
+        RtpSendStream stream = Stream(layer);
         if (!Enum.IsDefined(reason))
         {
             throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is not defined.");
@@ -281,11 +299,11 @@ public sealed class RtpSender
     }
 
     /// <summary>Gets a value indicating whether any reason of <see cref="SetSuspended"/> holds for the encoding.</summary>
-    /// <param name="encoding">The encoding's index.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The index is out of range.</exception>
-    public bool IsSuspended(int encoding)
+    /// <param name="layer">The encoding, or the spatial layer of it.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The sender does not have the layer.</exception>
+    public bool IsSuspended(RtpSendLayer layer)
     {
-        RtpSendStream stream = Stream(encoding);
+        RtpSendStream stream = Stream(layer);
         lock (gate)
         {
             return stream.Suspensions != 0;
@@ -431,6 +449,12 @@ public sealed class RtpSender
     /// (<c>urn:3gpp:video-orientation</c>): a video pipeline turns the pixels itself when they do not (RFC 7742 section 4).
     /// </summary>
     public bool SendsVideoOrientation => transport.ExtensionMap.CanSend(RtpHeaderExtensionKind.VideoOrientation);
+
+    /// <summary>
+    /// Gets a value indicating whether the negotiated header extensions let the sender write the dependency descriptor. The one that brings a
+    /// structure is longer than 16 bytes, so it needs two-byte elements too (<c>extmap-allow-mixed</c>, RFC 8285 section 6).
+    /// </summary>
+    public bool SendsDependencyDescriptor => transport.ExtensionMap is { AllowMixed: true } map && map.CanSend(RtpHeaderExtensionKind.DependencyDescriptor);
 
     /// <summary>
     /// Gets an encoding as it is now, its SSRCs included (<see cref="RtpEncodingParameters.Ssrc"/>). Unlike <see cref="GetParameters"/> it does not
@@ -1039,7 +1063,7 @@ public sealed class RtpSender
         RtpAllocationParameters allocationParameters = Volatile.Read(ref this.allocationParameters);
         for (int i = 0; i < current.Length; i++)
         {
-            RtpEncodingBitrates? own = allocationParameters.Encodings is { } each ? each[i] : null;
+            RtpLayerBitrates? own = allocationParameters.Layers is { } each ? each[i] : null;
             long max = current[i].MaxBitrate ?? own?.MaxBitrate ?? allocationParameters.MaxBitrate ??
                 (Kind == RtpMediaKind.Audio ? RtpAllocationParameters.DefaultAudioMaxBitrate : RtpAllocationParameters.DefaultVideoMaxBitrate);
             long target = Math.Min(own?.TargetBitrate ?? max, max);
@@ -1156,7 +1180,7 @@ public sealed class RtpSender
         {
             for (int i = 0; i < streams.Length && i < allocation.EncodingCount; i++)
             {
-                if (!allocation.GetEncoding(i).Paused)
+                if (!allocation.GetLayer(new(i)).Paused)
                 {
                     streams[i].Allocated = true;
                     streams[i].TurnedOff = false;

@@ -128,6 +128,67 @@ public sealed class VideoExtensionAndReceiveTests
         Assert.Equal(packet.Length, length);
     }
 
+    private const int DescriptorId = 9;
+
+    private static RtpHeaderExtension Descriptor { get; } = new() { Id = DescriptorId, Uri = RtpHeaderExtension.DependencyDescriptorUri };
+
+    [Theory]
+    [InlineData(3, false, true)]
+    [InlineData(16, false, true)]
+    [InlineData(17, false, false)]
+    [InlineData(3, true, true)]
+    [InlineData(17, true, true)]
+    [InlineData(32, true, true)]
+    public void ADependencyDescriptor_IsCarriedAsItIs_InTwoByteElementsWhenItIsLong(int length, bool allowMixed, bool written)
+    {
+        byte[] bytes = [.. Enumerable.Range(1, length).Select(static i => (byte)i)];
+        RtpHeaderExtensionMap map = RtpHeaderExtensionMap.Create([Descriptor, new RtpHeaderExtension { Id = OrientationId, Uri = RtpHeaderExtension.VideoOrientationUri }], allowMixed);
+        var values = new RtpExtensionValues { DependencyDescriptor = new RtpExtensionBytes(bytes), VideoOrientation = new RtpVideoOrientation(90) };
+        byte[] packet = new byte[200];
+
+        Assert.True(RtpHeaderExtensionWriter.TryWrite(map, Wire.Rtp(Wire.PeerSsrc, 1, 1), values, default, packet, out int total, out int omitted));
+        Assert.Equal(written ? 0 : 1, omitted);
+        Assert.True(RtpWire.TryParse(packet.AsSpan(0, total), out RtpWireView view));
+        RtpReceivedExtensions read = RtpHeaderExtensionReader.Read(map, packet.AsSpan(0, total), view);
+
+        Assert.Equal(written ? bytes : [], read.DependencyDescriptor.ToArray());
+        Assert.Equal(90, read.VideoOrientation!.Value.Degrees);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RtpExtensionBytes(new byte[33]));
+    }
+
+    [Fact]
+    public async Task AReceivedDependencyDescriptor_IsHandedOnWhole_HoweverLong()
+    {
+        TransportKit kit = TransportKit.Create(RtpKeying.None, negotiate: false);
+        await using TransportKit _ = kit;
+        RtpReceiver video = kit.Transport.AddReceiver(new RtpReceiverInit { Kind = RtpMediaKind.Video });
+        kit.Transport.Apply(new RtpTransportParameters
+        {
+            HeaderExtensions = [Descriptor],
+            AllowMixedHeaderExtensions = true,
+            Receivers =
+            [
+                new RtpReceiverParameters
+                {
+                    Receiver = video,
+                    Codecs = [new RtpCodecParameters { PayloadType = 111, MimeType = "video/VP9", ClockRate = 90_000 }],
+                    RemoteSources = [new RtpRemoteSource(Wire.PeerSsrc)],
+                },
+            ],
+        });
+        using var timeout = new CancellationTokenSource(5000);
+
+        // Nine layers in one structure are some ninety bytes.
+        byte[] bytes = [.. Enumerable.Range(1, 95).Select(static i => (byte)i)];
+        kit.Process(Wire.Rtp(Wire.PeerSsrc, 1, 1, extension: [DescriptorId, 95, .. bytes, 0, 0, 0], extensionProfile: 0x1000));
+        kit.Process(Wire.Rtp(Wire.PeerSsrc, 2, 1));
+        using RtpIncomingPacket first = (await video.ReadAsync(timeout.Token))!.Value;
+        using RtpIncomingPacket second = (await video.ReadAsync(timeout.Token))!.Value;
+
+        Assert.Equal(bytes, first.DependencyDescriptor.ToArray());
+        Assert.True(second.DependencyDescriptor.IsEmpty);
+    }
+
     private static (TransportKit Kit, RtpReceiver Receiver) VideoReceiving(Func<RtpTransportOptions, RtpTransportOptions>? configure = null)
     {
         TransportKit kit = TransportKit.Create(RtpKeying.None, configure, negotiate: false);

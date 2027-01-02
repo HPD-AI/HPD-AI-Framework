@@ -125,8 +125,8 @@ public readonly struct RtpAudioLevel : IEquatable<RtpAudioLevel>
 /// The typed per-packet header extension values the egress writer puts into a packet when the extension is negotiated.
 /// </summary>
 /// <remarks>
-/// Callers give values, never extension bytes. These are the values that describe the media (the audio level now; later
-/// stages add the playout delay and the dependency descriptor, an additive change). The values that describe the moment of
+/// Callers give values, never extension bytes, but for the dependency descriptor, whose meaning belongs to the codec's side.
+/// These are the values that describe the media. The values that describe the moment of
 /// sending (the media identifier, the transport sequence number, the absolute send time, the stream identifiers) belong to
 /// the transport: the egress loop writes them, and a sender cannot set them.
 /// </remarks>
@@ -146,6 +146,46 @@ public readonly struct RtpExtensionValues
     /// nothing. A video sender only. It stays in force at the receiver until another one arrives.
     /// </summary>
     public RtpPlayoutDelay? PlayoutDelay { get; init; }
+
+    /// <summary>
+    /// Gets the dependency descriptor of the packet, or an empty value to write nothing. A video sender only
+    /// (<see cref="RtpSender.SendsDependencyDescriptor"/>). A received one is <see cref="RtpIncomingPacket.DependencyDescriptor"/>, which has no
+    /// such limit on its length.
+    /// </summary>
+    public RtpExtensionBytes DependencyDescriptor { get; init; }
+}
+
+/// <summary>Up to 32 bytes of a header extension, held inline so that a queued packet needs no memory for them.</summary>
+public readonly struct RtpExtensionBytes
+{
+    /// <summary>The most bytes.</summary>
+    public const int Capacity = 32;
+
+    private readonly Block block;
+    private readonly byte length;
+
+    /// <summary>Copies the bytes.</summary>
+    /// <param name="bytes">The extension's data, at most <see cref="Capacity"/> long.</param>
+    /// <exception cref="ArgumentOutOfRangeException">There are more.</exception>
+    public RtpExtensionBytes(ReadOnlySpan<byte> bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(bytes.Length, Capacity, nameof(bytes));
+        bytes.CopyTo(block);
+        length = (byte)bytes.Length;
+    }
+
+    /// <summary>Gets the number of bytes.</summary>
+    public int Length => length;
+
+    /// <summary>Copies the bytes out.</summary>
+    /// <param name="destination">Receives <see cref="Length"/> bytes.</param>
+    public void CopyTo(Span<byte> destination) => ((ReadOnlySpan<byte>)block)[..length].CopyTo(destination);
+
+    [System.Runtime.CompilerServices.InlineArray(Capacity)]
+    private struct Block
+    {
+        private byte element0;
+    }
 }
 
 /// <summary>

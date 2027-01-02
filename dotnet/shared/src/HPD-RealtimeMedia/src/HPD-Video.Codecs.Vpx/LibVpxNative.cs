@@ -50,6 +50,11 @@ internal static unsafe class LibVpxAbi
     public const int KeyFrameMode = 160;
     public const int KeyFrameMinDistance = 164;
     public const int KeyFrameMaxDistance = 168;
+    public const int TemporalLayers = 216;
+    public const int TemporalTargetBitrates = 220;
+    public const int TemporalRateDecimators = 240;
+    public const int TemporalPeriodicity = 260;
+    public const int TemporalLayerIds = 264;
 
     // vpx_image_t offsets.
     public const int ImageFormat = 0;
@@ -69,7 +74,17 @@ internal static unsafe class LibVpxAbi
     public const uint BufferInitialMilliseconds = 500;
     public const uint BufferOptimalMilliseconds = 600;
 
+    // Of error_resilient: no frame changes the probabilities that the next one starts from, so any may be left out.
+    public const uint ErrorResilientDefault = 1;
+
+    // Frame flags (vpx_encoder.h, vp8cx.h). libvpx's three pictures are called last, golden and alternative.
     public const int ForceKeyFrame = 1;
+    public const int NoReferenceGolden = 1 << 17;
+    public const int NoUpdateLast = 1 << 18;
+    public const int NoUpdateEntropy = 1 << 20;
+    public const int NoReferenceAlternative = 1 << 21;
+    public const int NoUpdateGolden = 1 << 22;
+    public const int NoUpdateAlternative = 1 << 23;
     public const int CompressedFramePacket = 0;
     public const uint FrameIsKey = 1;
     public const uint FrameIsDroppable = 2;
@@ -81,6 +96,7 @@ internal static unsafe class LibVpxAbi
     public const int SetTokenPartitions = 18;
     public const int SetMaxIntraBitratePercent = 26;
     public const int SetScreenContentMode = 31;
+    public const int SetTemporalLayerId = 30;
     public const int GetFrameCorrupted = 257;
 
     public static Vp8PacketLayout PlatformPacketLayout { get; } =

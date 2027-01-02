@@ -427,13 +427,13 @@ public sealed class SendCaptureTests
         Assert.True(rig.Half.IsSendPaused);
         Assert.Equal([true, false, true], rig.PausesTold);
 
-        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, true);
+        rig.Sender.SetSuspended(new(0), Media.RtpTransport.RtpSuspendReason.PeerRequest, true);
         await rig.RunAsync(50);
         Assert.False(rig.Half.IsSendPaused);
         Assert.Equal([true, false, true, false], rig.PausesTold);
 
         rig.Sender.UpdateEncodings(static encoding => encoding with { Active = false });
-        rig.Sender.SetSuspended(0, Media.RtpTransport.RtpSuspendReason.PeerRequest, false);
+        rig.Sender.SetSuspended(new(0), Media.RtpTransport.RtpSuspendReason.PeerRequest, false);
         rig.Sender.UpdateEncodings(static encoding => encoding with { Active = true });
         await rig.RunAsync(50);
         Assert.True(rig.Half.IsSendPaused);

@@ -164,7 +164,7 @@ public sealed partial class LiveKitVideoTests
         Assert.True(everyone.Video.Outbound.TryWrite(Picture(5, 640, 360)));
         LiveKitLocalTrack picture = await PublishedAsync(sfu, (await sfu.NextAsync(r => r.AddTrack is { Type: TrackType.Video })).AddTrack!.Cid);
         await sfu.SendAsync(Qualities(picture.Sid, 0b001));
-        await CallsHarness.EventuallyAsync(() => picture.Sender.IsSuspended(1), "The large size stayed on.");
+        await CallsHarness.EventuallyAsync(() => picture.Sender.IsSuspended(new(1)), "The large size stayed on.");
 
         sfu.Session.Abort();
         await CallsHarness.EventuallyAsync(() => everyone.State == CallState.Disconnected, "The broadcast did not become disconnected.");
@@ -176,7 +176,7 @@ public sealed partial class LiveKitVideoTests
         SyncState sync = (await sfu.NextAsync(r => r.SyncState is not null)).SyncState!;
         Assert.Contains(sync.PublishTracks, t => t.Track!.Sid == picture.Sid);
         Assert.Equal(2, sfu.AddedTracks.Count(add => add.Name == LiveKitRoomBroadcast.TrackName));
-        Assert.True(picture.Sender.IsSuspended(1));
+        Assert.True(picture.Sender.IsSuspended(new(1)));
     }
 
     private static Task PermittedAsync(ScriptedSfu sfu, string identity, string cid) => CallsHarness.EventuallyAsync(

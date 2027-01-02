@@ -554,7 +554,7 @@ public sealed partial class RtpTransport
                 continue;
             }
 
-            var buffer = default(RtpEncodingAllocationBuffer);
+            var buffer = default(RtpLayerAllocationBuffer);
             int encodings = 0;
             foreach (EncodingAllocation entry in result)
             {
@@ -564,7 +564,7 @@ public sealed partial class RtpTransport
                 }
 
                 bool pause = entry.Paused || (cutActive && sender.Kind != RtpMediaKind.Audio);
-                buffer[entry.EncodingIndex] = new RtpEncodingAllocation(pause ? 0 : entry.Bitrate, pause);
+                buffer[entry.EncodingIndex] = new RtpLayerAllocation(pause ? 0 : entry.Bitrate, pause);
                 encodings = Math.Max(encodings, entry.EncodingIndex + 1);
             }
 

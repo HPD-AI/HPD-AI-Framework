@@ -20,11 +20,11 @@ public readonly record struct Vp8EncoderSettings
     /// <summary>Gets the threads the encoder is to use, at least one.</summary>
     public required int Threads { get; init; }
 
-    /// <summary>Gets the starting target bitrate in bit/s.</summary>
-    public required long Bitrate { get; init; }
+    /// <summary>Gets the rates to start with, for the layers of <see cref="ScalabilityMode"/>.</summary>
+    public required VideoEncoderRates Rates { get; init; }
 
-    /// <summary>Gets the starting frame rate in frames per second.</summary>
-    public required double FrameRate { get; init; }
+    /// <summary>Gets the scalability mode.</summary>
+    public VideoScalabilityMode ScalabilityMode { get; init; }
 
     /// <summary>Gets what the video shows.</summary>
     public VideoContentHint ContentHint { get; init; }
@@ -66,21 +66,22 @@ public readonly ref struct Vp8EncodedPacket
 public interface IVp8EncoderProvider : IDisposable
 {
     /// <summary>Changes the rate targets, from the next frame on.</summary>
-    /// <param name="bitrate">The target in bit/s.</param>
-    /// <param name="frameRate">The frame rate in frames per second.</param>
-    VideoCodecStatus SetRates(long bitrate, double frameRate);
+    /// <param name="rates">The rates, for as many layers as the encoder was created with.</param>
+    VideoCodecStatus SetRates(in VideoEncoderRates rates);
 
     /// <summary>Encodes one frame of the configured size.</summary>
     /// <param name="frame">A valid I420 or NV12 frame.</param>
     /// <param name="presentationTime">The frame's time in 90 kHz ticks, increasing from call to call.</param>
     /// <param name="duration">The frame's duration in 90 kHz ticks.</param>
     /// <param name="forceKeyFrame">Whether the frame is to be a keyframe.</param>
+    /// <param name="step">What the frame is to refer to and to be kept for. An encoder without temporal layers does not use it.</param>
     /// <param name="packet">The compressed frame, on success.</param>
     VideoCodecStatus Encode(
         in VideoFrameView frame,
         long presentationTime,
         uint duration,
         bool forceKeyFrame,
+        in VideoTemporalStep step,
         out Vp8EncodedPacket packet);
 }
 

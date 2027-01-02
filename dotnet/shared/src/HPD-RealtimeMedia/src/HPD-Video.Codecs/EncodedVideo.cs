@@ -13,21 +13,12 @@ namespace HPD.Video.Codecs;
 public readonly record struct VideoLayerIds(byte SpatialId, byte TemporalId, bool LayerSync);
 
 /// <summary>
-/// The VP8 facts of an encoded frame that its payload descriptor carries (RFC 7741 section 4.2).
+/// The VP8 facts of an encoded frame that its payload descriptor carries (RFC 7741 section 4.2), beside its layers.
 /// </summary>
 public readonly record struct Vp8Info
 {
     /// <summary>Gets a value indicating whether no other frame depends on this one.</summary>
     public bool NonReference { get; init; }
-
-    /// <summary>Gets the temporal level zero index, when the stream has temporal layers.</summary>
-    public byte? Tl0PicIdx { get; init; }
-
-    /// <summary>Gets the temporal layer, when the stream has temporal layers.</summary>
-    public byte? TemporalId { get; init; }
-
-    /// <summary>Gets a value indicating whether the frame depends on the base temporal layer only.</summary>
-    public bool LayerSync { get; init; }
 
     /// <summary>Gets the key frame index, when the encoder sets one.</summary>
     public byte? KeyIndex { get; init; }
@@ -64,7 +55,8 @@ public readonly record struct VideoCodecInfo
 }
 
 /// <summary>
-/// Represents one encoded video frame. For H.264 the data is one Annex B access unit.
+/// Represents one encoded video frame. For H.264 the data is one Annex B access unit. A received picture with several spatial
+/// layers is one frame: the data of its layers one after the other, the lowest first.
 /// </summary>
 public readonly struct EncodedVideoFrame
 {
@@ -91,6 +83,9 @@ public readonly struct EncodedVideoFrame
 
     /// <summary>Gets the frame's layers.</summary>
     public VideoLayerIds Layers { get; init; }
+
+    /// <summary>Gets what the frame refers to, as its encoder said; null when it is not known, as for a received frame.</summary>
+    public VideoFrameDependencies? Dependencies { get; init; }
 
     /// <summary>Gets the codec's own facts about the frame.</summary>
     public VideoCodecInfo CodecInfo { get; init; }

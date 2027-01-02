@@ -24,6 +24,7 @@ public readonly struct RtpIncomingPacket : IDisposable
         ReadOnlyMemory<byte> payload,
         ReadOnlyMemory<byte> extensionData,
         RtpExtensionValues extensions,
+        ReadOnlyMemory<byte> dependencyDescriptor,
         DateTimeOffset arrivalTime,
         bool skipped,
         bool recovered)
@@ -36,6 +37,7 @@ public readonly struct RtpIncomingPacket : IDisposable
         Payload = payload;
         ExtensionData = extensionData;
         Extensions = extensions;
+        DependencyDescriptor = dependencyDescriptor;
         ArrivalTime = arrivalTime;
     }
 
@@ -65,6 +67,9 @@ public readonly struct RtpIncomingPacket : IDisposable
     /// <summary>Gets the header extension values the transport understood (the audio level, when negotiated and present).</summary>
     public RtpExtensionValues Extensions { get; }
 
+    /// <summary>Gets the dependency descriptor of a video packet, unread, or empty when none was negotiated or the packet has none.</summary>
+    public ReadOnlyMemory<byte> DependencyDescriptor { get; }
+
     /// <summary>Gets when the packet arrived, by the transport's <see cref="TimeProvider"/>.</summary>
     public DateTimeOffset ArrivalTime { get; }
 
@@ -87,6 +92,9 @@ internal sealed class RtpPacketLease
     public RtpWireView View { get; set; }
 
     public RtpExtensionValues Extensions { get; set; }
+
+    /// <summary>Where the dependency descriptor lies in <see cref="Buffer"/>.</summary>
+    public (int Offset, int Length) DependencyDescriptor { get; set; }
 
     public DateTimeOffset Arrival { get; set; }
 
@@ -461,7 +469,8 @@ public sealed class RtpReceiver
         Volatile.Write(ref settings, new Settings(parameters.CanReceive, mid, mid is null ? [] : Encoding.UTF8.GetBytes(mid), payloads, [.. parameters.Codecs], rtx, nack, pli, fir));
     }
 
-    internal void Deliver(ReadOnlySpan<byte> packet, in RtpWireView view, RtpExtensionValues extensions, DateTimeOffset arrival, bool isRecovered = false)
+    internal void Deliver(ReadOnlySpan<byte> packet, in RtpWireView view, RtpExtensionValues extensions, ReadOnlySpan<byte> dependencyDescriptor, DateTimeOffset arrival,
+        bool isRecovered = false)
     {
         RtpPacketLease lease = RentSlot();
         byte[] buffer = ArrayPool<byte>.Shared.Rent(packet.Length);
@@ -470,6 +479,7 @@ public sealed class RtpReceiver
         lease.Length = packet.Length;
         lease.View = view;
         lease.Extensions = extensions;
+        lease.DependencyDescriptor = packet.Overlaps(dependencyDescriptor, out int offset) ? (offset, dependencyDescriptor.Length) : default;
         lease.Arrival = arrival;
         lease.Skipped = false;
         lease.Recovered = isRecovered;
@@ -500,6 +510,7 @@ public sealed class RtpReceiver
         lease.Length = 0;
         lease.View = view;
         lease.Extensions = default;
+        lease.DependencyDescriptor = default;
         lease.Arrival = arrival;
         lease.Skipped = true;
         lease.Recovered = false;
@@ -763,7 +774,7 @@ public sealed class RtpReceiver
             RtpWireView view = lease.View;
             if (lease.Skipped)
             {
-                return new RtpIncomingPacket(lease, lease.Version, view.ToHeader(), ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, default, lease.Arrival, skipped: true, recovered: false);
+                return new RtpIncomingPacket(lease, lease.Version, view.ToHeader(), ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty, default, ReadOnlyMemory<byte>.Empty, lease.Arrival, skipped: true, recovered: false);
             }
 
             byte[] buffer = lease.Buffer!;
@@ -774,6 +785,7 @@ public sealed class RtpReceiver
                 buffer.AsMemory(view.PayloadOffset, view.PayloadLength),
                 view.ExtensionLength > 0 ? buffer.AsMemory(view.ExtensionOffset, view.ExtensionLength) : ReadOnlyMemory<byte>.Empty,
                 lease.Extensions,
+                buffer.AsMemory(lease.DependencyDescriptor.Offset, lease.DependencyDescriptor.Length),
                 lease.Arrival,
                 skipped: false,
                 recovered: lease.Recovered);

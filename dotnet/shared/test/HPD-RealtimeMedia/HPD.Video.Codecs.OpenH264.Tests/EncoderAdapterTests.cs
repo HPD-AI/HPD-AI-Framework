@@ -229,16 +229,16 @@ public sealed class EncoderAdapterTests
     {
         OpenH264Encoder encoder = Configured();
         FakeEncoderProvider native = providers.Encoders[0];
-        encoder.SetRates(VideoEncoderRates.SingleLayer(500_000, 15));
+        encoder.SetRates(new VideoEncoderRates(500_000, 15));
         Assert.Null(native.Rates);
         encoder.Encode(Frame(), sink);
         Assert.Equal((500_000, 15.0), native.Rates);
 
-        encoder.SetRates(VideoEncoderRates.SingleLayer(1, 1000));
+        encoder.SetRates(new VideoEncoderRates(1, 1000));
         encoder.Encode(Frame(1), sink);
         Assert.Equal((30_000, 30.0), native.Rates);
 
-        encoder.SetRates(VideoEncoderRates.SingleLayer(long.MaxValue, double.NaN));
+        encoder.SetRates(new VideoEncoderRates(long.MaxValue, double.NaN));
         encoder.Encode(Frame(2), sink);
         Assert.Equal((240_000_000, 30.0), native.Rates);
     }
@@ -247,7 +247,7 @@ public sealed class EncoderAdapterTests
     public void Rates_StayWithinTheNegotiatedLevelAndPeerBitrate()
     {
         OpenH264Encoder encoder = Configured(TestData.Configuration(1280, 720, asymmetry: false));
-        encoder.SetRates(VideoEncoderRates.SingleLayer(100_000_000, 30));
+        encoder.SetRates(new VideoEncoderRates(100_000_000, 30));
         encoder.Encode(Frame(0, 1280, 720), sink);
         Assert.Equal(14_000_000, providers.Encoders[0].Rates!.Value.Bitrate);
 
@@ -274,7 +274,7 @@ public sealed class EncoderAdapterTests
         OpenH264Encoder encoder = Configured();
         var counting = new CountingSink();
         VideoFrame frame = Frame();
-        var rates = VideoEncoderRates.SingleLayer(400_000, 30);
+        var rates = new VideoEncoderRates(400_000, 30);
         for (int i = 0; i < 100; i++)
         {
             encoder.SetRates(rates);

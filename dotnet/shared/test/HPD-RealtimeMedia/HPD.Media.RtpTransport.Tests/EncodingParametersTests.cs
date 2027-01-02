@@ -184,21 +184,31 @@ public sealed class EncodingParametersTests
                 () => sender.GetStatistics(index),
                 () => sender.CurrentEncoding(index),
                 () => sender.RetransmittedBitrate(index),
-                () => sender.SetSuspended(index, RtpSuspendReason.Processor, true),
-                () => sender.IsSuspended(index)
+                () => sender.SetSuspended(new(index), RtpSuspendReason.Processor, true),
+                () => sender.IsSuspended(new(index))
             ];
             Assert.All(members, static member => Assert.Throws<ArgumentOutOfRangeException>(member));
         }
     }
 
     [Fact]
-    public async Task Refusal_ScalabilityMode_IsNotSupported_OnAnyEncoding()
+    public async Task AScalabilityMode_IsTakenForVideoOfOneSize_AndElseRefusedWithTheReason()
     {
         await using RtpTransport transport = NewTransport();
 
         NotSupportedException error = Assert.Throws<NotSupportedException>(() => AddAudio(transport, new RtpEncodingParameters { ScalabilityMode = "L1T2" }));
+        Assert.Equal("Audio has no scalability mode.", error.Message);
 
-        Assert.Equal("scalability modes are not supported", error.Message);
+        foreach (string mode in new[] { "L1T1", "L1T2", "L1T3" })
+        {
+            Assert.Equal(mode, AddVideo(transport, new RtpEncodingParameters { ScalabilityMode = mode }).GetParameters().Encodings[0].ScalabilityMode);
+        }
+
+        foreach (string mode in new[] { "L3T3_KEY", "L2T1", "S3T3", "l1t2", "" })
+        {
+            error = Assert.Throws<NotSupportedException>(() => AddVideo(transport, new RtpEncodingParameters { ScalabilityMode = mode }));
+            Assert.Contains($"'{mode}'", error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -338,7 +348,7 @@ public sealed class EncodingParametersTests
         NotSupportedException error = Assert.Throws<NotSupportedException>(() =>
             sender.SetParameters(parameters with { Encodings = [parameters.Encodings[0] with { ScalabilityMode = "L1T3" }] }));
 
-        Assert.Equal("scalability modes are not supported", error.Message);
+        Assert.Equal("Audio has no scalability mode.", error.Message);
     }
 
     [Fact]
