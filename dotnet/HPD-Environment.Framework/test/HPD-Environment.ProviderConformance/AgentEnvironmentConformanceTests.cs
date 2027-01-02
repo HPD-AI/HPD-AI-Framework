@@ -255,6 +255,67 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
     }
 
+    /// <summary>An agent changes a script and starts it, or a file that nobody else may read.</summary>
+    [SkippableTheory]
+    [InlineData("run.sh", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute)]
+    [InlineData("secret.txt", UnixFileMode.UserRead | UnixFileMode.UserWrite)]
+    [InlineData("fixed.txt", UnixFileMode.UserRead)]
+    public async Task AFileThatIsChanged_KeepsItsRights(string name, UnixFileMode rights)
+    {
+        Skip.If(OperatingSystem.IsWindows(), "Windows has other rights.");
+        RequireProvider();
+        string file = Path.Combine(Project, name);
+        File.WriteAllText(file, "before");
+        File.SetUnixFileMode(file, rights);
+        await using var session = await OpenAsync(Create(Project));
+        var files = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Files!;
+        var path = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), name);
+        var read = await files.Store.ReadTextAsync(path, new WorkspaceTextReadOptions());
+
+        foreach (string text in (string[])["any", "checked"])
+        {
+            var written = await files.Store.WriteTextAsync(path, text, text == "any" ? new() : new() { ExpectedVersion = (await files.Store.GetInfoAsync(path))!.Version });
+
+            Assert.True(written.Outcome == WorkspaceMutationOutcome.Succeeded, $"{written.Outcome} {written.Message}");
+            Assert.Equal(rights, File.GetUnixFileMode(file));
+            Assert.Equal(text, File.ReadAllText(file));
+        }
+
+        Assert.Equal("before", read!.Content);
+        Assert.Single(Directory.GetFiles(Project, name + "*"));
+    }
+
+    /// <summary>More than a pipe holds, to a program that reads it, one that ends and one that does neither.</summary>
+    [SkippableFact]
+    public async Task ACommandGetsItsInput_AndNeedNotReadIt()
+    {
+        RequireSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!;
+        bool windows = commands.Platform?.OperatingSystem == "windows";
+        byte[] input = new byte[1_000_000];
+        Array.Fill(input, (byte)'a');
+        input[^1] = (byte)'\n';
+
+        var reads = await StartAsync(windows ? ["cmd.exe", "/d", "/c", "find /c \"zzz\""] : ["/bin/sh", "-c", "wc -c"], null);
+        var ends = await StartAsync(windows ? ["cmd.exe", "/d", "/c", "exit 0"] : ["/bin/sh", "-c", "exit 0"], null);
+        var waits = await StartAsync(windows ? ["ping.exe", "-n", "60", "127.0.0.1"] : ["/bin/sh", "-c", "exec sleep 60"], TimeSpan.FromSeconds(2));
+
+        if (!windows)
+            Assert.Equal("1000000", Encoding.UTF8.GetString(reads.Output.Stdout.CapturedBytes.Span).Trim());
+        Assert.Equal(ProcessCompletionKind.Completed, ends.CompletionKind);
+        Assert.Equal(ProcessCompletionKind.TimedOut, waits.CompletionKind);
+
+        async Task<ProcessInvocationResult> StartAsync(string[] command, TimeSpan? timeout) => await commands.Processes.RunAsync(new ProcessInvocationSpec
+        {
+            Target = commands.Target,
+            Isolation = commands.Isolation,
+            Command = new ProcessCommandSpec { FileName = command[0], Arguments = command[1..] },
+            Io = new ProcessIoSpec { StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.InlineBytes, InlineBytes = input } },
+            Policy = ProcessInvocationPolicy.Default with { Timeout = timeout },
+        }).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     [SkippableFact]
     public async Task AFolderThatWasNotGranted_CannotBeReachedWithAFileToolOrACommand()
     {

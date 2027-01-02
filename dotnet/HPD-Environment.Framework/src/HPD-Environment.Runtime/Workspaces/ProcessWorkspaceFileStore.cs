@@ -268,7 +268,12 @@ internal sealed class ProcessWorkspaceFileStore
                 $"mkdir -p {Quote(directory)}; " +
                 $"trap 'rm -f {Quote(temporary)}' EXIT; " +
                 Base64DecodeShellFunction() +
+                // The new file takes the old one's rights, and is private until then.
+                $"rights=; if [ -f {Quote(target)} ]; then " +
+                $"rights=$(stat -c %a {Quote(target)} 2>/dev/null || stat -f %Lp {Quote(target)}); rights=${{rights#${{rights%???}}}}; " +
+                $"(umask 077; : > {Quote(temporary)}); fi; " +
                 $"decode_base64 > {Quote(temporary)}; " +
+                $"[ -z \"$rights\" ] || chmod \"$rights\" {Quote(temporary)}; " +
                 $"mv -f {Quote(temporary)} {Quote(target)}; " +
                 "trap - EXIT";
             ProcessRunResult result = await RunAsync(
