@@ -17,9 +17,9 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 ///
 /// Key behaviors:
 /// 1. ScoreThreadAsync with missing thread → ArgumentException.
-/// 2. ScoreThreadAsync with one turn → one ReportCase.
-/// 3. ScoreThreadAsync with N turns → N ReportCases.
-/// 4. Evaluator result propagates into ReportCase.EvaluationResult.
+/// 2. ScoreThreadAsync with one turn → one run.
+/// 3. ScoreThreadAsync with N turns → N runs.
+/// 4. Evaluator result propagates into CaseRun.Checks.
 /// 5. With IScoreStore → scores are persisted.
 /// 6. ForceRescore=false (default) → already-scored turns skipped.
 /// 7. ForceRescore=true → turns rescored regardless.
@@ -44,7 +44,7 @@ public sealed class RetroactiveScorerTests
     }
 
     [Fact]
-    public async Task ScoreThread_OneTurn_OneReportCase()
+    public async Task ScoreThread_OneTurn_OneRun()
     {
         var store = new FakeSessionStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
@@ -57,11 +57,11 @@ public sealed class RetroactiveScorerTests
             store, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")]);
 
-        report.Cases.Should().ContainSingle("one turn in thread → one report case");
+        report.Runs.Should().ContainSingle("one turn in thread → one run");
     }
 
     [Fact]
-    public async Task ScoreThread_TwoTurns_TwoReportCases()
+    public async Task ScoreThread_TwoTurns_TwoRuns()
     {
         var store = new FakeSessionStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
@@ -76,11 +76,11 @@ public sealed class RetroactiveScorerTests
             store, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")]);
 
-        report.Cases.Should().HaveCount(2);
+        report.Runs.Should().HaveCount(2);
     }
 
     [Fact]
-    public async Task ScoreThread_EvaluatorResult_InReportCase()
+    public async Task ScoreThread_EvaluatorResult_InTheRun()
     {
         var store = new FakeSessionStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
@@ -93,9 +93,8 @@ public sealed class RetroactiveScorerTests
             store, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score", pass: true)]);
 
-        var @case = report.Cases.Single();
-        @case.EvaluationResult.Metrics.Should().ContainKey("Score");
-        var metric = @case.EvaluationResult.Metrics["Score"] as BooleanMetric;
+        var run = report.Runs.Single();
+        var metric = run.Checks.Single(check => check.CheckId == "Score").Metric as BooleanMetric;
         metric!.Value.Should().BeTrue();
     }
 
@@ -110,7 +109,7 @@ public sealed class RetroactiveScorerTests
             store, "sess-1", "b1",
             [new StubDeterministicEvaluator("Score")]);
 
-        report.Cases.Should().BeEmpty("empty thread has no turns to score");
+        report.Runs.Should().BeEmpty("empty thread has no turns to score");
     }
 
     // ── IScoreStore integration ────────────────────────────────────────────────
@@ -236,8 +235,8 @@ public sealed class RetroactiveScorerTests
             sessionStore, "sess-1", "b1", "b2",
             [new StubDeterministicEvaluator("Score")]);
 
-        comparison.Thread1Report.Cases.Should().ContainSingle();
-        comparison.Thread2Report.Cases.Should().ContainSingle();
+        comparison.Thread1Report.Runs.Should().ContainSingle();
+        comparison.Thread2Report.Runs.Should().ContainSingle();
     }
 
     [Fact]

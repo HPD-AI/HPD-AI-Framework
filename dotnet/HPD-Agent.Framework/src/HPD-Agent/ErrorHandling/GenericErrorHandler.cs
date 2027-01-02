@@ -73,8 +73,14 @@ public class GenericErrorHandler : IProviderErrorHandler
     internal static HPD.Environment.Contracts.AgentEnvironmentException? OfEnvironment(Exception? exception)
     {
         for (; exception is not null; exception = exception.InnerException)
+        {
             if (exception is HPD.Environment.Contracts.AgentEnvironmentException environment)
                 return environment;
+            // Several hooks can fail at once, and the environment's need not be the first.
+            if (exception is AggregateException several)
+                return several.InnerExceptions.Select(OfEnvironment).FirstOrDefault(static error => error is not null);
+        }
+
         return null;
     }
 

@@ -54,6 +54,31 @@ public class UndeclaredEnvironmentAnalyzerTests
         Assert.Contains("inside.", Assert.Single(found).Location.SourceTree!.GetText().ToString(found[0].Location.SourceSpan));
     }
 
+    [Fact]
+    public async Task TheAttributeOfAClassInsideIt_SaysNothingOfTheHarness() => Assert.Single(await AnalyzeAsync("""
+        public class Tools
+        {
+            [AIFunction] public string Run(FunctionExecutionContext context) => Inside.Where(context);
+            [UsesEnvironment(EnvironmentFeatureIds.Files)]
+            private class Inside { internal static string Where(FunctionExecutionContext inside) => inside.Environment.Sandbox; }
+        }
+        """));
+
+    [Fact]
+    public async Task AHarnessThatUsesItOnlyInAnAbstractBase_IsWarned()
+    {
+        var warning = Assert.Single(await AnalyzeAsync("""
+            public abstract class Shared
+            {
+                [AIFunction] public string Where(FunctionExecutionContext context) => context.Environment.Sandbox;
+            }
+            public abstract class Between : Shared;
+            public class Tools : Between;
+            [UsesEnvironment(EnvironmentFeatureIds.Files)] public class Files : Between;
+            """));
+        Assert.Contains("'Tools'", warning.GetMessage());
+    }
+
     private static string Harness(string attribute, string body) =>
         $$"""
         {{attribute}}public class Tools

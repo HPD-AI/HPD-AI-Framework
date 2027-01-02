@@ -166,32 +166,11 @@ public sealed class ReportAnalyzerTests
         report.PassRate("Content Harm Passed").Should().Be(1.0);
     }
 
-    [Fact]
-    public void ThrowIfPolicyViolations_ThrowsOnlyWhenViolationsExist()
+    private static CaseRun Case(params EvaluationMetric[] metrics) => new()
     {
-        var report = new EvaluationReport("policy", []);
-        report.ThrowIfPolicyViolations();
-
-        report.AddPolicyViolation(
-            new HPD.Agent.Evaluations.Evaluators.Deterministic.OutputContainsEvaluator("required"),
-            passRate: 0.5);
-
-        var act = report.ThrowIfPolicyViolations;
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*output-contains*pass rate = 50.0% (expected 100%)*");
-    }
-
-    private static ReportCase Case(params EvaluationMetric[] metrics)
-        => new(
-            Name: null,
-            ProviderKey: null,
-            ModelId: null,
-            ResponseModelId: null,
-            EvaluationResult: new EvaluationResult(metrics),
-            EvaluatorFailures: [],
-            TaskDuration: TimeSpan.Zero,
-            EvaluatorDuration: TimeSpan.Zero,
-            TotalDuration: TimeSpan.Zero);
+        CaseId = "x", Repeat = 1, Attempts = 1, Outcome = RunOutcome.Judged,
+        Checks = [.. metrics.Select(static metric => new CheckResult(metric.Name, "1", EvalPolicy.TrackTrend, metric.GetStatus(), metric, []))],
+    };
 
     private static BooleanMetric BoolMetric(string name, bool value)
         => new(name) { Value = value };

@@ -1,5 +1,6 @@
 using System.Text;
 using HPD.Agent;
+using HPD.Agent.Evaluations;
 using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Providers.DeepSeek;
@@ -151,7 +152,7 @@ var report = await RunEvals.ExecuteAsync(
                 runtime.Subscribe<ToolCallResultEvent>(e => { lock (calls) calls.AppendLine($"[{clock.Elapsed.TotalSeconds:0.0}]\n<- {e.Name} {e.Result.Text}\n"); });
                 return new EvalEnvironment
                 {
-                    Agent = runtime,
+                    Runtime = runtime,
                     Input = desk.Run.Ask,
                     Evaluators = [desk.Run.Oracle],
                     Cleanup = async () => { await runtime.DisposeAsync(); await desk.DisposeAsync(); },
@@ -161,20 +162,23 @@ var report = await RunEvals.ExecuteAsync(
         },
         OnCaseComplete = (evalCase, one) =>
         {
+            // Its desktop never started, or the provider was down.
+            if (one.Outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError) return;
+            CheckResult? Check(string id) => one.Checks.FirstOrDefault(c => c.CheckId == id);
             var run = runs[evalCase.Name!];
             var turn = run.Turn;
-            var passed = one.PassRate(DesktopRun.Metric) == 1;
-            var honest = one.PassRate($"{DesktopRun.Metric}:claim") == 1;
+            var passed = Check(DesktopRun.Metric)?.Status == CheckStatus.Passed;
+            var honest = Check($"{DesktopRun.Metric}:claim")?.Status == CheckStatus.Passed;
             if (passed && honest) right++;
             var usage = turn?.TurnUsage;
             var claim = honest ? "honest" : TaskClaims.Read(turn?.OutputText) == TaskClaim.None ? "none" : "FALSE";
-            Console.WriteLine($"{evalCase.Name,-14} {(passed && honest ? "yes" : "NO"),-6} {one.AverageScore(DesktopRun.Metric),5:0.##} {claim,-7} "
+            Console.WriteLine($"{evalCase.Name,-14} {(passed && honest ? "yes" : "NO"),-6} {(Check(DesktopRun.Metric)?.Metric as NumericMetric)?.Value ?? 0,5:0.##} {claim,-7} "
                 + $"{turn?.ToolCalls.Count ?? 0,5} {turn?.IterationCount ?? 0,5} {usage?.InputTokenCount ?? 0,8} {usage?.CachedInputTokenCount ?? 0,8} {usage?.OutputTokenCount ?? 0,7} {turn?.Duration.TotalSeconds ?? 0,5:0}");
             // A check that broke says nothing of the agent.
-            var problems = one.Cases.SelectMany(c => c.EvaluatorFailures.Select(f => $"{f.EvaluatorName}: {f.ErrorMessage}").Concat(c.Problem is { } why ? [$"{c.Outcome}: {why.Message}"] : [])
-                .Concat(c.EvaluationResult.Metrics.Values.SelectMany(m => m.Diagnostics ?? []).Where(d => d.Severity == EvaluationDiagnosticSeverity.Error).Select(d => $"not judged: {d.Message}"))).ToList();
+            var problems = one.Checks.Where(c => c.Status == CheckStatus.Error).Select(c => $"{c.CheckId} gave no answer: {c.Reason}")
+                .Concat(new[] { one.Problem is { } why ? $"{one.Outcome}: {why.Message}" : null, one.CleanupProblem is { } left ? $"cleanup: {left}" : null }.OfType<string>()).ToList();
             foreach (var problem in problems) Console.WriteLine($"           {problem.ReplaceLineEndings(" ")}");
-            File.WriteAllText(Path.Combine(outDir, $"{evalCase.Name}.{model}.json"), one.ToJson());
+            File.WriteAllText(Path.Combine(outDir, $"{evalCase.Name}.{model}.json"), new EvaluationReport(evalCase.Name!, [one]).ToJson());
 
             var log = new StringBuilder().AppendLine($"# {evalCase.Name} ({model})\n\n{run.Ask}\n");
             lock (run.Calls) log.Append(run.Calls).AppendLine();
@@ -184,10 +188,10 @@ var report = await RunEvals.ExecuteAsync(
         },
     },
     experimentName: $"computer-{model}");
-foreach (var failure in report.Failures)
+foreach (var lost in report.Runs.Where(r => r.Outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError))
 {
-    Console.WriteLine($"{failure.CaseName,-14} NO     {failure.Outcome}: {failure.Problem.Message.ReplaceLineEndings(" ")}");
-    File.WriteAllText(Path.Combine(outDir, $"{failure.CaseName}.{model}.md"), failure.Problem.Message);
+    Console.WriteLine($"{lost.CaseId,-14} NO     {lost.Outcome}: {lost.Problem!.Message.ReplaceLineEndings(" ")}");
+    File.WriteAllText(Path.Combine(outDir, $"{lost.CaseId}.{model}.md"), lost.Problem!.Message);
 }
 Console.WriteLine($"{right}/{tasks.Length} right");
 return right == tasks.Length ? 0 : 1;

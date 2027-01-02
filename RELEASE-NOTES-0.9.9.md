@@ -26,7 +26,8 @@ HPD-Agent 0.9.9 continues pre-1.0 development. It changes the public API, the ru
    // 0.9.8: new AgentRuntimeBuilder().WithSandbox(...)
    var runtime = await new AgentRuntimeBuilder()
        .WithEnvironment(new LocalEnvironment("."))
-       .AddAgent("coder", new AgentConfig().WithToolHarness<CodingToolHarness>())
+       .WithPermissions()
+       .AddAgent("coder", new AgentConfig().WithToolHarness<CodingToolHarness>(), isDefault: true)
        .AddAgent("reviewer", new AgentConfig().WithToolHarness<CodingToolHarness>()
            .UseEnvironment(e => e.Files(readOnly: true).Commands(false)))
        .BuildAsync();
@@ -56,7 +57,7 @@ HPD-Agent 0.9.9 continues pre-1.0 development. It changes the public API, the ru
 10. **Rewrite graph conditions** as expressions (`Edge.When`, in files `when`). A condition that cannot be evaluated stops the run and is no longer taken as false.
 11. **Keep workflow and agent permissions apart.** A workflow's shared run settings refuse the `security` section.
 12. **Check filters for user messages.** A message written with `AppendUserMessageAsync` runs no turn hooks; check it in `BeforeInputAsync`. Notifications have the `User` role and the source `BackgroundNotification`: check `GetSource()`, not the role, for what the user said.
-13. **Run your evaluations again.** A batch that was green can now report violations. Metrics are named by the ids of `EvaluatorCatalog` (`tool-was-called:search`), dataset files use the same ids, and a number that nobody called good or bad no longer passes from 0.5 on: say `AtLeast(0.7)` or `AtMost(...)`. Two checks of one run with the same name are refused; `As` names one. Runs that were not tested, such as when a sandbox did not start, fail the gate unless `AllowedInfrastructureErrors` allows a share of them. `HallucinationEvaluator` passes when nothing is contradicted; it was the wrong way round.
+13. **Run your evaluations again.** A batch that was green can now report violations. Metrics are named by the ids of `EvaluatorCatalog` (`tool-was-called:search`), dataset files use the same ids, and a number that nobody called good or bad no longer passes from 0.5 on: say `AtLeast(0.7)` or `AtMost(...)`. Two checks of one run with the same name are refused; `As` names one. Runs that were not tested, such as when a sandbox did not start, fail the gate unless `AllowedInfrastructureErrors` allows a share of them. `HallucinationEvaluator` passes when nothing is contradicted; it was the wrong way round. A report has one list, `Runs`, in place of `Cases` and `Failures`, and `ThrowIfFailed()` replaces `ThrowIfPolicyViolations()`. `EvalEnvironment.Agent` is `Runtime`. Stored scores and live evaluation change once more in the next version.
 14. **Update calls.** `AudioBridge` is `CallBridge`. `WebRtcCall` descriptions are `WebRtcCallDescription` with named sections. `RtpSender` members are per encoding, and `SendAsync` is `Send`. `CallAudio.CanReceive` and `CanSend` are `CallAudio.State`. LiveKit's `PublishAudioTrackAsync` is `PublishTrackAsync`, and its subscriptions are `LiveKitRoomOptions.Subscriptions`. In the TypeScript client `track` gives `{ kind, stream }`, and `stats()` has `audio`, `video` and `screen`.
 15. **Allow commands again.** Commands allowed for good are saved with the names of their environment and sandbox. Rules saved by 0.9.8 no longer match.
 

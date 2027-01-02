@@ -13,6 +13,20 @@ internal sealed class BatchEvalCaptureMiddleware : IAgentMiddleware
 
     public Task<TurnEvaluationContext> Captured => _captured.Task;
 
+    private volatile bool _modelWasCalled;
+
+    /// <summary>Whether the run got as far as its first call of the model.</summary>
+    public bool ModelWasCalled => _modelWasCalled;
+
+    public IAsyncEnumerable<AgentModelUpdate>? WrapModelTurnStreamingAsync(
+        AgentModelTurnRequest request,
+        Func<AgentModelTurnRequest, IAsyncEnumerable<AgentModelUpdate>> handler,
+        CancellationToken cancellationToken)
+    {
+        _modelWasCalled = true;
+        return null;
+    }
+
     public Task BeforeMessageTurnAsync(
         BeforeMessageTurnContext context,
         CancellationToken cancellationToken)

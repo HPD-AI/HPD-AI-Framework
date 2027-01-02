@@ -9,6 +9,9 @@ namespace HPD.Agent.Evaluations;
 /// <summary>What a metric says of the turn.</summary>
 public enum CheckStatus
 {
+    /// <summary>The run ended before it was asked, such as when the agent crashed.</summary>
+    NotRun,
+
     /// <summary>There was nothing to judge, such as an answer without documents to check it against. It is in no rate.</summary>
     NotApplicable,
 
@@ -72,15 +75,19 @@ public static class EvaluationStatusExtensions
     }
 
     /// <summary>The metrics that keep a check that must pass from it, with why.</summary>
-    internal static IEnumerable<(string Metric, string? Reason)> Violations(this EvaluationResult result)
+    internal static IEnumerable<(string Metric, string? Reason)> Violations(this EvaluationResult result) =>
+        Violations(result.Metrics.Select(static pair => (pair.Key, pair.Value.GetStatus(), pair.Value.WhyNot())));
+
+    /// <summary>The same, of what one evaluator said.</summary>
+    internal static IEnumerable<(string Metric, string? Reason)> Violations(IEnumerable<(string Name, CheckStatus Status, string? Reason)> said)
     {
-        var statuses = result.Metrics.Select(static pair => (pair.Key, pair.Value, Status: pair.Value.GetStatus())).ToList();
-        foreach (var (name, metric, status) in statuses)
+        var statuses = said.ToList();
+        foreach (var (name, status, reason) in statuses)
             if (status is CheckStatus.Failed or CheckStatus.Error)
-                yield return (name, metric.WhyNot());
+                yield return (name, reason);
         // A check that must pass and never says whether it did would always be green.
         if (statuses.Count > 0 && statuses.All(static entry => entry.Status == CheckStatus.Measured))
-            yield return (statuses[0].Key, "it only measures; say what passes with AtLeast or AtMost");
+            yield return (statuses[0].Name, "it only measures; say what passes with AtLeast or AtMost");
     }
 
     internal static string? WhyNot(this EvaluationMetric metric) =>

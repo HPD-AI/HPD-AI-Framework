@@ -149,7 +149,10 @@ public sealed class CheckStatusTests
     [Fact]
     public async Task ARate_IsOfWhatWasSaid_AndACrashCounts()
     {
-        ReportCase Run(EvaluationMetric metric) => new("x", null, null, null, new EvaluationResult(metric), [], default, default, default);
+        CaseRun Run(EvaluationMetric metric) => new()
+        {
+            CaseId = "x", Repeat = 1, Attempts = 1, Outcome = RunOutcome.Judged, Checks = [new CheckResult("m", "1", EvalPolicy.TrackTrend, metric.GetStatus(), metric, [])],
+        };
         var notApplicable = await Of(new HallucinationEvaluator().As("m"), Judge());
         var report = new EvaluationReport("x",
         [
@@ -158,8 +161,8 @@ public sealed class CheckStatusTests
         report.PassRate("m").Should().Be(0.5);
 
         var store = new InMemoryScoreStore();
-        foreach (var run in report.Cases)
-            await store.WriteScoreAsync(new ScoreRecord { Id = Guid.NewGuid().ToString(), EvaluatorName = "m", EvaluatorVersion = "1", Result = run.EvaluationResult, Source = EvaluationSource.Live, SessionId = "s", ThreadId = "t", TurnIndex = 0, AgentName = "a", CreatedAt = DateTimeOffset.UtcNow });
+        foreach (var run in report.Runs)
+            await store.WriteScoreAsync(new ScoreRecord { Id = Guid.NewGuid().ToString(), EvaluatorName = "m", EvaluatorVersion = "1", Result = new EvaluationResult(run.Checks[0].Metric!), Source = EvaluationSource.Live, SessionId = "s", ThreadId = "t", TurnIndex = 0, AgentName = "a", CreatedAt = DateTimeOffset.UtcNow });
         (await store.GetPassRateAsync("m")).Should().Be(0.5);
         (await store.GetFailureRateAsync("m")).Should().Be(0.5);
         (await store.GetFailureRateAsync("nobody")).Should().Be(0);

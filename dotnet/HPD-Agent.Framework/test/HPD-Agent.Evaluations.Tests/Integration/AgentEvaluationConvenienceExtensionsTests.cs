@@ -25,8 +25,8 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
             experimentName: "quick");
 
         report.ExperimentName.Should().Be("quick");
-        report.Cases.Should().HaveCount(2);
-        report.Cases.Select(c => c.Name).Should().BeEquivalentTo(["case-1", "case-2"]);
+        report.Runs.Should().HaveCount(2);
+        report.Runs.Select(c => c.CaseId).Should().BeEquivalentTo(["case-1", "case-2"]);
         report.PassRate("output-contains").Should().Be(1.0);
     }
 
@@ -46,8 +46,8 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
             },
             experimentName: "grounded");
 
-        report.Cases.Should().ContainSingle()
-            .Which.EvaluationResult.Metrics.Should().ContainKey("output-contains");
+        report.Runs.Should().ContainSingle()
+            .Which.Checks.Should().Contain(check => check.CheckId == "output-contains");
 
         var records = new List<ScoreRecord>();
         await foreach (var record in store.GetScoresAsync(sessionId: "grounded"))
@@ -66,8 +66,8 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
             "alpha",
             Eval.Contains("response to alpha"));
 
-        report.Cases.Should().ContainSingle()
-            .Which.Name.Should().Be("case-1");
+        report.Runs.Should().ContainSingle()
+            .Which.CaseId.Should().Be("case-1");
         report.PassRate("output-contains").Should().Be(1.0);
     }
 

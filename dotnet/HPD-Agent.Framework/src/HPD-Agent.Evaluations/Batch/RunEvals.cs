@@ -53,9 +53,16 @@ public class RunEvalsOptions
 
     /// <summary>
     /// The share of runs, from 0 to 1, that may end as <see cref="RunOutcome.InfrastructureError"/> before the gate fails
-    /// (<see cref="EvaluationReport.ThrowIfPolicyViolations"/>). Default: 0, so a run that was not tested is never passed over.
+    /// (<see cref="EvaluationReport.ThrowIfFailed"/>). Default: 0, so a run that was not tested is never passed over.
     /// </summary>
     public double AllowedInfrastructureErrors { get; init; }
+
+    /// <summary>
+    /// How long the agent may work on a run, from when <see cref="RunEvalsOptions{TInput}.PrepareCase"/> is done. Null, the default: as long as
+    /// it takes. A run that is not done by then is <see cref="RunOutcome.AgentFailed"/> once the model was called, and an
+    /// <see cref="RunOutcome.InfrastructureError"/> before. The evaluators are not part of it: judges have a timeout of their own.
+    /// </summary>
+    public TimeSpan? CaseTimeout { get; init; }
 
     /// <summary>Store used when PersistResults is true.</summary>
     public IScoreStore? ScoreStore { get; init; }
@@ -97,10 +104,10 @@ public sealed class RunEvalsOptions<TInput> : RunEvalsOptions
     public Func<EvalCase<TInput>, CancellationToken, Task<EvalEnvironment>>? PrepareCase { get; init; }
 
     /// <summary>
-    /// Called after each case completes with the original typed EvalCase.
-    /// Provides access to input, ground truth, metadata, and version provenance.
+    /// Called after each run, also one that was not tested, with its case and what became of it. What it throws is the run's
+    /// <see cref="CaseRun.CallbackProblem"/> and ends nothing.
     /// </summary>
-    public Action<EvalCase<TInput>, EvaluationReport>? OnCaseComplete { get; init; }
+    public Action<EvalCase<TInput>, CaseRun>? OnCaseComplete { get; init; }
 
     /// <summary>Options used when auto-registering the dataset version.</summary>
     public DatasetRegistrationOptions<TInput>? DatasetRegistrationOptions { get; init; }
@@ -119,7 +126,7 @@ public static class RunEvals
     /// Execute a batch evaluation run.
     /// </summary>
     public static Task<EvaluationReport> ExecuteAsync<TInput>(
-        HPD.Agent.AgentRuntime agent,
+        HPD.Agent.AgentRuntime runtime,
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator>? evaluators = null,
         RunEvalsOptions<TInput>? options = null,
@@ -127,13 +134,13 @@ public static class RunEvals
         CancellationToken ct = default)
         where TInput : notnull
     {
-        ArgumentNullException.ThrowIfNull(agent);
-        return ExecuteCoreAsync(agent, dataset, evaluators ?? [], options ?? new(), experimentName, ct);
+        ArgumentNullException.ThrowIfNull(runtime);
+        return ExecuteCoreAsync(runtime, dataset, evaluators ?? [], options ?? new(), experimentName, ct);
     }
 
     /// <summary>
     /// Execute a batch evaluation run in which every case brings its own agent
-    /// (<see cref="RunEvalsOptions{TInput}.PrepareCase"/> and <see cref="EvalEnvironment.Agent"/>).
+    /// (<see cref="RunEvalsOptions{TInput}.PrepareCase"/> and <see cref="EvalEnvironment.Runtime"/>).
     /// </summary>
     public static Task<EvaluationReport> ExecuteAsync<TInput>(
         Dataset<TInput> dataset,
@@ -150,7 +157,7 @@ public static class RunEvals
     }
 
     private static async Task<EvaluationReport> ExecuteCoreAsync<TInput>(
-        HPD.Agent.AgentRuntime? agent,
+        HPD.Agent.AgentRuntime? runtime,
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<TInput> options,
@@ -161,8 +168,11 @@ public static class RunEvals
         if (options.AllowedInfrastructureErrors is not (>= 0 and <= 1))
             throw new ArgumentOutOfRangeException(nameof(options), $"{nameof(options.AllowedInfrastructureErrors)} is a share from 0 to 1.");
 
+        if (options.CaseTimeout is { } limit && limit <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(options), $"{nameof(options.CaseTimeout)} has to be longer than nothing.");
+
         // An unknown agent id fails here, before any case runs.
-        if (agent is not null) await agent.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
+        if (runtime is not null) await runtime.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
 
         if (options.RegisterDatasetVersion &&
             options.DatasetStore is not null &&
@@ -179,21 +189,12 @@ public static class RunEvals
         var caseInputs = dataset.Cases
             .Select(evalCase => FormatInput(evalCase.Input, options.InputFormatter))
             .ToArray();
-        var cases = new ConcurrentBag<ReportCase>();
-        var failures = new ConcurrentBag<ReportCaseFailure>();
         foreach (var evalCase in dataset.Cases)
-            if (TwiceNamed(CaseEvaluators(allEvaluators, evalCase, environment: null)) is { } twice)
+            if (TwiceNamed(CaseEvaluators(allEvaluators, evalCase, environment: null, options)) is { } twice)
                 throw new ArgumentException($"Case '{evalCase.Name ?? evalCase.CaseId}' has two checks named '{twice}'. Tell them apart with As.", nameof(evaluators));
 
-        var gate = new PolicyGate(options);
-        foreach (var needed in dataset.Cases.SelectMany(evalCase => CaseEvaluators(allEvaluators, evalCase, environment: null)))
-            gate.Need(needed);
-        if (dataset.Cases.Count == 0)
-            foreach (var needed in allEvaluators.Select(static evaluator => new CaseEvaluator(evaluator, evaluator)))
-                gate.Need(needed);
-
-        var judgeConfig = options.JudgeConfig;
-
+        var repeats = Math.Max(1, options.Repeat);
+        var runs = new CaseRun[dataset.Cases.Count * repeats];
         var semaphore = new SemaphoreSlim(Math.Max(1, options.Concurrency));
         var tasks = new List<Task>();
 
@@ -202,43 +203,27 @@ public static class RunEvals
             var evalCase = dataset.Cases[caseIdx];
             var caseInput = caseInputs[caseIdx];
             var caseName = evalCase.Name ?? $"case-{caseIdx}";
+            var caseId = evalCase.CaseId ?? caseName;
 
-            for (int repeatIdx = 0; repeatIdx < Math.Max(1, options.Repeat); repeatIdx++)
+            for (int repeatIdx = 0; repeatIdx < repeats; repeatIdx++)
             {
-                var localCase = evalCase;
                 var localName = options.Repeat > 1 ? $"{caseName}[{repeatIdx}]" : caseName;
-                var localRepeat = repeatIdx;
+                var repeat = repeatIdx + 1;
+                var place = caseIdx * repeats + repeatIdx;
 
                 tasks.Add(Task.Run(async () =>
                 {
                     await semaphore.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        var reportCase = await RunSingleCaseAsync(
-                            agent, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
-                            dataset.DatasetId, dataset.Version,
-                            judgeConfig, options, experimentName, gate, ct).ConfigureAwait(false);
+                        var run = await RunSingleCaseAsync(
+                            new CaseScope(caseId, repeat), runtime, evalCase, caseInput, localName, caseName, allEvaluators,
+                            dataset.DatasetId, dataset.Version, options, experimentName, ct).ConfigureAwait(false);
 
                         // The run is over and was paid for: what the application does with it cannot take it back.
-                        try { options.OnCaseComplete?.Invoke(localCase, new EvaluationReport(localName, [reportCase])); }
-                        catch (Exception ex) when (!ct.IsCancellationRequested)
-                        {
-                            reportCase = reportCase with
-                            {
-                                EvaluatorFailures = [.. reportCase.EvaluatorFailures, new EvaluatorFailure(nameof(options.OnCaseComplete), ex.Message)],
-                            };
-                        }
-
-                        cases.Add(reportCase);
-                    }
-                    catch (RunNotTestedException ex)
-                    {
-                        failures.Add(new ReportCaseFailure(localName, ex.Outcome, ex.Problem));
-                    }
-                    // Nobody asked to stop, so a timeout somewhere ends this run and not the batch.
-                    catch (Exception ex) when (!ct.IsCancellationRequested)
-                    {
-                        failures.Add(new ReportCaseFailure(localName, RunOutcome.InfrastructureError, new(RunProblemCodes.ResultNotStored, ex.Message)));
+                        try { options.OnCaseComplete?.Invoke(evalCase, run); }
+                        catch (Exception ex) when (!ct.IsCancellationRequested) { run = run with { CallbackProblem = ex.Message }; }
+                        runs[place] = run;
                     }
                     finally
                     {
@@ -250,84 +235,81 @@ public static class RunEvals
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        var allCases = cases.ToList();
-        var report = new EvaluationReport(
-            experimentName ?? $"eval-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}",
-            allCases,
-            failures.ToList());
-
-        // Run report-level evaluators
+        var report = new EvaluationReport(experimentName ?? $"eval-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}", runs)
+        {
+            AllowedInfrastructureErrors = options.AllowedInfrastructureErrors,
+        };
         report.Analyses = dataset.ReportEvaluators.SelectMany(re => re.Evaluate(report)).ToList();
-
-        gate.AddViolations(report);
-
         return report;
     }
 
-    /// <summary>A run that ended before the agent could be tested.</summary>
-    private sealed class RunNotTestedException(RunOutcome outcome, RunProblem problem, Exception inner) : Exception(problem.Message, inner)
+    /// <summary>What is known of a run while it goes on.</summary>
+    private sealed class CaseScope(string caseId, int repeat)
     {
-        internal RunOutcome Outcome => outcome;
-        internal RunProblem Problem => problem;
-    }
+        public int Repeat => repeat;
+        public int Attempts { get; set; }
+        public string? AgentId { get; set; }
 
-    /// <summary>The environment a case's current attempt runs in.</summary>
-    private sealed class CaseScope
-    {
+        /// <summary>The environment the current attempt runs in.</summary>
         public EvalEnvironment? Environment { get; set; }
 
-        /// <summary>Cleans up; the error text when that failed, which never replaces the case's own outcome.</summary>
-        public async Task<string?> CloseAsync()
+        /// <summary>The first thing that went wrong with a cleanup, which never replaces the run's own outcome.</summary>
+        public string? CleanupProblem { get; private set; }
+
+        public async Task CloseAsync()
         {
             var environment = Environment;
             Environment = null;
-            if (environment is null) return null;
-            try
-            {
-                await environment.DisposeAsync().ConfigureAwait(false);
-                return null;
-            }
-            catch (Exception ex)
-            {
-                return ex.Message;
-            }
+            if (environment is null) return;
+            try { await environment.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception ex) { CleanupProblem ??= ex.Message; }
         }
+
+        public CaseRun End(RunOutcome outcome, RunProblem? problem, IReadOnlyList<CheckResult> checks, TurnEvaluationContext? turn = null) => new()
+        {
+            CaseId = caseId,
+            Repeat = repeat,
+            Attempts = Attempts,
+            AgentId = AgentId,
+            Outcome = outcome,
+            Problem = problem,
+            Checks = checks,
+            Turn = turn,
+        };
     }
 
-    private static async Task<ReportCase> RunSingleCaseAsync<TInput>(
-        HPD.Agent.AgentRuntime? agent,
+    private static async Task<CaseRun> RunSingleCaseAsync<TInput>(
+        CaseScope scope,
+        HPD.Agent.AgentRuntime? runtime,
         EvalCase<TInput> evalCase,
         string caseInput,
         string caseName,
         string scenarioName,
-        string iterationName,
         IReadOnlyList<IEvaluator> evaluators,
         string? datasetId,
         string? datasetVersion,
-        EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
-        PolicyGate gate,
         CancellationToken ct)
         where TInput : notnull
     {
-        var scope = new CaseScope();
-        ReportCase reportCase;
         try
         {
-            reportCase = await RunCaseInScopeAsync(
-                scope, agent, evalCase, caseInput, caseName, scenarioName, iterationName, evaluators,
-                datasetId, datasetVersion, judgeConfig, options, experimentName, gate, ct).ConfigureAwait(false);
+            var run = await RunCaseInScopeAsync(
+                scope, runtime, evalCase, caseInput, caseName, scenarioName, evaluators,
+                datasetId, datasetVersion, options, experimentName, ct).ConfigureAwait(false);
+            await scope.CloseAsync().ConfigureAwait(false);
+            return run with { CleanupProblem = scope.CleanupProblem };
         }
-        catch
+        // Whatever else goes wrong ends this run and not the batch.
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return scope.End(RunOutcome.InfrastructureError, new(RunProblemCodes.ResultNotStored, ex.Message), []);
+        }
+        finally
         {
             await scope.CloseAsync().ConfigureAwait(false);
-            throw;
         }
-
-        return await scope.CloseAsync().ConfigureAwait(false) is { } problem
-            ? reportCase with { EvaluatorFailures = [.. reportCase.EvaluatorFailures, new EvaluatorFailure("Cleanup", problem)] }
-            : reportCase;
     }
 
     private static async Task<EvalEnvironment> PrepareAsync<TInput>(
@@ -346,21 +328,18 @@ public static class RunEvals
         }
     }
 
-    private static async Task<ReportCase> RunCaseInScopeAsync<TInput>(
+    private static async Task<CaseRun> RunCaseInScopeAsync<TInput>(
         CaseScope scope,
-        HPD.Agent.AgentRuntime? agent,
+        HPD.Agent.AgentRuntime? runtime,
         EvalCase<TInput> evalCase,
         string caseInput,
         string caseName,
         string scenarioName,
-        string iterationName,
         IReadOnlyList<IEvaluator> evaluators,
         string? datasetId,
         string? datasetVersion,
-        EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
-        PolicyGate gate,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -374,60 +353,46 @@ public static class RunEvals
             turnCtx = await ExecuteWithRetryAsync(
                 async () =>
                 {
+                    scope.Attempts++;
                     // A retry starts from a fresh environment: the attempt before may have changed the last one.
                     await scope.CloseAsync().ConfigureAwait(false);
                     if (options.PrepareCase is not null)
                     {
                         scope.Environment = await PrepareAsync(options.PrepareCase, evalCase, ct).ConfigureAwait(false);
-                        if (TwiceNamed(CaseEvaluators(evaluators, evalCase, scope.Environment)) is { } twice)
+                        if (TwiceNamed(CaseEvaluators(evaluators, evalCase, scope.Environment, options)) is { } twice)
                             throw new AgentRunConfigurationException("check_named_twice", "evaluators", $"There are two checks named '{twice}'. Tell them apart with As.");
-                        foreach (var evaluator in scope.Environment.Evaluators)
-                            gate.Need(new CaseEvaluator(evaluator, evalCase));
                         taskStart = DateTimeOffset.UtcNow;
                     }
 
-                    var runtime = scope.Environment?.Agent ?? agent
-                        ?? throw new AgentRunConfigurationException("agent_missing", "agent", "The case's environment has no agent, and the batch was started without one.");
-                    // A wrong id is the mistake of who set the case up. An agent that runs can throw the same exception.
-                    try { evaluated = await runtime.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, ct).ConfigureAwait(false); }
-                    catch (KeyNotFoundException ex) { throw new AgentRunConfigurationException("agent_unknown", "agentId", ex.Message); }
+                    var capture = new BatchEvalCaptureMiddleware();
+                    return await WithinAsync(options.CaseTimeout, () => capture.ModelWasCalled, async inTime =>
+                    {
+                        var own = scope.Environment?.Runtime ?? runtime
+                            ?? throw new AgentRunConfigurationException("agent_missing", "agent", "The case's environment has no agent, and the batch was started without one.");
+                        // A wrong id is the mistake of who set the case up. An agent that runs can throw the same exception.
+                        try { evaluated = await own.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, inTime).ConfigureAwait(false); }
+                        catch (KeyNotFoundException ex) { throw new AgentRunConfigurationException("agent_unknown", "agentId", ex.Message); }
+                        scope.AgentId = evaluated.AgentId;
 
-                    // DisableEvaluators prevents live double-firing.
-                    runConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
-                    runConfig.SuppressEvaluation(EvaluationSuppressionReason.BatchExecution);
-                    if (evalCase.GroundTruth is not null)
-                        runConfig.Ensure().ExecutionState.GroundTruth = evalCase.GroundTruth;
-                    return await RunAgentAndCaptureAsync(runtime, evaluated.AgentId, scope.Environment?.Input ?? caseInput, runConfig, ct).ConfigureAwait(false);
+                        // DisableEvaluators prevents live double-firing.
+                        runConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
+                        runConfig.SuppressEvaluation(EvaluationSuppressionReason.BatchExecution);
+                        if (evalCase.GroundTruth is not null)
+                            runConfig.Ensure().ExecutionState.GroundTruth = evalCase.GroundTruth;
+                        return await RunAgentAndCaptureAsync(own, evaluated.AgentId, scope.Environment?.Input ?? caseInput, runConfig, capture, inTime).ConfigureAwait(false);
+                    }, ct).ConfigureAwait(false);
                 },
                 options.TaskRetryPolicy ?? new ModelRetryConfig { MaxRetries = 1 },
                 // Another agent's environment would show the folders as the run before left them.
-                hasOwnAgent: () => scope.Environment?.Agent is not null,
+                hasOwnAgent: () => scope.Environment?.Runtime is not null,
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Nothing judged it, so its checks passed nothing.
             var (outcome, problem) = RunProblem.From(ex);
-            if (outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError)
-                throw new RunNotTestedException(outcome, problem, ex);
-            // Nothing judged it, so it passed nothing.
-            var unjudged = CaseEvaluators(evaluators, evalCase, scope.Environment);
-            foreach (var evaluator in unjudged)
-                gate.Record(evaluator, result: null, ex.Message);
-            return new ReportCase(
-                caseName,
-                runConfig?.Clients.Chat?.Provider?.Key,
-                runConfig?.Clients.Chat?.ModelName,
-                null,
-                new EvaluationResult(),
-                [],
-                DateTimeOffset.UtcNow - taskStart,
-                TimeSpan.Zero,
-                DateTimeOffset.UtcNow - taskStart)
-            {
-                Outcome = outcome,
-                Problem = problem,
-                UnjudgedMetrics = unjudged.SelectMany(unrun => unrun.Evaluator.EvaluationMetricNames).ToHashSet(StringComparer.Ordinal),
-            };
+            return scope.End(outcome, problem,
+                [.. CaseEvaluators(evaluators, evalCase, scope.Environment, options).SelectMany(CheckResult.NotRun).DistinctBy(static check => check.CheckId)]);
         }
 
         var taskDuration = DateTimeOffset.UtcNow - taskStart;
@@ -454,22 +419,22 @@ public static class RunEvals
             additionalContext.Add(new GroundTruthContext(groundTruth));
 
         var evalStart = DateTimeOffset.UtcNow;
-        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment);
+        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment, options);
 
+        var checks = new IReadOnlyList<CheckResult>[caseEvaluators.Count];
         var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
         var evaluatorJudgeCalls = new IReadOnlyList<JudgeCallRecord>?[caseEvaluators.Count];
-        var evaluatorFailures = new EvaluatorFailure?[caseEvaluators.Count];
         var evaluatorConcurrency = Math.Max(1, options.EvaluatorConcurrency);
         using var evaluatorSemaphore = new SemaphoreSlim(evaluatorConcurrency);
 
-        var evaluatorTasks = caseEvaluators.Select(static check => check.Evaluator).Select((evaluator, index) => Task.Run(async () =>
+        var evaluatorTasks = caseEvaluators.Select((source, index) => Task.Run(async () =>
         {
             await evaluatorSemaphore.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 var output = await RunEvaluatorAsync(
                     evaluated,
-                    evaluator,
+                    source,
                     messages,
                     agentResponse,
                     additionalContext,
@@ -478,16 +443,16 @@ public static class RunEvals
                     datasetId,
                     datasetVersion,
                     runConfig!,
-                    judgeConfig,
                     options,
                     ct).ConfigureAwait(false);
 
                 evaluatorResults[index] = output.Result;
                 evaluatorJudgeCalls[index] = output.JudgeCalls;
+                checks[index] = CheckResult.Of(source, output.Result, output.JudgeCalls);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                evaluatorFailures[index] = new EvaluatorFailure(EvaluationExecutionHelpers.NameOf(evaluator), ex.Message);
+                checks[index] = CheckResult.Of(source, ex);
             }
             finally
             {
@@ -497,65 +462,82 @@ public static class RunEvals
 
         await Task.WhenAll(evaluatorTasks).ConfigureAwait(false);
 
-        for (var index = 0; index < caseEvaluators.Count; index++)
-            gate.Record(caseEvaluators[index], evaluatorResults[index], evaluatorFailures[index]?.ErrorMessage);
-
         var evalDuration = DateTimeOffset.UtcNow - evalStart;
         var evalResults = evaluatorResults.Where(r => r is not null).Cast<EvaluationResult>().ToList();
         var judgeCalls = evaluatorJudgeCalls
             .Where(calls => calls is not null)
             .SelectMany(calls => calls!)
             .ToList();
-        var evalFailures = evaluatorFailures.Where(f => f is not null).Cast<EvaluatorFailure>().ToList();
-        var mergedResult = MergeResults(evalResults);
+        var run = scope.End(RunOutcome.Judged, problem: null, [.. checks.SelectMany(static check => check)], turnCtx);
 
         if (options.PersistResults && options.ScoreStore is not null)
         {
-            await options.ScoreStore.WriteRunAsync(new EvaluationRunRecord
+            try
             {
-                Id = Guid.NewGuid().ToString(),
-                ExecutionName = experimentName ?? "eval",
-                ScenarioName = scenarioName,
-                IterationName = iterationName,
-                CreatedAt = DateTimeOffset.UtcNow,
-                Messages = messages,
-                ModelResponse = agentResponse,
-                EvaluationResult = mergedResult,
-                JudgeCalls = judgeCalls,
-                Tags = BuildRunTags(datasetId, datasetVersion, evalCase),
-                Metadata = evalCase.Metadata is null
-                    ? null
-                    : new Dictionary<string, object>(evalCase.Metadata),
-                Source = EvaluationSource.Test,
-                AgentName = turnCtx.AgentName,
-                SessionId = turnCtx.SessionId,
-                ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
-                ProviderKey = turnCtx.ProviderKey,
-                ModelId = turnCtx.ModelId,
-                ResponseModelId = turnCtx.ResponseModelId,
-                DatasetId = datasetId,
-                DatasetVersion = datasetVersion,
-                CaseId = evalCase.CaseId ?? evalCase.Name,
-                CaseVersion = evalCase.Version,
-                CaseValidFrom = evalCase.ValidFrom,
-                CaseValidTo = evalCase.ValidTo,
-                TaskDuration = taskDuration,
-                EvaluatorDuration = evalDuration,
-                TotalDuration = taskDuration + evalDuration,
-            }, ct).ConfigureAwait(false);
+                await options.ScoreStore.WriteRunAsync(new EvaluationRunRecord
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    ExecutionName = experimentName ?? "eval",
+                    ScenarioName = scenarioName,
+                    IterationName = scope.Repeat.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    Messages = messages,
+                    ModelResponse = agentResponse,
+                    EvaluationResult = MergeResults(evalResults),
+                    JudgeCalls = judgeCalls,
+                    Tags = BuildRunTags(datasetId, datasetVersion, evalCase),
+                    Metadata = evalCase.Metadata is null
+                        ? null
+                        : new Dictionary<string, object>(evalCase.Metadata),
+                    Source = EvaluationSource.Test,
+                    AgentName = turnCtx.AgentName,
+                    SessionId = turnCtx.SessionId,
+                    ThreadId = turnCtx.ThreadId,
+                    TurnIndex = turnCtx.TurnIndex,
+                    ProviderKey = turnCtx.ProviderKey,
+                    ModelId = turnCtx.ModelId,
+                    ResponseModelId = turnCtx.ResponseModelId,
+                    DatasetId = datasetId,
+                    DatasetVersion = datasetVersion,
+                    CaseId = evalCase.CaseId ?? evalCase.Name,
+                    CaseVersion = evalCase.Version,
+                    CaseValidFrom = evalCase.ValidFrom,
+                    CaseValidTo = evalCase.ValidTo,
+                    TaskDuration = taskDuration,
+                    EvaluatorDuration = evalDuration,
+                    TotalDuration = taskDuration + evalDuration,
+                }, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                return run with { Outcome = RunOutcome.InfrastructureError, Problem = new(RunProblemCodes.ResultNotStored, ex.Message) };
+            }
         }
 
-        return new ReportCase(
-            caseName,
-            turnCtx.ProviderKey,
-            turnCtx.ModelId,
-            turnCtx.ResponseModelId,
-            mergedResult,
-            evalFailures,
-            taskDuration,
-            evalDuration,
-            taskDuration + evalDuration);
+        return run;
+    }
+
+    /// <summary>Gives up on <paramref name="work"/> after <paramref name="limit"/>, also when it does not stop on being told to.</summary>
+    private static async Task<T> WithinAsync<T>(TimeSpan? limit, Func<bool> modelWasCalled, Func<CancellationToken, Task<T>> work, CancellationToken ct)
+    {
+        if (limit is not { } longest)
+            return await work(ct).ConfigureAwait(false);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(longest);
+        patience.CancelAfter(longest + TimeSpan.FromSeconds(5));
+        try
+        {
+            var done = await Task.Run(() => work(timeout.Token), ct).WaitAsync(patience.Token).ConfigureAwait(false);
+            // An agent that was told to stop can end its turn without an error, and what it has then is no answer.
+            timeout.Token.ThrowIfCancellationRequested();
+            return done;
+        }
+        catch (Exception) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new CaseTimeoutException(longest, modelWasCalled());
+        }
     }
 
     private static async Task<TurnEvaluationContext> RunAgentAndCaptureAsync(
@@ -563,10 +545,10 @@ public static class RunEvals
         string agentId,
         string input,
         AgentRunConfig runConfig,
+        BatchEvalCaptureMiddleware capture,
         CancellationToken ct)
     {
         var requestId = Guid.NewGuid().ToString();
-        var capture = new BatchEvalCaptureMiddleware();
 
         runConfig.Ensure().ExecutionState.CaptureRequestId = requestId;
         runConfig.RuntimeMiddleware = PrependRuntimeMiddleware(runConfig.RuntimeMiddleware, capture);
@@ -620,7 +602,7 @@ public static class RunEvals
 
     private static async Task<EvaluatorRunOutput> RunEvaluatorAsync<TInput>(
         HPD.Agent.Agent agent,
-        IEvaluator evaluator,
+        CheckSource source,
         IReadOnlyList<ChatMessage> messages,
         ChatResponse agentResponse,
         IReadOnlyList<EvaluationContext> additionalContext,
@@ -629,15 +611,15 @@ public static class RunEvals
         string? datasetId,
         string? datasetVersion,
         AgentRunConfig runConfig,
-        EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions options,
         CancellationToken ct)
         where TInput : notnull
     {
+        var evaluator = source.Evaluator;
         var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
         using var traceScope = EvalTraceContext.Activate(evaluatorName);
 
-        var effectiveJudge = judgeConfig ?? new EvaluationJudgeRunConfig();
+        var effectiveJudge = options.JudgeConfig ?? new EvaluationJudgeRunConfig();
         var chatConfig = EvaluationExecutionHelpers.NeedsJudge(evaluator)
             ? EvaluationExecutionHelpers.BuildChatConfiguration(
                 effectiveJudge,
@@ -693,7 +675,7 @@ public static class RunEvals
                 JudgeDuration = judgeDuration,
                 JudgeCalls = judgeCalls,
                 SamplingRate = 1.0,
-                Policy = ResolvePolicy(evaluator, options),
+                Policy = source.Policy,
                 CreatedAt = DateTimeOffset.UtcNow,
             }, ct).ConfigureAwait(false);
         }
@@ -776,98 +758,23 @@ public static class RunEvals
     }
 
     /// <summary>A name that two checks of one run have, so that one would write over the other; null when there is none.</summary>
-    private static string? TwiceNamed(IEnumerable<CaseEvaluator> evaluators) => evaluators
+    private static string? TwiceNamed(IEnumerable<CheckSource> evaluators) => evaluators
         .SelectMany(static check => check.Evaluator.EvaluationMetricNames).GroupBy(static name => name, StringComparer.Ordinal)
         .FirstOrDefault(static name => name.Count() > 1)?.Key;
 
-    /// <summary>What the gate knows of a batch: what has to judge it, and what that found.</summary>
-    private sealed class PolicyGate(RunEvalsOptions options)
+    private static List<CheckSource> CaseEvaluators<TInput>(
+        IReadOnlyList<IEvaluator> batchEvaluators, EvalCase<TInput> evalCase, EvalEnvironment? environment, RunEvalsOptions options)
+        where TInput : notnull
     {
-        private sealed record Judgement(string Check, object Source, bool Passed, string? Reason);
-
-        private readonly ConcurrentQueue<(string Check, object Source)> _needed = new();
-        private readonly ConcurrentQueue<Judgement> _judgements = new();
-        private readonly ConcurrentQueue<(string Check, object Source)> _heard = new();
-
-        /// <summary>Says that the evaluator has to judge something, whether or not a run gets that far.</summary>
-        internal void Need(CaseEvaluator needed)
-        {
-            if (Metric(needed.Evaluator) is { } metric) _needed.Enqueue((metric, needed.Source));
-        }
-
-        /// <summary>Keeps what the evaluator found. One that gave no result did not pass.</summary>
-        internal void Record(CaseEvaluator from, EvaluationResult? result, string? error)
-        {
-            if (Metric(from.Evaluator) is not { } first)
-                return;
-
-            if (result is null || !result.Metrics.ContainsKey(first))
-                Keep(first, passed: false, error);
-            // Any of its metrics is an answer, whichever comes first.
-            if (result is null || result.Metrics.Values.Any(static metric => metric.GetStatus() != CheckStatus.NotApplicable))
-                _heard.Enqueue((first, from.Source));
-            if (result is null)
-                return;
-
-            // As in live evaluation each metric counts, such as what an oracle says of the agent's claim.
-            var violations = result.Violations().ToList();
-            string? told = null;
-            foreach (var (name, reason) in violations)
-            {
-                // One that only repeats why another failed says nothing new.
-                if (told is null || reason != told)
-                    Keep(name, passed: false, reason);
-                told ??= reason;
-            }
-
-            foreach (var (name, metric) in result.Metrics)
-                if (metric.GetStatus() == CheckStatus.Passed)
-                    Keep(name, passed: true, null);
-
-            void Keep(string name, bool passed, string? why) => _judgements.Enqueue(new Judgement(name, from.Source, passed, why));
-        }
-
-        internal void AddViolations(EvaluationReport report)
-        {
-            var judged = _heard.GroupBy(static answer => answer.Check)
-                .ToDictionary(static check => check.Key, static check => check.Select(static answer => answer.Source).ToHashSet(ReferenceEqualityComparer.Instance));
-            foreach (var check in _needed.Where(need => judged.GetValueOrDefault(need.Check)?.Contains(need.Source) != true).Select(static need => need.Check).Distinct())
-                report.AddPolicyViolation(check, 0, "it judged no run");
-
-            foreach (var check in _judgements.GroupBy(static judgement => judgement.Check).OrderBy(static check => check.Key, StringComparer.Ordinal))
-                if (check.FirstOrDefault(static judgement => !judgement.Passed) is { } failed)
-                    report.AddPolicyViolation(check.Key, (double)check.Count(static judgement => judgement.Passed) / check.Count(), failed.Reason);
-
-            var runs = report.Cases.Count + report.Failures.Count;
-            var refused = report.Failures.Where(static run => run.Outcome != RunOutcome.InfrastructureError).ToList();
-            var unavailable = report.Failures.Where(static run => run.Outcome == RunOutcome.InfrastructureError).ToList();
-            if (report.Cases.Count == 0 || (double)unavailable.Count / runs > options.AllowedInfrastructureErrors)
-                refused.AddRange(unavailable);
-            if (refused.Count > 0)
-                report.AddRunViolation($"{refused.Count} of {runs} runs were not tested: {EvaluationReport.Summarize(refused.Select(static run => run.Problem))}");
-
-            var lost = report.Cases.Where(static run => run.Outcome == RunOutcome.EnvironmentLost).ToList();
-            if (lost.Count > 0)
-                report.AddRunViolation($"{lost.Count} of {runs} runs lost their environment: {EvaluationReport.Summarize(lost.Select(static run => run.Problem!))}");
-        }
-
-        private string? Metric(IEvaluator evaluator) =>
-            ResolvePolicy(evaluator, options) == EvalPolicy.MustAlwaysPass ? evaluator.EvaluationMetricNames.FirstOrDefault() : null;
-
-    }
-
-    /// <summary>An evaluator of a run of a case, and where it is from.</summary>
-    /// <param name="Source">What has to be judged once: the evaluator, or the case for one that is made anew for every run.</param>
-    private sealed record CaseEvaluator(IEvaluator Evaluator, object Source);
-
-    private static List<CaseEvaluator> CaseEvaluators<TInput>(
-        IReadOnlyList<IEvaluator> batchEvaluators, EvalCase<TInput> evalCase, EvalEnvironment? environment)
-        where TInput : notnull =>
+        return
         [
-            .. batchEvaluators.Select(static evaluator => new CaseEvaluator(evaluator, evaluator)),
-            .. (evalCase.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, evaluator)),
-            .. (environment?.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, evalCase)),
+            .. batchEvaluators.Select(evaluator => From(evaluator, evaluator)),
+            .. (evalCase.Evaluators ?? []).Select(evaluator => From(evaluator, evaluator)),
+            .. (environment?.Evaluators ?? []).Select(evaluator => From(evaluator, evalCase)),
         ];
+
+        CheckSource From(IEvaluator evaluator, object origin) => new(evaluator, origin, ResolvePolicy(evaluator, options));
+    }
 
     private static EvalPolicy ResolvePolicy(IEvaluator evaluator, RunEvalsOptions options)
     {

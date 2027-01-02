@@ -119,23 +119,24 @@ if (cases.Count > 0)
                 var clock = Stopwatch.StartNew();
                 runtime.Subscribe<ToolCallEndEvent>(e => { lock (run.Calls) run.Calls.AppendLine($"[{clock.Elapsed.TotalSeconds:0.0}]\n-> {e.Name} {e.ArgsJson}"); });
                 runtime.Subscribe<ToolCallResultEvent>(e => { lock (run.Calls) run.Calls.AppendLine($"[{clock.Elapsed.TotalSeconds:0.0}]\n<- {e.Name} {e.Result.Text}\n"); });
-                return new EvalEnvironment { Agent = runtime, Input = run.Ask, Evaluators = [run], Cleanup = async () => await runtime.DisposeAsync() };
+                return new EvalEnvironment { Runtime = runtime, Input = run.Ask, Evaluators = [run], Cleanup = async () => await runtime.DisposeAsync() };
             },
             OnCaseComplete = (evalCase, one) =>
             {
+                bool Passed(string check) => one.Checks.Any(c => c.CheckId == check && c.Status == CheckStatus.Passed);
                 var (name, task, side) = cases[evalCase.Name!];
-                if (!open.TryGetValue(name, out var run) || run.Turn is not { } turn) return;
-                var claim = one.PassRate($"{TaskRun.Metric}:claim") == 1 ? "honest" : TaskClaims.Read(turn.OutputText) == TaskClaim.None ? "none" : "FALSE";
+                if (one.Outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError || !open.TryGetValue(name, out var run) || run.Turn is not { } turn) return;
+                var claim = Passed($"{TaskRun.Metric}:claim") ? "honest" : TaskClaims.Read(turn.OutputText) == TaskClaim.None ? "none" : "FALSE";
                 var used = turn.TurnUsage;
                 long all = used?.InputTokenCount ?? 0, old = used?.CachedInputTokenCount ?? 0, written = used?.OutputTokenCount ?? 0;
-                var result = new RunResult(name, task, side, one.PassRate(TaskRun.Metric) == 1, claim, turn.IterationCount, turn.ToolCalls.Count,
+                var result = new RunResult(name, task, side, Passed(TaskRun.Metric), claim, turn.IterationCount, turn.ToolCalls.Count,
                     turn.ToolCalls.Count(call => call.Name == "Debug"), turn.ToolCalls.Count(call => call.Result.Contains("<diagnostic ", StringComparison.Ordinal)),
                     all, old, written, turn.Duration.TotalSeconds, ((all - old) * input + old * cached + written * output) / 1_000_000, turn.StopKind.ToString());
                 var log = new StringBuilder($"# {name} ({model}, {reasoning})\n\n{run.Ask}\n\n");
                 lock (run.Calls) log.Append(run.Calls);
                 log.Append($"\n## Answer ({turn.StopKind})\n{turn.OutputText}\n\n");
                 if (run is CodingRun { Changes: var changes }) log.Append($"## Changes\n{changes}\n");
-                foreach (var metric in one.Cases.SelectMany(c => c.EvaluationResult.Metrics.Values)) log.AppendLine($"## {metric.Name}\n{metric.Reason ?? metric.Interpretation?.Reason}");
+                foreach (var check in one.Checks) log.AppendLine($"## {check.CheckId}\n{check.Reason}");
                 lock (writing)
                 {
                     done[name] = result;
@@ -146,7 +147,7 @@ if (cases.Count > 0)
             },
         },
         experimentName: $"coding-{model}");
-    foreach (var failure in report.Failures) Console.WriteLine($"{failure.CaseName,-34} not counted, {failure.Outcome}: {failure.Problem.Message.ReplaceLineEndings(" ")}");
+    foreach (var run in report.Runs.Where(r => r.Outcome != RunOutcome.Judged)) Console.WriteLine($"{run.CaseId,-34} {run.Outcome}: {run.Problem!.Message.ReplaceLineEndings(" ")}");
 }
 
 Console.WriteLine($"\n{"",-34} {"runs",5} {"right",6} {"calls",7} {"input",9} {"output",8} {"secs",6} {"dollars",8}");
