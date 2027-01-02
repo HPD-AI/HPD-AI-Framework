@@ -149,8 +149,12 @@ public class TableTests
         Assert.Equal(5L, concat.RowCount);
         Assert.Equal([1, 2, 3, 4, 5], concat.Values<int>("Id"));
         Assert.Equal(5L, concat.ToTable().RowCount);
+        // Joined sources in blocks are shuffled as their blocks; one with a stream in it is a stream.
+        Assert.Equal([1, 2, 3, 4, 5], concat.ToTable(new() { Order = Order.Shuffled(1, window: 5) }).Values<int>("Id").Order());
+        Assert.NotEqual([1, 2, 3, 4, 5], concat.ToTable(new() { Order = Order.FullShuffle(1) }).Values<int>("Id"));
+        var stream = concat.Concat(new Watched(Table.From(("Id", new[] { 6 })), _ => { }));
         Assert.Contains("ToTable", Assert.Throws<InvalidOperationException>(
-            () => concat.Read(new() { Order = Order.Shuffled(1) })).Message);
+            () => stream.Read(new() { Order = Order.Shuffled(1) })).Message);
     }
 
     [Fact]

@@ -92,9 +92,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         if (_train is null)
             _options.Optimizer?.Invoke()?.Of(network);
 
-        var rows = new RowTable(input.TrainData, _label, signature, "training", checkSize: _train is null, ct);
-        var validation = input.ValidationData is { } data
-            ? new RowTable(data, _label, signature, "validation", checkSize: false, ct)
+        bool fingerprint = _options.Checkpoints is not null;
+        using var rows = new NetworkRows(input.TrainData, _label, signature, "training", checkSize: _train is null, fingerprint, ct);
+        using var validation = input.ValidationData is { } data
+            ? new NetworkRows(data, _label, signature, "validation", checkSize: false, fingerprint, ct)
             : null;
 
         // Opened before anything is trained, so that two fits never share it.
@@ -104,7 +105,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         // A run without a seed goes on with the one it started with.
         int seed = _options.Seed ?? input.Environment?.Seed ?? CheckpointRun.SeedOf(checkpoint) ?? Random.Shared.Next();
         if (signature.Scaling is not null && _train is null)
-            signature.Scaling = Scaling.Of(rows.Targets, signature.Outputs);
+            signature.Scaling = rows.LabelScaling;
         if (input.InitialModel is not null)
             InitialNetwork.CopyTo(network, signature, input.InitialModel);
         if (_train is not null && signature.Scaling is { IsNone: false })
@@ -121,8 +122,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         {
             if (folder is not null)
             {
-                var run = Describe(network, signature, input.InitialModel is not null, rows, validation, ct);
-                checkpoints = new(folder, _options.Checkpoints!, run, seed, training, epoch => Saved(training, signature, input.TrainData.Schema, epoch));
+                var run = Describe(network, signature, input.InitialModel is not null, rows, validation);
+                checkpoints = new(
+                    folder, _options.Checkpoints!.EveryMinutes, run, seed, () => training.Place, training.Write, training.Read,
+                    () => Saved(training, signature, input.TrainData.Schema, training.NextEpoch));
                 training.Attach(checkpoints);
                 if (checkpoint is not null)
                     checkpoints.Load(checkpoint);
@@ -162,7 +165,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
 
     /// <summary>What a checkpoint must have been made with to be gone on from. The seed is checked apart.</summary>
     private (string What, string Value)[] Describe(
-        Module network, Signature signature, bool continued, RowTable rows, RowTable? validation, CancellationToken ct)
+        Module network, Signature signature, bool continued, NetworkRows rows, NetworkRows? validation)
     {
         List<(string, string)> run =
         [
@@ -187,8 +190,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         }
         // The network has the numbers of that model now, and nothing has trained it yet.
         run.Add(("the model given as 'from:'", continued ? Hash(network, signature) : "none"));
-        run.Add(("the training rows", rows.Hash(ct.ThrowIfCancellationRequested)));
-        run.Add(("the validation rows", validation?.Hash(ct.ThrowIfCancellationRequested) ?? "none"));
+        run.Add(("the training rows", rows.Values!));
+        run.Add(("the validation rows", validation?.Values ?? "none"));
+        // The steps that gave the rows, and what decides their shuffled order.
+        run.Add(("the data or its pipeline", rows.Layout));
         return [.. run];
 
         static string Hash(Module network, Signature signature)
@@ -221,7 +226,7 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IRequiresColum
         // Only where the schema does not say how long a list is.
         string[] unsized = [.. _features.Where(f => Feature.NeedsFirstRow(data.Schema, f))];
         using var first = unsized.Length == 0 ? null
-            : data.Batches(new() { Columns = unsized, Limit = 1 }, ct).FirstOrDefault() ?? throw RowTable.NoRows("training");
+            : data.Batches(new() { Columns = unsized, Limit = 1 }, ct).FirstOrDefault() ?? throw NetworkRows.NoRows("training");
         return new([.. _features.Select(f => Feature.From(data.Schema, f, first))], answer, outputs);
     }
 

@@ -97,6 +97,7 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
         var validation = input.ValidationData;
         var transforms = new List<ITransform>(_steps.Length);
         var parameters = new List<ILearnedParameters>();
+        using var kept = new KeptPlans(ct);
 
         for (int i = 0; i < _steps.Length; i++)
         {
@@ -120,8 +121,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             {
                 // The caller's own data is passed on as it is; the output of earlier steps is kept once read,
                 // so that these steps do not run again for every pass and for every later step.
-                var trainRows = i == 0 ? null : new CachedTable(train, ct);
-                var validationRows = i == 0 || validation is null ? null : new CachedTable(validation, ct);
+                var trainRows = i == 0 ? null : kept.Of(train);
+                var validationRows = i == 0 || validation is null ? null : kept.Of(validation);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
@@ -155,6 +156,25 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             new ComposedTransform([.. transforms]), new PipelineParameters(parameters), input.TrainData.Schema,
             ReadInTrainingOnly(transforms));
         return new(model, train);
+    }
+
+    /// <summary>What the fit keeps in memory for its steps, and gives up when it is over.</summary>
+    private sealed class KeptPlans(CancellationToken ct) : IDisposable
+    {
+        private readonly List<KeptPlan> _all = [];
+
+        public KeptPlan Of(IDataHandle plan)
+        {
+            var kept = new KeptPlan(plan, ct);
+            _all.Add(kept);
+            return kept;
+        }
+
+        public void Dispose()
+        {
+            foreach (var kept in _all)
+                kept.Release();
+        }
     }
 
     /// <summary>A step's own training output has the rows and columns that its transform would give.</summary>
