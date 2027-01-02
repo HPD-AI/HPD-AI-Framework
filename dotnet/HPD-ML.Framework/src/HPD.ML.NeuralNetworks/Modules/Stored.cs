@@ -47,9 +47,6 @@ public abstract class Stored
     /// <summary>The weight that this follows wherever a placement puts it, such as what an optimizer remembers of one.</summary>
     internal Stored? Follows { get; set; }
 
-    /// <summary>Whether it is a sum of which each device that shares the rows may keep a part until it is read.</summary>
-    internal bool Summed { get; set; }
-
     /// <summary>Whether an optimizer remembers these.</summary>
     internal bool IsMemory { get; init; }
 

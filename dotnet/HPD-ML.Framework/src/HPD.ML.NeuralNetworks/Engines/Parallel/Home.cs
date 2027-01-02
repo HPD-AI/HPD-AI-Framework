@@ -46,14 +46,9 @@ internal sealed record Home(Along[]? Split = null, Along[]? Pieces = null, Memor
     /// remembers is only read by the update, which works on the piece.
     /// </param>
     /// <param name="blocks">What the module that made it says about one of its axes, whatever it is split along.</param>
-    /// <param name="summed">
-    /// Whether it is a sum that each device may have a part of until it is read, as the added up gradients of several
-    /// batches. Not for what is kept in pieces, which would take the memory of the whole.
-    /// </param>
-    /// <param name="rows">The direction the rows are shared along, or -1 for none.</param>
     /// <param name="byRows">Whether single rows of it are read and written, so that pieces are cut along its columns.</param>
     public Placed On(
-        Tensor weight, Mesh mesh, bool used, Blocks blocks = default, bool summed = false, int rows = Mesh.Data, bool byRows = false)
+        Tensor weight, Mesh mesh, bool used, Blocks blocks = default, bool byRows = false)
     {
         var along = new Along?[mesh.Rank];
         foreach (var one in Split ?? [])
@@ -87,8 +82,6 @@ internal sealed record Home(Along[]? Split = null, Along[]? Pieces = null, Memor
                 held[axis] = cut.Longest;
             }
         }
-        else if (summed && rows >= 0 && mesh.Size(rows) > 1)
-            stored = split = stored.With(rows, Entry.Partial);
         return new(stored, used ? split : stored, Memory);
     }
 
