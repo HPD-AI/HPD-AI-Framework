@@ -109,7 +109,7 @@ public sealed class PageTests(ITestOutputHelper output)
         ("a grid that shows some of its rows", "<div role=grid aria-rowcount=5000 aria-label=Orders><div role=row><div role=gridcell>A</div></div></div>", ["(5000 rows in all)"], []),
     ];
 
-    private static async Task<(IEnvironmentSession Session, IBrowser Browser)> OpenAsync(string name, SandboxInternet internet)
+    internal static async Task<(IEnvironmentSession Session, IBrowser Browser)> OpenAsync(string name, SandboxInternet internet)
     {
         var path = name switch { "shell" => "HPD_TEST_CHROME_HEADLESS_SHELL", "chrome" => "HPD_TEST_CHROME", "edge" => "HPD_TEST_EDGE", _ => "HPD_TEST_FIREFOX" };
         path = System.Environment.GetEnvironmentVariable(path);
@@ -154,9 +154,9 @@ public sealed class PageTests(ITestOutputHelper output)
             condition is not (StepCondition.FrameInsideTab or StepCondition.FrameInsideTabSilent) && base.Holds(condition, values);
     }
 
-    private static string Address(string html) => "data:text/html;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(html));
+    internal static string Address(string html) => "data:text/html;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(html));
 
-    private static async Task<PageView> UntilAsync(PageReader reader, Func<PageView, bool> right, int max = PageTables.MaxCharacters, int within = 10)
+    internal static async Task<PageView> UntilAsync(PageReader reader, Func<PageView, bool> right, int max = PageTables.MaxCharacters, int within = 10)
     {
         PageView? last = null;
         for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(within); await Task.Delay(50))
@@ -190,8 +190,8 @@ public sealed class PageTests(ITestOutputHelper output)
         var cut = await UntilAsync(longer, v => v.Cut, 1500);
         output.WriteLine("\n" + cut.Text);
         cut.Lines[0].Should().EndWith("heading \"Book\" = \"1\"");
-        cut.Lines.Skip(1).Take(2).Should().Equal("Shown", "… 1 more line");
-        cut.Text.Should().Contain("heading \"Part 1\" = \"2\"\n… 2 more lines, 1 to click or fill in\n").And.NotContain("Words of").And.NotContain("Part 40");
+        cut.Lines.Skip(1).Take(2).Should().Equal("Shown", "… 1 more line [from 2]");
+        cut.Text.Should().Contain("heading \"Part 1\" = \"2\"\n… 2 more lines, 1 to click or fill in [from 4]\n").And.NotContain("Words of").And.NotContain("Part 40");
         cut.Text.Length.Should().BeLessThan(2500, "what is counted is beside the limit");
 
         // A banner over the page, and a dialog that holds it.
@@ -239,7 +239,7 @@ public sealed class PageTests(ITestOutputHelper output)
     public async Task A_script_that_gets_no_answer_as_its_page_was_replaced_is_sent_again()
     {
         var reads = 0;
-        var view = "{\"url\":\"about:blank\",\"title\":\"Second\",\"state\":\"complete\",\"status\":0,\"height\":600,\"y\":0,\"pageHeight\":600,\"drawn\":0,\"characters\":5,\"next\":2,\"text\":[\"Hello\"],\"frames\":[]}";
+        var view = "{\"url\":\"about:blank\",\"title\":\"Second\",\"state\":\"complete\",\"status\":0,\"height\":600,\"y\":0,\"pageHeight\":600,\"drawn\":0,\"characters\":5,\"lines\":1,\"next\":2,\"text\":[\"Hello\"],\"frames\":[]}";
         await using var browser = new FakeBrowser((self, sent) =>
         {
             switch (sent.GetProperty("method").GetString())

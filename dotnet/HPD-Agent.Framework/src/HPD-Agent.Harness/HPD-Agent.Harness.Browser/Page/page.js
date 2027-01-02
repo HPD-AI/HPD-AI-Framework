@@ -465,45 +465,106 @@
 
   // ------------------------------------------------------------------ the view: what fits, and what was left out
 
-  /**
-   * What is in sight in full. The rest in full too when it all fits; otherwise its headings and areas, the nearest first, each with what is under it.
-   * max: how many characters it may have. unseen: the frame this is in is not in sight, so nothing in it is.
-   */
-  function snapshot({ max, from, unseen }) {
-    next = Math.max(next, from);       // numbers are given once in a conversation, whichever frame or page they are of
+  const size = l => l.text.length + 2 * l.depth + 1;
+
+  /** The lines that are kept, and between them how many were left out and how they are asked for. where: the part they are of, when it is not the page. */
+  function between(lines, keep, where) {
+    const out = []; let gap = null;
+    const close = () => {
+      if (gap) out.push({ depth: gap.depth, text: `… ${gap.lines} more ${gap.lines === 1 ? 'line' : 'lines'}${gap.controls ? `, ${gap.controls} to click or fill in` : ''} [${where ? `on ${where} ` : ''}from ${gap.at}]` });
+      gap = null;
+    };
+    lines.forEach((l, i) => { if (keep.has(l)) { close(); out.push(l); } else { gap ||= { depth: l.depth, lines: 0, controls: 0, at: i }; gap.depth = Math.min(gap.depth, l.depth); gap.lines++; gap.controls += l.controls; } });
+    close();
+    return out;
+  }
+
+  const about = () => {
     const w = window, d = document, top = d.documentElement;
-    const screen = { x0: 0, y0: 0, x1: w.innerWidth, y1: w.innerHeight };
-    const info = { url: d.URL, title: words(d.title), state: d.readyState, status: performance.getEntriesByType('navigation')[0]?.responseStatus || 0, width: w.innerWidth, height: w.innerHeight,
-                   x: Math.round(w.scrollX), y: Math.round(w.scrollY), pageHeight: Math.max(top?.scrollHeight || 0, d.body?.scrollHeight || 0), drawn: 0 };
-    known = new WeakMap();
-    const tree = read(d.body || top, screen, unseen), open = n => n && (n.over && n.modal || (n.kids || []).some(open));
-    const modal = !!tree && open(tree), lines = tree ? write(tree, modal) : [];      // with a dialog open, only that and what lies over it
-    if (modal) info.behind = true;
-    for (const c of d.querySelectorAll('canvas')) { const r = clip(boxOf(c), screen); if (!r.empty) info.drawn = Math.max(info.drawn, Math.round((r.x1 - r.x0) * (r.y1 - r.y0) / (screen.x1 * screen.y1) * 100)); }
-    const size = l => l.text.length + 2 * l.depth + 1, total = lines.reduce((s, l) => s + size(l), 0);
-    info.characters = total; info.lines = lines.length;
-    if (total > max) {
-      let left = max; const keep = new Set();
-      const take = l => { if (!keep.has(l) && left >= size(l)) { keep.add(l); left -= size(l); return true; } return keep.has(l); };
-      for (const l of lines) if (l.sight) take(l);
-      const mid = screen.y1 / 2, far = l => Math.abs((l.y0 + l.y1) / 2 - mid) / screen.y1;
-      left = Math.min(left, Math.max(max / 3, left / 2));      // headings are not to fill what a page of text needs
-      for (const l of lines.filter(l => l.heading || l.area).sort((a, b) => (a.heading || 2) - (b.heading || 2) || far(a) - far(b))) take(l);
-      // What was left out is counted where it was.
-      const out = []; let gap = null;
-      const close = () => { if (gap) out.push({ depth: gap.depth, text: `… ${gap.lines} more ${gap.lines === 1 ? 'line' : 'lines'}${gap.controls ? `, ${gap.controls} to click or fill in` : ''}` }); gap = null; };
-      for (const l of lines) { if (keep.has(l)) { close(); out.push(l); } else { gap ||= { depth: l.depth, lines: 0, controls: 0 }; gap.depth = Math.min(gap.depth, l.depth); gap.lines++; gap.controls += l.controls; } }
-      close(); info.cut = true;
-      info.text = out;
-    } else info.text = lines;
-    info.frames = info.text.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
-    info.text = info.text.map(l => '  '.repeat(l.depth) + l.text.replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
+    return { url: d.URL, title: words(d.title), state: d.readyState, status: performance.getEntriesByType('navigation')[0]?.responseStatus || 0, width: w.innerWidth, height: w.innerHeight,
+             x: Math.round(w.scrollX), y: Math.round(w.scrollY), pageHeight: Math.max(top?.scrollHeight || 0, d.body?.scrollHeight || 0) };
+  };
+  const begin = from => { next = Math.max(next, from); known = new WeakMap(); };      // numbers are given once in a conversation, whichever frame or page they are of
+  const screenOf = () => ({ x0: 0, y0: 0, x1: window.innerWidth, y1: window.innerHeight });
+  const openDialog = n => !!n && (n.over && n.modal || (n.kids || []).some(openDialog));      // then only that is shown, and what lies over it
+  const finish = (info, out) => {
+    info.frames = out.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
+    info.text = out.map(l => '  '.repeat(l.depth) + l.text.replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
     info.next = next;
     return info;
+  };
+
+  /**
+   * What is in sight in full. The rest in full too when it all fits; otherwise its headings and areas, the nearest first, each with what is under it.
+   * max: how many characters it may have. unseen: the frame this is in is not in sight, so nothing in it is. within: the ref of that frame.
+   */
+  function snapshot({ max, from, unseen, within }) {
+    begin(from);
+    const d = document, screen = screenOf(), info = { ...about(), drawn: 0 };
+    const tree = read(d.body || d.documentElement, screen, unseen), modal = openDialog(tree), lines = tree ? write(tree, modal) : [];
+    if (modal) info.behind = true;
+    for (const c of d.querySelectorAll('canvas')) { const r = clip(boxOf(c), screen); if (!r.empty) info.drawn = Math.max(info.drawn, Math.round((r.x1 - r.x0) * (r.y1 - r.y0) / (screen.x1 * screen.y1) * 100)); }
+    const total = lines.reduce((s, l) => s + size(l), 0);
+    info.characters = total; info.lines = lines.length;
+    if (total <= max) return finish(info, lines);
+    let left = max; const keep = new Set();
+    const take = l => { if (!keep.has(l) && left >= size(l)) { keep.add(l); left -= size(l); return true; } return keep.has(l); };
+    for (const l of lines) if (l.sight) take(l);
+    const mid = screen.y1 / 2, far = l => Math.abs((l.y0 + l.y1) / 2 - mid) / screen.y1;
+    left = Math.min(left, Math.max(max / 3, left / 2));      // headings are not to fill what a page of text needs
+    for (const l of lines.filter(l => l.heading || l.area).sort((a, b) => (a.heading || 2) - (b.heading || 2) || far(a) - far(b))) take(l);
+    info.cut = true;
+    return finish(info, between(lines, keep, within));
+  }
+
+  /**
+   * The page or a part of it in full, in sight or not, from a line on. depth: how many levels; of the whole page, 1 is its headings and areas. interactive: what can be used, and the headings over it.
+   * Of a thing with nothing in it, all about it.
+   */
+  function tree({ max, from, unseen, within, on, start, depth, interactive }) {
+    begin(from);
+    const info = about(), e = on ? byRef(on) : document.body || document.documentElement;
+    if (!e) return { ...info, error: 'gone', next };
+    const node = read(e, screenOf(), unseen);
+    if (!node) return { ...info, error: 'hidden', next };
+    const modal = !on && openDialog(node), lines = write(node, modal), only = on && lines.length <= 1 && !lines[0]?.frame;
+    info.characters = lines.reduce((s, l) => s + size(l), 0); info.lines = lines.length; if (modal) info.behind = true;
+    if (only) return finish(info, [...lines, ...allAbout(e).map(text => ({ depth: 1, text, controls: 0 }))]);
+    const wanted = l => l.frame || (!depth || (on ? l.depth < depth : l.heading || l.area || (depth > 1 && l.depth < depth))) && (!interactive || l.controls > 0 || l.heading);
+    let left = max, at = Math.min(start || 0, lines.length), i = at; const keep = new Set();
+    for (; i < lines.length; i++) { if (!wanted(lines[i])) continue; if (left < size(lines[i]) && keep.size) break; keep.add(lines[i]); left -= size(lines[i]); }
+    if (i < lines.length) info.more = i;
+    const part = lines.slice(at, i), out = depth || interactive ? between(part, keep, on || within) : part;
+    if (depth || interactive) for (const l of out) l.text = l.text.replace(/from (\d+)\]$/, (m, n) => `from ${+n + at}]`);
+    return finish(info, out);
+  }
+
+  /** What one thing is, holds and looks like, a line for each. What it does not have is not there. */
+  function allAbout(e) {
+    const s = styleOf(e), r = rectOf(e), secret = is(e, T.states.secure), out = [], say = (what, text) => { if (words(text)) out.push(`${what}: ${plain(words(text))}`); };
+    const value = valueOf(e, roleOf(e));
+    if (value !== null && value !== undefined) say('value', value);
+    if (tag(e) === 'select') say('options', [...e.options].map(o => words(o.label) + (o.disabled ? ' (disabled)' : '')).join(' | '));
+    if (has(e, 'href')) say('address', e.href); else if (is(e, 'img, video, audio, iframe')) say('address', e.currentSrc || e.src);
+    say('description', [attr(e, 'aria-description'), ...(attr(e, 'aria-describedby') || '').split(/\s+/).filter(Boolean).map(i => rootOf(e).getElementById(i)?.textContent), attr(e, 'title')].filter(Boolean).join('. '));
+    if (is(e, 'input, textarea')) say('takes', ['type', 'placeholder', 'pattern', 'min', 'max', 'step', 'maxlength', 'accept', 'autocomplete'].filter(a => has(e, a)).map(a => `${a} ${attr(e, a)}`).concat(e.required ? 'required' : [], e.readOnly ? 'read only' : []).join(', '));
+    if (test(e, ':invalid') && e.validationMessage) say('refused', e.validationMessage);
+    say('place', `${Math.round(r.left)}, ${Math.round(r.top)}, ${Math.round(r.width)} x ${Math.round(r.height)}${clip(boxOf(e), screenOf()).empty ? ' (out of sight)' : ''}`);
+    say('look', [`colour ${s.color}`, s.backgroundColor !== 'rgba(0, 0, 0, 0)' && `on ${s.backgroundColor}`, `size ${s.fontSize}`, +s.fontWeight >= 600 && 'bold', s.fontStyle === 'italic' && 'italic', /line-through/.test(s.textDecorationLine) && 'struck out', /underline/.test(s.textDecorationLine) && 'underlined', +s.opacity < 1 && `opacity ${s.opacity}`, s.cursor === 'not-allowed' && 'shows that it cannot be used'].filter(Boolean).join(', '));
+    const own = e.cloneNode(true); if (secret) Element.prototype.removeAttribute.call(own, 'value');
+    const source = words(own.outerHTML); say('source', source.length > 600 ? source.slice(0, 600) + '…' : source);
+    return out;
   }
 
   const describe = e => { const r = hidden(e) ? 'hidden' : roleOf(e); return { role: r, name: r && r !== 'hidden' ? nameOf(e, r) : '', states: statesOf(e) }; };
   // For the other scripts of this folder, each a function of this: what an element is and says is found out in one place.
-  const kit = { T, words, letters, plain, quote, tag, attr, has, is, prop, closest, styleOf, up, kids, childrenOf, nodesOf, parent, kind, shadow, inside, boxOf, clip, hidden, roleOf, nameOf, contentOf, statesOf, valueOf, refOf, byRef, clickable, CONTROL };
-  return { describe, snapshot, byRef, kit };
+  const kit = { T, read, screenOf, begin, about, next: () => next, words, letters, plain, quote, tag, attr, has, is, prop, closest, styleOf, up, kids, childrenOf, nodesOf, parent, kind, shadow, inside, boxOf, clip, hidden, roleOf, nameOf, contentOf, statesOf, valueOf, refOf, byRef, clickable, CONTROL };
+  /** Whether a thing is a frame: what is in it is another document's. */
+  function frameOf({ on, from }) {
+    begin(from);
+    const e = byRef(on);
+    return { frames: e && is(e, 'iframe, frame') ? [{ ref: on, sight: !clip(boxOf(e), screenOf()).empty }] : [], next };
+  }
+
+  return { describe, snapshot, tree, frameOf, byRef, kit };
 }

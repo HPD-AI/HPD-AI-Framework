@@ -1,0 +1,105 @@
+using HPD.Agent.ToolHarness.Browser.Connection;
+using HPD.Agent.ToolHarness.Browser.Page;
+using HPD.Agent.ToolHarness.Browser.Vocabulary;
+using HPD.Environment.Contracts;
+using Xunit.Abstractions;
+
+namespace HPD.Agent.ToolHarness.Browser.Tests;
+
+/// <summary>Finding and reading parts of a page, which has to give the same in every browser.</summary>
+public sealed class ReadTests(ITestOutputHelper output)
+{
+    private static string Card(string name, string button) => $"<div class=card><h3>{name}</h3><p>Nice one</p>{button}</div>";
+
+    private static readonly string Shop = $"""
+        <!doctype html><meta charset=utf-8><title>Shop</title><nav aria-label=Main><a href="https://example.com/home">Home</a></nav><main>
+        <h1>Mugs</h1>{Card("Blue mug", "<button>Add</button>")}{Card("Red mug", "")}{Card("Green mug", "<button>Add</button>")}
+        <h2>People</h2><table><tr><td>Ada<td><button>Delete</button><tr><td>Bob<td><button>Delete</button></table>
+        <label>Size <select><option>S<option selected>M<option disabled>L</select></label><p>It costs $12.50 and $3, not £4.</p>
+        <iframe title=Pay srcdoc="<h2>Pay here</h2><label>Card <input required placeholder='1234' maxlength=16></label><button>Pay now</button>"></iframe></main>
+        """;
+
+    private async Task<T> RefusedAsync<T>(Func<Task<T>> act, Refusal refusal, Action<BrowserException> and)
+    {
+        var said = (await FluentActions.Awaiting(act).Should().ThrowAsync<BrowserException>()).Which;
+        output.WriteLine($"{said.Refusal}: {said.Message} {said.Hint} {string.Join(" | ", said.On?.Select(static o => o.ToString()) ?? [])}");
+        said.Refusal.Should().Be(refusal);
+        and(said);
+        return default!;
+    }
+
+    [SkippableTheory]
+    [InlineData("shell")]
+    [InlineData("edge")]
+    [InlineData("firefox")]
+    public async Task Things_are_found_by_their_words(string name)
+    {
+        var (session, browser) = await PageTests.OpenAsync(name, SandboxInternet.Blocked);
+        await using var _ = session;
+        var hub = await BrowserHub.ForAsync(browser);
+        await using var conversation = await hub.OpenConversationAsync();
+        var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address(Shop)));
+        var view = await PageTests.UntilAsync(reader, static v => v.Text.Contains("Pay now"));
+        output.WriteLine(view.Text);
+        string RefIn(string words) => System.Text.RegularExpressions.Regex.Match(view.Lines.First(l => l.Contains(words)), @"\be\d+\b").Value;
+
+        // One of several, by what is beside it. A card without the button has none: the one of its neighbour is not meant.
+        var add = await reader.WhichAsync(new() { Name = "Add", In = new() { Text = "Green mug" } });
+        add.On.Should().BeEquivalentTo(new On { Ref = add.Ref, Role = "button", Name = "Add" });
+        add.Under.Should().Be("Green mug");
+        await RefusedAsync(() => reader.WhichAsync(new() { Name = "Add", In = new() { Text = "Red mug" } }), Refusal.StaleElement, static e => e.Message.Should().Be("The page shows no thing 'Add' in what holds a thing with the words 'Red mug'."));
+        (await reader.WhichAsync(new() { Role = "button", Name = "Delete", In = new() { Text = "Ada" } })).Text.Should().Be("Ada Delete");
+
+        // Several are refused and named, and what names one can be given back.
+        On second = null!;
+        await RefusedAsync(() => reader.WhichAsync(new() { Name = "delete" }), Refusal.AmbiguousTarget, e => { e.On.Should().HaveCount(2); second = e.On![1]; });
+        second.In!.Text.Should().Contain("Bob");
+        (await reader.WhichAsync(second)).Ref.Should().Be(second.Ref);
+        (await reader.WhichAsync(new() { Name = "Delete", Nth = 1 })).Ref.Should().Be(second.Ref);
+
+        // In a frame as anywhere.
+        var pay = await reader.WhichAsync(new() { Name = "Pay now" });
+        pay.Ref.Should().Be(RefIn("button \"Pay now\""));
+        pay.Under.Should().Be("Pay here");
+        (await reader.WhichAsync(new() { Ref = pay.Ref })).Place.Frame.Should().Be(pay.Place.Frame);
+
+        // A ref and words: both have to fit.
+        await RefusedAsync(() => reader.WhichAsync(new() { Ref = pay.Ref, Name = "Cancel" }), Refusal.StaleElement, e => e.On.Should().ContainSingle().Which.Name.Should().Be("Pay now"));
+        await RefusedAsync(() => reader.WhichAsync(new() { Ref = "e9999" }), Refusal.StaleElement, static e => e.Message.Should().StartWith("e9999 is not on the page"));
+
+        // For who looks: all of them, frames too.
+        var (found, total, unread) = await reader.FindAsync(new() { Role = "button" }, null, 3, false);
+        (found.Count, total, unread.Count).Should().Be((3, 5, 0));
+        var (prices, many, _) = await reader.FindAsync(null, @"\$\d+(\.\d\d)?", 10, false);
+        output.WriteLine(prices[0].ToString());
+        (prices.Count, many).Should().Be((1, 1), "both are in one paragraph");
+        prices[0].Text.Should().Contain("$12.50 and $3");
+        (await reader.FindAsync(new() { Role = "link" }, null, 10, true)).Found.Should().ContainSingle().Which.Address.Should().Be("https://example.com/home");
+        (await reader.FindAsync(new() { Text = "nowhere" }, null, 10, true)).Should().BeEquivalentTo((Array.Empty<PageFind>(), 0, Array.Empty<string>()));
+        (await reader.FindAsync(null, "(a+)+$", 10, false)).Total.Should().BeGreaterThan(0, "no pattern takes forever here");
+
+        // A part in full, and of one thing everything.
+        var table = await reader.TreeAsync(new() { Ref = RefIn(" table") });
+        table.Lines.Should().HaveCount(3);
+        (await reader.TreeAsync(new() { Role = "combobox" })).Text.Should().Contain("options: S | M | L (disabled)").And.Contain("value: M").And.Contain("place: ").And.Contain("source: <select>");
+        (await reader.TreeAsync(new() { Name = "Card" })).Text.Should().Contain("takes: placeholder 1234, maxlength 16, required").And.Contain("refused: ");
+        (await reader.TreeAsync(new() { Role = "webarea", Name = "Pay" })).Text.Should().Contain("heading \"Pay here\"").And.NotContain("Mugs");
+        var outline = await reader.TreeAsync(null, depth: 1);
+        output.WriteLine("\n" + outline.Text);
+        outline.Text.Should().Contain("heading \"Mugs\"").And.Contain("heading \"Pay here\"").And.NotContain("Nice one");
+        var used = await reader.TreeAsync(null, interactive: true);
+        used.Text.Should().Contain("Pay now").And.Contain("heading \"Green mug\"").And.NotContain("It costs");
+
+        // From a line on, until the end.
+        var (lines, from) = (new List<string>(), (int?)0);
+        for (var i = 0; from is { } start && i < 20; i++)
+        {
+            var part = await reader.TreeAsync(null, start, max: 400);
+            lines.AddRange(part.Lines);
+            from = part.Next;
+        }
+        from.Should().BeNull();
+        lines.Count(static l => l.Contains("Nice one")).Should().Be(3);
+        lines.Should().OnlyHaveUniqueItems(static l => l.Contains('e') && l.Contains("button") ? l : Guid.NewGuid().ToString(), "nothing is shown twice");
+    }
+}

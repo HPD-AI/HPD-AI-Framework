@@ -9,6 +9,14 @@ namespace HPD.Agent.ToolHarness.Browser.Connection;
 internal class BrowserException(Refusal refusal, string message) : Exception(message)
 {
     public Refusal Refusal { get; } = refusal;
+
+    /// <summary>What to do about it.</summary>
+    public string? Hint { get; init; }
+
+    /// <summary>What it is about: which ones it could have been, what is there now.</summary>
+    public IReadOnlyList<On>? On { get; init; }
+
+    public BrowserError Error => new(Refusal.Token(), Message, Hint, On);
 }
 
 /// <summary>An event of the browser. On CDP <paramref name="Session"/> is the tab or frame it is from; null is the browser itself.</summary>

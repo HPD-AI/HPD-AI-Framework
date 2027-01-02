@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Page/page.js" LogicalName="HPD.Agent.ToolHarness.Browser.page.js" />
+    <EmbeddedResource Include="Page/*.js" LogicalName="HPD.Agent.ToolHarness.Browser.%(Filename).js" />
   </ItemGroup>
 
   <ItemGroup>

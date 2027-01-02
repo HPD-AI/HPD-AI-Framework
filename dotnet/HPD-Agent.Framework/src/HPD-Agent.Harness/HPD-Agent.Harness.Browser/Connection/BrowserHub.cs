@@ -169,6 +169,9 @@ internal sealed class BrowserTab(string id, string? session)
     public string Id => id;
     public string? Session => session;
 
+    /// <summary>What an agent calls it, e.g. <c>t2</c>. A name is not given twice in a conversation.</summary>
+    public string Name { get; internal set; } = "";
+
     /// <summary>CDP: its frames that run in a process of their own, by session.</summary>
     public ConcurrentDictionary<string, string> Frames { get; } = new(StringComparer.Ordinal);
 
@@ -213,6 +216,9 @@ internal sealed class BrowserTab(string id, string? session)
     }
 }
 
+/// <summary>The document a ref is of.</summary>
+internal sealed record RefPlace(string Tab, Page.PagePlace Place);
+
 /// <summary>What one conversation has of a browser: a context of its own, and the tabs in it. It can name no other.</summary>
 internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDisposable
 {
@@ -225,10 +231,46 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     /// <summary>The next number for an element. Each is given once, whichever tab, frame or page it is of.</summary>
     public int NextRef { get; set; } = 1;
 
+    /// <summary>Held while a page numbers its elements.</summary>
+    public SemaphoreSlim Numbering { get; } = new(1, 1);
+
+    // Sorted by the first number: they are given one after the other.
+    private readonly List<(int From, int To, RefPlace Place)> _numbered = [];
+
+    /// <summary>Keeps which document has the elements with these numbers, up to the second and without it.</summary>
+    public void Numbered(int from, int to, RefPlace place)
+    {
+        NextRef = Math.Max(NextRef, to);
+        if (to <= from) return;
+        lock (_numbered)
+            if (_numbered.Count > 0 && _numbered[^1] is var last && last.To == from && last.Place.Tab == place.Tab && last.Place.Place.Frame == place.Place.Frame) _numbered[^1] = (last.From, to, place);
+            else _numbered.Add((from, to, place));
+    }
+
+    /// <summary>The document an element was in when it got its ref; null when nobody gave it this one.</summary>
+    public RefPlace? PlaceOf(string name)
+    {
+        if (!int.TryParse(name.AsSpan(1), out var number)) return null;
+        lock (_numbered)
+            return _numbered.FindLast(n => n.From <= number) is { Place: { } place } found && number < found.To ? place : null;
+    }
+
     /// <summary>The open ones, those a page opened among them.</summary>
     public IReadOnlyList<BrowserTab> Tabs => [.. _tabs.Values.Where(static t => !t.Closed)];
 
-    internal void Add(BrowserTab tab) => _tabs[tab.Id] = tab;
+    private int _named;
+
+    /// <summary>The tab that was last worked in.</summary>
+    public BrowserTab? Current { get => field is { Closed: false } tab ? tab : null; set; }
+
+    internal void Add(BrowserTab tab)
+    {
+        tab.Name = $"t{Interlocked.Increment(ref _named)}";
+        _tabs[tab.Id] = tab;
+    }
+
+    /// <summary>What an agent calls the tab with this id; null when it is closed.</summary>
+    public string? NameOf(string tab) => _tabs.GetValueOrDefault(tab) is { Closed: false } open ? open.Name : null;
 
     public async Task<BrowserTab> OpenTabAsync(string? url = null, CancellationToken cancellationToken = default)
     {
