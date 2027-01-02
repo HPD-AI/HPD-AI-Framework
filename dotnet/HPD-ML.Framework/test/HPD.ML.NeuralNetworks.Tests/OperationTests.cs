@@ -159,6 +159,7 @@ public class OperationTests
     [Fact]
     public void EachNumber_OnItsOwn()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // XLA has functions of its own, close to MathF: EveryEngineTests
         var (a, x) = Leaf(20);
         var (b, y) = Leaf(20);
         var (c, z) = Leaf(20);
@@ -218,6 +219,7 @@ public class OperationTests
     [Fact]
     public void ARow_GivesTheSameBits_AloneAndAmongOthers()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // XLA does not give these bits: EveryEngineTests
         // Lengths around those of a vector, where an engine is tempted to round the end of a list differently.
         foreach (int width in new[] { 1, 3, 7, 8, 9, 17, 33 })
         {

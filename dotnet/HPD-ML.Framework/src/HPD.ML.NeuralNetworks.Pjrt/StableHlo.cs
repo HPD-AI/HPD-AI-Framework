@@ -199,8 +199,11 @@ internal sealed partial class StableHlo
     private string Two(string operation, string a, string b, IReadOnlyList<int> sizes, string element = "f32")
         => Let($"stablehlo.{operation} {a}, {b} : {Type(sizes, element)}");
 
+    // Whole numbers are said to be signed: where all of them are constants, XLA otherwise folds the comparison as one of
+    // unsigned numbers, and -1 is then not below 0.
     private string Compare(string how, string a, string b, IReadOnlyList<int> sizes, string element = "f32")
-        => Let($"stablehlo.compare {how}, {a}, {b} : ({Type(sizes, element)}, {Type(sizes, element)}) -> {Type(sizes, "i1")}");
+        => Let($"stablehlo.compare {how}, {a}, {b}{(element == "i32" ? ", SIGNED" : "")} : " +
+               $"({Type(sizes, element)}, {Type(sizes, element)}) -> {Type(sizes, "i1")}");
 
     private string Select(string condition, string yes, string no, IReadOnlyList<int> sizes, string element = "f32")
         => Let($"stablehlo.select {condition}, {yes}, {no} : {Type(sizes, "i1")}, {Type(sizes, element)}");

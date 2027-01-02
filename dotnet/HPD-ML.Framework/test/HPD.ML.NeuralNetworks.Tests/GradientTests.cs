@@ -360,18 +360,25 @@ public class GradientTests
         Assert.Equal(2, weights.Count);
 
         double Loss() => (float)step.Run(new Values(numbers, sizes))[0];
-        float[][] at = [numbers, .. weights.Select(w => w.Data!)];
+        // Copies, written back into the weights after each nudge: an engine need not look at an array it was once given.
+        float[][] at = [numbers, .. weights.Select(w => (float[])w.Data!.Clone())];
         for (int k = 0; k < at.Length; k++)
         for (int i = 0; i < at[k].Length; i++)
         {
             float here = at[k][i];
             double Slope(float nudge)
             {
-                at[k][i] = here + nudge;
+                void Set(float number)
+                {
+                    at[k][i] = number;
+                    if (k > 0)
+                        weights[k - 1].Restore((float[])at[k].Clone());
+                }
+                Set(here + nudge);
                 double up = Loss();
-                at[k][i] = here - nudge;
+                Set(here - nudge);
                 double down = Loss();
-                at[k][i] = here;
+                Set(here);
                 return (up - down) / (2 * nudge);
             }
             Assert.Equal((4 * Slope(0.01f) - Slope(0.02f)) / 3, computed[k][i], 0.02 * Math.Max(1, computed.Max(c => c.Max(MathF.Abs))));

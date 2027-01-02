@@ -169,3 +169,11 @@ jobs:
         run: >-
           dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release --no-build -f ${{ matrix.framework }}
           --filter "FullyQualifiedName~Conformance" --logger "console;verbosity=normal"
+      # The library's tests again with the PJRT package installed for the whole program, on XLA's CPU plugin. Without this,
+      # what they say of the engine is only said of the built-in one.
+      # Last, because it builds that project anew, and the steps with --no-build would run what it leaves.
+      - name: Library tests on PJRT
+        if: (success() || failure()) && env.HPD_ML_PJRT != ''
+        run: >-
+          dotnet test test/HPD.ML.NeuralNetworks.Tests -c Release -f ${{ matrix.framework }} -p:HpdMlEngine=Pjrt
+          --blame-hang-timeout 5m --blame-hang-dump-type none

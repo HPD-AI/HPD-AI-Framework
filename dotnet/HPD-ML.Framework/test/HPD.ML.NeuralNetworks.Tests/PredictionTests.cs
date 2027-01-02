@@ -33,6 +33,7 @@ public class PredictionTests
     [Fact]
     public void Photos_GiveWhatTheyGiveAlone()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // to the bit on the built-in engine only: EveryEngineTests
         var data = Made.Photos(300, 1);
         var model = Fits.Photos(Short).Fit(Made.Photos(40, 2));
         Assert.Equal(Alone(model, data, "Photo", DataType.Vector(DataType.Float32, 1, 12, 12)), Made.Bits(model.Apply(data)));
@@ -255,6 +256,7 @@ public class PredictionTests
     [Fact]
     public void PredictOne_GivesTheSameAsTheTable()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // to the bit on the built-in engine only: EveryEngineTests
         var data = Made.Customers(30, 2);
         var model = Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(4), options: Short)).Fit(Made.Customers(40, 1));
         float[] scores = Made.Scores(model.Apply(data));

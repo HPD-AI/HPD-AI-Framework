@@ -26,10 +26,20 @@ public sealed class CacheFitTests : IDisposable
     [Fact]
     public void TheOrdinaryLoop_WithValidation_AndAShortLastBatch()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // XLA rounds two different networks otherwise: EveryEngineTests
         // A cache that kept anything from batch to batch would make these differ from the same network without one.
         var model = Learner<CountingNet>().Fit(Train, Check);
         Assert.Equal(Bits(Learner<UncountedNet>().Fit(Train, Check)), Bits(model));
         Assert.Equal(Bits(model), Bits(Fits.SaveAndLoad(model)));
+    }
+
+    [Fact]
+    public void TheOrdinaryLoop_KeepsNothingInACache_OnAnyEngine()
+    {
+        var expected = Bits(Learner<UncountedNet>().Fit(Train, Check)).Select(BitConverter.UInt32BitsToSingle);
+        var actual = Bits(Learner<CountingNet>().Fit(Train, Check)).Select(BitConverter.UInt32BitsToSingle);
+        // A cache that kept anything would be off by whole numbers.
+        Assert.All(expected.Zip(actual), pair => Assert.Equal(pair.First, pair.Second, 1e-4f));
     }
 
     [Fact]

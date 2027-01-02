@@ -47,6 +47,7 @@ public class MemoryTests
     [Fact]
     public void AWholeComputation_GivesTheSameAsOneOperationAtATime()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // XLA fuses operations, which rounds otherwise: EveryEngineTests
         for (int seed = 0; seed < 300; seed++)
         {
             var random = new Random(seed);

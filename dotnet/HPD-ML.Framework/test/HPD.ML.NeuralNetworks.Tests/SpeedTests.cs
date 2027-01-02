@@ -8,6 +8,7 @@ public class SpeedTests
     [Fact]
     public void MatMul_GivesTheBitsOfThePlainLoop()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the bits of the plain loop are the built-in kernels' promise
         var random = new Random(1);
         for (int run = 0; run < 400; run++)
         {
@@ -27,6 +28,7 @@ public class SpeedTests
     [Fact]
     public void Convolutions_GiveTheBitsOfThePlainLoop()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the bits of the plain loop are the built-in kernels' promise
         var random = new Random(2);
         for (int run = 0; run < 400; run++)
         {
@@ -64,6 +66,7 @@ public class SpeedTests
     [Fact]
     public void ConvolutionsInGroupsAndSpreadOut_GiveTheBitsOfThePlainLoop()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the bits of the plain loop are the built-in kernels' promise
         var random = new Random(3);
         for (int run = 0; run < 400; run++)
         {
@@ -149,6 +152,7 @@ public class SpeedTests
     [InlineData(35, 16)]
     public void TheGradientOfFilters_AddsUpGroupsOfImages(int images, int groups)
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the bits of the plain loop are the built-in kernels' promise
         const int filters = 37, height = 21, width = 22;
         var random = new Random(images);
         float[] pixels = Numbers(random, images * 2 * height * width), back = Numbers(random, images * filters * height * width), expected = new float[filters * 18];
@@ -176,6 +180,7 @@ public class SpeedTests
     [Fact]
     public void Chains_GiveTheSameAsOneOperationAtATime()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // about the built-in engine's chains and cores
         const int rows = 11;
         int[] sizes = [rows, 3, 24, 24];
         int before = Cores.Count, chains = 0;
@@ -351,6 +356,7 @@ public class SpeedTests
     [Fact]
     public void AVeryLongColumn_TakesNoExtraMemory()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // about the built-in kernels' memory and bits
         int length = 200_000;
         var product = MatMul(new Tensor(Op.Input, [8, length]), new Tensor(Op.Input, [length, 1]));
         Assert.Equal(0, new PanelKernel().Plan(product, mostTiles: 8, prepared: false).Sizes.Scratch);

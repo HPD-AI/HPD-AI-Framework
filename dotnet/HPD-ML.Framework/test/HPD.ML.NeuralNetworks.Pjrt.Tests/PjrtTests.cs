@@ -66,6 +66,30 @@ internal sealed class PjrtFactAttribute : FactAttribute
 /// <summary>A ternary weight, repeated runs without new arrays, and weights that are held over many writes of rows.</summary>
 public class PjrtEngineTests
 {
+    /// <summary>
+    /// Classes that are constants in the program are folded by XLA as it compiles, which once took -1, no answer, for a
+    /// class: such a row then had a loss and was learned from.
+    /// </summary>
+    [PjrtFact]
+    public void AConstantClassOfMinus1_HasNoLossAndNoGradient()
+    {
+        var x = new Tensor(Op.Input, [3, 4]);
+        var classes = Constant([2, 0, -1], 3);
+        var graph = new Graph(
+            [x],
+            [
+                new(Op.ClassLoss, [3], [x, classes]),
+                new(Op.ClassLossBack, [3, 4], [x, classes, Constant([0.5f, 1.5f, 1], 3)])
+            ]);
+        float[] scores = Made.Numbers(new Random(4), x.Length);
+        var expected = new CpuEngine().Prepared(graph).Run([scores]);
+        var actual = new PjrtEngine().Prepared(graph).Run([scores]);
+        Assert.Equal(0, actual[0][2]);
+        Assert.All(actual[1][8..], number => Assert.Equal(0, number));
+        for (int output = 0; output < expected.Length; output++)
+            Near.Check(expected[output], actual[output], 1e-5f, $"output {output}");
+    }
+
     /// <summary>The sums of bytes and -1, 0 or 1 are whole numbers, so these have the bits of the built-in engine.</summary>
     [PjrtFact]
     public void AFrozenTernaryWeight_GivesTheBitsOfTheBuiltInEngine()

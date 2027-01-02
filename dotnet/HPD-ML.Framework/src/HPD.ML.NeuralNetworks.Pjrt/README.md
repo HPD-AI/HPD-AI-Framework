@@ -151,10 +151,16 @@ var generator = new Generator(network, repeatable: false);                    //
 - Results are close, not the same to the last bit. A model whose training depends on the last bits, such as one with a
   weight that has no effect on the loss, ends up with other numbers. So does a bias right before `BatchNorm`, between one
   GPU and several too.
-- On a GPU, a row can differ in its last digits between alone and in a batch.
+- A row can differ in its last digits with how many rows go through the network with it, on a GPU and on the CPU plugin:
+  XLA adds up the numbers of a matrix product in another order for another number of rows. So `PredictOne` and the table,
+  or one row and many, give nearly the same answer, about 6 digits of it, not the same bits. What does give the same bits
+  is the same rows in the same batches, on the same machine: a table predicted again, also by the saved and loaded model.
+  A program without this package predicts the saved model with the built-in engine, and so also only nearly the same.
 - On the CPU plugin, a number smaller than the smallest normal float (about 1.2e-38) is taken for 0. So 0 times infinity,
   and NaN, can come out where the built-in engine gives infinity. The GPU plugin keeps such numbers.
 - Under the suite, a training run is not a measurement: no speed was measured, against the built-in engine or otherwise.
+- The tests of the library run on this engine too, with `-p:HpdMlEngine=Pjrt` on the test project. The few that compare
+  bits which only the built-in engine promises use that engine.
 - Every shape of a step is compiled. A program with many batch sizes compiles many times: batches are not yet rounded up
   to a few sizes.
 - Random numbers are the same as the built-in engine's. They are drawn on the CPU and sent to the device in every step.

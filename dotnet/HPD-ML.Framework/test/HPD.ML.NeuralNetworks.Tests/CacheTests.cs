@@ -112,6 +112,7 @@ public class CacheTests
     [Fact]
     public void AProgram_ListsItsKernels()
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the names are those of the built-in kernels
         Tensor x = new(Op.Input, [64, 64]), w = new(Op.Weight, [64, 64]);
         var frozen = new Weights();
         frozen.Add(w, new float[w.Length]);

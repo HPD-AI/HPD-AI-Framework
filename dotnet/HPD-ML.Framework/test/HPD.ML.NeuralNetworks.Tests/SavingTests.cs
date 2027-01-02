@@ -20,6 +20,7 @@ public class SavingTests
     [InlineData("reviews")]   // texts, and settings in the constructor
     public void AnotherProgram_ThatNeverMentionsTheNetwork_PredictsTheSame(string name)
     {
+        using var builtIn = Engine.Use(new CpuEngine()); // the other program has no engine package, so both predict with this one
         var (model, data) = name switch
         {
             "customers" => (Fits.Customers(ILearner.NeuralNetwork("Left", () => new ChurnNet(8), options: Short with { Optimizer = () => new Momentum(0.02f) }))

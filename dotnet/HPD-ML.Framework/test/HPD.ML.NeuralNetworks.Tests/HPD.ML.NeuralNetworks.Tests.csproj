@@ -9,6 +9,15 @@
     <NoWarn>$(NoWarn);SYSLIB5001</NoWarn>
   </PropertyGroup>
 
+  <!-- With -p:HpdMlEngine=Pjrt, the same tests on the PJRT engine: the source generator installs the package for the whole
+       program. A test of what only the built-in engine promises says Engine.Use(new CpuEngine()). -->
+  <PropertyGroup Condition="'$(HpdMlEngine)' == 'Pjrt'">
+    <DefineConstants>$(DefineConstants);HPD_ML_ON_PJRT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HpdMlEngine)' == 'Pjrt'">
+    <ProjectReference Include="..\..\src\HPD.ML.NeuralNetworks.Pjrt\HPD.ML.NeuralNetworks.Pjrt.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="10.1.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
