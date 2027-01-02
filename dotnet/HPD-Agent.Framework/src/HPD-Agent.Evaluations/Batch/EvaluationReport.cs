@@ -47,29 +47,13 @@ public sealed record PrecisionRecallPoint(double Threshold, double Precision, do
 
 public sealed record EvaluatorFailure(string EvaluatorName, string ErrorMessage);
 
-// ── FailureKind ───────────────────────────────────────────────────────────────
+// ── ReportCaseFailure ────────────────────────────────────────────────────────
 
-/// <summary>
-/// Distinguishes infrastructure failures from genuine agent task failures.
-/// Prevents infrastructure noise from collapsing into pass rate.
-/// </summary>
-public enum FailureKind
-{
-    /// <summary>Agent threw or returned error — genuine task failure.</summary>
-    TaskFailure,
-
-    /// <summary>
-    /// Infrastructure error: 429/503 exhausted after all retries, or the case's environment could not be made ready.
-    /// Does NOT count against pass rate but increments InfrastructureErrorRate.
-    /// </summary>
-    InfrastructureError,
-}
-
-/// <summary>A case that failed (agent or evaluator level).</summary>
+/// <summary>A run that was not tested: a <see cref="RunOutcome.ConfigurationError"/> or an <see cref="RunOutcome.InfrastructureError"/>.</summary>
 public sealed record ReportCaseFailure(
     string? CaseName,
-    FailureKind Kind,
-    string ErrorMessage);
+    RunOutcome Outcome,
+    RunProblem Problem);
 
 // ── ReportCase ────────────────────────────────────────────────────────────────
 
@@ -84,6 +68,12 @@ public sealed record ReportCase(
     TimeSpan EvaluatorDuration,
     TimeSpan TotalDuration)
 {
+    /// <summary>What became of the run: judged, or why not. A run that was not tested is in <see cref="EvaluationReport.Failures"/>.</summary>
+    public RunOutcome Outcome { get; init; } = RunOutcome.Judged;
+
+    /// <summary>Why the run was not judged; null when it was.</summary>
+    public RunProblem? Problem { get; init; }
+
     /// <summary>The metrics of a case whose agent failed before they could be judged. They count as not passed.</summary>
     internal IReadOnlySet<string>? UnjudgedMetrics { get; init; }
 }
@@ -97,19 +87,20 @@ public sealed class EvaluationReport
 {
     public string ExperimentName { get; }
     public IReadOnlyList<ReportCase> Cases { get; }
+    /// <summary>The runs that were not tested. They are in no pass rate, and the gate fails for them.</summary>
     public IReadOnlyList<ReportCaseFailure> Failures { get; }
     public IReadOnlyList<ReportAnalysis> Analyses { get; internal set; }
 
     private readonly List<PolicyViolation> _policyViolations = [];
 
     /// <summary>
-    /// Fraction of all cases that failed due to infrastructure (429/503 exhausted, environment not ready)
+    /// Fraction of all runs that were not tested because of the infrastructure (provider overloaded, environment not started)
     /// rather than genuine agent failures. High values indicate a flaky eval environment.
     /// Treat pass rates as unreliable when this exceeds ~2%.
     /// </summary>
     public double InfrastructureErrorRate =>
         Cases.Count + Failures.Count == 0 ? 0.0
-        : (double)Failures.Count(f => f.Kind == FailureKind.InfrastructureError) / (Cases.Count + Failures.Count);
+        : (double)Failures.Count(f => f.Outcome == RunOutcome.InfrastructureError) / (Cases.Count + Failures.Count);
 
     public bool HasPolicyViolations => _policyViolations.Count > 0;
 
@@ -179,6 +170,15 @@ public sealed class EvaluationReport
             passRate,
             reason is null ? null : OneLine(reason)));
 
+    /// <summary>A reason the gate fails that is about runs and not about an evaluator.</summary>
+    internal void AddRunViolation(string reason) => _policyViolations.Insert(0, new PolicyViolation(null, 0, reason));
+
+    /// <summary>How often each code occurred, with the message of the first.</summary>
+    internal static string Summarize(IEnumerable<RunProblem> problems) => string.Join("; ", problems
+        .GroupBy(static problem => problem.Code, StringComparer.Ordinal)
+        .OrderByDescending(static group => group.Count()).ThenBy(static group => group.Key, StringComparer.Ordinal)
+        .Select(static group => $"{group.Count()} {group.Key} ({OneLine(group.First().Message)})"));
+
     private static string OneLine(string text)
     {
         var line = text.ReplaceLineEndings(" ").Trim();
@@ -188,7 +188,7 @@ public sealed class EvaluationReport
     public string FormatPolicyViolations()
     {
         if (!HasPolicyViolations) return "(no policy violations)";
-        return string.Join("\n", _policyViolations.Select(v =>
+        return string.Join("\n", _policyViolations.Select(v => v.EvaluatorName is null ? $"POLICY VIOLATION: {v.Reason}" :
             $"POLICY VIOLATION: '{v.EvaluatorName}' pass rate = {FormatPercent(v.PassRate)} (expected 100%){(v.Reason is null ? "" : $": {v.Reason}")}"));
     }
 
@@ -199,8 +199,8 @@ public sealed class EvaluationReport
         (value * 100).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>
-    /// Throws when one or more <see cref="EvalPolicy.MustAlwaysPass"/> evaluators
-    /// failed. Intended for CI and release gates.
+    /// Throws when a <see cref="EvalPolicy.MustAlwaysPass"/> evaluator failed, a run lost its environment, or more runs were not tested than
+    /// <see cref="RunEvalsOptions.AllowedInfrastructureErrors"/> allows. Intended for CI and release gates.
     /// </summary>
     public void ThrowIfPolicyViolations()
     {
@@ -231,7 +231,7 @@ public sealed class EvaluationReport
         }
 
         if (Failures.Count > 0)
-            sb.AppendLine($"  Failures: {Failures.Count} ({FormatPercent(InfrastructureErrorRate)} infrastructure)");
+            sb.AppendLine($"  Not tested: {Failures.Count} of {Cases.Count + Failures.Count} runs: {Summarize(Failures.Select(static f => f.Problem))}");
 
         if (HasPolicyViolations)
             sb.AppendLine(FormatPolicyViolations());
@@ -258,6 +258,9 @@ public sealed class EvaluationReport
             cases.Add((JsonNode)new JsonObject
             {
                 ["Name"] = item.Name,
+                ["outcome"] = item.Outcome.ToString(),
+                ["code"] = item.Problem?.Code,
+                ["error"] = item.Problem?.Message,
                 ["ProviderKey"] = item.ProviderKey,
                 ["ModelId"] = item.ModelId,
                 ["ResponseModelId"] = item.ResponseModelId,
@@ -278,8 +281,9 @@ public sealed class EvaluationReport
             ["failures"] = new JsonArray([.. Failures.Select(f => (JsonNode)new JsonObject
             {
                 ["Name"] = f.CaseName,
-                ["kind"] = f.Kind.ToString(),
-                ["error"] = f.ErrorMessage
+                ["outcome"] = f.Outcome.ToString(),
+                ["code"] = f.Problem.Code,
+                ["error"] = f.Problem.Message
             })]),
             ["infrastructure_error_rate"] = InfrastructureErrorRate
         };
@@ -321,7 +325,7 @@ public sealed class EvaluationReport
         // Header
         sb.AppendLine($"<h1>Evaluation Report: {HtmlEncode(ExperimentName)}</h1>");
         sb.AppendLine($"<p>Generated: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC &nbsp;|&nbsp; " +
-                      $"Cases: {Cases.Count} &nbsp;|&nbsp; Failures: {Failures.Count}</p>");
+                      $"Cases: {Cases.Count} &nbsp;|&nbsp; Not tested: {Failures.Count}</p>");
 
         if (HasPolicyViolations)
         {
@@ -360,7 +364,7 @@ public sealed class EvaluationReport
         if (Cases.Count > 0)
         {
             sb.AppendLine("<h2>Cases</h2>");
-            sb.AppendLine("<table><thead><tr><th>Case</th><th>Provider</th><th>Model</th><th>Response Model</th>");
+            sb.AppendLine("<table><thead><tr><th>Case</th><th>Outcome</th><th>Provider</th><th>Model</th><th>Response Model</th>");
             foreach (var name in metricNames)
                 sb.AppendLine($"<th>{HtmlEncode(name)}</th>");
             sb.AppendLine("<th>Task ms</th><th>Eval ms</th></tr></thead><tbody>");
@@ -368,6 +372,7 @@ public sealed class EvaluationReport
             foreach (var c in Cases)
             {
                 sb.AppendLine($"<tr><td>{HtmlEncode(c.Name ?? "(unnamed)")}</td>");
+                sb.AppendLine($"<td>{HtmlEncode(c.Problem is null ? c.Outcome.ToString() : $"{c.Outcome}: {c.Problem.Message}")}</td>");
                 sb.AppendLine($"<td>{HtmlEncode(c.ProviderKey ?? "")}</td>");
                 sb.AppendLine($"<td>{HtmlEncode(c.ModelId ?? "")}</td>");
                 sb.AppendLine($"<td>{HtmlEncode(c.ResponseModelId ?? "")}</td>");
@@ -393,13 +398,14 @@ public sealed class EvaluationReport
         // Failures
         if (Failures.Count > 0)
         {
-            sb.AppendLine("<h2>Failures</h2>");
-            sb.AppendLine("<table><thead><tr><th>Case</th><th>Kind</th><th>Error</th></tr></thead><tbody>");
+            sb.AppendLine("<h2>Not tested</h2>");
+            sb.AppendLine("<table><thead><tr><th>Case</th><th>Outcome</th><th>Code</th><th>Error</th></tr></thead><tbody>");
             foreach (var f in Failures)
             {
                 sb.AppendLine($"<tr><td>{HtmlEncode(f.CaseName ?? "(unnamed)")}</td>" +
-                              $"<td>{HtmlEncode(f.Kind.ToString())}</td>" +
-                              $"<td>{HtmlEncode(f.ErrorMessage)}</td></tr>");
+                              $"<td>{HtmlEncode(f.Outcome.ToString())}</td>" +
+                              $"<td>{HtmlEncode(f.Problem.Code)}</td>" +
+                              $"<td>{HtmlEncode(f.Problem.Message)}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
         }
@@ -425,7 +431,7 @@ public sealed class EvaluationReport
     private static bool IsMetricPassing(EvaluationMetric metric)
         => EvaluationMetricSemantics.IsPassing(metric);
 
-    private sealed record PolicyViolation(string EvaluatorName, double PassRate, string? Reason);
+    private sealed record PolicyViolation(string? EvaluatorName, double PassRate, string? Reason);
 }
 
 // ── Built-in report evaluators ────────────────────────────────────────────────

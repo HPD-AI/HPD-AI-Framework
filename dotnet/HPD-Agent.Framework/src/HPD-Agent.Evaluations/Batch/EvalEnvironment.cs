@@ -35,6 +35,7 @@ public sealed class EvalEnvironment : IAsyncDisposable
 
 /// <summary>
 /// A case's environment could not be made ready. The agent never got to work, so it is an
-/// <see cref="FailureKind.InfrastructureError"/>: retried where the options say so, and never counted against the agent.
+/// <see cref="RunOutcome.InfrastructureError"/>, or a <see cref="RunOutcome.ConfigurationError"/> when its settings are wrong, and never
+/// counted against the agent.
 /// </summary>
 public sealed class EvalEnvironmentException(string message, Exception? innerException = null) : Exception(message, innerException);

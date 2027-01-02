@@ -1,11 +1,11 @@
 {
-  "TypeCount": 164,
-  "MethodCount": 451,
-  "ConstructorCount": 121,
-  "PropertyCount": 526,
-  "FieldCount": 85,
+  "TypeCount": 166,
+  "MethodCount": 457,
+  "ConstructorCount": 122,
+  "PropertyCount": 531,
+  "FieldCount": 93,
   "EventCount": 0,
-  "Fingerprint": "c8a109c65262c13ea9926cd8685c28c880c0058ec4b4dd19485a30164c9144f1",
+  "Fingerprint": "070b9c491ecc19a0ca0c663db4c39763b283824a0cb9a7e57235b6594c7e6381",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -442,26 +442,6 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Batch.FailureKind",
-      "Attributes": [],
-      "BaseType": "System.Enum",
-      "Interfaces": [
-        "System.IComparable",
-        "System.IConvertible",
-        "System.IFormattable",
-        "System.ISpanFormattable"
-      ],
-      "Constructors": [],
-      "Methods": [],
-      "Properties": [],
-      "Fields": [
-        "System.String[]System.Int32 value__",
-        "System.String[]const HPD.Agent.Evaluations.Batch.FailureKind InfrastructureError = 1",
-        "System.String[]const HPD.Agent.Evaluations.Batch.FailureKind TaskFailure = 0"
-      ],
-      "Events": []
-    },
-    {
       "FullName": "HPD.Agent.Evaluations.Batch.IReportEvaluator",
       "Attributes": [],
       "BaseType": null,
@@ -580,6 +560,8 @@
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
+        "System.String[]HPD.Agent.Evaluations.Batch.RunOutcome Outcome { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Batch.RunProblem? Problem { get; init; }",
         "System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult EvaluationResult { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.EvaluatorFailure\u003E EvaluatorFailures { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
@@ -601,19 +583,19 @@
         "System.IEquatable\u003CHPD.Agent.Evaluations.Batch.ReportCaseFailure\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String? CaseName,System.String[]HPD.Agent.Evaluations.Batch.FailureKind Kind,System.String[]System.String ErrorMessage)"
+        "System.String[].ctor(System.String[]System.String? CaseName,System.String[]HPD.Agent.Evaluations.Batch.RunOutcome Outcome,System.String[]HPD.Agent.Evaluations.Batch.RunProblem Problem)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Evaluations.Batch.ReportCaseFailure \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Batch.ReportCaseFailure? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? CaseName,System.String[]out HPD.Agent.Evaluations.Batch.FailureKind Kind,System.String[]out System.String ErrorMessage)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? CaseName,System.String[]out HPD.Agent.Evaluations.Batch.RunOutcome Outcome,System.String[]out HPD.Agent.Evaluations.Batch.RunProblem Problem)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]HPD.Agent.Evaluations.Batch.FailureKind Kind { get; init; }",
-        "System.String[]System.String ErrorMessage { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Batch.RunOutcome Outcome { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Batch.RunProblem Problem { get; init; }",
         "System.String[]System.String? CaseName { get; init; }"
       ],
       "Fields": [],
@@ -651,6 +633,7 @@
         "System.String[]System.Boolean PersistResults { get; init; }",
         "System.String[]System.Boolean RegisterDatasetVersion { get; init; }",
         "System.String[]System.Collections.Generic.IDictionary\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator,HPD.Agent.Evaluations.EvalPolicy\u003E? EvaluatorPolicies { get; init; }",
+        "System.String[]System.Double AllowedInfrastructureErrors { get; init; }",
         "System.String[]System.Int32 Concurrency { get; init; }",
         "System.String[]System.Int32 EvaluatorConcurrency { get; init; }",
         "System.String[]System.Int32 Repeat { get; init; }",
@@ -675,6 +658,71 @@
         "System.String[]System.Func\u003CTInput,System.String\u003E? InputFormatter { get; init; }"
       ],
       "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Batch.RunOutcome",
+      "Attributes": [],
+      "BaseType": "System.Enum",
+      "Interfaces": [
+        "System.IComparable",
+        "System.IConvertible",
+        "System.IFormattable",
+        "System.ISpanFormattable"
+      ],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]System.Int32 value__",
+        "System.String[]const HPD.Agent.Evaluations.Batch.RunOutcome AgentFailed = 1",
+        "System.String[]const HPD.Agent.Evaluations.Batch.RunOutcome ConfigurationError = 3",
+        "System.String[]const HPD.Agent.Evaluations.Batch.RunOutcome EnvironmentLost = 2",
+        "System.String[]const HPD.Agent.Evaluations.Batch.RunOutcome InfrastructureError = 4",
+        "System.String[]const HPD.Agent.Evaluations.Batch.RunOutcome Judged = 0"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Batch.RunProblem",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Batch.RunProblem\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Code,System.String[]System.String Message)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Batch.RunProblem \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Batch.RunProblem? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Code,System.String[]out System.String Message)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.String Code { get; init; }",
+        "System.String[]System.String Message { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Batch.RunProblemCodes",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String AgentFailed = \u0022agent_failed\u0022",
+        "System.String[]const System.String ConfigurationInvalid = \u0022configuration_invalid\u0022",
+        "System.String[]const System.String PrepareCaseFailed = \u0022prepare_case_failed\u0022",
+        "System.String[]const System.String ProviderUnavailable = \u0022provider_unavailable\u0022",
+        "System.String[]const System.String ResultNotStored = \u0022result_not_stored\u0022"
+      ],
       "Events": []
     },
     {

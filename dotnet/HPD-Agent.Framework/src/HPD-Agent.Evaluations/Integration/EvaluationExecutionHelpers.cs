@@ -86,9 +86,8 @@ internal static class EvaluationExecutionHelpers
     private static long? TryParseLong(string? value) =>
         long.TryParse(value, out var parsed) ? parsed : null;
 
-    internal static bool IsInfrastructureError(Exception ex)
+    internal static bool IsProviderUnavailable(Exception ex)
     {
-        if (ex is Batch.EvalEnvironmentException) return true;
         var msg = ex.Message.ToLowerInvariant();
         return msg.Contains("429") ||
                msg.Contains("503") ||

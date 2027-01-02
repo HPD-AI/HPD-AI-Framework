@@ -45,8 +45,17 @@ public class RunEvalsOptions
     /// <summary>Judge LLM configuration for evaluator calls.</summary>
     public EvaluationJudgeRunConfig? JudgeConfig { get; init; }
 
-    /// <summary>Retry policy for agent-side 429/503 errors.</summary>
+    /// <summary>
+    /// How often a run is tried again after an <see cref="RunOutcome.InfrastructureError"/>, such as a sandbox that did not start or a provider
+    /// that is overloaded. Null: once.
+    /// </summary>
     public ModelRetryConfig? TaskRetryPolicy { get; init; }
+
+    /// <summary>
+    /// The share of runs, from 0 to 1, that may end as <see cref="RunOutcome.InfrastructureError"/> before the gate fails
+    /// (<see cref="EvaluationReport.ThrowIfPolicyViolations"/>). Default: 0, so a run that was not tested is never passed over.
+    /// </summary>
+    public double AllowedInfrastructureErrors { get; init; }
 
     /// <summary>Store used when PersistResults is true.</summary>
     public IScoreStore? ScoreStore { get; init; }
@@ -149,6 +158,9 @@ public static class RunEvals
         CancellationToken ct)
         where TInput : notnull
     {
+        if (options.AllowedInfrastructureErrors is not (>= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(nameof(options), $"{nameof(options.AllowedInfrastructureErrors)} is a share from 0 to 1.");
+
         // An unknown agent id fails here, before any case runs.
         if (agent is not null) await agent.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
 
@@ -203,20 +215,26 @@ public static class RunEvals
                             dataset.DatasetId, dataset.Version,
                             judgeConfig, options, experimentName, gate, ct).ConfigureAwait(false);
 
-                        cases.Add(reportCase);
-
-                        if (options.OnCaseComplete is not null)
+                        // The run is over and was paid for: what the application does with it cannot take it back.
+                        try { options.OnCaseComplete?.Invoke(localCase, new EvaluationReport(localName, [reportCase])); }
+                        catch (Exception ex) when (!ct.IsCancellationRequested)
                         {
-                            var singleReport = new EvaluationReport(localName, [reportCase]);
-                            options.OnCaseComplete(localCase, singleReport);
+                            reportCase = reportCase with
+                            {
+                                EvaluatorFailures = [.. reportCase.EvaluatorFailures, new EvaluatorFailure(nameof(options.OnCaseComplete), ex.Message)],
+                            };
                         }
+
+                        cases.Add(reportCase);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (RunNotTestedException ex)
                     {
-                        var kind = EvaluationExecutionHelpers.IsInfrastructureError(ex)
-                            ? FailureKind.InfrastructureError
-                            : FailureKind.TaskFailure;
-                        failures.Add(new ReportCaseFailure(localName, kind, ex.Message));
+                        failures.Add(new ReportCaseFailure(localName, ex.Outcome, ex.Problem));
+                    }
+                    // Nobody asked to stop, so a timeout somewhere ends this run and not the batch.
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+                    {
+                        failures.Add(new ReportCaseFailure(localName, RunOutcome.InfrastructureError, new(RunProblemCodes.ResultNotStored, ex.Message)));
                     }
                     finally
                     {
@@ -240,6 +258,13 @@ public static class RunEvals
         gate.AddViolations(report);
 
         return report;
+    }
+
+    /// <summary>A run that ended before the agent could be tested.</summary>
+    private sealed class RunNotTestedException(RunOutcome outcome, RunProblem problem, Exception inner) : Exception(problem.Message, inner)
+    {
+        internal RunOutcome Outcome => outcome;
+        internal RunProblem Problem => problem;
     }
 
     /// <summary>The environment a case's current attempt runs in.</summary>
@@ -366,13 +391,17 @@ public static class RunEvals
                         runConfig.Ensure().ExecutionState.GroundTruth = evalCase.GroundTruth;
                     return await RunAgentAndCaptureAsync(runtime, evaluated.AgentId, scope.Environment?.Input ?? caseInput, runConfig, ct).ConfigureAwait(false);
                 },
-                options.TaskRetryPolicy,
+                options.TaskRetryPolicy ?? new ModelRetryConfig { MaxRetries = 1 },
+                // Another agent's environment would show the folders as the run before left them.
+                hasOwnAgent: () => scope.Environment?.Agent is not null,
                 ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            if (EvaluationExecutionHelpers.IsInfrastructureError(ex)) throw;
-            // Task failure — return a case with an error result. Nothing judged it, so it passed nothing.
+            var (outcome, problem) = RunProblem.From(ex);
+            if (outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError)
+                throw new RunNotTestedException(outcome, problem, ex);
+            // Nothing judged it, so it passed nothing.
             var unjudged = CaseEvaluators(evaluators, evalCase, scope.Environment);
             foreach (var evaluator in unjudged)
                 gate.Record(evaluator, result: null, ex.Message);
@@ -382,11 +411,13 @@ public static class RunEvals
                 runConfig?.Clients.Chat?.ModelName,
                 null,
                 new EvaluationResult(),
-                [new EvaluatorFailure("Agent", ex.Message)],
+                [],
                 DateTimeOffset.UtcNow - taskStart,
                 TimeSpan.Zero,
                 DateTimeOffset.UtcNow - taskStart)
             {
+                Outcome = outcome,
+                Problem = problem,
                 UnjudgedMetrics = unjudged.SelectMany(unrun => unrun.Evaluator.EvaluationMetricNames).ToHashSet(StringComparer.Ordinal),
             };
         }
@@ -447,7 +478,7 @@ public static class RunEvals
                 evaluatorResults[index] = output.Result;
                 evaluatorJudgeCalls[index] = output.JudgeCalls;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 evaluatorFailures[index] = new EvaluatorFailure(evaluator.GetType().Name, ex.Message);
             }
@@ -798,8 +829,17 @@ public static class RunEvals
                 if (gate.FirstOrDefault(judgement => !judgement.Passed) is { } failed)
                     report.AddPolicyViolation(gate.Key.Metric, (double)gate.Count(judgement => judgement.Passed) / gate.Count(), failed.Reason);
 
-            if (report.Cases.Count == 0 && report.Failures.Count > 0 && !report.HasPolicyViolations)
-                report.AddPolicyViolation("Evaluation", 0, $"no case was run: {report.Failures[0].ErrorMessage}");
+            var runs = report.Cases.Count + report.Failures.Count;
+            var refused = report.Failures.Where(static run => run.Outcome != RunOutcome.InfrastructureError).ToList();
+            var unavailable = report.Failures.Where(static run => run.Outcome == RunOutcome.InfrastructureError).ToList();
+            if (report.Cases.Count == 0 || unavailable.Count > options.AllowedInfrastructureErrors * runs)
+                refused.AddRange(unavailable);
+            if (refused.Count > 0)
+                report.AddRunViolation($"{refused.Count} of {runs} runs were not tested: {EvaluationReport.Summarize(refused.Select(static run => run.Problem))}");
+
+            var lost = report.Cases.Where(static run => run.Outcome == RunOutcome.EnvironmentLost).ToList();
+            if (lost.Count > 0)
+                report.AddRunViolation($"{lost.Count} of {runs} runs lost their environment: {EvaluationReport.Summarize(lost.Select(static run => run.Problem!))}");
         }
 
         private string? Metric(IEvaluator evaluator) =>
@@ -875,21 +915,22 @@ public static class RunEvals
 
     private static async Task<T> ExecuteWithRetryAsync<T>(
         Func<Task<T>> action,
-        ModelRetryConfig? retryPolicy,
+        ModelRetryConfig retryPolicy,
+        Func<bool> hasOwnAgent,
         CancellationToken ct)
     {
-        if (retryPolicy is null || retryPolicy.MaxRetries <= 0)
-            return await action().ConfigureAwait(false);
-
         for (int attempt = 0; ; attempt++)
         {
             try
             {
                 return await action().ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException &&
-                                       EvaluationExecutionHelpers.IsInfrastructureError(ex) &&
-                                       attempt < retryPolicy.MaxRetries)
+            catch (Exception ex) when (!ct.IsCancellationRequested && attempt < retryPolicy.MaxRetries && RunProblem.From(ex).Outcome switch
+            {
+                RunOutcome.InfrastructureError => true,
+                RunOutcome.EnvironmentLost => attempt == 0 && hasOwnAgent(),
+                _ => false,
+            })
             {
                 var delay = GetRetryDelay(retryPolicy, attempt + 1);
                 await Task.Delay(delay, ct).ConfigureAwait(false);

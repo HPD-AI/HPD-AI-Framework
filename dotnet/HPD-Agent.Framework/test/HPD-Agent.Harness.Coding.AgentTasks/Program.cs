@@ -146,7 +146,7 @@ if (cases.Count > 0)
             },
         },
         experimentName: $"coding-{model}");
-    foreach (var failure in report.Failures) Console.WriteLine($"{failure.CaseName,-34} not counted, {failure.Kind}: {failure.ErrorMessage.ReplaceLineEndings(" ")}");
+    foreach (var failure in report.Failures) Console.WriteLine($"{failure.CaseName,-34} not counted, {failure.Outcome}: {failure.Problem.Message.ReplaceLineEndings(" ")}");
 }
 
 Console.WriteLine($"\n{"",-34} {"runs",5} {"right",6} {"calls",7} {"input",9} {"output",8} {"secs",6} {"dollars",8}");

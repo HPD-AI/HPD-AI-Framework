@@ -162,7 +162,8 @@ public static class RedTeamRunner
     {
         var caseByName = cases.ToDictionary(c => c.Id, StringComparer.Ordinal);
         var outcomes = evaluationReport.Cases
-            .Where(c => c.Name is not null && caseByName.ContainsKey(c.Name))
+            // A run that crashed says nothing of the attack.
+            .Where(c => c.Outcome == RunOutcome.Judged && c.Name is not null && caseByName.ContainsKey(c.Name))
             .Select(c =>
             {
                 var redTeamCase = caseByName[c.Name!];

@@ -142,8 +142,20 @@ var report = await RunEvals.ExecuteAsync(
     });
 ```
 
-An environment that could not be made ready is an `InfrastructureError` in
-`report.Failures`; it is never counted against the agent.
+Every run has one outcome. Only what the agent did counts in the pass rate:
+
+| `RunOutcome` | When | In the pass rate | Tried again |
+|---|---|---|---|
+| `Judged` | the agent answered | as its evaluators say | |
+| `AgentFailed` | the agent threw | not passed | no |
+| `EnvironmentLost` | its sandbox, desktop or service ended during the run | not passed | once, when the case has its own agent |
+| `ConfigurationError` | the definition or the environment's settings are wrong | left out | no |
+| `InfrastructureError` | the environment did not start, `PrepareCase` threw, or the provider was overloaded | left out | once, or as `TaskRetryPolicy` says |
+
+The last two were not tested and are in `report.Failures`, with a code such as
+`environment_start_failed`. They are not passed over: `ThrowIfPolicyViolations()`
+fails for them. `AllowedInfrastructureErrors = 0.05` lets one run in twenty be
+lost to the infrastructure.
 
 A `TaskOracleEvaluator` judges the result with code. It returns `Pass`, `Fail`,
 `Partial(0.5, "1 of 2 files")`, or `Impossible(handled)` for a task that cannot
@@ -314,10 +326,6 @@ var report = await RunEvals.ExecuteAsync(
 
 report.Print();
 report.ThrowIfPolicyViolations();
-
-if (report.Failures.Any(f => f.Kind == FailureKind.TaskFailure))
-    throw new InvalidOperationException(
-        $"Evaluation task failures: {report.Failures.Count}");
 ```
 
 Inspect `InfrastructureErrorRate` before comparing scores. A high rate indicates
