@@ -37,6 +37,7 @@ export class CallStats {
       video: emptyVideo(),
       screen: emptyVideo(),
       screenAudio: emptyAudio(),
+      reconnects: [],
     };
     let pairRoundTrip: number | undefined;
     let remoteRoundTrip: number | undefined;

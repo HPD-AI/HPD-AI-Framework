@@ -143,18 +143,16 @@ public sealed class IceRoundTripTests
     {
         // Between the two agents a relay that carries 40 ms each way, less than the agent's first retransmission timeout of 100 ms. Its first run forwards
         // every check; its second drops the first transmission of each request, so the agent only ever gets an answer to a retransmission.
-        TimeSpan sentOnce = await SelectedPairRoundTripAsync(dropFirstTransmissions: false);
-        TimeSpan? retransmitted = await SelectedPairRoundTripOrNullAsync(dropFirstTransmissions: true);
+        (TimeSpan? sentOnce, TimeSpan longestHeld) = await SelectedPairRoundTripOrNullAsync(dropFirstTransmissions: false);
+        (TimeSpan? retransmitted, _) = await SelectedPairRoundTripOrNullAsync(dropFirstTransmissions: true);
 
-        // 80 ms of delay, and the relay's and the scheduler's own few milliseconds on top of it.
-        Assert.InRange(sentOnce.TotalMilliseconds, 80 * 0.9, 80 * 1.25);
+        // The delay, as long as the relay's timers really took (a busy machine's run late), and 20 ms for the scheduler.
+        Assert.NotNull(sentOnce);
+        Assert.InRange(sentOnce.Value.TotalMilliseconds, 80 * 0.9, 2 * longestHeld.TotalMilliseconds + 20);
         Assert.Null(retransmitted);
     }
 
-    private static async Task<TimeSpan> SelectedPairRoundTripAsync(bool dropFirstTransmissions) =>
-        await SelectedPairRoundTripOrNullAsync(dropFirstTransmissions) ?? throw new InvalidOperationException("The selected pair has no round trip.");
-
-    private static async Task<TimeSpan?> SelectedPairRoundTripOrNullAsync(bool dropFirstTransmissions)
+    private static async Task<(TimeSpan? RoundTrip, TimeSpan LongestHeld)> SelectedPairRoundTripOrNullAsync(bool dropFirstTransmissions)
     {
         var offerer = new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions { Mode = IceMode.PublicHostFull, BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0), Role = IceRole.Controlling });
         var answerer = new PublicHostFullIceDatagramPathFactory(new IceDatagramPathOptions { Mode = IceMode.PublicHostFull, BindEndPoint = new IPEndPoint(IPAddress.Loopback, 0), Role = IceRole.Controlled });
@@ -176,7 +174,7 @@ public sealed class IceRoundTripTests
             await bothConnected.CancelAsync();
             try
             {
-                return ((IceControlledDatagramPath)paths[0]).RoundTrip;
+                return (((IceControlledDatagramPath)paths[0]).RoundTrip, relay.LongestHeld);
             }
             finally
             {
@@ -378,6 +376,7 @@ public sealed class IceRoundTripTests
         private readonly HashSet<string> seen = [];
         private readonly CancellationTokenSource stop = new();
         private readonly Task loop;
+        private long longestHeldTicks;
 
         public TwoWayRelay(IPEndPoint first, IPEndPoint second, TimeSpan delay, bool dropFirstTransmissions)
         {
@@ -392,6 +391,9 @@ public sealed class IceRoundTripTests
 
         public IPEndPoint EndPoint { get; }
 
+        /// <summary>Gets the longest time a datagram was really held, arrival to departure.</summary>
+        public TimeSpan LongestHeld => TimeSpan.FromTicks(Interlocked.Read(ref longestHeldTicks));
+
         private async Task RunAsync()
         {
             byte[] buffer = new byte[2048];
@@ -401,6 +403,7 @@ public sealed class IceRoundTripTests
                 while (!stop.IsCancellationRequested)
                 {
                     SocketReceiveFromResult result = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, stop.Token);
+                    long arrivedAt = Stopwatch.GetTimestamp();
                     var from = (IPEndPoint)result.RemoteEndPoint;
                     IPEndPoint to = from.Equals(first) ? second : first;
                     byte[] datagram = buffer[..result.ReceivedBytes];
@@ -419,6 +422,7 @@ public sealed class IceRoundTripTests
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(delay);
+                        InterlockedMax(ref longestHeldTicks, Stopwatch.GetElapsedTime(arrivedAt).Ticks);
                         try
                         {
                             await socket.SendToAsync(datagram, SocketFlags.None, to);
@@ -431,6 +435,20 @@ public sealed class IceRoundTripTests
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
             {
+            }
+        }
+
+        private static void InterlockedMax(ref long target, long value)
+        {
+            for (long seen = Interlocked.Read(ref target); value > seen;)
+            {
+                long was = Interlocked.CompareExchange(ref target, value, seen);
+                if (was == seen)
+                {
+                    return;
+                }
+
+                seen = was;
             }
         }
 

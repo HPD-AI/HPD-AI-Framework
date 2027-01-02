@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v3. Every client language runs these, and the server's tests check them against WebRtcCallEndpoint and CallProblem.",
-  "contractVersion": "3.3.0",
+  "contractVersion": "3.4.0",
   "fixtures": [
     {
       "kind": "request",
@@ -25,14 +25,15 @@
         "pc_id": null
       },
       "responseStatus": 200,
-      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\", \"resume_token\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}",
       "expectedResult": {
         "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
         "sections": {
           "0": "voice"
         },
         "type": "answer",
-        "pc_id": "pc_0123456789abcdef"
+        "pc_id": "pc_0123456789abcdef",
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       }
     },
     {
@@ -79,7 +80,44 @@
     },
     {
       "kind": "request",
-      "name": "restart_pc replaces a lost call under the same id",
+      "name": "restart_pc with the token brings a client back to its call",
+      "operation": "SendOffer",
+      "endpoint": "/offer",
+      "input": {
+        "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef",
+        "restart_pc": true,
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "expectedMethod": "POST",
+      "expectedBody": {
+        "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
+        "type": "offer",
+        "pc_id": "pc_0123456789abcdef",
+        "restart_pc": true,
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      },
+      "responseStatus": 200,
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "expectedResult": {
+        "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "sections": {
+          "0": "voice"
+        },
+        "type": "answer",
+        "pc_id": "pc_0123456789abcdef"
+      }
+    },
+    {
+      "kind": "request",
+      "name": "restart_pc for a call that is gone gets a new call with an id and a token of its own",
       "operation": "SendOffer",
       "endpoint": "/offer",
       "input": {
@@ -102,14 +140,15 @@
         "restart_pc": true
       },
       "responseStatus": 200,
-      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_fedcba9876543210\", \"resume_token\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}",
       "expectedResult": {
         "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
         "sections": {
           "0": "voice"
         },
         "type": "answer",
-        "pc_id": "pc_0123456789abcdef"
+        "pc_id": "pc_fedcba9876543210",
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       }
     },
     {
@@ -130,7 +169,8 @@
             "sdp_mid": null,
             "sdp_mline_index": null
           }
-        ]
+        ],
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       },
       "expectedMethod": "PATCH",
       "expectedBody": {
@@ -146,7 +186,8 @@
             "sdp_mid": null,
             "sdp_mline_index": null
           }
-        ]
+        ],
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       },
       "responseStatus": 204,
       "expectedResult": null
@@ -157,11 +198,13 @@
       "operation": "HangUp",
       "endpoint": "/offer",
       "input": {
-        "pc_id": "pc_0123456789abcdef"
+        "pc_id": "pc_0123456789abcdef",
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       },
       "expectedMethod": "DELETE",
       "expectedBody": {
-        "pc_id": "pc_0123456789abcdef"
+        "pc_id": "pc_0123456789abcdef",
+        "resume_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
       },
       "responseStatus": 204,
       "expectedResult": null
@@ -329,10 +372,10 @@
     },
     {
       "kind": "refusal",
-      "name": "connection_lost is HTTP 400 with the reason",
-      "status": 400,
+      "name": "connection_lost is HTTP 409 with the reason",
+      "status": 409,
       "contentType": "application/problem+json",
-      "body": "{\"type\": \"urn:hpd:realtime-media:connection_lost\", \"title\": \"connection lost\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"connection_lost\"}",
+      "body": "{\"type\": \"urn:hpd:realtime-media:connection_lost\", \"title\": \"connection lost\", \"status\": 409, \"detail\": \"Refused.\", \"reason\": \"connection_lost\"}",
       "expectedReason": "connection_lost"
     },
     {
@@ -350,6 +393,14 @@
       "contentType": "application/problem+json",
       "body": "{\"type\": \"urn:hpd:realtime-media:media_congested\", \"title\": \"media congested\", \"status\": 400, \"detail\": \"Refused.\", \"reason\": \"media_congested\"}",
       "expectedReason": "media_congested"
+    },
+    {
+      "kind": "refusal",
+      "name": "resume_denied is HTTP 403 with the reason",
+      "status": 403,
+      "contentType": "application/problem+json",
+      "body": "{\"type\": \"urn:hpd:realtime-media:resume_denied\", \"title\": \"resume denied\", \"status\": 403, \"detail\": \"Refused.\", \"reason\": \"resume_denied\"}",
+      "expectedReason": "resume_denied"
     },
     {
       "kind": "refusal",

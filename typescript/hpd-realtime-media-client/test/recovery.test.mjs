@@ -16,6 +16,8 @@ const calls = [];
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // Every wait has its middle length; one test lets them differ.
+  mock.method(Math, 'random', () => 0.5);
   FakePeerConnection.instances = [];
   FakePeerConnection.answer = () => 'sendrecv';
   FakePeerConnection.media = true;
@@ -35,6 +37,7 @@ afterEach(async () => {
   delete globalThis.addEventListener;
   delete globalThis.removeEventListener;
   mock.timers.reset();
+  mock.restoreAll();
 });
 
 /** Lets promises and replies that are ready run. */
@@ -653,6 +656,207 @@ test('reconnect.limitMs sets how long, and connected ends the tries', async () =
   assert.equal(long.call.state, 'connected');
 });
 
+test('after the two minutes a network that is back starts the tries anew, and a refusal stays one', async () => {
+  for (const [sign, what] of [
+    [() => page.dispatchEvent(new Event('online')), 'online'],
+    [() => document.dispatchEvent(new Event('resume')), 'woke'],
+    [() => { document.hide(); document.show(); }, 'seen'],
+  ]) {
+    const { net, call, seen } = await dropped(lostWay);
+    pc().setConnectionState('failed');
+    await pass(140_000);
+    const before = net.times.length;
+    assert.equal(call.state, 'failed');
+    net.mode = 'answer';
+    sign();
+    await pass(2300);
+    assert.equal(net.times.length, before + 1);
+    assert.deepEqual(seen.states, ['connecting', 'failed', 'connecting']);
+    pc().setConnectionState('connected');
+    const happened = (await call.stats()).reconnects.map(event => event.what);
+    assert.deepEqual([happened[0], ...happened.slice(-4)], ['dropped', what, 'dropped', 'answered', 'connected']);
+    assert.ok(happened.includes('stopped'));
+    await call.close();
+  }
+
+  const { net } = await dropped(() => refusal('offer_rejected', 400));
+  pc().setConnectionState('failed');
+  await pass(1000);
+  page.dispatchEvent(new Event('online'));
+  await pass(30_000);
+  assert.equal(net.times.length, 1);
+});
+
+test('the waits differ from page to page by half their length either way', async () => {
+  const first = [];
+  for (const drawn of [0, 0.5, 0.999]) {
+    Math.random.mock.mockImplementation(() => drawn);
+    const { net, call } = await dropped(lostWay);
+    pc().setConnectionState('failed');
+    await pass(20_000);
+    first.push(net.times[0]);
+    await call.close();
+  }
+  assert.ok(first[0] >= 250 && first[0] <= 300 && first[1] === 500 && first[2] >= 700 && first[2] <= 800, `${first}`);
+});
+
+test('200 pages that hear of the network in the same moment ask over half a second', async () => {
+  const asked = [];
+  for (let page200 = 0; page200 < 200; page200++) {
+    Math.random.mock.mockImplementation(() => 0.5);
+    const { net, call } = await dropped(lostWay);
+    pc().setConnectionState('failed');
+    await pass(140_000);
+    const before = net.times.length, from = net.times.at(-1);
+    Math.random.mock.mockImplementation(() => page200 / 200);
+    page.dispatchEvent(new Event('online'));
+    await pass(2600);
+    assert.ok(net.times.length > before);
+    asked.push(net.times[before] - from);
+    await call.close();
+  }
+  assert.ok(Math.max(...asked) - Math.min(...asked) >= 400, `${Math.min(...asked)} to ${Math.max(...asked)}`);
+});
+
+test('the record keeps the last 60 events and says what the browser knew', async () => {
+  const { call } = await dropped(lostWay);
+  pc().setConnectionState('failed');
+  document.hide();
+  await pass(1000);
+  const [dropEvent, tried] = (await call.stats()).reconnects;
+  assert.deepEqual({ ...dropEvent, at: 0 }, { at: 0, what: 'dropped', online: true, visible: true });
+  assert.equal(tried.what, 'failed');
+  assert.equal(tried.reason, 'unexpected_response');
+  assert.equal(tried.visible, false);
+  assert.equal(typeof tried.tookMs, 'number');
+  for (let i = 0; i < 100; i++) document.dispatchEvent(new Event('resume'));
+  assert.equal((await call.stats()).reconnects.length, 60);
+  document.show();
+});
+
+test('the connection the server knows is closed only once the one in its place is answered', async () => {
+  let refused = 2;
+  const { net, call } = await dropped(request => !request.body.restart_pc ? refusal('unknown_call', 404)
+    : refused-- > 0 ? lostWay() : answerTo(request));
+  const known = pc();
+  known.setConnectionState('failed');
+  await pass(900);
+  assert.notEqual(pc(), known);
+  const second = pc();
+  assert.equal(known.closed, false, 'closing it would hang up');
+  await pass(1000);
+  assert.equal(known.closed, false);
+  assert.equal(second.closed, true, 'one that was never answered says nothing to anybody');
+  await pass(5000);
+  assert.equal(known.closed, true);
+  assert.equal(FakePeerConnection.instances.filter(one => !one.closed).length, 1);
+
+  await call.close();
+  assert.equal(FakePeerConnection.instances.filter(one => !one.closed).length, 0);
+  assert.ok(net.times.length >= 4);
+});
+
+// --- back to the same call ------------------------------------------------------------------------------------------
+
+/** A server that gives each call a token and says what it was sent. `waits`: whether it still has the call. */
+function tokens(connection = 'connection_lost') {
+  const state = { waits: true, connection, calls: 0, bodies: [] };
+  const fresh = request => {
+    state.calls++;
+    const reply = answerTo(request);
+    return { ...reply, body: { ...reply.body, pc_id: `pc_${state.calls}`, resume_token: `token-${state.calls}` } };
+  };
+  state.server = fakeServer(request => {
+    state.bodies.push([request.method, request.body]);
+    if (request.method !== 'POST') return { status: 204 };
+    const { pc_id: id, restart_pc: restart, resume_token: token } = request.body;
+    if (!id) return fresh(request);
+    if (!restart) return state.connection ? refusal(state.connection, 409) : answerTo(request);
+    if (!state.waits) return fresh(request);
+    if (token !== `token-${state.calls}`) return refusal('resume_denied', 403);
+    const reply = answerTo(request);
+    return { ...reply, body: { ...reply.body, pc_id: id } };
+  });
+  return state;
+}
+
+test('a page whose connection is over returns to its call with the token, and hears of no new one', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  const known = pc();
+  known.setConnectionState('connected');
+  known.setConnectionState('failed');
+  await pass(1000);
+  const offers = state.bodies.filter(([method]) => method === 'POST').map(([, body]) => body);
+  assert.deepEqual(offers.map(body => [body.pc_id ?? null, body.restart_pc ?? false, body.resume_token ?? null]),
+    [[null, false, null], ['pc_1', false, 'token-1'], ['pc_1', true, 'token-1']]);
+  pc().setConnectionState('connected');
+  await settle();
+  assert.equal(state.calls, 1);
+  assert.deepEqual(seen.restarted, []);
+  assert.deepEqual(seen.errors, []);
+  assert.equal(call.state, 'connected');
+  const record = (await call.stats()).reconnects;
+  assert.ok(record.some(event => event.what === 'returned') && !record.some(event => event.what === 'restarted'));
+  assert.ok(!JSON.stringify(record).includes('token') && !JSON.stringify(record).includes('pc_1'));
+
+  await call.close();
+  const [method, body] = state.bodies.at(-1);
+  assert.deepEqual([method, body.pc_id, body.resume_token], ['DELETE', 'pc_1', 'token-1']);
+});
+
+test('what the page set on its senders goes on with the new connection, and what the server asked does not', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false, camera: true });
+  const seen = watch(call);
+  const cameraOf = one => one.getTransceivers().find(t => t.receiver.track.kind === 'video').sender;
+  const parameters = cameraOf(call.peerConnection).getParameters();
+  parameters.degradationPreference = 'maintain-resolution';
+  Object.assign(parameters.encodings[0], { maxBitrate: 900_000, scaleResolutionDownBy: 4, maxFramerate: 5, active: false, ssrc: 1234 });
+  await cameraOf(call.peerConnection).setParameters(parameters);
+  pc().setConnectionState('connected');
+  for (let i = 0; i < 2; i++) {
+    const before = pc();
+    before.setConnectionState('failed');
+    await pass(2000);
+    assert.notEqual(pc(), before);
+    const sender = cameraOf(pc());
+    assert.equal(sender.getParameters().degradationPreference, 'maintain-resolution');
+    assert.deepEqual(sender.getParameters().encodings, [{ priority: 'low', maxBitrate: 900_000, active: true }]);
+    pc().setConnectionState('connected');
+    await settle();
+  }
+  assert.deepEqual(seen.errors, []);
+});
+
+test('a call that is gone is replaced by a new one, with its id and token', async () => {
+  const state = tokens('unknown_call');
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  pc().setConnectionState('connected');
+  state.waits = false;
+  pc().setConnectionState('failed');
+  await pass(1000);
+  assert.deepEqual(seen.restarted, ['pc_2']);
+  await call.close();
+  assert.deepEqual([state.bodies.at(-1)[1].pc_id, state.bodies.at(-1)[1].resume_token], ['pc_2', 'token-2']);
+});
+
+test('a page the server does not take back asks for a call like any other, once', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  pc().setConnectionState('connected');
+  state.calls = 7;
+  pc().setConnectionState('failed');
+  await pass(1000);
+  const last = state.bodies.filter(([method]) => method === 'POST').at(-1)[1];
+  assert.deepEqual([last.pc_id ?? null, last.resume_token ?? null], [null, null]);
+  assert.deepEqual(seen.restarted, ['pc_8']);
+  assert.deepEqual(seen.errors, []);
+});
+
 test('each request has 5 s and is then aborted, and the tries go on', async () => {
   const { net, seen } = await dropped('silent');
   pc().setConnectionState('failed');
@@ -702,12 +906,13 @@ test('online with a broken connection: 2 s for ICE, then the hanging try is give
   const hanging = net.signals.at(-1);
   net.mode = 'answer';
   page.dispatchEvent(new Event('online'));
-  await pass(1900);
+  await pass(2200);
   assert.equal(hanging.aborted, false);
-  await pass(200);
+  await pass(100);
   assert.equal(hanging.aborted, true);
+  await pass(100);
   assert.equal(net.times.length, 2);
-  assert.ok(net.times[1] <= 5100, `${net.times[1]}`);
+  assert.ok(net.times[1] <= 5400, `${net.times[1]}`);
   assert.deepEqual(seen.errors, [], 'giving up a request is no error');
 });
 
@@ -715,8 +920,9 @@ test('online before the drop counts as one brings a try at once, without the gra
   const { net } = await dropped('answer', { reconnect: { disconnectedGraceMs: 60_000 } });
   pc().setConnectionState('disconnected');
   page.dispatchEvent(new Event('online'));
-  await pass(2100);
-  assert.deepEqual(net.times, [2000]);
+  await pass(2400);
+  assert.equal(net.times.length, 1);
+  assert.ok(net.times[0] >= 2250 && net.times[0] <= 2400, `${net.times[0]}`);
 });
 
 test('ICE that recovers within the 2 s needs no try, and online on a good connection does nothing', async () => {
@@ -738,7 +944,7 @@ test('a page that wakes gives up the try in flight; one that is only seen again 
     await pass(600);
     const hanging = net.signals.at(-1);
     event();
-    await pass(2100);
+    await pass(2400);
     assert.equal(hanging.aborted, givenUp);
     assert.equal(net.times.length, givenUp ? 2 : 1);
     await calls.at(-1).close();

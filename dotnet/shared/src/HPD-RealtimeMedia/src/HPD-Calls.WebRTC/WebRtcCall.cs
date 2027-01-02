@@ -84,7 +84,7 @@ public sealed record WebRtcCallOptions : RtpCallOptions
 
     /// <summary>
     /// Gets how long a connected call waits for a peer that has stopped answering, such as a browser without a network,
-    /// before it fails with <see cref="CallFailure.IceFailed"/>: 30 seconds by default, which is also the most (RFC 7675), and
+    /// before that connection is over: 30 seconds by default, which is also the most (RFC 7675), and
     /// more than the 8 seconds after which the call is <see cref="CallState.Disconnected"/>. Connecting and an ICE restart have
     /// their own limit of 16 seconds.
     /// <para>
@@ -94,6 +94,18 @@ public sealed record WebRtcCallOptions : RtpCallOptions
     /// </para>
     /// </summary>
     public TimeSpan ReconnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets how long the call waits for its peer after the last answer before it fails with
+    /// <see cref="CallFailure.IceFailed"/>, or null to fail with <see cref="ReconnectTimeout"/>: 60 seconds by default.
+    /// <para>
+    /// Past <see cref="ReconnectTimeout"/> the connection is over, and nothing is sent on it. The call itself stays
+    /// <see cref="CallState.Disconnected"/>, with its endpoints, playbacks and whoever holds it, and a peer that returns in time
+    /// brings it a new connection (<see cref="WebRtcCall.ReturnAsync"/>). The same holds for a connection the peer's side reports as
+    /// broken (a fatal DTLS alert). A hang-up of the peer ends the call at once.
+    /// </para>
+    /// </summary>
+    public TimeSpan? ReturnTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// Gets the factory of the loggers of calls created with these options and of the <see cref="WebRtcCallEndpoint"/>
@@ -146,30 +158,28 @@ public sealed record WebRtcCallOptions : RtpCallOptions
 public sealed class WebRtcCall : RtpCall
 {
     private readonly WebRtcCallOptions options;
-    private readonly WebRtcPeerConnection connection;
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken ending;
     private readonly SemaphoreSlim negotiation = new(1, 1);
     private readonly ILoggerFactory loggerFactory;
     private readonly ILogger logger;
 
-    // Under the negotiation lock: the sections that hold a role, the section of each audio pipeline, and whether media runs.
-    private readonly List<Section> sections = [];
+    // The connection the call's media runs on, with what belongs to it alone, and the one of a peer that returned, until it is
+    // connected and takes the place of the first. Both, and what they hold, are changed under the negotiation lock.
+    private volatile Line current;
+    private volatile Line? returning;
+
+    // What the call tells its peer over the control channel, whichever connection it has.
+    private readonly VideoControlState? controlState;
     private readonly RtpVideoChannel? camera;
     private readonly RtpVideoChannel? screen;
-    private readonly VideoControlChannel? control;
     private readonly AudioRun voice;
     private readonly AudioRun? screenSound;
     private readonly string screenSoundParameters = string.Empty;
-    private Task controlTask = Task.CompletedTask;
     private readonly string mediaStream = "hpd-" + RandomToken();
     private readonly string screenStream = "hpd-" + RandomToken();
-    private bool running;
     private bool stopped;
     private volatile CallMediaKinds media = CallMediaKinds.Audio;
-    private long? pendingOfferId;
-    private bool answered;
-    private Task connectTask = Task.CompletedTask;
 
     private WebRtcCall(
         string id,
@@ -184,17 +194,17 @@ public sealed class WebRtcCall : RtpCall
         this.options = options;
         this.loggerFactory = loggerFactory;
         this.logger = logger;
-        this.connection = connection;
 
         // Kept apart from the source, which closing disposes, so late waits still see the end.
         ending = lifetime.Token;
+        current = new Line(connection, ending);
         voice = new AudioRun(Voice, SectionRole.Audio, options.Audio.Encoding);
 
         // A factory with no codec, such as a bundled library that does not load here, leaves the call without video.
         if (options.Video is { Codecs.Capabilities.Count: > 0 } video)
         {
             var budget = new RtpVideoBudget(video.MaxBitrate);
-            control = new VideoControlChannel(ApplyPeerRequest, TimeProvider, logger, id);
+            controlState = new VideoControlState();
             camera = CreateChannel(Video, video, RtpVideoRole.Camera, budget);
             screen = CreateChannel(Screen, video, RtpVideoRole.Screen, budget);
 
@@ -211,12 +221,22 @@ public sealed class WebRtcCall : RtpCall
                 screenSoundParameters = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"stereo=1;sprop-stereo=1;maxaveragebitrate={bitrate}");
             }
 
-            // Opened at once, so that nothing the peer sends on it can arrive before it: it is served once the peer connection has
-            // negotiated the data channel section, which an exchange with video brings.
-            using (logger.BeginScope(new CallLogScope(id)))
-            {
-                controlTask = control.RunAsync(connection, ending);
-            }
+            OpenControl(current);
+        }
+    }
+
+    // Opened at once, so that nothing the peer sends on it can arrive before it: it is served once the peer connection has
+    // negotiated the data channel section, which an exchange with video brings.
+    private void OpenControl(Line line)
+    {
+        if (controlState is null)
+        {
+            return;
+        }
+
+        using (logger.BeginScope(new CallLogScope(Id)))
+        {
+            line.Control = new VideoControlChannel(controlState, ApplyPeerRequest, TimeProvider, logger, Id).RunAsync(line.Connection, line.Ending);
         }
     }
 
@@ -225,7 +245,7 @@ public sealed class WebRtcCall : RtpCall
 
     private RtpVideoChannel CreateChannel(CallVideo video, RtpVideoOptions options, RtpVideoRole role, RtpVideoBudget budget) =>
         new(SupportVideo(video, options.InboundFrameCapacity), options, role, budget, CaptureTimeline, TimeProvider, loggerFactory,
-            askPeer: wanted => control!.Want(role, wanted), pictureEnded: ended => control!.PictureEnded(role, ended));
+            askPeer: wanted => controlState!.Want(role, wanted), pictureEnded: ended => controlState!.PictureEnded(role, ended));
 
     // What the peer asks of the picture this side sends it.
     private void ApplyPeerRequest(RtpVideoRole role, VideoReceiveRequest request) =>
@@ -243,10 +263,10 @@ public sealed class WebRtcCall : RtpCall
     public WebRtcCallDescription LocalDescription { get; private set; } = new() { Sdp = string.Empty };
 
     /// <summary>
-    /// Gets the call's peer connection: its <see cref="WebRtcPeerConnection.Handshake"/> says what DTLS negotiated (role and
+    /// Gets the peer connection the call's media runs on, another one after the peer returned (<see cref="ReturnAsync"/>): its <see cref="WebRtcPeerConnection.Handshake"/> says what DTLS negotiated (role and
     /// SRTP profile), and its <see cref="WebRtcPeerConnection.Transport"/> counts packets, NACKs and retransmissions.
     /// </summary>
-    public WebRtcPeerConnection PeerConnection => connection;
+    public WebRtcPeerConnection PeerConnection => current.Connection;
 
     /// <summary>
     /// Answers a remote offer. The call starts connecting at once; send <see cref="LocalDescription"/>
@@ -338,19 +358,19 @@ public sealed class WebRtcCall : RtpCall
                 throw new CallException(CallFailure.NoCommonCodec, "The video codecs of a call that offers no audio are unavailable.");
             }
 
-            call.AddOfferedSections();
+            call.AddOfferedSections(call.current);
             WebRtcLocalOffer offer;
             try
             {
-                offer = await call.connection.CreateOfferAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                offer = await call.current.Connection.CreateOfferAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (InvalidOperationException ex)
             {
                 throw new CallException(CallFailure.InvalidState, "The offer could not be written: " + ex.Message);
             }
 
-            call.pendingOfferId = offer.OfferId;
-            call.LocalDescription = call.Describe(offer.Description.Sdp);
+            call.current.PendingOfferId = offer.OfferId;
+            call.LocalDescription = Describe(call.current, offer.Description.Sdp);
             call.Voice.Route.CreateEndpoints(OfferFormat(options), canReceive: options.OfferAudio, canSend: options.OfferAudio);
             return call;
         }
@@ -373,25 +393,25 @@ public sealed class WebRtcCall : RtpCall
         await EnterNegotiationAsync(linked.Token, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (pendingOfferId is not { } offerId || answered)
+            if (current.PendingOfferId is not { } offerId || current.Answered)
             {
                 throw new CallException(CallFailure.InvalidState, "No offer is waiting for an answer.");
             }
 
-            CheckNames(answer, sections);
-            WebRtcSessionStatus status = await connection.SetRemoteAnswerAsync(answer.Sdp, offerId, linked.Token).ConfigureAwait(false);
+            CheckNames(answer, current.Sections);
+            WebRtcSessionStatus status = await current.Connection.SetRemoteAnswerAsync(answer.Sdp, offerId, linked.Token).ConfigureAwait(false);
             if (status != WebRtcSessionStatus.Success)
             {
                 throw new CallException(CallFailure.AnswerRejected, $"The answer was rejected ({status}).");
             }
 
-            pendingOfferId = null;
-            answered = true;
-            ReleaseRefusedRoles();
-            RequireMedia("answer");
+            current.PendingOfferId = null;
+            current.Answered = true;
+            ReleaseRefusedRoles(current);
+            RequireMedia(current, "answer");
             using (logger.BeginScope(new CallLogScope(Id)))
             {
-                await ApplyMediaAsync().ConfigureAwait(false);
+                await ApplyMediaAsync(current).ConfigureAwait(false);
             }
 
             CallAudioState state = Audio.State;
@@ -424,17 +444,19 @@ public sealed class WebRtcCall : RtpCall
         await EnterNegotiationAsync(linked.Token, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!answered)
+            // A peer that returned negotiates for the connection it returned with.
+            Line line = returning ?? current;
+            if (!line.Answered)
             {
                 throw new CallException(CallFailure.InvalidState, "Renegotiation follows the first exchange of descriptions.");
             }
 
             // Checked before anything of the offer is applied: a refused one changes nothing.
-            CheckNames(offer, sections);
+            CheckNames(offer, line.Sections);
             WebRtcRemoteOfferResult result;
             try
             {
-                result = await connection.SetRemoteOfferAsync(offer.Sdp, linked.Token).ConfigureAwait(false);
+                result = await line.Connection.SetRemoteOfferAsync(offer.Sdp, linked.Token).ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {
@@ -452,25 +474,28 @@ public sealed class WebRtcCall : RtpCall
                 WebRtcLog.IceRestartStarted(logger, Id);
             }
 
-            TakeRoles(result.Added, offer.Sections);
+            TakeRoles(line, result.Added, offer.Sections);
             WebRtcSessionDescription answer;
             try
             {
-                answer = await connection.CreateAnswerAsync(linked.Token).ConfigureAwait(false);
+                answer = await line.Connection.CreateAnswerAsync(linked.Token).ConfigureAwait(false);
             }
             catch (InvalidOperationException ex)
             {
                 throw new CallException(CallFailure.NoCommonCodec, "The renegotiated offer could not be answered: " + ex.Message);
             }
 
-            ReleaseRefusedRoles();
-            RequireMedia("renegotiated offer");
-            using (logger.BeginScope(new CallLogScope(Id)))
+            ReleaseRefusedRoles(line);
+            RequireMedia(line, "renegotiated offer");
+            if (ReferenceEquals(line, current))
             {
-                await ApplyMediaAsync().ConfigureAwait(false);
+                using (logger.BeginScope(new CallLogScope(Id)))
+                {
+                    await ApplyMediaAsync(line).ConfigureAwait(false);
+                }
             }
 
-            WebRtcCallDescription described = Describe(answer.Sdp);
+            WebRtcCallDescription described = Describe(line, answer.Sdp);
             LocalDescription = described;
             CallAudioState state = Audio.State;
             WebRtcLog.Renegotiated(logger, Id, state.CanReceive, state.CanSend);
@@ -485,6 +510,180 @@ public sealed class WebRtcCall : RtpCall
         {
             negotiation.Release();
         }
+    }
+
+    // The connection is over while the call waits: only a new one brings its peer back.
+    internal bool ConnectionIsOver => current.Over;
+
+    /// <summary>Gets whether the call was connected and has not ended, so that its peer can return to it (<see cref="ReturnAsync"/>).</summary>
+    public bool CanReturn => current.Running && !IsClosing && State is not (CallState.Failed or CallState.Closed);
+
+    /// <summary>
+    /// Answers the offer of a peer that lost its connection to this call and comes back with a new one: a browser that was
+    /// without a network, or whose connection broke. The call goes on: its endpoints, its running playbacks, its handler and a bridge
+    /// it is in stay. Its media moves to the new connection once that is connected; until then it stays where it is, so an offer
+    /// that is refused, or a connection that fails, changes nothing.
+    /// <para>
+    /// Whoever passes an offer here has made sure that it is the same peer. A peer may return while its old connection still
+    /// answers, and a later return takes the place of one under way.
+    /// </para>
+    /// </summary>
+    /// <param name="offer">The first offer of the new connection, with what it names its sections.</param>
+    /// <param name="cancellationToken">A token that cancels answering.</param>
+    /// <returns>The answer to send back.</returns>
+    /// <exception cref="CallException">
+    /// The offer was rejected, or the call cannot be returned to (<see cref="CallFailure.InvalidState"/>,
+    /// <see cref="CanReturn"/>); then nothing of the call has changed.
+    /// </exception>
+    public async Task<WebRtcCallDescription> ReturnAsync(WebRtcCallDescription offer, CancellationToken cancellationToken = default)
+    {
+        Require(offer);
+        CheckNewCallNames(offer);
+        if (!CanReturn)
+        {
+            throw new CallException(CallFailure.InvalidState, "The call was not connected, or it ended.");
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ending);
+        Line? line = null;
+        try
+        {
+            line = new Line(await ConnectionAsync(options, Id, OnMediaHeldAsync, logger, linked.Token).ConfigureAwait(false), ending);
+            await EnterNegotiationAsync(linked.Token, cancellationToken).ConfigureAwait(false);
+            Line? overtaken;
+            WebRtcCallDescription described;
+            try
+            {
+                WebRtcSessionDescription answer = await TakeFirstOfferAsync(line, offer, linked.Token).ConfigureAwait(false);
+                described = Describe(line, answer.Sdp);
+                overtaken = returning;
+                returning = line;
+                LocalDescription = described;
+                OpenControl(line);
+                line.Connecting = RunReturnedAsync(line);
+            }
+            finally
+            {
+                negotiation.Release();
+            }
+
+            WebRtcLog.CallReturning(logger, Id);
+            overtaken?.Cancel();
+            return described;
+        }
+        catch (Exception exception)
+        {
+            if (line is not null && !ReferenceEquals(returning, line) && !ReferenceEquals(current, line))
+            {
+                await line.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (exception is OperationCanceledException && ending.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw new CallException(CallFailure.InvalidState, "The call ended.");
+            }
+
+            throw;
+        }
+    }
+
+    // Connects the connection of a peer that returned, moves the call to it, and follows it from then on.
+    private async Task RunReturnedAsync(Line line)
+    {
+        using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
+        Line? left = null;
+        try
+        {
+            await line.Connection.WaitForConnectedAsync(line.Ending).ConfigureAwait(false);
+            LogIceConnected(line.Connection);
+            await negotiation.WaitAsync(line.Ending).ConfigureAwait(false);
+            try
+            {
+                if (stopped || !ReferenceEquals(returning, line))
+                {
+                    return;
+                }
+
+                // The playbacks take back what the old connection has not sent, and go on with the new one.
+                await HoldPlaybacksAsync(held: true).ConfigureAwait(false);
+                left = current;
+                left.Cancel();
+                current = line;
+                returning = null;
+                line.Running = true;
+                SetTransport(line.Connection.Transport);
+                CaptureTimeline.ResetRemote();
+                await ApplyMediaAsync(line).ConfigureAwait(false);
+            }
+            finally
+            {
+                negotiation.Release();
+            }
+        }
+        catch (Exception exception) when (left is null && exception is OperationCanceledException or WebRtcPeerConnectionException or ObjectDisposedException)
+        {
+            // Overtaken by a later return, the end of the call, or a connection that did not come about: the call waits on.
+            if (exception is WebRtcPeerConnectionException)
+            {
+                WebRtcLog.ReturnFailed(logger, Id, exception);
+            }
+        }
+        catch (Exception exception) when (exception is CallException or InvalidOperationException)
+        {
+            Fail(exception is CallException { Reason: var reason } ? reason : CallFailure.NoCommonCodec, exception.Message);
+        }
+        finally
+        {
+            if (left is null)
+            {
+                await ForgetReturnAsync(line).ConfigureAwait(false);
+            }
+
+            line.Settle();
+        }
+
+        if (left is null)
+        {
+            return;
+        }
+
+        Voice.Route.OpenOutbound();
+        Transition(CallState.Connected);
+        await HoldPlaybacksAsync(held: false).ConfigureAwait(false);
+        WebRtcLog.CallReturned(logger, Id);
+
+        await left.Connecting.ConfigureAwait(false);
+        await left.DisposeAsync().ConfigureAwait(false);
+        await WatchAsync(line, line.Ending).ConfigureAwait(false);
+    }
+
+    private async Task ForgetReturnAsync(Line line)
+    {
+        line.Cancel();
+        await negotiation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        if (ReferenceEquals(returning, line))
+        {
+            returning = null;
+        }
+
+        negotiation.Release();
+        await line.DisposeAsync().ConfigureAwait(false);
+    }
+
+    // The connection is over and the call is not: its peer may return until the time is up. A return under way then has its own.
+    private async Task WaitForReturnAsync(Line line, TimeSpan time)
+    {
+        line.Over = true;
+        Transition(CallState.Disconnected);
+        WebRtcLog.WaitingForReturn(logger, Id, time.TotalSeconds);
+        await Task.Delay(time, line.Ending).ConfigureAwait(false);
+        while (returning is { } late)
+        {
+            await late.Settled.WaitAsync(line.Ending).ConfigureAwait(false);
+        }
+
+        line.Ending.ThrowIfCancellationRequested();
+        Fail(CallFailure.IceFailed, "The peer did not come back.");
     }
 
     // Takes the negotiation lock, which closing takes too: nothing starts a pipeline once it has disposed them.
@@ -516,7 +715,7 @@ public sealed class WebRtcCall : RtpCall
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ThrowIfClosing();
-        await connection.AddRemoteCandidateAsync(new WebRtcIceCandidate { Candidate = candidate, SdpMid = sdpMid }, cancellationToken).ConfigureAwait(false);
+        await (returning ?? current).Connection.AddRemoteCandidateAsync(new WebRtcIceCandidate { Candidate = candidate, SdpMid = sdpMid }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stops media, closes the peer connection (releasing its TURN allocations), and closes the socket.</summary>
@@ -525,15 +724,7 @@ public sealed class WebRtcCall : RtpCall
         // Closing runs on whichever flow ended the call; the audio pipeline's final events still name the call.
         using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         await lifetime.CancelAsync().ConfigureAwait(false);
-        try
-        {
-            await connectTask.ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-        }
-
-        await controlTask.ConfigureAwait(false);
+        await EndTasksAsync().ConfigureAwait(false);
 
         // Under the negotiation lock, so that no exchange under way starts a pipeline after these are disposed.
         await negotiation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -559,8 +750,38 @@ public sealed class WebRtcCall : RtpCall
             negotiation.Release();
         }
 
-        await connection.DisposeAsync().ConfigureAwait(false);
+        // Again: a return that was being answered as the call closed came after the first time.
+        await EndTasksAsync().ConfigureAwait(false);
+        foreach (Line? line in new[] { current, returning })
+        {
+            if (line is not null)
+            {
+                await line.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
         lifetime.Dispose();
+    }
+
+    private async Task EndTasksAsync()
+    {
+        foreach (Line? line in new[] { current, returning })
+        {
+            if (line is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await line.Connecting.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+
+            await line.Control.ConfigureAwait(false);
+        }
     }
 
     /// <summary>Creates a random call id, such as <c>pc_3f9a0c51d2e87b46</c>.</summary>
@@ -581,11 +802,35 @@ public sealed class WebRtcCall : RtpCall
         ValidateMediaOptions(options);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.GatheringTimeout, TimeSpan.Zero, "options.GatheringTimeout");
 
+        if (options.ReturnTimeout is { } returns)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(returns, options.ReconnectTimeout, "options.ReturnTimeout");
+        }
+
         string callId = id ?? NewId();
         ILoggerFactory loggerFactory = options.LoggerFactory ?? NullLoggerFactory.Instance;
         ILogger logger = loggerFactory.CreateLogger(WebRtcLog.CallCategory);
-        WebRtcPeerConnection connection;
         WebRtcCall? created = null;
+        WebRtcPeerConnection connection = await ConnectionAsync(
+            options,
+            callId,
+            (own, held) => Volatile.Read(ref created)?.OnMediaHeldAsync(own, held) ?? ValueTask.CompletedTask,
+            logger,
+            cancellationToken).ConfigureAwait(false);
+        var call = new WebRtcCall(callId, direction, identity, options, connection, loggerFactory, logger);
+        Volatile.Write(ref created, call);
+        return call;
+    }
+
+    // A connection with its candidates gathered. mediaHeld is told as the path falls silent and answers again.
+    private static async Task<WebRtcPeerConnection> ConnectionAsync(
+        WebRtcCallOptions options,
+        string callId,
+        Func<WebRtcPeerConnection, bool, ValueTask> mediaHeld,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        WebRtcPeerConnection? connection = null;
         try
         {
             connection = WebRtcPeerConnection.Create(new WebRtcPeerConnectionOptions
@@ -612,7 +857,7 @@ public sealed class WebRtcCall : RtpCall
                 ReconnectTimeout = options.ReconnectTimeout,
                 HoldMediaWhilePathSilent = true,
                 ReplaceRunningRestart = true,
-                MediaHeldChanged = held => Volatile.Read(ref created)?.HoldPlaybacksAsync(held) ?? ValueTask.CompletedTask,
+                MediaHeldChanged = held => Volatile.Read(ref connection) is { } own ? mediaHeld(own, held) : ValueTask.CompletedTask,
                 LoggerFactory = options.LoggerFactory,
 
                 // A call with video has a data channel for receive requests (design V-S6 section 7.1); an audio call has none.
@@ -665,10 +910,12 @@ public sealed class WebRtcCall : RtpCall
             throw;
         }
 
-        var call = new WebRtcCall(callId, direction, identity, options, connection, loggerFactory, logger);
-        Volatile.Write(ref created, call);
-        return call;
+        return connection;
     }
+
+    // A connection that no longer carries the call says nothing about its playbacks.
+    private ValueTask OnMediaHeldAsync(WebRtcPeerConnection connection, bool held) =>
+        ReferenceEquals(current.Connection, connection) ? HoldPlaybacksAsync(held) : ValueTask.CompletedTask;
 
     /// <summary>Applies the peer's offer and answers it.</summary>
     private async Task AnswerOfferAsync(WebRtcCallDescription offer, CancellationToken cancellationToken)
@@ -676,33 +923,9 @@ public sealed class WebRtcCall : RtpCall
         await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            WebRtcRemoteOfferResult result = await connection.SetRemoteOfferAsync(offer.Sdp, cancellationToken).ConfigureAwait(false);
-            if (result.Status != WebRtcSessionStatus.Success)
-            {
-                throw new CallException(CallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
-            }
-
-            TakeRoles(result.Added, offer.Sections);
-            if (!sections.Any(section => IsServed(section.Role) && section.Transceiver.CanAccept))
-            {
-                throw new CallException(CallFailure.NoCommonCodec, "The offer has no audio or video section with a codec this call accepts.");
-            }
-
-            WebRtcSessionDescription answer;
-            try
-            {
-                answer = await connection.CreateAnswerAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (InvalidOperationException ex)
-            {
-                throw new CallException(CallFailure.OfferRejected, "The offer could not be answered: " + ex.Message);
-            }
-
-            ReleaseRefusedRoles();
-            RequireMedia("offer");
-            answered = true;
-            await ApplyMediaAsync().ConfigureAwait(false);
-            LocalDescription = Describe(answer.Sdp);
+            WebRtcSessionDescription answer = await TakeFirstOfferAsync(current, offer, cancellationToken).ConfigureAwait(false);
+            await ApplyMediaAsync(current).ConfigureAwait(false);
+            LocalDescription = Describe(current, answer.Sdp);
             CallAudioState state = Audio.State;
             WebRtcLog.Negotiated(logger, Id, state.CanReceive, state.CanSend);
         }
@@ -712,8 +935,39 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
+    // The first exchange of a connection: the sections of the offer take their roles and are answered. Under the negotiation lock.
+    private async Task<WebRtcSessionDescription> TakeFirstOfferAsync(Line line, WebRtcCallDescription offer, CancellationToken cancellationToken)
+    {
+        WebRtcRemoteOfferResult result = await line.Connection.SetRemoteOfferAsync(offer.Sdp, cancellationToken).ConfigureAwait(false);
+        if (result.Status != WebRtcSessionStatus.Success)
+        {
+            throw new CallException(CallFailure.OfferRejected, $"The offer was rejected ({result.Status}).");
+        }
+
+        TakeRoles(line, result.Added, offer.Sections);
+        if (!line.Sections.Exists(section => IsServed(section.Role) && section.Transceiver.CanAccept))
+        {
+            throw new CallException(CallFailure.NoCommonCodec, "The offer has no audio or video section with a codec this call accepts.");
+        }
+
+        WebRtcSessionDescription answer;
+        try
+        {
+            answer = await line.Connection.CreateAnswerAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new CallException(CallFailure.OfferRejected, "The offer could not be answered: " + ex.Message);
+        }
+
+        ReleaseRefusedRoles(line);
+        RequireMedia(line, "offer");
+        line.Answered = true;
+        return answer;
+    }
+
     // A call this side offers: its sections, with the roles they have for the life of the call.
-    private void AddOfferedSections()
+    private void AddOfferedSections(Line line)
     {
         if (options.OfferAudio)
         {
@@ -735,19 +989,19 @@ public sealed class WebRtcCall : RtpCall
 
         void Add(RtpMediaKind kind, SectionRole role)
         {
-            var section = new Section(connection.AddTransceiver(new WebRtcTransceiverInit { Kind = kind, Direction = SdpMediaDirection.SendRecv }), role);
-            sections.Add(section);
+            var section = new Section(line.Connection.AddTransceiver(new WebRtcTransceiverInit { Kind = kind, Direction = SdpMediaDirection.SendRecv }), role);
+            line.Sections.Add(section);
             Serve(section);
         }
     }
 
     // Gives the sections of a remote offer their roles (design V-S8 section 3.2), once, when they first appear. It is the one
     // place that does; it runs before the answer, which the direction and the stream it sets go into. The names were checked.
-    private void TakeRoles(IReadOnlyList<WebRtcTransceiver> added, IReadOnlyDictionary<string, WebRtcSectionKind> names)
+    private void TakeRoles(Line line, IReadOnlyList<WebRtcTransceiver> added, IReadOnlyDictionary<string, WebRtcSectionKind> names)
     {
         // A section the offer shows as stopped gives its role back before the new ones are taken: a page may stop its
         // microphone and add another in one offer, and Chrome puts a new audio section into the place of a stopped video one.
-        sections.RemoveAll(section => section.Transceiver.IsStopped);
+        line.Sections.RemoveAll(section => section.Transceiver.IsStopped);
 
         // The named ones first: an unnamed section is the voice or the camera only if no living section is named so.
         foreach (bool named in (ReadOnlySpan<bool>)[true, false])
@@ -762,10 +1016,10 @@ public sealed class WebRtcCall : RtpCall
 
                 SectionRole unnamed = transceiver.Kind == RtpMediaKind.Audio ? SectionRole.Audio : SectionRole.Camera;
                 SectionRole role = named ? RoleOf(kind)
-                    : transceiver.CanAccept && !sections.Exists(section => section.Role == unnamed) ? unnamed
+                    : transceiver.CanAccept && !line.Sections.Exists(section => section.Role == unnamed) ? unnamed
                     : SectionRole.None;
                 var taken = new Section(transceiver, role);
-                sections.Add(taken);
+                line.Sections.Add(taken);
                 if (transceiver.CanAccept)
                 {
                     Serve(taken);
@@ -869,10 +1123,10 @@ public sealed class WebRtcCall : RtpCall
     }
 
     // The local description with the names of the sections that hold a role.
-    private WebRtcCallDescription Describe(string sdp)
+    private static WebRtcCallDescription Describe(Line line, string sdp)
     {
         var names = new Dictionary<string, WebRtcSectionKind>(StringComparer.Ordinal);
-        foreach (Section section in sections)
+        foreach (Section section in line.Sections)
         {
             if (section.Role != SectionRole.None)
             {
@@ -891,8 +1145,8 @@ public sealed class WebRtcCall : RtpCall
 
     // A section HPD refused gives its role back after the exchange, so that in an offer with a refused camera and a screen,
     // the screen is still the screen.
-    private void ReleaseRefusedRoles() =>
-        sections.RemoveAll(section => section.Transceiver.IsStopped || section.Transceiver.RejectionReason != WebRtcRejectionReason.None);
+    private static void ReleaseRefusedRoles(Line line) =>
+        line.Sections.RemoveAll(section => section.Transceiver.IsStopped || section.Transceiver.RejectionReason != WebRtcRejectionReason.None);
 
     private bool IsServed(SectionRole role) =>
         role == SectionRole.Audio ||
@@ -931,12 +1185,12 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
-    private Section? Live(SectionRole role) =>
-        sections.Find(section => section.Role == role && section.Transceiver.Negotiation is not null);
+    private static Section? Live(Line line, SectionRole role) =>
+        line.Sections.Find(section => section.Role == role && section.Transceiver.Negotiation is not null);
 
-    private void RequireMedia(string description)
+    private void RequireMedia(Line line, string description)
     {
-        if (Live(SectionRole.Audio) is null && (camera is null || (Live(SectionRole.Camera) is null && Live(SectionRole.Screen) is null)))
+        if (Live(line, SectionRole.Audio) is null && (camera is null || (Live(line, SectionRole.Camera) is null && Live(line, SectionRole.Screen) is null)))
         {
             throw new CallException(CallFailure.NoCommonCodec, $"The {description} has no audio or video section this call can take.");
         }
@@ -944,17 +1198,17 @@ public sealed class WebRtcCall : RtpCall
 
     // Brings the call's media in step with the latest exchange. Called with the negotiation lock held; the transport already
     // has the exchange's parameters, which the peer connection applied with the descriptions.
-    private async Task ApplyMediaAsync()
+    private async Task ApplyMediaAsync(Line line)
     {
-        Section? audio = Live(SectionRole.Audio);
+        Section? audio = Live(line, SectionRole.Audio);
         RtpAudioMediaMap? next = audio is null ? null : AudioMap(audio) ?? throw new CallException(CallFailure.NoCommonCodec, "The negotiated audio has no usable codec.");
 
         // Screen sound with no usable codec carries nothing; the call goes on without it.
-        Section? sound = screenSound is null ? null : Live(SectionRole.ScreenAudio);
+        Section? sound = screenSound is null ? null : Live(line, SectionRole.ScreenAudio);
         RtpAudioMediaMap? soundMap = sound is null ? null : AudioMap(sound);
         sound = soundMap is null ? null : sound;
-        Section? video = camera is null ? null : Live(SectionRole.Camera);
-        Section? shared = camera is null ? null : Live(SectionRole.Screen);
+        Section? video = camera is null ? null : Live(line, SectionRole.Camera);
+        Section? shared = camera is null ? null : Live(line, SectionRole.Screen);
         media = (audio is null ? CallMediaKinds.None : CallMediaKinds.Audio) |
             (video is null && shared is null ? CallMediaKinds.None : CallMediaKinds.Video);
         if (Voice.Route.Format is null)
@@ -968,7 +1222,7 @@ public sealed class WebRtcCall : RtpCall
             await UpdateAsync(screen!, shared).ConfigureAwait(false);
         }
 
-        if (running)
+        if (line.Running)
         {
             await RunAudioAsync(voice, audio, next).ConfigureAwait(false);
         }
@@ -988,7 +1242,7 @@ public sealed class WebRtcCall : RtpCall
                 sound.AudioMap = soundMap;
             }
 
-            if (running && !await TryRunScreenSoundAsync(sound, soundMap).ConfigureAwait(false))
+            if (line.Running && !await TryRunScreenSoundAsync(sound, soundMap).ConfigureAwait(false))
             {
                 soundMap = null;
             }
@@ -1174,21 +1428,21 @@ public sealed class WebRtcCall : RtpCall
     private void StartConnecting()
     {
         Transition(CallState.Connecting);
-        connectTask = RunAsync(lifetime.Token);
+        current.Connecting = RunAsync(current, current.Ending);
     }
 
     /// <summary>
     /// Follows the peer connection: once it is keyed, starts the media pipelines of the latest exchange; then maps
     /// consent and ICE restarts to the call's states.
     /// </summary>
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync(Line line, CancellationToken cancellationToken)
     {
         // Everything the call and its audio pipeline log from here on carries the call id and route, including the
         // pipeline's own loops, which start inside this scope.
         using IDisposable? scope = logger.BeginScope(new CallLogScope(Id));
         try
         {
-            await connection.WaitForConnectedAsync(cancellationToken).ConfigureAwait(false);
+            await line.Connection.WaitForConnectedAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1196,7 +1450,7 @@ public sealed class WebRtcCall : RtpCall
         }
         catch (WebRtcPeerConnectionException ex) when (ex.Failure == WebRtcPeerConnectionFailure.DtlsFailed)
         {
-            LogIceConnected();
+            LogIceConnected(line.Connection);
             WebRtcLog.DtlsFailed(logger, Id, CallFailure.DtlsFailed, ex);
             Fail(CallFailure.DtlsFailed, ex.Message);
             return;
@@ -1217,7 +1471,7 @@ public sealed class WebRtcCall : RtpCall
             return;
         }
 
-        LogIceConnected();
+        LogIceConnected(line.Connection);
         try
         {
             await negotiation.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1230,11 +1484,11 @@ public sealed class WebRtcCall : RtpCall
         try
         {
             CaptureTimeline.Connected();
-            SetTransport(connection.Transport);
-            running = true;
-            Section? audio = Live(SectionRole.Audio);
+            SetTransport(line.Connection.Transport);
+            line.Running = true;
+            Section? audio = Live(line, SectionRole.Audio);
             await RunAudioAsync(voice, audio, audio?.AudioMap).ConfigureAwait(false);
-            if (screenSound is not null && Live(SectionRole.ScreenAudio) is { AudioMap: { } soundMap } sound &&
+            if (screenSound is not null && Live(line, SectionRole.ScreenAudio) is { AudioMap: { } soundMap } sound &&
                 !await TryRunScreenSoundAsync(sound, soundMap).ConfigureAwait(false))
             {
                 screenSound.Channel.Route.SetDirections(canReceive: false, canSend: false);
@@ -1254,14 +1508,14 @@ public sealed class WebRtcCall : RtpCall
             negotiation.Release();
         }
 
-        DtlsRole role = connection.Handshake?.LocalRole ?? connection.LocalDtlsRole ?? DtlsRole.Client;
+        DtlsRole role = line.Connection.Handshake?.LocalRole ?? line.Connection.LocalDtlsRole ?? DtlsRole.Client;
         WebRtcLog.MediaStarted(logger, Id, role);
         Voice.Route.OpenOutbound();
         SetConnected();
-        await WatchAsync(cancellationToken).ConfigureAwait(false);
+        await WatchAsync(line, cancellationToken).ConfigureAwait(false);
     }
 
-    private void LogIceConnected()
+    private void LogIceConnected(WebRtcPeerConnection connection)
     {
         if (logger.IsEnabled(LogLevel.Debug) && connection.LocalEndPoint is { } local && connection.RemoteEndPoint is { } remote)
         {
@@ -1270,11 +1524,11 @@ public sealed class WebRtcCall : RtpCall
     }
 
     /// <summary>Maps the connection's consent, DTLS close and circuit breaker events to Connected, Disconnected, Failed and a remote hang-up.</summary>
-    private async Task WatchAsync(CancellationToken cancellationToken)
+    private async Task WatchAsync(Line line, CancellationToken cancellationToken)
     {
         try
         {
-            while (await connection.ReadEventAsync(cancellationToken).ConfigureAwait(false) is { } next)
+            while (await line.Connection.ReadEventAsync(cancellationToken).ConfigureAwait(false) is { } next)
             {
                 switch (next.Kind)
                 {
@@ -1288,6 +1542,12 @@ public sealed class WebRtcCall : RtpCall
                         break;
                     case WebRtcPeerConnectionEventKind.Failed:
                         WebRtcLog.ConsentExpired(logger, Id);
+                        if (options.ReturnTimeout is { } timeout)
+                        {
+                            await WaitForReturnAsync(line, timeout - options.ReconnectTimeout).ConfigureAwait(false);
+                            return;
+                        }
+
                         Fail(CallFailure.IceFailed, next.Message ?? "ICE consent expired.");
                         return;
                     case WebRtcPeerConnectionEventKind.CircuitBreakerStopped:
@@ -1311,7 +1571,17 @@ public sealed class WebRtcCall : RtpCall
 
                         break;
                     case WebRtcPeerConnectionEventKind.RemoteClosed:
-                        // The peer closed DTLS (close_notify or a fatal alert), as a closed browser tab does: a remote hang-up, not a failure.
+                        // A fatal alert says that the connection broke, and a close while the peer is on its way back is of the one it
+                        // leaves: neither is a goodbye (design V-S9 section 3.1).
+                        if (options.ReturnTimeout is { } wait && (next.DtlsClose == SecureApplicationDataCloseKind.Alert || returning is not null))
+                        {
+                            await HoldPlaybacksAsync(held: true).ConfigureAwait(false);
+                            line.Connection.Transport.SetMediaHeld(true);
+                            await WaitForReturnAsync(line, wait).ConfigureAwait(false);
+                            return;
+                        }
+
+                        // The peer closed DTLS (close_notify), as a closed browser tab does: a remote hang-up, not a failure.
                         // The close is not awaited here: it waits for this watch to end.
                         _ = HangUpAsync(CallEnd.RemoteHungUp).AsTask();
                         return;
@@ -1448,6 +1718,74 @@ public sealed class WebRtcCall : RtpCall
 
         // An unnamed section beside the voice or the camera: answered inactive.
         None
+    }
+
+    // One connection to the peer and what ends with it: its sections, the exchange that made them, and the tasks that follow it.
+    private sealed class Line : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource stop;
+        private int disposed;
+        private bool over;
+        private readonly TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Line(WebRtcPeerConnection connection, CancellationToken call)
+        {
+            Connection = connection;
+            stop = CancellationTokenSource.CreateLinkedTokenSource(call);
+            Ending = stop.Token;
+        }
+
+        public WebRtcPeerConnection Connection { get; }
+
+        // Cancelled when the call ends or leaves this connection.
+        public CancellationToken Ending { get; }
+
+        // For a peer that returned: completes when the call has moved to this connection, or it came to nothing.
+        public Task Settled => settled.Task;
+
+        // Those that hold a role.
+        public List<Section> Sections { get; } = [];
+
+        // The offer of this side that waits for its answer.
+        public long? PendingOfferId { get; set; }
+
+        // Whether its first exchange of descriptions is complete.
+        public bool Answered { get; set; }
+
+        // Whether the call's media runs on it: it is connected, and its pipelines are started.
+        public bool Running { get; set; }
+
+        // Whether nothing more can come over it while the call waits for its peer.
+        public bool Over { get => Volatile.Read(ref over); set => Volatile.Write(ref over, value); }
+
+        // Connects it and follows it until it ends.
+        public Task Connecting { get; set; } = Task.CompletedTask;
+
+        // Serves its control channel.
+        public Task Control { get; set; } = Task.CompletedTask;
+
+        public void Cancel()
+        {
+            if (Volatile.Read(ref disposed) == 0)
+            {
+                stop.Cancel();
+            }
+        }
+
+        public void Settle() => settled.TrySetResult();
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+            {
+                return;
+            }
+
+            await stop.CancelAsync().ConfigureAwait(false);
+            await Control.ConfigureAwait(false);
+            await Connection.DisposeAsync().ConfigureAwait(false);
+            stop.Dispose();
+        }
     }
 
     private sealed class Section(WebRtcTransceiver transceiver, SectionRole role)

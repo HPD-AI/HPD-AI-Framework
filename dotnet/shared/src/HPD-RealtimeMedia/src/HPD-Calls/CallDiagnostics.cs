@@ -166,6 +166,7 @@ public sealed class CallMetrics
         CallFailure.ConnectionLost => "connection_lost",
         CallFailure.MediaNotSupported => "media_not_supported",
         CallFailure.MediaCongested => "media_congested",
+        CallFailure.ResumeDenied => "resume_denied",
         _ => "unknown"
     };
 }

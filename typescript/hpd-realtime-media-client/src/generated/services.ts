@@ -9,7 +9,7 @@ export const signalingPath = '/offer';
 /**
  * Answers a new call, or renegotiates the call named by pc_id.
  *
- * `POST /offer`; refusals (400, 404, 409, 500) throw `RealtimeMediaError` with the server's reason.
+ * `POST /offer`; refusals (400, 403, 404, 409, 500) throw `RealtimeMediaError` with the server's reason.
  */
 export function sendOffer(options: SignalingOptions, body: WebRtcOfferRequest, signal?: AbortSignal): Promise<WebRtcOfferResponse> {
   return sendSignaling<WebRtcOfferResponse>(options, signalingPath, 'POST', body, 200, signal);
@@ -18,7 +18,7 @@ export function sendOffer(options: SignalingOptions, body: WebRtcOfferRequest, s
 /**
  * Adds trickled ICE candidates to the call named by pc_id.
  *
- * `PATCH /offer`; refusals (400, 404) throw `RealtimeMediaError` with the server's reason.
+ * `PATCH /offer`; refusals (400, 403, 404) throw `RealtimeMediaError` with the server's reason.
  */
 export function sendCandidates(options: SignalingOptions, body: WebRtcCandidateRequest, signal?: AbortSignal): Promise<void> {
   return sendSignaling<void>(options, signalingPath, 'PATCH', body, 204, signal);
@@ -27,7 +27,7 @@ export function sendCandidates(options: SignalingOptions, body: WebRtcCandidateR
 /**
  * Ends the call named by pc_id.
  *
- * `DELETE /offer`; refusals (400, 404) throw `RealtimeMediaError` with the server's reason.
+ * `DELETE /offer`; refusals (400, 403, 404) throw `RealtimeMediaError` with the server's reason.
  */
 export function hangUp(options: SignalingOptions, body: WebRtcHangUpRequest, signal?: AbortSignal): Promise<void> {
   return sendSignaling<void>(options, signalingPath, 'DELETE', body, 204, signal);

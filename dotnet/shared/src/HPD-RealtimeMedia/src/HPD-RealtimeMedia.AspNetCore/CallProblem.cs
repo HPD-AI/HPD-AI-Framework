@@ -37,10 +37,10 @@ public sealed class CallProblem
     public static int StatusCodeFor(CallFailure reason) => reason switch
     {
         CallFailure.UnknownCall or CallFailure.NotFound => 404,
-        CallFailure.Busy or CallFailure.InvalidState or CallFailure.RemoteBusy => 409,
+        CallFailure.Busy or CallFailure.InvalidState or CallFailure.RemoteBusy or CallFailure.ConnectionLost => 409,
         CallFailure.IceFailed or CallFailure.DtlsFailed => 500,
         CallFailure.NoAnswer => 408,
-        CallFailure.Declined => 403,
+        CallFailure.Declined or CallFailure.ResumeDenied => 403,
         CallFailure.Unreachable => 502,
         CallFailure.AuthenticationFailed => 401,
         _ => 400
