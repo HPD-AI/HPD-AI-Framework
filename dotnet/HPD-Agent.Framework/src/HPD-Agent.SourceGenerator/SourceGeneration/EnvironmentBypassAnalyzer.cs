@@ -13,6 +13,7 @@ public sealed class EnvironmentBypassAnalyzer : DiagnosticAnalyzer
 {
     private const string Attribute = "HPD.Agent.UsesEnvironmentAttribute";
     private const string AnythingElse = "context.Environment.Files";
+    private const string Appending = "context.Environment.EditTextAsync, or WriteTextAsync when the file is not there";
 
     private static readonly DiagnosticDescriptor Rule = new(
         "HPDENV001",
@@ -68,7 +69,7 @@ public sealed class EnvironmentBypassAnalyzer : DiagnosticAnalyzer
             "WriteAllText" or "WriteAllTextAsync" or "WriteAllLines" or "WriteAllLinesAsync" or "CreateText"
                 => "context.Environment.WriteTextAsync",
             "AppendAllText" or "AppendAllTextAsync" or "AppendAllLines" or "AppendAllLinesAsync" or "AppendText"
-                => "context.Environment.EditTextAsync",
+                => Appending,
             _ => AnythingElse
         },
         "System.IO.Directory" => method.Name switch
@@ -80,7 +81,7 @@ public sealed class EnvironmentBypassAnalyzer : DiagnosticAnalyzer
         "System.IO.FileInfo" or "System.IO.DirectoryInfo" when method.MethodKind == MethodKind.Constructor => AnythingElse,
         "System.IO.FileStream" when OpensAPath(method) => AnythingElse,
         "System.IO.StreamReader" when OpensAPath(method) => "context.Environment.ReadTextAsync",
-        "System.IO.StreamWriter" when OpensAPath(method) => "context.Environment.WriteTextAsync",
+        "System.IO.StreamWriter" when OpensAPath(method) => method.Parameters.Length == 1 ? "context.Environment.WriteTextAsync" : AnythingElse,
         _ => null
     };
 

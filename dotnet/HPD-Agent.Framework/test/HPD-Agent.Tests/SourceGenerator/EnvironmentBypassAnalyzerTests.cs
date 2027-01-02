@@ -14,7 +14,7 @@ public sealed class EnvironmentBypassAnalyzerTests
     [Theory]
     [InlineData("File.ReadAllText(\"a\")", "File.ReadAllText", "ReadTextAsync")]
     [InlineData("File.WriteAllTextAsync(\"a\", \"b\")", "File.WriteAllTextAsync", "WriteTextAsync")]
-    [InlineData("File.AppendAllText(\"a\", \"b\")", "File.AppendAllText", "EditTextAsync")]
+    [InlineData("File.AppendAllText(\"a\", \"b\")", "File.AppendAllText", "EditTextAsync, or WriteTextAsync when the file is not there")]
     [InlineData("File.Delete(\"a\")", "File.Delete", "context.Environment.Files")]
     [InlineData("Directory.GetFiles(\"a\")", "Directory.GetFiles", "ListAsync")]
     [InlineData("Directory.GetCurrentDirectory()", "Directory.GetCurrentDirectory", "context.Environment.Files")]
@@ -24,6 +24,7 @@ public sealed class EnvironmentBypassAnalyzerTests
     [InlineData("new FileStream(\"a\", FileMode.Open)", "new FileStream", "context.Environment.Files")]
     [InlineData("new StreamReader(\"a\")", "new StreamReader", "ReadTextAsync")]
     [InlineData("new StreamWriter(\"a\")", "new StreamWriter", "WriteTextAsync")]
+    [InlineData("new StreamWriter(\"a\", append: true)", "new StreamWriter", "context.Environment.Files")]
     [InlineData("new[] { \"a\" }.Where(File.Exists).ToArray()", "File.Exists", "context.Environment.Files")]
     [InlineData("ReadAllText(\"a\")", "File.ReadAllText", "ReadTextAsync")]
     public async Task AHarness_IsToldWhatToUseInstead(string code, string named, string instead)
