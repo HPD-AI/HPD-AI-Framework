@@ -499,7 +499,7 @@
   function resume(e, was) {
     if (was.table) return isTable(e) ? { table: e, list: e } : null;
     if (was.marked) return listed(e);
-    const p = prop(was.p, 'isConnected') ? was.p : e, of = q => split(q).groups.map(g => ({ g, n: alike(g.leader, was.leader) * 1e6 + g.items.length })).sort((a, b) => b.n - a.n)[0]?.g;
+    const p = was.p && prop(was.p, 'isConnected') ? was.p : e, of = q => split(q).groups.map(g => ({ g, n: alike(g.leader, was.leader) * 1e6 + g.items.length })).sort((a, b) => b.n - a.n)[0]?.g;
     if (was.deep) { const g = split(p).groups.map(o => o.items.flatMap(i => elementsOf(i[0]).filter(k => shown(k) && says(k) && alike(printOf(k), was.leader) >= ALIKE).map(k => [k]))).sort((a, b) => b.length - a.length)[0]; return g?.length ? { items: g, p, leader: was.leader, deep: true } : null; }
     const g = of(p);
     if (g && alike(g.leader, was.leader) >= ALIKE) return g;
@@ -612,7 +612,7 @@
       if (!found.length) continue;
       found.sort((a, b) => b.rank - a.rank);
       const on = found.find(f => !f.off && f.rank >= found[0].rank - 1);
-      return on ? { ref: refOf(on.c) } : { end: true };
+      return on ? { ref: refOf(on.c) } : { end: refOf(found[0].c) };
     }
     return null;
   }
@@ -648,20 +648,29 @@
     return false;
   }
 
+  // ------------------------------------------------------------------ the same list in another document
+
+  const SETS = ['classes', 'tags', 'inner'], flat = q => q && { ...q, ...Object.fromEntries(SETS.map(s => [s, [...q[s]]])) }, whole = q => q && { ...q, ...Object.fromEntries(SETS.map(s => [s, new Set(q[s])])) };
+  /** Whether what was found is made as the list was that is looked for. Without rows nothing speaks against it. */
+  const madeAs = (g, was) => !!g.table === was.table && (!g.leader || !was.leader || alike(g.leader, was.leader) >= ALIKE);
+
   // ------------------------------------------------------------------ the answer
 
   /**
    * Null when it is one of nothing. Otherwise found: all rows that are there now; rows: those from `from` on, at most `limit`; more: 'scroll' or 'next', and then
-   * next: the ref of what to press; missing: columns that were asked for and are not there.
+   * next: the ref of what to press; missing: columns that were asked for and are not there; off: the ref of what would bring more and is switched off.
+   * follow: gives made, what the list is made of, and where in it each row stands. made: from another document, and then only a list that is made so is one.
    */
-  return (e, { columns: want, from = 0, limit = 50, links = false } = {}) => {
+  return (e, { columns: want, from = 0, limit = 50, links = false, follow = false, made } = {}) => {
     split_ = new WeakMap(); print_ = new WeakMap(); bare.clear();
+    const was = made && { ...made, leader: whole(made.leader) };
+    if (was && !kept.has(e)) kept.set(e, was);
     const g = find(e);
-    if (!g) return null;
+    if (!g || was && !madeAs(g, was)) return null;
     let list = g.list || g.p, t = null;
     if (/^(tbody|thead|tfoot)$/.test(tag(list))) list = parent(list);
     kept.set(list, { table: !!g.table, marked: g.marked, p: g.p, leader: g.leader, deep: g.deep });
-    if (g.table) t = readTable(list, want);
+    if (g.table) { t = readTable(list, want); if (was?.columns && t.columns && was.columns.join('|') !== t.columns.join('|')) return null; }
     else inOrder(g.items, i => i[0], 'aria-posinset');
     const items = t ? t.items : g.items, rows = items.flat(), found = items.length;
     let total;
@@ -680,9 +689,12 @@
     if (total !== undefined) out.total = total;
     if (more) out.more = more;
     if (next?.ref) out.next = next.ref;
+    if (next?.end) out.off = next.end;
+    if (follow) out.made = { table: !!g.table, marked: g.marked, deep: g.deep, leader: flat(g.leader), columns: t?.columns };
     for (let i = Math.max(0, from); i < Math.min(found, from + limit); i++) {
       const row = { ref: refOf(items[i][0]), cells: t ? t.cells(i) : [plain(read(items[i], ' | ') || clean(signs(items[i][0])))] };
       const to = links && linkOf(items[i]); if (to) row.address = to;
+      if (follow) row.at = Math.round(boxOf(items[i][0]).y0 - boxOf(list).y0);
       out.rows.push(row);
     }
     return out;

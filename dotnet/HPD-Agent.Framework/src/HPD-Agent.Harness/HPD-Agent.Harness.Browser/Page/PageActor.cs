@@ -46,7 +46,7 @@ internal sealed record PageMark(IReadOnlyList<PagePlace> Places, int Started, in
 /// Acts on a tab as a person's hand would: through the browser, with a pointer and keys. Before, it asks the page whether the element is there, can be used and is not covered; after, whether anything came of it.
 /// Nothing is ever forced past a check.
 /// </summary>
-internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : PageReader(hub, conversation, tab)
+internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : PageReader(hub, conversation, tab)
 {
     /// <summary>Letter by letter, as some pages count the keys and not what the field holds. Longer texts go in at once but for their last one.</summary>
     private const int ByKey = 200;
@@ -78,8 +78,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         ? [.. all.EnumerateArray().Select(static t => new On { Ref = Text(t, "ref"), Role = Text(t, "role"), Name = Text(t, "name"), Text = Text(t, "name") is null ? Text(t, "text") : null })] : null;
 
     /// <summary>The one thing that is meant. What is named by its words may still be on its way.</summary>
-    /// <param name="use">What for: press, write or tick.</param>
-    public async Task<PageFind> ResolveAsync(On on, string use, CancellationToken cancellationToken)
+    /// <param name="use">What for: press, write or tick; null when it is only read.</param>
+    public async Task<PageFind> ResolveAsync(On on, string? use, CancellationToken cancellationToken)
     {
         var began = System.Environment.TickCount64;
         for (var until = began + (long)BrowserTiming.Wait.TotalMilliseconds; ; await Task.Delay(100, cancellationToken).ConfigureAwait(false))
@@ -578,6 +578,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         switch (work)
         {
             case HarnessWork.TopPoint or HarnessWork.TypeKeys: break;
+            case HarnessWork.Whole: break;                       // who gives the values gives whole numbers
             case HarnessWork.Chord:
                 if (values.TryGetValue("held", out var held))
                     foreach (var (modifier, _, key) in BrowserKeys.Modifiers)

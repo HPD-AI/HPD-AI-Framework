@@ -45,7 +45,21 @@ internal sealed record PagePlace(string Frame, string? Session = null, bool Sigh
 /// <param name="Total">How many the page claims to have.</param>
 /// <param name="More">What brings more: <c>scroll</c>, or <c>next</c> with the ref of it. Null is not known, and not that there are none.</param>
 /// <param name="Missing">Columns that were asked for and are not there.</param>
-internal sealed record PageRows(Rows Rows, int? Total, string? More, string? Next, IReadOnlyList<string> Missing);
+internal sealed record PageRows(Rows Rows, int? Total, string? More, string? Next, IReadOnlyList<string> Missing)
+{
+    /// <summary>The ref of the list, and where it is.</summary>
+    public required string List { get; init; }
+    public required PagePlace Place { get; init; }
+
+    /// <summary>The ref of what would bring more and is switched off: the page says that this is the end.</summary>
+    public string? Off { get; init; }
+
+    /// <summary>What the list is made of and where it stands, in the page's own words, to find it again in another document. Only when it was asked for.</summary>
+    public string? Like { get; init; }
+
+    /// <summary>How far below the top of the list each row begins, in pixels. Only for who follows it.</summary>
+    public IReadOnlyList<int> Places { get; init; } = [];
+}
 
 /// <summary>Something that was found on a page.</summary>
 /// <param name="Near">Words that it shares a place with and that tell it from others like it.</param>
@@ -80,16 +94,18 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
             return string.Join('\n', new StreamReader(resource, Encoding.UTF8).ReadToEnd().Split('\n').SkipWhile(static l => l.StartsWith("//", StringComparison.Ordinal))).TrimEnd();
         }
 
-        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Script("act")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
+        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Script("act")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k), ({Script("collect")})(k))); }} return ({Call})(a); }}";
     }
 
     /// <summary>What a part of a page is asked for, each with where the page is.</summary>
     private const string Parts =
         """
-        (k, rows, article) => ({
-          table({ from, on, columns, start, limit, links }) {
-            k.begin(from); const e = k.byRef(on), got = e && rows(e, { columns: columns ?? undefined, from: start, limit, links });
-            return { ...k.about(), frames: [], rows: got ?? null, gone: !e, next: k.next() };
+        (k, rows, article, list) => ({
+          reach: list.reach,
+          table({ from, on, columns, start, limit, links, follow, like }) {
+            k.begin(from); const old = k.byRef(on), e = old || like && list.again(like.place), got = e && rows(e, { columns: columns ?? undefined, from: start, limit, links, follow, made: old ? undefined : like?.made });
+            const same = got && follow ? JSON.stringify({ place: list.place(k.byRef(got.list)), made: got.made }) : undefined; if (got) delete got.made;
+            return { ...k.about(), frames: [], rows: got ?? null, gone: !e, like: same, next: k.next() };
           },
           article({ from, on, start }) {
             k.begin(from); const e = on ? k.byRef(on) : null;
@@ -349,20 +365,38 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
             try
             {
                 var thing = await WhichAsync(on, cancellationToken).ConfigureAwait(false);
-                var (page, _) = await AskAsync(thing.Place, "table", new()
-                {
-                    ["on"] = thing.Ref, ["start"] = start, ["limit"] = limit, ["links"] = links, ["columns"] = columns is null ? null : new JsonArray([.. columns.Select(static c => (JsonNode)c)]),
-                }, cancellationToken).ConfigureAwait(false);
-                if (page.GetProperty("gone").GetBoolean()) throw Gone(thing.Ref);
-                var rows = page.GetProperty("rows");
-                if (rows.ValueKind != JsonValueKind.Object) throw new BrowserException(Refusal.NotFound, $"{thing.Ref} is no table or list, and nothing like it is beside it.") { Hint = "Point at the table, the list or one item in it. For its words, use text or tree." };
-                static IReadOnlyList<string> Words(JsonElement of) => [.. of.EnumerateArray().Select(static w => w.GetString() ?? "")];
-                return new(
-                    new(rows.TryGetProperty("columns", out var heads) ? Words(heads) : null,
-                        [.. rows.GetProperty("rows").EnumerateArray().Select(static r => new Row(new() { Ref = Text(r, "ref") }, Words(r.GetProperty("cells")), Text(r, "address")))], rows.GetProperty("found").GetInt32()),
-                    rows.TryGetProperty("total", out var total) ? total.GetInt32() : null, Text(rows, "more"), Text(rows, "next"), rows.TryGetProperty("missing", out var missing) ? Words(missing) : []);
+                return await RowsAsync(thing.Place, thing.Ref, columns, start, limit, links, null, cancellationToken).ConfigureAwait(false);
             }
             catch (PageReplacedException) when (i < Tries) { }
+    }
+
+    /// <summary>The rows of a list that is followed while its page changes.</summary>
+    /// <param name="like">What an earlier reading said of it, by which it is found when its ref is gone; empty for the first.</param>
+    public async Task<PageRows> FollowAsync(PagePlace place, string list, string like, CancellationToken cancellationToken)
+    {
+        for (var i = 1; ; i++)
+            // All of a row tells it from another, its address too.
+            try { return await RowsAsync(place, list, null, 0, int.MaxValue, true, like, cancellationToken).ConfigureAwait(false); }
+            catch (PageReplacedException) when (i < Tries) { }
+    }
+
+    private async Task<PageRows> RowsAsync(PagePlace place, string of, IReadOnlyList<string>? columns, int start, int limit, bool links, string? like, CancellationToken cancellationToken)
+    {
+        var (page, _) = await AskAsync(place, "table", new()
+        {
+            ["on"] = of, ["start"] = start, ["limit"] = limit, ["links"] = links, ["columns"] = columns is null ? null : new JsonArray([.. columns.Select(static c => (JsonNode)c)]),
+            ["follow"] = like is not null, ["like"] = string.IsNullOrEmpty(like) ? null : JsonNode.Parse(like),
+        }, cancellationToken).ConfigureAwait(false);
+        if (page.GetProperty("gone").GetBoolean()) throw Gone(of);
+        var rows = page.GetProperty("rows");
+        if (rows.ValueKind != JsonValueKind.Object) throw new BrowserException(Refusal.NotFound, $"{of} is no table or list, and nothing like it is beside it.") { Hint = "Point at the table, the list or one item in it. For its words, use text or tree." };
+        static IReadOnlyList<string> Words(JsonElement of) => [.. of.EnumerateArray().Select(static w => w.GetString() ?? "")];
+        return new(
+            new(rows.TryGetProperty("columns", out var heads) ? Words(heads) : null,
+                [.. rows.GetProperty("rows").EnumerateArray().Select(static r => new Row(new() { Ref = Text(r, "ref") }, Words(r.GetProperty("cells")), Text(r, "address")))], rows.GetProperty("found").GetInt32()),
+            rows.TryGetProperty("total", out var total) ? total.GetInt32() : null, Text(rows, "more"), Text(rows, "next"), rows.TryGetProperty("missing", out var missing) ? Words(missing) : [])
+        { List = Text(rows, "list")!, Place = place, Off = Text(rows, "off"), Like = Text(page, "like"),
+            Places = like is null ? [] : [.. rows.GetProperty("rows").EnumerateArray().Select(static r => r.GetProperty("at").GetInt32())] };
     }
 
     [GeneratedRegex(@"\bb\d+\b")] private static partial Regex Ref();

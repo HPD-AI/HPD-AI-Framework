@@ -346,6 +346,9 @@ internal sealed class BrowserTab(string id, string? session)
     /// <summary>What the agent was last shown of it.</summary>
     public PageMemory Shown { get; } = new();
 
+    /// <summary>The rows that were last collected in it, for who goes on with them.</summary>
+    public Collection? Collected { get; set; }
+
     private TaskCompletionSource<PageDialog> _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Ends when the page asks something that has to be answered first. When it does already, it has ended.</summary>

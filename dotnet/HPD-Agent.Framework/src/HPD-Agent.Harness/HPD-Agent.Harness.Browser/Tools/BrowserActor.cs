@@ -19,6 +19,9 @@ internal sealed record ActOptions
     /// <summary>Asks before a page sends something because of a step. Null: nobody is asked.</summary>
     public Func<BrowserSending, CancellationToken, Task<SendingAnswer>>? Ask { get; init; }
 
+    /// <summary>How long a collect step goes on, without the time in which a person is asked.</summary>
+    public TimeSpan Collects { get; init; } = TimeSpan.FromSeconds(60);
+
     /// <summary>What raw commands may touch.</summary>
     public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
 }
@@ -137,9 +140,9 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
     private async Task<StepAnswer> OneAsync(BrowserStep step, CancellationToken cancellationToken)
     {
-        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or AnswerDialogStep or RawStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
+        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or AnswerDialogStep or RawStep or CollectStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
         var name = BrowserToolHarness.NameOf(step);
-        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, _ => null };
+        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, CollectStep s => s.More ?? s.On, _ => null };
         try
         {
             var tab = conversation.TabNamed(step.Tab);
@@ -203,6 +206,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
                 ClickStep s => await ClickAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 FillStep s => await FillAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 TypeStep s => await TypeAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                CollectStep s => await CollectAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 CloseTabStep => await CloseAsync(actor, cancellationToken).ConfigureAwait(false),
                 AnswerDialogStep s => await DialogAsync(tab, s, cancellationToken).ConfigureAwait(false),
                 RawStep s => await SendAsync(actor, s, cancellationToken).ConfigureAwait(false),
@@ -722,6 +726,16 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
         // With on the cursor was put at the end; without it nobody knows where it was.
         string? Wanted() => step.Replace ? step.Text : step.On is not null ? (before!.Value ?? "") + step.Text : before!.Value is null or "" ? step.Text : null;
+    }
+
+    // ------------------------------------------------------------------ collect
+
+    private async Task<StepAnswer> CollectAsync(PageActor actor, CollectStep step, CancellationToken cancellationToken)
+    {
+        var answer = await new Collector(conversation, actor, _notes, options, (thing, strict) => PressAsync(actor, thing, "left", 1, KeyModifiers.None, strict, cancellationToken),
+            () => AlertAsync(actor.Tab, cancellationToken)).RunAsync(step, cancellationToken).ConfigureAwait(false);
+        if (answer.Error?.Code == Refusal.DeliveryUncertain.Token()) _silent = actor.Tab;
+        return answer;
     }
 
     // ------------------------------------------------------------------ send

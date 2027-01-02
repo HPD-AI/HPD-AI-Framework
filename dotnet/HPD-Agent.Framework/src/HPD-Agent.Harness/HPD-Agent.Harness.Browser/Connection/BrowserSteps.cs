@@ -53,6 +53,8 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
         }
 
         if (step.Method is "Target.closeTarget" or "browsingContext.close" && conversation?.Sending.Hold is { } hold) await hold.LeaveAsync(Tab).ConfigureAwait(false);
+        // Each in a window of its own: of a window Firefox draws only the tab in front, and the page of one behind it neither scrolls nor shows what a scrolled page brings. So conversations would stop each other.
+        if (step.Method == "browsingContext.create") parameters = StepTemplate.Fill("""{"type":"window","userContext":"$context"}""", values);
         var changesTabs = step.Method is "browsingContext.create" or "browsingContext.close" or "browser.removeUserContext";
         if (changesTabs) await hub.TabChange.WaitAsync(cancellationToken).ConfigureAwait(false);
         // To be let in is still a part of its start, and on a busy machine takes as long.
