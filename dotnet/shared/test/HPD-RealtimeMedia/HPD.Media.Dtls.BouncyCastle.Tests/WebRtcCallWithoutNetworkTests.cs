@@ -194,12 +194,12 @@ public sealed class WebRtcCallWithoutNetworkTests
     }
 
     [Fact]
-    public async Task ThirtyFiveSecondsWithoutANetwork_EndsTheCall()
+    public async Task ThirtyFiveSecondsWithoutANetwork_EndsACallThatTakesNobodyBack()
     {
         using var relay = new CutRelay();
         await using var peer = new BrowserPeer(waits: true) { Offering = CutRelay.WithoutCandidates, Answering = relay.Redirect };
         peer.AddAudio();
-        WebRtcCall call = await peer.OfferAsync(Options());
+        WebRtcCall call = await peer.OfferAsync(Options() with { ReturnTimeout = null });
         await peer.ConnectedAsync();
         using var stop = new CancellationTokenSource();
         Task sending = SendAsync(call.Audio.Outbound!, stop.Token);

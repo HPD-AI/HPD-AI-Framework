@@ -111,10 +111,11 @@ export interface ReconnectEvent {
   at: number;
   /**
    * `dropped`: the tries began. `answered`, `failed` (with `reason`) and `given_up` (for a newer one): how a try ended.
-   * `restarted`: the server had lost the call and answered a new one. `online`, `woke` and `seen`: what the browser said. `connected`:
+   * `returned`: the server still had the call, and it goes on over a new connection. `restarted`: the call was gone, and the server
+   * answered a new one. `online`, `woke` and `seen`: what the browser said. `connected`:
    * the connection is back. `stopped`: the tries ended in vain.
    */
-  what: 'dropped' | 'answered' | 'failed' | 'given_up' | 'restarted' | 'online' | 'woke' | 'seen' | 'connected' | 'stopped';
+  what: 'dropped' | 'answered' | 'failed' | 'given_up' | 'returned' | 'restarted' | 'online' | 'woke' | 'seen' | 'connected' | 'stopped';
   /** Why a try failed. */
   reason?: string;
   /** How long a try took, in milliseconds. */

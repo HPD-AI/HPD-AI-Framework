@@ -1,11 +1,11 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.3.0",
-  "sourceOpenApiSha256": "sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1",
+  "sourceOpenApiSha256": "sha256:bf1a3b873adc6c03aca738bacc01fe3d43a7333402a9bc24087da7f67e1582ab",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "3.3.0",
-    "openApiVersion": "3.1.2"
+    "apiVersion": "3.4.0",
+    "openApiVersion": "3.1.1"
   },
   "types": [
     {
@@ -35,7 +35,8 @@
           "not_acceptable",
           "connection_lost",
           "media_not_supported",
-          "media_congested"
+          "media_congested",
+          "resume_denied"
         ],
         "description": "Why a call operation failed. On the wire each reason is a snake_case string, such as `unknown_call`."
       }
@@ -171,6 +172,16 @@
               },
               "description": "Gets the candidates."
             }
+          },
+          {
+            "name": "resume_token",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
+            }
           }
         ],
         "description": "Trickled candidates for a call: `{\"pc_id\", \"candidates\": [...]}`."
@@ -190,6 +201,16 @@
               "primitive": "string",
               "nullable": false,
               "description": "Gets the id of the call to end."
+            }
+          },
+          {
+            "name": "resume_token",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
             }
           }
         ],
@@ -253,7 +274,17 @@
               "kind": "primitive",
               "primitive": "boolean",
               "nullable": true,
-              "description": "Gets a value indicating whether to replace the call with a new one under the same id."
+              "description": "Gets a value indicating whether the offer is the first of a new connection. With the call's token the call goes on over it; a call\nthat is gone is answered with a new one. Without a token a running call ends, and a new one takes its id."
+            }
+          },
+          {
+            "name": "resume_token",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the token the answer to the call's first offer gave (string? WebRtcOfferResponse.ResumeToken), or null from a client that knows\nnone. Once a client has sent it, every request for the call needs it."
             }
           }
         ],
@@ -309,6 +340,16 @@
               "nullable": false,
               "description": "Gets the call id to send with later offers and candidates."
             }
+          },
+          {
+            "name": "resume_token",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "description": "Gets the token of a new call, or null when the offer was for a call the client has already: also one it returned to with\n`restart_pc`. It proves that a later request comes from the same client, so the client sends it with each, keeps it in memory and\nshows it to nobody."
+            }
           }
         ],
         "description": "The answer returned to the client."
@@ -350,6 +391,7 @@
       },
       "problemStatuses": [
         400,
+        403,
         404,
         409,
         500
@@ -369,6 +411,7 @@
       "successStatus": 204,
       "problemStatuses": [
         400,
+        403,
         404
       ]
     },
@@ -386,6 +429,7 @@
       "successStatus": 204,
       "problemStatuses": [
         400,
+        403,
         404
       ]
     }
@@ -415,7 +459,8 @@
       "not_acceptable",
       "connection_lost",
       "media_not_supported",
-      "media_congested"
+      "media_congested",
+      "resume_denied"
     ]
   }
 }

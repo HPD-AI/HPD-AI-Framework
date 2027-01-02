@@ -81,6 +81,10 @@ internal static partial class WebRtcLog
 
     // Calls: 5050-5149.
 
+    [LoggerMessage(EventId = 5010, EventName = "WebRtcResumeDenied", Level = LogLevel.Warning,
+        Message = "WebRTC call {CallId}: a request without the token of the call's client was refused.")]
+    public static partial void ResumeDenied(ILogger logger, string callId);
+
     [LoggerMessage(EventId = 5050, EventName = "WebRtcCandidatesGathered", Level = LogLevel.Debug,
         Message = "WebRTC call {CallId}: gathered {HostCount} host, {ServerReflexiveCount} server-reflexive, and {RelayCount} relay candidates in {ElapsedMilliseconds:F0} ms.")]
     public static partial void CandidatesGathered(ILogger logger, string callId, int hostCount, int serverReflexiveCount, int relayCount, double elapsedMilliseconds);

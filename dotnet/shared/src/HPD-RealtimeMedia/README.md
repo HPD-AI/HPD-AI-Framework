@@ -261,11 +261,13 @@ A page that closes still ends its call at once. LiveKit rooms have their own rec
 
 ## Signaling
 
-`MapCalls` serves signaling contract 3.3.0 for each WebRTC route. Offers and candidates use
+`MapCalls` serves signaling contract 3.4.0 for each WebRTC route. Offers and candidates use
 pipecat's SmallWebRTC JSON, so its clients also work unchanged:
 
-- `POST /offer` with `{sdp, sections, type, pc_id, restart_pc}` answers a new call, or renegotiates the
-  call named by `pc_id` (an ICE restart included). `restart_pc` replaces a call the server lost.
+- `POST /offer` with `{sdp, sections, type, pc_id, restart_pc, resume_token}` answers a new call, or renegotiates the
+  call named by `pc_id` (an ICE restart included). The answer to a new call has a `resume_token`, which HPD's client sends
+  with every request; the server then refuses one without it (`resume_denied`, 403). `restart_pc` with the token brings a
+  page back to its call over a new connection. Without a token, or for a call that is gone, it gets a new call.
   `sections` says what the SDP's sections are by `mid` (`voice`, `camera`, `screen`, `screenAudio`), and the answer
   has it too; a page that shares a screen or its sound must send it
   ([HPD-Calls.WebRTC](src/HPD-Calls.WebRTC/README.md#sections)).

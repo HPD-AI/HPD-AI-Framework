@@ -738,6 +738,83 @@ test('the connection the server knows is closed only once the one in its place i
   assert.ok(net.times.length >= 4);
 });
 
+// --- back to the same call ------------------------------------------------------------------------------------------
+
+/** A server that gives each call a token and says what it was sent. `waits`: whether it still has the call. */
+function tokens(connection = 'connection_lost') {
+  const state = { waits: true, connection, calls: 0, bodies: [] };
+  const fresh = request => {
+    state.calls++;
+    const reply = answerTo(request);
+    return { ...reply, body: { ...reply.body, pc_id: `pc_${state.calls}`, resume_token: `token-${state.calls}` } };
+  };
+  state.server = fakeServer(request => {
+    state.bodies.push([request.method, request.body]);
+    if (request.method !== 'POST') return { status: 204 };
+    const { pc_id: id, restart_pc: restart, resume_token: token } = request.body;
+    if (!id) return fresh(request);
+    if (!restart) return state.connection ? refusal(state.connection, 409) : answerTo(request);
+    if (!state.waits) return fresh(request);
+    if (token !== `token-${state.calls}`) return refusal('resume_denied', 403);
+    const reply = answerTo(request);
+    return { ...reply, body: { ...reply.body, pc_id: id } };
+  });
+  return state;
+}
+
+test('a page whose connection is over returns to its call with the token, and hears of no new one', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  const known = pc();
+  known.setConnectionState('connected');
+  known.setConnectionState('failed');
+  await pass(1000);
+  const offers = state.bodies.filter(([method]) => method === 'POST').map(([, body]) => body);
+  assert.deepEqual(offers.map(body => [body.pc_id ?? null, body.restart_pc ?? false, body.resume_token ?? null]),
+    [[null, false, null], ['pc_1', false, 'token-1'], ['pc_1', true, 'token-1']]);
+  pc().setConnectionState('connected');
+  await settle();
+  assert.equal(state.calls, 1);
+  assert.deepEqual(seen.restarted, []);
+  assert.deepEqual(seen.errors, []);
+  assert.equal(call.state, 'connected');
+  const record = (await call.stats()).reconnects;
+  assert.ok(record.some(event => event.what === 'returned') && !record.some(event => event.what === 'restarted'));
+  assert.ok(!JSON.stringify(record).includes('token') && !JSON.stringify(record).includes('pc_1'));
+
+  await call.close();
+  const [method, body] = state.bodies.at(-1);
+  assert.deepEqual([method, body.pc_id, body.resume_token], ['DELETE', 'pc_1', 'token-1']);
+});
+
+test('a call that is gone is replaced by a new one, with its id and token', async () => {
+  const state = tokens('unknown_call');
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  pc().setConnectionState('connected');
+  state.waits = false;
+  pc().setConnectionState('failed');
+  await pass(1000);
+  assert.deepEqual(seen.restarted, ['pc_2']);
+  await call.close();
+  assert.deepEqual([state.bodies.at(-1)[1].pc_id, state.bodies.at(-1)[1].resume_token], ['pc_2', 'token-2']);
+});
+
+test('a page the server does not take back asks for a call like any other, once', async () => {
+  const state = tokens();
+  const call = await connect(state.server, { microphone: false });
+  const seen = watch(call);
+  pc().setConnectionState('connected');
+  state.calls = 7;
+  pc().setConnectionState('failed');
+  await pass(1000);
+  const last = state.bodies.filter(([method]) => method === 'POST').at(-1)[1];
+  assert.deepEqual([last.pc_id ?? null, last.resume_token ?? null], [null, null]);
+  assert.deepEqual(seen.restarted, ['pc_8']);
+  assert.deepEqual(seen.errors, []);
+});
+
 test('each request has 5 s and is then aborted, and the tries go on', async () => {
   const { net, seen } = await dropped('silent');
   pc().setConnectionState('failed');

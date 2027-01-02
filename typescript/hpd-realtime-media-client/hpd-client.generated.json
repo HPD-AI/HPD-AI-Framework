@@ -2,9 +2,9 @@
   "generatorVersion": "0.3.0",
   "irVersion": "1.0",
   "packageName": "@hpd/realtime-media-client",
-  "contractVersion": "3.3.0",
-  "sourceOpenApiSha256": "sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1",
-  "irSha256": "sha256:022a9d06138e841780ff49f7080c7d5b7db5f7c8e8228ec27aee428487359737",
+  "contractVersion": "3.4.0",
+  "sourceOpenApiSha256": "sha256:bf1a3b873adc6c03aca738bacc01fe3d43a7333402a9bc24087da7f67e1582ab",
+  "irSha256": "sha256:76a5cb00e1aec562a7ce9e397da62be95e1d53d9882536471532a4e09f20f39f",
   "operations": 3,
   "models": 8,
   "reasons": [
@@ -28,6 +28,7 @@
     "not_acceptable",
     "connection_lost",
     "media_not_supported",
-    "media_congested"
+    "media_congested",
+    "resume_denied"
   ]
 }

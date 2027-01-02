@@ -186,10 +186,12 @@ has 5 s and is then aborted, except one that starts over (below), which has up t
 a broken connection, also one that `failed`, the client waits 2 to 2.5 s for ICE and then tries at once. A server that answers a try with
 a refusal ends the tries. `restart()` gives up a try under way and starts its own.
 
-If the server no longer has the call, the client starts over under the same id with the same sections and
-live tracks, and raises `restarted`: the server ended the first call, and its handler runs anew. To find
-the earlier conversation, send a key of your own with every request (`headers`) and let the application
-look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
+When the connection is over for good, the client comes back with a new one, with the same sections and live tracks. The
+server waits 60 s for it (`ReturnTimeout`): **the same call goes on**, with its handler, and the page hears only `state`.
+The client proves that the call is its own with a token the server gave it, which it keeps in memory: a page that is
+reloaded gets a new call. After that time the server answers with a new call, and the client raises `restarted`: the
+first call ended, and its handler runs anew. To find the earlier conversation, send a key of your own with every
+request (`headers`) and let the application look it up. A camera or microphone the client opened that ended meanwhile is opened again; a screen and its sound are
 not, since sharing needs a click: if either ended meanwhile, neither is sent.
 
 ## Statistics, DTMF, closing
@@ -218,10 +220,9 @@ The client decides by what a browser reports, not by its name.
   with VP8, HPD's default, works with both; one with H.264 alone gets no video from a Firefox without it.
 - Turning an encoding off (`active: false`), which a pause uses, stopped the picture in Chrome, Firefox 161
   and Safari 27.2, measured between two connections in one page.
-- Firefox: after the network was gone, the call may come back as a new one (`restarted`) where Chrome
-  continues the old one. Its data channel sends a heartbeat about every 30 s, and Firefox 161 fails the
-  connection's encryption for good when one falls in the time an ICE restart has no path. So a short
-  outage mostly keeps the call, and one of half a minute or more does not.
+- Firefox: a network that is gone for half a minute often costs the connection for good, where Chrome's recovers. Its
+  data channel sends a heartbeat about every 30 s, and Firefox 161 fails the connection's encryption when one falls in
+  the time an ICE restart has no path. The call goes on over a new connection all the same.
 - Firefox 161 gathers no candidates in the second and later pages opened at `localhost`, so a call does not
   connect there. Open the page at `127.0.0.1` while developing.
 
@@ -263,17 +264,19 @@ not want.
 - A camera or screen is sent only while the server's application reads it (contract 3.2.0).
 - Every offer names its sections (`sections`, contract 3.3.0), and the server no longer goes by their
   order. A page that offers a screen section of its own must name it.
+- A call that comes back after an outage is the same call at the server, and `restarted` is raised only for a new one
+  (contract 3.4.0). A new one has an id of its own.
 
 ## Contract
 
 The signaling operations (`sendOffer`, `sendCandidates`, `hangUp`) and models are generated from the
-`3.3.0` contract; `RealtimeCall` is the hand-written runtime.
+`3.4.0` contract; `RealtimeCall` is the hand-written runtime.
 
 - Generator: `0.3.0`
 - IR: `1.0`
-- OpenAPI SHA-256: `sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1`
-- IR SHA-256: `sha256:022a9d06138e841780ff49f7080c7d5b7db5f7c8e8228ec27aee428487359737`
-- Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`
+- OpenAPI SHA-256: `sha256:bf1a3b873adc6c03aca738bacc01fe3d43a7333402a9bc24087da7f67e1582ab`
+- IR SHA-256: `sha256:76a5cb00e1aec562a7ce9e397da62be95e1d53d9882536471532a4e09f20f39f`
+- Reasons: `offer_rejected`, `answer_rejected`, `no_common_codec`, `ice_failed`, `dtls_failed`, `renegotiation_rejected`, `invalid_state`, `unknown_call`, `busy`, `invalid_request`, `media_timeout`, `remote_busy`, `no_answer`, `declined`, `not_found`, `unreachable`, `authentication_failed`, `not_acceptable`, `connection_lost`, `media_not_supported`, `media_congested`, `resume_denied`
 
 ## Tests
 

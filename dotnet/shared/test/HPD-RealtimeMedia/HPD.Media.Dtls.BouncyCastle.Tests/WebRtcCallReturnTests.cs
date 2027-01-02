@@ -9,6 +9,7 @@ using HPD.Calls.Rtp;
 using HPD.Calls.WebRTC;
 using HPD.Media.WebRTC;
 using HPD.RealtimeMedia;
+using HPD.Media.Dtls.BouncyCastle.Tests.Logging;
 using Xunit;
 
 namespace HPD.Media.Dtls.BouncyCastle.Tests;
@@ -203,6 +204,105 @@ public sealed class WebRtcCallReturnTests
         late.AddAudio();
         CallException refused = await Assert.ThrowsAsync<CallException>(() => late.ReturnAsync(call));
         Assert.Equal(CallFailure.InvalidState, refused.Reason);
+    }
+
+    [Fact]
+    public async Task OnlyTheCallsOwnClient_ReturnsThroughTheEndpoint_AndItsHandlerRunsOnce()
+    {
+        int handled = 0;
+        var logs = new CapturingLoggerFactory();
+        WebRtcCallOptions options = Options() with { LoggerFactory = logs };
+        await using var host = new CallHost((_, ct) =>
+        {
+            Interlocked.Increment(ref handled);
+            return Task.Delay(System.Threading.Timeout.Infinite, ct);
+        });
+        await using var endpoint = new WebRtcCallEndpoint(host, options);
+        var alice = new CallParty { UserId = "alice" };
+        await using WebRtcCall first = await WebRtcCall.OfferAsync(Options());
+        WebRtcOfferResponse admitted = await OfferAsync(endpoint, first, caller: alice);
+        string token = Assert.IsType<string>(admitted.ResumeToken);
+        Assert.Equal(64, token.Length);
+        await first.WaitForConnectedAsync().WaitAsync(Timeout);
+        Assert.True(host.TryGetCall(admitted.PcId, out Call? found));
+        var call = Assert.IsType<WebRtcCall>(found);
+        await UntilAsync(() => call.CanReturn && Volatile.Read(ref handled) == 1, Timeout);
+
+        // The client shows its token, as HPD's does with its first candidates: from then on nothing goes without it.
+        await endpoint.HandleCandidatesAsync(new WebRtcCandidateRequest { PcId = admitted.PcId, Candidates = [], ResumeToken = token });
+        await using WebRtcCall stranger = await WebRtcCall.OfferAsync(Options());
+        foreach (string? wrong in new[] { null, string.Empty, new string('0', 64), token.ToUpperInvariant(), token[..63] })
+        {
+            await RefusedAsync(() => OfferAsync(endpoint, stranger, admitted.PcId, restart: true, wrong));
+            await RefusedAsync(() => OfferAsync(endpoint, stranger, admitted.PcId, restart: false, wrong));
+            await RefusedAsync(() => endpoint.HandleCandidatesAsync(new WebRtcCandidateRequest { PcId = admitted.PcId, Candidates = [], ResumeToken = wrong }));
+            await RefusedAsync(() => endpoint.HandleHangUpAsync(new WebRtcHangUpRequest { PcId = admitted.PcId, ResumeToken = wrong }));
+        }
+
+        await RefusedAsync(() => OfferAsync(endpoint, stranger, admitted.PcId, restart: true, token, new CallParty { UserId = "bob" }));
+        Assert.Equal(CallState.Connected, call.State);
+        WebRtcPeerConnection used = call.PeerConnection;
+
+        // And with it the client is back in the same call; nothing says that it is a new one.
+        await using WebRtcCall again = await WebRtcCall.OfferAsync(Options());
+        WebRtcOfferResponse returned = await OfferAsync(endpoint, again, admitted.PcId, restart: true, token, alice);
+        Assert.Equal(admitted.PcId, returned.PcId);
+        Assert.Null(returned.ResumeToken);
+        await UntilAsync(() => !ReferenceEquals(call.PeerConnection, used) && call.State == CallState.Connected, TimeSpan.FromSeconds(10));
+        Assert.Equal(1, Volatile.Read(ref handled));
+        Assert.Equal(1, host.ActiveCalls);
+        Assert.Same(alice, call.From);
+
+        await endpoint.HandleHangUpAsync(new WebRtcHangUpRequest { PcId = admitted.PcId, ResumeToken = token });
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+
+        // The call is over: its client gets a new one, whose id the server makes.
+        await using WebRtcCall late = await WebRtcCall.OfferAsync(Options());
+        WebRtcOfferResponse anew = await OfferAsync(endpoint, late, admitted.PcId, restart: true, token);
+        Assert.NotEqual(admitted.PcId, anew.PcId);
+        Assert.NotNull(anew.ResumeToken);
+        Assert.NotEqual(token, anew.ResumeToken);
+        Assert.NotEmpty(logs.Entries);
+        Assert.DoesNotContain(logs.Entries, log => log.AllText.Contains(token, StringComparison.OrdinalIgnoreCase) || log.AllText.Contains(anew.ResumeToken!, StringComparison.OrdinalIgnoreCase));
+
+        static async Task RefusedAsync(Func<Task> request)
+        {
+            CallException refused = await Assert.ThrowsAsync<CallException>(request);
+            Assert.Equal(CallFailure.ResumeDenied, refused.Reason);
+        }
+    }
+
+    [Fact]
+    public async Task AnIceRestartForAConnectionThatIsOver_IsToldToComeWithANewOne()
+    {
+        using var relay = new CutRelay();
+        await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
+        await using var endpoint = new WebRtcCallEndpoint(host, Options());
+        await using WebRtcCall client = await WebRtcCall.OfferAsync(Options());
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = CutRelay.WithoutCandidates(client.LocalDescription.Sdp) });
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = relay.Redirect(admitted.Sdp) });
+        await client.WaitForConnectedAsync().WaitAsync(Timeout);
+        Assert.True(host.TryGetCall(admitted.PcId, out Call? call));
+        relay.Cut = true;
+        await Task.Delay(TimeSpan.FromSeconds(31.5));
+        Assert.Equal(CallState.Disconnected, call.State);
+
+        CallException refused = await Assert.ThrowsAsync<CallException>(() => endpoint.HandleOfferAsync(
+            new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = admitted.PcId, ResumeToken = admitted.ResumeToken }));
+        Assert.Equal(CallFailure.ConnectionLost, refused.Reason);
+
+        await using WebRtcCall again = await WebRtcCall.OfferAsync(Options());
+        await OfferAsync(endpoint, again, admitted.PcId, restart: true, admitted.ResumeToken);
+        await UntilAsync(() => call.State == CallState.Connected, TimeSpan.FromSeconds(10));
+    }
+
+    private static async Task<WebRtcOfferResponse> OfferAsync(
+        WebRtcCallEndpoint endpoint, WebRtcCall client, string? id = null, bool restart = false, string? token = null, CallParty? caller = null)
+    {
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(
+            new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = id, RestartPc = restart ? true : null, ResumeToken = token }, caller);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
+        return response;
     }
 
     [Fact]

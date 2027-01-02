@@ -120,6 +120,8 @@ export class RealtimeCall {
   private leaving: RTCPeerConnection | null = null;
   private generation = 0;
   private id: string | null = null;
+  /** Proves to the server that a request comes from this client. It is sent with every request and never shown. */
+  private token: string | null = null;
   private current: RealtimeCallState = 'new';
   private noVideo = false;
   private noAudio = false;
@@ -501,7 +503,7 @@ export class RealtimeCall {
     if (!this.id) {
       return;
     }
-    const sent = hangUp({ ...this.options, keepalive: true }, { pc_id: this.id }).then(
+    const sent = hangUp({ ...this.options, keepalive: true }, { pc_id: this.id, ...this.proof() }).then(
       () => undefined,
       error => {
         // The server already ended the call, or cannot be reached: either way the call is over.
@@ -1276,8 +1278,8 @@ export class RealtimeCall {
 
     let answer = anew ? 'unknown_call' as const : await this.exchange(first || iceRestart, {});
     if (answer === 'unknown_call') {
-      // The server no longer has the call (it timed out or restarted), or the page lost its end of it: start over under the
-      // same id. The DTLS session died with it, so the connection is new, with the same sections.
+      // The connection is over, here or at the server, or the server no longer has the call. The offer of a new connection, with the same
+      // sections, brings the page back to its call if that still waits; otherwise the server answers with a new one.
       this.startingOver = true;
       await this.stats().catch(ignore);
       await this.reopen();
@@ -1287,6 +1289,11 @@ export class RealtimeCall {
       this.createConnection();
       this.setState('connecting');
       answer = await this.exchange(true, { restart_pc: true });
+      if (answer === 'unknown_call') {
+        // The server does not take the page for the one that had the call: it asks for a new one like any other.
+        this.id = this.token = null;
+        answer = await this.exchange(true, { restart_pc: true });
+      }
     }
     if (typeof answer === 'string' || !answer) {
       if (answer === 'unknown_call') {
@@ -1297,6 +1304,10 @@ export class RealtimeCall {
 
     const { pc, response, offered } = answer;
     this.id = response.pc_id;
+    // A new call comes with a token; one the page returned to, or still has, keeps its own. A server that gives none takes
+    // nobody back.
+    const renewed = typeof response.resume_token === 'string' || this.token === null;
+    this.token = response.resume_token ?? this.token;
     await pc.setRemoteDescription({ type: 'answer', sdp: response.sdp });
     if (pc !== this.pc || this.closed) {
       return;
@@ -1312,8 +1323,10 @@ export class RealtimeCall {
     }
     if (this.startingOver) {
       this.startingOver = false;
-      this.reconnection?.note('restarted');
-      this.emit('restarted', { pcId: response.pc_id });
+      this.reconnection?.note(renewed ? 'restarted' : 'returned');
+      if (renewed) {
+        this.emit('restarted', { pcId: response.pc_id });
+      }
     }
     await this.candidates.answered();
   }
@@ -1355,10 +1368,10 @@ export class RealtimeCall {
         sections[mid] = SectionNames[kind];
       }
     }
-    const request = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...how };
+    const request = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...this.proof(), ...how };
     try {
       // The offer that makes the call may take its time; one for a call there is may vanish on a dead network.
-      const response = this.id === null
+      const response = this.id === null && !how.restart_pc
         ? await sendOffer(this.options, request)
         : await this.requests.run(gather, signal => sendOffer(this.options, request, signal), how.restart_pc ? this.requests.newCallLimit() : REQUEST_LIMIT_MS);
       return pc !== this.pc || this.closed ? null : { pc, response, offered };
@@ -1366,11 +1379,16 @@ export class RealtimeCall {
       if (this.closed && this.id !== null) {
         return null;
       }
-      if (this.id && !how.restart_pc && error instanceof RealtimeMediaError && error.reason === 'unknown_call') {
+      const reason = this.id && error instanceof RealtimeMediaError ? error.reason : null;
+      if (how.restart_pc ? reason === 'resume_denied' : reason === 'unknown_call' || reason === 'connection_lost') {
         return 'unknown_call';
       }
       throw error;
     }
+  }
+
+  private proof(): { resume_token?: string } {
+    return this.token === null ? {} : { resume_token: this.token };
   }
 
   private createConnection(): void {
@@ -1449,7 +1467,7 @@ export class RealtimeCall {
     }
     try {
       const pcId = this.id;
-      await this.requests.run(false, signal => sendCandidates(this.options, { pc_id: pcId, candidates }, signal));
+      await this.requests.run(false, signal => sendCandidates(this.options, { pc_id: pcId, ...this.proof(), candidates }, signal));
     } catch (error) {
       if (!this.closed) {
         this.emitError(error);

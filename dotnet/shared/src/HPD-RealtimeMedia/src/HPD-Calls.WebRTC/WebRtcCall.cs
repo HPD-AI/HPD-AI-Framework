@@ -512,6 +512,9 @@ public sealed class WebRtcCall : RtpCall
         }
     }
 
+    // The connection is over while the call waits: only a new one brings its peer back.
+    internal bool ConnectionIsOver => current.Over;
+
     /// <summary>Gets whether the call was connected and has not ended, so that its peer can return to it (<see cref="ReturnAsync"/>).</summary>
     public bool CanReturn => current.Running && !IsClosing && State is not (CallState.Failed or CallState.Closed);
 
@@ -670,6 +673,7 @@ public sealed class WebRtcCall : RtpCall
     // The connection is over and the call is not: its peer may return until the time is up. A return under way then has its own.
     private async Task WaitForReturnAsync(Line line, TimeSpan time)
     {
+        line.Over = true;
         Transition(CallState.Disconnected);
         WebRtcLog.WaitingForReturn(logger, Id, time.TotalSeconds);
         await Task.Delay(time, line.Ending).ConfigureAwait(false);
@@ -1721,6 +1725,7 @@ public sealed class WebRtcCall : RtpCall
     {
         private readonly CancellationTokenSource stop;
         private int disposed;
+        private bool over;
         private readonly TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Line(WebRtcPeerConnection connection, CancellationToken call)
@@ -1749,6 +1754,9 @@ public sealed class WebRtcCall : RtpCall
 
         // Whether the call's media runs on it: it is connected, and its pipelines are started.
         public bool Running { get; set; }
+
+        // Whether nothing more can come over it while the call waits for its peer.
+        public bool Over { get => Volatile.Read(ref over); set => Volatile.Write(ref over, value); }
 
         // Connects it and follows it until it ends.
         public Task Connecting { get; set; } = Task.CompletedTask;
