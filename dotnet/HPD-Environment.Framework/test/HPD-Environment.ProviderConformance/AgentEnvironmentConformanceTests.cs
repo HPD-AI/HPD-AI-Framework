@@ -299,7 +299,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
 
         var reads = await StartAsync(windows ? ["cmd.exe", "/d", "/c", "find /c \"zzz\""] : ["/bin/sh", "-c", "wc -c"], null);
         var ends = await StartAsync(windows ? ["cmd.exe", "/d", "/c", "exit 0"] : ["/bin/sh", "-c", "exit 0"], null);
-        var waits = await StartAsync(windows ? ["ping.exe", "-n", "60", "127.0.0.1"] : ["/bin/sh", "-c", "exec sleep 60"], TimeSpan.FromSeconds(2));
+        var waits = await StartAsync(windows ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 60"] : ["/bin/sh", "-c", "exec sleep 60"], TimeSpan.FromSeconds(2));
 
         if (!windows)
             Assert.Equal("1000000", Encoding.UTF8.GetString(reads.Output.Stdout.CapturedBytes.Span).Trim());
