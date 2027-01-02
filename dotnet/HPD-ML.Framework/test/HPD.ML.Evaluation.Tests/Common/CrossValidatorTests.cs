@@ -8,6 +8,7 @@ public class CrossValidatorTests
     /// <summary>A trivial learner that always predicts the mean label.</summary>
     private sealed class MeanLearner : ILearner
     {
+        public bool LearnsFromLabels => true;
         private readonly ProgressSubject _progress = new();
         public IObservable<ProgressEvent> Progress => _progress;
 
@@ -135,7 +136,7 @@ public class CrossValidatorTests
         // What the ready transform of the old featurePipeline could do: it saw the test rows.
         var fittedOnAll = new KeyMeans().Fit(new LearnerInput(data)).Transform;
         double leaked = Error(fittedOnAll | (ILearner)new Copy());
-        double honest = Error(new KeyMeans() | (ILearner)new Copy());
+        double honest = Error(new KeyMeans().WithoutCrossFit() | (ILearner)new Copy());
 
         Assert.Equal(0, leaked, 1e-9);
         Assert.True(honest > 0.05, $"{honest}");
@@ -144,6 +145,7 @@ public class CrossValidatorTests
     /// <summary>The mean label of each key, as the score.</summary>
     private sealed class KeyMeans : ILearner
     {
+        public bool LearnsFromLabels => true;
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(new DataField("Score", DataType.Float64));
 
@@ -170,6 +172,7 @@ public class CrossValidatorTests
     /// <summary>Learns nothing: the score that is there is the answer.</summary>
     private sealed class Copy : ILearner
     {
+        public bool LearnsFromLabels => false;
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default)

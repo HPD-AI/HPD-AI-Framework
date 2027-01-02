@@ -44,6 +44,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    public bool LearnsFromLabels => _steps.Any(s => s is ILearner { LearnsFromLabels: true });
+
     public bool CanContinue => _steps[_lastLearner] is IContinuableLearner { CanContinue: true };
 
     /// <summary>

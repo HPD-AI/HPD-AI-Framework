@@ -535,6 +535,7 @@ public class PipelineLearnerTests
     /// <summary>Adds the largest training value to X. Its fitted transform depends on nothing but the training data.</summary>
     private sealed class ShiftByMax(string? reports = null, int passes = 1) : ILearner, IRequiresColumns, IObservable<ProgressEvent>
     {
+        public bool LearnsFromLabels => false;
         private readonly ProgressSubject _progress = new();
 
         public List<float[]> SeenTrain { get; } = [];
@@ -579,6 +580,7 @@ public class PipelineLearnerTests
 
     private class Spy(Action<LearnerInput> onFit) : ILearner
     {
+        public bool LearnsFromLabels => false;
         public ITransform Gives { get; init; } = PipelineLearnerTests.Add(0);
         public virtual IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
@@ -602,6 +604,7 @@ public class PipelineLearnerTests
 
     private sealed class WaitsForCancellation : ILearner
     {
+        public bool LearnsFromLabels => false;
         public TaskCompletionSource Started { get; } = new();
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;

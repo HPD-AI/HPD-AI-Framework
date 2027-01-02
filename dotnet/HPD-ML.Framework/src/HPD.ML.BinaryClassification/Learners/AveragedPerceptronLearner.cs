@@ -12,9 +12,9 @@ using HPD.ML.Core;
 /// Supports online learning via InitialModel — resume training on new data. The model may come from any
 /// linear classifier trained on the same features; any other one is an error.
 /// </summary>
-public sealed class AveragedPerceptronLearner : IContinuableLearner, IPredictor, IRequiresColumns
+public sealed class AveragedPerceptronLearner : IContinuableLearner, IFoldAware, IRequiresColumns
 {
-    string? IPredictor.ClassColumn(DataSchema inputSchema) => _labelColumn;
+    string? IFoldAware.ClassColumn(DataSchema inputSchema) => _labelColumn;
 
     private readonly string _labelColumn;
     private readonly string _featureColumn;
@@ -32,6 +32,10 @@ public sealed class AveragedPerceptronLearner : IContinuableLearner, IPredictor,
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];

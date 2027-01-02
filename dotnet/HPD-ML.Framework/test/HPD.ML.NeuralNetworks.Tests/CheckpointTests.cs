@@ -188,6 +188,7 @@ public sealed class CheckpointTests : IDisposable
 
     private sealed class ReadsScore : ILearner
     {
+        public bool LearnsFromLabels => false;
         public IDataHandle? Data { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;

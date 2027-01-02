@@ -152,6 +152,7 @@ public class RequiredColumnsTests
 
     private sealed class Watched : ILearner
     {
+        public bool LearnsFromLabels => false;
         public bool WasFitted { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;

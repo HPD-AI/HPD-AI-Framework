@@ -16,6 +16,9 @@ internal static class NativeThreads
     [ThreadStatic] private static int _held;
     [ThreadStatic] private static int _heldCount;
 
+    /// <summary>Whether this thread is inside a training, so that other threads must not be waited for.</summary>
+    internal static bool IsHeld => _held > 0;
+
     /// <summary>Waits until LightGBM can be called with this num_threads. Dispose on the same thread.</summary>
     internal static Lease Use(int numberOfThreads, CancellationToken ct = default)
     {

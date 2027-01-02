@@ -197,6 +197,7 @@ public class LearnerRoundTripTests
 
     private sealed class Wrapping(ILearner inner) : ILearner
     {
+        public bool LearnsFromLabels => inner.LearnsFromLabels;
         public IObservable<ProgressEvent> Progress => inner.Progress;
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IModel Fit(LearnerInput input, CancellationToken ct = default) => inner.Fit(input, ct);

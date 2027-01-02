@@ -102,24 +102,38 @@ public sealed class CrossFitJourneyTests
     }
 
     [Fact]
-    public void EveryLearnerThatLearnsFromLabels_IsAPredictor()
+    public void EveryLearnerSaysRightWhetherItLearnsFromLabels()
     {
-        string[] predictors =
+        string[] fromLabels =
         [
             "AveragedPerceptronLearner", "ImplicitMatrixFactorizationLearner", "LightGbmLearner", "LinearSvmLearner",
             "LogisticRegressionLearner", "MatrixFactorizationLearner", "MulticlassLogisticRegressionLearner",
-            "NaiveBayesLearner", "OnlineGradientDescentLearner", "OrdinaryLeastSquaresLearner", "PoissonRegressionLearner",
-            "SdcaLearner", "SdcaRegressionLearner"
+            "MutualInfoFeatureSelectionLearner", "NaiveBayesLearner", "NeuralNetworkLearner", "OnlineGradientDescentLearner",
+            "OrdinaryLeastSquaresLearner", "PoissonRegressionLearner", "SdcaLearner", "SdcaRegressionLearner"
+        ];
+        string[] not =
+        [
+            "BinNormalizeLearner", "DbscanLearner", "IsolationForestLearner", "KMeansLearner", "MeanVarianceNormalizeLearner",
+            "MinMaxNormalizeLearner", "MiniBatchKMeansLearner", "MissingValueReplaceLearner", "OneHotEncodeLearner",
+            "PcaLearner", "SsaAnomalyLearner", "SsaForecastingLearner", "TextFeaturizeLearner", "WordsLearner"
         ];
         Type[] from =
         [
             typeof(LogisticRegressionLearner), typeof(NaiveBayesLearner), typeof(OrdinaryLeastSquaresLearner),
             typeof(MatrixFactorizationLearner), typeof(HPD.ML.LightGBM.LightGbmLearner), typeof(KMeansLearner),
-            typeof(IsolationForestLearner), typeof(MinMaxNormalizeLearner)
+            typeof(IsolationForestLearner), typeof(MinMaxNormalizeLearner), typeof(HPD.ML.Text.WordsLearner),
+            typeof(HPD.ML.TimeSeries.SsaForecastingLearner), typeof(HPD.ML.NeuralNetworks.NetworkOptions)
         ];
+        // Pipelines and step settings answer from what they hold, which other tests show.
+        var learners = from.Select(t => t.Assembly).Distinct().SelectMany(a => a.GetTypes())
+            .Where(t => t.IsClass && !t.IsAbstract && t.IsAssignableTo(typeof(ILearner))
+                && t.Name is not ("PipelineLearner" or "CrossFitLearner"))
+            .ToList();
+        // No answer depends on the settings of a built-in learner.
+        bool Answer(Type t) => ((ILearner)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t)).LearnsFromLabels;
 
-        Assert.Equal(predictors.Order(), from.SelectMany(t => t.Assembly.GetExportedTypes())
-            .Where(t => t.IsClass && t.IsAssignableTo(typeof(IPredictor))).Select(t => t.Name).Order());
+        Assert.Equal(fromLabels.Order(), learners.Where(Answer).Select(t => t.Name).Order());
+        Assert.Equal(not.Order(), learners.Where(t => !Answer(t)).Select(t => t.Name).Order());
     }
 
     [Fact]
@@ -157,6 +171,7 @@ public sealed class CrossFitJourneyTests
 
     private sealed class Capture(string column) : ILearner, IRequiresColumns
     {
+        public bool LearnsFromLabels => false;
         public Table? Data { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public IEnumerable<ColumnRequirement> RequiredColumns => [new(column)];

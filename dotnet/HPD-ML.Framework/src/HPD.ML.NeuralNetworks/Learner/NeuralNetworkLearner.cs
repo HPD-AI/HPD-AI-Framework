@@ -6,13 +6,13 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 /// <summary>Trains a network. Created by <c>ILearner.NeuralNetwork(...)</c>, which documents it.</summary>
-internal sealed class NeuralNetworkLearner : IContinuableLearner, IPredictor, IRequiresColumns
+internal sealed class NeuralNetworkLearner : IContinuableLearner, IFoldAware, IRequiresColumns
 {
-    string? IPredictor.ClassColumn(DataSchema inputSchema)
+    string? IFoldAware.ClassColumn(DataSchema inputSchema)
         => Signature.Of(inputSchema, _label, _classes).Answer is Answer.YesNo or Answer.Class ? _label : null;
 
     /// <summary>A fold neither reads nor writes the checkpoints of the fit on all rows.</summary>
-    ILearner IPredictor.ForFold() => _options.Checkpoints is null
+    ILearner IFoldAware.ForFold() => _options.Checkpoints is null
         ? this
         : new NeuralNetworkLearner(_label, _create, _classes, _options with { Checkpoints = null }, _features, _train);
 
@@ -47,6 +47,10 @@ internal sealed class NeuralNetworkLearner : IContinuableLearner, IPredictor, IR
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    // Also with a loop of the caller's own: it is given the labels. Folds run one at a time (the default), because the
+    // caller's network, loop and optimizer run inside the fit and may share state, and one fit uses all cores or the device.
+    public bool LearnsFromLabels => true;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [.. _features.Select(f => new ColumnRequirement(f)), new(_label)];

@@ -29,6 +29,7 @@ public class GroupedTuningTests
     /// <summary>Records which searches it was trained on and applied to.</summary>
     private sealed class Watched(ILearner inner, List<(HashSet<string> Train, HashSet<string> Test)> seen) : ILearner, IHasGroups
     {
+        public bool LearnsFromLabels => inner.LearnsFromLabels;
         public IReadOnlyList<string> GroupColumns => ((IHasGroups)inner).GroupColumns;
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IObservable<ProgressEvent> Progress => inner.Progress;

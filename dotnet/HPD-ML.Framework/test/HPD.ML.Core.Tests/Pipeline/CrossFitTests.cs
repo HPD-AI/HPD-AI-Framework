@@ -179,6 +179,7 @@ public class CrossFitTests
 
     private sealed class Resumes : IContinuableLearner
     {
+        public bool LearnsFromLabels => false;
         public IModel? From { get; private set; }
         public bool CanContinue => true;
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
@@ -224,8 +225,9 @@ public class CrossFitTests
     }
 
     /// <summary>Answers a key that it saw with its label, and any other with the mean.</summary>
-    private sealed class Memorizer(bool classes = false) : IPredictor, IRequiresColumns
+    private sealed class Memorizer(bool classes = false) : IFoldAware, IRequiresColumns
     {
+        public bool LearnsFromLabels => true;
         public List<float[]> Fits { get; } = [];
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public IEnumerable<ColumnRequirement> RequiredColumns => [new("Key"), new("Label")];
@@ -260,6 +262,7 @@ public class CrossFitTests
     /// <summary>A later learner that keeps what it was trained on.</summary>
     private sealed class Recorder(string column, string? group = null) : ILearner, IRequiresColumns, IHasGroups
     {
+        public bool LearnsFromLabels => false;
         private IDataHandle? _seen;
 
         public float[]? SeenValidation { get; private set; }
@@ -279,6 +282,7 @@ public class CrossFitTests
 
     private sealed class Silent : ILearner
     {
+        public bool LearnsFromLabels => false;
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default)

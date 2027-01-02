@@ -10,6 +10,7 @@ using HPD.ML.Core;
 /// <summary>A learner whose score is made up: from the settings and the number of the fold, 1 for the first.</summary>
 internal sealed class Fake(Func<int, double> scoreOfFold, Action<LearnerInput, CancellationToken>? onFit = null) : ILearner
 {
+    public bool LearnsFromLabels => false;
     /// <summary>The "X" of the rows of each fit, copied, as the rows are given up after it.</summary>
     public List<float[]> Seen { get; } = [];
     public IObservable<ProgressEvent> Progress { get; } = new ProgressSubject();
