@@ -99,7 +99,7 @@ public static class AgentRuntimeBuilderEvalExtensions
     /// <summary>
     /// Attaches an <see cref="AnnotationQueue"/> to the evaluation pipeline.
     /// After each turn where an evaluator produces a score below
-    /// <see cref="AnnotationQueueOptions.AutoQueueBelowScore"/>, the turn is
+    /// <see cref="AnnotationQueueOptions.QueueFailed"/>, the turn is
     /// automatically enqueued for human review and an
     /// <see cref="EvalEvents.AnnotationRequestedEvent"/> is emitted.
     ///

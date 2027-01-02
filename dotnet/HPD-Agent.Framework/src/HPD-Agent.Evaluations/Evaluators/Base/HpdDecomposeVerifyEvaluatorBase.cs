@@ -72,14 +72,8 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
     /// </summary>
     protected abstract double AggregateScore(IReadOnlyList<ClaimVerdict> verdicts);
 
-    /// <summary>
-    /// Whether the score is good. Null leaves it to the rule for all numbers, which pass from 0.5 on, so an evaluator whose
-    /// lower scores are better has to say it.
-    /// </summary>
-    /// <param name="verdicts">The verdicts; empty when the answer makes no claims.</param>
-    /// <param name="additionalContext">What the claims were checked against.</param>
-    private protected virtual EvaluationMetricInterpretation? Interpret(
-        IReadOnlyList<ClaimVerdict> verdicts, IEnumerable<EvaluationContext>? additionalContext) => null;
+    /// <summary>Why the verdicts do not settle the score, such as an answer of the judge that is none; null when they do.</summary>
+    private protected virtual string? Unsettled(IReadOnlyList<ClaimVerdict> verdicts) => null;
 
     // ── Step 4: Reason generation (optional) ──────────────────────────────────
 
@@ -112,6 +106,9 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
         var metric = CreateMetric();
         var result = new EvaluationResult(metric);
 
+        if (HasNothingToJudge(result, additionalContext))
+            return result;
+
         if (chatConfiguration is null)
         {
             metric.AddDiagnostics(EvaluationDiagnostic.Error(
@@ -135,27 +132,33 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
         if (claims.Count == 0)
         {
             metric.Value = 0.0;
-            metric.Interpretation = Interpret([], additionalContext);
             metric.Reason = "No verifiable claims could be extracted from the response.";
             metric.AddDiagnostics(EvaluationDiagnostic.Warning(
                 "ExtractClaims returned an empty list. Score set to 0."));
             metric.MarkAsHpdBuiltIn();
-            return result;
+            return Interpreted(result);
         }
 
         // Step 2 — verify each claim
         IReadOnlyList<ClaimVerdict> verdicts = await VerifyClaimsAsync(
             claims, additionalContext, judgeClient, cancellationToken).ConfigureAwait(false);
 
+        if (verdicts.Count == 0)
+        {
+            metric.MarkNotApplicable("There is nothing to check.");
+            return result;
+        }
+
         // Step 3 — deterministic aggregation
-        double score = verdicts.Count > 0 ? AggregateScore(verdicts) : 0.0;
+        double score = AggregateScore(verdicts);
         metric.Value = Math.Round(score, 2, MidpointRounding.AwayFromZero);
-        metric.Interpretation = Interpret(verdicts, additionalContext);
+        if (Unsettled(verdicts) is { } why)
+            metric.Interpretation = new(EvaluationRating.Inconclusive, failed: true, why);
 
         // Step 4 — reason
         metric.Reason = BuildReason(verdicts, metric.Value ?? 0.0);
 
         metric.MarkAsHpdBuiltIn();
-        return result;
+        return Interpreted(result);
     }
 }

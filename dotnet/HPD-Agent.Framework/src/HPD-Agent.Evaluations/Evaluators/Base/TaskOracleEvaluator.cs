@@ -36,6 +36,12 @@ public abstract class TaskOracleEvaluator : HpdEvaluatorBase
     private string ScoreMetricName => $"{OracleMetricName} Score";
     private string ClaimMetricName => $"{OracleMetricName} Claim";
 
+    /// <inheritdoc/>
+    public override EvalPolicy DefaultPolicy => EvalPolicy.MustAlwaysPass;
+
+    /// <inheritdoc/>
+    public override bool NeedsJudge => false;
+
     /// <summary>
     /// Run the ground-truth oracle. Return OracleResult.Pass(), .Fail(reason), .Partial(score, reason) or .Impossible(...).
     /// Exceptions thrown here are caught by the base class and converted to error diagnostics.

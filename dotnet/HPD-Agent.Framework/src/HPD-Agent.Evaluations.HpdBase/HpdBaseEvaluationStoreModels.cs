@@ -40,7 +40,7 @@ public sealed partial record HpdBaseEvaluationScore
     public required double? PrimaryScore { get; init; }
 
     [BaseField("passed")]
-    public required bool Passed { get; init; }
+    public required bool? Passed { get; init; }
 
     [BaseField("provider-key")]
     public string? ProviderKey { get; init; }

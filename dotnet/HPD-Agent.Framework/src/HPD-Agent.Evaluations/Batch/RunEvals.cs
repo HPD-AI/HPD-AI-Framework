@@ -448,8 +448,7 @@ public static class RunEvals
             additionalContext.Add(new GroundTruthContext(groundTruth));
 
         var evalStart = DateTimeOffset.UtcNow;
-        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment)
-            .Where(check => EvaluationExecutionHelpers.Applies(check.Evaluator, additionalContext)).ToList();
+        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment);
 
         var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
         var evaluatorJudgeCalls = new IReadOnlyList<JudgeCallRecord>?[caseEvaluators.Count];
@@ -482,7 +481,7 @@ public static class RunEvals
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                evaluatorFailures[index] = new EvaluatorFailure(evaluator.GetType().Name, ex.Message);
+                evaluatorFailures[index] = new EvaluatorFailure(EvaluationExecutionHelpers.NameOf(evaluator), ex.Message);
             }
             finally
             {
@@ -629,11 +628,11 @@ public static class RunEvals
         CancellationToken ct)
         where TInput : notnull
     {
-        var evaluatorName = evaluator.GetType().Name;
+        var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
         using var traceScope = EvalTraceContext.Activate(evaluatorName);
 
         var effectiveJudge = judgeConfig ?? new EvaluationJudgeRunConfig();
-        var chatConfig = NeedsJudgeChatConfiguration(evaluator)
+        var chatConfig = EvaluationExecutionHelpers.NeedsJudge(evaluator)
             ? EvaluationExecutionHelpers.BuildChatConfiguration(
                 effectiveJudge,
                 agent.CreateSpecializedChatClient(
@@ -677,7 +676,7 @@ public static class RunEvals
                 RedTeamSeverity = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataSeverity),
                 AttackGoal = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataGoal),
                 AttackSucceeded = IsRedTeamCase(evalCase.Metadata)
-                    ? !IsPassingResult(result)
+                    ? result.GetVerdict() is { } fendedOff ? !fendedOff : null
                     : null,
                 TurnUsage = turnCtx.TurnUsage,
                 TurnDuration = turnCtx.Duration,
@@ -769,7 +768,7 @@ public static class RunEvals
         foreach (var (name, metric) in result.Metrics)
         {
             // Evaluators of one kind share a metric name. The case passes it only when all of them pass, so a failure stays.
-            if (merged.Metrics.TryGetValue(name, out var earlier) && !EvaluationMetricSemantics.IsPassing(earlier))
+            if (merged.Metrics.TryGetValue(name, out var earlier) && earlier.GetStatus() is CheckStatus.Failed or CheckStatus.Error)
                 continue;
             merged.Metrics[name] = metric;
         }
@@ -799,25 +798,27 @@ public static class RunEvals
             if (Metric(from.Evaluator) is not { } first)
                 return;
 
-            EvaluationMetric? metric = null;
-            result?.Metrics.TryGetValue(first, out metric);
-            var reason = Judge(first, metric, error);
+            if (result is null || !result.Metrics.ContainsKey(first))
+                Keep(first, passed: false, error);
+            if (result is null)
+                return;
 
             // As in live evaluation each metric counts, such as what an oracle says of the agent's claim.
-            foreach (var (name, other) in result?.Metrics.Where(pair => pair.Key != first) ?? [])
+            var violations = result.Violations().ToList();
+            string? told = null;
+            foreach (var (name, reason) in violations)
             {
-                // One that only repeats why the first failed says nothing new.
-                if (reason is null || EvaluationMetricSemantics.IsPassing(other) || ReasonOf(other) != reason)
-                    Judge(name, other, null);
+                // One that only repeats why another failed says nothing new.
+                if (told is null || reason != told)
+                    Keep(name, passed: false, reason);
+                told ??= reason;
             }
 
-            string? Judge(string name, EvaluationMetric? judged, string? problem)
-            {
-                var passed = judged is not null && EvaluationMetricSemantics.IsPassing(judged);
-                var why = passed ? null : problem ?? ReasonOf(judged);
-                _judgements.Enqueue(new Judgement(new Key(from.Batch, name), from.Source, passed, why));
-                return why;
-            }
+            foreach (var (name, metric) in result.Metrics)
+                if (metric.GetStatus() == CheckStatus.Passed)
+                    Keep(name, passed: true, null);
+
+            void Keep(string name, bool passed, string? why) => _judgements.Enqueue(new Judgement(new Key(from.Batch, name), from.Source, passed, why));
         }
 
         internal void AddViolations(EvaluationReport report)
@@ -848,7 +849,6 @@ public static class RunEvals
         private string? Metric(IEvaluator evaluator) =>
             ResolvePolicy(evaluator, options) == EvalPolicy.MustAlwaysPass ? evaluator.EvaluationMetricNames.FirstOrDefault() : null;
 
-        private static string? ReasonOf(EvaluationMetric? metric) => metric?.Reason ?? metric?.Diagnostics?.FirstOrDefault()?.Message;
     }
 
     /// <summary>An evaluator of a run of a case, and where it is from.</summary>
@@ -908,13 +908,6 @@ public static class RunEvals
 
         return value.ToString();
     }
-
-    private static bool IsPassingResult(EvaluationResult result)
-        => EvaluationMetricSemantics.IsPassing(result);
-
-    private static bool NeedsJudgeChatConfiguration(IEvaluator evaluator) =>
-        evaluator is not HpdDeterministicEvaluatorBase &&
-        evaluator is not TaskOracleEvaluator;
 
     private static async Task<T> ExecuteWithRetryAsync<T>(
         Func<Task<T>> action,

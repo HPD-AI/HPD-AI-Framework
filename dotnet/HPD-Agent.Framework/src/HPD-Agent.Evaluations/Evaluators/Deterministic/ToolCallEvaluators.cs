@@ -221,6 +221,7 @@ internal sealed class ToolCallOrderEvaluator(string[] expectedOrder) : HpdDeterm
 internal sealed class ToolCallF1Evaluator(params string[] expectedTools) : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Call F1"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

@@ -94,7 +94,7 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
     [Fact]
     public void EvalFactories_CoverFactoryBackedDeterministicAndNlpEvaluators()
     {
-        EvaluatorCatalog.All.Should().HaveCount(77);
+        EvaluatorCatalog.All.Should().HaveCount(76);
         EvaluatorCatalog.All.Select(item => item.Id).Should().OnlyHaveUniqueItems();
         typeof(OutputContainsEvaluator).IsPublic.Should().BeFalse();
         typeof(HPD.Agent.Evaluations.Evaluators.Nlp.BleuEvaluator).IsPublic.Should().BeFalse();

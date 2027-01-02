@@ -49,6 +49,7 @@ internal sealed class TurnAutonomyEvaluator : HpdDeterministicEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    public override EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

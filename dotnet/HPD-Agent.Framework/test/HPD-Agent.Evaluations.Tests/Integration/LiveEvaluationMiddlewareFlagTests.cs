@@ -414,12 +414,12 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     [Theory]
     [InlineData(0.3, true)]
     [InlineData(0.5, false)]
-    public async Task OnlineScoring_ANumericScorePassesFromAHalfOn(double score, bool violates)
+    public async Task OnlineScoring_ANumberPassesAsItsMarkSays(double score, bool violates)
     {
         var violated = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await JudgeAsync(new FixedScoreEvaluator(score), violation =>
+        await JudgeAsync(new FixedScoreEvaluator(score).AtLeast(0.5), violation =>
         {
             violated.Enqueue(violation.MetricName);
             if (violation.MetricName == "End") ended.TrySetResult();
@@ -447,7 +447,7 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         await RunAgentAsync(agent, "Hello", new AgentRunConfig { Evaluations = new EvaluationRunConfig { AdditionalEvaluators = [evaluator] } });
 
         await judged().WaitAsync(TimeSpan.FromSeconds(10));
-        return (await WaitForScoresAsync(store, evaluator.GetType().Name)).Should().ContainSingle().Subject.Policy;
+        return (await WaitForScoresAsync(store, EvaluationExecutionHelpers.NameOf(evaluator))).Should().ContainSingle().Subject.Policy;
     }
 
     private static IReadOnlyList<EvaluatorRegistration> GetRegistrations(LiveEvaluationMiddleware middleware)

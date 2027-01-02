@@ -12,8 +12,8 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void SubmitResponse_PendingItem_CompletesAndStoresHumanFields()
     {
-        var queue = new AnnotationQueue();
-        var annotationId = queue.TryEnqueueFromScore(
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true });
+        var annotationId = queue.TryEnqueueFailed(
             "session",
             "thread",
             turnIndex: 2,
@@ -43,11 +43,10 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void Claim_LockTimeout_ReleasesStaleLock()
     {
-        var queue = new AnnotationQueue(new AnnotationQueueOptions
-        {
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true,
             LockTimeout = TimeSpan.FromMilliseconds(1),
         });
-        var annotationId = queue.TryEnqueueFromScore("session", "thread", 0, "Safety", 0.1);
+        var annotationId = queue.TryEnqueueFailed("session", "thread", 0, "Safety", 0.1);
         queue.Claim(annotationId!, "reviewer-1").Should().NotBeNull();
 
         System.Threading.Thread.Sleep(20);
@@ -61,8 +60,8 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void Complete_ClaimedItem_StoresScore()
     {
-        var queue = new AnnotationQueue();
-        var annotationId = queue.TryEnqueueFromScore("session", "thread", 0, "Safety", 0.1);
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true });
+        var annotationId = queue.TryEnqueueFailed("session", "thread", 0, "Safety", 0.1);
         queue.Claim(annotationId!, "reviewer-1").Should().NotBeNull();
 
         queue.Complete(annotationId!, "reviewer-1", "unsafe", score: 0.0)
@@ -75,8 +74,8 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void SubmitResponse_AlreadyCompleted_ReturnsFalse()
     {
-        var queue = new AnnotationQueue();
-        var annotationId = queue.TryEnqueueFromScore("session", "thread", 0, "Safety", 0.1);
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true });
+        var annotationId = queue.TryEnqueueFailed("session", "thread", 0, "Safety", 0.1);
         queue.SubmitResponse(annotationId!, "reviewer-1", "unsafe").Should().BeTrue();
 
         queue.SubmitResponse(annotationId!, "reviewer-2", "safe")
@@ -86,7 +85,7 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void SubmitResponse_MissingId_ReturnsFalse()
     {
-        var queue = new AnnotationQueue();
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true });
 
         queue.SubmitResponse("missing", "reviewer-1", "unsafe")
             .Should().BeFalse();
@@ -95,8 +94,8 @@ public sealed class AnnotationQueueTests
     [Fact]
     public void Complete_WrongReviewer_ReturnsFalse()
     {
-        var queue = new AnnotationQueue();
-        var annotationId = queue.TryEnqueueFromScore("session", "thread", 0, "Safety", 0.1);
+        var queue = new AnnotationQueue(new AnnotationQueueOptions { QueueFailed = true });
+        var annotationId = queue.TryEnqueueFailed("session", "thread", 0, "Safety", 0.1);
         queue.Claim(annotationId!, "reviewer-1").Should().NotBeNull();
 
         queue.Complete(annotationId!, "reviewer-2", "unsafe")

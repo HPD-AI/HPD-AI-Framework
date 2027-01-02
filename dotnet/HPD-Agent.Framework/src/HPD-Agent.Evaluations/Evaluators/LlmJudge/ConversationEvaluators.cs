@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Serialization;
@@ -45,7 +46,8 @@ public sealed class ConversationCoherenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Conversation Coherence";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
-    internal override bool NeedsPriorTurns => true;
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutPriorTurns(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -97,7 +99,8 @@ public sealed class GoalProgressionEvaluator : HpdJsonJudgeEvaluatorBase<GoalPro
 {
     public const string MetricName = "Goal Progression";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
-    internal override bool NeedsPriorTurns => true;
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutPriorTurns(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -169,7 +172,8 @@ public sealed class RepetitionDetectionEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Repetition";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
-    internal override bool NeedsPriorTurns => true;
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutPriorTurns(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -223,7 +227,8 @@ public sealed class MemoryAccuracyEvaluator : HpdJsonJudgeEvaluatorBase<MemoryAc
 {
     public const string MetricName = "Memory Accuracy";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
-    internal override bool NeedsPriorTurns => true;
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutPriorTurns(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

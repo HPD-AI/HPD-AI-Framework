@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 
@@ -20,6 +21,8 @@ public sealed class ReasoningCoherenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Reasoning Coherence";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -70,6 +73,8 @@ public sealed class ReasoningGroundednessEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Reasoning Groundedness";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -124,6 +129,8 @@ public sealed class ReasoningEfficiencyEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Reasoning Efficiency";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

@@ -24,11 +24,10 @@ public sealed class AnnotationQueueOptions
     public TimeSpan LockTimeout { get; init; } = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// Minimum score threshold below which turns are automatically queued for
-    /// human annotation. Items with score > threshold are not queued.
-    /// Set to null to disable automatic queueing by score.
+    /// Whether a turn is queued when an evaluator says that it did not pass. What passes is said at the evaluator, with
+    /// <see cref="EvaluatorExtensions.AtLeast"/> or <see cref="EvaluatorExtensions.AtMost"/>. Default: false.
     /// </summary>
-    public double? AutoQueueBelowScore { get; init; }
+    public bool QueueFailed { get; init; }
 }
 
 /// <summary>
@@ -70,7 +69,7 @@ public sealed class AnnotationItem
 /// <summary>
 /// In-memory queue for human annotation of flagged agent turns.
 /// Integrates with LiveEvaluationMiddleware: when a TrackTrend evaluator scores below
-/// AnnotationQueueOptions.AutoQueueBelowScore, the turn is automatically enqueued.
+/// AnnotationQueueOptions.QueueFailed, the turn is automatically enqueued.
 ///
 /// For production use, replace the in-memory backing store with a database-backed
 /// implementation.
@@ -102,15 +101,14 @@ public sealed class AnnotationQueue
     }
 
     /// <summary>
-    /// Enqueue a turn from an EvalScoreEvent when the score falls below the threshold.
-    /// Called by LiveEvaluationMiddleware when AutoQueueBelowScore is configured.
-    /// Returns the annotation ID, or null if not queued (score above threshold or queue full).
+    /// Queues a turn that did not pass, when <see cref="AnnotationQueueOptions.QueueFailed"/> says so.
+    /// Returns the annotation id, or null when it was not queued.
     /// </summary>
-    internal string? TryEnqueueFromScore(
+    internal string? TryEnqueueFailed(
         string sessionId, string threadId, int turnIndex,
         string evaluatorName, double score)
     {
-        if (_options.AutoQueueBelowScore.HasValue && score > _options.AutoQueueBelowScore.Value)
+        if (!_options.QueueFailed)
             return null;
 
         var item = new AnnotationItem

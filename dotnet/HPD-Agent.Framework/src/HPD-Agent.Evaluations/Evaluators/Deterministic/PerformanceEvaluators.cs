@@ -148,6 +148,7 @@ internal sealed class MaxOutputTokensEvaluator(int maxTokens) : HpdDeterministic
 internal sealed class LatencyEvaluator : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Latency"];
+    public override EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

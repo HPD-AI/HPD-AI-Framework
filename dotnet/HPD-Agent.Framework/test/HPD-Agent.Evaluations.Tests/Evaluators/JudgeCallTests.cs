@@ -146,7 +146,7 @@ public sealed class JudgeCallTests
     [InlineData(null, null)]
     public async Task Not_PassesWhereTheOtherDoesNot_AndHasNoAnswerWithoutOne(double? score, bool? passes)
     {
-        var result = await new NotEvaluator(new Fixed(new NumericMetric("Score", score)))
+        var result = await new NotEvaluator(new Fixed(new NumericMetric("Score", score)).AtLeast(0.5))
             .EvaluateAsync([], new ChatResponse(new ChatMessage(ChatRole.Assistant, "x")));
 
         result.Metrics.Values.Single().Should().BeOfType<BooleanMetric>().Which.Value.Should().Be(passes);

@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Evaluators.LlmJudge;
@@ -31,6 +32,7 @@ public sealed class WeightedScoreEvaluator : HpdEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     public override async ValueTask<EvaluationResult> EvaluateAsync(
         IEnumerable<ChatMessage> messages,
@@ -78,14 +80,27 @@ public sealed class WeightedScoreEvaluator : HpdEvaluatorBase
                 continue;
             }
 
-            if (!nm.Value.HasValue)
+            if (!nm.Value.HasValue || nm.GetStatus() is CheckStatus.Error or CheckStatus.NotApplicable)
             {
                 composite.AddDiagnostics(EvaluationDiagnostic.Informational(
                     $"Sub-evaluator '{metricName}' returned Inconclusive. Excluded from average."));
                 continue;
             }
 
-            validEntries.Add((nm.Value.Value, weight, metricName));
+            var score = nm.Value.Value;
+            if (nm.IsLowerBetter())
+            {
+                if (score is < 0 or > 1)
+                {
+                    composite.AddDiagnostics(EvaluationDiagnostic.Warning(
+                        $"Sub-evaluator '{metricName}' is better when lower and not from 0 to 1, so it cannot be weighed. Excluded."));
+                    continue;
+                }
+
+                score = 1 - score;
+            }
+
+            validEntries.Add((score, weight, metricName));
         }
 
         if (validEntries.Count == 0)
@@ -104,7 +119,7 @@ public sealed class WeightedScoreEvaluator : HpdEvaluatorBase
         composite.Reason = string.Join(", ", validEntries.Select(e =>
             $"{e.name}: {e.score:F2} (w={e.weight / totalWeight:F2})"));
         composite.MarkAsHpdBuiltIn();
-        return result;
+        return Interpreted(result);
     }
 
     private static async Task<EvaluationResult?> RunSafeAsync(
@@ -128,67 +143,6 @@ public sealed class WeightedScoreEvaluator : HpdEvaluatorBase
     }
 }
 
-// ── ThresholdGate ────────────────────────────────────────────────────────────
-
-/// <summary>
-/// Wraps any NumericMetric evaluator and converts its score to a BooleanMetric:
-/// passes if score >= threshold. Propagates the inner evaluator's Reason.
-/// Useful for turning continuous scores into CI gates.
-/// </summary>
-public sealed class ThresholdGate : HpdEvaluatorBase
-{
-    private readonly IEvaluator _inner;
-    private readonly double _threshold;
-    private readonly string _metricName;
-
-    public ThresholdGate(IEvaluator inner, double threshold)
-    {
-        _inner = inner;
-        _threshold = threshold;
-        _metricName = $"{inner.EvaluationMetricNames.FirstOrDefault() ?? "Score"} >= {threshold:F2}";
-    }
-
-    public override IReadOnlyCollection<string> EvaluationMetricNames => [_metricName];
-
-    public override async ValueTask<EvaluationResult> EvaluateAsync(
-        IEnumerable<ChatMessage> messages,
-        ChatResponse modelResponse,
-        ChatConfiguration? chatConfiguration = null,
-        IEnumerable<EvaluationContext>? additionalContext = null,
-        CancellationToken cancellationToken = default)
-    {
-        var gate = new BooleanMetric(_metricName);
-        var result = new EvaluationResult(gate);
-
-        EvaluationResult innerResult;
-        try
-        {
-            innerResult = await _inner.EvaluateAsync(
-                messages, modelResponse, chatConfiguration, additionalContext, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            gate.AddDiagnostics(EvaluationDiagnostic.Error(
-                $"Inner evaluator threw: {ex.Message}"));
-            return result;
-        }
-
-        var innerMetric = innerResult.Metrics.Values.FirstOrDefault();
-        if (innerMetric is not NumericMetric nm || !nm.Value.HasValue)
-        {
-            gate.AddDiagnostics(EvaluationDiagnostic.Warning(
-                "Inner evaluator returned Inconclusive — gate result is Inconclusive."));
-            return result;
-        }
-
-        gate.Value = nm.Value.Value >= _threshold;
-        gate.Reason = $"Score {nm.Value.Value:F4} {(gate.Value == true ? ">=" : "<")} threshold {_threshold:F2}. {nm.Reason}";
-        gate.MarkAsHpdBuiltIn();
-        return result;
-    }
-}
-
 // ── NotEvaluator ────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -207,6 +161,8 @@ public sealed class NotEvaluator : HpdEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [_metricName];
+    public override bool NeedsJudge => EvaluationExecutionHelpers.NeedsJudge(_inner);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => (_inner as HpdEvaluatorBase)?.NothingToJudge(additionalContext);
 
     public override async ValueTask<EvaluationResult> EvaluateAsync(
         IEnumerable<ChatMessage> messages,
@@ -239,13 +195,16 @@ public sealed class NotEvaluator : HpdEvaluatorBase
         }
 
         // No answer is not the opposite of one.
-        if (innerMetric is NumericMetric { Value: null } or BooleanMetric { Value: null } or StringMetric or { Interpretation.Rating: EvaluationRating.Inconclusive })
+        var status = innerMetric.GetStatus();
+        if (status is not (CheckStatus.Passed or CheckStatus.Failed))
         {
-            metric.Reason = $"Inner metric '{innerMetric.Name}' gave no answer. {innerMetric.Interpretation?.Reason ?? innerMetric.Reason ?? innerMetric.Diagnostics?.FirstOrDefault()?.Message}".TrimEnd();
+            var why = $"Inner metric '{innerMetric.Name}' says neither: {innerMetric.WhyNot() ?? status.ToString()}";
+            if (status == CheckStatus.NotApplicable) metric.MarkNotApplicable(why);
+            else metric.AddDiagnostics(EvaluationDiagnostic.Error(why));
             return result;
         }
 
-        var innerPassed = EvaluationMetricSemantics.IsPassing(innerMetric);
+        var innerPassed = status == CheckStatus.Passed;
         metric.Value = !innerPassed;
         metric.Reason = $"Inner metric '{innerMetric.Name}' {(innerPassed ? "passed" : "failed")}; inverted result is {metric.Value}. {innerMetric.Reason}";
         metric.MarkAsHpdBuiltIn();
@@ -270,6 +229,7 @@ public sealed class SemanticFieldEqualityEvaluator : HpdLlmJudgeEvaluatorBase
         => _fieldName = fieldName;
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

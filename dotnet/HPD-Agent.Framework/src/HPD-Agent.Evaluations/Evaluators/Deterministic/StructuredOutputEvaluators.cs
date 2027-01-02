@@ -168,6 +168,7 @@ internal sealed class SchemaConformanceEvaluator : HpdDeterministicEvaluatorBase
 internal sealed class FieldCompletenessEvaluator(string[] fields) : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Field Completeness"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

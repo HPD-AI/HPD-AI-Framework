@@ -52,12 +52,31 @@ internal static class EvaluationExecutionHelpers
         return context;
     }
 
-    internal static bool HasPriorTurns(IEnumerable<EvaluationContext>? context) =>
-        context?.OfType<ConversationHistoryContext>().Any(static known => known.History.Any(static message => message.Role == ChatRole.Assistant)) == true;
+    internal static string? WithoutPriorTurns(IEnumerable<EvaluationContext>? context) =>
+        context?.OfType<ConversationHistoryContext>().Any(static known => known.History.Any(static message => message.Role == ChatRole.Assistant)) == true
+            ? null : "There are no earlier turns to judge it against.";
 
-    /// <summary>Whether the evaluator has something to judge in the turn. One that compares it with earlier turns has not in the first.</summary>
+    internal static string? WithoutDocuments(IEnumerable<EvaluationContext>? context) =>
+        context?.OfType<GroundingDocumentContext>().FirstOrDefault()?.Resolve(TurnOf(context)) is { Length: > 0 } ? null : "There are no grounding documents.";
+
+    internal static string? WithoutGroundTruth(IEnumerable<EvaluationContext>? context) =>
+        context?.OfType<GroundTruthContext>().Any() == true ? null : "There is no ground truth.";
+
+    internal static string? WithoutReasoning(IEnumerable<EvaluationContext>? context) =>
+        string.IsNullOrWhiteSpace(context?.OfType<ReasoningContext>().FirstOrDefault()?.Reasoning ?? TurnOf(context)?.ReasoningText) ? "The agent showed no reasoning." : null;
+
+    private static TurnEvaluationContext? TurnOf(IEnumerable<EvaluationContext>? context) =>
+        context?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
+
+    /// <summary>Whether the evaluator has something to judge in the turn.</summary>
     internal static bool Applies(IEvaluator evaluator, IEnumerable<EvaluationContext> context) =>
-        evaluator is not HpdEvaluatorBase { NeedsPriorTurns: true } || HasPriorTurns(context);
+        (evaluator as HpdEvaluatorBase)?.NothingToJudge(context) is null;
+
+    internal static bool NeedsJudge(IEvaluator evaluator) => (evaluator as IHpdEvaluator)?.NeedsJudge ?? true;
+
+    /// <summary>The name its scores are kept under.</summary>
+    internal static string NameOf(IEvaluator evaluator) =>
+        (evaluator as AdjustedEvaluator)?.Name ?? AdjustedEvaluator.Innermost(evaluator).GetType().Name;
 
     internal static string ResolveEvaluatorVersion(IEvaluator evaluator) =>
         evaluator is IHpdEvaluator hpd ? hpd.Version : "ms-builtin";

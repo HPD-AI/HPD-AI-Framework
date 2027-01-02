@@ -19,7 +19,7 @@ public sealed class AnnotationMiddlewareTests
         client.EnqueueText("Done.");
         var queue = new AnnotationQueue(new AnnotationQueueOptions
         {
-            AutoQueueBelowScore = 0.5,
+            QueueFailed = true,
             LockTimeout = TimeSpan.FromSeconds(5),
         });
 

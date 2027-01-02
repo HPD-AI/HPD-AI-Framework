@@ -160,8 +160,8 @@ public static class RetroactiveScorer
 
             foreach (var evaluator in evaluators.Where(evaluator => EvaluationExecutionHelpers.Applies(evaluator, additionalContext)))
             {
-                var evaluatorName = evaluator.GetType().Name;
-                var version = (evaluator as IHpdEvaluator)?.Version ?? "1.0.0";
+                var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
+                var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(evaluator);
 
                 // Deduplication: skip turns already scored by the same evaluator+version
                 // unless ForceRescore is set. Checks IScoreStore for an existing record

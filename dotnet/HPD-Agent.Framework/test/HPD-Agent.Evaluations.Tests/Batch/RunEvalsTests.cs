@@ -1182,7 +1182,7 @@ public sealed class RunEvalsTests
         var agent = await new CapturingAgent().BuildAsync();
 
         var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator]);
-        report.Cases.Should().ContainSingle().Which.EvaluationResult.Metrics.Should().BeEmpty();
+        report.Cases.Should().ContainSingle().Which.EvaluationResult.Metrics.Values.Single().GetStatus().Should().Be(CheckStatus.NotApplicable);
         report.HasPolicyViolations.Should().BeFalse();
 
         var required = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator], new RunEvalsOptions<string>

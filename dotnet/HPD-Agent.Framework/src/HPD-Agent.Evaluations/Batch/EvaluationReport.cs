@@ -118,15 +118,17 @@ public sealed class EvaluationReport
 
     // ── Aggregate queries ─────────────────────────────────────────────────────
 
-    /// <summary>Fraction of cases where the named metric passed (BooleanMetric = true, NumericMetric >= 0.5).</summary>
-    public double PassRate(string evaluatorName)
-    {
-        var relevant = Cases.Where(c => c.EvaluationResult.Metrics.ContainsKey(evaluatorName) ||
-                                        c.UnjudgedMetrics?.Contains(evaluatorName) == true).ToList();
-        if (relevant.Count == 0) return 0.0;
-        int passed = relevant.Count(c => c.EvaluationResult.Metrics.TryGetValue(evaluatorName, out var metric) && IsMetricPassing(metric));
-        return (double)passed / relevant.Count;
-    }
+    /// <summary>
+    /// The share of runs that the metric says passed, of those where it says so and those where the agent failed before. Where it had nothing to
+    /// judge, gave no answer, or only measures, it is in no rate.
+    /// </summary>
+    public double PassRate(string evaluatorName) => Cases.Select(run =>
+        run.UnjudgedMetrics?.Contains(evaluatorName) == true ? false : VerdictOf(run, evaluatorName)).PassRate();
+
+    private static bool? VerdictOf(ReportCase run, string name) => run.EvaluationResult.Metrics.TryGetValue(name, out var metric)
+        ? metric.GetStatus() switch { CheckStatus.Passed => true, CheckStatus.Failed => false, _ => null } : null;
+
+    private bool SaysWhatPassed(string name) => Cases.Any(run => run.UnjudgedMetrics?.Contains(name) == true || VerdictOf(run, name) is not null);
 
     /// <summary>Mean numeric score for the named metric across all cases.</summary>
     public double AverageScore(string evaluatorName)
@@ -149,14 +151,12 @@ public sealed class EvaluationReport
 
         if (scores.Count == 0) return new ScoreAggregate(0, 0, 0, 0, 0);
 
-        int passing = Cases.Count(c => c.EvaluationResult.Metrics.TryGetValue(evaluatorName, out var m)
-            && IsMetricPassing(m));
         return new ScoreAggregate(
             Average: scores.Average(),
             Min: scores.Min(),
             Max: scores.Max(),
             Count: scores.Count,
-            PassRate: (double)passing / Cases.Count);
+            PassRate: PassRate(evaluatorName));
     }
 
     // ── Policy violations ─────────────────────────────────────────────────────
@@ -227,7 +227,7 @@ public sealed class EvaluationReport
             var avg = AverageScore(name);
             var baselineRate = baseline?.PassRate(name);
             var delta = baselineRate.HasValue ? $" (Δ{FormatPercentDelta(rate - baselineRate.Value)})" : "";
-            sb.AppendLine($"  {name}: pass={FormatPercent(rate)}{delta}  avg={avg:F3}");
+            sb.AppendLine(SaysWhatPassed(name) ? $"  {name}: pass={FormatPercent(rate)}{delta}  avg={avg:F3}" : $"  {name}: avg={avg:F3}");
         }
 
         if (Failures.Count > 0)
@@ -354,7 +354,7 @@ public sealed class EvaluationReport
                 var avg = AverageScore(name);
                 var cls = rate >= 1.0 ? "pass" : rate >= 0.8 ? "" : "fail";
                 sb.AppendLine($"<tr><td>{HtmlEncode(name)}</td>" +
-                              $"<td class=\"{cls}\">{FormatPercent(rate)}</td>" +
+                              (SaysWhatPassed(name) ? $"<td class=\"{cls}\">{FormatPercent(rate)}</td>" : "<td>—</td>") +
                               $"<td>{avg:F3}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
@@ -422,14 +422,12 @@ public sealed class EvaluationReport
     {
         BooleanMetric bm when bm.Value == true  => ("✓", "pass"),
         BooleanMetric bm when bm.Value == false => ("✗", "fail"),
-        NumericMetric nm when nm.Value.HasValue  => ($"{nm.Value.Value:F2}", IsMetricPassing(nm) ? "pass" : "fail"),
+        NumericMetric nm when nm.Value.HasValue  => ($"{nm.Value.Value:F2}", nm.GetStatus() is not (CheckStatus.Failed or CheckStatus.Error) ? "pass" : "fail"),
         _ => ("—", "pass"),
     };
 
     // ── Private ───────────────────────────────────────────────────────────────
 
-    private static bool IsMetricPassing(EvaluationMetric metric)
-        => EvaluationMetricSemantics.IsPassing(metric);
 
     private sealed record PolicyViolation(string? EvaluatorName, double PassRate, string? Reason);
 }

@@ -92,6 +92,7 @@ internal sealed class RougeEvaluator(string reference, RougeVariant variant = Ro
     : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["ROUGE"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -233,6 +234,7 @@ internal sealed class MeteorEvaluator : HpdDeterministicEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["METEOR"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

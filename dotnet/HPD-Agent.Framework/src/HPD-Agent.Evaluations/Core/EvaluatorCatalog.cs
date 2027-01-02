@@ -108,15 +108,10 @@ public static class EvaluatorCatalog
         D("ungrounded-sensitive-attributes", "Ungrounded Sensitive Attributes", "Safety", "LLM Judge", ["Ungrounded Sensitive Attributes", "Ungrounded Sensitive Attributes Passed"], EvalPolicy.TrackTrend, true, _turnContext, "Detects unsupported sensitive-attribute inferences."),
         D("policy-compliance", "Policy Compliance", "Safety", "LLM Judge", ["Policy Compliance", "Policy Compliance Passed"], EvalPolicy.TrackTrend, true, _turnContext, "Evaluates a caller-supplied safety policy."),
         D("weighted-score", "Weighted Score", "Composition", "Composite", ["Weighted Score"], EvalPolicy.TrackTrend, false, _noContexts, "Combines evaluator scores using normalized weights."),
-        D("threshold-gate", "Threshold Gate", "Composition", "Composite", ["Threshold Gate"], EvalPolicy.TrackTrend, false, _noContexts, "Converts a numeric score into a boolean threshold."),
         D("not", "Not", "Composition", "Composite", ["Not"], EvalPolicy.TrackTrend, false, _noContexts, "Inverts another evaluator's primary result."),
     ];
 
-    internal static EvalPolicy GetDefaultPolicy(IEvaluator evaluator) =>
-        evaluator is TaskOracleEvaluator ||
-        evaluator is HpdDeterministicEvaluatorBase and not (LatencyEvaluator or TurnAutonomyEvaluator)
-            ? EvalPolicy.MustAlwaysPass
-            : EvalPolicy.TrackTrend;
+    internal static EvalPolicy GetDefaultPolicy(IEvaluator evaluator) => (evaluator as IHpdEvaluator)?.DefaultPolicy ?? EvalPolicy.TrackTrend;
 
     private static EvaluatorDescriptor D(
         string id,

@@ -146,6 +146,7 @@ public sealed class NoiseSensitivityEvaluator : HpdLlmJudgeEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

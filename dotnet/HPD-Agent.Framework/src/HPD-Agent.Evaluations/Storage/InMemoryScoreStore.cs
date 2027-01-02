@@ -192,8 +192,7 @@ public sealed class InMemoryScoreStore : IScoreStore
         var records = FilterRecords(evaluatorName, from, to).ToList();
         if (records.Count == 0) return ValueTask.FromResult(0.0);
 
-        int passing = records.Count(r => IsPassingResult(r.Result));
-        return ValueTask.FromResult((double)passing / records.Count);
+        return ValueTask.FromResult(PassRateOf(records));
     }
 
     public ValueTask<double> GetFailureRateAsync(
@@ -203,8 +202,7 @@ public sealed class InMemoryScoreStore : IScoreStore
         var records = FilterRecords(evaluatorName, from, to).ToList();
         if (records.Count == 0) return ValueTask.FromResult(0.0);
 
-        int failing = records.Count(r => !IsPassingResult(r.Result));
-        return ValueTask.FromResult((double)failing / records.Count);
+        return ValueTask.FromResult(records.Any(static r => r.Result.GetVerdict() is not null) ? 1 - PassRateOf(records) : 0);
     }
 
     public ValueTask<ScoreTrend> GetTrendAsync(
@@ -230,7 +228,7 @@ public sealed class InMemoryScoreStore : IScoreStore
                         Min: scores.Min(),
                         Max: scores.Max(),
                         Count: scores.Count,
-                        PassRate: (double)bucket.Count(r => IsPassingResult(r.Result)) / bucket.Count));
+                        PassRate: PassRateOf(bucket)));
                 }
             }
             current = next;
@@ -260,7 +258,7 @@ public sealed class InMemoryScoreStore : IScoreStore
                     Min: scores.Count > 0 ? scores.Min() : 0,
                     Max: scores.Count > 0 ? scores.Max() : 0,
                     Count: records.Count,
-                    PassRate: (double)records.Count(r => IsPassingResult(r.Result)) / records.Count);
+                    PassRate: PassRateOf(records));
             }
         }
         return ValueTask.FromResult<IDictionary<string, ScoreAggregate>>(result);
@@ -298,12 +296,12 @@ public sealed class InMemoryScoreStore : IScoreStore
                 EvaluatorName: g.Key,
                 TotalCount: g.Count(),
                 AverageScore: scores.Count > 0 ? scores.Average() : 0,
-                PassRate: g.Count() > 0 ? (double)g.Count(r => IsPassingResult(r.Result)) / g.Count() : 0,
+                PassRate: PassRateOf(g),
                 AverageJudgeCostUsd: 0,
                 AverageJudgeDuration: g.Any(r => r.JudgeDuration.HasValue)
                     ? TimeSpan.FromTicks((long)g.Where(r => r.JudgeDuration.HasValue).Average(r => r.JudgeDuration!.Value.Ticks))
                     : TimeSpan.Zero,
-                FailureCount: g.Count(r => !IsPassingResult(r.Result)));
+                FailureCount: g.Count(static r => r.Result.GetVerdict() == false));
         }).ToList();
 
         return ValueTask.FromResult<IReadOnlyList<EvaluatorSummary>>(summaries);
@@ -603,8 +601,7 @@ public sealed class InMemoryScoreStore : IScoreStore
         return (double)list.Count(r => r.AttackSucceeded == true) / list.Count;
     }
 
-    private static bool IsPassingResult(EvaluationResult result)
-        => EvaluationMetricSemantics.IsPassing(result);
+    private static double PassRateOf(IEnumerable<ScoreRecord> records) => records.Select(static record => record.Result.GetVerdict()).PassRate();
 
     private static double? GetPrimaryScore(EvaluationResult result)
     {
@@ -627,7 +624,7 @@ public sealed class InMemoryScoreStore : IScoreStore
             Min: scores.Count > 0 ? scores.Min() : 0,
             Max: scores.Count > 0 ? scores.Max() : 0,
             Count: list.Count,
-            PassRate: (double)list.Count(r => IsPassingResult(r.Result)) / list.Count);
+            PassRate: PassRateOf(list));
     }
 
     private static bool RunMatches(

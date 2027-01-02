@@ -51,6 +51,9 @@ public abstract class HpdLlmJudgeEvaluatorBase : HpdEvaluatorBase
     {
         var result = CreateEmptyResult();
 
+        if (HasNothingToJudge(result, additionalContext))
+            return result;
+
         if (chatConfiguration is null)
         {
             result.AddDiagnosticsToAllMetrics(
@@ -58,9 +61,6 @@ public abstract class HpdLlmJudgeEvaluatorBase : HpdEvaluatorBase
                     $"No {nameof(ChatConfiguration)} was provided. An IChatClient is required for judge evaluation."));
             return result;
         }
-
-        if (HasNothingToJudge(result, additionalContext))
-            return result;
 
         var prompt = BuildJudgePrompt(messages, modelResponse, additionalContext);
 
@@ -85,6 +85,6 @@ public abstract class HpdLlmJudgeEvaluatorBase : HpdEvaluatorBase
 
         ParseJudgeResponse(judgeResponse.Text ?? string.Empty, result, judgeResponse, sw.Elapsed);
         result.MarkAllMetricsAsHpdBuiltIn();
-        return result;
+        return Interpreted(result);
     }
 }

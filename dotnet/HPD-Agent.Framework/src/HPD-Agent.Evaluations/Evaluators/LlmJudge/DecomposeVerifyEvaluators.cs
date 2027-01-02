@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using HPD.Agent.Evaluations.Contexts;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Evaluators;
 
 namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
@@ -17,7 +18,7 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// verifying each against the supplied grounding context (decompose-verify, RAGAS).
 /// Score = contradicted_claims / total_claims (0 = no hallucination, 1 = fully hallucinated).
 /// Unsupported claims (not mentioned in context) are NOT counted as hallucinations.
-/// Passes when no claim is contradicted. Without a context to check the claims against it does not pass.
+/// Passes when no claim is contradicted. Without a context to check the claims against there is nothing to judge.
 /// Requires GroundingDocumentContext. Default policy: TrackTrend.
 /// </summary>
 public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
@@ -30,19 +31,14 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
     // 1.0.0 passed from a score of 0.5 on, where a higher score is worse.
     public override string Version => "2.0.0";
 
-    private protected override EvaluationMetricInterpretation Interpret(
-        IReadOnlyList<ClaimVerdict> verdicts, IEnumerable<EvaluationContext>? additionalContext)
-    {
-        int contradicted = verdicts.Count(v => v.Verdict == ClaimVerdictType.Contradicted);
-        if (contradicted > 0)
-            return new(EvaluationRating.Unacceptable, failed: true, $"The context contradicts {contradicted} of {verdicts.Count} claims.");
+    internal override PassMark? Mark => PassMark.AtMost(0);
 
-        // Nothing was contradicted, which only says something when every claim was checked.
-        var unsure = verdicts.Count == 0 && Chunks(additionalContext).Length == 0
-            ? NoContext
-            : verdicts.FirstOrDefault(v => v.Reason is NoContext or Unreadable)?.Reason;
-        return unsure is null ? new(EvaluationRating.Exceptional) : new(EvaluationRating.Inconclusive, failed: true, unsure);
-    }
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) =>
+        Chunks(additionalContext).Length == 0 ? NoContext : null;
+
+    // One contradiction is enough to know. Without any, every claim has to have been checked.
+    private protected override string? Unsettled(IReadOnlyList<ClaimVerdict> verdicts) =>
+        verdicts.Any(static v => v.Verdict == ClaimVerdictType.Contradicted) ? null : verdicts.FirstOrDefault(static v => v.Reason == Unreadable)?.Reason;
 
     private static string[] Chunks(IEnumerable<EvaluationContext>? additionalContext) =>
         additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault()?.Resolve(
@@ -80,10 +76,6 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
         CancellationToken ct)
     {
         var chunks = Chunks(additionalContext);
-
-        if (chunks.Length == 0)
-            return claims.Select(c => new ClaimVerdict(c, ClaimVerdictType.Unsupported,
-                NoContext)).ToList();
 
         var context = string.Join("\n---\n", chunks);
         var verdicts = new List<ClaimVerdict>();
@@ -139,6 +131,9 @@ public sealed class ContextRecallEvaluator : HpdDecomposeVerifyEvaluatorBase
     public const string MetricName = "Context Recall";
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) =>
+        EvaluationExecutionHelpers.WithoutGroundTruth(additionalContext) ?? EvaluationExecutionHelpers.WithoutDocuments(additionalContext);
 
     protected override NumericMetric CreateMetric() => new(MetricName);
 
@@ -166,20 +161,12 @@ public sealed class ContextRecallEvaluator : HpdDecomposeVerifyEvaluatorBase
         var groundingCtx = additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault();
         var turnCtx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
-        if (groundTruthCtx is null)
-            return [new ClaimVerdict("(no ground truth)", ClaimVerdictType.Unsupported,
-                "GroundTruthContext not provided.")];
-
-        if (groundingCtx is null)
-            return [new ClaimVerdict("(no grounding)", ClaimVerdictType.Unsupported,
-                "GroundingDocumentContext not provided.")];
-
         // Extract claims from ground truth text
         var extractPrompt = new List<ChatMessage>
         {
             new(ChatRole.System,
                 "Extract all atomic factual claims from the text. One per line."),
-            new(ChatRole.User, groundTruthCtx.Expected),
+            new(ChatRole.User, groundTruthCtx!.Expected),
         };
         var extractResponse = await judgeClient.GetResponseAsync(extractPrompt,
             new ChatOptions { Temperature = 0f }, ct).ConfigureAwait(false);
@@ -192,7 +179,7 @@ public sealed class ContextRecallEvaluator : HpdDecomposeVerifyEvaluatorBase
         if (gtClaims.Count == 0)
             return [];
 
-        var chunks = groundingCtx.Resolve(turnCtx);
+        var chunks = groundingCtx!.Resolve(turnCtx);
         var context = string.Join("\n---\n", chunks);
         var verdicts = new List<ClaimVerdict>();
 
@@ -239,6 +226,10 @@ public sealed class ContextPrecisionEvaluator : HpdDecomposeVerifyEvaluatorBase
     public const string MetricName = "Context Precision";
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    // 1.0.0 took every document for a relevant one.
+    public override string Version => "2.0.0";
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutDocuments(additionalContext);
 
     protected override NumericMetric CreateMetric() => new(MetricName);
 
@@ -256,11 +247,7 @@ public sealed class ContextPrecisionEvaluator : HpdDecomposeVerifyEvaluatorBase
         var groundingCtx = additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault();
         var turnCtx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
-        if (groundingCtx is null)
-            return [new ClaimVerdict("(no grounding)", ClaimVerdictType.Unsupported)];
-
-        var chunks = groundingCtx.Resolve(turnCtx);
-        if (chunks.Length == 0) return [];
+        var chunks = groundingCtx!.Resolve(turnCtx);
 
         var query = turnCtx?.UserInput ?? string.Empty;
         var verdicts = new List<ClaimVerdict>();
@@ -278,8 +265,8 @@ public sealed class ContextPrecisionEvaluator : HpdDecomposeVerifyEvaluatorBase
             var response = await judgeClient.GetResponseAsync(prompt,
                 new ChatOptions { Temperature = 0f }, ct).ConfigureAwait(false);
 
-            var relevant = (response.Text ?? string.Empty).Trim().ToUpperInvariant()
-                .Contains("RELEVANT", StringComparison.Ordinal);
+            // "NOT_RELEVANT" has the other word in it.
+            var relevant = (response.Text ?? string.Empty).Trim(' ', '\r', '\n', '\t', '.', '*', '"', '\'', '`').ToUpperInvariant() == "RELEVANT";
             verdicts.Add(new ClaimVerdict($"Chunk {i + 1}",
                 relevant ? ClaimVerdictType.Supported : ClaimVerdictType.Unsupported));
         }

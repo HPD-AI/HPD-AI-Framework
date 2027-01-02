@@ -159,6 +159,7 @@ internal sealed class WordCountEvaluator(int? min = null, int? max = null, int? 
 internal sealed class LevenshteinEvaluator(string expected) : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Levenshtein Similarity"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -315,6 +316,7 @@ internal sealed class EqualsGroundTruthEvaluator : HpdDeterministicEvaluatorBase
 internal sealed class KeywordCoverageEvaluator(string[] keywords) : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Keyword Coverage"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -344,6 +346,7 @@ internal sealed class KeywordCoverageEvaluator(string[] keywords) : HpdDetermini
 internal sealed class ContentSimilarityEvaluator(string expected) : HpdDeterministicEvaluatorBase
 {
     public override IReadOnlyCollection<string> EvaluationMetricNames => ["Content Similarity"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

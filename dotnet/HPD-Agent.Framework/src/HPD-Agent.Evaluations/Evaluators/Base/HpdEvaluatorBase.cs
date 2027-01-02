@@ -3,7 +3,6 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
-using HPD.Agent.Evaluations.Integration;
 
 namespace HPD.Agent.Evaluations.Evaluators;
 
@@ -20,6 +19,12 @@ public interface IHpdEvaluator : IEvaluator
     /// queryable. Defaults to "1.0.0" in the base class.
     /// </summary>
     string Version { get; }
+
+    /// <summary>What a failure means where nobody says so: that the agent is broken, or a point in a trend.</summary>
+    EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
+
+    /// <summary>Whether it asks a judge, so that one has to be there.</summary>
+    bool NeedsJudge => true;
 }
 
 /// <summary>
@@ -30,19 +35,37 @@ public abstract class HpdEvaluatorBase : IHpdEvaluator
 {
     public virtual string Version => "1.0.0";
 
+    /// <inheritdoc/>
+    public virtual EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
+
+    /// <inheritdoc/>
+    public virtual bool NeedsJudge => true;
+
+    /// <summary>From where on its number is good; null when it only measures, or says so itself.</summary>
+    internal virtual PassMark? Mark => null;
+
     public abstract IReadOnlyCollection<string> EvaluationMetricNames { get; }
 
-    /// <summary>Whether it judges the turn against the ones before it, so that there is nothing to judge in the first.</summary>
-    internal virtual bool NeedsPriorTurns => false;
+    /// <summary>Why there is nothing to judge in this turn, so that no judge is asked; null when there is.</summary>
+    internal virtual string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => null;
 
-    /// <summary>Says so in <paramref name="result"/> when there is nothing to judge: a judge that is told of no earlier turns gives a score all the same.</summary>
+    /// <summary>Says in <paramref name="result"/> that there is nothing to judge, when that is so.</summary>
     internal bool HasNothingToJudge(EvaluationResult result, IEnumerable<EvaluationContext>? additionalContext)
     {
-        if (!NeedsPriorTurns || EvaluationExecutionHelpers.HasPriorTurns(additionalContext))
+        if (NothingToJudge(additionalContext) is not { } reason)
             return false;
         foreach (var metric in result.Metrics.Values)
-            metric.Interpretation = new(EvaluationRating.Inconclusive, failed: true, "There are no earlier turns to judge it against.");
+            metric.MarkNotApplicable(reason);
         return true;
+    }
+
+    /// <summary>Says of each number whether it is good, where the evaluator did not.</summary>
+    internal EvaluationResult Interpreted(EvaluationResult result)
+    {
+        foreach (var metric in result.Metrics.Values)
+            if (metric.Interpretation is null)
+                Mark?.Apply(metric);
+        return result;
     }
 
     public abstract ValueTask<EvaluationResult> EvaluateAsync(
@@ -60,13 +83,19 @@ public abstract class HpdEvaluatorBase : IHpdEvaluator
 /// </summary>
 public abstract class HpdDeterministicEvaluatorBase : HpdEvaluatorBase
 {
-    public sealed override ValueTask<EvaluationResult> EvaluateAsync(
+    /// <inheritdoc/>
+    public override EvalPolicy DefaultPolicy => EvalPolicy.MustAlwaysPass;
+
+    /// <inheritdoc/>
+    public override bool NeedsJudge => false;
+
+    public sealed override async ValueTask<EvaluationResult> EvaluateAsync(
         IEnumerable<ChatMessage> messages,
         ChatResponse modelResponse,
         ChatConfiguration? chatConfiguration = null,
         IEnumerable<EvaluationContext>? additionalContext = null,
         CancellationToken cancellationToken = default)
-        => EvaluateDeterministicAsync(messages, modelResponse, additionalContext, cancellationToken);
+        => Interpreted(await EvaluateDeterministicAsync(messages, modelResponse, additionalContext, cancellationToken).ConfigureAwait(false));
 
     protected abstract ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

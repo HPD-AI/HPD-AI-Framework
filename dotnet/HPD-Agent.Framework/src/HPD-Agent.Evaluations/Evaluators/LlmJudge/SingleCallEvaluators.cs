@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 
@@ -63,6 +64,8 @@ public sealed class ContextRelevanceEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Context Relevance";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutDocuments(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -110,6 +113,8 @@ public sealed class AnswerSimilarityEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Answer Similarity";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutGroundTruth(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -199,6 +204,7 @@ public sealed class GoalAccuracyEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Goal Accuracy";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -249,6 +255,7 @@ public sealed class TopicAdherenceEvaluator : HpdLlmJudgeEvaluatorBase
         => _allowedTopics = allowedTopics;
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -295,6 +302,7 @@ public sealed class CustomJudgeEvaluator : HpdLlmJudgeEvaluatorBase
     public CustomJudgeEvaluator(string rubric) => _rubric = rubric;
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
