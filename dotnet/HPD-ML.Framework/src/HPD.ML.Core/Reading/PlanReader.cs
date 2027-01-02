@@ -13,12 +13,10 @@ internal sealed class PlanReader : IBatchReader
     private readonly BatchPool _pool;
     private readonly DataSchema _schema;
     private readonly int[] _output;                     // for each column given, its place in a piece's batches
-    private int[] _sourceColumns = [];
-    private readonly List<(StepNode Node, int[] From, int[] To, DataSchema Schema)> _steps = [];
-    private readonly List<Expr<bool>> _pushed = [];
+    private readonly Chain _chain;
     private readonly ulong _data;
     private readonly ulong _identity;                   // of a source in blocks
-    private readonly ulong? _version = 0;
+    private readonly Lazy<ulong?> _version;             // asked only for a position
     private readonly CancellationTokenSource _stop = new();
 
     // A source in blocks.
@@ -27,6 +25,7 @@ internal sealed class PlanReader : IBatchReader
     private readonly long[] _starts = [0];              // the rows before each of them in that order
     private readonly long _window;                      // 0 where each block is a window of its own
     private readonly Dictionary<int, Task<(ColumnBatch Batch, int[]? Rows)>> _loading = [];
+    private readonly HashSet<int> _ahead = [];          // of those, the ones read before they were needed
 
     // A source that is a stream.
     private readonly StreamNode? _stream;
@@ -57,6 +56,8 @@ internal sealed class PlanReader : IBatchReader
             ? [.. names.Select(node.Schema.IndexOf)]
             : [.. Enumerable.Range(0, node.Schema.Count)];
         _schema = options.Columns is null ? node.Schema : new(asked.Select(c => node.Schema[c]));
+        var plan = node;
+        _version = new(plan.StampVersion);
 
         int[] needed = [.. asked.Distinct().Order()];
         _output = Array.ConvertAll(asked, c => Array.IndexOf(needed, c));
@@ -66,17 +67,11 @@ internal sealed class PlanReader : IBatchReader
         steps.Reverse();
         var operation = node as OperatorNode;           // prepared by now
         _scan = operation?.Prepared ?? node as ScanNode;
-        _stream = node as StreamNode;
-        Push(steps);
-
-        // From the last step to the source, what each has to give.
-        for (int i = steps.Count - 1; i >= 0; i--)
-        {
-            int[] before = [.. steps[i].Needs(needed).Distinct().Order()];
-            _steps.Insert(0, (steps[i], before, needed, new DataSchema(needed.Select(c => steps[i].Schema[c]))));
-            needed = before;
-        }
-        _sourceColumns = needed;
+        // A concatenation of sources in blocks is read as one, so that it can be shuffled.
+        if (node is ConcatNode concat)
+            _scan = PlanBlocks.TryOf(concat);
+        _stream = _scan is null ? node as StreamNode : null;
+        _chain = new(_scan, steps, needed);
 
         var order = options.Order;
         if (_scan is null)
@@ -88,7 +83,7 @@ internal sealed class PlanReader : IBatchReader
         }
         else
         {
-            (_identity, _version) = (operation ?? (PlanNode)_scan).Stamp();
+            _identity = (operation ?? (PlanNode)_scan).StampIdentity();
             _blocks = [.. Enumerable.Range(0, _scan.BlockCount)];
             if (order.Kind == OrderKind.Shuffled)
                 SeededRandom.Shuffle<int>(_blocks, Key(_identity, 0));
@@ -111,11 +106,11 @@ internal sealed class PlanReader : IBatchReader
                 throw new InvalidOperationException(
                     "The position was saved over other data or in another order. The files may have changed, or the seed, epoch " +
                     "or window differ. Read with the same data and Order, or start without a position.");
-            if (_version is null)
+            if (_version.Value is null)
                 throw new InvalidOperationException(
                     "This data cannot tell whether it has changed since the position was saved. Name its version yourself " +
                     "(for Parquet, ParquetOptions.Version), or start without a position.");
-            if (from.Version != _version)
+            if (from.Version != _version.Value)
                 throw new InvalidOperationException(
                     "The files have been written since the position was saved, or their version is named differently. If they " +
                     "are copies of the same files, keep their write times or name their version yourself (for Parquet, " +
@@ -125,32 +120,12 @@ internal sealed class PlanReader : IBatchReader
         }
     }
 
-    public ReadPosition Position => new(_data, _version, _row, _taken, _count);
+    public ReadPosition Position => new(_data, _version.Value, _row, _taken, _count);
 
     private ulong Key(ulong identity, ulong window)
         => SeededRandom.Key(identity, (ulong)_options.Order.Seed, (ulong)_options.Order.Epoch, window);
 
     private int Length(int block) => checked((int)(_scan!.BlockStart(block + 1) - _scan.BlockStart(block)));
-
-    /// <summary>
-    /// Offers the source the conditions that come before anything else. Steps whose condition it applies exactly are
-    /// removed, so that the columns that only they read are not asked of it.
-    /// </summary>
-    private void Push(List<StepNode> steps)
-    {
-        for (int i = 0; _scan is not null && i < steps.Count; i++)
-        {
-            if (steps[i] is SelectNode { KeepsNames: true })
-                continue;
-            if (steps[i] is not FilterNode { Condition: { } condition })
-                break;
-            var use = _scan.Uses(condition);
-            if (use != FilterUse.Ignored)
-                _pushed.Add(condition);
-            if (use == FilterUse.Exact)
-                steps.RemoveAt(i--);
-        }
-    }
 
     public async ValueTask<ColumnBatch?> NextAsync(CancellationToken ct = default)
     {
@@ -160,7 +135,13 @@ internal sealed class PlanReader : IBatchReader
         ct.ThrowIfCancellationRequested();
         try
         {
-            return await Step(ct).ConfigureAwait(false);
+            Finish();
+            if (await Step(ct).ConfigureAwait(false) is not { } mine)
+                return null;
+            var batch = mine.Count == 0 ? null : Cut(mine);
+            _count += batch is null ? 0 : 1;
+            Finish();
+            return batch;
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -169,8 +150,54 @@ internal sealed class PlanReader : IBatchReader
         }
     }
 
+    /// <summary>
+    /// As <see cref="NextAsync"/>, without copying the rows together: says where in the batches that are in memory they
+    /// are. Those batches last until the next call. For a pass that copies the values elsewhere itself.
+    /// </summary>
+    public async ValueTask<PlacedRows?> NextPlacesAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        Finish();
+        if (await Step(ct).ConfigureAwait(false) is not { Count: > 0 } mine)
+            return null;
+        _count++;
+        // The batches of the pieces, one piece after another, and each row as one of them and a row in it.
+        var pieces = mine.Select(r => r.Piece).Distinct().ToList();
+        var batches = pieces is [var only] ? only.Batches : [.. pieces.SelectMany(p => p.Batches)];
+        var of = new int[mine.Sum(r => r.Count)];
+        var rows = new int[of.Length];
+        int i = 0, offset = 0;
+        foreach (var piece in pieces)
+        {
+            foreach (var run in mine)
+            {
+                if (run.Piece != piece)
+                    continue;
+                for (int at = run.From; at < run.From + run.Count; at++, i++)
+                {
+                    (int batch, rows[i]) = piece.Place(piece.Rows?[at] ?? at);
+                    of[i] = offset + batch;
+                }
+            }
+            offset += piece.Batches.Length;
+        }
+        return new(batches, of, rows);
+    }
+
+    /// <summary>Lets go of what the step before this one needed.</summary>
+    private void Finish()
+    {
+        if (_step.Count == 0)
+        {
+            _step.Add([]);
+            foreach (var piece in _used)
+                piece.Dispose();
+            _used.Clear();
+        }
+    }
+
     // A step is one batch for every part. A cancelled one is taken up again where it was.
-    private async ValueTask<ColumnBatch?> Step(CancellationToken ct)
+    private async ValueTask<List<Run>?> Step(CancellationToken ct)
     {
         var part = _options.Part;
         bool full = false;
@@ -217,17 +244,11 @@ internal sealed class PlanReader : IBatchReader
             }
         }
 
-        var batch = mine.Count == 0 ? null : Cut(mine);
         _row = last.Piece.Order(last.From + last.Count - 1) + 1;
         _taken += rows;
-        _count += batch is null ? 0 : 1;
-        _step.Clear();
-        _step.Add([]);
+        _step.Clear();                                  // the caller has the runs; Finish frees their pieces
         _stepRows = _chunkRows = _chunkBytes = 0;
-        foreach (var piece in _used)
-            piece.Dispose();
-        _used.Clear();
-        return batch;
+        return mine;
     }
 
     /// <summary>Adds rows of a piece to the step. True once every part has its batch.</summary>
@@ -328,7 +349,7 @@ internal sealed class PlanReader : IBatchReader
 
     private async ValueTask<Piece?> FromStream(CancellationToken ct)
     {
-        _batches ??= _stream!.ReadBatchesAsync(_sourceColumns, _pool, _stop.Token).GetAsyncEnumerator(_stop.Token);
+        _batches ??= _stream!.ReadBatchesAsync(_chain.SourceColumns, _pool, _stop.Token).GetAsyncEnumerator(_stop.Token);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -342,7 +363,7 @@ internal sealed class PlanReader : IBatchReader
                 batch.Dispose();
                 continue;
             }
-            var (result, kept) = Apply(batch, null);
+            var (result, kept) = _chain.Apply(batch, null, _pool);
             var piece = InOrder(result, kept, first);
             _next = _streamed;
             return piece;
@@ -375,7 +396,19 @@ internal sealed class PlanReader : IBatchReader
                 reservation = _pool.Reserve((to - from) * (sizeof(int) + 2 * sizeof(long)));
             Start(first, last);
             for (int i = first; i <= last; i++)
-                blocks[i - first] = await _loading[i].WaitAsync(ct).ConfigureAwait(false);
+            {
+                try
+                {
+                    blocks[i - first] = await _loading[i].WaitAsync(ct).ConfigureAwait(false);
+                }
+                // One that was read ahead may not have fitted beside the window that was in use then.
+                catch (MemoryBudgetException) when (_ahead.Remove(i))
+                {
+                    _loading[i] = Load(_blocks[i]);
+                    blocks[i - first] = await _loading[i].WaitAsync(ct).ConfigureAwait(false);
+                }
+                _ahead.Remove(i);
+            }
         }
         catch (MemoryBudgetException error) when (_options.Order.Kind == OrderKind.FullShuffle)
         {
@@ -398,6 +431,8 @@ internal sealed class PlanReader : IBatchReader
             (await _loading[i].ConfigureAwait(false)).Batch.Dispose();
             _loading.Remove(i);
         }
+        if (_window > 0 && _options.Limit is null && to < _starts[^1])
+            ReadAhead(to, Math.Min(to + _window, _starts[^1]));
         return piece;
     }
 
@@ -424,45 +459,72 @@ internal sealed class PlanReader : IBatchReader
 
     private Piece Mixed((ColumnBatch Batch, int[]? Rows)[] blocks, int first, long from, long to, ulong key, MemoryReservation reservation)
     {
-        // Where each row of the blocks went when rows were left out, -1 for those.
-        var places = new int[blocks.Length][];
-        var offsets = new long[blocks.Length];
-        long total = 0;
-        for (int b = 0; b < blocks.Length; b++)
-        {
-            places[b] = new int[Length(_blocks[first + b])];
-            places[b].AsSpan().Fill(-1);
-            for (int i = 0; i < blocks[b].Batch.Rows; i++)
-                places[b][blocks[b].Rows?[i] ?? i] = i;
-            offsets[b] = total;
-            total += blocks[b].Batch.Rows;
-        }
-
         var shuffled = new int[checked((int)(to - from))];
         for (int i = 0; i < shuffled.Length; i++)
             shuffled[i] = i;
         SeededRandom.Shuffle<int>(shuffled, key);
 
-        var rows = new List<long>(shuffled.Length);
-        var order = new List<long>(shuffled.Length);
-        for (long at = Math.Max(_next, from); at < to; at++)
+        // The window within the blocks, which it may start and end inside.
+        int lead = checked((int)(from - _starts[first]));
+        int skipped = (int)Math.Max(_next - from, 0);
+        long[] rows;
+        long[]? order = null;
+        if (blocks.All(b => b.Rows is null))
         {
-            long row = from + shuffled[at - from];
-            int b = BlockAt(row) - first;
-            int place = places[b][row - _starts[first + b]];
-            if (place < 0)
-                continue;
-            rows.Add(offsets[b] + place);
-            order.Add(at);
+            // No row was left out, so a row's place in the blocks, one after another, is where it was.
+            rows = new long[shuffled.Length - skipped];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = lead + shuffled[skipped + i];
         }
-        return new(_output, Array.ConvertAll(blocks, b => b.Batch.Retain()), rows.Count, [.. rows], [.. order], 0, reservation);
+        else
+        {
+            // Where each row of the blocks went, -1 for those left out.
+            var places = new int[checked((int)(_starts[first + blocks.Length] - _starts[first]))];
+            places.AsSpan().Fill(-1);
+            int total = 0;
+            for (int b = 0; b < blocks.Length; b++)
+            {
+                int start = (int)(_starts[first + b] - _starts[first]);
+                for (int i = 0; i < blocks[b].Batch.Rows; i++)
+                    places[start + (blocks[b].Rows?[i] ?? i)] = total++;
+            }
+
+            int count = 0;
+            rows = new long[shuffled.Length - skipped];
+            order = new long[rows.Length];
+            for (int at = skipped; at < shuffled.Length; at++)
+                if (places[lead + shuffled[at]] is >= 0 and var place)
+                    (rows[count], order[count++]) = (place, from + at);
+            if (count < rows.Length)
+            {
+                Array.Resize(ref rows, count);
+                Array.Resize(ref order, count);
+            }
+        }
+        return new(_output, Array.ConvertAll(blocks, b => b.Batch.Retain()), rows.Length, rows, order, from + skipped, reservation);
+    }
+
+    // Steps over memory are worth the threads, which reading it is not.
+    private int Threads => _scan!.IsImmediate && !_chain.HasSteps ? 1 : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
+
+    /// <summary>Reads the blocks of the next window while this one is in use.</summary>
+    private void ReadAhead(long from, long to)
+    {
+        if (Threads == 1)
+            return;
+        for (int i = BlockAt(from), last = BlockAt(to - 1); i <= last; i++)
+            if (!_loading.ContainsKey(i))
+            {
+                int block = _blocks[i];
+                _loading[i] = Task.Run(() => Load(block));
+                _ahead.Add(i);
+            }
     }
 
     /// <summary>Starts reading the blocks of a window, and some after it.</summary>
     private void Start(int first, int last)
     {
-        // Steps over memory are worth the threads, which reading it is not.
-        int threads = _scan!.IsImmediate && _steps.Count == 0 ? 1 : Math.Clamp(_options.Threads ?? Environment.ProcessorCount, 1, 32);
+        int threads = Threads;
         int until = Math.Min(Math.Max(last, first + threads - 1), _blocks.Length - 1);
         for (int i = first; i <= until; i++)
         {
@@ -474,41 +536,8 @@ internal sealed class PlanReader : IBatchReader
 
     private async Task<(ColumnBatch, int[]?)> Load(int block)
     {
-        var batch = await _scan!.ReadBlockAsync(block, _sourceColumns, _pushed, _pool, _stop.Token).ConfigureAwait(false);
-        int length = Length(block);
-        int[]? rows = null;
-        if (batch.Rows != length)
-        {
-            if (_pushed.Count == 0)
-            {
-                int given = batch.Rows;
-                batch.Dispose();
-                throw new InvalidOperationException($"The source gave {given} rows for block {block}, which has {length}.");
-            }
-            rows = new int[batch.Rows];
-            for (int i = 0; i < rows.Length; i++)
-                rows[i] = checked((int)(batch.Sources[i].Row - _scan.BlockStart(block)));
-        }
-        return Apply(batch, rows);
-    }
-
-    /// <summary>
-    /// The plan's steps over a batch, which is used up. <paramref name="rows"/> says which rows of the block are there,
-    /// null for all, and so does what is returned.
-    /// </summary>
-    private (ColumnBatch, int[]?) Apply(ColumnBatch batch, int[]? rows)
-    {
-        foreach (var (node, from, to, schema) in _steps)
-        {
-            var input = batch;
-            using (input)
-            {
-                (batch, var kept) = node.Apply(input, from, to, schema, _pool);
-                if (kept is not null)
-                    rows = rows is null ? kept : Array.ConvertAll(kept, i => rows[i]);
-            }
-        }
-        return (batch, rows);
+        var (batch, rows) = await _scan!.ReadKeptAsync(block, _chain.SourceColumns, _chain.Pushed, _pool, _stop.Token).ConfigureAwait(false);
+        return _chain.Apply(batch, rows, _pool);
     }
 
     public async ValueTask DisposeAsync()
@@ -527,6 +556,12 @@ internal sealed class PlanReader : IBatchReader
         if (_batches is not null)
             await _batches.DisposeAsync().ConfigureAwait(false);
         _stop.Dispose();
+    }
+
+    /// <summary>Where the rows of one batch are: for each, a batch in memory and the row in it.</summary>
+    internal readonly record struct PlacedRows(ColumnBatch[] Batches, int[] Of, int[] Rows)
+    {
+        public int Count => Rows.Length;
     }
 
     /// <summary>Rows of a piece that follow one another.</summary>
@@ -552,6 +587,40 @@ internal sealed class PlanReader : IBatchReader
             foreach (int column in columns)
                 sum += ColumnData.FixedRowBytes(batches[0].Schema[column].Type);
             FixedBytes = sum;
+        }
+
+        private int _size = -1;                         // of all batches but the last, where they have as many rows
+        private int[]? _batchOf;                        // else the batch of each row, and the rows before each batch
+        private int[] _starts = [];
+
+        /// <summary>The batch that a row of all batches is in, and the row in it.</summary>
+        public (int Batch, int Row) Place(long row)
+        {
+            if (_size < 0)
+                Index();
+            if (_batchOf is not null)
+            {
+                int found = _batchOf[row];
+                return (found, (int)row - _starts[found]);
+            }
+            int batch = _size == 0 ? 0 : (int)Math.Min(row / _size, Batches.Length - 1);
+            return (batch, (int)(row - (long)batch * _size));
+        }
+
+        private void Index()
+        {
+            _size = Batches[0].Rows;
+            bool even = true;
+            for (int b = 1; even && b < Batches.Length - 1; b++)
+                even = Batches[b].Rows == _size;
+            if (even)
+                return;
+            _starts = new int[Batches.Length];
+            for (int b = 1; b < Batches.Length; b++)
+                _starts[b] = checked(_starts[b - 1] + Batches[b - 1].Rows);
+            _batchOf = new int[checked(_starts[^1] + Batches[^1].Rows)];
+            for (int b = 0; b < Batches.Length; b++)
+                _batchOf.AsSpan(_starts[b], Batches[b].Rows).Fill(b);
         }
 
         public ColumnBatch[] Batches { get; }

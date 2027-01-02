@@ -70,12 +70,12 @@ internal static class LocalDesktops
             Interactive = request.Isolation.Interactive with { PrivateDesktop = true },
             Violations = request.Isolation.Violations with { Action = ProcessViolationAction.ObserveOnly },
         },
-        Workspaces =
+        Folders =
         [
-            .. request.Workspaces,
+            .. request.Folders,
             // A dot cannot be in the name of a folder an application declared.
             .. desktop.ReadablePaths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select((path, index) => SandboxWorkspaceRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
+                .Select((path, index) => SandboxFolderRequest.HostDirectory(path, AccessMode.ReadOnly, $"desktop.readable.{index}")),
         ],
         Processes = AppProcesses(desktop),
     }, Home: null);

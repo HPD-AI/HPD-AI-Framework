@@ -116,23 +116,23 @@ public sealed class SandboxCapabilityAdmissionTests
     [Fact]
     public void Workspace_request_requires_content_projection()
     {
-        WorkspaceRootBinding root = new()
+        EnvironmentFolder root = new()
         {
-            Id = new WorkspaceRootId("workspace"),
+            Id = new EnvironmentFolderId("workspace"),
             DisplayName = "Workspace",
-            DefaultExecutionPath = new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            DefaultExecutionPath = new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 string.Empty),
-            Content = new WorkspaceContentIdentity("content-1"),
-            PathSemantics = new WorkspacePathSemantics(
+            Content = new EnvironmentContentIdentity("content-1"),
+            PathSemantics = new EnvironmentPathSemantics(
                 CaseSensitive: true,
                 SymlinkEvaluationPolicy.DenySymlinks),
         };
         SandboxSessionRequest request = Request() with
         {
-            Workspaces =
+            Folders =
             [
-                new SandboxWorkspaceRequest
+                new SandboxFolderRequest
                 {
                     Source = new ContentSelector
                     {
@@ -144,7 +144,7 @@ public sealed class SandboxCapabilityAdmissionTests
                     },
                     Root = root,
                     ExecutionPath =
-                        new WorkspaceExecutionPath("/workspace"),
+                        new EnvironmentExecutionPath("/workspace"),
                 },
             ],
         };

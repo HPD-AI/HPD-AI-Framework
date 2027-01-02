@@ -10,13 +10,24 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
 {
     private readonly object[] _steps; // each an ILearner or an ITransform, at least one a learner, none a pipeline
     private readonly int _lastLearner;
-    private readonly ProgressSubject _progress = new();
+    private readonly ProgressSubject _progress;
 
-    private PipelineLearner(object[] steps)
+    private readonly SplitBy? _splitBy; // how the caller splits the rows, for the folds of cross-fitted steps
+
+    private PipelineLearner(object[] steps, SplitBy? splitBy = null, ProgressSubject? progress = null)
     {
         _steps = steps;
+        _splitBy = splitBy;
+        _progress = progress ?? new();
         _lastLearner = Array.FindLastIndex(steps, s => s is ILearner);
     }
+
+    /// <summary>The same pipeline, with these folds where it cross-fits. It reports to the same observers.</summary>
+    public PipelineLearner SplitAlike(SplitBy by) => new(_steps, by, _progress);
+
+    /// <summary>The steps from one to another, both included, as a pipeline that trains beside this one.</summary>
+    private PipelineLearner Segment(int first, int last)
+        => new([.. _steps[first..(last + 1)].Select(step => step is ILearner learner ? CrossFitting.ForFold(learner) : step)], _splitBy);
 
     public static PipelineLearner Join(object first, object next) => new(StepsOf(first, next));
 
@@ -37,6 +48,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    public bool LearnsFromLabels => _steps.Any(s => s is ILearner { LearnsFromLabels: true });
+
     public bool CanContinue => _steps[_lastLearner] is IContinuableLearner { CanContinue: true };
 
     /// <summary>
@@ -48,10 +61,16 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             ? learner.GroupColumns.Select(column => NameInInput(column, i))
             : []).Distinct()];
 
+    /// <summary>The groups of the learners from a step on, by the names their columns have at that step.</summary>
+    private IReadOnlyList<string> GroupsAt(int first)
+        => [.. _steps.SelectMany((step, i) => step is IHasGroups learner
+            ? learner.GroupColumns.Select(column => NameInInput(column, i, Math.Min(first, i)))
+            : []).Distinct()];
+
     /// <summary>Follows a column of a step back through the renames and copies before it.</summary>
-    private string NameInInput(string column, int step)
+    private string NameInInput(string column, int step, int first = 0)
     {
-        for (int i = step - 1; i >= 0; i--)
+        for (int i = step - 1; i >= first; i--)
             column = _steps[i] switch
             {
                 ColumnRenameTransform rename => rename.Renames.FirstOrDefault(r => r.Value == column).Key ?? column,
@@ -95,8 +114,12 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
 
         var train = input.TrainData;
         var validation = input.ValidationData;
+        // The first step that chose something by the labels for all training rows at once, and what went into it.
+        int chose = -1;
+        IDataHandle? beforeChoice = null, checkBeforeChoice = null;
         var transforms = new List<ITransform>(_steps.Length);
         var parameters = new List<ILearnedParameters>();
+        using var kept = new KeptPlans(ct);
 
         for (int i = 0; i < _steps.Length; i++)
         {
@@ -105,7 +128,7 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             CheckStep(_steps[i], train.Schema, "training data", i + 1);
             IDataHandle? trainOutput = null;
 
-            if (_steps[i] is not ILearner learner)
+            if (_steps[i] is not ILearner step)
             {
                 transforms.Add((ITransform)_steps[i]);
             }
@@ -120,8 +143,12 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             {
                 // The caller's own data is passed on as it is; the output of earlier steps is kept once read,
                 // so that these steps do not run again for every pass and for every later step.
-                var trainRows = i == 0 ? null : new CachedTable(train, ct);
-                var validationRows = i == 0 || validation is null ? null : new CachedTable(validation, ct);
+                var trainRows = i == 0 ? null : kept.Of(train);
+                var validationRows = i == 0 || validation is null ? null : kept.Of(validation);
+                var learner = CrossFitting.Unwrap(step);
+                if (chose < 0 && i < _lastLearner && CrossFitting.ChoosesForAllRows(step))
+                    (chose, beforeChoice, checkBeforeChoice) = (i, trainRows ?? train, validationRows ?? validation);
+                bool crossFit = CrossFitting.IsNeeded(_steps, i, train.Schema, output);
                 var stepInput = new LearnerInput(
                     trainRows ?? train, validationRows ?? validation,
                     old is null ? null : new Model(old[i].Transform, old[i].Parameters!, train.Schema), input.Environment);
@@ -130,7 +157,7 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
                 IDataHandle? own = null;
                 using (learner.Progress.Subscribe(new Forwarder(_progress)))
                     // The rows that the step was fitted on are only needed if something learns from them or they are asked for.
-                    if (learner is IFitTransform labelled && (output || i < _lastLearner))
+                    if (!crossFit && learner is IFitTransform labelled && (output || i < _lastLearner))
                         (fitted, own) = labelled.FitTransform(stepInput, ct);
                     else
                         fitted = learner.Fit(stepInput, ct);
@@ -138,6 +165,19 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
                 train = trainRows?.ReadOrSource ?? train;
                 if (own is not null)
                     trainOutput = CheckOutput(own, fitted.Transform, train, i + 1);
+                else if (crossFit)
+                {
+                    string name = $"Pipeline step {i + 1} ({NameOf(step)})";
+                    // A fold repeats the choice too, or the rows it holds out had a part in what it predicts them with.
+                    trainOutput = chose < 0 || chose == i
+                        ? CrossFitting.TrainOutput(
+                            step, stepInput with { TrainData = train }, fitted.Transform, GroupsAt(i), _splitBy, name, ct)
+                        : CrossFitting.TrainOutput(
+                            step, stepInput with { TrainData = beforeChoice!, ValidationData = checkBeforeChoice },
+                            fitted.Transform, GroupsAt(chose), _splitBy, name, ct,
+                            new(Segment(chose, i), train, Enumerable.Range(chose, i - chose).FirstOrDefault(
+                                j => !transforms[j].Properties.PreservesRowCount, -1) + 1));
+                }
                 validation = validationRows?.ReadOrSource ?? validation;
                 transforms.Add(fitted.Transform);
                 parameters.Add(fitted.Parameters);
@@ -155,6 +195,25 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             new ComposedTransform([.. transforms]), new PipelineParameters(parameters), input.TrainData.Schema,
             ReadInTrainingOnly(transforms));
         return new(model, train);
+    }
+
+    /// <summary>What the fit keeps in memory for its steps, and gives up when it is over.</summary>
+    private sealed class KeptPlans(CancellationToken ct) : IDisposable
+    {
+        private readonly List<KeptPlan> _all = [];
+
+        public KeptPlan Of(IDataHandle plan)
+        {
+            var kept = new KeptPlan(plan, ct);
+            _all.Add(kept);
+            return kept;
+        }
+
+        public void Dispose()
+        {
+            foreach (var kept in _all)
+                kept.Release();
+        }
     }
 
     /// <summary>A step's own training output has the rows and columns that its transform would give.</summary>
@@ -220,6 +279,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
     /// <summary>How a fitted transform shows that it does not come from a step, or null. What a learner gives cannot be known.</summary>
     private static string? FindDifference(object step, ITransform fitted)
     {
+        if (step is ILearner wrapped)
+            step = CrossFitting.Unwrap(wrapped);
         if (step is ITransform && step.GetType() != fitted.GetType())
             return $"is {NameOf(step)}, but {NameOf(fitted)} in the model";
         if (step is not IRequiresColumns current || fitted is not IRequiresColumns former)
@@ -232,7 +293,8 @@ internal sealed class PipelineLearner : IContinuableLearner, IFitTransform, IHas
             : $"({NameOf(step)}) reads {string.Join(", ", reads)}, but {string.Join(", ", read)} in the model";
     }
 
-    private static string NameOf(object step) => step.GetType().Name.Split('`')[0];
+    private static string NameOf(object step)
+        => (step is ILearner learner ? CrossFitting.Unwrap(learner) : step).GetType().Name.Split('`')[0];
 
     /// <summary>Returns the schema after the steps, or throws an error that names the first step that cannot work.</summary>
     private DataSchema CheckSteps(DataSchema schema, string data)

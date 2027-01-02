@@ -17,9 +17,13 @@ public class FitTransformTests
     {
         var seen = new Recorder("Encoded");
 
-        (new Plain(new TargetMean()) | (ILearner)seen).Fit(Train);
+        (new Plain(new TargetMean()).WithoutCrossFit() | (ILearner)seen).Fit(Train);
 
         Assert.Equal(Labels, seen.Seen!);
+
+        // Left to itself, it says that it learns from labels, and is cross-fitted.
+        (new Plain(new TargetMean()) | (ILearner)seen).Fit(Train);
+        Assert.NotEqual(Labels, seen.Seen!);
     }
 
     [Fact]
@@ -91,6 +95,7 @@ public class FitTransformTests
     /// <summary>The mean label of a row's key; of its training rows, the mean of the other rows (all keys are unseen then).</summary>
     private sealed class TargetMean(Func<IDataHandle, IDataHandle>? trainOutput = null) : IFitTransform
     {
+        public bool LearnsFromLabels => true;
         public IObservable<ProgressEvent> Progress => new ProgressSubject();
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema.With(new DataField("Encoded", DataType.Float32));
 
@@ -133,6 +138,7 @@ public class FitTransformTests
     /// <summary>The same learner, without its own training output.</summary>
     private sealed class Plain(ILearner inner) : ILearner
     {
+        public bool LearnsFromLabels => inner.LearnsFromLabels;
         public IObservable<ProgressEvent> Progress => inner.Progress;
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inner.GetOutputSchema(inputSchema);
         public IModel Fit(LearnerInput input, CancellationToken ct = default) => inner.Fit(input, ct);
@@ -140,6 +146,7 @@ public class FitTransformTests
 
     private sealed class Recorder(string column) : ILearner
     {
+        public bool LearnsFromLabels => false;
         public float[]? Seen { get; private set; }
         public float[]? SeenValidation { get; private set; }
         public IObservable<ProgressEvent> Progress => new ProgressSubject();

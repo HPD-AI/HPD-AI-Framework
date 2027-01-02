@@ -15,7 +15,8 @@ namespace HPD.Environment.Sandboxing.Network;
 /// <remarks>
 /// A frame is the number of a connection, a length and that many bytes. A length of 0 ends one direction, a negative one says that the other
 /// side may send that much more, and <see cref="Gone"/> that the connection has failed. A side sends no more than it was allowed, so a
-/// connection that nobody reads holds up only itself.
+/// connection that nobody reads holds up only itself. Numbers go up in the order of each connection's first frame: a lower one that is not known
+/// has ended.
 /// </remarks>
 /// <param name="connect">Makes a connection for one the other side has accepted; null for the side that accepts.</param>
 internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<Socket>>? connect = null)
@@ -23,16 +24,17 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
     private const int Window = 256 * 1024, Piece = 32 * 1024, MostConnections = 512, Gone = int.MinValue;
 
     private readonly ConcurrentDictionary<int, Carried> _connections = new();
+    private readonly ConcurrentDictionary<Carried, bool> _all = new();
     private readonly SemaphoreSlim _sending = new(1, 1);
     private int _last;
 
     /// <summary>Carries one more connection. One too many is closed.</summary>
     public void Add(Socket connection)
     {
-        if (_connections.Count >= MostConnections)
+        if (_all.Count >= MostConnections)
             connection.Dispose();
         else
-            Start(Interlocked.Increment(ref _last), () => Task.FromResult(connection));
+            Start(new Carried(this), () => Task.FromResult(connection));
     }
 
     /// <summary>Works on the calling thread until the other side ends, and closes every connection then.</summary>
@@ -60,7 +62,8 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
                     if (_connections.Count >= 2 * MostConnections)
                         throw new InvalidDataException("There are too many connections.");
                     _last = id;
-                    connection = Start(id, connect);
+                    _connections[id] = connection = new Carried(this) { Id = id };
+                    Start(connection, connect);
                 }
 
                 connection.Receive(length, bytes);
@@ -72,21 +75,20 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
         }
         finally
         {
-            foreach (Carried connection in _connections.Values)
+            foreach (Carried connection in _all.Keys)
                 connection.End();
         }
     }
 
-    private Carried Start(int id, Func<Task<Socket>> make)
+    private void Start(Carried connection, Func<Task<Socket>> make)
     {
-        var connection = new Carried(this, id);
-        _connections[id] = connection;
+        _all[connection] = true;
         _ = Task.Run(async () =>
         {
             await connection.CarryAsync(make).ConfigureAwait(false);
-            _connections.TryRemove(id, out _);
+            _connections.TryRemove(connection.Id, out _);
+            _all.TryRemove(connection, out _);
         });
-        return connection;
     }
 
     private bool Fill(byte[] bytes)
@@ -102,10 +104,9 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
         return true;
     }
 
-    private async Task SendAsync(int id, int length, byte[]? bytes = null)
+    private async Task SendAsync(Carried connection, int length, byte[]? bytes = null)
     {
         byte[] frame = new byte[8 + Math.Max(0, bytes is null ? 0 : length)];
-        BitConverter.GetBytes(id).CopyTo(frame, 0);
         BitConverter.GetBytes(length).CopyTo(frame, 4);
         if (bytes is not null)
             Buffer.BlockCopy(bytes, 0, frame, 8, length);
@@ -113,6 +114,14 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
         await _sending.WaitAsync().ConfigureAwait(false);
         try
         {
+            // Its number only now: two that start together can come here in either order.
+            if (connection.Id == 0)
+            {
+                connection.Id = ++_last;
+                _connections[connection.Id] = connection;
+            }
+
+            BitConverter.GetBytes(connection.Id).CopyTo(frame, 0);
             await output.WriteAsync(frame, 0, frame.Length).ConfigureAwait(false);
             await output.FlushAsync().ConfigureAwait(false);
         }
@@ -122,8 +131,11 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
         }
     }
 
-    private sealed class Carried(ConnectionCarrier owner, int id)
+    private sealed class Carried(ConnectionCarrier owner)
     {
+        /// <summary>0 until it has sent something, on the side that accepted it.</summary>
+        public int Id { get; set; }
+
         private readonly ConcurrentQueue<byte[]> _arrived = new();
         private readonly SemaphoreSlim _some = new(0), _mayMore = new(0);
         private int _waiting, _allowed = Window;
@@ -190,7 +202,7 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
                 if (_ended)
                     return;
                 End();
-                try { await owner.SendAsync(id, Gone).ConfigureAwait(false); }
+                try { await owner.SendAsync(this, Gone).ConfigureAwait(false); }
                 catch (Exception gone) when (gone is IOException or ObjectDisposedException or InvalidOperationException)
                 {
                     // There is nobody to tell.
@@ -213,7 +225,7 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
 
                 await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
                 Interlocked.Add(ref _waiting, -bytes.Length);
-                await owner.SendAsync(id, -bytes.Length).ConfigureAwait(false);
+                await owner.SendAsync(this, -bytes.Length).ConfigureAwait(false);
             }
         }
 
@@ -232,7 +244,7 @@ internal sealed class ConnectionCarrier(Stream input, Stream output, Func<Task<S
                 int read = await stream.ReadAsync(buffer, 0, Math.Min(Piece, allowed)).ConfigureAwait(false);
                 if (read > 0)
                     Interlocked.Add(ref _allowed, -read);
-                await owner.SendAsync(id, read, buffer).ConfigureAwait(false);
+                await owner.SendAsync(this, read, buffer).ConfigureAwait(false);
                 if (read == 0)
                     return;
             }

@@ -85,7 +85,7 @@ internal sealed class ComputerDesktops(RefNumbers numbers) : IAgentMiddleware
     /// <summary>The desktop and this conversation's record of it, when the conversation has used it and is to hear of its changes. Starts nothing.</summary>
     private static async ValueTask<(IAccessibilityBackend A11y, ObserveState Conversation)?> ListeningAsync(HookContext context, CancellationToken ct)
     {
-        if (!context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || (access.Desktop?.Opened ?? access.Desktop?.Running) is not { } desktop) return null;
+        if ((context.Environment?.Desktop?.Opened ?? context.Environment?.Desktop?.Running) is not { } desktop) return null;
         DesktopConnection connection;
         try { connection = await DesktopConnection.OfAsync(desktop, context.Services, ct).ConfigureAwait(false); }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; /* it just closed, or cannot be reached: the next call says so */ }

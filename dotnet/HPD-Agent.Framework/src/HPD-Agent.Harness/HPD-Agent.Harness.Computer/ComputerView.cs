@@ -39,7 +39,7 @@ internal static class ComputerView
     {
         if (context.ToolOutcomes.Values.All(o => o.FunctionName != nameof(ComputerToolHarness))) return;
         if (ComputerHarnessConfig.In(context.AgentConfig) is not { AutomaticView: true, Opening: not OpeningView.None } settings
-            || !desktops.Offered.Act || !context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || access.Desktop is not { } granted) return;
+            || !desktops.Offered.Act || context.Environment?.Desktop is not { } granted) return;
         (string Text, CaptureResult? Picture) opening;
         bool first;
         try

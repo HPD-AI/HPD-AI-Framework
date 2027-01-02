@@ -61,7 +61,7 @@ public sealed record RunProblem(string Code, string Message)
         EnvironmentErrorCodes.SettingsInvalid or EnvironmentErrorCodes.FeatureMissing or EnvironmentErrorCodes.PartMissing or
             EnvironmentErrorCodes.PartExists or EnvironmentErrorCodes.PartInUse or EnvironmentErrorCodes.PartDeclared => RunOutcome.ConfigurationError,
         EnvironmentErrorCodes.Lost => RunOutcome.EnvironmentLost,
-        EnvironmentErrorCodes.EscapeNotAllowed => RunOutcome.AgentFailed,
+        EnvironmentErrorCodes.EscapeNotAllowed or EnvironmentErrorCodes.CommandEnded => RunOutcome.AgentFailed,
         _ => RunOutcome.InfrastructureError,
     };
 

@@ -39,7 +39,7 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             fixture.Context(DebugPermissionClass.Attach),
             CancellationToken.None).AsTask();
         var stale = () => fixture.Activator.ActivateAsync(
-            plan with { EnvironmentRevision = 2 },
+            plan with { EnvironmentId = "another" },
             fixture.Context(DebugPermissionClass.Launch),
             CancellationToken.None).AsTask();
 
@@ -280,10 +280,7 @@ public sealed class DebugExecutionPlanActivatorV3Tests
         {
             Adapter = fixture.DirectPlan().Adapter with
             {
-                ProcessExecution = fixture.Binding with
-                {
-                    ProcessProvider = alternate
-                }
+                ProcessExecution = fixture.Binding with { Commands = fixture.Binding.Commands with { Processes = alternate } }
             }
         };
 
@@ -439,9 +436,13 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             Binding = new()
             {
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
-                ProcessProvider = Provider,
-                ExecutionTarget = ExecutionTarget()
+                Commands = new EnvironmentCommandAccess
+                {
+                    Processes = Provider,
+                    Target = ExecutionTarget(),
+                    Isolation = ProcessIsolationPolicy.Default,
+                    EnforcementLocation = SandboxEnforcementLocation.Host,
+                },
             };
             Runtime = new()
             {
@@ -495,7 +496,7 @@ public sealed class DebugExecutionPlanActivatorV3Tests
         public string Workspace { get; }
         public DebugSessionManager Manager { get; }
         public FakeProcessProvider Provider { get; }
-        public RuntimeProcessExecutionBinding Binding { get; }
+        public EnvironmentExecution Binding { get; }
         public DebugRuntimeBinding Runtime { get; }
         public DebugAdapterTrustDecision Trust { get; }
         public DebugAdapterDescriptor Descriptor { get; }
@@ -507,7 +508,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             PlannerId = "direct",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = Workspace,
             InitialConfiguration = new(),
             Adapter = AdapterPlan(DebugAdapterStartMethod.Launch)
@@ -518,7 +518,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             PlannerId = "hosted",
             SemanticStartKind = DebugSemanticStartKind.HostedLaunchAttach,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = Workspace,
             InitialConfiguration = new(),
             Host = new()
@@ -546,7 +545,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
             PlannerId = "prepared",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = Workspace,
             InitialConfiguration = new(),
             Preparation = new()
@@ -572,8 +570,7 @@ public sealed class DebugExecutionPlanActivatorV3Tests
                     "session",
                     "thread",
                     "tree",
-                    "environment",
-                    1),
+                    "environment"),
                 Runtime = Runtime,
                 Permission = new("call", "launch", permissionClass),
                 DebugSessionId = "root"
@@ -587,12 +584,11 @@ public sealed class DebugExecutionPlanActivatorV3Tests
                 Method = method,
                 AdapterId = Descriptor.Id,
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
                 PolicyRevision = 1,
                 PackageProvenance = Descriptor.Provenance,
                 TrustDecision = Trust,
                 ProcessExecution = Binding,
-                ExecutionTarget = Binding.ExecutionTarget,
+                ExecutionTarget = Binding.Commands.Target,
                 CanonicalWorkingDirectory = Workspace,
                 AuthorizationScope = method == DebugAdapterStartMethod.Attach
                     ? "debug.adapter.attach"
@@ -610,7 +606,6 @@ public sealed class DebugExecutionPlanActivatorV3Tests
         {
             WorkspaceRoot = Workspace,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             TargetPlatform = "test",
             PolicyRevision = 1,
             AuthorizationScope = scope,
@@ -620,7 +615,7 @@ public sealed class DebugExecutionPlanActivatorV3Tests
 
         private ProcessInvocationSpec Invocation(string command) => new()
         {
-            Target = Binding.ExecutionTarget,
+            Target = Binding.Commands.Target,
             Role = ProcessRole.Task,
             Command = new()
             {

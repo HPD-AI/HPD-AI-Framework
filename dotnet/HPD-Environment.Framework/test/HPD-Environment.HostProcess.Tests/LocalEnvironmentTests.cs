@@ -146,7 +146,9 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
         result = await StartAsync("a=b;c", "!PATH!");
         Assert.Equal("[a=b;c][!PATH!]", System.Text.Encoding.UTF8.GetString(result.Output.Stdout.CapturedBytes.Span).Trim());
         // cmd.exe would take what follows for a command of its own.
-        await Assert.ThrowsAsync<ArgumentException>(() => StartAsync("one&whoami"));
+        result = await StartAsync("one&whoami");
+        Assert.Equal(ProcessCompletionKind.FailedToStart, result.CompletionKind);
+        Assert.Contains("batch file", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
 
         Task<ProcessInvocationResult> StartAsync(params string[] arguments) => commands.Processes.RunAsync(new ProcessInvocationSpec
         {

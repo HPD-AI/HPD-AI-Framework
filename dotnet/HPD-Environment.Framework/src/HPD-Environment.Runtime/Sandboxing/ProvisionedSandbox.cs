@@ -3,13 +3,13 @@ namespace HPD.Environment.Runtime;
 using HPD.Environment.Contracts;
 
 /// <summary>The folders of one open sandbox: file operations, paths, and the directory commands start in.</summary>
-public sealed record ProvisionedWorkspace
+public sealed record ProvisionedFolders
 {
-    public required IWorkspaceFileStore Files { get; init; }
-    public required IWorkspacePathMapper Paths { get; init; }
-    public required WorkspacePath WorkingDirectory { get; init; }
-    public required IReadOnlyList<WorkspaceRootBinding> Roots { get; init; }
-    public required WorkspaceContentIdentity Content { get; init; }
+    public required IEnvironmentFileStore Files { get; init; }
+    public required IEnvironmentPathMapper Paths { get; init; }
+    public required EnvironmentPath WorkingDirectory { get; init; }
+    public required IReadOnlyList<EnvironmentFolder> Roots { get; init; }
+    public required EnvironmentContentIdentity Content { get; init; }
 }
 
 /// <summary>One open sandbox: a provider's execution unit with the folders and policy it was created with.</summary>
@@ -18,7 +18,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     private readonly InMemoryEnvironmentRuntime runtime;
     private readonly ResourceRef<ExecutionUnit> unit;
     private readonly IReadOnlyList<SandboxWorkspaceProjection> _projections;
-    private readonly IReadOnlyList<WorkspaceFileStoreAttachment> _workspaceAttachments;
+    private readonly IReadOnlyList<EnvironmentFileStoreAttachment> _workspaceAttachments;
     private readonly SandboxProcessSupervisor? _processes;
     private int _disposed;
 
@@ -26,7 +26,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
         InMemoryEnvironmentRuntime runtime,
         ResourceRef<ExecutionUnit> unit,
         IReadOnlyList<SandboxWorkspaceProjection> projections,
-        IReadOnlyList<WorkspaceFileStoreAttachment> attachments,
+        IReadOnlyList<EnvironmentFileStoreAttachment> attachments,
         SandboxProcessSupervisor? processes)
     {
         this.runtime = runtime;
@@ -50,7 +50,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
     public required ProcessIsolationPolicy Isolation { get; init; }
 
     /// <summary>The folders; null when the sandbox has none.</summary>
-    public ProvisionedWorkspace? Workspace { get; init; }
+    public ProvisionedFolders? Folders { get; init; }
     public required SandboxBackendCapabilities Capabilities { get; init; }
     public IEnvironmentRuntime Runtime => runtime;
     /// <summary>The processes it was opened with; null when there are none.</summary>
@@ -132,7 +132,7 @@ public sealed class ProvisionedSandbox : IAsyncDisposable
                 failures.Add(exception);
             }
         }
-        foreach (WorkspaceFileStoreAttachment attachment in
+        foreach (EnvironmentFileStoreAttachment attachment in
                  _workspaceAttachments.Reverse())
         {
             try

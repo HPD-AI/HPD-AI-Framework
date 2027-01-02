@@ -14,7 +14,7 @@ internal static class SandboxRules
     /// the place does not have.
     /// </summary>
     public static ProcessIsolationPolicy WithFolders(
-        ProcessIsolationPolicy isolation, IEnumerable<string> folders, IReadOnlyList<SandboxWorkspaceRequest> workspaces, string place)
+        ProcessIsolationPolicy isolation, IEnumerable<string> folders, IReadOnlyList<SandboxFolderRequest> workspaces, string place)
     {
         var rules = new List<PathAccessRule>(isolation.Filesystem.Rules);
         var asked = workspaces.ToDictionary(workspace => workspace.ExecutionPath.Value, StringComparer.Ordinal);

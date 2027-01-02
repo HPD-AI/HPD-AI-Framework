@@ -63,8 +63,8 @@ public sealed class DebugPresentationEventTests : IDisposable
             await File.WriteAllTextAsync(firstPath, "first");
             await File.WriteAllTextAsync(Path.Combine(secondRoot, "Shared.cs"), "second");
             var workspace = TestRuntimeWorkspace.Create(
-                SandboxWorkspaceRequest.HostDirectory(_root, rootId: "first"),
-                SandboxWorkspaceRequest.HostDirectory(secondRoot, rootId: "second"));
+                SandboxFolderRequest.HostDirectory(_root, rootId: "first"),
+                SandboxFolderRequest.HostDirectory(secondRoot, rootId: "second"));
             var provider = new DebugSourcePreviewProvider(
                 new DebugSourcePreviewOptions());
 
@@ -209,7 +209,7 @@ public sealed class DebugPresentationEventTests : IDisposable
         stopped.HitBreakpointClientIds.Should().Equal("client-breakpoint");
     }
 
-    private HPD.Agent.Middleware.RuntimeWorkspaceBinding Workspace()
+    private EnvironmentFileAccess Workspace()
         => TestRuntimeWorkspace.Create(_root);
 
     public void Dispose()

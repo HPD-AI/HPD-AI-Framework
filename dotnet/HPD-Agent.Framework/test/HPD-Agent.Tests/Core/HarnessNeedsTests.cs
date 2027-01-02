@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using HPD.Agent.Middleware;
+using HPD.Agent.Permissions;
 using HPD.Agent.Tests.Infrastructure;
 using HPD.Environment.Contracts;
 using HPD.Environment.HostProcess;
@@ -11,6 +12,7 @@ public sealed class HarnessNeedsTests
 {
     private readonly ConcurrentQueue<string> _counted = [];
     private readonly FakeChatClient _client = new();
+    private int _calls;
 
     [Fact]
     public async Task AnAgent_GetsTheServiceItsHarnessNeeds_WhereItsRunWorks()
@@ -66,6 +68,56 @@ public sealed class HarnessNeedsTests
         Assert.Contains(why, refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>A tool, the middleware beside it and the policy that is asked before it see the same environment, and its name.</summary>
+    [Fact]
+    public async Task EveryContext_HasTheRunsEnvironment()
+    {
+        var agent = new AgentConfig { Name = "looker" }.WithToolHarness<LookingToolHarness>().UseEnvironment(e => e.NoFiles());
+        await using var runtime = await BuildAsync(Environment("visits"), agent, builder => builder.AddEnvironment("other", Environment("visits")).WithPermissions().WithMiddleware(new LookingMiddleware()));
+
+        await RunAsync(runtime, tool: "Look");
+        await RunAsync(runtime, new() { Name = "other" }, "Look");
+
+        var runs = LookingToolHarness.Seen.ToArray().Chunk(3).ToArray();
+        Assert.Equal(2, runs.Length);
+        foreach (var run in runs)
+        {
+            Assert.Equal(["policy", "hook", "tool"], run.Select(static one => one.Who));
+            Assert.Single(run.Select(static one => (one.Environment, one.Name, one.Id)).Distinct());
+            Assert.NotNull(run[0].Environment);
+            Assert.NotNull(run[0].Id);
+        }
+
+        Assert.Equal(["default", "other"], runs.Select(static run => run[0].Name));
+        Assert.NotEqual(runs[0][0].Id, runs[1][0].Id);
+    }
+
+    [Fact]
+    public async Task WithoutAnEnvironment_AToolIsToldSo_AndTheOthersSeeNone()
+    {
+        IAgentEnvironmentAccess? hook = null;
+        var agent = new AgentConfig { Name = "looker" }.WithNativeFunction(HPDAIFunctionFactory.Create((_, context, _) =>
+        {
+            Assert.False(context.TryGetEnvironment(out _));
+            Assert.Null(context.EnvironmentName);
+            Assert.Null(context.EnvironmentId);
+            var missing = Assert.Throws<AgentEnvironmentException>(() => context.Environment);
+            _counted.Enqueue(missing.Message);
+            return Task.FromResult<object?>("none");
+        }, new HPDAIFunctionFactoryOptions { Name = "Look" }));
+        await using var runtime = await BuildAsync(null, agent, builder => builder.WithMiddleware(new LookingMiddleware(context =>
+        {
+            hook = context.Environment;
+            _counted.Enqueue($"hook {context.EnvironmentName ?? "none"} {context.EnvironmentId ?? "none"}");
+        })));
+
+        await RunAsync(runtime, tool: "Look");
+
+        Assert.Null(hook);
+        Assert.Equal("hook none none", _counted.First());
+        Assert.StartsWith(EnvironmentErrorCodes.Missing + ": This agent has no environment.", _counted.Last(), StringComparison.Ordinal);
+    }
+
     // Without files it needs no sandbox, so this runs everywhere. That it says something about files changes nothing about services.
     private static AgentConfig Agent() => new AgentConfig { Name = "counter" }.WithToolHarness<CountingToolHarness>().UseEnvironment(e => e.NoFiles());
 
@@ -77,19 +129,21 @@ public sealed class HarnessNeedsTests
         return environment;
     }
 
-    private async Task<AgentRuntime> BuildAsync(LocalEnvironment environment, AgentConfig agent, Action<AgentRuntimeBuilder>? configure = null)
+    private async Task<AgentRuntime> BuildAsync(LocalEnvironment? environment, AgentConfig agent, Action<AgentRuntimeBuilder>? configure = null)
     {
         agent.Clients = new ClientsSettings { Chat = TestChatProviderComposition.Chat() };
         var builder = new AgentRuntimeBuilder(TestChatProviderComposition.Create(_client))
-            .WithEventComposition(TestEventApplication.Composition).WithEnvironment(environment).AddAgent("counter", agent);
+            .WithEventComposition(TestEventApplication.Composition).AddAgent("counter", agent);
+        if (environment is not null)
+            builder.WithEnvironment(environment);
         configure?.Invoke(builder);
         return await builder.BuildAsync();
     }
 
-    private async Task RunAsync(AgentRuntime runtime, EnvironmentSettings? run = null)
+    private async Task RunAsync(AgentRuntime runtime, EnvironmentSettings? run = null, string tool = "Count")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        _client.EnqueueToolCall("Count", $"count-{_counted.Count}", []);
+        _client.EnqueueToolCall(tool, $"call-{Interlocked.Increment(ref _calls)}", []);
         _client.EnqueueTextResponse("done");
         await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, runConfig: run is null ? null : new() { Environment = run }, cancellationToken: timeout.Token);
     }
@@ -114,7 +168,41 @@ public sealed class CountingToolHarness
     [AIFunction]
     public async Task<string> Count(FunctionExecutionContext context, CancellationToken cancellationToken)
     {
-        (await context.OpenServiceAsync<HarnessNeedsTests.Counter>(cancellationToken: cancellationToken)).Count();
+        (await context.Environment.OpenServiceAsync<HarnessNeedsTests.Counter>(cancellationToken: cancellationToken)).Count();
         return "counted";
+    }
+}
+
+[UsesEnvironment("counter")]
+public sealed class LookingToolHarness
+{
+    /// <summary>Who looked, and what it saw. One test uses it.</summary>
+    internal static ConcurrentQueue<(string Who, IAgentEnvironmentAccess? Environment, string? Name, string? Id)> Seen { get; } = [];
+
+    [AIFunction]
+    [RequiresPermission(PermissionAuthority = "test.look", PermissionPolicy = typeof(LookingPolicy))]
+    public string Look(FunctionExecutionContext context)
+    {
+        Seen.Enqueue(("tool", context.Environment, context.EnvironmentName, context.EnvironmentId));
+        return "looked";
+    }
+}
+
+[PermissionPolicyDefinition("test.looking-policy")]
+public sealed class LookingPolicy : IPermissionPolicy
+{
+    public ValueTask<PermissionPolicyResult> EvaluateAsync(PreparedPermissionInput input, PermissionEvaluationContext context, CancellationToken cancellationToken)
+    {
+        LookingToolHarness.Seen.Enqueue(("policy", context.Environment, context.EnvironmentName, context.EnvironmentId));
+        return ValueTask.FromResult(new PermissionPolicyResult { Outcome = new PermissionAllow() });
+    }
+}
+
+internal sealed class LookingMiddleware(Action<HookContext>? look = null) : IAgentMiddleware
+{
+    public Task BeforeFunctionAsync(BeforeFunctionContext context, CancellationToken cancellationToken)
+    {
+        (look ?? (static context => LookingToolHarness.Seen.Enqueue(("hook", context.Environment, context.EnvironmentName, context.EnvironmentId))))(context);
+        return Task.CompletedTask;
     }
 }

@@ -170,6 +170,39 @@ public sealed class CheckpointTests : IDisposable
             Fits.Reviews(new() { Epochs = 2, Seed = 1, BatchSize = 8, Checkpoints = c }), Made.Reviews(30, 1), Made.Reviews(10, 2)));
 
     [Fact]
+    public void ACrossFittedNetwork_KeepsItsCheckpointsForTheModelOfAllRows()
+    {
+        var expected = Flipped(null).Fit(Photos);
+        var seen = new ReadsScore();
+        var pipeline = Flipped(Saving("folds")) | (ILearner)seen;
+
+        var model = pipeline.Fit(Photos);
+
+        // The folds neither read nor wrote the folder, and so the same run is found there again.
+        AssertSame(expected, Flipped(Saving("folds")).Fit(Photos));
+        Assert.NotEqual(Scores(model.Apply(Photos)), Scores(seen.Data!));
+        pipeline.Fit(Photos);
+
+        static float[] Scores(IDataHandle data) => [.. Made.Read<float[]>(data, "Score").SelectMany(s => s)];
+    }
+
+    private sealed class ReadsScore : ILearner
+    {
+        public bool LearnsFromLabels => false;
+        public IDataHandle? Data { get; private set; }
+        public IObservable<ProgressEvent> Progress => new ProgressSubject();
+        public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
+
+        public IModel Fit(LearnerInput input, CancellationToken ct = default)
+        {
+            Data = input.TrainData.ToTable(ct: ct);
+            return new Model(new ColumnCopyTransform("Score", "Seen"), new Nothing(), input.TrainData.Schema);
+        }
+    }
+
+    private sealed record Nothing : ILearnedParameters;
+
+    [Fact]
     public void FromAnEarlierModel()
     {
         var old = Flipped(null, epochs: 1, seed: 9).Fit(Photos);

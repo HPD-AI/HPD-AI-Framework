@@ -1065,6 +1065,7 @@ public sealed class RunEvalsTests
     [InlineData(EnvironmentErrorCodes.PartDeclared, RunOutcome.ConfigurationError)]
     [InlineData(EnvironmentErrorCodes.Lost, RunOutcome.EnvironmentLost)]
     [InlineData(EnvironmentErrorCodes.EscapeNotAllowed, RunOutcome.AgentFailed)]
+    [InlineData(EnvironmentErrorCodes.CommandEnded, RunOutcome.AgentFailed)]
     public void Outcome_FollowsTheCodeOfTheEnvironment(string code, RunOutcome outcome)
     {
         var error = new AgentEnvironmentException(code, "why");

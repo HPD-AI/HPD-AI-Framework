@@ -273,7 +273,7 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
                 int? exit = result?.ExitCode;
                 bool clean = failure is null && exit == 0 &&
                     result!.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
-                string message = failure ?? $"exited ({result!.CompletionKind}{(exit is { } c ? $", code {c}" : "")})";
+                string message = failure ?? NotStarted(result!) ?? $"exited ({result!.CompletionKind}{(exit is { } c ? $", code {c}" : "")})";
                 if (output.LastErrors is { Length: > 0 } errors)
                     message = $"{message}: {errors}";
                 // Who reads the end of the pipe can ask why it ended, so that is said first.
@@ -355,9 +355,14 @@ public sealed class SandboxProcessSupervisor : ISandboxProcessMonitor, IAsyncDis
             }
         }
 
+        private static string? NotStarted(ProcessInvocationResult result) => result.CompletionKind is not ProcessCompletionKind.FailedToStart ? null
+            : result.Diagnostics.Select(static one => one.Message).FirstOrDefault(static one => one is not null) ?? "The program could not be started.";
+
         private async Task<bool> SucceedsAsync(IReadOnlyList<string> probe, CancellationToken token)
         {
             var result = await owner._provider.RunAsync(owner.Spec(request, probe, background: false), null, token).ConfigureAwait(false);
+            if (NotStarted(result) is { } why)
+                throw new InvalidOperationException(why);
             return result.ExitCode == 0 && result.CompletionKind is ProcessCompletionKind.Exited or ProcessCompletionKind.Completed;
         }
 

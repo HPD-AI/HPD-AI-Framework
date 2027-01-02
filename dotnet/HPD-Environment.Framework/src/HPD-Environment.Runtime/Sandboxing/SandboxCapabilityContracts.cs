@@ -9,7 +9,7 @@ public sealed record SandboxCapabilitiesQuery
         ProcessIsolationPolicy.Default;
     public SandboxProcessRequirements Process { get; init; } =
         SandboxProcessRequirements.Default;
-    public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
+    public IReadOnlyList<SandboxFolderRequest> Folders { get; init; } = [];
     public ResourceQuotaPolicy Resources { get; init; } =
         ResourceQuotaPolicy.Default;
     public ProviderId? PreferredProvider { get; init; }
@@ -83,14 +83,14 @@ public static class SandboxCapabilityAdmission
         AddInteractiveRequirements(request.Isolation.Interactive, required);
         AddIsolationRequirements(request.Isolation, required);
 
-        if (request.Workspaces.Count > 0)
+        if (request.Folders.Count > 0)
         {
             required.Add(StandardSandboxEnvironmentCapabilities.ContentProjection);
-            foreach (SandboxWorkspaceRequest workspace in
-                     request.Workspaces)
+            foreach (SandboxFolderRequest workspace in
+                     request.Folders)
             {
                 required.UnionWith(
-                    StandardWorkspaceEnvironmentCapabilities.RequiredFor(
+                    StandardFileEnvironmentCapabilities.RequiredFor(
                         workspace.Root.Access,
                         includeSearch: true));
             }

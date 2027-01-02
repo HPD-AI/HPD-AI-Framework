@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using System.Collections.Concurrent;
 using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
@@ -24,8 +25,7 @@ public sealed record DebugTreeOwnership(
     string SessionId,
     string ThreadId,
     string DebugTreeId,
-    string EnvironmentId,
-    long EnvironmentRevision);
+    string EnvironmentId);
 
 public sealed record DebugThreadSnapshot(
     int ThreadId,
@@ -396,7 +396,7 @@ internal sealed class DebugSession : IAsyncDisposable
     public required string SessionId { get; init; }
     public required string RootSessionId { get; init; }
     public string? ParentSessionId { get; init; }
-    public required RuntimeWorkspaceBinding Workspace { get; init; }
+    public required EnvironmentFileAccess Workspace { get; init; }
     public required DebugAdapterStartMethod AdapterStartMethod { get; init; }
     public required DebugProtocolClient Protocol { get; init; }
     public required DebugAdapterStartPlan AdapterPlan { get; init; }

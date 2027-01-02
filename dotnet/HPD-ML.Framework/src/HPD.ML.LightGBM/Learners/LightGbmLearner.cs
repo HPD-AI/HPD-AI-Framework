@@ -10,8 +10,10 @@ using HPD.ML.LightGBM.Native;
 /// Supports binary classification, multiclass, regression, and ranking
 /// via a single class with configurable objective.
 /// </summary>
-public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
+public sealed class LightGbmLearner : IFoldAware, IRequiresColumns, IHasGroups
 {
+    string? IFoldAware.ClassColumn(DataSchema inputSchema) => _options.Objective is LightGbmObjective.Binary or LightGbmObjective.Multiclass ? _labelColumn : null;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly LightGbmOptions _options;
@@ -28,6 +30,15 @@ public sealed class LightGbmLearner : ILearner, IRequiresColumns, IHasGroups
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    /// <summary>
+    /// With one thread of its own, as many as there are processors. With more, or with LightGBM's default of all of them,
+    /// one: together they would ask for many times the processors, and LightGBM with several threads chooses how it adds
+    /// up by what it times, which other work changes. One also inside a LightGBM training, which holds the thread count.
+    /// </summary>
+    int IFoldAware.MostFoldsAtOnce => _options.NumberOfThreads == 1 && !NativeThreads.IsHeld ? int.MaxValue : 1;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
     {

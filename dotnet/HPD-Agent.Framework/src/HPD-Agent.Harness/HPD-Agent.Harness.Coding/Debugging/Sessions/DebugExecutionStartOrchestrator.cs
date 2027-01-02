@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent.Middleware;
 using HPD.Agent;
 using System.Text.Json;
@@ -106,8 +107,7 @@ internal sealed class DebugExecutionStartOrchestrator
         if (request.Runtime.AgentRuntimeRegistrationId != manager.RuntimeId)
             throw new InvalidOperationException("The captured runtime identity does not match its session manager.");
         if (request.Runtime.ProcessExecution is { } processExecution &&
-            (request.ExecutionPlan.EnvironmentId != processExecution.EnvironmentId ||
-             request.ExecutionPlan.EnvironmentRevision != processExecution.EnvironmentRevision))
+            request.ExecutionPlan.EnvironmentId != processExecution.EnvironmentId)
             throw new InvalidOperationException("The debug execution plan does not match the captured runtime Environment.");
         var expectedPermission = request.IsRestart
             ? DebugPermissionClass.Lifecycle
@@ -122,8 +122,7 @@ internal sealed class DebugExecutionStartOrchestrator
         await using var reservation = manager.ReserveTree(
             request.Runtime.SessionId,
             request.Runtime.ThreadId,
-            request.ExecutionPlan.EnvironmentId,
-            request.ExecutionPlan.EnvironmentRevision);
+            request.ExecutionPlan.EnvironmentId);
         var scope = new DebugTreeLookupScope(manager.RuntimeId, request.Runtime.SessionId, request.Runtime.ThreadId);
         var sessionId = Guid.NewGuid().ToString("N");
         var adapterIdentity = PlannedAdapterIdentity(request.ExecutionPlan);
@@ -831,7 +830,7 @@ internal sealed class DebugExecutionStartOrchestrator
         string reason,
         string? description,
         DebugBreakpointHitObservation adapterHitObservation,
-        RuntimeWorkspaceBinding? runtimeWorkspace,
+        EnvironmentFileAccess? runtimeWorkspace,
         IDebugSourcePreviewProvider sourcePreviews)
     {
         try
