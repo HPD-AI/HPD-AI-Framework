@@ -1020,7 +1020,7 @@ async function hiddenPage() {
   }
 }
 
-/** One cut of rows 14 and 15; the bars carry its name, and a failure in it does not take the others with it. */
+/** One cut of rows 14 to 16; the bars carry its name, and a failure in it does not take the others with it. */
 async function outageCase(seconds, signaling, said) {
   const label = `${signaling ? 'media and signaling' : 'media only'}, ${said ? 'with' : 'without'} the online event`;
   try {
@@ -1034,7 +1034,7 @@ async function outageCase(seconds, signaling, said) {
 const cut = (media, signaling) => post(`/net/cut?media=${media}&signaling=${signaling}`);
 
 /**
- * Rows 14 and 15: a call through the relay, whose network is cut for `seconds`, its media and with `signaling` its signaling
+ * Rows 14 to 16: a call through the relay, whose network is cut for `seconds`, its media and with `signaling` its signaling
  * too; with `said` the page hears the browser's offline and online events. Then what arrives again, and when, and on which call.
  */
 async function outage(seconds, signaling, said, label) {
@@ -1075,13 +1075,14 @@ async function outage(seconds, signaling, said, label) {
     const limit = said ? 5000 : 10000;
     // What each of the four has received since the mend: the first picture and the first window with its tone, at each end.
     const arrived = { [`${Name} to HPD picture`]: null, [`${Name} to HPD voice`]: null, [`HPD to ${Name} picture`]: null, [`HPD to ${Name} voice`]: null };
-    // A call that starts over keeps its id: the harness's new probe has a time of its own, and is read from its beginning.
+    // A call that starts over has an id of its own, and the harness a new probe for it, which is read from its beginning.
     let shownFrom = { video: 0, windows: 0 }, server = { camera: 0, windows: 0 }, born = firstBorn;
     for (; Date.now() - mendedAt < 30000 && Object.values(arrived).includes(null); await sleep(150)) {
       const shown = await call.run('status', shownFrom.video, 0, shownFrom.windows);
       shownFrom = { video: shownFrom.video + shown.pictures.video.length, windows: shownFrom.windows + shown.windows.length };
       arrived[`HPD to ${Name} picture`] ??= shown.pictures.video.find(p => p[0] > mendedAt)?.[0] ?? null;
       arrived[`HPD to ${Name} voice`] ??= shown.windows.find(w => w[0] > mendedAt + 200 && w[2] > 1000)?.[0] ?? null;
+      call.pcId = (await call.run('life')).pcId;
       const status = await statusOf(server.camera, server.windows);
       if (!status?.camera) continue;
       if (status.born !== born) {
@@ -1103,7 +1104,7 @@ async function outage(seconds, signaling, said, label) {
     const sameCall = last.born === firstBorn;
     const measured = { backMs, each, sameCall, restartedEvents: restarted, page: life.state, callAtHpd: last.state, failureAtHpd: last.failure };
     const times = `within ${limit / 1000} s of the mend`;
-    if (seconds < 30) {
+    if (seconds < 60) {
       bar(`${label}: the same call goes on, media both ways`, times, measured, backMs !== null && backMs <= limit && sameCall && restarted === 0);
       // Looked for from when the media is back, each second.
       let previous = await bytes(), best = { upKbps: 0, downKbps: 0 }, atMs = { up: null, down: null };
@@ -1333,8 +1334,12 @@ const all = [
   ['14', '25 s without a network', async () => {
     for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(25, signaling, said);
   }],
-  ['15', '60 s without a network', async () => {
-    for (const [signaling, said] of [[false, true], [false, false], [true, true], [true, false]]) await outageCase(60, signaling, said);
+  // Past the 30 s a connection lives without an answer: the call waits for its page (V-S9 design 3.1), for 60 s.
+  ['16', '45 s without a network', async () => {
+    for (const said of [true, false]) await outageCase(45, true, said);
+  }],
+  ['15', '75 s without a network', async () => {
+    for (const said of [true, false]) await outageCase(75, true, said);
   }],
   ...bridgePaths({ Name, WIDTH, HEIGHT, network, open, base: () => base, browser: () => browser })];
 

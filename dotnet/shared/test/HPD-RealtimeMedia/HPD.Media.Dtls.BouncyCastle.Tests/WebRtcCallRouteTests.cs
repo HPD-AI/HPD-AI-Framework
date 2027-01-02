@@ -204,8 +204,10 @@ public sealed class WebRtcCallRouteTests
         WebRtcOfferResponse response = await endpoint.HandleOfferAsync(
             new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp, PcId = "pc_gone", RestartPc = true }, carol);
 
-        Assert.Equal("pc_gone", response.PcId);
-        Assert.True(host.TryGetCall("pc_gone", out Call? hosted));
+        // Nothing shows that the id was this client's: the server makes another.
+        Assert.NotEqual("pc_gone", response.PcId);
+        Assert.NotNull(response.ResumeToken);
+        Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
         Assert.Same(carol, hosted.From);
     }
 

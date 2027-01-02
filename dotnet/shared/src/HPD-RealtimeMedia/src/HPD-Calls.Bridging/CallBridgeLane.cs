@@ -123,6 +123,7 @@ internal sealed class CallBridgeLane
             Ask(toPicture.State);
             loops.Add(FollowReceiverAsync(cancellationToken));
             loops.Add(FollowSenderAsync(cancellationToken));
+            loops.Add(FollowCallAsync(cancellationToken));
             loops.Add(PumpPicturesAsync(cancellationToken));
         }
     }
@@ -239,6 +240,20 @@ internal sealed class CallBridgeLane
             }
 
             on = state.CanReceive;
+        }
+    }
+
+    // A call whose peer is away, and may come back (CallState.Disconnected), leaves no picture standing at the other side. The first one
+    // that arrives again starts it anew.
+    private async Task FollowCallAsync(CancellationToken cancellationToken)
+    {
+        await foreach (CallState state in from.Call.ReadStateChangesAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (state == CallState.Disconnected)
+            {
+                Interlocked.Increment(ref offs);
+                EndPicture();
+            }
         }
     }
 

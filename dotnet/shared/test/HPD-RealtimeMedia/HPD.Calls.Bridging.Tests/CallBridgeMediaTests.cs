@@ -169,6 +169,30 @@ public sealed class CallBridgeMediaTests
         Assert.False(bridge.Completion.IsCompleted);
     }
 
+    [Fact]
+    public async Task APersonWhoIsAway_LeavesNoPictureStanding_AndItComesBackWithThem()
+    {
+        var leases = new Leases();
+        await using var a = new MediaCall("a", leases);
+        await using var b = new MediaCall("b", leases);
+        await using CallBridge bridge = await StartAsync(a, b);
+        a.Camera.Show(1);
+        a.Shared.Show(2);
+        b.Camera.Show(3);
+        await UntilAsync(() => b.Camera.Count == 1 && b.Shared.Count == 1 && a.Camera.Count == 1);
+
+        a.Degrade();
+        await UntilAsync(() => b.Camera.Log is ["1", "ended"] && b.Shared.Log is ["2", "ended"]);
+        Assert.Equal(["3"], a.Camera.Log);
+        Assert.False(bridge.Completion.IsCompleted);
+        Assert.Null(b.End);
+
+        a.Restore();
+        a.Camera.Show(4);
+        a.Shared.Show(5);
+        await UntilAsync(() => b.Camera.Log is ["1", "ended", "4", "began"] && b.Shared.Log is ["2", "ended", "5", "began"]);
+    }
+
     // --- no more than is watched ----------------------------------------------------------------------------------
 
     [Fact]

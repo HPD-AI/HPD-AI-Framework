@@ -45,6 +45,7 @@ public sealed class WebRtcOfferRequest
     /// none. Once a client has sent it, every request for the call needs it.
     /// </summary>
     [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResumeToken { get; init; }
 }
 
@@ -93,6 +94,7 @@ public sealed class WebRtcCandidateRequest
     /// none. Once a client has sent it, every request for the call needs it.
     /// </summary>
     [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResumeToken { get; init; }
 }
 
@@ -124,6 +126,7 @@ public sealed class WebRtcHangUpRequest
     /// none. Once a client has sent it, every request for the call needs it.
     /// </summary>
     [JsonPropertyName("resume_token")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResumeToken { get; init; }
 }
 

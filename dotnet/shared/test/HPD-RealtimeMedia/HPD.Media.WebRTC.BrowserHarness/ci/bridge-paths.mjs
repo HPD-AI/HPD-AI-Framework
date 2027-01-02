@@ -368,17 +368,17 @@ export function bridgePaths(tools) {
 
   // Row 14, in a bridge: the first page's call goes through the relay, whose network is cut.
   async function outage() {
-    for (const said of [true, false]) {
-      const label = `media only, ${said ? 'with' : 'without'} the online event`;
+    for (const [seconds, said] of [[25, true], [45, false]]) {
+      const label = `${seconds} s, media only, ${said ? 'with' : 'without'} the online event`;
       try {
-        await outageCase(said, label);
+        await outageCase(seconds, said, label);
       } catch (error) {
         bar(`${label}: ran`, 'no error', { error: String(error.message ?? error).slice(0, 400) }, false);
       }
     }
   }
 
-  async function outageCase(said, label) {
+  async function outageCase(seconds, said, label) {
     await network();
     await post('/net/cut?media=false&signaling=false');
     const { a, b, close } = await pair({ endpoint: '/shaped/video/sharp/offer' }, { endpoint: '/video/sharp/offer' });
@@ -396,16 +396,20 @@ export function bridgePaths(tools) {
       const baseline = { upKbps: rate(first, second, 'up'), downKbps: rate(first, second, 'down'), acrossKbps: rate(first, second, 'across') };
 
       await post('/net/cut?media=true&signaling=false');
+      const cutAt = Date.now();
       if (said) await a.run('network', false);
       await sleep(5000);
       const dark = await bytes();
-      await sleep(20000);
+      await sleep((seconds - 5) * 1000);
       await a.collect();
       await b.collect();
       const stillDark = await bytes();
-      // The other page goes on getting the last picture once a second.
-      bar(`${label}: nothing reaches the page while it is cut`, '0 bytes of pictures from 5 s on', { down: stillDark.down - dark.down, toTheOther: stillDark.across - dark.across },
-        stillDark.down === dark.down);
+      // A page that already tries with a new connection counts from nothing again.
+      const arrivedInTheDark = stillDark.down >= dark.down ? stillDark.down - dark.down : stillDark.down;
+      const goneAt = await b.trackedAt(0, cutAt);
+      bar(`${label}: the other person does not go on looking at a frozen picture`, 'gone within 10 s', { ms: goneAt === null ? null : goneAt - cutAt }, goneAt !== null && goneAt - cutAt <= 10000);
+      bar(`${label}: nothing reaches the page while it is cut`, '0 bytes of pictures from 5 s on', { down: arrivedInTheDark, toTheOther: stillDark.across - dark.across },
+        arrivedInTheDark === 0);
       await post('/net/cut?media=false&signaling=false');
       const mendedAt = Date.now();
       if (said) await a.run('network', true);
@@ -451,6 +455,6 @@ export function bridgePaths(tools) {
     ['b8', 'bridge: the viewer asks for less, pauses, returns', wishes],
     ['b9', 'bridge: a camera off and on', offAndOn],
     ['b10', 'bridge: a message to one side', message],
-    ['14b', '25 s without a network, in a bridge', outage],
+    ['14b', '25 and 45 s without a network, in a bridge', outage],
   ];
 }
