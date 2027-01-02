@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 
@@ -61,8 +62,10 @@ internal static class TagParser
 /// </summary>
 public sealed class ContextRelevanceEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Context Relevance";
+    public const string MetricName = "context-relevance";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutDocuments(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -108,8 +111,10 @@ public sealed class ContextRelevanceEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class AnswerSimilarityEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Answer Similarity";
+    public const string MetricName = "answer-similarity";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutGroundTruth(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -152,7 +157,7 @@ public sealed class AnswerSimilarityEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class AspectCriticEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Aspect Critic";
+    public const string MetricName = "aspect-critic";
     private readonly string _rubric;
 
     public AspectCriticEvaluator(string rubric) => _rubric = rubric;
@@ -197,8 +202,9 @@ public sealed class AspectCriticEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class GoalAccuracyEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Goal Accuracy";
+    public const string MetricName = "goal-accuracy";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -242,13 +248,14 @@ public sealed class GoalAccuracyEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class TopicAdherenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Topic Adherence";
+    public const string MetricName = "topic-adherence";
     private readonly IReadOnlyList<string> _allowedTopics;
 
     public TopicAdherenceEvaluator(IReadOnlyList<string> allowedTopics)
         => _allowedTopics = allowedTopics;
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -289,12 +296,13 @@ public sealed class TopicAdherenceEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class CustomJudgeEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Custom Judge";
+    public const string MetricName = "custom-judge";
     private readonly string _rubric;
 
     public CustomJudgeEvaluator(string rubric) => _rubric = rubric;
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -333,7 +341,7 @@ public sealed class CustomJudgeEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class TaskSuccessEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Task Success";
+    public const string MetricName = "task-success";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
 
     protected override EvaluationResult CreateEmptyResult()

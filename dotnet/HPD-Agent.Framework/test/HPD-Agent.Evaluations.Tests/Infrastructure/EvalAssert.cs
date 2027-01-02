@@ -28,6 +28,14 @@ internal static class EvalAssert
         return bm;
     }
 
+    /// <summary>Asserts that the result has the metric, and what it says.</summary>
+    public static EvaluationMetric ShouldSay(this EvaluationResult result, string metricName, CheckStatus status)
+    {
+        var metric = result.Metrics.Should().ContainKey(metricName).WhoseValue;
+        metric.GetStatus().Should().Be(status, metric.Reason ?? string.Empty);
+        return metric;
+    }
+
     /// <summary>Asserts the result has a NumericMetric within the given range.</summary>
     public static NumericMetric ShouldHaveNumericMetricInRange(this EvaluationResult result,
         string metricName, double min, double max)

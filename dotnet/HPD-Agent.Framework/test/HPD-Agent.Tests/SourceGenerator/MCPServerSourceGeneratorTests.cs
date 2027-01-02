@@ -28,17 +28,17 @@ public class MCPServerSourceGeneratorTests
             new[] { CSharpSyntaxTree.ParseText(source) },
             new[]
             {
-                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(System.Runtime.CompilerServices.RuntimeHelpers).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(Microsoft.Extensions.AI.AIFunction).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(CollapseAttribute).Assembly.Location), // HPD-Agent assembly (has McpServerAttribute)
-                MetadataReference.CreateFromFile(typeof(System.Collections.Generic.List<>).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(System.Linq.Enumerable).Assembly.Location),
-                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location),
-                MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Collections").Location),
-                MetadataReference.CreateFromFile(typeof(System.Text.Json.JsonSerializer).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(HPD.Agent.MCP.McpCapabilitySourceFactory).Assembly.Location),
-                MetadataReference.CreateFromFile(typeof(System.ComponentModel.DescriptionAttribute).Assembly.Location),
+                SharedReference.To(typeof(object).Assembly.Location),
+                SharedReference.To(typeof(System.Runtime.CompilerServices.RuntimeHelpers).Assembly.Location),
+                SharedReference.To(typeof(Microsoft.Extensions.AI.AIFunction).Assembly.Location),
+                SharedReference.To(typeof(CollapseAttribute).Assembly.Location), // HPD-Agent assembly (has McpServerAttribute)
+                SharedReference.To(typeof(System.Collections.Generic.List<>).Assembly.Location),
+                SharedReference.To(typeof(System.Linq.Enumerable).Assembly.Location),
+                SharedReference.To(System.Reflection.Assembly.Load("System.Runtime").Location),
+                SharedReference.To(System.Reflection.Assembly.Load("System.Collections").Location),
+                SharedReference.To(typeof(System.Text.Json.JsonSerializer).Assembly.Location),
+                SharedReference.To(typeof(HPD.Agent.MCP.McpCapabilitySourceFactory).Assembly.Location),
+                SharedReference.To(typeof(System.ComponentModel.DescriptionAttribute).Assembly.Location),
             },
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 

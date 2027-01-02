@@ -8,6 +8,7 @@ public sealed class SubAgentRunConfigMergeTests
 
     private sealed class Evaluation : IAgentRunEvaluationConfig
     {
+        public bool IsOff => false;
         public IAgentRunEvaluationConfig Snapshot() => this;
     }
 

@@ -75,7 +75,7 @@ public sealed class EventContentPolicyDiagnosticsTests
     {
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "event-policy-diagnostics",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],

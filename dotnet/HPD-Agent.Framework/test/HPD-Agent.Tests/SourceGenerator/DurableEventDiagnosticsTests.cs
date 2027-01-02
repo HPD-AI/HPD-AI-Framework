@@ -40,7 +40,7 @@ public sealed class DurableEventDiagnosticsTests
             """;
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "durable-event-diagnostics",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],
@@ -66,7 +66,7 @@ public sealed class DurableEventDiagnosticsTests
             """;
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "durable-event-diagnostics",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],
@@ -95,7 +95,7 @@ public sealed class DurableEventDiagnosticsTests
             """;
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "required-durable-event",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],
@@ -124,7 +124,7 @@ public sealed class DurableEventDiagnosticsTests
             """;
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))!
             .Split(Path.PathSeparator)
-            .Select(static path => MetadataReference.CreateFromFile(path));
+            .Select(static path => SharedReference.To(path));
         var compilation = CSharpCompilation.Create(
             "excluded-generic-event",
             [CSharpSyntaxTree.ParseText(Contracts), CSharpSyntaxTree.ParseText(source)],

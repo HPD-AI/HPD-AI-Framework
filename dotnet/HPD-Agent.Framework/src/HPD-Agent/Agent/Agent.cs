@@ -3779,7 +3779,8 @@ internal sealed partial class Agent : IAsyncDisposable
                 Security     = effectiveRunConfig.Security,
                 Environment  = EnvironmentSettings.LimitsOf(effectiveRunConfig.Environment),
                 // Also the default one, when the definition says another.
-                Place        = place == RunPlace.Default && RunPlace.OfAgent(Config?.Environment, null) == place ? null : place
+                Place        = place == RunPlace.Default && RunPlace.OfAgent(Config?.Environment, null) == place ? null : place,
+                EvaluationOff = effectiveRunConfig.EvaluationOff ? true : null
             };
             using var providerAccountingScope = accountingBridge?.Collector is { } collector
                 ? ProviderOperationAccountingScope.Push(collector)

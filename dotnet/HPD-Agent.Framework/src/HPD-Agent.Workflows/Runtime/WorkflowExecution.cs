@@ -555,7 +555,8 @@ internal sealed class WorkflowExecution(
         {
             WorkflowId = workflow.Id,
             RunConfigs = data,
-            RunConfigsInCode = entries.Count > 0 && data is null
+            RunConfigsInCode = entries.Count > 0 && data is null,
+            Limits = RunLimits.Current
         };
     }
 

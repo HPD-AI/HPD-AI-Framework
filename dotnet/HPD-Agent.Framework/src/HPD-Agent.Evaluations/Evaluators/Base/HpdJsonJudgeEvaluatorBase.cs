@@ -57,6 +57,9 @@ public abstract class HpdJsonJudgeEvaluatorBase<TRating> : HpdEvaluatorBase
     {
         var result = CreateEmptyResult();
 
+        if (HasNothingToJudge(result, additionalContext))
+            return result;
+
         if (chatConfiguration is null)
         {
             result.AddDiagnosticsToAllMetrics(
@@ -107,6 +110,6 @@ public abstract class HpdJsonJudgeEvaluatorBase<TRating> : HpdEvaluatorBase
 
         PopulateResult(rating, result, judgeResponse, sw.Elapsed);
         result.MarkAllMetricsAsHpdBuiltIn();
-        return result;
+        return Interpreted(result);
     }
 }

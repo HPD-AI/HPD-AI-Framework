@@ -50,7 +50,7 @@ public sealed class HpdBaseScoreStore : IScoreStore
             Source = record.Source.ToString(),
             Policy = record.Policy.ToString(),
             PrimaryScore = PrimaryScore(metric),
-            Passed = IsPassing(record.Result),
+            Passed = record.Result.GetVerdict(),
             ProviderKey = record.ProviderKey,
             ModelId = record.ModelId,
             DatasetId = record.DatasetId,
@@ -572,33 +572,6 @@ public sealed class HpdBaseScoreStore : IScoreStore
                 $"Stored evaluation run '{item.ExecutionName}/{item.ScenarioName}/{item.IterationName}' contains invalid JSON.",
                 ex);
         }
-    }
-
-    private static bool IsPassing(EvaluationResult result)
-    {
-        if (result.Metrics.Count == 0)
-            return false;
-        foreach (EvaluationMetric metric in result.Metrics.Values)
-        {
-            if (metric.Interpretation is { } interpretation)
-            {
-                if (interpretation.Failed)
-                    return false;
-                continue;
-            }
-
-            bool passed = metric switch
-            {
-                BooleanMetric boolean => boolean.Value == true,
-                NumericMetric numeric => numeric.Value is { } value &&
-                                         double.IsFinite(value) &&
-                                         value >= 0.5,
-                _ => false,
-            };
-            if (!passed)
-                return false;
-        }
-        return true;
     }
 
     private static double? PrimaryScore(EvaluationMetric? metric) => metric switch

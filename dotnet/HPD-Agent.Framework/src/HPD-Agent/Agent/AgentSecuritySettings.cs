@@ -56,7 +56,7 @@ public sealed partial record AgentSecuritySettings : ISettingsLayering<AgentSecu
 
     /// <summary>
     /// Refuses a layer that switches off a permission check the layer beneath requires: a decision that waives the check
-    /// (<see cref="PermissionOverride.RequiresPermission"/> false) for a selector whose decision beneath is "requires" would widen what was
+    /// (<see cref="PermissionOverride.RequiresPermission"/> false) for a call whose decision beneath is "requires" would widen what was
     /// narrowed, even though the list keeps every lower item. Anything else continues with member-by-member combination.
     /// </summary>
     AgentSecuritySettings? ISettingsLayering<AgentSecuritySettings>.LayerOver(AgentSecuritySettings lower, string path)
@@ -64,7 +64,8 @@ public sealed partial record AgentSecuritySettings : ISettingsLayering<AgentSecu
         if (!Settings.IsSet(this, "permissionOverrides")) return null;
         foreach (var decision in PermissionOverrides)
         {
-            if (decision.RequiresPermission || PermissionOverrideRegistry.Resolve(lower.PermissionOverrides, decision.Selector) is not true) continue;
+            if (decision.RequiresPermission || PermissionOverrideRegistry.ChecksWithin(lower.PermissionOverrides, decision.Selector)
+                    .All(check => PermissionOverrideRegistry.Resolve(PermissionOverrides, check) is true)) continue;
             throw Settings.Error("override_narrow_violation", path + ".permissionOverrides",
                 $"{path}.permissionOverrides would switch off the permission check for '{decision.Selector.FunctionName ?? decision.Selector.Authority}', which a lower layer requires; a run cannot widen what the agent narrowed.");
         }

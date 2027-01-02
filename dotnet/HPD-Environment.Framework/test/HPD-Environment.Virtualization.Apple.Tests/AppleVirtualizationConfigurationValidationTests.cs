@@ -3,6 +3,7 @@ namespace HPD.Environment.Virtualization.Apple.Tests;
 using System.Diagnostics;
 using System.Text.Json;
 using FluentAssertions;
+using HPD.Environment.Runtime;
 using HPD.Environment.Virtualization.Apple.Protocol;
 using HPD.Environment.Contracts;
 using Xunit;
@@ -258,7 +259,7 @@ public sealed class AppleVirtualizationConfigurationValidationTests
             {
                 if (!_process.HasExited)
                 {
-                    _process.Kill(entireProcessTree: true);
+                    _process.KillTree();
                 }
             }
             finally

@@ -27,5 +27,6 @@
     <Compile Include="../HPD-Agent.Tests/Infrastructure/ScopedPluginTestHelper.cs" Link="ScopedPluginTestHelper.cs" />
     <Compile Include="../HPD-Agent.Tests/Tools/ActionScopedFunctionInvocationTests.cs" Link="ActionScopedFunctionInvocationTests.cs" />
     <Compile Include="../HPD-Agent.Tests/SourceGenerator/HPDToolSourceGeneratorTests.cs" Link="HPDToolSourceGeneratorTests.cs" />
+    <Compile Include="../HPD-Agent.Tests/SourceGenerator/SharedReference.cs" Link="SharedReference.cs" />
   </ItemGroup>
 </Project>

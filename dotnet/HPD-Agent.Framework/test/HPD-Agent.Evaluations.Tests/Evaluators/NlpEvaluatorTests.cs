@@ -19,7 +19,7 @@ public sealed class NlpEvaluatorTests
         var result = await new BleuEvaluator("the cat is on the mat")
             .EvaluateAsync([], Respond("the cat is on the mat"));
 
-        result.ShouldHaveNumericMetricInRange("BLEU", 0.99, 1.0)
+        result.ShouldHaveNumericMetricInRange("bleu", 0.99, 1.0)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -29,7 +29,7 @@ public sealed class NlpEvaluatorTests
         var result = await new GleuEvaluator("the cat is on the mat")
             .EvaluateAsync([], Respond("the cat is on the mat"));
 
-        result.ShouldHaveNumericMetricInRange("GLEU", 0.99, 1.0)
+        result.ShouldHaveNumericMetricInRange("gleu", 0.99, 1.0)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -39,7 +39,7 @@ public sealed class NlpEvaluatorTests
         var result = await new TextF1Evaluator("alpha beta gamma")
             .EvaluateAsync([], Respond("alpha beta delta"));
 
-        result.ShouldHaveNumericMetricInRange("F1", 0.65, 0.68)
+        result.ShouldHaveNumericMetricInRange("text-f1", 0.65, 0.68)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -49,7 +49,7 @@ public sealed class NlpEvaluatorTests
         var result = await new RougeEvaluator("alpha beta gamma delta", RougeVariant.RougeL)
             .EvaluateAsync([], Respond("alpha gamma delta"));
 
-        result.ShouldHaveNumericMetricInRange("ROUGE", 0.74, 0.76)
+        result.ShouldHaveNumericMetricInRange("rouge", 0.74, 0.76)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -59,7 +59,7 @@ public sealed class NlpEvaluatorTests
         var result = await new RougeEvaluator("alpha beta gamma delta", RougeVariant.Rouge2)
             .EvaluateAsync([], Respond("alpha beta delta"));
 
-        result.ShouldHaveNumericMetricInRange("ROUGE", 0.32, 0.34);
+        result.ShouldHaveNumericMetricInRange("rouge", 0.32, 0.34);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class NlpEvaluatorTests
         var result = await new RougeEvaluator("alpha beta gamma", RougeVariant.RougeS)
             .EvaluateAsync([], Respond("alpha gamma beta"));
 
-        result.ShouldHaveNumericMetricInRange("ROUGE", 0.66, 0.67);
+        result.ShouldHaveNumericMetricInRange("rouge", 0.66, 0.67);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class NlpEvaluatorTests
         var result = await new MeteorEvaluator("systems running")
             .EvaluateAsync([], Respond("system run"));
 
-        result.ShouldHaveNumericMetricInRange("METEOR", 0.93, 0.94)
+        result.ShouldHaveNumericMetricInRange("meteor", 0.93, 0.94)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -89,7 +89,7 @@ public sealed class NlpEvaluatorTests
                 "the cat sat on the mat")
             .EvaluateAsync([], Respond("the cat sat on the mat"));
 
-        result.ShouldHaveNumericMetricInRange("METEOR", 0.99, 1.0);
+        result.ShouldHaveNumericMetricInRange("meteor", 0.99, 1.0);
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public sealed class NlpEvaluatorTests
         var scrambled = await new MeteorEvaluator("alpha beta gamma delta")
             .EvaluateAsync([], Respond("delta gamma beta alpha"));
 
-        ordered.ShouldHaveNumericMetricInRange("METEOR", 0.99, 1.0);
-        scrambled.ShouldHaveNumericMetricInRange("METEOR", 0.49, 0.51);
+        ordered.ShouldHaveNumericMetricInRange("meteor", 0.99, 1.0);
+        scrambled.ShouldHaveNumericMetricInRange("meteor", 0.49, 0.51);
     }
 
     [Fact]
@@ -110,6 +110,6 @@ public sealed class NlpEvaluatorTests
         var result = await new MeteorEvaluator("alpha beta")
             .EvaluateAsync([], Respond("gamma delta"));
 
-        result.ShouldHaveNumericMetricInRange("METEOR", 0.0, 0.0);
+        result.ShouldHaveNumericMetricInRange("meteor", 0.0, 0.0);
     }
 }

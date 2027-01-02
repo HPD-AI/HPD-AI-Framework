@@ -23,7 +23,7 @@ public class HPDToolSourceGeneratorTests
         // correctly and GetDeclaredSymbol does not return null due to binding errors.
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
-            .Select(a => MetadataReference.CreateFromFile(a.Location))
+            .Select(a => SharedReference.To(a.Location))
             .ToArray();
 
         var compilation = CSharpCompilation.Create(

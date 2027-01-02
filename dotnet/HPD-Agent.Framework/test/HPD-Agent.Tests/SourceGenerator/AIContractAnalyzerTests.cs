@@ -200,7 +200,7 @@ public sealed class AIContractAnalyzerTests
     {
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location))
+            .Select(static assembly => SharedReference.To(assembly.Location))
             .ToImmutableArray();
 
         return CSharpCompilation.Create(

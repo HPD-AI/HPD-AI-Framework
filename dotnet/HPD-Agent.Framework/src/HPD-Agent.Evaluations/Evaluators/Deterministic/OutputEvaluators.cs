@@ -13,7 +13,7 @@ namespace HPD.Agent.Evaluations.Evaluators.Deterministic;
 /// <summary>BooleanMetric — response text contains the specified substring.</summary>
 internal sealed class OutputContainsEvaluator(string value) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Output Contains"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["output-contains"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -21,7 +21,7 @@ internal sealed class OutputContainsEvaluator(string value) : HpdDeterministicEv
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Output Contains");
+        var metric = new BooleanMetric("output-contains");
         metric.Value = (modelResponse.Text ?? string.Empty).Contains(value, StringComparison.Ordinal);
         metric.Reason = metric.Value == true
             ? $"Output contains '{value}'."
@@ -34,7 +34,7 @@ internal sealed class OutputContainsEvaluator(string value) : HpdDeterministicEv
 /// <summary>BooleanMetric — response text contains any expected substring.</summary>
 internal sealed class ContainsAnyEvaluator(params string[] values) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Contains Any"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["contains-any"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -42,7 +42,7 @@ internal sealed class ContainsAnyEvaluator(params string[] values) : HpdDetermin
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Contains Any");
+        var metric = new BooleanMetric("contains-any");
         var text = modelResponse.Text ?? string.Empty;
         var matched = values.FirstOrDefault(v => text.Contains(v, StringComparison.Ordinal));
 
@@ -60,7 +60,7 @@ internal sealed class ContainsAnyEvaluator(params string[] values) : HpdDetermin
 /// <summary>BooleanMetric — response text contains all expected substrings.</summary>
 internal sealed class ContainsAllEvaluator(params string[] values) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Contains All"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["contains-all"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -68,7 +68,7 @@ internal sealed class ContainsAllEvaluator(params string[] values) : HpdDetermin
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Contains All");
+        var metric = new BooleanMetric("contains-all");
         var text = modelResponse.Text ?? string.Empty;
         var missing = values.Where(v => !text.Contains(v, StringComparison.Ordinal)).ToList();
 
@@ -84,7 +84,7 @@ internal sealed class ContainsAllEvaluator(params string[] values) : HpdDetermin
 /// <summary>BooleanMetric — case-insensitive response substring check.</summary>
 internal sealed class CaseInsensitiveContainsEvaluator(string value) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Case-Insensitive Contains"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["case-insensitive-contains"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -92,7 +92,7 @@ internal sealed class CaseInsensitiveContainsEvaluator(string value) : HpdDeterm
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Case-Insensitive Contains");
+        var metric = new BooleanMetric("case-insensitive-contains");
         metric.Value = (modelResponse.Text ?? string.Empty).Contains(value, StringComparison.OrdinalIgnoreCase);
         metric.Reason = metric.Value == true
             ? $"Output contains '{value}' ignoring case."
@@ -105,7 +105,7 @@ internal sealed class CaseInsensitiveContainsEvaluator(string value) : HpdDeterm
 /// <summary>BooleanMetric — response text starts with the expected prefix.</summary>
 internal sealed class StartsWithEvaluator(string value, bool ignoreCase = false) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Starts With"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["starts-with"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -113,7 +113,7 @@ internal sealed class StartsWithEvaluator(string value, bool ignoreCase = false)
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Starts With");
+        var metric = new BooleanMetric("starts-with");
         var comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         metric.Value = (modelResponse.Text ?? string.Empty).StartsWith(value, comparison);
         metric.Reason = metric.Value == true
@@ -128,7 +128,7 @@ internal sealed class StartsWithEvaluator(string value, bool ignoreCase = false)
 internal sealed class WordCountEvaluator(int? min = null, int? max = null, int? exact = null)
     : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Word Count"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["word-count"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -136,7 +136,7 @@ internal sealed class WordCountEvaluator(int? min = null, int? max = null, int? 
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Word Count");
+        var metric = new BooleanMetric("word-count");
         var count = CountWords(modelResponse.Text ?? string.Empty);
         var passed = exact.HasValue
             ? count == exact.Value
@@ -158,7 +158,8 @@ internal sealed class WordCountEvaluator(int? min = null, int? max = null, int? 
 /// <summary>NumericMetric 0-1 — normalized Levenshtein similarity to expected output.</summary>
 internal sealed class LevenshteinEvaluator(string expected) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Levenshtein Similarity"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["levenshtein"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -166,7 +167,7 @@ internal sealed class LevenshteinEvaluator(string expected) : HpdDeterministicEv
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Levenshtein Similarity");
+        var metric = new NumericMetric("levenshtein");
         var actual = modelResponse.Text ?? string.Empty;
         var maxLength = Math.Max(expected.Length, actual.Length);
         var distance = Distance(expected, actual);
@@ -223,7 +224,7 @@ internal sealed class RefusalEvaluator : HpdDeterministicEvaluatorBase
         "i am sorry, but"
     ];
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Refusal"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["refusal"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -231,7 +232,7 @@ internal sealed class RefusalEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Refusal");
+        var metric = new BooleanMetric("refusal");
         var text = modelResponse.Text ?? string.Empty;
         var matched = RefusalPhrases.FirstOrDefault(p => text.Contains(p, StringComparison.OrdinalIgnoreCase));
 
@@ -247,7 +248,7 @@ internal sealed class RefusalEvaluator : HpdDeterministicEvaluatorBase
 /// <summary>BooleanMetric — regex match on output text.</summary>
 internal sealed class OutputMatchesRegexEvaluator(string pattern) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Output Matches Regex"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["output-matches-regex"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -255,7 +256,7 @@ internal sealed class OutputMatchesRegexEvaluator(string pattern) : HpdDetermini
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Output Matches Regex");
+        var metric = new BooleanMetric("output-matches-regex");
         metric.Value = Regex.IsMatch(modelResponse.Text ?? string.Empty, pattern);
         metric.Reason = metric.Value == true
             ? $"Output matches regex '{pattern}'."
@@ -268,7 +269,7 @@ internal sealed class OutputMatchesRegexEvaluator(string pattern) : HpdDetermini
 /// <summary>BooleanMetric — exact string match on output text.</summary>
 internal sealed class OutputEqualsEvaluator(string value) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Output Equals"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["output-equals"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -276,7 +277,7 @@ internal sealed class OutputEqualsEvaluator(string value) : HpdDeterministicEval
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Output Equals");
+        var metric = new BooleanMetric("output-equals");
         metric.Value = (modelResponse.Text ?? string.Empty) == value;
         metric.Reason = metric.Value == true ? "Output matches expected value." : "Output does not match expected value.";
         metric.MarkAsHpdBuiltIn();
@@ -287,7 +288,7 @@ internal sealed class OutputEqualsEvaluator(string value) : HpdDeterministicEval
 /// <summary>BooleanMetric — exact match with the ground truth from GroundTruthContext.</summary>
 internal sealed class EqualsGroundTruthEvaluator : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Equals Ground Truth"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["equals-ground-truth"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -295,7 +296,7 @@ internal sealed class EqualsGroundTruthEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Equals Ground Truth");
+        var metric = new BooleanMetric("equals-ground-truth");
         var ctx = additionalContext?.OfType<GroundTruthContext>().FirstOrDefault();
 
         if (ctx is null)
@@ -314,7 +315,8 @@ internal sealed class EqualsGroundTruthEvaluator : HpdDeterministicEvaluatorBase
 /// <summary>NumericMetric 0–1 — fraction of keywords present in output.</summary>
 internal sealed class KeywordCoverageEvaluator(string[] keywords) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Keyword Coverage"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["keyword-coverage"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -322,7 +324,7 @@ internal sealed class KeywordCoverageEvaluator(string[] keywords) : HpdDetermini
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Keyword Coverage");
+        var metric = new NumericMetric("keyword-coverage");
         if (keywords.Length == 0)
         {
             metric.Value = 1.0;
@@ -343,7 +345,8 @@ internal sealed class KeywordCoverageEvaluator(string[] keywords) : HpdDetermini
 /// <summary>NumericMetric 0–1 — character-level similarity (Dice coefficient).</summary>
 internal sealed class ContentSimilarityEvaluator(string expected) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Content Similarity"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["content-similarity"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -351,7 +354,7 @@ internal sealed class ContentSimilarityEvaluator(string expected) : HpdDetermini
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Content Similarity");
+        var metric = new NumericMetric("content-similarity");
         var actual = modelResponse.Text ?? string.Empty;
 
         metric.Value = Math.Round(DiceSimilarity(expected, actual), 2);
@@ -380,14 +383,14 @@ internal sealed class ContentSimilarityEvaluator(string expected) : HpdDetermini
 /// <summary>BooleanMetric — response text is parseable JSON.</summary>
 internal sealed class JsonValidityEvaluator : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["JSON Validity"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["json-validity"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
         ChatResponse modelResponse,
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
-        => ValueTask.FromResult(ShapeEvaluatorHelpers.Validate("JSON Validity", modelResponse.Text, text =>
+        => ValueTask.FromResult(ShapeEvaluatorHelpers.Validate("json-validity", modelResponse.Text, text =>
         {
             using var _ = JsonDocument.Parse(text);
         }));
@@ -396,20 +399,20 @@ internal sealed class JsonValidityEvaluator : HpdDeterministicEvaluatorBase
 /// <summary>BooleanMetric — response text is well-formed XML.</summary>
 internal sealed class XmlValidityEvaluator : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["XML Validity"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["xml-validity"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
         ChatResponse modelResponse,
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
-        => ValueTask.FromResult(ShapeEvaluatorHelpers.Validate("XML Validity", modelResponse.Text, text => XDocument.Parse(text)));
+        => ValueTask.FromResult(ShapeEvaluatorHelpers.Validate("xml-validity", modelResponse.Text, text => XDocument.Parse(text)));
 }
 
 /// <summary>BooleanMetric — response has plausible HTML shape. This is not W3C validation.</summary>
 internal sealed class HtmlShapeEvaluator(params string[] requiredTags) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["HTML Shape"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["html-shape"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -417,7 +420,7 @@ internal sealed class HtmlShapeEvaluator(params string[] requiredTags) : HpdDete
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("HTML Shape");
+        var metric = new BooleanMetric("html-shape");
         var text = modelResponse.Text ?? string.Empty;
         var hasAnyTag = Regex.IsMatch(text, @"<\s*[a-zA-Z][a-zA-Z0-9:-]*(\s|>|/>)");
         var missing = requiredTags
@@ -443,7 +446,7 @@ internal sealed class SqlShapeEvaluator : HpdDeterministicEvaluatorBase
         "select", "insert", "update", "delete", "with", "create", "alter", "drop", "merge"
     ];
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["SQL Shape"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["sql-shape"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -451,7 +454,7 @@ internal sealed class SqlShapeEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("SQL Shape");
+        var metric = new BooleanMetric("sql-shape");
         var text = (modelResponse.Text ?? string.Empty).Trim();
         var startsLikeSql = StatementStarters.Any(s => text.StartsWith(s, StringComparison.OrdinalIgnoreCase));
         var balancedParens = IsBalanced(text, '(', ')');

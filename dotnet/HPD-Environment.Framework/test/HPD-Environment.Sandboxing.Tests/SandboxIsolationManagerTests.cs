@@ -137,7 +137,7 @@ public sealed class SandboxIsolationManagerTests
         foreach (var (name, value) in command.Environment)
             start.Environment[name] = value;
         using var process = Process.Start(start)!;
-        using var ended = cancellationToken.Register(() => process.Kill(entireProcessTree: true));
+        using var ended = cancellationToken.Register(() => process.KillTree());
         var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
         string output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();

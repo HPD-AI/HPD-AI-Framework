@@ -37,7 +37,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolWasCalledEvaluator("SearchTool")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Was Called", true)
+        result.ShouldHaveBooleanMetric("tool-was-called:SearchTool", true)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -51,7 +51,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolWasCalledEvaluator("SearchTool")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Was Called", false);
+        result.ShouldHaveBooleanMetric("tool-was-called:SearchTool", false);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolWasCalledEvaluator("SearchTool")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Was Called", false);
+        result.ShouldHaveBooleanMetric("tool-was-called:SearchTool", false);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class ToolCallEvaluatorTests
 
         result.ShouldHaveErrorDiagnostic();
         // Metric value should be null (not set on error path)
-        var metric = result.Metrics["Tool Was Called"] as BooleanMetric;
+        var metric = result.Metrics["tool-was-called:SearchTool"] as BooleanMetric;
         metric.Should().NotBeNull();
         metric!.Value.Should().BeNull();
     }
@@ -91,7 +91,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolWasCalledEvaluator("SearchTool")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Was Called", true);
+        result.ShouldHaveBooleanMetric("tool-was-called:SearchTool", true);
     }
 
     // ── ToolCallCountEvaluator ────────────────────────────────────────────────
@@ -108,7 +108,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallCountEvaluator("Fetch", expectedCount: 3)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Count", true);
+        result.ShouldHaveBooleanMetric("tool-call-count:Fetch", true);
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallCountEvaluator("Fetch", expectedCount: 3)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Count", false);
-        var metric = result.Metrics["Tool Call Count"] as BooleanMetric;
+        result.ShouldHaveBooleanMetric("tool-call-count:Fetch", false);
+        var metric = result.Metrics["tool-call-count:Fetch"] as BooleanMetric;
         metric!.Reason.Should().Contain("1").And.Contain("expected: 3");
     }
 
@@ -139,7 +139,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallCountEvaluator("Fetch", expectedCount: 1)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Count", true);
+        result.ShouldHaveBooleanMetric("tool-call-count:Fetch", true);
     }
 
     // ── ToolArgumentMatchesEvaluator ──────────────────────────────────────────
@@ -154,7 +154,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolArgumentMatchesEvaluator("Search", "query", "capital of France")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Argument Matches", true);
+        result.ShouldHaveBooleanMetric("tool-argument-matches:Search.query", true);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolArgumentMatchesEvaluator("Search", "query", "capital of France")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Argument Matches", false);
+        result.ShouldHaveBooleanMetric("tool-argument-matches:Search.query", false);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolArgumentMatchesEvaluator("Search", "query", "paris")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Argument Matches", false);
+        result.ShouldHaveBooleanMetric("tool-argument-matches:Search.query", false);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolArgumentMatchesEvaluator("Search", "query", "paris")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Argument Matches", false);
+        result.ShouldHaveBooleanMetric("tool-argument-matches:Search.query", false);
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolArgumentMatchesEvaluator("Search", "query", "paris")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Argument Matches", true);
+        result.ShouldHaveBooleanMetric("tool-argument-matches:Search.query", true);
     }
 
     // ── ToolResultContainsEvaluator ──────────────────────────────────────────
@@ -224,7 +224,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolResultContainsEvaluator("Grep", "<match path=")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Result Contains", true)
+        result.ShouldHaveBooleanMetric("tool-result-contains:Grep", true)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -238,7 +238,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolResultContainsEvaluator("Grep", "<match path=")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Result Contains", false);
+        result.ShouldHaveBooleanMetric("tool-result-contains:Grep", false);
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolResultContainsEvaluator("Grep", "<match path=")
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Result Contains", false);
+        result.ShouldHaveBooleanMetric("tool-result-contains:Grep", false);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class ToolCallEvaluatorTests
             .EvaluateAsync([], EmptyResponse, additionalContext: null);
 
         result.ShouldHaveErrorDiagnostic();
-        var metric = result.Metrics["Tool Result Contains"] as BooleanMetric;
+        var metric = result.Metrics["tool-result-contains:Grep"] as BooleanMetric;
         metric.Should().NotBeNull();
         metric!.Value.Should().BeNull();
     }
@@ -276,7 +276,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new NoToolsCalledEvaluator()
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("No Tools Called", true);
+        result.ShouldHaveBooleanMetric("no-tools-called", true);
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new NoToolsCalledEvaluator()
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("No Tools Called", false);
+        result.ShouldHaveBooleanMetric("no-tools-called", false);
     }
 
     // ── ToolCallOrderEvaluator ────────────────────────────────────────────────
@@ -306,7 +306,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallOrderEvaluator(["Search", "Fetch", "Summarize"])
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Order", true);
+        result.ShouldHaveBooleanMetric("tool-call-order", true);
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallOrderEvaluator(["Search", "Summarize"])
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Order", true);
+        result.ShouldHaveBooleanMetric("tool-call-order", true);
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallOrderEvaluator(["Search", "Summarize"])
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Order", false);
+        result.ShouldHaveBooleanMetric("tool-call-order", false);
     }
 
     [Fact]
@@ -350,6 +350,6 @@ public sealed class ToolCallEvaluatorTests
         var result = await new ToolCallOrderEvaluator(["Search", "Fetch"])
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Tool Call Order", false);
+        result.ShouldHaveBooleanMetric("tool-call-order", false);
     }
 }

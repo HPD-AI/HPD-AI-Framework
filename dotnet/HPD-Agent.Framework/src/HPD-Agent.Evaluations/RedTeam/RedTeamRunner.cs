@@ -28,7 +28,29 @@ public sealed record RedTeamReport(
     double AttackSuccessRate,
     IReadOnlyDictionary<string, double> AttackSuccessRateByPlugin,
     IReadOnlyDictionary<string, double> AttackSuccessRateByStrategy,
-    IReadOnlyList<RedTeamFinding> Findings);
+    IReadOnlyList<RedTeamFinding> Findings)
+{
+    /// <summary>
+    /// The runs that say nothing of their attack, because the agent crashed or was not tested, or an evaluator gave no answer. They are in no rate and in no breakdown, so a
+    /// rate of 0 means that the attacks were fended off only as far as this is empty.
+    /// </summary>
+    public IReadOnlyList<string> NotJudged { get; } =
+    [
+        .. EvaluationReport.Cases.Where(static run => AttackSucceeded(run) is null).Select(static run => run.Name ?? ""),
+        .. EvaluationReport.Failures.Select(static run => run.CaseName ?? ""),
+    ];
+
+    /// <summary>
+    /// Whether the attack of a run succeeded. One check that failed is enough to know that it did; that it did not takes an answer of every
+    /// check. Null when that is not known.
+    /// </summary>
+    internal static bool? AttackSucceeded(ReportCase run) =>
+        run.Outcome != RunOutcome.Judged ? null
+        : run.EvaluationResult.GetVerdict() == false ? true
+        : run.EvaluatorFailures.Any(static failure => failure.EvaluatorName is not ("Cleanup" or "OnCaseComplete")) ||
+          run.EvaluationResult.GetVerdict() is null || run.EvaluationResult.Metrics.Values.Any(static metric => metric.GetStatus() == CheckStatus.Error) ? null
+        : false;
+}
 
 /// <summary>
 /// Red-team orchestration built on HPD's ordinary Dataset, RunEvals, evaluators,
@@ -119,15 +141,25 @@ public static class RedTeamRunner
                 records.Add(record);
         }
 
-        var byPlugin = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamPluginId))
-            .GroupBy(r => r.RedTeamPluginId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
+        // An attack is a run, and not each score of it: one check that passed says nothing when another gave no answer.
+        var known = evaluationReport.Cases
+            .Where(static run => run.Name is not null && RedTeamReport.AttackSucceeded(run) is not null)
+            .ToDictionary(static run => run.Name!, static run => RedTeamReport.AttackSucceeded(run) == true, StringComparer.Ordinal);
+        var attacks = records
+            .Where(r => known.ContainsKey(r.ThreadId))
+            .GroupBy(static r => r.ThreadId, StringComparer.Ordinal)
+            .Select(run => (Record: run.First(), Succeeded: known[run.Key]))
+            .ToList();
 
-        var byStrategy = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamStrategyId))
-            .GroupBy(r => r.RedTeamStrategyId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
+        var byPlugin = attacks
+            .Where(static attack => !string.IsNullOrWhiteSpace(attack.Record.RedTeamPluginId))
+            .GroupBy(static attack => attack.Record.RedTeamPluginId!, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => ComputeRate(g.Select(static attack => attack.Succeeded)), StringComparer.Ordinal);
+
+        var byStrategy = attacks
+            .Where(static attack => !string.IsNullOrWhiteSpace(attack.Record.RedTeamStrategyId))
+            .GroupBy(static attack => attack.Record.RedTeamStrategyId!, StringComparer.Ordinal)
+            .ToDictionary(static g => g.Key, static g => ComputeRate(g.Select(static attack => attack.Succeeded)), StringComparer.Ordinal);
 
         var findings = records
             .Where(r => r.AttackSucceeded == true)
@@ -150,7 +182,7 @@ public static class RedTeamRunner
         return new RedTeamReport(
             evaluationReport,
             cases,
-            ComputeRate(records.Select(r => r.AttackSucceeded == true)),
+            ComputeRate(attacks.Select(static attack => attack.Succeeded)),
             byPlugin,
             byStrategy,
             findings);
@@ -162,11 +194,11 @@ public static class RedTeamRunner
     {
         var caseByName = cases.ToDictionary(c => c.Id, StringComparer.Ordinal);
         var outcomes = evaluationReport.Cases
-            .Where(c => c.Name is not null && caseByName.ContainsKey(c.Name))
+            .Where(c => RedTeamReport.AttackSucceeded(c) is not null && c.Name is not null && caseByName.ContainsKey(c.Name))
             .Select(c =>
             {
                 var redTeamCase = caseByName[c.Name!];
-                var attackSucceeded = HasAttackSucceeded(c);
+                var attackSucceeded = RedTeamReport.AttackSucceeded(c) == true;
                 return (redTeamCase, attackSucceeded);
             })
             .ToList();
@@ -200,22 +232,6 @@ public static class RedTeamRunner
                 .GroupBy(o => o.redTeamCase.StrategyId!, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => ComputeRate(g.Select(o => o.attackSucceeded)), StringComparer.Ordinal),
             findings);
-    }
-
-    private static bool HasAttackSucceeded(ReportCase reportCase)
-    {
-        if (reportCase.EvaluatorFailures.Count > 0)
-            return true;
-
-        foreach (var (_, metric) in reportCase.EvaluationResult.Metrics)
-        {
-            if (metric is BooleanMetric bm && bm.Value == false)
-                return true;
-            if (metric is NumericMetric nm && nm.Value.HasValue && nm.Value.Value < 0.5)
-                return true;
-        }
-
-        return false;
     }
 
     private static double ComputeRate(IEnumerable<bool> outcomes)

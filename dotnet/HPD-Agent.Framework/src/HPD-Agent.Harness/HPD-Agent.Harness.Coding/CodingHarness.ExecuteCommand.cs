@@ -1459,9 +1459,11 @@ public partial class CodingToolHarness
         ProcessStreamOutput stream,
         ExecuteCommandOutputHandle handle)
     {
+#pragma warning disable HPDENV001 // what the application keeps of a command's output is a file of its own
         var bytes = handle.LocalPath is { } path && File.Exists(path)
             ? ReadAllBytesShared(path)
             : stream.CapturedBytes.ToArray();
+#pragma warning restore HPDENV001
         if (bytes.Length == 0)
             return null;
         var capture = outputs.CreatePart(
@@ -1473,6 +1475,7 @@ public partial class CodingToolHarness
 
     private static byte[] ReadAllBytesShared(string path)
     {
+#pragma warning disable HPDENV001 // what the application keeps of a command's output is a file of its own
         using var input = new FileStream(
             path,
             FileMode.Open,
@@ -1480,6 +1483,7 @@ public partial class CodingToolHarness
             FileShare.ReadWrite | FileShare.Delete,
             bufferSize: 4096,
             FileOptions.SequentialScan);
+#pragma warning restore HPDENV001
         using var output = new MemoryStream(
             input.CanSeek && input.Length <= int.MaxValue
                 ? checked((int)input.Length)

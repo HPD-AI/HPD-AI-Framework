@@ -276,6 +276,9 @@ public static class EnvironmentErrorCodes
     /// <summary>The sandbox or desktop a run worked in ended before the run did.</summary>
     public const string Lost = "environment_lost";
 
+    /// <summary>The environment or a sandbox in it did not start, or does not answer any more.</summary>
+    public const string StartFailed = "environment_start_failed";
+
     /// <summary>A command ended while something was still expected of it.</summary>
     public const string CommandEnded = "environment_command_ended";
 

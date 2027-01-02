@@ -288,7 +288,7 @@ public sealed class InMemoryScoreStoreTests
     public async Task GetPassRate_ExplicitMetricInterpretation_OverridesNumericFallback()
     {
         var store = new InMemoryScoreStore();
-        var risk = new NumericMetric("Content Harm")
+        var risk = new NumericMetric("content-harm")
         {
             Value = 1.0,
             Interpretation = new EvaluationMetricInterpretation(
@@ -473,7 +473,7 @@ public sealed class InMemoryScoreStoreTests
             Id = "r1",
             EvaluatorName = "TurnRiskEvaluator",
             EvaluatorVersion = "1.0.0",
-            Result = new EvaluationResult(new NumericMetric("Turn Risk") { Value = 7.0 }),
+            Result = new EvaluationResult(new NumericMetric("turn-risk") { Value = 7.0 }),
             Source = EvaluationSource.Live,
             SessionId = "sess-1",
             ThreadId = "thread-1",
@@ -489,7 +489,7 @@ public sealed class InMemoryScoreStoreTests
             Id = "a1",
             EvaluatorName = "TurnAutonomyEvaluator",
             EvaluatorVersion = "1.0.0",
-            Result = new EvaluationResult(new NumericMetric("Turn Autonomy") { Value = 8.0 }),
+            Result = new EvaluationResult(new NumericMetric("turn-autonomy") { Value = 8.0 }),
             Source = EvaluationSource.Live,
             SessionId = "sess-1",
             ThreadId = "thread-1",

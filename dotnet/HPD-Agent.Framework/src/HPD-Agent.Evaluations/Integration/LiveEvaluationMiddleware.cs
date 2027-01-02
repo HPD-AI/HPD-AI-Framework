@@ -95,9 +95,9 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
     internal EvaluationJudgeRunConfig? GlobalJudgeConfig { get; set; }
 
     /// <summary>
-    /// Optional annotation queue. When set, turns whose evaluator score falls below
-    /// <see cref="AnnotationQueueOptions.AutoQueueBelowScore"/> are automatically
-    /// enqueued and an <see cref="AnnotationRequestedEvent"/> is emitted.
+    /// Optional annotation queue. With <see cref="AnnotationQueueOptions.QueueFailed"/>
+    /// a turn that an evaluator says did not pass is enqueued, and an
+    /// <see cref="AnnotationRequestedEvent"/> is emitted.
     /// </summary>
     internal AnnotationQueue? AnnotationQueue { get; set; }
 
@@ -270,24 +270,18 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         double effectiveSamplingRate,
         CancellationToken ct)
     {
-        var evaluatorName = registration.Evaluator.GetType().Name;
+        var evaluatorName = EvaluationExecutionHelpers.NameOf(registration.Evaluator);
         var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(registration.Evaluator);
 
         // Build additional context including TurnEvaluationContextWrapper
-        var additionalContext = new List<EvaluationContext>
-        {
-            new TurnEvaluationContextWrapper(turnCtx),
-        };
-        if (conversationHistory.Count > 0)
-        {
-            additionalContext.Add(new ConversationHistoryContext(conversationHistory));
-        }
+        var additionalContext = EvaluationExecutionHelpers.ContextOf(turnCtx, conversationHistory);
+        if (!EvaluationExecutionHelpers.Applies(registration.Evaluator, additionalContext))
+            return;
 
         // Resolve judge ChatConfiguration if needed
         ChatConfiguration? chatConfig = null;
         IEvaluationJudgeClientSession? judgeSession = null;
-        if (registration.Evaluator is not HpdDeterministicEvaluatorBase &&
-            registration.Evaluator is not TaskOracleEvaluator)
+        if (EvaluationExecutionHelpers.NeedsJudge(registration.Evaluator))
         {
             var judgeConfig = runtime.RunConfig.GetEvalJudgeConfigOverride() ??
                 registration.JudgeConfig ??
@@ -412,16 +406,14 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             EvaluatorDuration = evaluatorDuration,
         }, ct).ConfigureAwait(false);
 
-        // Annotation queue: if a queue is configured and the score falls below the threshold,
-        // enqueue the turn for human review and emit AnnotationRequestedEvent.
-        if (AnnotationQueue is not null)
+        // A person looks at what did not pass, when the queue asks for it.
+        if (AnnotationQueue is not null && result.GetVerdict() == false)
         {
-            double? primaryScore = GetPrimaryScore(result);
-            if (primaryScore.HasValue)
+            if (GetPrimaryScore(result) is { } primaryScore)
             {
-                var annotationId = AnnotationQueue.TryEnqueueFromScore(
+                var annotationId = AnnotationQueue.TryEnqueueFailed(
                     turnCtx.SessionId, turnCtx.ThreadId, turnCtx.TurnIndex,
-                    evaluatorName, primaryScore.Value);
+                    evaluatorName, primaryScore);
 
                 if (annotationId is not null)
                 {
@@ -437,7 +429,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
                             ThreadId = turnCtx.ThreadId,
                             TurnIndex = turnCtx.TurnIndex,
                             TriggerEvaluatorName = evaluatorName,
-                            TriggerScore = primaryScore.Value,
+                            TriggerScore = primaryScore,
                         },
                         runtime,
                         CancellationToken.None);
@@ -448,22 +440,17 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         // For MustAlwaysPass evaluators, check for failures and emit EvalPolicyViolationEvent
         if (registration.Policy == EvalPolicy.MustAlwaysPass)
         {
-            foreach (var (metricName, metric) in result.Metrics)
+            foreach (var (metricName, _) in result.Violations())
             {
-                bool failed = EvaluationExecutionHelpers.IsFailingMetric(metric);
-
-                if (failed)
+                await runtime.PublishAsync(new EvalPolicyViolationEvent
                 {
-                    await runtime.PublishAsync(new EvalPolicyViolationEvent
-                    {
-                        EvaluatorName = evaluatorName,
-                        MetricName = metricName,
-                        SessionId = turnCtx.SessionId,
-                        ThreadId = turnCtx.ThreadId,
-                        TurnIndex = turnCtx.TurnIndex,
-                        Result = result,
-                    }, ct).ConfigureAwait(false);
-                }
+                    EvaluatorName = evaluatorName,
+                    MetricName = metricName,
+                    SessionId = turnCtx.SessionId,
+                    ThreadId = turnCtx.ThreadId,
+                    TurnIndex = turnCtx.TurnIndex,
+                    Result = result,
+                }, ct).ConfigureAwait(false);
             }
         }
     }
@@ -488,17 +475,12 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             registrations.Add(new EvaluatorRegistration(
                 evaluator,
                 SamplingRate: 1.0,
-                Policy: ResolveDefaultPolicy(evaluator),
+                Policy: EvaluatorCatalog.GetDefaultPolicy(evaluator),
                 JudgeConfig: null));
         }
 
         return registrations;
     }
-
-    private static EvalPolicy ResolveDefaultPolicy(IEvaluator evaluator)
-        => evaluator is HpdDeterministicEvaluatorBase
-            ? EvalPolicy.MustAlwaysPass
-            : EvalPolicy.TrackTrend;
 
     private async Task WaitForAnnotationResponseAsync(
         string annotationId,

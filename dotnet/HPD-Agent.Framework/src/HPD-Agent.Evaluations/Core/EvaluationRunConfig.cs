@@ -8,7 +8,7 @@ public sealed class EvaluationRunConfig : IAgentRunEvaluationConfig
 {
     private double? _samplingRate;
 
-    /// <summary>Gets or sets whether live evaluation is enabled for this run.</summary>
+    /// <summary>Gets or sets whether live evaluation is enabled for this run. Turned off, it is off for everything the run causes too: subagents, workflows and background work.</summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>Gets or sets a sampling override from zero through one.</summary>
@@ -32,6 +32,9 @@ public sealed class EvaluationRunConfig : IAgentRunEvaluationConfig
     internal EvaluationSuppressionReason SuppressionReason { get; set; }
 
     internal EvaluationExecutionState ExecutionState { get; set; } = new();
+
+    /// <inheritdoc />
+    public bool IsOff => !Enabled || SuppressionReason != EvaluationSuppressionReason.None;
 
     /// <inheritdoc />
     public IAgentRunEvaluationConfig Snapshot() => new EvaluationRunConfig

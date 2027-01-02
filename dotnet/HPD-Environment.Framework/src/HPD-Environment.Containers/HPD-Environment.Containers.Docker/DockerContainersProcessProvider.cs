@@ -1008,7 +1008,10 @@ internal sealed class DockerContainersProcessOperation :
             {
             }
         }
-        process.Kill(entireProcessTree: Spec.Policy.StopProcessTree);
+        if (Spec.Policy.StopProcessTree)
+            process.KillTree();
+        else
+            process.Kill();
     }
 
     /// <summary>Stops the process where it runs. Its command line at the engine then ends by itself.</summary>
@@ -1023,7 +1026,7 @@ internal sealed class DockerContainersProcessOperation :
         catch
         {
             if (request.Kind != StopKind.Graceful && !process.HasExited)
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             throw;
         }
 
@@ -1038,7 +1041,7 @@ internal sealed class DockerContainersProcessOperation :
         }
         catch (TimeoutException)
         {
-            process.Kill(entireProcessTree: true);
+            process.KillTree();
         }
     }
 
@@ -1129,7 +1132,7 @@ internal sealed class DockerContainersProcessOperation :
                         CancellationToken.None)
                     .ConfigureAwait(false);
             if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             using var deadline =
                 new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await process.WaitForExitAsync(deadline.Token)
@@ -1241,7 +1244,7 @@ internal sealed class DockerContainersProcessOperation :
                 }
             }
             if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             await process.WaitForExitAsync().ConfigureAwait(false);
             await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
         }

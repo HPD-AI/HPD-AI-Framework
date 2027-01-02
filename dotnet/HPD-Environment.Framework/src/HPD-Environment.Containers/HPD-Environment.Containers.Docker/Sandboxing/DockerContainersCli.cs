@@ -102,7 +102,7 @@ internal static class DockerContainersCli
         {
             try
             {
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             }
             catch
             {
@@ -184,7 +184,7 @@ internal static class DockerContainersCli
             }
             catch (Exception error) when (error is IOException or TimeoutException)
             {
-                try { process.Kill(entireProcessTree: true); }
+                try { process.KillTree(); }
                 catch (InvalidOperationException) { }
             }
             finally

@@ -172,7 +172,7 @@ public sealed class AIContractShapeDiagnosticsTests
     {
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location))
+            .Select(static assembly => SharedReference.To(assembly.Location))
             .ToImmutableArray();
         var compilation = CSharpCompilation.Create(
             "AIContractShapeDiagnosticsTests",

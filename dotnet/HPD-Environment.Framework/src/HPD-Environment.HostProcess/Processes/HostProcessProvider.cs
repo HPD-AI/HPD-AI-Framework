@@ -797,7 +797,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         if (request.Kind is StopKind.Kill)
         {
-            process.Kill(entireProcessTree: _spec.Policy.StopProcessTree);
+            Kill(process);
             return;
         }
 
@@ -828,7 +828,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 if (OperatingSystem.IsWindows() && _restricted is { } restricted)
                     restricted.StopProcessTree();
                 else
-                    process.Kill(entireProcessTree: _spec.Policy.StopProcessTree);
+                    Kill(process);
             }
         }
         finally
@@ -875,7 +875,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
         else if (_process is { HasExited: false } process)
         {
-            process.Kill(entireProcessTree: true);
+            process.KillTree();
         }
 
         // What waits for its end still uses it.
@@ -1162,6 +1162,14 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         _process ?? throw new InvalidOperationException(
             "The Host Process has not started.");
 
+    private void Kill(Process process)
+    {
+        if (_spec.Policy.StopProcessTree)
+            process.KillTree();
+        else
+            process.Kill();
+    }
+
     private void TryKill(Process process)
     {
         if (OperatingSystem.IsWindows() && _restricted is { } child)
@@ -1172,7 +1180,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         try
         {
             if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
         }
         catch (InvalidOperationException)
         {
@@ -1199,7 +1207,7 @@ internal static partial class UnixSignals
         var target = pid;
         for (var depth = 0; depth < 4 && Comm(target) == "bwrap"; depth++)
         {
-            var children = Children(target);
+            var children = ProcessFamily.Children(target);
             if (children.Count != 1) return target;
             target = children[0];
         }
@@ -1211,25 +1219,6 @@ internal static partial class UnixSignals
         try { return File.ReadAllText($"/proc/{pid}/comm").Trim(); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
-    }
-
-    internal static List<int> Children(int pid)
-    {
-        var children = new List<int>();
-        foreach (var directory in Directory.EnumerateDirectories("/proc"))
-        {
-            if (!int.TryParse(Path.GetFileName(directory), out var candidate)) continue;
-            try
-            {
-                // /proc/<pid>/stat: "pid (comm) state ppid ..."; comm may hold spaces and parentheses.
-                var stat = File.ReadAllText(Path.Combine(directory, "stat"));
-                var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
-                if (fields.Length > 1 && int.TryParse(fields[1], out var parent) && parent == pid) children.Add(candidate);
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        return children;
     }
 
     [LibraryImport("libc", SetLastError = true)]

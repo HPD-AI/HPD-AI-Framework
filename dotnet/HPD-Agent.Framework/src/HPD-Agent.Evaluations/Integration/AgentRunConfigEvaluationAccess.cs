@@ -25,10 +25,5 @@ internal static class AgentRunConfigEvaluationAccess
         this AgentRunConfig config,
         EvaluationSuppressionReason reason) => Ensure(config).SuppressionReason = reason;
 
-    internal static bool IsEvaluationSuppressed(this AgentRunConfig config)
-    {
-        var evaluation = Get(config);
-        return evaluation is { Enabled: false } ||
-            evaluation?.SuppressionReason is not null and not EvaluationSuppressionReason.None;
-    }
+    internal static bool IsEvaluationSuppressed(this AgentRunConfig config) => config.EvaluationOff;
 }

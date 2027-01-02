@@ -63,13 +63,13 @@ public sealed class AnnotationResponseTests
         };
         var result = LiveEvaluationMiddleware.BuildHumanAnnotationResult(
             response.AnnotationId,
-            "Task Success",
+            "task-success",
             response);
 
         await store.WriteScoreAsync(new ScoreRecord
         {
             Id = Guid.NewGuid().ToString(),
-            EvaluatorName = "Task Success",
+            EvaluatorName = "task-success",
             EvaluatorVersion = "human",
             Result = result,
             Source = EvaluationSource.Human,
@@ -84,7 +84,7 @@ public sealed class AnnotationResponseTests
 
         var records = new List<ScoreRecord>();
         await foreach (var record in store.GetScoresAsync(
-                           "Task Success",
+                           "task-success",
                            from: null,
                            to: null,
                            ct: CancellationToken.None))
@@ -94,7 +94,7 @@ public sealed class AnnotationResponseTests
 
         records.Should().ContainSingle()
             .Which.Source.Should().Be(EvaluationSource.Human);
-        records.Single().Result.Metrics["Task Success"]
+        records.Single().Result.Metrics["task-success"]
             .Should().BeOfType<NumericMetric>()
             .Which.Value.Should().Be(1.0);
     }

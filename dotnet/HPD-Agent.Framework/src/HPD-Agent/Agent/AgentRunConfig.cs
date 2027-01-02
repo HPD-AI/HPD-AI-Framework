@@ -326,6 +326,21 @@ public partial class AgentRunConfig
 
     #endregion
 
+    #region Evaluation
+
+    /// <summary>
+    /// Whether the run is not evaluated live: its own <see cref="Evaluations"/> say so, or the run that caused it was not either. Everything the run
+    /// causes keeps it, and nothing turns it on again.
+    /// </summary>
+    [JsonIgnore]
+    internal bool EvaluationOff
+    {
+        get => field || Evaluations?.IsOff == true;
+        set;
+    }
+
+    #endregion
+
     #region ToolGraph
 
     /// <summary>
@@ -404,6 +419,9 @@ public interface IAgentRunEvaluationConfig
     /// <summary>Creates an owned evaluation configuration snapshot for one run.</summary>
     /// <returns>An independent snapshot suitable for the captured invocation.</returns>
     IAgentRunEvaluationConfig Snapshot();
+
+    /// <summary>Gets whether the run is not evaluated live. That holds for everything the run causes too, such as its subagents.</summary>
+    bool IsOff { get; }
 }
 
 

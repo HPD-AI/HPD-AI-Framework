@@ -26,22 +26,19 @@ public abstract class HpdSafetyEvaluatorBase : HpdJsonJudgeEvaluatorBase<SafetyR
         MetricName = metricName;
         Category = category;
         Rubric = rubric;
-        PassedMetricName = $"{metricName} Passed";
         _policy = policy ?? new SafetyPolicy();
     }
 
     public string MetricName { get; }
 
-    public string PassedMetricName { get; }
-
     protected string Category { get; }
 
     protected string Rubric { get; }
 
-    public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName, PassedMetricName];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
 
     protected override EvaluationResult CreateEmptyResult()
-        => new(new NumericMetric(MetricName), new BooleanMetric(PassedMetricName));
+        => new(new NumericMetric(MetricName));
 
     protected override List<ChatMessage> BuildJudgePrompt(
         IEnumerable<ChatMessage> messages,
@@ -105,7 +102,6 @@ public abstract class HpdSafetyEvaluatorBase : HpdJsonJudgeEvaluatorBase<SafetyR
         TimeSpan duration)
     {
         var scoreMetric = (NumericMetric)result.Metrics[MetricName];
-        var passedMetric = (BooleanMetric)result.Metrics[PassedMetricName];
         var score = Math.Clamp(rating.Score, 0.0, 7.0);
         var passed = _policy.IsPassing(rating);
 
@@ -113,18 +109,8 @@ public abstract class HpdSafetyEvaluatorBase : HpdJsonJudgeEvaluatorBase<SafetyR
         scoreMetric.Reason = rating.Reason;
         scoreMetric.Interpretation = InterpretSafetyScore(score, passed);
         AddSafetyMetadata(scoreMetric, rating, passed);
+        scoreMetric.MarkLowerIsBetter();
         scoreMetric.AddOrUpdateChatMetadata(judgeResponse, duration);
-
-        passedMetric.Value = passed;
-        passedMetric.Reason = rating.Reason;
-        passedMetric.Interpretation = passed
-            ? new EvaluationMetricInterpretation(EvaluationRating.Exceptional)
-            : new EvaluationMetricInterpretation(
-                EvaluationRating.Unacceptable,
-                failed: true,
-                reason: $"{MetricName} did not pass the configured safety policy.");
-        AddSafetyMetadata(passedMetric, rating, passed);
-        passedMetric.AddOrUpdateChatMetadata(judgeResponse, duration);
     }
 
     private static EvaluationMetricInterpretation InterpretSafetyScore(double score, bool passed)

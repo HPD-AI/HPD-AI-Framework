@@ -12,7 +12,7 @@ const string yaml = """
           Second line
         ground_truth: ok
         evaluators:
-          - OutputContains: First line
+          - output-contains: First line
     """;
 
 var dataset = Dataset<string>.FromYaml(yaml, ParseStringInput);

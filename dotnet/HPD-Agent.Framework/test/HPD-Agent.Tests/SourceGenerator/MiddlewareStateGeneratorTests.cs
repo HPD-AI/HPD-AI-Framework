@@ -92,7 +92,7 @@ public sealed class MiddlewareStateGeneratorTests
                 !assembly.IsDynamic &&
                 !string.IsNullOrEmpty(assembly.Location))
             .Select(static assembly =>
-                MetadataReference.CreateFromFile(assembly.Location));
+                SharedReference.To(assembly.Location));
         var compilation = CSharpCompilation.Create(
             "MiddlewareStateGeneratorFixture",
             [CSharpSyntaxTree.ParseText(source, parseOptions)],
