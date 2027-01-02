@@ -55,5 +55,5 @@ public sealed class DockerEnvironment : ProvisionedEnvironment
         });
 
     protected override string ExecutionPath(string name, FolderDefinition folder) =>
-        name == EnvironmentPartNames.Default ? "/workspace" : $"/workspaces/{name}";
+        name == EnvironmentPartNames.Default ? SharedSandboxFolder.Default : $"/workspaces/{name}";
 }

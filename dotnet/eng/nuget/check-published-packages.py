@@ -66,7 +66,7 @@ def check_one(package, version, endpoint):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=["shared-foundations", "auth", "base", "environment", "graph", "realtime-media", "tui", "agent"])
+    parser.add_argument("group", choices=["shared-foundations", "auth", "base", "environment", "graph", "realtime-media", "tui", "agent", "studio", "gateway"])
     parser.add_argument("version")
     parser.add_argument("--selection", default="")
     parser.add_argument("--endpoint", default="https://api.nuget.org/v3-flatcontainer")

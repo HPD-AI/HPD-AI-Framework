@@ -17,6 +17,23 @@ internal static class WindowsSandboxCapability
     [SupportedOSPlatform("windows")]
     public static SecurityIdentifier Sid => new(Value);
 
+    /// <summary>
+    /// The one that only those of this account have too, for what one account opens and takes back: neither sees whether the other still needs it,
+    /// and Windows makes one entry of two that are the same.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static string ValueOfThisUser
+    {
+        get
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return Derive($"hpdSandbox-{identity.User!.Value}");
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static SecurityIdentifier OfThisUser => new(ValueOfThisUser);
+
     /// <summary>Every AppContainer, which is what Windows itself names on its own folders.</summary>
     [SupportedOSPlatform("windows")]
     public static SecurityIdentifier EveryAppContainer => new("S-1-15-2-1");
