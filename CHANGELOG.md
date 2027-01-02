@@ -156,7 +156,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **On Windows `npm` is found as it is in a terminal**, also as `npm.cmd` and the other kinds of program, and a program without a window is ended after a second instead of ten.
 - **What a stopped program had started ends with it**, also on macOS, where it could go on.
 - **In a Mac's guest a long output is complete**, also of a command that writes faster than it is read: its beginning was lost after about a megabyte.
-- **Large files can be read in a container and in a Mac's guest.** A text file of more than three megabytes failed there, and parts of a file were read byte by byte: five megabytes took 40 seconds, and take less than one.
+- **Large files can be read in a container and in a Mac's guest.** A text file of more than three megabytes failed there, and parts of a file were read byte by byte, which took more than half a minute for five megabytes.
 - **A file keeps its rights and its owner when an agent changes it.** On Linux and macOS, and in containers, a changed script could no longer be started, and a file that only its owner may read became one that every user of the machine can read.
 - **A command that was given no input has none.** On Linux and macOS without a container it had the application's own: it could wait for it, or take what the user typed into a terminal application.
 - A program need not read its input. One that ended early made the call fail, and in a container the time limit began only when the program had read everything.
