@@ -44,7 +44,7 @@ public sealed class InstanceMethodContextTests
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview))],
             AppDomain.CurrentDomain.GetAssemblies()
                 .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-                .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location)),
+                .Select(static assembly => SharedReference.To(assembly.Location)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var driver = CSharpGeneratorDriver.Create(

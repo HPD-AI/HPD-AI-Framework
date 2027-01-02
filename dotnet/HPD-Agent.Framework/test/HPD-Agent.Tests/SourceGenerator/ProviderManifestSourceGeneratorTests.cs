@@ -145,7 +145,7 @@ public sealed class ProviderManifestSourceGeneratorTests
             .Append(typeof(Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions).Assembly)
             .Append(typeof(IServiceProvider).Assembly)
             .Distinct()
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location));
+            .Select(static assembly => SharedReference.To(assembly.Location));
         var compilation = CSharpCompilation.Create(
             "GeneratedProviderComposition",
             [CSharpSyntaxTree.ParseText(source, parseOptions)],
@@ -183,7 +183,7 @@ public sealed class ProviderManifestSourceGeneratorTests
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location));
+            .Select(static assembly => SharedReference.To(assembly.Location));
         var compilation = CSharpCompilation.Create(
             "GeneratedProviderManifest",
             [CSharpSyntaxTree.ParseText(source, parseOptions)],

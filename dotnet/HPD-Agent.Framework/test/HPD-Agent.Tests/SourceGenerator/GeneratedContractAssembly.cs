@@ -46,7 +46,7 @@ internal static class GeneratedContractAssembly
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(static assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location));
+            .Select(static assembly => SharedReference.To(assembly.Location));
         var compilation = CSharpCompilation.Create(
             "GeneratedContracts" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, parseOptions)],

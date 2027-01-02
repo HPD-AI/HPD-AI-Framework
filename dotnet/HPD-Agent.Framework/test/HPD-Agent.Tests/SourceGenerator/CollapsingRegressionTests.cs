@@ -32,7 +32,7 @@ public class CollapsingRegressionTests
                 .Append(typeof(Microsoft.Extensions.AI.AIFunction).Assembly.Location)
                 .Append(typeof(CollapseAttribute).Assembly.Location)
                 .Distinct()
-                .Select(static path => MetadataReference.CreateFromFile(path)),
+                .Select(static path => SharedReference.To(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var generator = new global::HPDToolSourceGenerator();

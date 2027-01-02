@@ -8,6 +8,9 @@ namespace HPD.Agent.Tests.SourceGenerator;
 /// <summary>A harness that says it uses the environment is warned where it goes past it, and nobody else is.</summary>
 public sealed class EnvironmentBypassAnalyzerTests
 {
+    private static readonly MetadataReference[] References = [.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        .Split(Path.PathSeparator).Select(path => SharedReference.To(path))];
+
     [Theory]
     [InlineData("File.ReadAllText(\"a\")", "File.ReadAllText", "ReadTextAsync")]
     [InlineData("File.WriteAllTextAsync(\"a\", \"b\")", "File.WriteAllTextAsync", "WriteTextAsync")]
@@ -97,11 +100,9 @@ public sealed class EnvironmentBypassAnalyzerTests
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Select(path => MetadataReference.CreateFromFile(path));
         // A method without a result cannot be assigned to a discard.
         source = source.Replace("_ = File.Delete", "File.Delete", StringComparison.Ordinal).Replace("_ = File.AppendAllText", "File.AppendAllText", StringComparison.Ordinal);
-        var compilation = CSharpCompilation.Create("Harness", [CSharpSyntaxTree.ParseText(source)], references, new(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create("Harness", [CSharpSyntaxTree.ParseText(source)], References, new(OutputKind.DynamicallyLinkedLibrary));
         Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         return await compilation.WithAnalyzers([new EnvironmentBypassAnalyzer()]).GetAnalyzerDiagnosticsAsync();
     }
