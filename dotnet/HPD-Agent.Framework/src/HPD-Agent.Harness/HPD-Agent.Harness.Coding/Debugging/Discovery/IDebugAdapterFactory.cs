@@ -17,15 +17,14 @@ public sealed record DebugAdapterResolutionContext
 {
     public required string WorkspaceRoot { get; init; }
     public required string EnvironmentId { get; init; }
-    public required long EnvironmentRevision { get; init; }
     public required string TargetPlatform { get; init; }
     public required long PolicyRevision { get; init; }
     public string AuthorizationScope { get; init; } = "debug.adapter.launch";
     public IReadOnlyDictionary<string, string?> FilteredEnvironment { get; init; }
         = ImmutableDictionary<string, string?>.Empty;
-    public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
+    public EnvironmentExecution? ProcessExecution { get; init; }
     /// <summary>The agent's folders, to look for the project's own adapter.</summary>
-    public RuntimeWorkspaceBinding? Workspace { get; init; }
+    public EnvironmentFileAccess? Workspace { get; init; }
     /// <summary>The directory of what is debugged; the project's own adapter is looked for from there up. The workspace root when null.</summary>
     public string? ProjectDirectory { get; init; }
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
@@ -106,11 +105,10 @@ public sealed record DebugAdapterStartPlan
 
     public required string AdapterId { get; init; }
     public required string EnvironmentId { get; init; }
-    public required long EnvironmentRevision { get; init; }
     public required long PolicyRevision { get; init; }
     public required DebugAdapterProvenance PackageProvenance { get; init; }
     public required DebugAdapterTrustDecision TrustDecision { get; init; }
-    public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
+    public EnvironmentExecution? ProcessExecution { get; init; }
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
     public TargetHandle<ExecutionUnit>? ExecutionTarget { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
@@ -187,7 +185,7 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
             return OpenToOthers;
         if (context.ProcessExecution is null)
             return null;
-        var processes = context.ProcessExecution with { Isolation = context.ProcessSandbox };
+        var processes = context.ProcessExecution with { Commands = context.ProcessExecution.Commands with { Isolation = context.ProcessSandbox } };
         if (descriptor.Needs.HasFlag(DebugAdapterNeeds.ProcessNumbers) &&
             !await EnvironmentPrograms.CanSeeProcessesAsync(processes, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false))
             return CannotSeeProcesses;
@@ -205,7 +203,7 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
     // A container has a network of its own. On the application's own machine only a sandbox on Linux has, and only without all of the internet.
     internal static bool IsOpenToOthers(DebugAdapterDescriptor descriptor, DebugAdapterResolutionContext context) =>
         descriptor.Port is not null &&
-        context.ProcessExecution?.ProcessProvider.ProviderId.Value == EnvironmentPrograms.HostProcesses &&
+        context.ProcessExecution?.Commands.Processes.ProviderId.Value == EnvironmentPrograms.HostProcesses &&
         (!OperatingSystem.IsLinux() || context.ProcessSandbox.Mode != ProcessIsolationMode.Isolated ||
             context.ProcessSandbox.Network.Mode == NetworkEgressMode.Unrestricted);
 
@@ -243,13 +241,12 @@ public sealed class StandardDebugAdapterFactory(IDebugAdapterToolResolver toolRe
             Method = method,
             AdapterId = descriptor.Id,
             EnvironmentId = context.EnvironmentId,
-            EnvironmentRevision = context.EnvironmentRevision,
             PolicyRevision = context.PolicyRevision,
             PackageProvenance = descriptor.Provenance,
             TrustDecision = context.TrustDecision,
             ProcessExecution = processExecution,
             ProcessSandbox = context.ProcessSandbox,
-            ExecutionTarget = processExecution.ExecutionTarget,
+            ExecutionTarget = processExecution.Commands.Target,
             ProjectDirectory = context.ProjectDirectory,
             CanonicalWorkingDirectory = ExecutionPaths.Full(workingDirectory),
             AuthorizationScope = context.AuthorizationScope,

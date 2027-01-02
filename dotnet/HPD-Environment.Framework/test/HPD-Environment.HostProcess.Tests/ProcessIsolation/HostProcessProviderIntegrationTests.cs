@@ -8,7 +8,7 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Sandboxing;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 using HPD.Environment.Search.Ripgrep;
 using Xunit;
 

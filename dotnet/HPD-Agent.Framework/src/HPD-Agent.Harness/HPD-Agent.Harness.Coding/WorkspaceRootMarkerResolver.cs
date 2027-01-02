@@ -21,7 +21,7 @@ public interface IWorkspaceRootMarkerResolver
     /// Resolves project markers through a session workspace file store.
     /// </summary>
     ValueTask<WorkspaceRootMarkerResolution> ResolveAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string startingExecutionPath,
         IReadOnlyCollection<string> markers,
         CancellationToken cancellationToken = default);
@@ -36,7 +36,7 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
 
     /// <inheritdoc />
     public async ValueTask<WorkspaceRootMarkerResolution> ResolveAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string startingExecutionPath,
         IReadOnlyCollection<string> markers,
         CancellationToken cancellationToken = default)
@@ -49,23 +49,23 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             throw new ArgumentOutOfRangeException(nameof(markers));
         }
 
-        WorkspacePath canonicalStart =
+        EnvironmentPath canonicalStart =
             DebugWorkspaceAccess.FromEffective(
                 workspace,
                 startingExecutionPath);
-        WorkspaceFileInfo startInfo =
-            await workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo startInfo =
+            await workspace.Store.GetInfoAsync(
                 canonicalStart,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
                 "debug_target_not_found",
                 "The selected debug target is not visible in the workspace.");
-        WorkspacePath directory = startInfo.Kind ==
-            WorkspaceEntryKind.Directory
+        EnvironmentPath directory = startInfo.Kind ==
+            EnvironmentEntryKind.Directory
                 ? canonicalStart
                 : DebugWorkspaceAccess.Parent(canonicalStart) ??
                     DebugWorkspaceAccess.Root(canonicalStart.RootId);
-        WorkspacePath owningRoot =
+        EnvironmentPath owningRoot =
             DebugWorkspaceAccess.Root(canonicalStart.RootId);
         string[] normalizedMarkers = markers
             .Where(marker => !string.IsNullOrWhiteSpace(marker))
@@ -83,7 +83,7 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             bool directoryMatched = false;
             foreach (string marker in normalizedMarkers)
             {
-                foreach (WorkspacePath path in await MatchesAsync(
+                foreach (EnvironmentPath path in await MatchesAsync(
                              workspace,
                              directory,
                              marker,
@@ -135,9 +135,9 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
     }
 
     private static async ValueTask<
-        IReadOnlyList<WorkspacePath>> MatchesAsync(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+        IReadOnlyList<EnvironmentPath>> MatchesAsync(
+        EnvironmentFileAccess workspace,
+        EnvironmentPath directory,
         string marker,
         CancellationToken cancellationToken)
     {
@@ -155,28 +155,28 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             marker.Contains('?');
         if (!isGlob)
         {
-            WorkspacePath candidate = DebugWorkspaceAccess.ResolveRelative(
+            EnvironmentPath candidate = DebugWorkspaceAccess.ResolveRelative(
                 workspace,
                 directory,
                 marker);
-            return await workspace.Files.GetInfoAsync(
+            return await workspace.Store.GetInfoAsync(
                     candidate,
                     cancellationToken).ConfigureAwait(false) is null
                 ? []
                 : [candidate];
         }
 
-        WorkspaceListResultSet listing =
-            await workspace.Files.ListAsync(
+        EnvironmentListResultSet listing =
+            await workspace.Store.ListAsync(
                 directory,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = false,
                     MaxEntries = MaximumMatches + 1,
                 },
                 cancellationToken).ConfigureAwait(false);
         var matcher = new Matcher(
-            workspace.Roots.Single(root =>
+            workspace.Folders.Single(root =>
                     root.Id.Equals(directory.RootId))
                 .PathSemantics.CaseSensitive
                 ? StringComparison.Ordinal

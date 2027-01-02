@@ -76,14 +76,13 @@ public sealed class DebugAdapterSelectorTests
 
         await selector.SelectAsync(baseline);
         await selector.SelectAsync(baseline);
-        await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { EnvironmentRevision = 2 } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { PolicyRevision = 2 } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { ProcessSandbox = new() { Mode = ProcessIsolationMode.Disabled } } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { ProcessSandbox = new() { Network = new() { Mode = NetworkEgressMode.Unrestricted } } } });
         await selector.SelectAsync(baseline with { Resolution = baseline.Resolution with { WorkspaceRoot = "/other" } });
         await selector.SelectAsync(baseline with { ProjectMarkerFingerprint = "other-markers" });
 
-        factory.ProbeCount.Should().Be(7);
+        factory.ProbeCount.Should().Be(6);
     }
 
     [Fact]
@@ -297,7 +296,6 @@ public sealed class DebugAdapterSelectorTests
         {
             WorkspaceRoot = "/workspace",
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             TargetPlatform = "linux-x64",
             PolicyRevision = 1,
             TrustDecision = new DebugAdapterTrustDecision

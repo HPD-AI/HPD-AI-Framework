@@ -164,7 +164,6 @@ public sealed class DebugAdapterSelector(
                 entry.Descriptor.Id,
                 entry.Descriptor.Provenance.PackageId,
                 context.Resolution.EnvironmentId,
-                context.Resolution.EnvironmentRevision,
                 context.Resolution.TargetPlatform,
                 canonicalWorkspace,
                 context.ProjectMarkerFingerprint,

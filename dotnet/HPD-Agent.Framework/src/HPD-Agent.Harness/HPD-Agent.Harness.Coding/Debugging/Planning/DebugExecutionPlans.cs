@@ -13,7 +13,7 @@ internal sealed record DebugExecutionPlanningContext
     public required LaunchDebugOperation Operation { get; init; }
     public required DebugTarget Target { get; init; }
     public required DebugRuntimeBinding Runtime { get; init; }
-    public required RuntimeWorkspaceBinding RuntimeWorkspace { get; init; }
+    public required EnvironmentFileAccess RuntimeWorkspace { get; init; }
     public required string CanonicalWorkspacePath { get; init; }
     public required string CanonicalTargetPath { get; init; }
     public required WorkspaceRootMarkerResolution Evidence { get; init; }
@@ -104,7 +104,6 @@ internal abstract record DebugExecutionPlan
     public required string PlannerId { get; init; }
     public required DebugSemanticStartKind SemanticStartKind { get; init; }
     public required string EnvironmentId { get; init; }
-    public required long EnvironmentRevision { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
     public required DebugInitialConfiguration InitialConfiguration { get; init; }
     public DebugProjectEvaluationMetadata? ProjectEvaluation { get; init; }
@@ -419,12 +418,12 @@ internal sealed class DebugOwnedProcessResource(
 
 /// <summary>Owns one trusted preparation output explicitly marked for cleanup.</summary>
 internal sealed class DebugOwnedFileResource(
-    RuntimeWorkspaceBinding workspace,
-    WorkspacePath path) : IDebugOwnedResource
+    EnvironmentFileAccess workspace,
+    EnvironmentPath path) : IDebugOwnedResource
 {
-    private readonly RuntimeWorkspaceBinding _workspace =
+    private readonly EnvironmentFileAccess _workspace =
         workspace ?? throw new ArgumentNullException(nameof(workspace));
-    private readonly WorkspacePath _path = path;
+    private readonly EnvironmentPath _path = path;
     private int _disposed;
 
     public string Kind => "file";
@@ -445,22 +444,22 @@ internal sealed class DebugOwnedFileResource(
         {
             return;
         }
-        WorkspaceFileInfo? info = await _workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo? info = await _workspace.Store.GetInfoAsync(
             _path).ConfigureAwait(false);
         if (info is null)
         {
             return;
         }
-        WorkspaceMutationResult result =
-            await _workspace.Files.DeleteAsync(
+        EnvironmentMutationResult result =
+            await _workspace.Store.DeleteAsync(
                 _path,
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
                     ExpectedVersion = info.Version,
                 }).ConfigureAwait(false);
         if (result.Outcome is not (
-            WorkspaceMutationOutcome.Succeeded or
-            WorkspaceMutationOutcome.NotFound))
+            EnvironmentMutationOutcome.Succeeded or
+            EnvironmentMutationOutcome.NotFound))
         {
             throw new IOException(
                 result.Message ??

@@ -32,7 +32,7 @@ public sealed class EnvironmentProviderRegistry :
     public IReadOnlyList<IArtifactProvider> ArtifactProviders => _artifactProviders;
     public IReadOnlyList<IRootFilesystemProvider> RootFilesystemProviders => _rootFilesystemProviders;
     public IReadOnlyList<IWorkspaceStore> WorkspaceStores => _workspaceStores;
-    public IReadOnlyList<IWorkspaceFileStoreProvider> WorkspaceFileStoreProviders => _workspaceFileStoreProviders;
+    public IReadOnlyList<IEnvironmentFileStoreProvider> FileStoreProviders => _fileStoreProviders;
     public IReadOnlyList<IContentProjectionProvider> ContentProjectionProviders => _contentProjectionProviders;
     public IReadOnlyList<INetworkProvider> NetworkProviders => _networkProviders;
     public IReadOnlyList<INetworkMembershipProvider> NetworkMembershipProviders => _networkMembershipProviders;
@@ -60,7 +60,7 @@ public sealed class EnvironmentProviderRegistry :
     private readonly List<IArtifactProvider> _artifactProviders = [];
     private readonly List<IRootFilesystemProvider> _rootFilesystemProviders = [];
     private readonly List<IWorkspaceStore> _workspaceStores = [];
-    private readonly List<IWorkspaceFileStoreProvider> _workspaceFileStoreProviders = [];
+    private readonly List<IEnvironmentFileStoreProvider> _fileStoreProviders = [];
     private readonly List<IContentProjectionProvider> _contentProjectionProviders = [];
     private readonly List<INetworkProvider> _networkProviders = [];
     private readonly List<INetworkMembershipProvider> _networkMembershipProviders = [];
@@ -135,7 +135,7 @@ public sealed class EnvironmentProviderRegistry :
     public void AddArtifactProvider(IArtifactProvider provider) => _artifactProviders.Add(provider);
     public void AddRootFilesystemProvider(IRootFilesystemProvider provider) => _rootFilesystemProviders.Add(provider);
     public void AddWorkspaceStore(IWorkspaceStore provider) => _workspaceStores.Add(provider);
-    public void AddWorkspaceFileStoreProvider(IWorkspaceFileStoreProvider provider) => _workspaceFileStoreProviders.Add(provider);
+    public void AddFileStoreProvider(IEnvironmentFileStoreProvider provider) => _fileStoreProviders.Add(provider);
     public void AddContentProjectionProvider(IContentProjectionProvider provider) => _contentProjectionProviders.Add(provider);
     public void AddNetworkProvider(INetworkProvider provider) => _networkProviders.Add(provider);
     public void AddNetworkMembershipProvider(INetworkMembershipProvider provider) => _networkMembershipProviders.Add(provider);
@@ -3598,7 +3598,7 @@ public sealed partial class InMemoryEnvironmentRuntime(
             candidate is IEndpointPublicationProvider endpoint && endpoint.ProviderId.Equals(providerId) ||
             candidate is IAuthorityBindingProvider authority && authority.ProviderId.Equals(providerId) ||
             candidate is IContentProjectionProvider projection && projection.ProviderId.Equals(providerId) ||
-            candidate is IWorkspaceFileStoreProvider workspace && workspace.ProviderId.Equals(providerId) ||
+            candidate is IEnvironmentFileStoreProvider workspace && workspace.ProviderId.Equals(providerId) ||
             candidate is IEngineControlPlaneProvider engine && engine.ProviderId.Equals(providerId) ||
             candidate is IStorageProvider storage && storage.ProviderId.Equals(providerId));
         return provider ?? throw OwnershipFailure(

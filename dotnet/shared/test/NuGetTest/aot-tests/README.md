@@ -47,7 +47,6 @@ The script tests these HPD-Agent packages individually:
 - HPD-Agent.Memory
 
 **ToolHarnesses:**
-- HPD-Agent.ToolHarness.FileSystem
 - HPD-Agent.ToolHarness.WebSearch
 
 **AI Providers:**

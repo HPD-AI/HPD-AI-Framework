@@ -135,7 +135,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         StandardSandboxEnvironmentCapabilities.Prefix,
                         StringComparison.Ordinal) ||
                     fact.Id.Value.StartsWith(
-                        StandardWorkspaceEnvironmentCapabilities.Prefix,
+                        StandardFileEnvironmentCapabilities.Prefix,
                         StringComparison.Ordinal))
                 .Select(fact => new SandboxCapabilityFact(
                     fact,
@@ -162,13 +162,13 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ValidateWorkspaceRequests(request.Workspaces);
+        ValidateWorkspaceRequests(request.Folders);
 
         SandboxCapabilitiesQuery capabilityQuery = new()
         {
             Isolation = request.Isolation,
             Process = request.Process,
-            Workspaces = request.Workspaces,
+            Folders = request.Folders,
             Resources = request.Resources,
             PreferredProvider = request.PreferredProvider,
         };
@@ -191,7 +191,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         ResourceRef<ExecutionUnit>? unitRef = null;
         SandboxProcessSupervisor? processes = null;
         var projections = new List<SandboxWorkspaceProjection>();
-        var attachments = new List<WorkspaceFileStoreAttachment>();
+        var attachments = new List<EnvironmentFileStoreAttachment>();
         try
         {
             ExecutionUnitSpec unitSpec =
@@ -212,9 +212,9 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             IProcessProvider processProvider =
                 _registry!.ProcessProviders.Single(provider =>
                     provider.ProviderId.Equals(ProviderId));
-            ProvisionedWorkspace? workspace =
+            ProvisionedFolders? workspace =
                 await CreateWorkspaceBindingAsync(
-                        request.Workspaces,
+                        request.Folders,
                         hostRef,
                         unitRef.Value,
                         unit.Status.Handle!.Value,
@@ -244,7 +244,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                 Processes = processProvider,
                 Target = target,
                 Isolation = request.Isolation,
-                Workspace = workspace,
+                Folders = workspace,
                 Programs = request.Programs.SelectMany(static program => program.Commands.Keys).Order(StringComparer.Ordinal).ToArray(),
                 Capabilities = capabilities,
             };
@@ -299,14 +299,14 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
         }
     }
 
-    private async ValueTask<ProvisionedWorkspace?>
+    private async ValueTask<ProvisionedFolders?>
         CreateWorkspaceBindingAsync(
-            IReadOnlyList<SandboxWorkspaceRequest> requests,
+            IReadOnlyList<SandboxFolderRequest> requests,
             ResourceRef<RuntimeHost> host,
             ResourceRef<ExecutionUnit> unit,
             TargetHandle<ExecutionUnit> unitHandle,
             ICollection<SandboxWorkspaceProjection> projections,
-            ICollection<WorkspaceFileStoreAttachment> attachments,
+            ICollection<EnvironmentFileStoreAttachment> attachments,
             CancellationToken cancellationToken)
     {
         if (requests.Count == 0)
@@ -314,13 +314,13 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             return null;
         }
 
-        IWorkspaceFileStoreProvider fileStoreProvider =
-            _registry!.WorkspaceFileStoreProviders.SingleOrDefault(
+        IEnvironmentFileStoreProvider fileStoreProvider =
+            _registry!.FileStoreProviders.SingleOrDefault(
                 provider => provider.ProviderId.Equals(ProviderId)) ??
             throw new NotSupportedException(
                 $"Provider '{ProviderId.Value}' does not expose workspace file access.");
-        var roots = new List<WorkspaceRootBinding>(requests.Count);
-        foreach (SandboxWorkspaceRequest request in requests)
+        var roots = new List<EnvironmentFolder>(requests.Count);
+        foreach (SandboxFolderRequest request in requests)
         {
             ResourceSnapshot<
                 ContentProjection,
@@ -360,9 +360,9 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                 projectionRef,
                 request.FinalizationPolicy));
 
-            WorkspaceFileStoreAttachment attachment =
+            EnvironmentFileStoreAttachment attachment =
                 await fileStoreProvider.OpenAsync(
-                        new WorkspaceFileStoreSpec
+                        new EnvironmentFileStoreSpec
                         {
                             RootId = request.Root.Id,
                             Source = request.Source,
@@ -376,7 +376,7 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
                         cancellationToken)
                     .ConfigureAwait(false);
             attachments.Add(attachment);
-            WorkspaceExecutionPath defaultExecutionPath =
+            EnvironmentExecutionPath defaultExecutionPath =
                 attachment.Paths.ToExecutionPath(
                     request.Root.DefaultExecutionPath);
             if (!IsExecutionDirectoryWithin(
@@ -390,21 +390,21 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
             roots.Add(request.Root);
         }
 
-        WorkspaceRootBinding firstRoot = roots[0];
+        EnvironmentFolder firstRoot = roots[0];
         WorkspaceFileStoreRegistration[] registrations =
             requests.Select((request, index) =>
                     new WorkspaceFileStoreRegistration(
                         request.Root.Id,
                         attachments.ElementAt(index)))
                 .ToArray();
-        return new ProvisionedWorkspace
+        return new ProvisionedFolders
         {
             Files = attachments.Count == 1
                 ? attachments.First().Files
-                : new CompositeWorkspaceFileStore(registrations),
+                : new CompositeFileStore(registrations),
             Paths = attachments.Count == 1
                 ? attachments.First().Paths
-                : new CompositeWorkspacePathMapper(registrations),
+                : new CompositePathMapper(registrations),
             WorkingDirectory = firstRoot.DefaultExecutionPath,
             Roots = roots,
             Content = firstRoot.Content,
@@ -412,10 +412,10 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
     }
 
     private static void ValidateWorkspaceRequests(
-        IReadOnlyList<SandboxWorkspaceRequest> workspaces)
+        IReadOnlyList<SandboxFolderRequest> workspaces)
     {
-        HashSet<WorkspaceRootId> rootIds = [];
-        foreach (SandboxWorkspaceRequest workspace in workspaces)
+        HashSet<EnvironmentFolderId> rootIds = [];
+        foreach (SandboxFolderRequest workspace in workspaces)
         {
             if (workspace.Root.Id.Value.Length == 0)
             {
@@ -439,8 +439,8 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
     }
 
     private static bool IsExecutionDirectoryWithin(
-        WorkspaceExecutionPath directory,
-        WorkspaceExecutionPath root,
+        EnvironmentExecutionPath directory,
+        EnvironmentExecutionPath root,
         bool caseSensitive)
     {
         static string Normalize(string value) =>
@@ -458,9 +458,9 @@ public sealed class ProvisionedSandboxFactory : IAsyncDisposable
     private async ValueTask CleanupFailedSessionAsync(
         ResourceRef<ExecutionUnit>? unit,
         IReadOnlyList<SandboxWorkspaceProjection> projections,
-        IReadOnlyList<WorkspaceFileStoreAttachment> attachments)
+        IReadOnlyList<EnvironmentFileStoreAttachment> attachments)
     {
-        foreach (WorkspaceFileStoreAttachment attachment in
+        foreach (EnvironmentFileStoreAttachment attachment in
                  attachments.Reverse())
         {
             await attachment.DisposeAsync().ConfigureAwait(false);

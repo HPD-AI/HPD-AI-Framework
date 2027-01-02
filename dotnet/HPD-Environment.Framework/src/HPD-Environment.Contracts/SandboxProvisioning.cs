@@ -1,10 +1,10 @@
 namespace HPD.Environment.Contracts;
 
 /// <summary>Metadata for one logical root owned by a sandbox session.</summary>
-public sealed record WorkspaceRootBinding
+public sealed record EnvironmentFolder
 {
     /// <summary>Stable model-facing root identifier.</summary>
-    public required WorkspaceRootId Id { get; init; }
+    public required EnvironmentFolderId Id { get; init; }
 
     /// <summary>Human-readable name used in diagnostics.</summary>
     public required string DisplayName { get; init; }
@@ -13,20 +13,20 @@ public sealed record WorkspaceRootBinding
     public AccessMode Access { get; init; } = AccessMode.ReadOnly;
 
     /// <summary>Logical default directory for commands associated with this root.</summary>
-    public required WorkspacePath DefaultExecutionPath { get; init; }
+    public required EnvironmentPath DefaultExecutionPath { get; init; }
 
     /// <summary>Content instance and generation exposed through this root.</summary>
-    public required WorkspaceContentIdentity Content { get; init; }
+    public required EnvironmentContentIdentity Content { get; init; }
 
     /// <summary>Path behavior that the backend can guarantee.</summary>
-    public required WorkspacePathSemantics PathSemantics { get; init; }
+    public required EnvironmentPathSemantics PathSemantics { get; init; }
 }
 
 /// <summary>Provider inputs for preparing one sandbox session.</summary>
 public sealed record SandboxProvisioningRequest
 {
     public required ProcessIsolationPolicy Isolation { get; init; }
-    public IReadOnlyList<SandboxWorkspaceRequest> Workspaces { get; init; } = [];
+    public IReadOnlyList<SandboxFolderRequest> Folders { get; init; } = [];
     public IReadOnlyList<SandboxProgram> Programs { get; init; } = [];
     public ResourceQuotaPolicy Resources { get; init; } = ResourceQuotaPolicy.Default;
     public LifecyclePolicy Lifecycle { get; init; } = LifecyclePolicy.Default;
@@ -36,34 +36,34 @@ public sealed record SandboxProvisioningRequest
 /// A logical workspace plus the backend execution path where its content must
 /// be visible.
 /// </summary>
-public sealed record SandboxWorkspaceRequest
+public sealed record SandboxFolderRequest
 {
     /// <summary>Stage a writable host directory and copy changes back at finalization.</summary>
     public bool CopyInOut { get; init; }
 
-    public static SandboxWorkspaceRequest HostDirectory(
+    public static SandboxFolderRequest HostDirectory(
         string path, AccessMode access = AccessMode.ReadWrite,
         string rootId = "workspace", string? executionPath = null)
     {
         string fullPath = Path.GetFullPath(path);
-        var id = new WorkspaceRootId(rootId);
-        return new SandboxWorkspaceRequest
+        var id = new EnvironmentFolderId(rootId);
+        return new SandboxFolderRequest
         {
             Source = new ContentSelector
             {
                 Kind = ContentSelectorKind.HostPath,
                 HostPath = new HostPathSelection(new HostPath(fullPath)),
             },
-            Root = new WorkspaceRootBinding
+            Root = new EnvironmentFolder
             {
                 Id = id,
                 DisplayName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath)),
                 Access = access,
-                DefaultExecutionPath = new WorkspacePath(id, string.Empty),
-                Content = new WorkspaceContentIdentity($"host-directory:{fullPath}"),
-                PathSemantics = new WorkspacePathSemantics(OperatingSystem.IsLinux(), SymlinkEvaluationPolicy.DenySymlinks),
+                DefaultExecutionPath = new EnvironmentPath(id, string.Empty),
+                Content = new EnvironmentContentIdentity($"host-directory:{fullPath}"),
+                PathSemantics = new EnvironmentPathSemantics(OperatingSystem.IsLinux(), SymlinkEvaluationPolicy.DenySymlinks),
             },
-            ExecutionPath = new WorkspaceExecutionPath(executionPath ?? fullPath),
+            ExecutionPath = new EnvironmentExecutionPath(executionPath ?? fullPath),
             SecurityPolicy = ContentProjectionSecurityPolicy.Default with
             {
                 AllowHostPathSource = true,
@@ -74,17 +74,17 @@ public sealed record SandboxWorkspaceRequest
     }
 
     /// <summary>
-    /// Trusted content source represented by the logical workspace root.
+    /// Trusted content source represented by the folder of the environment.
     /// Providers must reject sources they cannot expose at the requested
     /// execution path.
     /// </summary>
     public required ContentSelector Source { get; init; }
 
     /// <summary>Logical root metadata exposed to file-aware tools.</summary>
-    public required WorkspaceRootBinding Root { get; init; }
+    public required EnvironmentFolder Root { get; init; }
 
     /// <summary>Trusted backend path where the projected workspace is required.</summary>
-    public required WorkspaceExecutionPath ExecutionPath { get; init; }
+    public required EnvironmentExecutionPath ExecutionPath { get; init; }
 
     /// <summary>Role of the content projection within the session.</summary>
     public ContentProjectionRole Role { get; init; } =
@@ -108,7 +108,7 @@ public sealed record SandboxProvisioningPlan(
     SandboxEnforcementLocation EnforcementLocation,
     Func<ProviderCapabilityReport, ProviderCapabilityReport>? RefineCapabilities = null)
 {
-    public IReadOnlyList<SandboxWorkspaceRequest>? Workspaces { get; init; }
+    public IReadOnlyList<SandboxFolderRequest>? Folders { get; init; }
     /// <summary>Effective process policy when provisioning adds provider-specific workspace access.</summary>
     public ProcessIsolationPolicy? Isolation { get; init; }
     public Func<ResourceRef<RuntimeHost>, ExecutionUnitSpec>? CreateUnit { get; init; }

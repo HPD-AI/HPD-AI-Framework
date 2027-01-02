@@ -67,7 +67,6 @@ public sealed class DebugExecutionPlanningV3Tests
             PlannerId = "high",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = "/workspace",
             InitialConfiguration = new()
         };
@@ -78,7 +77,6 @@ public sealed class DebugExecutionPlanningV3Tests
                 PlannerId = "low",
                 SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
                 CanonicalWorkingDirectory = "/workspace",
                 InitialConfiguration = new()
             }),
@@ -98,7 +96,6 @@ public sealed class DebugExecutionPlanningV3Tests
             PlannerId = "one",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = "/workspace",
             InitialConfiguration = new()
         };
@@ -345,8 +342,8 @@ public sealed class DebugExecutionPlanningV3Tests
                 solution,
                 "<Solution><Project Path=\"../project/App.csproj\" /></Solution>");
             var workspace = TestRuntimeWorkspace.Create(
-                SandboxWorkspaceRequest.HostDirectory(solutionRoot, rootId: "solution"),
-                SandboxWorkspaceRequest.HostDirectory(projectRoot, rootId: "project"));
+                SandboxFolderRequest.HostDirectory(solutionRoot, rootId: "solution"),
+                SandboxFolderRequest.HostDirectory(projectRoot, rootId: "project"));
             var context = Context() with
             {
                 Target = new ApplicationProjectDebugTarget(solution),
@@ -674,7 +671,7 @@ public sealed class DebugExecutionPlanningV3Tests
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "session", "thread", "environment", 1, "tree");
+            "session", "thread", "environment", "tree");
         using var arguments = JsonDocument.Parse("{}");
         var adapter = AdapterPlan(arguments.RootElement);
         var runtime = new DebugRuntimeBinding
@@ -747,7 +744,7 @@ public sealed class DebugExecutionPlanningV3Tests
     {
         var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "session", "thread", "environment", 1, "tree");
+            "session", "thread", "environment", "tree");
         using var arguments = JsonDocument.Parse("{}");
         var adapter = AdapterPlan(arguments.RootElement);
         var runtime = new DebugRuntimeBinding
@@ -798,7 +795,7 @@ public sealed class DebugExecutionPlanningV3Tests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "session", "thread", "environment", 1, "tree");
+            "session", "thread", "environment", "tree");
         using var arguments = JsonDocument.Parse("{}");
         var adapter = AdapterPlan(arguments.RootElement);
         var runtime = new DebugRuntimeBinding
@@ -1071,19 +1068,23 @@ public sealed class DebugExecutionPlanningV3Tests
             Manager = new DebugSessionManager(
                 new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
             Scope = new(Manager.RuntimeId, "session", "thread");
-            var process = new RuntimeProcessExecutionBinding
+            var process = new EnvironmentExecution
             {
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
-                ProcessProvider = new NeverProcessProvider(),
-                ExecutionTarget = new(
-                    new TargetRoute
-                    {
-                        Kind = new("test.execution"),
-                        Scope = new("test")
-                    },
-                    TargetHandleLifetime.LiveCapability,
-                    TargetHandleAuthority.Control | TargetHandleAuthority.Observe)
+                Commands = new EnvironmentCommandAccess
+                {
+                    Processes = new NeverProcessProvider(),
+                    Target = new(
+                        new TargetRoute
+                        {
+                            Kind = new("test.execution"),
+                            Scope = new("test")
+                        },
+                        TargetHandleLifetime.LiveCapability,
+                        TargetHandleAuthority.Control | TargetHandleAuthority.Observe),
+                    Isolation = ProcessIsolationPolicy.Default,
+                    EnforcementLocation = SandboxEnforcementLocation.Host,
+                },
             };
             var workspace = TestRuntimeWorkspace.Create(Root);
             Context = new()
@@ -1182,8 +1183,7 @@ public sealed class DebugExecutionPlanningV3Tests
             "session",
             "thread",
             treeId,
-            "environment",
-            1);
+            "environment");
         return new()
         {
             Ownership = ownership,
@@ -1392,7 +1392,6 @@ public sealed class DebugExecutionPlanningV3Tests
         Method = DebugAdapterStartMethod.Launch,
         AdapterId = "fixture",
         EnvironmentId = "environment",
-        EnvironmentRevision = 1,
         PolicyRevision = 1,
         PackageProvenance = new()
         {

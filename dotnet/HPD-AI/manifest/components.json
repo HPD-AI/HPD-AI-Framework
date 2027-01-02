@@ -128,11 +128,6 @@
       "review_status": "unreviewed"
     },
     {
-      "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.FileSystem/HPD-Agent.Harness.FileSystem.csproj",
-      "candidate_role": "runtime-library-candidate",
-      "review_status": "unreviewed"
-    },
-    {
       "project": "../HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.WebSearch/HPD-Agent.Harness.WebSearch.csproj",
       "candidate_role": "runtime-library-candidate",
       "review_status": "unreviewed"

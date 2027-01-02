@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.Middleware;
 using HPDOS.ToolHarnesses.Middleware;
@@ -14,7 +15,7 @@ internal sealed class DebugBreakpointSelectionEventFactory(
 
     public async ValueTask<DebugBreakpointSelectionAppliedEvent> CreateAsync(
         DebugBreakpointMutationResult mutation,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string toolCallId,
         string action,
         string treeId,
@@ -71,7 +72,7 @@ internal sealed class DebugBreakpointSelectionEventFactory(
 
     private async ValueTask<IReadOnlyList<DebugSourcePreview>> CaptureSourcePreviewsAsync(
         IReadOnlyList<SemanticBreakpointItem> items,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         CancellationToken cancellationToken)
     {
         var result = new List<DebugSourcePreview>();
@@ -150,7 +151,7 @@ internal sealed class DebugBreakpointSelectionEventFactory(
     private static DebugBreakpointSelectionEventItem ToEventItem(
         SemanticBreakpointItem item,
         DebugBreakpointBindingState? binding,
-        RuntimeWorkspaceBinding workspace)
+        EnvironmentFileAccess workspace)
         => new()
         {
             ClientBreakpointId = item.ClientBreakpointId,
@@ -174,7 +175,7 @@ internal sealed class DebugBreakpointSelectionEventFactory(
         };
 
     private static string DisplayPath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path)
     {
         try

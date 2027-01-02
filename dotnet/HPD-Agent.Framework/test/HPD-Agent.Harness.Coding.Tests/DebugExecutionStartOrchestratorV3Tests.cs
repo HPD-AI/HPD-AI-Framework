@@ -260,7 +260,6 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
                 PlannerId = "fixture",
                 SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
                 CanonicalWorkingDirectory = "/workspace",
                 InitialConfiguration = new(),
                 Adapter = Adapter
@@ -336,7 +335,6 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
                 Method = DebugAdapterStartMethod.Launch,
                 AdapterId = "fixture",
                 EnvironmentId = "environment",
-                EnvironmentRevision = 1,
                 PolicyRevision = 1,
                 PackageProvenance = new()
                 {
@@ -384,7 +382,6 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
                     context.Ownership.SessionId,
                     context.Ownership.ThreadId,
                     context.Ownership.EnvironmentId,
-                    context.Ownership.EnvironmentRevision,
                     context.Ownership.DebugTreeId);
                 duplicate.DisposeAsync().GetAwaiter().GetResult();
             }

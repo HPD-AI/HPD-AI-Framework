@@ -62,20 +62,20 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        RuntimeWorkspaceBinding runtimeWorkspace =
+        EnvironmentFileAccess runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
                 "debug_workspace_unavailable",
                 "The selected environment does not expose a debug workspace binding.");
-        WorkspacePath logicalTarget = ResolveTarget(
+        EnvironmentPath logicalTarget = ResolveTarget(
             runtimeWorkspace,
             operation.Target);
         DebugWorkspaceAccess.DemandAccess(
             runtimeWorkspace,
             logicalTarget,
             AccessMode.ReadOnly);
-        WorkspaceFileInfo targetInfo =
-            await runtimeWorkspace.Files.GetInfoAsync(
+        EnvironmentFileInfo targetInfo =
+            await runtimeWorkspace.Store.GetInfoAsync(
                 logicalTarget,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
@@ -84,8 +84,8 @@ internal sealed class DebugExecutionPlanningService(
         if (operation.Target is ApplicationProjectDebugTarget or
             TestDebugTarget)
         {
-            WorkspacePath buildOutputRoot =
-                targetInfo.Kind == WorkspaceEntryKind.Directory
+            EnvironmentPath buildOutputRoot =
+                targetInfo.Kind == EnvironmentEntryKind.Directory
                     ? logicalTarget
                     : DebugWorkspaceAccess.Parent(logicalTarget) ??
                         DebugWorkspaceAccess.Root(
@@ -96,23 +96,23 @@ internal sealed class DebugExecutionPlanningService(
                 AccessMode.ReadWrite);
         }
 
-        WorkspacePath logicalWorkspace =
-            string.IsNullOrWhiteSpace(operation.WorkspacePath)
+        EnvironmentPath logicalWorkspace =
+            string.IsNullOrWhiteSpace(operation.EnvironmentPath)
                 ? DebugWorkspaceAccess.Root(logicalTarget.RootId)
                 : ResolveWorkspacePath(
                     runtimeWorkspace,
-                    operation.WorkspacePath);
+                    operation.EnvironmentPath);
         DebugWorkspaceAccess.DemandAccess(
             runtimeWorkspace,
             logicalWorkspace,
             AccessMode.ReadOnly);
-        WorkspacePath requestedWorkspaceInfoPath = logicalWorkspace;
-        WorkspaceFileInfo? requestedWorkspaceInfo =
-            await runtimeWorkspace.Files.GetInfoAsync(
+        EnvironmentPath requestedWorkspaceInfoPath = logicalWorkspace;
+        EnvironmentFileInfo? requestedWorkspaceInfo =
+            await runtimeWorkspace.Store.GetInfoAsync(
                 requestedWorkspaceInfoPath,
                 cancellationToken).ConfigureAwait(false);
         if (requestedWorkspaceInfo is not
-            { Kind: WorkspaceEntryKind.Directory })
+            { Kind: EnvironmentEntryKind.Directory })
         {
             throw new DebugStartPlanningException(
                 "debug_workspace_not_found",
@@ -174,25 +174,25 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        RuntimeWorkspaceBinding runtimeWorkspace =
+        EnvironmentFileAccess runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
                 "debug_workspace_unavailable",
                 "The selected environment does not expose a debug workspace binding.");
-        WorkspacePath logicalWorkspace =
-            string.IsNullOrWhiteSpace(operation.WorkspacePath)
+        EnvironmentPath logicalWorkspace =
+            string.IsNullOrWhiteSpace(operation.EnvironmentPath)
                 ? runtimeWorkspace.WorkingDirectory
                 : ResolveWorkspacePath(
                     runtimeWorkspace,
-                    operation.WorkspacePath);
+                    operation.EnvironmentPath);
         DebugWorkspaceAccess.DemandAccess(
             runtimeWorkspace,
             logicalWorkspace,
             AccessMode.ReadOnly);
-        if (await runtimeWorkspace.Files.GetInfoAsync(
+        if (await runtimeWorkspace.Store.GetInfoAsync(
                 logicalWorkspace,
                 cancellationToken).ConfigureAwait(false) is not
-            { Kind: WorkspaceEntryKind.Directory })
+            { Kind: EnvironmentEntryKind.Directory })
         {
             throw new DebugStartPlanningException(
                 "debug_workspace_not_found",
@@ -234,7 +234,6 @@ internal sealed class DebugExecutionPlanningService(
             PlannerId = "explicit-attach",
             SemanticStartKind = DebugSemanticStartKind.ExplicitAttach,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = workspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 operation.InitialConfiguration,
@@ -398,8 +397,8 @@ internal sealed class DebugExecutionPlanningService(
                 Path.DirectorySeparatorChar,
                 Path.AltDirectorySeparatorChar)));
 
-    private static WorkspacePath ResolveTarget(
-        RuntimeWorkspaceBinding workspace,
+    private static EnvironmentPath ResolveTarget(
+        EnvironmentFileAccess workspace,
         DebugTarget target)
         => target switch
         {
@@ -422,8 +421,8 @@ internal sealed class DebugExecutionPlanningService(
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
 
-    private static WorkspacePath ResolveWorkspacePath(
-        RuntimeWorkspaceBinding workspace,
+    private static EnvironmentPath ResolveWorkspacePath(
+        EnvironmentFileAccess workspace,
         string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -451,7 +450,6 @@ internal sealed class DebugExecutionPlanningService(
         {
             WorkspaceRoot = workspacePath,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             AuthorizationScope = authorizationScope,
