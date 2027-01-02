@@ -129,7 +129,7 @@ internal sealed class TestCodingHarness(IConfig<CodingHarnessConfig> config) : C
             new Session("test-session"),
             new Thread("test-session"),
             CancellationToken.None);
-        agentContext.RuntimeCapabilities.Set(
+        agentContext.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.FromRunConfig(runConfig));
         BeforeFunctionContext before = agentContext.AsBeforeFunction(
             function,

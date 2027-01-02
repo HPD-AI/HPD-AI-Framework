@@ -78,7 +78,7 @@ public partial class CodingToolHarness
     }
 
     private static async Task<string> GlobWorkspaceSearchAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         string pattern,
         int offset,
@@ -95,7 +95,7 @@ public partial class CodingToolHarness
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, root);
         EnvironmentFileInfo? rootInfo =
-            await workspace.Files.GetInfoAsync(root)
+            await workspace.Store.GetInfoAsync(root)
                 .ConfigureAwait(false);
         if (rootInfo is null)
         {
@@ -118,7 +118,7 @@ public partial class CodingToolHarness
                 : StringComparison.OrdinalIgnoreCase);
         matcher.AddInclude(effectivePattern);
         EnvironmentListResultSet listing =
-            await workspace.Files.ListAsync(
+            await workspace.Store.ListAsync(
                 root,
                 new EnvironmentListOptions
                 {

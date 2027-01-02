@@ -146,11 +146,12 @@ public partial class CodingToolHarness
         if (normalized.Request.Action == ExecuteCommandAction.Stop)
             return await StopBackgroundCommandAsync(normalized.Request, context, cancellationToken).ConfigureAwait(false);
 
-        var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+        var workspace = context.Environment.Files ??
+            throw new InvalidOperationException("The agent was given no files.");
         EnvironmentFileInfo? directory;
         try
         {
-            directory = await workspace.Files.GetInfoAsync(
+            directory = await workspace.Store.GetInfoAsync(
                 normalized.Request.LogicalWorkingDirectory!.Value, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -211,7 +212,7 @@ public partial class CodingToolHarness
                 $"Active background command limit exceeded for this session ({commandOptions.MaxActiveBackgroundCommands})."));
         }
 
-        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
+        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context).Commands, _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
         var baseCommand = GetBaseCommand(request.Command);
         var category = DetectCommandCategory(baseCommand, request.Command);
         var processSpec = CreateProcessInvocationSpec(
@@ -245,7 +246,7 @@ public partial class CodingToolHarness
                 outputStore,
                 eventState);
 
-            handle = await GetProcessExecution(context).ProcessProvider.StartAsync(
+            handle = await GetProcessExecution(context).Commands.Processes.StartAsync(
                 processSpec,
                 outputSink,
                 cancellationToken).ConfigureAwait(false);
@@ -382,7 +383,7 @@ public partial class CodingToolHarness
         bool allowSandboxCapabilityRetry = true)
     {
         var commandOptions = _config.For(context).Commands;
-        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context), _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
+        var environmentContext = EnvironmentContext.ForExecution(GetProcessExecution(context).Commands, _config.Middleware<EnvironmentContextConfig>(context, EnvironmentContextMiddleware.Identity));
         var baseCommand = GetBaseCommand(request.Command);
         var category = DetectCommandCategory(baseCommand, request.Command);
         var processSpec = CreateProcessInvocationSpec(
@@ -418,7 +419,7 @@ public partial class CodingToolHarness
                 outputStore,
                 eventState);
 
-            handle = await GetProcessExecution(context).ProcessProvider.StartAsync(
+            handle = await GetProcessExecution(context).Commands.Processes.StartAsync(
                 processSpec,
                 outputSink,
                 cancellationToken).ConfigureAwait(false);
@@ -775,18 +776,14 @@ public partial class CodingToolHarness
         FunctionExecutionContext context,
         ExecuteCommandOptions options)
     {
-        RuntimeWorkspaceBinding? workspace =
+        EnvironmentFileAccess? workspace =
             CodingWorkspacePathAccess.TryGet(
                 context,
                 out var sessionWorkspace)
                 ? sessionWorkspace
                 : null;
-        RuntimeProcessExecutionBinding? processExecution =
-            context.RuntimeCapabilities.TryGet<
-                RuntimeProcessExecutionBinding>(
-                out var execution)
-                ? execution
-                : null;
+        EnvironmentExecution? processExecution =
+            EnvironmentExecution.Of(context);
         return NormalizeExecuteCommandRequest(
             action,
             command,
@@ -813,8 +810,8 @@ public partial class CodingToolHarness
         int delayMilliseconds,
         IReadOnlyDictionary<string, string>? environment,
         ExecuteCommandOptions options,
-        RuntimeWorkspaceBinding? workspace = null,
-        RuntimeProcessExecutionBinding? processExecution = null)
+        EnvironmentFileAccess? workspace = null,
+        EnvironmentExecution? processExecution = null)
     {
         if (timeoutMilliseconds <= 0)
         {
@@ -859,12 +856,6 @@ public partial class CodingToolHarness
                 "The runtime does not expose an authorized process execution binding."));
         }
 
-        if (action == ExecuteCommandAction.Run && processExecution?.WorkspaceContent is { } content &&
-            workspace?.Content != content)
-        {
-            return InvalidArguments(command, workingDirectory, "The process and workspace bindings refer to different content.");
-        }
-
         var cwd = action == ExecuteCommandAction.Run
             ? ResolveExecuteCommandWorkingDirectory(workingDirectory, workspace)
             : new ExecuteCommandWorkingDirectoryResult(string.Empty, null);
@@ -891,7 +882,7 @@ public partial class CodingToolHarness
                 tailLines,
                 TimeSpan.FromMilliseconds(delayMilliseconds),
                 effectiveEnvironment,
-                processExecution?.Isolation ?? ProcessIsolationPolicy.Default,
+                processExecution?.Commands.Isolation ?? ProcessIsolationPolicy.Default,
                 cwd.LogicalPath),
             null);
     }
@@ -942,7 +933,7 @@ public partial class CodingToolHarness
 
     private static ExecuteCommandWorkingDirectoryResult ResolveExecuteCommandWorkingDirectory(
         string? workingDirectory,
-        RuntimeWorkspaceBinding? sessionWorkspace)
+        EnvironmentFileAccess? sessionWorkspace)
     {
         if (sessionWorkspace is not null)
         {
@@ -1750,14 +1741,11 @@ public partial class CodingToolHarness
             await outputStore.DisposeAsync().ConfigureAwait(false);
     }
 
-    private static RuntimeProcessExecutionBinding GetProcessExecution(FunctionExecutionContext context) =>
-        context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var binding)
-            ? binding
-            : throw new InvalidOperationException(
-                "No runtime process execution binding is available. The runtime must publish both its process provider and authorized execution target.");
+    private static EnvironmentExecution GetProcessExecution(FunctionExecutionContext context) =>
+        EnvironmentExecution.Of(context) ?? throw new InvalidOperationException("The agent was given no commands.");
 
     private static TargetHandle<ExecutionUnit> GetProcessExecutionTarget(FunctionExecutionContext context) =>
-        GetProcessExecution(context).ExecutionTarget;
+        GetProcessExecution(context).Commands.Target;
 
     private static ProcessInvocationSpec CreateProcessInvocationSpec(
         TargetHandle<ExecutionUnit> target,

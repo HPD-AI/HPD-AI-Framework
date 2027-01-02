@@ -28,7 +28,7 @@ public sealed class DebugRuntimeBindingTests
         binding.AgentRuntimeRegistrationId.Should().Be(manager.RuntimeId);
         binding.SessionId.Should().Be("session-1");
         binding.ThreadId.Should().Be("thread-1");
-        binding.ProcessExecution!.ProcessProvider.Should().BeSameAs(process);
+        binding.ProcessExecution!.Commands.Processes.Should().BeSameAs(process);
         binding.ProcessSandbox.Mode.Should().Be(ProcessIsolationMode.Isolated, "nobody set any limits");
         binding.State.IsAvailable.Should().BeTrue();
         binding.State.Invalidate("ENVIRONMENT_LOST").Should().BeTrue();
@@ -60,10 +60,11 @@ public sealed class DebugRuntimeBindingTests
             SandboxFolderRequest.HostDirectory(first, rootId: "a"),
             SandboxFolderRequest.HostDirectory(second, rootId: "b"));
         var isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
+        var execution = Execution(new ProbeProcessProvider());
         var context = CreateContext(
             new DebugSessionManager(new DebugTerminalRecordStore(
                 new DebugTerminalRecordStoreOptions())),
-            Execution(new ProbeProcessProvider()) with { Isolation = isolation },
+            execution with { Commands = execution.Commands with { Isolation = isolation } },
             TestRuntimeWorkspace.RunConfig(workspace));
 
         var binding = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
@@ -172,7 +173,7 @@ public sealed class DebugRuntimeBindingTests
         launch.ToolSearchScope.Should().Be(DebugAdapterToolSearchScope.GlobalCommand);
         launch.ProcessProviderId.Should().Be("test.process");
         launch.ProcessExecution.Should().BeSameAs(resolution.ProcessExecution);
-        launch.ExecutionTarget.Should().Be(resolution.ProcessExecution!.ExecutionTarget);
+        launch.ExecutionTarget.Should().Be(resolution.ProcessExecution!.Commands.Target);
         launch.PackageProvenance.PackageId.Should().Be("fixture");
         launch.TrustDecision.Should().BeSameAs(resolution.TrustDecision);
         launch.AuthorizationScope.Should().Be("debug.adapter.launch");
@@ -203,7 +204,7 @@ public sealed class DebugRuntimeBindingTests
 
         process.StartCount.Should().Be(1);
         process.StartOutputSink.Should().BeNull();
-        process.LastSpec!.Target.Should().Be(resolution.ProcessExecution!.ExecutionTarget);
+        process.LastSpec!.Target.Should().Be(resolution.ProcessExecution!.Commands.Target);
         process.LastSpec.Command.FileName.Should().Be("fixture-adapter");
         process.LastSpec.Command.WorkingDirectory.Should().Be("/workspace");
         process.LastSpec.Io.StandardInput.Kind.Should().Be(ProcessInputKind.Stream);
@@ -231,7 +232,7 @@ public sealed class DebugRuntimeBindingTests
         plan = plan with { StartsAtOnce = startsAtOnce };
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         var runtime = DebugRuntimeBinding.Capture(CreateContext(manager, Execution(process)), requireProcessExecution: true);
-        var ownership = new DebugTreeOwnership(manager.RuntimeId, "session-1", "thread-1", "tree", plan.EnvironmentId, plan.EnvironmentRevision);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "session-1", "thread-1", "tree", plan.EnvironmentId);
         await using var tree = new DebugSessionTree
         {
             Ownership = ownership,
@@ -501,31 +502,34 @@ public sealed class DebugRuntimeBindingTests
         Provenance = new() { PackageId = "fixture", PackageVersion = "1", AssemblyName = "fixture" }
     };
 
-    private static DebugAdapterResolutionContext Resolution(RuntimeProcessExecutionBinding execution, DebugAdapterTrustLevel trust) => new()
+    private static DebugAdapterResolutionContext Resolution(EnvironmentExecution execution, DebugAdapterTrustLevel trust) => new()
     {
         WorkspaceRoot = "/workspace",
         EnvironmentId = execution.EnvironmentId,
-        EnvironmentRevision = execution.EnvironmentRevision,
         TargetPlatform = "linux-x64",
         PolicyRevision = 1,
         ProcessExecution = execution,
         TrustDecision = new() { TrustLevel = trust, PolicyRevision = "1", ReasonCode = "TEST" }
     };
 
-    private static RuntimeProcessExecutionBinding Execution(IProcessProvider process) => new()
+    private static EnvironmentExecution Execution(IProcessProvider process) => new()
     {
         EnvironmentId = "test-environment",
-        EnvironmentRevision = 7,
-        ProcessProvider = process,
-        ExecutionTarget = new TargetHandle<ExecutionUnit>(
-            new TargetRoute { Kind = new TargetKind("test.execution-unit"), Scope = new ResourceScope("test") },
-            TargetHandleLifetime.LiveCapability,
-            TargetHandleAuthority.Control | TargetHandleAuthority.Observe)
+        Commands = new EnvironmentCommandAccess
+        {
+            Processes = process,
+            Target = new TargetHandle<ExecutionUnit>(
+                new TargetRoute { Kind = new TargetKind("test.execution-unit"), Scope = new ResourceScope("test") },
+                TargetHandleLifetime.LiveCapability,
+                TargetHandleAuthority.Control | TargetHandleAuthority.Observe),
+            Isolation = ProcessIsolationPolicy.Default,
+            EnforcementLocation = SandboxEnforcementLocation.Host,
+        },
     };
 
     private static FunctionExecutionContext CreateContext(
         IDebugSessionManager manager,
-        RuntimeProcessExecutionBinding? processExecution,
+        EnvironmentExecution? processExecution,
         AgentRunConfig? runConfig = null)
     {
         runConfig ??= new AgentRunConfig();
@@ -538,9 +542,9 @@ public sealed class DebugRuntimeBindingTests
         agentContext.RuntimeCapabilities.Set(manager);
         agentContext.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
         var workspace = TestRuntimeWorkspace.FromRunConfig(runConfig);
-        agentContext.RuntimeCapabilities.Set(workspace);
+        agentContext.RuntimeCapabilities.Give(workspace);
         if (processExecution is not null)
-            agentContext.RuntimeCapabilities.Set(processExecution);
+            agentContext.RuntimeCapabilities.Give(processExecution);
         var before = agentContext.AsBeforeFunction(function, "call-1", new Dictionary<string, object?>(), runConfig, null, null);
         var request = new FunctionRequest
         {

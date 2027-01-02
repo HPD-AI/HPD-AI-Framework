@@ -314,6 +314,9 @@ public sealed record EnvironmentTextSnapshot
     public long EndLine { get; init; }
     public long TotalLines { get; init; }
     public bool Truncated { get; init; }
+
+    /// <summary>The file begins with a mark that says UTF-8. <see cref="Content"/> is without it, so who writes the file back has to add it.</summary>
+    public bool HasByteOrderMark { get; init; }
 }
 
 /// <summary>A bounded binary read with its content version.</summary>

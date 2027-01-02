@@ -15,7 +15,7 @@ internal static class DebugWorkspaceAccess
     /// tools, including <c>@root-id/relative/path</c> addresses.
     /// </summary>
     public static EnvironmentPath Resolve(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -24,7 +24,7 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Resolves a path relative to an explicit logical directory.</summary>
     public static EnvironmentPath ResolveRelative(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath directory,
         string path)
     {
@@ -47,7 +47,7 @@ internal static class DebugWorkspaceAccess
     /// references that cross explicitly configured logical roots.
     /// </summary>
     public static EnvironmentPath ResolveEffectiveRelative(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath directory,
         string path)
     {
@@ -71,7 +71,7 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Maps an effective backend path back into the session workspace.</summary>
     public static EnvironmentPath FromEffective(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -84,7 +84,7 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Maps an effective backend path when it belongs to the workspace.</summary>
     public static EnvironmentPath? TryFromEffective(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string? path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -96,7 +96,7 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Maps a logical path to the path observed by backend tooling.</summary>
     public static string ToEffective(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -151,7 +151,7 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Validates that the root permits the requested access.</summary>
     public static void DemandAccess(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath path,
         AccessMode required)
     {
@@ -170,14 +170,14 @@ internal static class DebugWorkspaceAccess
 
     /// <summary>Reads one complete text file within an explicit byte bound.</summary>
     public static async ValueTask<EnvironmentTextSnapshot> ReadTextAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath path,
         int maximumBytes,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
         EnvironmentTextSnapshot snapshot =
-            await workspace.Files.ReadTextAsync(
+            await workspace.Store.ReadTextAsync(
                 path,
                 new EnvironmentTextReadOptions
                 {

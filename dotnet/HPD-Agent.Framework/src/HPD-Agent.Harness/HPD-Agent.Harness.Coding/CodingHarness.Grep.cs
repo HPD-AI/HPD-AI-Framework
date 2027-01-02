@@ -126,7 +126,7 @@ public partial class CodingToolHarness
     }
 
     private static async Task<string> GrepWorkspaceAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string pattern,
         string path,
         GrepOutputMode outputMode,
@@ -151,7 +151,7 @@ public partial class CodingToolHarness
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, searchRoot);
         EnvironmentFileInfo? rootInfo =
-            await workspace.Files.GetInfoAsync(searchRoot)
+            await workspace.Store.GetInfoAsync(searchRoot)
                 .ConfigureAwait(false);
         if (rootInfo is null)
         {
@@ -176,7 +176,7 @@ public partial class CodingToolHarness
                 contextLines,
                 afterContext);
         EnvironmentSearchResultSet search =
-            await workspace.Files.SearchTextAsync(
+            await workspace.Store.SearchTextAsync(
                 new EnvironmentSearchRequest
                 {
                     Root = searchRoot,
@@ -251,7 +251,7 @@ public partial class CodingToolHarness
                 foreach (EnvironmentPath file in search.Files)
                 {
                     EnvironmentFileInfo? info =
-                        await workspace.Files.GetInfoAsync(
+                        await workspace.Store.GetInfoAsync(
                             file).ConfigureAwait(false);
                     fileCandidates.Add((
                         CodingWorkspacePathAccess.Display(workspace, file),

@@ -27,7 +27,7 @@ public sealed partial class DenoLanguageServer : ILanguageServerProvider
             throw new InvalidOperationException(
                 "The Deno document is outside the session workspace.");
         EnvironmentFileInfo info =
-            await context.Workspace.Files.GetInfoAsync(
+            await context.Workspace.Store.GetInfoAsync(
                 start,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(

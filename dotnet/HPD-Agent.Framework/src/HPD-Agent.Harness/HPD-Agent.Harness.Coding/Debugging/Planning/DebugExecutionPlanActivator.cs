@@ -193,12 +193,12 @@ internal sealed class DebugExecutionPlanActivator(
             throw new DebugStartPlanningException(
                 "debug_preparation_unavailable",
                 "The runtime has no process capability for preparation.");
-        RuntimeWorkspaceBinding workspace =
+        EnvironmentFileAccess workspace =
             context.Runtime.Workspace ??
             throw new DebugStartPlanningException(
                 "debug_workspace_unavailable",
                 "The runtime has no workspace capability for preparation.");
-        if (plan.Preparation.Invocation.Target != processBinding.ExecutionTarget)
+        if (plan.Preparation.Invocation.Target != processBinding.Commands.Target)
             throw new UnauthorizedAccessException(
                 "The preparation plan targets a different execution unit.");
         var rollback = new Stack<IDebugOwnedResource>();
@@ -211,7 +211,7 @@ internal sealed class DebugExecutionPlanActivator(
                 timeout.CancelAfter(plan.Preparation.Timeout);
                 try
                 {
-                    result = await processBinding.ProcessProvider.RunAsync(
+                    result = await processBinding.Commands.Processes.RunAsync(
                         plan.Preparation.Invocation,
                         output: null,
                         timeout.Token).ConfigureAwait(false);
@@ -261,7 +261,7 @@ internal sealed class DebugExecutionPlanActivator(
             if (!IsLogicalSubpath(workingLogical, outputLogical))
                 throw new UnauthorizedAccessException(
                     "The preparation output is outside the authorized working directory.");
-            if (await workspace.Files.GetInfoAsync(
+            if (await workspace.Store.GetInfoAsync(
                     outputLogical,
                     cancellationToken).ConfigureAwait(false) is not
                 { Kind: EnvironmentEntryKind.File })
@@ -366,7 +366,7 @@ internal sealed class DebugExecutionPlanActivator(
             throw new DebugStartPlanningException(
                 "debug_host_start_failed",
                 "The runtime has no process capability for the requested host.");
-        if (plan.Host.Invocation.Target != processBinding.ExecutionTarget)
+        if (plan.Host.Invocation.Target != processBinding.Commands.Target)
             throw new UnauthorizedAccessException(
                 "The hosted execution plan targets a different execution unit.");
 
@@ -384,7 +384,7 @@ internal sealed class DebugExecutionPlanActivator(
                     if (EnvironmentPrograms.OnWindows(processBinding))
                     {
                         // Processes see each other there, also from one sandbox to another of the same agent.
-                        process = await processBinding.ProcessProvider.StartAsync(
+                        process = await processBinding.Commands.Processes.StartAsync(
                             plan.Host.Invocation,
                             output: null,
                             startup.Token).ConfigureAwait(false);
@@ -392,7 +392,7 @@ internal sealed class DebugExecutionPlanActivator(
                     else
                     {
                         shared = await DebugSharedSandbox.StartProgramAsync(
-                            processBinding.ProcessProvider,
+                            processBinding.Commands.Processes,
                             plan.Host.Invocation,
                             startup.Token).ConfigureAwait(false);
                         process = shared.Program;
@@ -500,7 +500,7 @@ internal sealed class DebugExecutionPlanActivator(
                     "debug_adapter_method_mismatch",
                     "The hosted adapter returned a non-attach start method.");
             if (shared is not null)
-                adapterPlan = adapterPlan with { ProcessExecution = processBinding with { ProcessProvider = shared } };
+                adapterPlan = adapterPlan with { ProcessExecution = processBinding with { Commands = processBinding.Commands with { Processes = shared } } };
             return new DebugActivatedExecution
             {
                 AdapterPlan = adapterPlan,
@@ -631,8 +631,7 @@ internal sealed class DebugExecutionPlanActivator(
         runtime.State.ThrowIfUnavailable();
         var process = runtime.ProcessExecution ??
             throw new InvalidOperationException("The debug runtime has no process binding.");
-        if (!string.Equals(plan.EnvironmentId, process.EnvironmentId, StringComparison.Ordinal) ||
-            plan.EnvironmentRevision != process.EnvironmentRevision)
+        if (!string.Equals(plan.EnvironmentId, process.EnvironmentId, StringComparison.Ordinal))
             throw new UnauthorizedAccessException(
                 "The execution plan is stale or belongs to another environment.");
     }
@@ -751,7 +750,6 @@ internal sealed class DebugExecutionPlanActivator(
         {
             WorkspaceRoot = adapter.CanonicalWorkingDirectory,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             TargetPlatform = runtime.ProcessExecution is { } process && EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = adapter.PolicyRevision,
             AuthorizationScope = adapter.AuthorizationScope,
@@ -764,16 +762,15 @@ internal sealed class DebugExecutionPlanActivator(
         };
 
     private static void ValidateProcessBinding(
-        RuntimeProcessExecutionBinding? planned,
-        RuntimeProcessExecutionBinding? current)
+        EnvironmentExecution? planned,
+        EnvironmentExecution? current)
     {
         if (planned is null)
             return;
         if (current is null ||
             planned.EnvironmentId != current.EnvironmentId ||
-            planned.EnvironmentRevision != current.EnvironmentRevision ||
-            planned.ExecutionTarget != current.ExecutionTarget ||
-            planned.ProcessProvider.ProviderId != current.ProcessProvider.ProviderId)
+            planned.Commands.Target != current.Commands.Target ||
+            planned.Commands.Processes.ProviderId != current.Commands.Processes.ProviderId)
             throw new UnauthorizedAccessException(
                 "The execution-plan process provider or target changed before activation.");
     }

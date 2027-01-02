@@ -1,3 +1,4 @@
+using HPD.Agent.ToolHarness.Coding;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.Middleware;
@@ -718,8 +719,8 @@ public sealed class CodingEnvironmentTests : IDisposable
         (ExecuteCommandPermissionWorkspaceScope, string)? found = null;
         var probe = HPDAIFunctionFactory.Create((_, context, _) =>
         {
-            var process = context.RuntimeCapabilities.GetRequired<RuntimeProcessExecutionBinding>();
-            var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+            var process = EnvironmentExecution.Of(context)!;
+            var workspace = context.Environment.Files!;
             found = (ExecuteCommandPermissionWorkspaceScope.From(workspace, workspace.WorkingDirectory, process), process.EnvironmentId);
             return Task.FromResult<object?>("ok");
         }, new() { Name = "Probe", Description = "Reads the bindings." });

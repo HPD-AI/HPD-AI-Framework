@@ -66,7 +66,7 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> ReadWorkspaceFileAsync(
-        HPD.Agent.Middleware.RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         FunctionExecutionContext context,
         int offset,
@@ -77,7 +77,7 @@ public partial class CodingToolHarness
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
         EnvironmentFileInfo? info =
-            await workspace.Files.GetInfoAsync(logical)
+            await workspace.Store.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
             return FormatError(displayPath, BuildMissingFileMessage(displayPath));
@@ -85,7 +85,7 @@ public partial class CodingToolHarness
             return FormatError(displayPath, "Path is a directory. Use ListDirectory instead.");
 
         EnvironmentBinarySnapshot sample =
-            (await workspace.Files.ReadBytesAsync(
+            (await workspace.Store.ReadBytesAsync(
                 logical,
                 new EnvironmentByteReadOptions
                 {
@@ -99,7 +99,7 @@ public partial class CodingToolHarness
         }
 
         EnvironmentTextSnapshot snapshot =
-            (await workspace.Files.ReadTextAsync(
+            (await workspace.Store.ReadTextAsync(
                 logical,
                 new EnvironmentTextReadOptions
                 {

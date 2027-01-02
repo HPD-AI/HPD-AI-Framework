@@ -1114,7 +1114,7 @@ public sealed class DebugPublicHostedRealAdapterTests
             string workspaceRoot)
         {
             var workspace = TestRuntimeWorkspace.Create(workspaceRoot);
-            RuntimeWorkspaceBinding runtimeWorkspace =
+            EnvironmentFileAccess runtimeWorkspace =
                 workspace;
             var runConfig = new AgentRunConfig();
             var initial = AgentLoopState.InitialSafe(
@@ -1137,26 +1137,28 @@ public sealed class DebugPublicHostedRealAdapterTests
             agent.RuntimeCapabilities.Set<IDebugSessionManager>(Manager);
             agent.RuntimeCapabilities.Set(Operations);
             agent.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
-            agent.RuntimeCapabilities.Set(runtimeWorkspace);
-            agent.RuntimeCapabilities.Set(new RuntimeProcessExecutionBinding
+            agent.RuntimeCapabilities.Give(runtimeWorkspace);
+            agent.RuntimeCapabilities.Give(new EnvironmentExecution
             {
                 EnvironmentId = "local",
-                EnvironmentRevision = 1,
-                ProcessProvider = _process,
-                ExecutionTarget = _executionTarget,
-                WorkspaceContent = runtimeWorkspace.Content,
-                // As an agent has it in an environment: it may write in its folder.
-                Isolation = new ProcessIsolationPolicy
+                Commands = new EnvironmentCommandAccess
                 {
-                    Mode = ProcessIsolationMode.Isolated,
-                    Filesystem = new FilesystemAccessPolicy
+                    Processes = _process,
+                    Target = _executionTarget,
+                    // As an agent has it in an environment: it may write in its folder.
+                    Isolation = new ProcessIsolationPolicy
                     {
-                        Rules =
-                        [
-                            new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(workspaceRoot) }
-                        ]
-                    }
-                }
+                        Mode = ProcessIsolationMode.Isolated,
+                        Filesystem = new FilesystemAccessPolicy
+                        {
+                            Rules =
+                            [
+                                new PathAccessRule { Kind = PathAccessRuleKind.AllowWrite, Path = new HostPath(workspaceRoot) }
+                            ]
+                        }
+                    },
+                    EnforcementLocation = SandboxEnforcementLocation.Host,
+                },
             });
             var function = AIFunctionFactory.Create(
                 () => "ok",

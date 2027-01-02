@@ -149,6 +149,7 @@ internal sealed class ProcessFileStore
             EndLine = read.EndLine,
             TotalLines = read.TotalLines,
             Truncated = read.Truncated,
+            HasByteOrderMark = read.Marked,
         };
     }
 

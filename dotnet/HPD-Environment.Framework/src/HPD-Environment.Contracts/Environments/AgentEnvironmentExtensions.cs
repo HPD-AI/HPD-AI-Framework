@@ -166,9 +166,12 @@ public static class AgentEnvironmentExtensions
     /// </summary>
     /// <exception cref="AgentEnvironmentException">The agent was given no files.</exception>
     /// <exception cref="UnauthorizedAccessException">The path is in none of the agent's folders, or has a <c>..</c> in it.</exception>
-    public static EnvironmentPath ResolvePath(this IAgentEnvironmentAccess environment, string path)
+    public static EnvironmentPath ResolvePath(this IAgentEnvironmentAccess environment, string path) => Files(environment).ResolvePath(path);
+
+    /// <inheritdoc cref="ResolvePath(IAgentEnvironmentAccess, string)"/>
+    public static EnvironmentPath ResolvePath(this EnvironmentFileAccess files, string path)
     {
-        var files = Files(environment);
+        ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(path);
         string asked = path.Trim();
         // Only where the environment runs on Windows is this a separator. Elsewhere it is a part of the name.

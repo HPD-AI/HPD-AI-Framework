@@ -297,9 +297,13 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
                     ProcessExecution = new()
                     {
                         EnvironmentId = "local",
-                        EnvironmentRevision = 1,
-                        ProcessProvider = module.ProcessProvider,
-                        ExecutionTarget = unit.Status.Handle!.Value,
+                        Commands = new EnvironmentCommandAccess
+                        {
+                            Processes = module.ProcessProvider,
+                            Target = unit.Status.Handle!.Value,
+                            Isolation = ProcessIsolationPolicy.Default,
+                            EnforcementLocation = SandboxEnforcementLocation.Host,
+                        },
                     },
                     RuntimeWorkspace = Workspace(root)
                 },
@@ -712,9 +716,13 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
                 ProcessExecution = new()
                 {
                     EnvironmentId = "environment",
-                    EnvironmentRevision = 1,
-                    ProcessProvider = provider,
-                    ExecutionTarget = ExecutionTarget()
+                    Commands = new EnvironmentCommandAccess
+                    {
+                        Processes = provider,
+                        Target = ExecutionTarget(),
+                        Isolation = ProcessIsolationPolicy.Default,
+                        EnforcementLocation = SandboxEnforcementLocation.Host,
+                    },
                 },
                 RuntimeWorkspace = Workspace(Root)
             };
@@ -914,7 +922,7 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
             TargetHandleLifetime.LiveCapability,
             TargetHandleAuthority.Control | TargetHandleAuthority.Observe);
 
-    private static HPD.Agent.Middleware.RuntimeWorkspaceBinding Workspace(params string[] roots) =>
+    private static EnvironmentFileAccess Workspace(params string[] roots) =>
         TestRuntimeWorkspace.Create(roots.Select((path, index) =>
             SandboxFolderRequest.HostDirectory(path, rootId: $"root{index + 1}")).ToArray());
 }

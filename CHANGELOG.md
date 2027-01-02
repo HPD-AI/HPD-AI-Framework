@@ -74,6 +74,8 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **A program that is not there is a result, in every environment**: `ProcessCompletionKind.FailedToStart`, with the reason in `Diagnostics`. It was an exception without a sandbox and on Windows, and exit code 127 or 71 elsewhere.
 - **Disposing a process ends it and frees what is kept of it, in every environment.** In a Mac's guest it went on, and Docker kept its output.
 - **On macOS a command is started directly**, and no longer by the user's shell, whose own `echo` and `test` came first.
+- **`RuntimeWorkspaceBinding` and `RuntimeProcessExecutionBinding` are gone.** They were copies of what `context.Environment` has as `Files` and `Commands`. The coding harness keeps commands that outlive a call as `EnvironmentExecution`.
+  `ILanguageServerWorkspaceRegistry.Acquire` takes a `LanguageServerWorkspaceKey`, and a debug plan has no `EnvironmentRevision`, which was always 1.
 - **The environment's files are no longer called a workspace.** `IWorkspaceFileStore`, `WorkspacePath`, `WorkspaceFileInfo`, `WorkspaceSearchRequest` and the other types of files are `IEnvironmentFileStore`, `EnvironmentPath`,
   `EnvironmentFileInfo`, `EnvironmentSearchRequest`. `WorkspaceRootBinding` is `EnvironmentFolder`, `WorkspaceRootId` is `EnvironmentFolderId`, `SandboxWorkspaceRequest` is `SandboxFolderRequest`, and a sandbox request has `Folders`.
   The capabilities are named `hpd.environment.files.*`. What language servers call a workspace keeps its name.
@@ -157,6 +159,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 - **What a stopped program had started ends with it**, also on macOS, where it could go on.
 - **In a Mac's guest a long output is complete**, also of a command that writes faster than it is read: its beginning was lost after about a megabyte.
 - **Large files can be read in a container and in a Mac's guest.** A text file of more than three megabytes failed there, and parts of a file were read byte by byte, which took more than half a minute for five megabytes.
+- **The coding harness keeps the mark at the start of a file that says UTF-8 (BOM)** when it edits or writes the file. It took the mark away.
+- **An agent with files and no commands is told nothing about a system.** It was told that of the application's computer, also when its files were in a container.
+- **The language server middleware reads only the agent's files**, and no longer those of the application's computer when there was no environment.
 - **A file keeps its rights and its owner when an agent changes it.** On Linux and macOS, and in containers, a changed script could no longer be started, and a file that only its owner may read became one that every user of the machine can read.
 - **A command that was given no input has none.** On Linux and macOS without a container it had the application's own: it could wait for it, or take what the user typed into a terminal application.
 - A program need not read its input. One that ended early made the call fail, and in a container the time limit began only when the program had read everything.

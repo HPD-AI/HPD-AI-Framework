@@ -79,7 +79,7 @@ public partial class CodingToolHarness
     }
 
     private static async Task<string> ListWorkspaceDirectoryAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         int offset,
         int limit,
@@ -97,7 +97,7 @@ public partial class CodingToolHarness
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
         EnvironmentFileInfo? info =
-            await workspace.Files.GetInfoAsync(logical)
+            await workspace.Store.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
         {
@@ -121,7 +121,7 @@ public partial class CodingToolHarness
             ? maxDepth ?? MaxDepth
             : DefaultMaxDepth;
         EnvironmentListResultSet listing =
-            await workspace.Files.ListAsync(
+            await workspace.Store.ListAsync(
                 logical,
                 new EnvironmentListOptions
                 {

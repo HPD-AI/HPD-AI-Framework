@@ -21,15 +21,14 @@ public sealed class DebugProtocolTransportFactory
         ArgumentNullException.ThrowIfNull(plan);
         var binding = plan.ProcessExecution
             ?? throw new InvalidOperationException("An Environment transport requires the captured runtime process binding.");
-        if (plan.ExecutionTarget is not { } target || target != binding.ExecutionTarget)
+        if (plan.ExecutionTarget is not { } target || target != binding.Commands.Target)
             throw new InvalidOperationException("The adapter start plan execution target does not match its captured process binding.");
-        if (!string.Equals(plan.EnvironmentId, binding.EnvironmentId, StringComparison.Ordinal) ||
-            plan.EnvironmentRevision != binding.EnvironmentRevision)
+        if (!string.Equals(plan.EnvironmentId, binding.EnvironmentId, StringComparison.Ordinal))
             throw new InvalidOperationException("The adapter start plan Environment binding is stale or mismatched.");
         if (string.IsNullOrWhiteSpace(plan.Transport.Command))
             throw new InvalidOperationException("An Environment transport requires a direct executable.");
         if (!string.IsNullOrWhiteSpace(plan.ProcessProviderId) &&
-            !string.Equals(plan.ProcessProviderId, binding.ProcessProvider.ProviderId.Value, StringComparison.Ordinal))
+            !string.Equals(plan.ProcessProviderId, binding.Commands.Processes.ProviderId.Value, StringComparison.Ordinal))
             throw new InvalidOperationException("The adapter start plan process provider does not match its captured binding.");
 
         var environment = new Dictionary<string, string?>(plan.FilteredEnvironment, StringComparer.Ordinal);
@@ -38,7 +37,7 @@ public sealed class DebugProtocolTransportFactory
 
         var spec = new ProcessInvocationSpec
         {
-            Target = binding.ExecutionTarget,
+            Target = binding.Commands.Target,
             Role = ProcessRole.Sidecar,
             Command = new ProcessCommandSpec
             {
@@ -66,7 +65,7 @@ public sealed class DebugProtocolTransportFactory
             PersistResource = false,
             ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics
         };
-        var handle = await binding.ProcessProvider.StartAsync(spec, output: null, cancellationToken).ConfigureAwait(false);
+        var handle = await binding.Commands.Processes.StartAsync(spec, output: null, cancellationToken).ConfigureAwait(false);
         return new DebugEnvironmentProcessTransport(handle, _limits);
     }
 }

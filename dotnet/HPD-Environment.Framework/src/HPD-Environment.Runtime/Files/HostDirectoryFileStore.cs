@@ -113,6 +113,7 @@ public sealed class HostDirectoryFileStore
             EndLine = read.EndLine,
             TotalLines = read.TotalLines,
             Truncated = read.Truncated,
+            HasByteOrderMark = read.Marked,
         };
     }
 

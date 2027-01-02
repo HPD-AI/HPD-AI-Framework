@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent.Middleware;
 using System.Text.Json;
 using HPD.Agent;
@@ -94,16 +95,9 @@ public sealed class ExecuteCommandPermissionPolicy :
             workspace, process, config.Commands, GetEnvironment(context));
     }
 
-    private static (RuntimeWorkspaceBinding?, RuntimeProcessExecutionBinding?)
+    private static (EnvironmentFileAccess?, EnvironmentExecution?)
         GetRuntime(PermissionEvaluationContext context)
-    {
-        if (context.RuntimeCapabilities is not { } capabilities)
-            return (null, null);
-
-        capabilities.TryGet<RuntimeWorkspaceBinding>(out var workspace);
-        capabilities.TryGet<RuntimeProcessExecutionBinding>(out var process);
-        return (workspace, process);
-    }
+        => (context.Environment?.Files, EnvironmentExecution.Of(context));
 
     private static JsonElement CreateCanonicalRule(PersistRuleChoice choice)
     {

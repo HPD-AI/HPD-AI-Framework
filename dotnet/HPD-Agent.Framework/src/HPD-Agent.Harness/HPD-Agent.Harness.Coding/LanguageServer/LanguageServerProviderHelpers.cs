@@ -42,7 +42,7 @@ public sealed class StaticCommandLanguageServerProvider(
             throw new InvalidOperationException(
                 "The language-server document is outside the session workspace.");
         EnvironmentFileInfo info =
-            await context.Workspace.Files.GetInfoAsync(
+            await context.Workspace.Store.GetInfoAsync(
                 start,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(
@@ -140,8 +140,8 @@ public sealed class StaticCommandLanguageServerProvider(
 
 /// <summary>Finds what a language server is started with where the agent works: the project's own first, then on the <c>PATH</c>.</summary>
 public sealed class EnvironmentLanguageServerToolResolver(
-    RuntimeProcessExecutionBinding processExecution,
-    RuntimeWorkspaceBinding workspace) : ILanguageServerToolResolver
+    EnvironmentExecution processExecution,
+    EnvironmentFileAccess workspace) : ILanguageServerToolResolver
 {
     /// <inheritdoc />
     public async ValueTask<string?> FindExecutableAsync(
@@ -158,7 +158,7 @@ public sealed class EnvironmentLanguageServerToolResolver(
                 LanguageServerWorkspaceAccess.ResolvePath(
                     workspace,
                     name);
-            return await workspace.Files.GetInfoAsync(
+            return await workspace.Store.GetInfoAsync(
                     executable,
                     cancellationToken).ConfigureAwait(false) is
                 { Kind: EnvironmentEntryKind.File }
@@ -191,7 +191,7 @@ public sealed class EnvironmentLanguageServerToolResolver(
                         start,
                         "node_modules/" +
                             modulePath.Replace('\\', '/'));
-            if (await workspace.Files.GetInfoAsync(
+            if (await workspace.Store.GetInfoAsync(
                     candidate,
                     cancellationToken).ConfigureAwait(false) is not null)
             {

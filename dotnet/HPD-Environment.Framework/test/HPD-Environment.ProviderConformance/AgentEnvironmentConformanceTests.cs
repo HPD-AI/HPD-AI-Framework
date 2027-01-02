@@ -442,6 +442,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         // The mark stays, and who reads does not see it.
         File.WriteAllBytes(Path.Combine(Project, "marked.txt"), [0xEF, 0xBB, 0xBF, .. "a"u8]);
         Assert.Equal("a", await environment.ReadTextAsync("marked.txt"));
+        Assert.True((await environment.Files!.Store.ReadTextAsync(environment.ResolvePath("marked.txt"), new()))!.HasByteOrderMark);
+        Assert.False((await environment.Files.Store.ReadTextAsync(environment.ResolvePath("code.txt"), new()))!.HasByteOrderMark);
         await environment.EditTextAsync("marked.txt", static text => text + "b");
         Assert.Equal([0xEF, 0xBB, 0xBF, .. "ab"u8], File.ReadAllBytes(Path.Combine(Project, "marked.txt")));
         File.WriteAllBytes(Path.Combine(Project, "picture.bin"), [0xFF, 0xD8, 0xFF]);

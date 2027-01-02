@@ -39,8 +39,8 @@ internal static class EnvironmentPrograms
         """;
 
     /// <summary>Whether the programs run on Windows. Only the host's own processes do: every other place is Linux, also on a Windows host.</summary>
-    internal static bool OnWindows(RuntimeProcessExecutionBinding processes) =>
-        OperatingSystem.IsWindows() && processes.ProcessProvider.ProviderId.Value == HostProcesses;
+    internal static bool OnWindows(EnvironmentExecution processes) =>
+        OperatingSystem.IsWindows() && processes.Commands.Processes.ProviderId.Value == HostProcesses;
 
     /// <summary>The provider that runs programs on the application's own machine.</summary>
     internal const string HostProcesses = "hpd.execution.host-process";
@@ -53,8 +53,8 @@ internal static class EnvironmentPrograms
     /// <param name="onPath">Look on the <c>PATH</c> as well.</param>
     /// <param name="cancellationToken">Cancels the search.</param>
     internal static async ValueTask<IReadOnlyList<string>> FindAsync(
-        RuntimeProcessExecutionBinding processes,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentExecution processes,
+        EnvironmentFileAccess workspace,
         IReadOnlyList<string> names,
         string directory,
         bool onPath,
@@ -89,8 +89,8 @@ internal static class EnvironmentPrograms
 
     /// <summary>The project's Python virtual environment nearest to <paramref name="directory"/>, with its interpreter; null without one.</summary>
     internal static async ValueTask<(string Directory, string Python)?> FindPythonEnvironmentAsync(
-        RuntimeProcessExecutionBinding processes,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentExecution processes,
+        EnvironmentFileAccess workspace,
         string directory,
         CancellationToken cancellationToken)
     {
@@ -118,7 +118,7 @@ internal static class EnvironmentPrograms
     /// usual one cannot be written, as they fail without one.
     /// </summary>
     internal static async ValueTask<IReadOnlyDictionary<string, string>> VariablesAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        EnvironmentExecution processes, string directory, CancellationToken cancellationToken) =>
         OnWindows(processes) ? await WindowsVariablesAsync(processes, directory, cancellationToken).ConfigureAwait(false) :
         Lines(await RunAsync(processes, "sh", ["-c", CacheScript], directory, cancellationToken).ConfigureAwait(false)) is [var cache, ..]
             // Go asks for its own on macOS, and Dart everywhere.
@@ -135,10 +135,10 @@ internal static class EnvironmentPrograms
     /// the path as it is. Not otherwise: projects of pnpm, and those with workspaces, rest on links that are followed.
     /// </summary>
     internal static async ValueTask<IReadOnlyDictionary<string, string>> WindowsVariablesAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken)
+        EnvironmentExecution processes, string directory, CancellationToken cancellationToken)
     {
         var none = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (processes.Isolation.Mode is not ProcessIsolationMode.Isolated)
+        if (processes.Commands.Isolation.Mode is not ProcessIsolationMode.Isolated)
             return none;
         // Its attributes, which begin with a d for a folder, and nothing when they cannot be read.
         string drive = Path.GetPathRoot(System.Environment.SystemDirectory)!;
@@ -149,7 +149,7 @@ internal static class EnvironmentPrograms
 
     /// <summary>The folder for temporary files of a program that starts with these variables; null when nothing there can tell.</summary>
     internal static async ValueTask<string?> FindTemporaryFolderAsync(
-        RuntimeProcessExecutionBinding processes, string directory, IReadOnlyDictionary<string, string?> variables, CancellationToken cancellationToken)
+        EnvironmentExecution processes, string directory, IReadOnlyDictionary<string, string?> variables, CancellationToken cancellationToken)
     {
         string said = OnWindows(processes)
             ? await RunAsync(processes, Path.Combine(System.Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", "echo %TEMP%"], directory, cancellationToken, variables: variables).ConfigureAwait(false)
@@ -158,8 +158,8 @@ internal static class EnvironmentPrograms
     }
 
     /// <summary>Whether programs are kept from making named pipes, other than under the one name that Windows has for a sandbox's own.</summary>
-    internal static bool ArePipesForbidden(RuntimeProcessExecutionBinding processes) =>
-        OnWindows(processes) && processes.Isolation.Mode is ProcessIsolationMode.Isolated;
+    internal static bool ArePipesForbidden(EnvironmentExecution processes) =>
+        OnWindows(processes) && processes.Commands.Isolation.Mode is ProcessIsolationMode.Isolated;
 
     /// <summary>
     /// The version of Node, when it hangs as soon as it starts a program and reads what that says. It makes a named pipe then, and before version 27
@@ -170,7 +170,7 @@ internal static class EnvironmentPrograms
     /// <param name="variables">What the program that runs on Node starts with, which can name another Node.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
     internal static async ValueTask<string?> FindHangingNodeAsync(
-        RuntimeProcessExecutionBinding processes, string directory, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
+        EnvironmentExecution processes, string directory, IReadOnlyDictionary<string, string> variables, CancellationToken cancellationToken)
     {
         if (!ArePipesForbidden(processes))
             return null;
@@ -221,7 +221,7 @@ internal static class EnvironmentPrograms
     /// <param name="place">The folder the sockets are in; null for the one for temporary files. On macOS a sandbox has them only there.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
     internal static async ValueTask<bool> AreUnixSocketsForbiddenAsync(
-        RuntimeProcessExecutionBinding processes, string directory, string? place, CancellationToken cancellationToken) =>
+        EnvironmentExecution processes, string directory, string? place, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
         Lines(await RunAsync(processes, "sh", ["-c", SocketScript, "hpd-sockets", place ?? ""], directory, cancellationToken, limited: false).ConfigureAwait(false)).Contains("/forbidden");
 
@@ -242,7 +242,7 @@ internal static class EnvironmentPrograms
 
     /// <summary>Whether programs are kept from opening a port on this machine. False when the environment has nothing that can tell.</summary>
     internal static async ValueTask<bool> ArePortsForbiddenAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        EnvironmentExecution processes, string directory, CancellationToken cancellationToken) =>
         !OnWindows(processes) &&
         Lines(await RunAsync(processes, "sh", ["-c", PortScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/forbidden");
 
@@ -255,7 +255,7 @@ internal static class EnvironmentPrograms
 
     /// <summary>Whether <c>/proc</c> has the processes under the numbers they have here.</summary>
     internal static async ValueTask<bool> CanSeeProcessesAsync(
-        RuntimeProcessExecutionBinding processes, string directory, CancellationToken cancellationToken) =>
+        EnvironmentExecution processes, string directory, CancellationToken cancellationToken) =>
         OnWindows(processes) ||
         !Lines(await RunAsync(processes, "sh", ["-c", ProcessScript], directory, cancellationToken).ConfigureAwait(false)).Contains("/unseen");
 
@@ -264,7 +264,7 @@ internal static class EnvironmentPrograms
     /// Windows, Program Files and what the environment names; most tools are installed for one user, elsewhere. Null on other systems, where a
     /// sandbox reads what the application does.
     /// </summary>
-    internal static string? HiddenFrom(RuntimeProcessExecutionBinding? processes, IReadOnlyList<string> names) =>
+    internal static string? HiddenFrom(EnvironmentExecution? processes, IReadOnlyList<string> names) =>
         processes is not null && OnWindows(processes)
             ? OnPath(names.SelectMany(WindowsNames), System.Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [])
             : null;
@@ -290,12 +290,12 @@ internal static class EnvironmentPrograms
     }
 
     private static async ValueTask<string?> FileAsync(
-        RuntimeWorkspaceBinding workspace, EnvironmentPath directory, string path, CancellationToken cancellationToken)
+        EnvironmentFileAccess workspace, EnvironmentPath directory, string path, CancellationToken cancellationToken)
     {
         EnvironmentPath candidate = LanguageServerWorkspaceAccess.ResolveRelative(workspace, directory, path);
         try
         {
-            return await workspace.Files.GetInfoAsync(candidate, cancellationToken).ConfigureAwait(false) is { Kind: EnvironmentEntryKind.File }
+            return await workspace.Store.GetInfoAsync(candidate, cancellationToken).ConfigureAwait(false) is { Kind: EnvironmentEntryKind.File }
                 ? workspace.Paths.ToExecutionPath(candidate).Value
                 : null;
         }
@@ -312,13 +312,13 @@ internal static class EnvironmentPrograms
         .ToArray();
 
     private static async ValueTask<string> RunAsync(
-        RuntimeProcessExecutionBinding processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
+        EnvironmentExecution processes, string program, IReadOnlyList<string> arguments, string directory, CancellationToken cancellationToken,
         bool limited = true, IReadOnlyDictionary<string, string?>? variables = null)
     {
-        ProcessInvocationResult result = await processes.ProcessProvider.RunAsync(
+        ProcessInvocationResult result = await processes.Commands.Processes.RunAsync(
             new ProcessInvocationSpec
             {
-                Target = processes.ExecutionTarget,
+                Target = processes.Commands.Target,
                 Role = ProcessRole.Sidecar,
                 Command = new ProcessCommandSpec
                 {
@@ -334,7 +334,7 @@ internal static class EnvironmentPrograms
                     StandardError = new ProcessOutputSpec { Capture = true, Stream = false, MaxCapturedBytes = MaximumOutputBytes },
                 },
                 Policy = ProcessInvocationPolicy.Default with { Timeout = TimeSpan.FromSeconds(3), StopProcessTree = true },
-                Isolation = processes.Isolation,
+                Isolation = processes.Commands.Isolation,
                 ObservationRetention = ObservationRetentionPolicy.ResultAndDiagnostics,
             },
             cancellationToken: cancellationToken).ConfigureAwait(false);

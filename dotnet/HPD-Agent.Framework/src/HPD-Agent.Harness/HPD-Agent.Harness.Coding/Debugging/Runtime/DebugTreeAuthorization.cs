@@ -46,7 +46,6 @@ public sealed record DebugTreeAuthorization
     public required string PackageVersion { get; init; }
     public required string TrustPolicyRevision { get; init; }
     public required string EnvironmentId { get; init; }
-    public required long EnvironmentRevision { get; init; }
     public required EnvironmentContentIdentity WorkspaceContent { get; init; }
     public required long PolicyRevision { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
@@ -83,7 +82,6 @@ public sealed record DebugTreeAuthorization
             : !string.Equals(PackageVersion, plan.PackageProvenance.PackageVersion, StringComparison.Ordinal) ? "package-version"
             : !string.Equals(TrustPolicyRevision, plan.TrustDecision.PolicyRevision, StringComparison.Ordinal) ? "trust-policy"
             : !string.Equals(EnvironmentId, plan.EnvironmentId, StringComparison.Ordinal) ? "environment"
-            : EnvironmentRevision != plan.EnvironmentRevision ? "environment-revision"
             : WorkspaceContent != runtime.Workspace.Content ? "workspace-content"
             : PolicyRevision != plan.PolicyRevision ? "policy-revision"
             : !ExecutionPaths.IsWithin(plan.CanonicalWorkingDirectory, WorkingDirectoryScope) ? "working-directory"
@@ -122,7 +120,6 @@ public sealed record DebugTreeAuthorization
             PackageVersion = plan.PackageProvenance.PackageVersion,
             TrustPolicyRevision = plan.TrustDecision.PolicyRevision,
             EnvironmentId = plan.EnvironmentId,
-            EnvironmentRevision = plan.EnvironmentRevision,
             WorkspaceContent = runtime.Workspace.Content,
             PolicyRevision = plan.PolicyRevision,
             CanonicalWorkingDirectory = plan.CanonicalWorkingDirectory,

@@ -47,8 +47,8 @@ internal sealed record DotNetDebugProjectEvaluationRequest
     public required string CanonicalProjectPath { get; init; }
     public required string Configuration { get; init; }
     public string? TargetFramework { get; init; }
-    public required RuntimeProcessExecutionBinding ProcessExecution { get; init; }
-    public required RuntimeWorkspaceBinding RuntimeWorkspace { get; init; }
+    public required EnvironmentExecution ProcessExecution { get; init; }
+    public required EnvironmentFileAccess RuntimeWorkspace { get; init; }
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
 }
 
@@ -303,9 +303,9 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
         ProcessInvocationResult result;
         try
         {
-            result = await request.ProcessExecution.ProcessProvider.RunAsync(new ProcessInvocationSpec
+            result = await request.ProcessExecution.Commands.Processes.RunAsync(new ProcessInvocationSpec
             {
-            Target = request.ProcessExecution.ExecutionTarget,
+            Target = request.ProcessExecution.Commands.Target,
             Role = ProcessRole.Task,
             Command = new ProcessCommandSpec
             {
@@ -524,7 +524,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 "No supported .NET project was selected.");
         }
         EnvironmentFileInfo? projectInfo =
-            await request.RuntimeWorkspace.Files.GetInfoAsync(
+            await request.RuntimeWorkspace.Store.GetInfoAsync(
                 projectPath.Value,
                 cancellationToken).ConfigureAwait(false);
         if (projectInfo is not { Kind: EnvironmentEntryKind.File } ||
@@ -579,7 +579,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
            packageId.Equals("MSTest.TestAdapter", StringComparison.OrdinalIgnoreCase);
 
     private static async ValueTask<string?> FindAppHostAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string targetPath,
         bool useAppHost,
         CancellationToken cancellationToken)
@@ -611,7 +611,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
         IReadOnlyList<DotNetProjectReferenceOutput> projectReferences,
         DotNetDebugProjectKind projectKind,
         string? appHostPath,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         CancellationToken cancellationToken)
     {
         EnvironmentFileInfo? targetInfo =
@@ -704,7 +704,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
     }
 
     private static async ValueTask<bool> InputsAreCurrentAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string project,
         DateTimeOffset outputTime,
         CancellationToken cancellationToken)
@@ -712,7 +712,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
         EnvironmentPath projectPath =
             DebugWorkspaceAccess.FromEffective(workspace, project);
         EnvironmentFileInfo? projectInfo =
-            await workspace.Files.GetInfoAsync(
+            await workspace.Store.GetInfoAsync(
                 projectPath,
                 cancellationToken).ConfigureAwait(false);
         if (projectInfo is not { Kind: EnvironmentEntryKind.File } ||
@@ -722,7 +722,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
             DebugWorkspaceAccess.Parent(projectPath) ??
             DebugWorkspaceAccess.Root(projectPath.RootId);
         EnvironmentListResultSet listing =
-            await workspace.Files.ListAsync(
+            await workspace.Store.ListAsync(
                 directory,
                 new EnvironmentListOptions
                 {
@@ -762,7 +762,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                         current,
                         name);
                 EnvironmentFileInfo? importedInfo =
-                    await workspace.Files.GetInfoAsync(
+                    await workspace.Store.GetInfoAsync(
                         imported,
                         cancellationToken).ConfigureAwait(false);
                 if (importedInfo is
@@ -792,7 +792,7 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
 
     private static async ValueTask<EnvironmentFileInfo?>
         GetWorkspaceInfoAsync(
-            RuntimeWorkspaceBinding workspace,
+            EnvironmentFileAccess workspace,
             string effectivePath,
             CancellationToken cancellationToken)
     {
@@ -802,13 +802,13 @@ internal sealed class DotNetDebugProjectEvaluator : IDotNetDebugProjectEvaluator
                 effectivePath);
         return logical is null
             ? null
-            : await workspace.Files.GetInfoAsync(
+            : await workspace.Store.GetInfoAsync(
                 logical.Value,
                 cancellationToken).ConfigureAwait(false);
     }
 
     private static async ValueTask<bool> IsVisibleFileAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string effectivePath,
         CancellationToken cancellationToken) =>
         await GetWorkspaceInfoAsync(

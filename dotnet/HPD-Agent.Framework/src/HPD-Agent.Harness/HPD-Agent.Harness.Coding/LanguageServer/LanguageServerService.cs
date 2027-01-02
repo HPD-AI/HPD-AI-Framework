@@ -19,8 +19,8 @@ public sealed class LanguageServerService : ILanguageServerService
     private readonly ConcurrentDictionary<string, LanguageServerStatus> _starting = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, LanguageServerUnavailableServer> _unavailable = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _bindingLock = new(1, 1);
-    private RuntimeProcessExecutionBinding? _processExecution;
-    private RuntimeWorkspaceBinding? _workspace;
+    private EnvironmentExecution? _processExecution;
+    private EnvironmentFileAccess? _workspace;
 
     public LanguageServerService()
         : this(new LanguageServerOptions())
@@ -40,8 +40,8 @@ public sealed class LanguageServerService : ILanguageServerService
 
     /// <inheritdoc />
     public async ValueTask ConfigureRuntimeAsync(
-        RuntimeProcessExecutionBinding processExecution,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentExecution processExecution,
+        EnvironmentFileAccess workspace,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(processExecution);
@@ -51,14 +51,8 @@ public sealed class LanguageServerService : ILanguageServerService
         try
         {
             bool changed =
-                _processExecution?.EnvironmentRevision !=
-                    processExecution.EnvironmentRevision ||
-                !_processExecution.ExecutionTarget.Equals(
-                    processExecution.ExecutionTarget) ||
-                !string.Equals(
-                    _workspace?.Content.Value,
-                    workspace.Content.Value,
-                    StringComparison.Ordinal);
+                _processExecution?.Commands.Target != processExecution.Commands.Target ||
+                _workspace?.Content != workspace.Content;
             _processExecution = processExecution;
             _workspace = workspace;
             _environmentToolResolver = new EnvironmentLanguageServerToolResolver(
@@ -665,7 +659,7 @@ public sealed class LanguageServerService : ILanguageServerService
 
     private string ResolveWorkspaceRoot(string normalizedPath)
     {
-        RuntimeWorkspaceBinding workspace =
+        EnvironmentFileAccess workspace =
             _workspace ??
             throw new InvalidOperationException(
                 "Language services require a workspace binding.");

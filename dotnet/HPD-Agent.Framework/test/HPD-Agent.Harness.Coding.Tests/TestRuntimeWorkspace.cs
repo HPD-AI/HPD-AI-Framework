@@ -1,3 +1,4 @@
+using HPDOS.ToolHarnesses.Middleware;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,39 +12,44 @@ namespace HPD.Agent.ToolHarness.Coding.Tests;
 internal static class TestRuntimeWorkspace
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
-        AgentRunConfig, RuntimeWorkspaceBinding> Workspaces = new();
+        AgentRunConfig, EnvironmentFileAccess> Workspaces = new();
 
-    public static AgentRunConfig RunConfig(RuntimeWorkspaceBinding workspace)
+    public static LanguageServerWorkspaceKey Key(string workspace) => new(
+        new TargetHandle<ExecutionUnit>(
+            new TargetRoute { Kind = new TargetKind("test"), Scope = new ResourceScope("test") }, TargetHandleLifetime.LiveCapability, TargetHandleAuthority.Control),
+        new EnvironmentContentIdentity(workspace));
+
+    public static AgentRunConfig RunConfig(EnvironmentFileAccess workspace)
     {
         var runConfig = new AgentRunConfig();
         Workspaces.Add(runConfig, workspace);
         return runConfig;
     }
 
-    public static RuntimeWorkspaceBinding FromRunConfig(AgentRunConfig runConfig) =>
+    public static EnvironmentFileAccess FromRunConfig(AgentRunConfig runConfig) =>
         Workspaces.TryGetValue(runConfig, out var workspace)
             ? workspace
             : Create(Directory.GetCurrentDirectory());
 
-    public static RuntimeWorkspaceBinding Create(params SandboxFolderRequest[] requests)
+    public static EnvironmentFileAccess Create(params SandboxFolderRequest[] requests)
     {
         var roots = requests.Select(request => request.Root).ToArray();
         var selected = roots[0];
         var mapper = new LocalWorkspacePathMapper(requests.ToDictionary(
             request => request.Root.Id, request => PhysicalPath(request.ExecutionPath.Value)));
-        return new RuntimeWorkspaceBinding
+        return new EnvironmentFileAccess
         {
-            Files = new LocalWorkspaceFileStore(roots, mapper),
+            Store = new LocalWorkspaceFileStore(roots, mapper),
             Paths = mapper,
             WorkingDirectory = new EnvironmentPath(
                 selected.Id,
                 string.Empty),
-            Roots = roots,
+            Folders = roots,
             Content = selected.Content,
         };
     }
 
-    public static RuntimeWorkspaceBinding Create(
+    public static EnvironmentFileAccess Create(
         string rootPath,
         AccessMode access = AccessMode.ReadWrite,
         string rootId = "root",
@@ -73,18 +79,18 @@ internal static class TestRuntimeWorkspace
                 [root.Id] = fullPath,
             },
             resolveLinks);
-        return new RuntimeWorkspaceBinding
+        return new EnvironmentFileAccess
         {
-            Files = new LocalWorkspaceFileStore([root], mapper),
+            Store = new LocalWorkspaceFileStore([root], mapper),
             Paths = mapper,
             WorkingDirectory = new EnvironmentPath(root.Id, string.Empty),
-            Roots = [root],
+            Folders = [root],
             Content = root.Content,
         };
     }
 
-    public static RuntimeWorkspaceBinding WithMutationBeforeTextRead(
-        RuntimeWorkspaceBinding workspace,
+    public static EnvironmentFileAccess WithMutationBeforeTextRead(
+        EnvironmentFileAccess workspace,
         int readNumber,
         Action mutation)
     {
@@ -92,16 +98,16 @@ internal static class TestRuntimeWorkspace
         ArgumentNullException.ThrowIfNull(mutation);
         return workspace with
         {
-            Files = new MutatingWorkspaceFileStore(
-                workspace.Files,
+            Store = new MutatingWorkspaceFileStore(
+                workspace.Store,
                 infoMutationNumber: null,
                 textMutationNumber: readNumber,
                 mutation)
         };
     }
 
-    public static RuntimeWorkspaceBinding WithMutationBeforeInfo(
-        RuntimeWorkspaceBinding workspace,
+    public static EnvironmentFileAccess WithMutationBeforeInfo(
+        EnvironmentFileAccess workspace,
         int readNumber,
         Action mutation)
     {
@@ -109,8 +115,8 @@ internal static class TestRuntimeWorkspace
         ArgumentNullException.ThrowIfNull(mutation);
         return workspace with
         {
-            Files = new MutatingWorkspaceFileStore(
-                workspace.Files,
+            Store = new MutatingWorkspaceFileStore(
+                workspace.Store,
                 infoMutationNumber: readNumber,
                 textMutationNumber: null,
                 mutation)
@@ -371,6 +377,7 @@ internal static class TestRuntimeWorkspace
                     : options.StartLine + selectedCount - 1,
                 TotalLines = lines.Count,
                 Truncated = byteTruncated,
+                HasByteOrderMark = (await ReadBytesAsync(path, new() { MaxBytes = 3 }, cancellationToken))?.Content.Span.SequenceEqual(Encoding.UTF8.Preamble) == true,
             };
         }
 

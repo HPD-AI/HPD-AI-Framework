@@ -74,14 +74,13 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
 
         if (_workspaceRegistry is { } registry)
         {
-            if (!context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var process) ||
-                !context.RuntimeCapabilities.TryGet<RuntimeWorkspaceBinding>(out var workspace))
+            if (EnvironmentExecution.Of(context) is not { } process || context.Environment?.Files is not { } workspace)
                 return;
 
             lock (_leaseGate)
             {
                 _workspaceLease ??= registry.Acquire(
-                    $"{process.BindingId:N}/{workspace.Content.Value}", Options);
+                    new LanguageServerWorkspaceKey(process.Commands.Target, workspace.Content), Options);
             }
             await LanguageServerService.ConfigureRuntimeAsync(process, workspace, cancellationToken)
                 .ConfigureAwait(false);
@@ -193,9 +192,9 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         ReadFileSnapshot snapshot,
         CancellationToken cancellationToken)
     {
-        LanguageServerPathMap paths = MapPath(
-            snapshot.Path,
-            context.RuntimeCapabilities);
+        if (context.Environment?.Files is not { } files)
+            return;
+        LanguageServerPathMap paths = MapPath(snapshot.Path, files);
         var resolution = await LanguageServerService.ResolveDocumentAsync(
                 paths.ExecutionPath,
                 cancellationToken)
@@ -289,9 +288,9 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         CodingFileMutationSnapshot mutation,
         CancellationToken cancellationToken)
     {
-        LanguageServerPathMap paths = MapPath(
-            mutation.Path,
-            context.RuntimeCapabilities);
+        if (context.Environment?.Files is not { } files)
+            return;
+        LanguageServerPathMap paths = MapPath(mutation.Path, files);
         var resolution = await LanguageServerService.ResolveDocumentAsync(
                 paths.ExecutionPath,
                 cancellationToken)
@@ -666,26 +665,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         return unavailable;
     }
 
-    private static LanguageServerPathMap MapPath(
-        string path,
-        IRuntimeCapabilityRegistry capabilities)
+    private static LanguageServerPathMap MapPath(string path, EnvironmentFileAccess workspace)
     {
-        if (capabilities.TryGet<RuntimeWorkspaceBinding>(
-                out var workspace))
-        {
-            EnvironmentPath logical =
-                CodingWorkspacePathAccess.Resolve(workspace, path);
-            return new LanguageServerPathMap(
-                logical,
-                workspace.Paths.ToExecutionPath(logical).Value,
-                workspace);
-        }
-        return new LanguageServerPathMap(
-            null,
-            Path.GetFullPath(
-                path,
-                Directory.GetCurrentDirectory()),
-            null);
+        EnvironmentPath logical = CodingWorkspacePathAccess.Resolve(workspace, path);
+        return new LanguageServerPathMap(logical, workspace.Paths.ToExecutionPath(logical).Value, workspace);
     }
 
     private static IReadOnlyList<LanguageServerDiagnosticSet>
@@ -693,10 +676,6 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
             IReadOnlyList<LanguageServerDiagnosticSet> diagnostics,
             LanguageServerPathMap paths)
     {
-        if (paths.Workspace is null)
-        {
-            return diagnostics;
-        }
         return diagnostics
             .Select(set => set with
             {
@@ -708,7 +687,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
     }
 
     private static string MapExecutionPath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path) =>
         workspace.Paths.TryFromExecutionPath(
                 new EnvironmentExecutionPath(path)) is { } logical
@@ -719,46 +698,27 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         LanguageServerPathMap paths,
         CancellationToken cancellationToken)
     {
-        if (paths.Workspace is not null &&
-            paths.Logical is { } logical)
-        {
-            EnvironmentTextSnapshot? snapshot =
-                await paths.Workspace.Files.ReadTextAsync(
-                    logical,
-                    new EnvironmentTextReadOptions
-                    {
-                        StartLine = 1,
-                        MaxLines = null,
-                        MaxBytes = MaxOpenDocumentBytes,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-            return snapshot is null || snapshot.Truncated
-                ? null
-                : snapshot.Content;
-        }
-        try
-        {
-            var fileInfo = new FileInfo(paths.ExecutionPath);
-            if (!fileInfo.Exists || fileInfo.Length > MaxOpenDocumentBytes)
-                return null;
-
-            return await File.ReadAllTextAsync(
-                paths.ExecutionPath,
+        EnvironmentTextSnapshot? snapshot =
+            await paths.Workspace.Store.ReadTextAsync(
+                paths.Logical,
+                new EnvironmentTextReadOptions
+                {
+                    StartLine = 1,
+                    MaxLines = null,
+                    MaxBytes = MaxOpenDocumentBytes,
+                },
                 cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
-        {
-            return null;
-        }
+        return snapshot is null || snapshot.Truncated
+            ? null
+            : snapshot.Content;
     }
 
     private sealed record LanguageServerPathMap(
-        EnvironmentPath? Logical,
+        EnvironmentPath Logical,
         string ExecutionPath,
-        RuntimeWorkspaceBinding? Workspace)
+        EnvironmentFileAccess Workspace)
     {
-        public string LogicalPath =>
-            Logical?.ToString() ?? ExecutionPath;
+        public string LogicalPath => Logical.ToString();
     }
 
     private static object AppendToResult(object? result, string appendix)

@@ -12,7 +12,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 internal static class LanguageServerWorkspaceAccess
 {
     public static EnvironmentPath ResolvePath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path) =>
         workspace.Paths.TryFromExecutionPath(
             new EnvironmentExecutionPath(path)) ??
@@ -21,7 +21,7 @@ internal static class LanguageServerWorkspaceAccess
             path);
 
     public static EnvironmentPath ResolveRelative(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath directory,
         string path)
     {
@@ -57,12 +57,12 @@ internal static class LanguageServerWorkspaceAccess
     }
 
     public static async ValueTask<EnvironmentPath> ResolveDirectoryAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         CancellationToken cancellationToken)
     {
         EnvironmentPath resolved = ResolvePath(workspace, path);
-        return await workspace.Files.GetInfoAsync(
+        return await workspace.Store.GetInfoAsync(
                 resolved,
                 cancellationToken).ConfigureAwait(false) is
             { Kind: EnvironmentEntryKind.File }
@@ -74,7 +74,7 @@ internal static class LanguageServerWorkspaceAccess
     }
 
     public static async ValueTask<EnvironmentPath?> ResolveAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         CancellationToken cancellationToken)
     {
@@ -84,7 +84,7 @@ internal static class LanguageServerWorkspaceAccess
             HPD.Agent.ToolHarness.Coding.CodingWorkspacePathAccess.Resolve(
                 workspace,
                 path);
-        return await workspace.Files.GetInfoAsync(
+        return await workspace.Store.GetInfoAsync(
                 logical,
                 cancellationToken).ConfigureAwait(false) is null
             ? null
@@ -92,7 +92,7 @@ internal static class LanguageServerWorkspaceAccess
     }
 
     public static async ValueTask<bool> MarkerExistsAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath directory,
         string marker,
         CancellationToken cancellationToken)
@@ -115,13 +115,13 @@ internal static class LanguageServerWorkspaceAccess
                     workspace,
                     directory,
                     marker);
-            return await workspace.Files.GetInfoAsync(
+            return await workspace.Store.GetInfoAsync(
                     candidate,
                     cancellationToken).ConfigureAwait(false) is not null;
         }
 
         EnvironmentListResultSet listing =
-            await workspace.Files.ListAsync(
+            await workspace.Store.ListAsync(
                 directory,
                 new EnvironmentListOptions
                 {
@@ -130,7 +130,7 @@ internal static class LanguageServerWorkspaceAccess
                 },
                 cancellationToken).ConfigureAwait(false);
         var matcher = new Matcher(
-            workspace.Roots.Single(root =>
+            workspace.Folders.Single(root =>
                     root.Id.Equals(directory.RootId))
                 .PathSemantics.CaseSensitive
                 ? StringComparison.Ordinal
@@ -160,7 +160,7 @@ internal static class LanguageServerWorkspaceAccess
     }
 
     public static string ToExecutionPath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath path) =>
         workspace.Paths.ToExecutionPath(path).Value;
 }

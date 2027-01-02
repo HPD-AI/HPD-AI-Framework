@@ -70,7 +70,7 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> WriteWorkspaceFileAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         string content,
         FileMutationConfig fileConfig,

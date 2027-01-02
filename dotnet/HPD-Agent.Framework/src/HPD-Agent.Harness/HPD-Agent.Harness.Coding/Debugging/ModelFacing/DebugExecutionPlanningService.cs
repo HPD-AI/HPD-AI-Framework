@@ -62,7 +62,7 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        RuntimeWorkspaceBinding runtimeWorkspace =
+        EnvironmentFileAccess runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
                 "debug_workspace_unavailable",
@@ -75,7 +75,7 @@ internal sealed class DebugExecutionPlanningService(
             logicalTarget,
             AccessMode.ReadOnly);
         EnvironmentFileInfo targetInfo =
-            await runtimeWorkspace.Files.GetInfoAsync(
+            await runtimeWorkspace.Store.GetInfoAsync(
                 logicalTarget,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
@@ -108,7 +108,7 @@ internal sealed class DebugExecutionPlanningService(
             AccessMode.ReadOnly);
         EnvironmentPath requestedWorkspaceInfoPath = logicalWorkspace;
         EnvironmentFileInfo? requestedWorkspaceInfo =
-            await runtimeWorkspace.Files.GetInfoAsync(
+            await runtimeWorkspace.Store.GetInfoAsync(
                 requestedWorkspaceInfoPath,
                 cancellationToken).ConfigureAwait(false);
         if (requestedWorkspaceInfo is not
@@ -174,7 +174,7 @@ internal sealed class DebugExecutionPlanningService(
     {
         ArgumentNullException.ThrowIfNull(operation);
         var runtime = DebugRuntimeBinding.Capture(context, requireProcessExecution: true);
-        RuntimeWorkspaceBinding runtimeWorkspace =
+        EnvironmentFileAccess runtimeWorkspace =
             runtime.Workspace ??
             throw new DebugStartPlanningException(
                 "debug_workspace_unavailable",
@@ -189,7 +189,7 @@ internal sealed class DebugExecutionPlanningService(
             runtimeWorkspace,
             logicalWorkspace,
             AccessMode.ReadOnly);
-        if (await runtimeWorkspace.Files.GetInfoAsync(
+        if (await runtimeWorkspace.Store.GetInfoAsync(
                 logicalWorkspace,
                 cancellationToken).ConfigureAwait(false) is not
             { Kind: EnvironmentEntryKind.Directory })
@@ -234,7 +234,6 @@ internal sealed class DebugExecutionPlanningService(
             PlannerId = "explicit-attach",
             SemanticStartKind = DebugSemanticStartKind.ExplicitAttach,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = workspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 operation.InitialConfiguration,
@@ -399,7 +398,7 @@ internal sealed class DebugExecutionPlanningService(
                 Path.AltDirectorySeparatorChar)));
 
     private static EnvironmentPath ResolveTarget(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         DebugTarget target)
         => target switch
         {
@@ -423,7 +422,7 @@ internal sealed class DebugExecutionPlanningService(
         };
 
     private static EnvironmentPath ResolveWorkspacePath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -451,7 +450,6 @@ internal sealed class DebugExecutionPlanningService(
         {
             WorkspaceRoot = workspacePath,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             AuthorizationScope = authorizationScope,

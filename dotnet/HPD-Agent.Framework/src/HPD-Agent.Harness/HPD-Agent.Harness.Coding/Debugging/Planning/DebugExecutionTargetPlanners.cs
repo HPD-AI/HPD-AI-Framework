@@ -62,7 +62,6 @@ internal sealed class DebugExecutionPlannerServices(
         {
             WorkspaceRoot = context.CanonicalWorkspacePath,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             AuthorizationScope = authorizationScope,
@@ -143,7 +142,6 @@ internal sealed class DirectSourceDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = context.CanonicalWorkspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -169,7 +167,7 @@ internal sealed class DirectExecutableDebugExecutionTargetPlanner(
         if (context.Target is not ExecutableDebugTarget target)
             return DebugExecutionPlanningResult.NotApplicable;
         DebugInputBounds.ValidateArguments(target.Arguments);
-        if (await context.RuntimeWorkspace.Files.GetInfoAsync(
+        if (await context.RuntimeWorkspace.Store.GetInfoAsync(
                 DebugWorkspaceAccess.FromEffective(
                     context.RuntimeWorkspace,
                     context.CanonicalTargetPath),
@@ -209,7 +207,6 @@ internal sealed class DirectExecutableDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = context.CanonicalWorkspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -310,7 +307,6 @@ internal sealed class DotNetApplicationDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 effectiveContext.Operation.InitialConfiguration,
@@ -417,7 +413,6 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             PlannerId = "dotnet-vstest",
             SemanticStartKind = DebugSemanticStartKind.HostedLaunchAttach,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -429,7 +424,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
                 Role = "dotnet-test-runner",
                 Invocation = new ProcessInvocationSpec
                 {
-                    Target = process.ExecutionTarget,
+                    Target = process.Commands.Target,
                     Role = ProcessRole.Task,
                     Command = new ProcessCommandSpec
                     {
@@ -509,7 +504,6 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             PlannerId = "dotnet-mtp",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -572,12 +566,12 @@ internal static class DotNetProjectSelection
         string? explicitProjectPath,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
         EnvironmentPath target = DebugWorkspaceAccess.FromEffective(
             workspace,
             context.CanonicalTargetPath);
         EnvironmentFileInfo targetInfo =
-            await workspace.Files.GetInfoAsync(
+            await workspace.Store.GetInfoAsync(
                 target,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
@@ -600,7 +594,7 @@ internal static class DotNetProjectSelection
                     workspace,
                     candidatePath));
             EnvironmentFileInfo? candidateInfo =
-                await workspace.Files.GetInfoAsync(
+                await workspace.Store.GetInfoAsync(
                     candidatePath,
                     cancellationToken).ConfigureAwait(false);
             if (!DotNetDebugProjectEvaluator.IsProject(candidate) ||
@@ -665,7 +659,7 @@ internal static class DotNetProjectSelection
     }
 
     private static string CanonicalWorkspacePath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string effectivePath)
     {
         EnvironmentPath? logical =
@@ -682,12 +676,12 @@ internal static class DotNetProjectSelection
         DebugExecutionPlanningContext context,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
         EnvironmentPath target = DebugWorkspaceAccess.FromEffective(
             workspace,
             context.CanonicalTargetPath);
         EnvironmentFileInfo? targetInfo =
-            await workspace.Files.GetInfoAsync(
+            await workspace.Store.GetInfoAsync(
                 target,
                 cancellationToken).ConfigureAwait(false);
         if (targetInfo is null)
@@ -705,7 +699,7 @@ internal static class DotNetProjectSelection
             : DebugWorkspaceAccess.Parent(target) ??
                 DebugWorkspaceAccess.Root(target.RootId);
         EnvironmentListResultSet listing =
-            await workspace.Files.ListAsync(
+            await workspace.Store.ListAsync(
                 directory,
                 new EnvironmentListOptions
                 {
@@ -730,7 +724,7 @@ internal static class DotNetProjectSelection
         DebugExecutionPlanningContext context,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
         var projects = new List<string>();
         foreach (string solution in context.Evidence.MatchedPaths.Where(path =>
                      path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
@@ -775,7 +769,7 @@ internal static class DotNetProjectSelection
                             solutionDirectory,
                             normalized);
                     EnvironmentFileInfo? candidateInfo =
-                        await workspace.Files.GetInfoAsync(
+                        await workspace.Store.GetInfoAsync(
                             candidatePath,
                             cancellationToken).ConfigureAwait(false);
                     string candidate =

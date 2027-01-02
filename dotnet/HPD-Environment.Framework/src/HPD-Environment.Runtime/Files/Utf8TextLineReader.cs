@@ -9,7 +9,8 @@ internal readonly record struct Utf8TextReadResult(
     long StartLine,
     long EndLine,
     long TotalLines,
-    bool Truncated);
+    bool Truncated,
+    bool Marked);
 
 internal static class Utf8TextLineReader
 {
@@ -28,13 +29,9 @@ internal static class Utf8TextLineReader
                 $"Text reads are limited to {MaxSourceBytes.ToString(CultureInfo.InvariantCulture)} source bytes.");
         }
 
-        if (source.Length >= 3 &&
-            source[0] == 0xEF &&
-            source[1] == 0xBB &&
-            source[2] == 0xBF)
-        {
+        bool marked = source.StartsWith(Encoding.UTF8.Preamble);
+        if (marked)
             source = source[3..];
-        }
 
         var totalLines = CountLines(source);
         if (totalLines == 0 || options.StartLine > totalLines)
@@ -44,7 +41,8 @@ internal static class Utf8TextLineReader
                 options.StartLine,
                 options.StartLine - 1,
                 totalLines,
-                Truncated: false);
+                Truncated: false,
+                Marked: marked);
         }
 
         var startOffset = FindLineStart(source, options.StartLine);
@@ -79,7 +77,8 @@ internal static class Utf8TextLineReader
             options.StartLine,
             endLine,
             totalLines,
-            Truncated: byteTruncated || endOffset < source.Length);
+            Truncated: byteTruncated || endOffset < source.Length,
+            Marked: marked);
     }
 
     private static long CountLines(ReadOnlySpan<byte> source)

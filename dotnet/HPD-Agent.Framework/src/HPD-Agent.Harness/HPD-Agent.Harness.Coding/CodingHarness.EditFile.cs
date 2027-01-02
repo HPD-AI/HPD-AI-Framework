@@ -81,7 +81,7 @@ public partial class CodingToolHarness
     }
 
     private async Task<string> EditWorkspaceFileAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         EnvironmentPath logical,
         string displayPath,
         IReadOnlyList<FileEditReplacement> edits,
