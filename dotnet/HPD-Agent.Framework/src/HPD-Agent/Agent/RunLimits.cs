@@ -110,11 +110,12 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     private static ImmutableArray<PermissionOverride> Missing(ImmutableArray<PermissionOverride> own, ImmutableArray<PermissionOverride> limits) =>
     [
         .. limits.Where(decision => decision.RequiresPermission && PermissionOverrideRegistry.Resolve(own, decision.Selector) is not true),
-        // A waiver for one action is more specific than a check on its whole function, and would win over it.
+        // A waiver for one action or authority is more specific than a check on a whole function, and would win over it where they meet.
         .. own
-            .Where(decision => !decision.RequiresPermission && PermissionOverrideRegistry.Resolve(limits, decision.Selector) is true &&
-                PermissionOverrideRegistry.Resolve(own, decision.Selector) is not true)
-            .Select(decision => decision with { RequiresPermission = true }),
+            .Where(static decision => !decision.RequiresPermission)
+            .SelectMany(waiver => PermissionOverrideRegistry.ChecksWithin(limits, waiver.Selector))
+            .Where(check => PermissionOverrideRegistry.Resolve(own, check) is not true).Distinct()
+            .Select(static check => new PermissionOverride(check, RequiresPermission: true)),
     ];
 
     private sealed class Scope : IDisposable

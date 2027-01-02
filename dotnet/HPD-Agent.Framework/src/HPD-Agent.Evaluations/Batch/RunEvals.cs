@@ -381,8 +381,10 @@ public static class RunEvals
                     }
 
                     var runtime = scope.Environment?.Agent ?? agent
-                        ?? throw new EvalEnvironmentException("The case's environment has no agent, and the batch was started without one.");
-                    evaluated = await runtime.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, ct).ConfigureAwait(false);
+                        ?? throw new AgentRunConfigurationException("agent_missing", "agent", "The case's environment has no agent, and the batch was started without one.");
+                    // A wrong id is the mistake of who set the case up. An agent that runs can throw the same exception.
+                    try { evaluated = await runtime.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, ct).ConfigureAwait(false); }
+                    catch (KeyNotFoundException ex) { throw new AgentRunConfigurationException("agent_unknown", "agentId", ex.Message); }
 
                     // DisableEvaluators prevents live double-firing.
                     runConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
@@ -820,9 +822,10 @@ public static class RunEvals
 
         internal void AddViolations(EvaluationReport report)
         {
-            var judged = _judgements.Select(judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance);
+            var judged = _judgements.GroupBy(judgement => judgement.Gate)
+                .ToDictionary(group => group.Key, group => group.Select(judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance));
             foreach (var (gate, _) in _needed
-                         .Where(need => !judged.Contains(need.Source)).DistinctBy(need => need.Gate).OrderBy(need => need.Gate.Batch ?? int.MaxValue))
+                         .Where(need => judged.GetValueOrDefault(need.Gate)?.Contains(need.Source) != true).DistinctBy(need => need.Gate).OrderBy(need => need.Gate.Batch ?? int.MaxValue))
                 report.AddPolicyViolation(gate.Metric, 0, "it judged no run");
 
             foreach (var gate in _judgements.GroupBy(judgement => judgement.Gate).OrderBy(group => group.Key.Batch ?? int.MaxValue))
@@ -832,7 +835,7 @@ public static class RunEvals
             var runs = report.Cases.Count + report.Failures.Count;
             var refused = report.Failures.Where(static run => run.Outcome != RunOutcome.InfrastructureError).ToList();
             var unavailable = report.Failures.Where(static run => run.Outcome == RunOutcome.InfrastructureError).ToList();
-            if (report.Cases.Count == 0 || unavailable.Count > options.AllowedInfrastructureErrors * runs)
+            if (report.Cases.Count == 0 || (double)unavailable.Count / runs > options.AllowedInfrastructureErrors)
                 refused.AddRange(unavailable);
             if (refused.Count > 0)
                 report.AddRunViolation($"{refused.Count} of {runs} runs were not tested: {EvaluationReport.Summarize(refused.Select(static run => run.Problem))}");

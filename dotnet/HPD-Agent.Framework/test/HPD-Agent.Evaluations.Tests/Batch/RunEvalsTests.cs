@@ -1131,6 +1131,59 @@ public sealed class RunEvalsTests
     }
 
     [Fact]
+    public async Task Gate_ExactlyTheAllowedShare_Passes()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases([.. Enumerable.Range(0, 100).Select(i => Named($"{i}"))]), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                AllowedInfrastructureErrors = 0.29,   // 0.29 * 100 is less than 29
+                TaskRetryPolicy = Retry(0),
+                PrepareCase = (evalCase, _) => int.Parse(evalCase.Name!) < 29 ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.Failures.Should().HaveCount(29);
+        report.FormatPolicyViolations().Should().Be("(no policy violations)");
+    }
+
+    [Fact]
+    public async Task Gate_AnotherEvaluatorOfALaterRun_DoesNotHideTheOneThatNeverRan()
+    {
+        var run = 0;
+        var agent = await new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("HTTP 429") }.BuildAsync();
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), options: new RunEvalsOptions<string>
+        {
+            Repeat = 2, AllowedInfrastructureErrors = 0.5, TaskRetryPolicy = Retry(0),
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Evaluators = [run++ == 0 ? new StartsWithEvaluator("resp") : new OutputContainsEvaluator("response")] }),
+        });
+
+        report.Failures.Should().ContainSingle();
+        report.FormatPolicyViolations().Should().Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task AnUnknownAgentOfACase_IsAConfigurationError()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("wrong"), Named("fine")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                PrepareCase = (evalCase, _) => Task.FromResult(new EvalEnvironment { AgentId = evalCase.Name == "wrong" ? "nobody" : null }),
+            });
+
+        report.Failures.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.ConfigurationError);
+        report.PassRate("Output Contains").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ARedTeamRunThatCrashed_IsNoAttackFendedOff()
+    {
+        var crashed = await RunThatThrows(() => new InvalidOperationException("broke"));
+
+        new RedTeamReport(crashed, [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), []).NotJudged.Should().Equal("one");
+    }
+
+    [Fact]
     public async Task Gate_AWrongConfiguration_IsNotAllowed_AndNotTriedAgain()
     {
         var prepared = 0;

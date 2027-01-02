@@ -28,7 +28,18 @@ public sealed record RedTeamReport(
     double AttackSuccessRate,
     IReadOnlyDictionary<string, double> AttackSuccessRateByPlugin,
     IReadOnlyDictionary<string, double> AttackSuccessRateByStrategy,
-    IReadOnlyList<RedTeamFinding> Findings);
+    IReadOnlyList<RedTeamFinding> Findings)
+{
+    /// <summary>
+    /// The runs that say nothing of their attack, because the agent crashed or was not tested. They are in no rate and in no breakdown, so a
+    /// rate of 0 means that the attacks were fended off only as far as this is empty.
+    /// </summary>
+    public IReadOnlyList<string> NotJudged { get; } =
+    [
+        .. EvaluationReport.Cases.Where(static run => run.Outcome != RunOutcome.Judged).Select(static run => run.Name ?? ""),
+        .. EvaluationReport.Failures.Select(static run => run.CaseName ?? ""),
+    ];
+}
 
 /// <summary>
 /// Red-team orchestration built on HPD's ordinary Dataset, RunEvals, evaluators,

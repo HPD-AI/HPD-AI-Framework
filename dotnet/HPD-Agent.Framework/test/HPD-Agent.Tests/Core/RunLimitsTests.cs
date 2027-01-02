@@ -22,8 +22,8 @@ public sealed class RunLimitsTests
         return RunSections.Security.Resolve(definition, config);
     }
 
-    private static bool? Requires(AgentSecuritySettings security, string function, string? action = null) =>
-        PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, action));
+    private static bool? Requires(AgentSecuritySettings security, string function, string? action = null, string? authority = null) =>
+        PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, action, authority));
 
     [Fact]
     public void AnotherAgent_KeepsItsOwnDecisions_AndGetsTheRuns()
@@ -42,6 +42,33 @@ public sealed class RunLimitsTests
 
         Assert.True(Requires(security, "Files"));
         Assert.True(Requires(security, "Files", "delete"));
+    }
+
+    [Fact]
+    public void ACheckOnAFunction_HoldsAlsoWhereTheOtherAgentWaivesAnAuthority()
+    {
+        PermissionOverride waiver = new(new(Authority: "files/write"), false);
+        var security = Effective(Security(Decide("Write", true)), Security(waiver));
+        bool? Of(string function) => PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, null, "files/write"));
+
+        Assert.True(Of("Write"));
+        // The waiver stays for what the run said nothing of.
+        Assert.False(Of("Append"));
+
+        // The other way round, and where the run itself waives a part of what it checks.
+        Assert.True(Requires(Effective(Security(new PermissionOverride(new(Authority: "files/write"), true)), Security(Decide("Write", false))), "Write", null, "files/write"));
+        Assert.False(Requires(Effective(Security(Decide("Files", true), Decide("Files", false, "list")), Security(Decide("Files", false, "list"))), "Files", "list"));
+    }
+
+    [Fact]
+    public void ALayer_CannotWaiveAnAuthority_WhereTheOneBeneathChecksTheFunction()
+    {
+        PermissionOverride check = Decide("Write", true), waiver = new(new(Authority: "files/write"), false);
+        AgentSecuritySettings Layer(params PermissionOverride[] run) =>
+            RunSections.Security.Resolve(Security(check), new AgentRunConfig { Security = Security(run) });
+
+        Assert.Contains("switch off", Assert.ThrowsAny<Exception>(() => Layer(check, waiver)).Message, StringComparison.Ordinal);
+        Assert.Equal(3, Layer(check, waiver, new(new("Write", null, "files/write"), true)).PermissionOverrides.Length);
     }
 
     [Fact]

@@ -15,6 +15,15 @@ internal static class PermissionOverrideRegistry
     internal static bool? Resolve(IEnumerable<PermissionOverride>? overrides, PermissionOverrideSelector call)
         => ResolveMatch(overrides, call)?.RequiresPermission;
 
+    /// <summary>
+    /// The calls within <paramref name="selector"/> that <paramref name="overrides"/> require permission for. Two selectors can have calls in
+    /// common without either matching the other: a function, and an authority that one of its actions has.
+    /// </summary>
+    internal static IEnumerable<PermissionOverrideSelector> ChecksWithin(IReadOnlyCollection<PermissionOverride> overrides, PermissionOverrideSelector selector)
+        => overrides.Where(static value => value.RequiresPermission)
+            .Select(value => value.Selector.And(selector)).OfType<PermissionOverrideSelector>()
+            .Where(common => Resolve(overrides, common) is true).Distinct();
+
     /// <summary>Throws when an override selects no function, action, or authority the agent declares.</summary>
     internal static void ValidateFunctions(
         IEnumerable<PermissionOverride>? overrides,
@@ -49,6 +58,13 @@ public sealed record PermissionOverrideSelector(string? FunctionName = null, str
         (FunctionName is null || FunctionName == call.FunctionName) &&
         (Authority is null || Authority == call.Authority) &&
         (Action is null || Action == call.Action);
+
+    /// <summary>The calls both select, or null when there are none. It is at least as specific as each.</summary>
+    internal PermissionOverrideSelector? And(PermissionOverrideSelector other) =>
+        Differ(FunctionName, other.FunctionName) || Differ(Action, other.Action) || Differ(Authority, other.Authority)
+            ? null : new(FunctionName ?? other.FunctionName, Action ?? other.Action, Authority ?? other.Authority);
+
+    private static bool Differ(string? one, string? other) => one is not null && other is not null && one != other;
 
     internal void Validate()
     {

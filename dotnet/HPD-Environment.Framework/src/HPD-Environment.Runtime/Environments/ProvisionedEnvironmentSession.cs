@@ -68,7 +68,14 @@ internal sealed class ProvisionedEnvironmentSession(
                     catch (AggregateException) { }
                 }
 
-                slot.Unit ??= await OpenUnitAsync(rights, sandbox, slot, cancellationToken).ConfigureAwait(false);
+                var ended = _failed.GetValueOrDefault(rights)?.Message;
+                try { slot.Unit ??= await OpenUnitAsync(rights, sandbox, slot, cancellationToken).ConfigureAwait(false); }
+                catch (Exception error) when (ended is not null && !cancellationToken.IsCancellationRequested)
+                {
+                    // Who worked in it is told here: another agent that gets one started takes it off the list of what failed.
+                    throw new AgentEnvironmentException(
+                        EnvironmentErrorCodes.Lost, $"Sandbox '{rights.Sandbox}' ended ({ended}), and no other could be started: {error.Message}", error);
+                }
                 _failed.TryRemove(rights, out _);
                 return Grant(rights.Sandbox, slot.Unit.Sandbox, commands, environment.AllowsEscape, desktop, services);
             }

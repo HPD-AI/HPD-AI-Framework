@@ -80,6 +80,14 @@ public sealed class RuntimeEnvironmentFailureTests
         Assert.Equal("out_of_licences", error.Code);
     }
 
+    [Fact]
+    public async Task ARunThatOnlyStarts_HasLostNothing()
+    {
+        var error = await FailureOf(new() { OnAccess = () => new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "The last one ended, and no other starts.") });
+
+        Assert.Equal(EnvironmentErrorCodes.StartFailed, error.Code);
+    }
+
     [Theory]
     [InlineData("ended", EnvironmentErrorCodes.Lost)]
     [InlineData("deleted", EnvironmentErrorCodes.Lost)]

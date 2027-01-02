@@ -311,7 +311,8 @@ public sealed class RuntimeEnvironment
     private async ValueTask<T> StartingAsync<T>(Func<ValueTask<T>> start, CancellationToken cancellationToken)
     {
         try { return await start().ConfigureAwait(false); }
-        catch (Exception error) when (error is not AgentEnvironmentException && !cancellationToken.IsCancellationRequested)
+        // Who only starts has lost nothing yet: that is for the run that worked in it.
+        catch (Exception error) when (error is not AgentEnvironmentException { Code: not EnvironmentErrorCodes.Lost } && !cancellationToken.IsCancellationRequested)
         {
             throw new AgentEnvironmentException(EnvironmentErrorCodes.StartFailed, $"Environment '{Name}' did not start: {error.Message}", error);
         }
