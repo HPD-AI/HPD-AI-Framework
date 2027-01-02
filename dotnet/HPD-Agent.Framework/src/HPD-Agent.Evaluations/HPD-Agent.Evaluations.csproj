@@ -38,6 +38,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The look of HPD AI Studio for the HTML report. Made by: npm run build:evaluation-report, in typescript/hpd-ai-studio/shell. -->
+    <EmbeddedResource Include="Batch/EvaluationReportPage.css" LogicalName="HPD.Agent.Evaluations.EvaluationReportPage.css" />
+    <EmbeddedResource Include="Batch/EvaluationReportPage.js" LogicalName="HPD.Agent.Evaluations.EvaluationReportPage.js" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="HPD-Agent.Evaluations.Tests" />
     <InternalsVisibleTo Include="HPD-Agent.Evaluations.HpdBase" />
     <InternalsVisibleTo Include="HPD-Agent.Evaluations.HpdBase.Tests" />

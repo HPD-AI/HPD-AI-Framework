@@ -48,7 +48,7 @@ public sealed record PrecisionRecallPoint(double Threshold, double Precision, do
 /// <summary>What a batch found, or the scoring of a thread: every run, and what follows from them.</summary>
 public sealed class EvaluationReport
 {
-    private const string NothingChecked = "nothing was checked: no check passed or failed";
+    internal const string NothingChecked = "nothing was checked: no check passed or failed";
 
     public string Experiment { get; }
 
@@ -83,7 +83,7 @@ public sealed class EvaluationReport
     /// </summary>
     public double PassRate(string checkId) => Verdicts(checkId).PassRate();
 
-    private IEnumerable<bool?> Verdicts(string checkId) => Checks(checkId).Select(static check => check.Status switch
+    internal IEnumerable<bool?> Verdicts(string checkId) => Checks(checkId).Select(static check => check.Status switch
     {
         CheckStatus.Passed => true,
         CheckStatus.Failed or CheckStatus.NotRun => false,
@@ -91,7 +91,7 @@ public sealed class EvaluationReport
     });
 
     /// <summary>What the check said in the runs that say something of the agent.</summary>
-    private IEnumerable<CheckResult> Checks(string checkId) =>
+    internal IEnumerable<CheckResult> Checks(string checkId) =>
         Runs.Where(static run => run.Counts).SelectMany(static run => run.Checks).Where(check => check.CheckId == checkId);
 
     private List<double> Scores(string checkId) =>
@@ -152,8 +152,15 @@ public sealed class EvaluationReport
 
     private IEnumerable<string> FailedChecks()
     {
-        var failed = new List<(string Check, string? Reason)>();
-        foreach (var run in Runs.Where(static run => run.Outcome == RunOutcome.Judged))
+        var failed = Runs.Where(static run => run.Outcome == RunOutcome.Judged).SelectMany(Violations);
+        foreach (var check in failed.GroupBy(static entry => entry.Check).OrderBy(static check => check.Key, StringComparer.Ordinal))
+            yield return $"'{check.Key}' did not pass in {check.Count()} of {Checks(check.Key).Count()} runs" +
+                (check.First().Reason is { } reason ? $": {OneLine(reason)}" : "");
+    }
+
+    /// <summary>The checks that must pass and did not in the run, with why.</summary>
+    internal static IEnumerable<(string Check, string? Reason)> Violations(CaseRun run)
+    {
         foreach (var evaluator in Required(run).GroupBy(static check => (object?)check.From?.Evaluator ?? check, ReferenceEqualityComparer.Instance))
         {
             // As in live evaluation each metric counts, such as what an oracle says of the agent's claim.
@@ -162,14 +169,10 @@ public sealed class EvaluationReport
             {
                 // One that only repeats why another failed says nothing new.
                 if (told is null || reason != told)
-                    failed.Add((name, reason));
+                    yield return (name, reason);
                 told ??= reason;
             }
         }
-
-        foreach (var check in failed.GroupBy(static entry => entry.Check).OrderBy(static check => check.Key, StringComparer.Ordinal))
-            yield return $"'{check.Key}' did not pass in {check.Count()} of {Checks(check.Key).Count()} runs" +
-                (check.First().Reason is { } reason ? $": {OneLine(reason)}" : "");
     }
 
     /// <summary>Checks that must pass and that no run got an answer from, without a run that failed to explain it.</summary>
@@ -209,9 +212,9 @@ public sealed class EvaluationReport
 
     // ── Rendering ─────────────────────────────────────────────────────────────
 
-    private List<string> CheckIds => [.. Runs.SelectMany(static run => run.Checks).Select(static check => check.CheckId).Distinct().Order(StringComparer.Ordinal)];
+    internal List<string> CheckIds => [.. Runs.SelectMany(static run => run.Checks).Select(static check => check.CheckId).Distinct().Order(StringComparer.Ordinal)];
 
-    private bool SaysWhatPassed(string checkId) => Verdicts(checkId).Any(static verdict => verdict is not null);
+    internal bool SaysWhatPassed(string checkId) => Verdicts(checkId).Any(static verdict => verdict is not null);
 
     public void Print(EvaluationReport? baseline = null)
     {
@@ -275,112 +278,11 @@ public sealed class EvaluationReport
         })]),
     }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
-    /// <summary>Writes the report to <paramref name="outputPath"/> as one HTML file that needs nothing else.</summary>
-    public async Task WriteHtmlAsync(string outputPath)
-    {
-        var ids = CheckIds;
-        var sb = new StringBuilder();
-        sb.AppendLine("<!DOCTYPE html>");
-        sb.AppendLine("<html lang=\"en\"><head><meta charset=\"UTF-8\">");
-        sb.AppendLine("<title>Evaluation Report</title>");
-        sb.AppendLine("<style>");
-        sb.AppendLine("body{font-family:system-ui,sans-serif;margin:2rem;color:#222}");
-        sb.AppendLine("h1{font-size:1.5rem;margin-bottom:.5rem}");
-        sb.AppendLine("h2{font-size:1.1rem;margin-top:2rem;margin-bottom:.5rem;color:#444}");
-        sb.AppendLine("table{border-collapse:collapse;width:100%;margin-bottom:1.5rem}");
-        sb.AppendLine("th,td{border:1px solid #ddd;padding:.4rem .7rem;text-align:left;font-size:.9rem}");
-        sb.AppendLine("th{background:#f4f4f4;font-weight:600}");
-        sb.AppendLine(".pass{color:#1a7a1a;font-weight:600}.fail{color:#c0392b;font-weight:600}");
-        sb.AppendLine(".warn{color:#b8720a;font-weight:600}");
-        sb.AppendLine(".tag{display:inline-block;padding:.15rem .4rem;border-radius:.25rem;font-size:.8rem}");
-        sb.AppendLine(".tag-pass{background:#d4edda;color:#1a7a1a}.tag-fail{background:#f8d7da;color:#c0392b}.tag-none{background:#eee;color:#555}");
-        sb.AppendLine("</style></head><body>");
-
-        sb.AppendLine($"<h1>Evaluation Report: {HtmlEncode(Experiment)}</h1>");
-        sb.AppendLine($"<p>Generated: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC &nbsp;|&nbsp; " +
-                      $"Runs: {Runs.Count} &nbsp;|&nbsp; Not tested: {Runs.Count(static run => !run.Counts)}</p>");
-
-        if (FailureReasons.Where(static reason => reason != NothingChecked).ToList() is { Count: > 0 } reasons)
-        {
-            sb.AppendLine("<div style=\"background:#fdf3cd;border:1px solid #f0c040;padding:.75rem 1rem;border-radius:.3rem;margin-bottom:1rem\">");
-            sb.AppendLine("<strong class=\"warn\">&#9888; Failed</strong><br>");
-            foreach (var reason in reasons)
-                sb.AppendLine($"<code>{HtmlEncode(reason)}</code><br>");
-            sb.AppendLine("</div>");
-        }
-
-        if (InfrastructureErrorRate > 0.02)
-        {
-            sb.AppendLine("<div style=\"background:#fff3cd;border:1px solid #ffc107;padding:.5rem .75rem;border-radius:.3rem;margin-bottom:1rem\">");
-            sb.AppendLine($"<strong class=\"warn\">&#9888; Infrastructure error rate: {FormatPercent(InfrastructureErrorRate)}</strong> — " +
-                          "results may be unreliable; consider re-running affected cases.</div>");
-        }
-
-        if (ids.Count > 0)
-        {
-            sb.AppendLine("<h2>Checks</h2>");
-            sb.AppendLine("<table><thead><tr><th>Check</th><th>Pass Rate</th><th>Avg Score</th></tr></thead><tbody>");
-            foreach (var id in ids)
-            {
-                var rate = PassRate(id);
-                var cls = rate >= 1.0 ? "pass" : rate >= 0.8 ? "" : "fail";
-                var scores = Scores(id);
-                sb.AppendLine($"<tr><td>{HtmlEncode(id)}</td>" +
-                              (SaysWhatPassed(id) ? $"<td class=\"{cls}\">{FormatPercent(rate)}</td>" : "<td>—</td>") +
-                              $"<td>{(scores.Count > 0 ? scores.Average().ToString("F3", CultureInfo.InvariantCulture) : "—")}</td></tr>");
-            }
-            sb.AppendLine("</tbody></table>");
-        }
-
-        if (Runs.Count > 0)
-        {
-            sb.AppendLine("<h2>Runs</h2>");
-            sb.AppendLine("<table><thead><tr><th>Case</th><th>Repeat</th><th>Attempts</th><th>Outcome</th><th>Provider</th><th>Model</th><th>Response Model</th>");
-            foreach (var id in ids)
-                sb.AppendLine($"<th>{HtmlEncode(id)}</th>");
-            sb.AppendLine("<th>Turn ms</th></tr></thead><tbody>");
-
-            foreach (var run in Runs)
-            {
-                sb.AppendLine($"<tr><td>{HtmlEncode(run.CaseId)}</td><td>{run.Repeat}</td><td>{run.Attempts}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(run.Problem is { } problem ? $"{run.Outcome}: {problem.Code}: {problem.Message}" : run.Outcome.ToString())}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ProviderKey ?? "")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ModelId ?? "")}</td>");
-                sb.AppendLine($"<td>{HtmlEncode(run.Turn?.ResponseModelId ?? "")}</td>");
-                foreach (var id in ids)
-                {
-                    sb.AppendLine(run.Checks.FirstOrDefault(check => check.CheckId == id) is { } check
-                        ? $"<td><span class=\"tag tag-{ClassOf(check.Status)}\" title=\"{HtmlEncode(check.Reason ?? "")}\">{HtmlEncode(Display(check))}</span></td>"
-                        : "<td>—</td>");
-                }
-                sb.AppendLine($"<td>{run.Turn?.Duration.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture) ?? "—"}</td></tr>");
-            }
-            sb.AppendLine("</tbody></table>");
-        }
-
-        sb.AppendLine("</body></html>");
-
-        await File.WriteAllTextAsync(outputPath, sb.ToString()).ConfigureAwait(false);
-    }
-
-    private static string HtmlEncode(string text)
-        => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
-
-    private static string ClassOf(CheckStatus status) => status switch
-    {
-        CheckStatus.Passed => "pass",
-        CheckStatus.Failed or CheckStatus.Error => "fail",
-        _ => "none",
-    };
-
-    private static string Display(CheckResult check) => check switch
-    {
-        { Status: CheckStatus.Passed or CheckStatus.Failed or CheckStatus.Measured, Metric: NumericMetric { Value: { } number } } => number.ToString("F2", CultureInfo.InvariantCulture),
-        { Status: CheckStatus.Passed } => "✓",
-        { Status: CheckStatus.Failed } => "✗",
-        { Status: CheckStatus.Measured, Metric: StringMetric { Value: { } text } } => text,
-        _ => check.Status.ToString(),
-    };
+    /// <summary>
+    /// Writes the report to <paramref name="outputPath"/> as one HTML file that needs nothing else. It holds the questions, the answers and what
+    /// the tools gave, so share it as you would share those.
+    /// </summary>
+    public Task WriteHtmlAsync(string outputPath) => File.WriteAllTextAsync(outputPath, EvaluationReportPage.Render(this, DateTimeOffset.UtcNow));
 }
 
 // ── Built-in report evaluators ────────────────────────────────────────────────

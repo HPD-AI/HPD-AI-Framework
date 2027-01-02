@@ -47,6 +47,11 @@ report.Print();
 await report.WriteHtmlAsync("artifacts/evaluations.html");
 ```
 
+The HTML report is one file that needs nothing else, in the look of HPD AI Studio,
+light and dark. It says why the batch failed, how often each check passed, and for
+every run what was asked, what the agent answered, which tools it called and what
+each check said. Share it as you would share those conversations.
+
 Use `RunEvals.ExecuteAsync` when cases need their own metadata, evaluators,
 ground truth, version, or validity window.
 
