@@ -17,8 +17,8 @@ public abstract record ChromiumBrowser : BrowserService
 
     private protected static bool IsShell(string path) => System.IO.Path.GetFileNameWithoutExtension(path) == "chrome-headless-shell";
 
-    /// <summary>For now: what may keep Edge alive.</summary>
-    internal static readonly AsyncLocal<(string Features, string? Public)> Trying = new();
+    /// <summary>Features that are off, by the names the browser has for them.</summary>
+    private protected virtual string[] Off => ["CalculateNativeWinOcclusion"];
 
     private protected override async ValueTask<StartedBrowser> StartAsync(IServiceStart start, Place place, string path, CancellationToken cancellationToken)
     {
@@ -36,7 +36,7 @@ public abstract record ChromiumBrowser : BrowserService
             // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
             "--disable-breakpad", "--use-mock-keychain",
             // Each conversation has its tabs, and with a window only one can be in front. One that is covered would be slowed down and leave clicks unanswered.
-            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion" + Trying.Value.Features,
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=" + string.Join(',', Off),
             // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
             "--enable-logging=stderr", "--disable-in-process-stack-traces",
             .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
@@ -54,7 +54,7 @@ public abstract record ChromiumBrowser : BrowserService
                 new()
                 {
                     Name = Process, Pipe = true, TemporaryHome = true, Restart = SandboxProcessRestart.Never,
-                    Environment = place == Place.Windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = path, ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags), ["PUBLIC"] = Trying.Value.Public ?? "" } : new Dictionary<string, string>(),
+                    Environment = place == Place.Windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = path, ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags) } : new Dictionary<string, string>(),
                     Command = place == Place.Windows ? PowerShell(PrepareOnWindows + (port ? ListenOnWindows + RelayOnWindows : PipeOnWindows)) : ["/bin/sh", "-c", Prepare + Start, "sh", .. Arguments(path), .. flags],
                 },
             ],
@@ -144,6 +144,9 @@ public sealed record ChromeBrowser : ChromiumBrowser
 /// <summary>Microsoft Edge.</summary>
 public sealed record EdgeBrowser : ChromiumBrowser
 {
+    // What it recommends to pin to the taskbar. A minute after its start it asks Windows 11 for that when the person first signed in, which a sandbox may not ask, and it ends by that.
+    private protected override string[] Off => [.. base.Off, "msPinRecommendationsIndexer"];
+
     private protected override (string, string[], string[], string[]) Programs => ("Microsoft Edge", ["microsoft-edge", "microsoft-edge-stable"],
         ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
         [

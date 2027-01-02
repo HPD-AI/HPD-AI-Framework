@@ -123,6 +123,19 @@ public sealed class LiveTests(ITestOutputHelper output)
         await Task.WhenAll(Enumerable.Range(0, 200).Select(i => page.EvaluateAsync($"{i} * 2")));
     }
 
+    /// <summary>A minute after its start Edge does things of its own, and one of them once ended it on Windows 11.</summary>
+    [SkippableFact]
+    public async Task Edge_lives_longer_than_a_minute()
+    {
+        Skip.If(!OperatingSystem.IsWindows(), "it is about Edge on Windows");
+        var (session, browser) = await PageTests.OpenAsync("edge", SandboxInternet.Blocked);
+        await using var _ = session;
+        var hub = await BrowserHub.ForAsync(browser);
+        await using var conversation = await hub.OpenConversationAsync();
+        var tab = await conversation.OpenTabAsync(Page);
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(90); await Task.Delay(3000)) (await ActTests.ValueAsync(hub, conversation, tab, "1 + 1")).Should().Be("2");
+    }
+
     [SkippableFact]
     public async Task Full_Chrome_with_all_of_the_internet_here_says_what_to_do()
     {
