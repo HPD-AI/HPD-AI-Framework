@@ -25,6 +25,15 @@ your other files. `context.Environment` is where the agent works, with the right
 
 `[UsesEnvironment]` says what the harness cannot work without. An agent that does not get it is refused when the runtime is built, and not in the middle of a run.
 
+The compiler helps with both:
+
+| | |
+|---|---|
+| `HPDENV001` | The harness uses `File`, `Directory`, `Process.Start` or the like. Without `[UsesEnvironment]` it is only a hint in the editor, since the application's computer may be meant there. |
+| `HPDENV002` | The harness uses `context.Environment` and has no `[UsesEnvironment]`. It would work only beside another harness that has it. |
+
+Where you do mean the application's own file, say why: `#pragma warning disable HPDENV001 // The application's cache.`
+
 ## Commands
 
 | | |
