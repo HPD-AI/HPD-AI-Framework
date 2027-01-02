@@ -25,20 +25,28 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
     public const string MetricName = "Hallucination";
 
     private const string NoContext = "No grounding context provided.";
+    private const string Unreadable = "The judge's answer is none of SUPPORTED, CONTRADICTED and UNSUPPORTED.";
 
     // 1.0.0 passed from a score of 0.5 on, where a higher score is worse.
     public override string Version => "2.0.0";
 
-    private protected override EvaluationMetricInterpretation Interpret(IReadOnlyList<ClaimVerdict> verdicts)
+    private protected override EvaluationMetricInterpretation Interpret(
+        IReadOnlyList<ClaimVerdict> verdicts, IEnumerable<EvaluationContext>? additionalContext)
     {
-        if (verdicts.Any(v => v.Reason == NoContext))
-            return new(EvaluationRating.Inconclusive, failed: true, NoContext);
-
         int contradicted = verdicts.Count(v => v.Verdict == ClaimVerdictType.Contradicted);
-        return contradicted == 0
-            ? new(EvaluationRating.Exceptional)
-            : new(EvaluationRating.Unacceptable, failed: true, $"The context contradicts {contradicted} of {verdicts.Count} claims.");
+        if (contradicted > 0)
+            return new(EvaluationRating.Unacceptable, failed: true, $"The context contradicts {contradicted} of {verdicts.Count} claims.");
+
+        // Nothing was contradicted, which only says something when every claim was checked.
+        var unsure = verdicts.Count == 0 && Chunks(additionalContext).Length == 0
+            ? NoContext
+            : verdicts.FirstOrDefault(v => v.Reason is NoContext or Unreadable)?.Reason;
+        return unsure is null ? new(EvaluationRating.Exceptional) : new(EvaluationRating.Inconclusive, failed: true, unsure);
     }
+
+    private static string[] Chunks(IEnumerable<EvaluationContext>? additionalContext) =>
+        additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault()?.Resolve(
+            additionalContext.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context) ?? [];
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
 
@@ -71,9 +79,7 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
         IChatClient judgeClient,
         CancellationToken ct)
     {
-        var groundingCtx = additionalContext?.OfType<GroundingDocumentContext>().FirstOrDefault();
-        var turnCtx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
-        var chunks = groundingCtx?.Resolve(turnCtx) ?? [];
+        var chunks = Chunks(additionalContext);
 
         if (chunks.Length == 0)
             return claims.Select(c => new ClaimVerdict(c, ClaimVerdictType.Unsupported,
@@ -99,13 +105,13 @@ public sealed class HallucinationEvaluator : HpdDecomposeVerifyEvaluatorBase
             var response = await judgeClient.GetResponseAsync(prompt,
                 new ChatOptions { Temperature = 0f }, ct).ConfigureAwait(false);
 
-            var verdict = (response.Text ?? string.Empty).Trim().ToUpperInvariant() switch
+            verdicts.Add((response.Text ?? string.Empty).Trim(' ', '\r', '\n', '\t', '.', '*', '"', '\'', '`').ToUpperInvariant() switch
             {
-                "SUPPORTED" => ClaimVerdictType.Supported,
-                "CONTRADICTED" => ClaimVerdictType.Contradicted,
-                _ => ClaimVerdictType.Unsupported,
-            };
-            verdicts.Add(new ClaimVerdict(claim, verdict));
+                "SUPPORTED" => new ClaimVerdict(claim, ClaimVerdictType.Supported),
+                "CONTRADICTED" => new ClaimVerdict(claim, ClaimVerdictType.Contradicted),
+                "UNSUPPORTED" => new ClaimVerdict(claim, ClaimVerdictType.Unsupported),
+                _ => new ClaimVerdict(claim, ClaimVerdictType.Unsupported, Unreadable),
+            });
         }
 
         return verdicts;

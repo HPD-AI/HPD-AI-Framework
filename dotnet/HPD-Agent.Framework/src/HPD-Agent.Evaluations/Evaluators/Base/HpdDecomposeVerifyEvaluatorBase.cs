@@ -77,7 +77,9 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
     /// lower scores are better has to say it.
     /// </summary>
     /// <param name="verdicts">The verdicts; empty when the answer makes no claims.</param>
-    private protected virtual EvaluationMetricInterpretation? Interpret(IReadOnlyList<ClaimVerdict> verdicts) => null;
+    /// <param name="additionalContext">What the claims were checked against.</param>
+    private protected virtual EvaluationMetricInterpretation? Interpret(
+        IReadOnlyList<ClaimVerdict> verdicts, IEnumerable<EvaluationContext>? additionalContext) => null;
 
     // ── Step 4: Reason generation (optional) ──────────────────────────────────
 
@@ -133,7 +135,7 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
         if (claims.Count == 0)
         {
             metric.Value = 0.0;
-            metric.Interpretation = Interpret([]);
+            metric.Interpretation = Interpret([], additionalContext);
             metric.Reason = "No verifiable claims could be extracted from the response.";
             metric.AddDiagnostics(EvaluationDiagnostic.Warning(
                 "ExtractClaims returned an empty list. Score set to 0."));
@@ -148,7 +150,7 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
         // Step 3 — deterministic aggregation
         double score = verdicts.Count > 0 ? AggregateScore(verdicts) : 0.0;
         metric.Value = Math.Round(score, 2, MidpointRounding.AwayFromZero);
-        metric.Interpretation = Interpret(verdicts);
+        metric.Interpretation = Interpret(verdicts, additionalContext);
 
         // Step 4 — reason
         metric.Reason = BuildReason(verdicts, metric.Value ?? 0.0);

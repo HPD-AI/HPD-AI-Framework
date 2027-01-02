@@ -975,6 +975,82 @@ public sealed class RunEvalsTests
     }
 
     [Fact]
+    public async Task Gate_APassingCase_DoesNotHideTheEvaluatorOfALostOne()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            Cases(Named("lost", new OutputContainsEvaluator("absent")), Named("passes", new OutputContainsEvaluator("response"))),
+            options: new RunEvalsOptions<string>
+            {
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.FormatPolicyViolations().Should().Contain("Output Contains").And.Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task Gate_AnEvaluatorOfSeveralCases_NeedsToJudgeOnlyOneOfThem()
+    {
+        var shared = new OutputContainsEvaluator("response");
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("lost", shared), Named("passes", shared)),
+            options: new RunEvalsOptions<string>
+            {
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.HasPolicyViolations.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task Gate_TheOracleOfAnEnvironment_IsNeededAlsoWhenTheProviderWasDown(int retries, bool violates)
+    {
+        var agent = await new CapturingAgent
+        {
+            FailuresBeforeSuccess = 1,
+            FailureFactory = () => new InvalidOperationException("HTTP 429 rate limit"),
+        }.BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(Cases(Named("one")), new RunEvalsOptions<string>
+        {
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Agent = agent, Evaluators = [new FixedOracle(pass: true)] }),
+            TaskRetryPolicy = new ModelRetryConfig { MaxRetries = retries, RetryDelay = TimeSpan.Zero, MaxRetryDelay = TimeSpan.Zero },
+        });
+
+        report.HasPolicyViolations.Should().Be(violates);
+    }
+
+    [Fact]
+    public async Task Gate_ABatchInWhichNoCaseRan_DoesNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            Cases(Named("one")), new RunEvalsOptions<string> { PrepareCase = (_, _) => throw new IOException("no display") });
+
+        report.FormatPolicyViolations().Should().Contain("no case was run").And.Contain("no display");
+    }
+
+    private sealed class ClaimOracle : TaskOracleEvaluator
+    {
+        protected override bool JudgesClaim => true;
+
+        protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) => Task.FromResult(OracleResult.Pass());
+    }
+
+    [Theory]
+    [InlineData("RESULT: DONE", false)]
+    [InlineData("RESULT: NOT DONE", true)]
+    public async Task Gate_CoversWhatTheAgentClaims(string answer, bool violates)
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent { ResponseText = answer }.BuildAsync(), Cases(Named("one")), [new ClaimOracle()]);
+
+        report.HasPolicyViolations.Should().Be(violates);
+        if (violates) report.FormatPolicyViolations().Should().Contain("Oracle Claim").And.Contain("it says not done, and it was");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_KeepsWhatReportEvaluatorsFound()
     {
         var report = await RunEvals.ExecuteAsync(

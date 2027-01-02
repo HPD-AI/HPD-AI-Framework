@@ -30,13 +30,27 @@ public sealed class HallucinationEvaluatorTests
     public async Task AnAnswerWithoutClaims_Passes() =>
         PassRate(await EvaluateAsync(["The sky is blue."], "")).Should().Be(1);
 
-    [Fact]
-    public async Task WithoutAContext_DoesNotPass()
+    [Theory]
+    [InlineData("The sky is blue.")]
+    [InlineData("")]
+    public async Task WithoutAContext_DoesNotPass(string claims)
     {
-        var result = await EvaluateAsync([], "The sky is blue.");
+        var result = await EvaluateAsync([], claims);
 
         PassRate(result).Should().Be(0);
         result.Metrics[HallucinationEvaluator.MetricName].Interpretation!.Rating.Should().Be(EvaluationRating.Inconclusive);
+    }
+
+    [Theory]
+    [InlineData("I cannot tell.", false)]
+    [InlineData("", false)]
+    [InlineData("CONTRADICTED.", false)]
+    [InlineData("**Unsupported**", true)]
+    public async Task AnAnswerOfTheJudgeThatIsNoVerdict_DoesNotPass(string verdict, bool passes)
+    {
+        var result = await EvaluateAsync(["The sky is blue."], "Grass is green.", verdict);
+
+        PassRate(result).Should().Be(passes ? 1 : 0);
     }
 
     private static async Task<EvaluationResult> EvaluateAsync(string[] context, params string[] judgeAnswers)

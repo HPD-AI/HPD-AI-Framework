@@ -171,8 +171,11 @@ public sealed class EvaluationReport
     // ── Policy violations ─────────────────────────────────────────────────────
 
     internal void AddPolicyViolation(IEvaluator evaluator, double passRate, string? reason = null)
+        => AddPolicyViolation(evaluator.EvaluationMetricNames.FirstOrDefault() ?? evaluator.GetType().Name, passRate, reason);
+
+    internal void AddPolicyViolation(string name, double passRate, string? reason)
         => _policyViolations.Add(new PolicyViolation(
-            evaluator.EvaluationMetricNames.FirstOrDefault() ?? evaluator.GetType().Name,
+            name,
             passRate,
             reason is null ? null : OneLine(reason)));
 

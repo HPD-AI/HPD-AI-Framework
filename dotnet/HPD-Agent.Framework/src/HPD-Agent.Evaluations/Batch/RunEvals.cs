@@ -169,7 +169,12 @@ public static class RunEvals
             .ToArray();
         var cases = new ConcurrentBag<ReportCase>();
         var failures = new ConcurrentBag<ReportCaseFailure>();
-        var judgements = new ConcurrentBag<PolicyJudgement>();
+        var gate = new PolicyGate(options);
+        foreach (var needed in dataset.Cases.SelectMany(evalCase => CaseEvaluators(allEvaluators, evalCase, environment: null)))
+            gate.Need(needed);
+        if (dataset.Cases.Count == 0)
+            foreach (var needed in allEvaluators.Select((evaluator, index) => new CaseEvaluator(evaluator, index, evaluator)))
+                gate.Need(needed);
 
         var judgeConfig = options.JudgeConfig;
 
@@ -196,7 +201,7 @@ public static class RunEvals
                         var reportCase = await RunSingleCaseAsync(
                             agent, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
                             dataset.DatasetId, dataset.Version,
-                            judgeConfig, options, experimentName, judgements, ct).ConfigureAwait(false);
+                            judgeConfig, options, experimentName, gate, ct).ConfigureAwait(false);
 
                         cases.Add(reportCase);
 
@@ -232,7 +237,7 @@ public static class RunEvals
         // Run report-level evaluators
         report.Analyses = dataset.ReportEvaluators.SelectMany(re => re.Evaluate(report)).ToList();
 
-        AddPolicyViolations(report, dataset, allEvaluators, judgements, options);
+        gate.AddViolations(report);
 
         return report;
     }
@@ -273,7 +278,7 @@ public static class RunEvals
         EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
-        ConcurrentBag<PolicyJudgement> judgements,
+        PolicyGate gate,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -283,7 +288,7 @@ public static class RunEvals
         {
             reportCase = await RunCaseInScopeAsync(
                 scope, agent, evalCase, caseInput, caseName, scenarioName, iterationName, evaluators,
-                datasetId, datasetVersion, judgeConfig, options, experimentName, judgements, ct).ConfigureAwait(false);
+                datasetId, datasetVersion, judgeConfig, options, experimentName, gate, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -326,7 +331,7 @@ public static class RunEvals
         EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
-        ConcurrentBag<PolicyJudgement> judgements,
+        PolicyGate gate,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -345,6 +350,8 @@ public static class RunEvals
                     if (options.PrepareCase is not null)
                     {
                         scope.Environment = await PrepareAsync(options.PrepareCase, evalCase, ct).ConfigureAwait(false);
+                        foreach (var evaluator in scope.Environment.Evaluators)
+                            gate.Need(new CaseEvaluator(evaluator, null, evalCase));
                         taskStart = DateTimeOffset.UtcNow;
                     }
 
@@ -367,8 +374,8 @@ public static class RunEvals
             if (EvaluationExecutionHelpers.IsInfrastructureError(ex)) throw;
             // Task failure — return a case with an error result. Nothing judged it, so it passed nothing.
             var unjudged = CaseEvaluators(evaluators, evalCase, scope.Environment);
-            for (var index = 0; index < unjudged.Count; index++)
-                RecordJudgement(judgements, unjudged[index], index, evaluators.Count, options, result: null, ex.Message);
+            foreach (var evaluator in unjudged)
+                gate.Record(evaluator, result: null, ex.Message);
             return new ReportCase(
                 caseName,
                 runConfig?.Clients.Chat?.Provider?.Key,
@@ -380,7 +387,7 @@ public static class RunEvals
                 TimeSpan.Zero,
                 DateTimeOffset.UtcNow - taskStart)
             {
-                UnjudgedMetrics = unjudged.SelectMany(evaluator => evaluator.EvaluationMetricNames).ToHashSet(StringComparer.Ordinal),
+                UnjudgedMetrics = unjudged.SelectMany(unrun => unrun.Evaluator.EvaluationMetricNames).ToHashSet(StringComparer.Ordinal),
             };
         }
 
@@ -417,7 +424,7 @@ public static class RunEvals
         var evaluatorConcurrency = Math.Max(1, options.EvaluatorConcurrency);
         using var evaluatorSemaphore = new SemaphoreSlim(evaluatorConcurrency);
 
-        var evaluatorTasks = caseEvaluators.Select((evaluator, index) => Task.Run(async () =>
+        var evaluatorTasks = caseEvaluators.Select(static check => check.Evaluator).Select((evaluator, index) => Task.Run(async () =>
         {
             await evaluatorSemaphore.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -453,9 +460,7 @@ public static class RunEvals
         await Task.WhenAll(evaluatorTasks).ConfigureAwait(false);
 
         for (var index = 0; index < caseEvaluators.Count; index++)
-            RecordJudgement(
-                judgements, caseEvaluators[index], index, evaluators.Count, options,
-                evaluatorResults[index], evaluatorFailures[index]?.ErrorMessage);
+            gate.Record(caseEvaluators[index], evaluatorResults[index], evaluatorFailures[index]?.ErrorMessage);
 
         var evalDuration = DateTimeOffset.UtcNow - evalStart;
         var evalResults = evaluatorResults.Where(r => r is not null).Cast<EvaluationResult>().ToList();
@@ -738,79 +743,84 @@ public static class RunEvals
         return merged;
     }
 
-    /// <summary>What one MustAlwaysPass evaluator found in one run of a case.</summary>
-    /// <param name="Gate">
-    /// What is counted together: an evaluator of the whole batch by its position, because others can share its metric name,
-    /// and the evaluators that cases bring by their metric name.
-    /// </param>
-    private sealed record PolicyJudgement(object Gate, IEvaluator Evaluator, bool Passed, string? Reason);
+    /// <summary>What the gate knows of a batch: what has to judge it, and what that found.</summary>
+    private sealed class PolicyGate(RunEvalsOptions options)
+    {
+        /// <param name="Batch">The position of an evaluator of the whole batch, because others can share its metric; null for one that a case brings.</param>
+        private sealed record Key(int? Batch, string Metric);
 
-    private static List<IEvaluator> CaseEvaluators<TInput>(
+        private sealed record Judgement(Key Gate, object Source, bool Passed, string? Reason);
+
+        private readonly ConcurrentQueue<(Key Gate, object Source)> _needed = new();
+        private readonly ConcurrentQueue<Judgement> _judgements = new();
+
+        /// <summary>Says that the evaluator has to judge something, whether or not a run gets that far.</summary>
+        internal void Need(CaseEvaluator needed)
+        {
+            if (Metric(needed.Evaluator) is { } metric) _needed.Enqueue((new Key(needed.Batch, metric), needed.Source));
+        }
+
+        /// <summary>Keeps what the evaluator found. One that gave no result did not pass.</summary>
+        internal void Record(CaseEvaluator from, EvaluationResult? result, string? error)
+        {
+            if (Metric(from.Evaluator) is not { } first)
+                return;
+
+            EvaluationMetric? metric = null;
+            result?.Metrics.TryGetValue(first, out metric);
+            var reason = Judge(first, metric, error);
+
+            // As in live evaluation each metric counts, such as what an oracle says of the agent's claim.
+            foreach (var (name, other) in result?.Metrics.Where(pair => pair.Key != first) ?? [])
+            {
+                // One that only repeats why the first failed says nothing new.
+                if (reason is null || EvaluationMetricSemantics.IsPassing(other) || ReasonOf(other) != reason)
+                    Judge(name, other, null);
+            }
+
+            string? Judge(string name, EvaluationMetric? judged, string? problem)
+            {
+                var passed = judged is not null && EvaluationMetricSemantics.IsPassing(judged);
+                var why = passed ? null : problem ?? ReasonOf(judged);
+                _judgements.Enqueue(new Judgement(new Key(from.Batch, name), from.Source, passed, why));
+                return why;
+            }
+        }
+
+        internal void AddViolations(EvaluationReport report)
+        {
+            var judged = _judgements.Select(judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var (gate, _) in _needed
+                         .Where(need => !judged.Contains(need.Source)).DistinctBy(need => need.Gate).OrderBy(need => need.Gate.Batch ?? int.MaxValue))
+                report.AddPolicyViolation(gate.Metric, 0, "it judged no run");
+
+            foreach (var gate in _judgements.GroupBy(judgement => judgement.Gate).OrderBy(group => group.Key.Batch ?? int.MaxValue))
+                if (gate.FirstOrDefault(judgement => !judgement.Passed) is { } failed)
+                    report.AddPolicyViolation(gate.Key.Metric, (double)gate.Count(judgement => judgement.Passed) / gate.Count(), failed.Reason);
+
+            if (report.Cases.Count == 0 && report.Failures.Count > 0 && !report.HasPolicyViolations)
+                report.AddPolicyViolation("Evaluation", 0, $"no case was run: {report.Failures[0].ErrorMessage}");
+        }
+
+        private string? Metric(IEvaluator evaluator) =>
+            ResolvePolicy(evaluator, options) == EvalPolicy.MustAlwaysPass ? evaluator.EvaluationMetricNames.FirstOrDefault() : null;
+
+        private static string? ReasonOf(EvaluationMetric? metric) => metric?.Reason ?? metric?.Diagnostics?.FirstOrDefault()?.Message;
+    }
+
+    /// <summary>An evaluator of a run of a case, and where it is from.</summary>
+    /// <param name="Batch">Its position among those of the whole batch; null for one that the case or its environment brings.</param>
+    /// <param name="Source">What has to be judged once: the evaluator, or the case for one that is made anew for every run.</param>
+    private sealed record CaseEvaluator(IEvaluator Evaluator, int? Batch, object Source);
+
+    private static List<CaseEvaluator> CaseEvaluators<TInput>(
         IReadOnlyList<IEvaluator> batchEvaluators, EvalCase<TInput> evalCase, EvalEnvironment? environment)
         where TInput : notnull =>
-        [.. batchEvaluators, .. evalCase.Evaluators ?? [], .. environment?.Evaluators ?? []];
-
-    /// <summary>Keeps what the evaluator found when it must always pass. One that gave no result did not pass.</summary>
-    private static void RecordJudgement(
-        ConcurrentBag<PolicyJudgement> judgements,
-        IEvaluator evaluator,
-        int index,
-        int batchEvaluatorCount,
-        RunEvalsOptions options,
-        EvaluationResult? result,
-        string? error)
-    {
-        if (ResolvePolicy(evaluator, options) != EvalPolicy.MustAlwaysPass ||
-            evaluator.EvaluationMetricNames.FirstOrDefault() is not { } metricName)
-            return;
-
-        EvaluationMetric? metric = null;
-        result?.Metrics.TryGetValue(metricName, out metric);
-        var passed = metric is not null && EvaluationMetricSemantics.IsPassing(metric);
-        judgements.Add(new PolicyJudgement(
-            index < batchEvaluatorCount ? index : metricName,
-            evaluator,
-            passed,
-            passed ? null : error ?? metric?.Reason ?? metric?.Diagnostics?.FirstOrDefault()?.Message));
-    }
-
-    private static void AddPolicyViolations<TInput>(
-        EvaluationReport report,
-        Dataset<TInput> dataset,
-        IReadOnlyList<IEvaluator> batchEvaluators,
-        IEnumerable<PolicyJudgement> judgements,
-        RunEvalsOptions options)
-        where TInput : notnull
-    {
-        // What is known to be needed, in order. One that never judged a run, because of the infrastructure, has not passed.
-        var gates = new List<(object Gate, IEvaluator Evaluator)>();
-        for (var index = 0; index < batchEvaluators.Count; index++)
-            Need(index, batchEvaluators[index]);
-        foreach (var evaluator in dataset.Cases.SelectMany(evalCase => evalCase.Evaluators ?? []))
-            Need(evaluator.EvaluationMetricNames.FirstOrDefault(), evaluator);
-
-        var byGate = judgements.ToLookup(judgement => judgement.Gate);
-        foreach (var found in byGate)
-            Need(found.Key, found.First().Evaluator);
-
-        foreach (var (gate, evaluator) in gates)
-        {
-            var all = byGate[gate].ToList();
-            if (all.Count == 0)
-                report.AddPolicyViolation(evaluator, 0, "it judged no run");
-            else if (all.FirstOrDefault(judgement => !judgement.Passed) is { } failed)
-                report.AddPolicyViolation(evaluator, (double)all.Count(judgement => judgement.Passed) / all.Count, failed.Reason);
-        }
-
-        void Need(object? gate, IEvaluator evaluator)
-        {
-            if (gate is not null &&
-                ResolvePolicy(evaluator, options) == EvalPolicy.MustAlwaysPass &&
-                evaluator.EvaluationMetricNames.Count > 0 &&
-                !gates.Any(known => known.Gate.Equals(gate)))
-                gates.Add((gate, evaluator));
-        }
-    }
+        [
+            .. batchEvaluators.Select((evaluator, index) => new CaseEvaluator(evaluator, index, evaluator)),
+            .. (evalCase.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, null, evaluator)),
+            .. (environment?.Evaluators ?? []).Select(evaluator => new CaseEvaluator(evaluator, null, evalCase)),
+        ];
 
     private static EvalPolicy ResolvePolicy(IEvaluator evaluator, RunEvalsOptions options)
     {

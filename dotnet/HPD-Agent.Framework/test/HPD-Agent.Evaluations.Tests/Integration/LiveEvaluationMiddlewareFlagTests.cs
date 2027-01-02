@@ -401,44 +401,53 @@ public sealed class LiveEvaluationMiddlewareFlagTests
 
     // ── The MustAlwaysPass gate means the same as in a batch ─────────────────
 
+    /// <summary>Gives the score, and after it a metric that always fails, so that a test knows when the score was dealt with.</summary>
     private sealed class FixedScoreEvaluator(double score) : HpdDeterministicEvaluatorBase
     {
-        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Fixed Score"];
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Fixed Score", "End"];
 
         protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
             IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(new EvaluationResult(new NumericMetric("Fixed Score", score)));
+            ValueTask.FromResult(new EvaluationResult(new NumericMetric("Fixed Score", score), new BooleanMetric("End", false)));
     }
 
     [Theory]
     [InlineData(0.3, true)]
     [InlineData(0.5, false)]
-    public async Task OnlineScoring_ANumericScorePassesFromAHalfOn(double score, bool violates) =>
-        (await JudgeAsync(new FixedScoreEvaluator(score))).Should().Be((EvalPolicy.MustAlwaysPass, violates));
+    public async Task OnlineScoring_ANumericScorePassesFromAHalfOn(double score, bool violates)
+    {
+        var violated = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await JudgeAsync(new FixedScoreEvaluator(score), violation =>
+        {
+            violated.Enqueue(violation.MetricName);
+            if (violation.MetricName == "End") ended.TrySetResult();
+        }, () => ended.Task);
+
+        violated.Should().Equal(violates ? ["Fixed Score", "End"] : ["End"]);
+    }
 
     [Fact]
     public async Task OnlineScoring_AnEvaluatorOfTheRunThatOnlyMeasures_IsNoGate() =>
-        (await JudgeAsync(new LatencyEvaluator())).Should().Be((EvalPolicy.TrackTrend, false));
+        (await JudgeAsync(new LatencyEvaluator(), _ => { }, () => Task.CompletedTask)).Should().Be(EvalPolicy.TrackTrend);
 
-    /// <summary>The policy of an evaluator that was added for one run, and whether it reports a violation.</summary>
-    private static async Task<(EvalPolicy Policy, bool Violated)> JudgeAsync(IEvaluator evaluator)
+    /// <summary>The policy of an evaluator that was added for one run.</summary>
+    private static async Task<EvalPolicy> JudgeAsync(IEvaluator evaluator, Action<EvalPolicyViolationEvent> onViolation, Func<Task> judged)
     {
         var client = new StubChatClient();
         client.EnqueueText("Done.");
-        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
-            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         var store = new InMemoryScoreStore();
-        builder.UseScoreStore(store);
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
+            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]))
+            .UseScoreStore(store);
         var agent = await builder.BuildAsync(CancellationToken.None);
-        var violated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var subscription = agent.Subscribe<EvalPolicyViolationEvent>(_ => violated.TrySetResult());
+        using var subscription = agent.Subscribe(onViolation);
 
         await RunAgentAsync(agent, "Hello", new AgentRunConfig { Evaluations = new EvaluationRunConfig { AdditionalEvaluators = [evaluator] } });
 
-        var record = (await WaitForScoresAsync(store, evaluator.GetType().Name)).Should().ContainSingle().Subject;
-        // The event, if any, comes after the score was stored.
-        await Task.WhenAny(violated.Task, Task.Delay(300));
-        return (record.Policy, violated.Task.IsCompleted);
+        await judged().WaitAsync(TimeSpan.FromSeconds(10));
+        return (await WaitForScoresAsync(store, evaluator.GetType().Name)).Should().ContainSingle().Subject.Policy;
     }
 
     private static IReadOnlyList<EvaluatorRegistration> GetRegistrations(LiveEvaluationMiddleware middleware)
