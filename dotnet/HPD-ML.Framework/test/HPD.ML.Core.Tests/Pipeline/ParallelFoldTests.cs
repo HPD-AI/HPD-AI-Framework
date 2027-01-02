@@ -22,6 +22,7 @@ public class ParallelFoldTests
     {
         var alone = new Slow();
         var together = new Slow { Meet = Together };
+        CrossFitting.FreeMemoryInTests.Value = long.MaxValue;
 
         var expected = Scores(alone.CrossFit(atOnce: 1));
         var scores = Scores(together);
@@ -36,6 +37,7 @@ public class ParallelFoldTests
     {
         var two = new Slow { Meet = Math.Min(2, Together) };
         var silent = new Slow { Most = 1 };
+        CrossFitting.FreeMemoryInTests.Value = long.MaxValue;
 
         Scores(two.CrossFit(atOnce: 2));
         Scores(silent);

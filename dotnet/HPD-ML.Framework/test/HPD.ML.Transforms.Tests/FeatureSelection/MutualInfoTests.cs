@@ -160,4 +160,26 @@ public class MutualInfoTests
         var asyncP = (MutualInfoParameters)asyncModel.Parameters;
         Assert.Equal(syncP.FeatureScores["F1"], asyncP.FeatureScores["F1"], 0.001);
     }
+
+    // 64 classes, and a feature that says whether the class is odd: that is one bit of it. Binned into 32 by quantiles,
+    // neighbouring classes, one odd and one even, fell into one bin, and the feature seemed to say almost nothing.
+    [Fact]
+    public void MutualInformation_CountsAClassLabelAsClasses()
+    {
+        var label = Enumerable.Range(0, 6_400).Select(i => i % 64).ToArray();
+        var odd = label.Select(c => (float)(c % 2)).ToArray();
+        IDataHandle Data(ColumnData labels) => Table.From(("Odd", ColumnData.From<float>(odd)), ("Label", labels));
+        double Score(ColumnData labels)
+            => ((MutualInfoParameters)new MutualInfoFeatureSelectionLearner("Label", ["Odd"], 1)
+                .Fit(new LearnerInput(Data(labels))).Parameters).FeatureScores["Odd"];
+
+        Assert.Equal(Math.Log(2), Score(ColumnData.From<int>(label)), 10);
+        // A number that is not a whole number type is binned, as before.
+        double binned = Score(ColumnData.From<float>(Array.ConvertAll(label, c => (float)c)));
+        var bins = MutualInfoFeatureSelectionLearner.Discretize(Array.ConvertAll(label, c => (float)c), 32);
+        Assert.Equal(32, bins.Distinct().Count());
+        Assert.Equal(MutualInfoFeatureSelectionLearner.ComputeMutualInformation(
+            MutualInfoFeatureSelectionLearner.Discretize(odd, 32), bins, label.Length), binned);
+        Assert.Equal(0.013485, binned, 6);
+    }
 }

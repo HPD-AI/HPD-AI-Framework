@@ -35,6 +35,12 @@ internal sealed record PassLimits
     /// up to half of the pool's budget. It never changes what is learned.
     /// </summary>
     public long? HeldBytes { get; init; }
+
+    /// <summary>
+    /// The most bytes for what is worked out of rows that are not held: counts for exact quantiles, and a model of
+    /// DBSCAN. Null takes a quarter of the pool's budget. It never changes what is learned.
+    /// </summary>
+    public long? WorkBytes { get; init; }
 }
 
 /// <summary>
@@ -232,6 +238,27 @@ internal sealed class TrainingPasses : IDisposable
 
     /// <summary>A pass over the rows in their own order.</summary>
     public PlanReader Stored(int batchRows) => Open(batchRows, Order.Stored, null);
+
+    /// <summary>A pass over the rows in their own order, which hands each batch to <paramref name="work"/>.</summary>
+    public void Each(Action<ColumnBatch> work, CancellationToken ct = default)
+    {
+        var reader = Stored(65_536);
+        try
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                using var batch = reader.NextAsync(ct).AsTask().GetAwaiter().GetResult();
+                if (batch is null)
+                    return;
+                work(batch);
+            }
+        }
+        finally
+        {
+            reader.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
 
     private PlanReader Open(int batchRows, Order order, ReadPosition? from)
         => (PlanReader)_blocks.Read(new() { Order = order, BatchRows = batchRows, BatchBytes = long.MaxValue, From = from, Pool = _pool });

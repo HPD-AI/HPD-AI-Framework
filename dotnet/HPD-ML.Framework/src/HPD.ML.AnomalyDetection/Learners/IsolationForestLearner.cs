@@ -87,15 +87,24 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
         var trees = Grow(rows, ct);
         int rowsPerTree = Math.Min(_options.RowsPerTree, rows.Count);
         double threshold = _options.Threshold ?? 0.5;
+        int passes = 1;
         if (_options.ExpectedShare is { } share)
         {
-            // The threshold is an exact quantile, which needs the score of every row.
-            using var room = new AllRows("An isolation forest with an ExpectedShare");
-            room.Add(rows.Count * (long)sizeof(float));
-            threshold = ThresholdFor(share, Scores(new(trees, rows.Width, rowsPerTree, threshold), rows, ct));
+            // The threshold is an exact quantile of the scores of all rows. Where the scores do not fit, they are
+            // counted, and computed again.
+            var forest = new IsolationForestParameters(trees, rows.Width, rowsPerTree, threshold);
+            using var ranks = Ranks.Find("An isolation forest with an ExpectedShare", sink =>
+            {
+                sink.Begin(1);
+                Scores(forest, rows, sink, ct);
+            }, (_, count) => [(long)((1 - share) * (count - 1)), Math.Min((long)((1 - share) * (count - 1)) + 1, count - 1)],
+                bytesPerValue: sizeof(float), ct: ct);
+            var around = ranks.Of(0);
+            threshold = Between((1 - share) * (rows.Count - 1), around[0], around[1]);
+            passes += ranks.Passes;
         }
 
-        var parameters = new IsolationForestParameters(trees, rows.Width, rowsPerTree, threshold);
+        var parameters = new IsolationForestParameters(trees, rows.Width, rowsPerTree, threshold) { Rows = rows.Count, Passes = passes };
         _progress.OnCompleted();
         return new Model(new IsolationForestScoringTransform(parameters, _featureColumn), parameters, input.TrainData.Schema);
     }
@@ -140,20 +149,20 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
         return trees;
     }
 
-    private static float[] Scores(IsolationForestParameters forest, TrainingRows<byte> rows, CancellationToken ct)
+    private static void Scores(IsolationForestParameters forest, TrainingRows<byte> rows, Ranks to, CancellationToken ct)
     {
-        var scores = new float[rows.Count];
         foreach (var stretch in rows.InOrder())
         {
+            var scores = new float[stretch.Count];
             int blocks = (stretch.Count - 1) / RowsInBlock + 1;
             Parallel.For(0, blocks, new ParallelOptions { CancellationToken = ct }, block =>
             {
-                int to = (int)Math.Min(stretch.Count, (block + 1L) * RowsInBlock);
-                for (int i = block * RowsInBlock; i < to; i++)
-                    scores[stretch.First + i] = forest.Score(stretch[i]);
+                int end = (int)Math.Min(stretch.Count, (block + 1L) * RowsInBlock);
+                for (int i = block * RowsInBlock; i < end; i++)
+                    scores[i] = forest.Score(stretch[i]);
             });
+            to.Add(0, scores);
         }
-        return scores;
     }
 
     /// <summary>
@@ -165,7 +174,8 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
         Array.Sort(scores);
         double place = (1 - share) * (scores.Length - 1);
         int below = (int)place;
-        double low = scores[below], high = scores[Math.Min(below + 1, scores.Length - 1)];
-        return low + (place - below) * (high - low);
+        return Between(place, scores[below], scores[Math.Min(below + 1, scores.Length - 1)]);
     }
+
+    private static double Between(double place, double low, double high) => low + (place - (long)place) * (high - low);
 }

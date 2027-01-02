@@ -43,6 +43,15 @@ public sealed class IsolationForestParameters : ILearnedParameters
     /// <summary>A row is odd if its score is above this.</summary>
     public double Threshold { get; }
 
+    /// <summary>The rows that the forest was fitted on; 0 in a model that was loaded, as it is not saved.</summary>
+    public long Rows { get; init; }
+
+    /// <summary>
+    /// How many times they were gone through: once for the trees, and more for the threshold of an
+    /// <see cref="IsolationForestOptions.ExpectedShare"/>.
+    /// </summary>
+    public int Passes { get; init; }
+
     /// <summary>
     /// How odd a row is, from 0 to 1. A row that takes as many splits as is usual gets 0.5. The features must be
     /// <see cref="FeatureCount"/> numbers. A NaN counts as a very small one, and <see cref="IsolationForestScoringTransform"/>

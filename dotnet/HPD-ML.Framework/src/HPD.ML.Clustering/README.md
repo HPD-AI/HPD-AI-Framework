@@ -83,6 +83,10 @@ A greater `MinimumNeighbors` (5 if not set) asks for denser places. Take a great
 - The clusters are those of scikit-learn. There, a row between two clusters goes to the one that is found first. Here, it goes
   to the nearer one, whatever the order of the rows.
 - The model keeps the core points, which may be nearly all training rows. So a saved model is about as large as the data.
+- Rows that do not fit the memory budget (`BatchPool.Shared.Budget`) are split into boxes in a temporary file, with the same
+  clusters; about 5 bytes per row stay in memory. This is slower, and the more so the more features there are: at 100,000
+  rows, about 1.5 times as long with 2 features and 4 times with 128. If the core points do not fit either, `Fit` says so, and
+  `new DbscanLearner(radius).Cluster(data)` still gives the cluster of each training row, as `Labels`.
 - A million rows with 2 features take about a second. With dozens of features it takes longer, and most of all if the rows
   form no clusters: then twice the rows take four times as long. Reduce them with `ILearner.Pca` first.
 - Missing values and NaN are errors. Fill them first, for example with `ILearner.ReplaceMissing("Age")`.
