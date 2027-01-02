@@ -232,29 +232,30 @@ public sealed class SessionWorkspaceToolTests
     private static ValueTask<IEnvironmentSession> OpenAsync(string folder) =>
         new LocalEnvironment(folder).OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
 
-    private static (RuntimeWorkspaceBinding, RuntimeProcessExecutionBinding) Bindings(IAgentEnvironmentAccess access) => (
-        new RuntimeWorkspaceBinding
+    private static (EnvironmentFileAccess, EnvironmentExecution) Bindings(IAgentEnvironmentAccess access) => (
+        new EnvironmentFileAccess
         {
-            Files = access.Files!.Store,
+            Store = access.Files!.Store,
             Paths = access.Files.Paths,
             WorkingDirectory = access.Files.WorkingDirectory,
-            Roots = access.Files.Folders,
+            Folders = access.Files.Folders,
             Content = access.Files.Content,
         },
-        new RuntimeProcessExecutionBinding
+        new EnvironmentExecution
         {
             EnvironmentId = "test",
-            EnvironmentRevision = 1,
-            Platform = access.Commands!.Platform,
-            EnforcementLocation = access.Commands.EnforcementLocation,
-            ProcessProvider = access.Commands.Processes,
-            ExecutionTarget = access.Commands.Target,
-            WorkspaceContent = access.Files.Content,
-            Isolation = access.Commands.Isolation,
+            Commands = new EnvironmentCommandAccess
+            {
+                Platform = access.Commands!.Platform,
+                EnforcementLocation = access.Commands.EnforcementLocation,
+                Processes = access.Commands.Processes,
+                Target = access.Commands.Target,
+                Isolation = access.Commands.Isolation,
+            },
         });
 
     private static FunctionExecutionContext Context(
-        RuntimeWorkspaceBinding workspace, RuntimeProcessExecutionBinding execution)
+        EnvironmentFileAccess workspace, EnvironmentExecution execution)
     {
         var config = new AgentRunConfig
         {
@@ -304,8 +305,8 @@ public sealed class SessionWorkspaceToolTests
                 EventCoordinator =
                     agentContext.EventCoordinator,
             });
-        context.RuntimeCapabilities.Set(workspace);
-        context.RuntimeCapabilities.Set(execution);
+        context.RuntimeCapabilities.Give(workspace);
+        context.RuntimeCapabilities.Give(execution);
         return context;
     }
 }

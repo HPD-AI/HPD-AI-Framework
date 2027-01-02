@@ -113,6 +113,8 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    public bool LearnsFromLabels => false;
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName, ColumnKind.Number)];
 

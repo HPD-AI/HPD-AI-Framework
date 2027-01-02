@@ -375,14 +375,14 @@ public sealed class ExecuteCommandTests : IDisposable
         var runConfig = CreateWorkspaceRunConfig();
         var registry = new RuntimeCapabilityRegistry();
         RegisterProcessExecution(registry, new FakeProcessProvider(), runConfig);
-        var workspace = registry.GetRequired<HPD.Agent.Middleware.RuntimeWorkspaceBinding>();
-        var process = registry.GetRequired<RuntimeProcessExecutionBinding>();
+        var workspace = registry.Files();
+        var process = registry.Execution();
         var shell = new EnvironmentContextConfig { ShellExecutableOverride = "/bin/zsh" };
         var sandboxed = ExecuteCommandPermissionAnalyzer.Analyze(
             RunArguments("npm install"), workspace, process, new ExecuteCommandOptions(), shell);
         var unsandboxed = ExecuteCommandPermissionAnalyzer.Analyze(
             RunArguments("npm install"), workspace,
-            process with { Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled } },
+            process with { Commands = process.Commands with { Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled } } },
             new ExecuteCommandOptions(), shell);
 
         sandboxed.Fingerprint.Should().NotBe(unsandboxed.Fingerprint);
@@ -1382,22 +1382,24 @@ public sealed class ExecuteCommandTests : IDisposable
         ProcessIsolationPolicy? isolation = null)
     {
         var workspace = TestRuntimeWorkspace.FromRunConfig(runConfig ?? CreateWorkspaceRunConfig());
-        capabilities.Set(workspace);
-        capabilities.Set(new RuntimeProcessExecutionBinding
+        capabilities.Give(workspace);
+        capabilities.Give(new EnvironmentExecution
         {
             EnvironmentId = "test-local",
-            EnvironmentRevision = 1,
-            ProcessProvider = provider,
-            ExecutionTarget = new TargetHandle<ExecutionUnit>(
-                new TargetRoute
-                {
-                    Kind = new TargetKind("test.execution-unit"),
-                    Scope = new ResourceScope("test")
-                },
-                TargetHandleLifetime.LiveCapability,
-                TargetHandleAuthority.Control | TargetHandleAuthority.Observe),
-            WorkspaceContent = workspace.Content,
-            Isolation = isolation ?? ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
+            Commands = new EnvironmentCommandAccess
+            {
+                Processes = provider,
+                Target = new TargetHandle<ExecutionUnit>(
+                    new TargetRoute
+                    {
+                        Kind = new TargetKind("test.execution-unit"),
+                        Scope = new ResourceScope("test")
+                    },
+                    TargetHandleLifetime.LiveCapability,
+                    TargetHandleAuthority.Control | TargetHandleAuthority.Observe),
+                Isolation = isolation ?? ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
+                EnforcementLocation = SandboxEnforcementLocation.Host,
+            },
         });
     }
 
@@ -1600,10 +1602,10 @@ public sealed class ExecuteCommandTests : IDisposable
     private static AgentRunConfig CreateWorkspaceRunConfig(string? defaultRoot = null, string? docsRoot = null)
     {
         string cwd = defaultRoot ?? Directory.GetCurrentDirectory();
-        var primary = SandboxWorkspaceRequest.HostDirectory(cwd, rootId: "default");
+        var primary = SandboxFolderRequest.HostDirectory(cwd, rootId: "default");
         var workspace = docsRoot is null
             ? TestRuntimeWorkspace.Create(primary)
-            : TestRuntimeWorkspace.Create(primary, SandboxWorkspaceRequest.HostDirectory(docsRoot, rootId: "docs"));
+            : TestRuntimeWorkspace.Create(primary, SandboxFolderRequest.HostDirectory(docsRoot, rootId: "docs"));
         return TestRuntimeWorkspace.RunConfig(workspace);
     }
 

@@ -317,7 +317,7 @@ public partial class ComputerToolHarness
     private static async Task<((DesktopConnection Connection, RemoteDesktop Helper, ObserveState Observed, IAgentDesktop Desktop)? Used, ComputerError? Error)> DesktopAsync(
         FunctionExecutionContext context, ComputerHarnessConfig settings, CancellationToken ct)
     {
-        if (!context.RuntimeCapabilities.TryGet<IAgentEnvironmentAccess>(out var access) || access.Desktop is not { } granted)
+        if (!context.TryGetEnvironment(out var environment) || environment.Desktop is not { } granted)
             return (null, new ComputerError("no_desktop", "This agent has no desktop.",
                 "The host gives the runtime an environment with a desktop (WithEnvironment). This run or the agent's definition may have taken it away (environment.desktop)."));
         IOpenDesktop desktop;

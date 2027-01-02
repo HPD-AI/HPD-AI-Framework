@@ -253,6 +253,7 @@ public class SplitByTests
 
     private sealed class Grouping(params string[] columns) : ILearner, IHasGroups
     {
+        public bool LearnsFromLabels => false;
         public IReadOnlyList<string> GroupColumns => columns;
         public DataSchema GetOutputSchema(DataSchema inputSchema) => inputSchema;
         public IModel Fit(LearnerInput input, CancellationToken ct = default) => throw new NotSupportedException();

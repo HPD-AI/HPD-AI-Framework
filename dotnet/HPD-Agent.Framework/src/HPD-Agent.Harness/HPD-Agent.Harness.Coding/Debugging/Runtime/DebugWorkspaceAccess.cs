@@ -14,8 +14,8 @@ internal static class DebugWorkspaceAccess
     /// Model-facing debug inputs use the same logical address space as file
     /// tools, including <c>@root-id/relative/path</c> addresses.
     /// </summary>
-    public static WorkspacePath Resolve(
-        RuntimeWorkspaceBinding workspace,
+    public static EnvironmentPath Resolve(
+        EnvironmentFileAccess workspace,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -23,9 +23,9 @@ internal static class DebugWorkspaceAccess
     }
 
     /// <summary>Resolves a path relative to an explicit logical directory.</summary>
-    public static WorkspacePath ResolveRelative(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+    public static EnvironmentPath ResolveRelative(
+        EnvironmentFileAccess workspace,
+        EnvironmentPath directory,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -38,7 +38,7 @@ internal static class DebugWorkspaceAccess
         string relative = directory.RelativePath.Length == 0
             ? path
             : directory.RelativePath.TrimEnd('/') + "/" + path;
-        return new WorkspacePath(directory.RootId, Normalize(relative));
+        return new EnvironmentPath(directory.RootId, Normalize(relative));
     }
 
     /// <summary>
@@ -46,9 +46,9 @@ internal static class DebugWorkspaceAccess
     /// and maps the result through the session mapper. This supports solution
     /// references that cross explicitly configured logical roots.
     /// </summary>
-    public static WorkspacePath ResolveEffectiveRelative(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+    public static EnvironmentPath ResolveEffectiveRelative(
+        EnvironmentFileAccess workspace,
+        EnvironmentPath directory,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -64,47 +64,47 @@ internal static class DebugWorkspaceAccess
             path.Replace('\\', '/');
         string canonical = CanonicalizeEffectivePath(combined);
         return workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(canonical)) ??
+                new EnvironmentExecutionPath(canonical)) ??
             throw new UnauthorizedAccessException(
                 "The relative path resolves outside the configured workspace roots.");
     }
 
     /// <summary>Maps an effective backend path back into the session workspace.</summary>
-    public static WorkspacePath FromEffective(
-        RuntimeWorkspaceBinding workspace,
+    public static EnvironmentPath FromEffective(
+        EnvironmentFileAccess workspace,
         string path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(path)) ??
+                new EnvironmentExecutionPath(path)) ??
             throw new UnauthorizedAccessException(
                 "The effective debugger path is outside the session workspace.");
     }
 
     /// <summary>Maps an effective backend path when it belongs to the workspace.</summary>
-    public static WorkspacePath? TryFromEffective(
-        RuntimeWorkspaceBinding workspace,
+    public static EnvironmentPath? TryFromEffective(
+        EnvironmentFileAccess workspace,
         string? path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         return string.IsNullOrWhiteSpace(path)
             ? null
             : workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(path));
+                new EnvironmentExecutionPath(path));
     }
 
     /// <summary>Maps a logical path to the path observed by backend tooling.</summary>
     public static string ToEffective(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath path)
+        EnvironmentFileAccess workspace,
+        EnvironmentPath path)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         return workspace.Paths.ToExecutionPath(path).Value;
     }
 
     /// <summary>Gets the parent logical path or null at a workspace root.</summary>
-    public static WorkspacePath? Parent(WorkspacePath path)
+    public static EnvironmentPath? Parent(EnvironmentPath path)
     {
         if (path.RelativePath.Length == 0)
         {
@@ -112,7 +112,7 @@ internal static class DebugWorkspaceAccess
         }
 
         int separator = path.RelativePath.LastIndexOf('/');
-        return new WorkspacePath(
+        return new EnvironmentPath(
             path.RootId,
             separator < 0
                 ? string.Empty
@@ -146,16 +146,16 @@ internal static class DebugWorkspaceAccess
     }
 
     /// <summary>Gets a logical root path for the supplied root identifier.</summary>
-    public static WorkspacePath Root(WorkspaceRootId rootId) =>
+    public static EnvironmentPath Root(EnvironmentFolderId rootId) =>
         new(rootId, string.Empty);
 
     /// <summary>Validates that the root permits the requested access.</summary>
     public static void DemandAccess(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath path,
+        EnvironmentFileAccess workspace,
+        EnvironmentPath path,
         AccessMode required)
     {
-        WorkspaceRootBinding root = CodingWorkspacePathAccess.GetRoot(
+        EnvironmentFolder root = CodingWorkspacePathAccess.GetRoot(
             workspace,
             path);
         bool granted = required == AccessMode.ReadOnly
@@ -169,17 +169,17 @@ internal static class DebugWorkspaceAccess
     }
 
     /// <summary>Reads one complete text file within an explicit byte bound.</summary>
-    public static async ValueTask<WorkspaceTextSnapshot> ReadTextAsync(
-        RuntimeWorkspaceBinding workspace,
-        WorkspacePath path,
+    public static async ValueTask<EnvironmentTextSnapshot> ReadTextAsync(
+        EnvironmentFileAccess workspace,
+        EnvironmentPath path,
         int maximumBytes,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
-        WorkspaceTextSnapshot snapshot =
-            await workspace.Files.ReadTextAsync(
+        EnvironmentTextSnapshot snapshot =
+            await workspace.Store.ReadTextAsync(
                 path,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = 1,
                     MaxLines = null,

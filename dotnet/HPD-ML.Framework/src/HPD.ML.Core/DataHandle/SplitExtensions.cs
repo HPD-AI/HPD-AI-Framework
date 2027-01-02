@@ -57,7 +57,35 @@ public static class SplitExtensions
         public IReadOnlyList<(TableView Train, TableView Test)> FoldsFor(
             ILearner learner, int count = 5, SplitBy? by = null, int? seed = null)
         {
-            var columns = (learner as IHasGroups)?.GroupColumns ?? [];
+            return data.FoldsFor((learner as IHasGroups)?.GroupColumns ?? [], count, by, seed);
+        }
+
+        /// <summary>The split that keeps the groups in these columns together.</summary>
+        internal (TableView Train, TableView Test) SplitFor(
+            IReadOnlyList<string> columns, double testFraction, SplitBy? by, int? seed)
+        {
+            if (columns.Count == 0)
+                return data.Split(testFraction, by, seed);
+
+            if (by is null && columns.Count > 1)
+                throw new InvalidOperationException(
+                    $"The learners group their rows by different columns: {string.Join(", ", columns)}. " +
+                    "Pass SplitBy.Group with a column that keeps every one of these groups together.");
+            by ??= SplitBy.Group(columns[0]);
+
+            var rows = data.ToTable();
+            int length = Count(rows);
+            var groups = columns.Select(column => Splitter.LearnerGroups(rows, length, column, by)).ToList();
+            var split = Splitter.Split(rows, length, testFraction, by, Random(seed));
+            foreach (var group in groups)
+                group.CheckApart([split], by);
+            return (View(rows, split.Train), View(rows, split.Test));
+        }
+
+        /// <summary>The folds that keep the groups in these columns together.</summary>
+        internal IReadOnlyList<(TableView Train, TableView Test)> FoldsFor(
+            IReadOnlyList<string> columns, int count, SplitBy? by, int? seed)
+        {
             if (columns.Count == 0)
                 return data.Folds(count, by, seed);
 

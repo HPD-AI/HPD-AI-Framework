@@ -13,7 +13,8 @@ public sealed record TuningOptions
 
     /// <summary>
     /// How long to search. A try that is running then is stopped and left out. Reading the rows before the search, and
-    /// training the best once more on all rows after it, come on top.
+    /// training the best after it, on all rows and for
+    /// <see cref="TuningResult.HeldBackScore"/>, come on top.
     /// </summary>
     public TimeSpan? TimeLimit { get; init; }
 
@@ -25,6 +26,16 @@ public sealed record TuningOptions
     /// a ranker.
     /// </summary>
     public SplitBy? SplitBy { get; init; }
+
+    /// <summary>
+    /// The part of the rows that the search does not see, to say how good its choice really is:
+    /// <see cref="TuningResult.HeldBackScore"/>. The best try is trained on the other rows and measured on these, once;
+    /// the model that is returned is then trained on all rows. It costs that one training, and the search chooses from
+    /// fewer rows. They are split as <see cref="SplitBy"/> says, so in time order they are the latest. If the rows are
+    /// too few for it, such as fewer than 20 to hold back, all are searched and there is no score.
+    /// Default: 0.2. 0 turns it off.
+    /// </summary>
+    public double HeldBack { get; init; } = 0.2;
 
     /// <summary>
     /// The same seed gives the same folds and the same tries, unless there is a <see cref="TimeLimit"/>. Learners with
@@ -44,6 +55,8 @@ public sealed record TuningOptions
             throw new ArgumentException($"MaxTrials is {MaxTrials}, but it must be at least 1.", "options");
         if (TimeLimit <= TimeSpan.Zero)
             throw new ArgumentException($"TimeLimit is {TimeLimit}, but it must be more than 0.", "options");
+        if (!(HeldBack is >= 0 and < 1))
+            throw new ArgumentException($"HeldBack is {HeldBack}, but it must be at least 0 and less than 1.", "options");
         if (Folds < 2)
             throw new ArgumentException($"Folds is {Folds}, but it must be at least 2.", "options");
     }

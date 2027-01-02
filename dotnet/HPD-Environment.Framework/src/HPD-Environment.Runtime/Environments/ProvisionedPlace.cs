@@ -26,7 +26,7 @@ internal sealed class ProvisionedPlace(Func<ISandboxProvisioningProvider> create
             var plan = running.Provider.PrepareSandbox(new SandboxProvisioningRequest
             {
                 Isolation = request.Isolation,
-                Workspaces = request.Workspaces,
+                Folders = request.Folders,
                 Programs = request.Programs,
                 Resources = request.Resources,
                 Lifecycle = request.Lifecycle,
@@ -36,7 +36,7 @@ internal sealed class ProvisionedPlace(Func<ISandboxProvisioningProvider> create
                 factory = running.Factory ??= ProvisionedSandboxFactory.Compose(running.Provider, plan);
             sandbox = await factory.CreateSessionAsync(plan, request with
             {
-                Workspaces = plan.Workspaces ?? request.Workspaces,
+                Folders = plan.Folders ?? request.Folders,
                 Isolation = plan.Isolation ?? request.Isolation,
             }, cancellationToken).ConfigureAwait(false);
             return new ProvisionedUnit(sandbox, () => LeaveAsync(running));

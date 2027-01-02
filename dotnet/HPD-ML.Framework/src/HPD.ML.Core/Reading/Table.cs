@@ -1,5 +1,7 @@
 namespace HPD.ML.Core;
 
+using System.Security.Cryptography;
+using System.Text;
 using HPD.ML.Abstractions;
 
 /// <summary>
@@ -13,6 +15,7 @@ public sealed class Table : ScanNode
     private readonly ColumnBatch[] _batches;
     private readonly int _size;
     private readonly long _rows;
+    private Lazy<ulong?>? _version;
 
     private Table(DataSchema schema, ColumnBatch[] batches)
     {
@@ -30,8 +33,37 @@ public sealed class Table : ScanNode
     protected internal override bool IsImmediate => true;
 
     /// <summary>The shape only: tables of the same columns and rows are shuffled alike, whatever their values.</summary>
+    /// <remarks>Their values are told apart by <see cref="Version"/>.</remarks>
     public override ulong Identity => SeededRandom.Key(
         [(ulong)_rows, (ulong)_size, .. Schema.Fields.Select(f => StreamNode.Hash(f.Name)), .. Schema.Fields.Select(f => (ulong)f.Type.Kind)]);
+
+    /// <summary>
+    /// A hash of all values, made when a saved position first asks for it. Null with large values, which are not read for it.
+    /// </summary>
+    public override ulong? Version => (_version ??= new(ContentHash)).Value;
+
+    private ulong? ContentHash()
+    {
+        if (Schema.Fields.Any(f => PlanText.HoldsLarge(f.Type)))
+            return null;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var field in Schema.Fields)
+            if (field.Type.Categories is { } map)
+                for (int i = 0; i < map.Count; i++)
+                    hash.AppendData(Encoding.UTF8.GetBytes($"{map[i].Length}:{map[i]}"));
+        var serializer = new BatchSerializer();
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        foreach (var batch in _batches)
+            for (int c = 0; c < batch.Schema.Count; c++)
+            {
+                bytes.SetLength(0);
+                serializer.Write(batch[c], writer);
+                writer.Flush();
+                hash.AppendData(bytes.GetBuffer(), 0, (int)bytes.Length);
+            }
+        return BitConverter.ToUInt64(hash.GetHashAndReset());
+    }
 
     /// <summary>A table of these columns, which it takes: do not use them afterwards.</summary>
     public static Table From(params ReadOnlySpan<(string Name, ColumnData Values)> columns)

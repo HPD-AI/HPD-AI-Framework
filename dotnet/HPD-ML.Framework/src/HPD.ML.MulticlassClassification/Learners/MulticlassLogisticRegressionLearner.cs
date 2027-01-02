@@ -9,8 +9,10 @@ using HPD.ML.Core;
 ///
 /// Objective: (-Σ log(probability of the right class) + ½·L2·|w|²) / n
 /// </summary>
-public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresColumns
+public sealed class MulticlassLogisticRegressionLearner : IFoldAware, IRequiresColumns
 {
+    string? IFoldAware.ClassColumn(DataSchema inputSchema) => _labelColumn;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly MulticlassLogisticRegressionOptions _options;
@@ -35,6 +37,10 @@ public sealed class MulticlassLogisticRegressionLearner : ILearner, IRequiresCol
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];

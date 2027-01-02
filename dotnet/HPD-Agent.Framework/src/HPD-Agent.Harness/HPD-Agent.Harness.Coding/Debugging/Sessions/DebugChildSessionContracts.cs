@@ -136,7 +136,6 @@ internal sealed class DebugAdapterChildSessionPlanFactory : IDebugChildSessionPl
         var resolution = _resolution with
         {
             EnvironmentId = parentPlan.EnvironmentId,
-            EnvironmentRevision = parentPlan.EnvironmentRevision,
             PolicyRevision = parentPlan.PolicyRevision,
             AuthorizationScope = parentPlan.AuthorizationScope,
             ProcessExecution = runtime.ProcessExecution,

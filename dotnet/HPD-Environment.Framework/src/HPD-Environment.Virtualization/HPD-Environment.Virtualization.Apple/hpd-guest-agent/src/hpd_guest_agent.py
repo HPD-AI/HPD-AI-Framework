@@ -2286,6 +2286,9 @@ class GuestAgent:
         }
         if bool(start.get("HoldOutput", False)):
             state["output_room"] = threading.Condition(state["output_lock"])
+            # Without "Stream" whoever started it reads from the start, so nothing is let go even when the command is faster.
+            state["output_asked"] = not any(
+                bool(self.case_dict(self.case_dict(io_spec).get(name)).get("Stream", True)) for name in ("StandardOutput", "StandardError"))
             state["output_replay_limit"] = max(state["output_replay_limit"], 2 * MAX_OUTPUT_CHUNK_BYTES)
         if not self.add_process(process_id, state):
             try:

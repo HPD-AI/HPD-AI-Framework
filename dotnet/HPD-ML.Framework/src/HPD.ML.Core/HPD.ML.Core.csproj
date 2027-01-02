@@ -14,6 +14,7 @@
     <InternalsVisibleTo Include="HPD.ML.Transforms" />
     <InternalsVisibleTo Include="HPD.ML.Images" />
     <InternalsVisibleTo Include="HPD.ML.NeuralNetworks" />
+    <InternalsVisibleTo Include="HPD.ML.NeuralNetworks.Tests" />
     <InternalsVisibleTo Include="HPD.ML.Text" />
     <InternalsVisibleTo Include="HPD.ML.Regression" />
     <InternalsVisibleTo Include="HPD.ML.LightGBM" />

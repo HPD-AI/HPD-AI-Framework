@@ -139,7 +139,7 @@ public sealed record ProcessDebugAttachTarget(int ProcessId) : DebugAttachTarget
 /// <c>@root-id/...</c> paths select another configured root.
 /// </param>
 /// <param name="AdapterId">Optional trusted adapter selection.</param>
-/// <param name="WorkspacePath">
+/// <param name="EnvironmentPath">
 /// Optional adapter working directory. This does not rebase target paths. When omitted,
 /// the owning workspace root of <paramref name="Target"/> is used.
 /// </param>
@@ -155,7 +155,7 @@ public sealed record ProcessDebugAttachTarget(int ProcessId) : DebugAttachTarget
 public sealed record LaunchDebugOperation(
     DebugTarget Target,
     string? AdapterId = null,
-    string? WorkspacePath = null,
+    string? EnvironmentPath = null,
     string? Language = null,
     bool StopOnEntry = false,
     DebugInitialConfigurationInput? InitialConfiguration = null) : DebugOperation;
@@ -163,7 +163,7 @@ public sealed record LaunchDebugOperation(
 /// <summary>Attaches a trusted adapter within the configured multi-root workspace.</summary>
 /// <param name="Target">Trusted process or registered endpoint target.</param>
 /// <param name="AdapterId">Optional trusted adapter selection.</param>
-/// <param name="WorkspacePath">
+/// <param name="EnvironmentPath">
 /// Optional adapter working directory, including an <c>@root-id/...</c> path.
 /// </param>
 /// <param name="Language">Optional language hint used for deterministic adapter selection.</param>
@@ -172,7 +172,7 @@ public sealed record LaunchDebugOperation(
 public sealed record AttachDebugOperation(
     DebugAttachTarget Target,
     string? AdapterId = null,
-    string? WorkspacePath = null,
+    string? EnvironmentPath = null,
     string? Language = null,
     DebugInitialConfigurationInput? InitialConfiguration = null) : DebugOperation;
 

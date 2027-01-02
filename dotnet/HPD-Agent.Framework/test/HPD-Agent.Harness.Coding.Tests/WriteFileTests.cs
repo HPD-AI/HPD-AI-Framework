@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using System.Text;
 using HPD.Agent;
 using HPD.Agent.ToolHarness.Coding;
@@ -73,8 +74,8 @@ public sealed class WriteFileTests : IDisposable
         var toolharness = CodingHarnessTestFactory.Create();
 
         (await WriteFileTextAsync(CreateAgentContext(), toolharness, "dir", "x")).Should().Contain("kind=\"path_is_directory\"");
-        (await WriteFileTextAsync(CreateAgentContext(), toolharness, "/dev/zero", "x")).Should().Contain("Absolute execution paths are not model-facing workspace addresses.");
-        (await WriteFileTextAsync(CreateAgentContext(), toolharness, "//server/share/file.txt", "x")).Should().Contain("UNC and network-style paths are not workspace addresses.");
+        (await WriteFileTextAsync(CreateAgentContext(), toolharness, "/dev/zero", "x")).Should().Contain("is in none of the agent's folders");
+        (await WriteFileTextAsync(CreateAgentContext(), toolharness, "//server/share/file.txt", "x")).Should().Contain("is a path of the network");
         (await WriteFileTextAsync(CreateAgentContext(), toolharness, "binary.bin", "x")).Should().Contain("kind=\"binary_file\"");
         (await WriteFileTextAsync(CreateAgentContext(), toolharness, "notebook.ipynb", "x")).Should().Contain("kind=\"notebook_file\"");
         (await WriteFileTextAsync(CreateAgentContext(), toolharness, "large.txt", "x")).Should().Contain("kind=\"file_too_large\"");
@@ -162,7 +163,7 @@ public sealed class WriteFileTests : IDisposable
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
         await ReadFileTextAsync(context, harness, "A.cs");
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeTextRead(
                 workspace,
                 readNumber: 2,
@@ -207,7 +208,7 @@ public sealed class WriteFileTests : IDisposable
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
         await ReadFileTextAsync(context, harness, "A.cs");
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeTextRead(
                 workspace,
                 readNumber: 2,
@@ -232,7 +233,7 @@ public sealed class WriteFileTests : IDisposable
             Directory.GetCurrentDirectory(),
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeTextRead(
                 workspace,
                 readNumber: 2,
@@ -256,7 +257,7 @@ public sealed class WriteFileTests : IDisposable
             Directory.GetCurrentDirectory(),
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeInfo(
                 workspace,
                 readNumber: 2,
@@ -394,7 +395,7 @@ public sealed class WriteFileTests : IDisposable
     }
 
     [Fact]
-    public async Task WriteFile_UsesUtf8WithoutBomForWorkspaceText()
+    public async Task WriteFile_KeepsTheMarkOfAFile_AndAddsNone()
     {
         await File.WriteAllTextAsync("bom.txt", "before\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         var agentContext = CreateAgentContext();
@@ -404,7 +405,7 @@ public sealed class WriteFileTests : IDisposable
         await WriteFileTextAsync(agentContext, toolharness, "bom.txt", "after\n");
         await WriteFileTextAsync(CreateAgentContext(), toolharness, "new.txt", "new\n");
 
-        (await File.ReadAllBytesAsync("bom.txt"))[..3].Should().NotEqual([0xEF, 0xBB, 0xBF]);
+        (await File.ReadAllBytesAsync("bom.txt")).Should().Equal([0xEF, 0xBB, 0xBF, .. "after\n"u8]);
         (await File.ReadAllBytesAsync("new.txt"))[..3].Should().NotEqual([0xEF, 0xBB, 0xBF]);
     }
 
@@ -624,7 +625,7 @@ public sealed class WriteFileTests : IDisposable
 
     private static AgentContext CreateAgentContext(
         IEventCoordinator? eventCoordinator = null,
-        RuntimeWorkspaceBinding? workspace = null)
+        EnvironmentFileAccess? workspace = null)
     {
         var state = AgentLoopState.InitialSafe(
             [],
@@ -643,7 +644,7 @@ public sealed class WriteFileTests : IDisposable
             {
                 EventComposition = CodingEventTestCodec.Composition
             });
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.FromRunConfig(
                 CreateWorkspaceRunConfig(workspace)));
         return context;
@@ -652,8 +653,8 @@ public sealed class WriteFileTests : IDisposable
     private static BeforeFunctionContext CreateBeforeFunctionContext(AgentContext? agentContext = null)
     {
         agentContext ??= CreateAgentContext();
-        RuntimeWorkspaceBinding workspace =
-            agentContext.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+        EnvironmentFileAccess workspace =
+            agentContext.RuntimeCapabilities.Files();
         return agentContext.AsBeforeFunction(
             function: null,
             callId: "call-1",
@@ -662,7 +663,7 @@ public sealed class WriteFileTests : IDisposable
             toolharnessName: "CodingToolHarness");
     }
 
-    private static AgentRunConfig CreateWorkspaceRunConfig(RuntimeWorkspaceBinding? workspace = null)
+    private static AgentRunConfig CreateWorkspaceRunConfig(EnvironmentFileAccess? workspace = null)
     {
         return TestRuntimeWorkspace.RunConfig(
             workspace ?? TestRuntimeWorkspace.Create(

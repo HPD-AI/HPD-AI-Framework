@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using System.Globalization;
 using HPD.Agent.Middleware;
 using HPD.Agent.ToolHarness.Coding;
@@ -734,9 +735,8 @@ public sealed class DebugOperationDispatcher
         try
         {
             var session = tree.SelectSession(mutation.DebugSessionId);
-            context.RuntimeCapabilities.TryGet<
-                RuntimeWorkspaceBinding>(out var workspaceBinding);
-            RuntimeWorkspaceBinding workspace =
+            CodingWorkspacePathAccess.TryGet(context, out var workspaceBinding);
+            EnvironmentFileAccess workspace =
                 workspaceBinding ??
                 tree.RuntimeBinding.Workspace ??
                 throw new InvalidOperationException(

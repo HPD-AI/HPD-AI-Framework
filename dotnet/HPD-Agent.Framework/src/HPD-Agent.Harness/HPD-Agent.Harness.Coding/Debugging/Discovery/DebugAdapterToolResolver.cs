@@ -186,7 +186,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
         bool late = false, there = false;
         IReadOnlyDictionary<string, string> variables = EnvironmentPrograms.OnWindows(context.ProcessExecution)
             ? await EnvironmentPrograms.WindowsVariablesAsync(
-                context.ProcessExecution with { Isolation = context.ProcessSandbox }, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
+                context.ProcessExecution with { Commands = context.ProcessExecution.Commands with { Isolation = context.ProcessSandbox } }, context.WorkspaceRoot, cancellationToken).ConfigureAwait(false)
             : new Dictionary<string, string>();
         foreach (var candidate in await _searchPolicy.GetApprovedCandidatesAsync(descriptor, context, cancellationToken).ConfigureAwait(false))
         {
@@ -196,9 +196,9 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
             there |= Path.IsPathRooted(candidate.Command);
             try
             {
-                var result = await context.ProcessExecution.ProcessProvider.RunAsync(
+                var result = await context.ProcessExecution.Commands.Processes.RunAsync(
                     CreateProbeSpec(
-                        context.ProcessExecution.ExecutionTarget,
+                        context.ProcessExecution.Commands.Target,
                         variables,
                         candidate,
                         context.WorkspaceRoot,
@@ -214,7 +214,7 @@ public sealed class EnvironmentDebugAdapterToolResolver : IDebugAdapterToolResol
                     candidate.Command,
                     ReadSafeVersion(result.Output),
                     SearchScope: candidate.SearchScope,
-                    ProcessProviderId: context.ProcessExecution.ProcessProvider.ProviderId.Value,
+                    ProcessProviderId: context.ProcessExecution.Commands.Processes.ProviderId.Value,
                     LocationIdentity: candidate.LocationIdentity,
                     PackageId: candidate.PackageId,
                     PackageVersion: candidate.PackageVersion,

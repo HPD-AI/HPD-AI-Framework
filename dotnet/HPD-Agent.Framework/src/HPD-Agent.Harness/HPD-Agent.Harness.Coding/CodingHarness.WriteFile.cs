@@ -70,17 +70,17 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> WriteWorkspaceFileAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         string content,
         FileMutationConfig fileConfig,
         FunctionExecutionContext context)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceRootBinding root =
+        EnvironmentFolder root =
             CodingWorkspacePathAccess.GetRoot(workspace, logical);
         if (root.Access == AccessMode.ReadOnly)
         {

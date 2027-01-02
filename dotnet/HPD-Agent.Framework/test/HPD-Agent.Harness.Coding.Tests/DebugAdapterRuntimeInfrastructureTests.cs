@@ -219,7 +219,7 @@ public sealed class DebugAdapterRuntimeInfrastructureTests
     private static DebugAdapterAvailabilityCacheKey Key(
         string adapter = "fixture",
         string environment = "env") => new(
-            adapter, "package", environment, 1, "linux-x64", "/workspace", "markers", 1, "trust-1", ProcessIsolationMode.Isolated, NetworkEgressMode.Blocked);
+            adapter, "package", environment, "linux-x64", "/workspace", "markers", 1, "trust-1", ProcessIsolationMode.Isolated, NetworkEgressMode.Blocked);
 
     private sealed class ManualTimeProvider : TimeProvider
     {

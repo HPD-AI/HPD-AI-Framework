@@ -331,19 +331,19 @@ internal sealed class HostProcessCapabilityReporter
 
     private static IEnumerable<CapabilityId> WorkspaceCapabilities()
     {
-        yield return StandardWorkspaceEnvironmentCapabilities.Read;
-        yield return StandardWorkspaceEnvironmentCapabilities.Write;
-        yield return StandardWorkspaceEnvironmentCapabilities.Delete;
-        yield return StandardWorkspaceEnvironmentCapabilities.List;
-        yield return StandardWorkspaceEnvironmentCapabilities.Search;
-        yield return StandardWorkspaceEnvironmentCapabilities.Binary;
+        yield return StandardFileEnvironmentCapabilities.Read;
+        yield return StandardFileEnvironmentCapabilities.Write;
+        yield return StandardFileEnvironmentCapabilities.Delete;
+        yield return StandardFileEnvironmentCapabilities.List;
+        yield return StandardFileEnvironmentCapabilities.Search;
+        yield return StandardFileEnvironmentCapabilities.Binary;
         yield return
-            StandardWorkspaceEnvironmentCapabilities.ConditionalWrite;
+            StandardFileEnvironmentCapabilities.ConditionalWrite;
         yield return
-            StandardWorkspaceEnvironmentCapabilities.PathMapping;
+            StandardFileEnvironmentCapabilities.PathMapping;
         yield return
-            StandardWorkspaceEnvironmentCapabilities.CaseSensitivity;
+            StandardFileEnvironmentCapabilities.CaseSensitivity;
         yield return
-            StandardWorkspaceEnvironmentCapabilities.SymlinkControl;
+            StandardFileEnvironmentCapabilities.SymlinkControl;
     }
 }

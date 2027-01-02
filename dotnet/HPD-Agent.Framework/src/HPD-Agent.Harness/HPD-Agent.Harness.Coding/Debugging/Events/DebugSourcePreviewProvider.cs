@@ -9,7 +9,7 @@ using HPDOS.ToolHarnesses.Middleware;
 namespace HPD.Agent.ToolHarness.Coding.Debugging;
 
 internal sealed record DebugSourcePreviewRequest(
-    RuntimeWorkspaceBinding Workspace,
+    EnvironmentFileAccess Workspace,
     string Path,
     IReadOnlyList<long> Lines,
     string? Language = null,
@@ -57,17 +57,17 @@ internal sealed class DebugSourcePreviewProvider(
                 request.SourceVersion,
                 bounded.Truncated);
         }
-        RuntimeWorkspaceBinding workspace = request.Workspace;
+        EnvironmentFileAccess workspace = request.Workspace;
         try
         {
-            WorkspacePath logical =
+            EnvironmentPath logical =
                 DebugWorkspaceAccess.Resolve(
                     workspace,
                     request.Path);
-            WorkspaceTextSnapshot? snapshot =
-                await workspace.Files.ReadTextAsync(
+            EnvironmentTextSnapshot? snapshot =
+                await workspace.Store.ReadTextAsync(
                     logical,
-                    new WorkspaceTextReadOptions
+                    new EnvironmentTextReadOptions
                     {
                         StartLine = 1,
                         MaxLines = null,

@@ -44,7 +44,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (request.Workspaces.Any(workspace => workspace.CopyInOut))
+        if (request.Folders.Any(workspace => workspace.CopyInOut))
             throw new NotSupportedException("Host Process requires live workspace projection.");
         if (request.Isolation.Interactive.PrivateDesktop && !OperatingSystem.IsWindows())
             throw new SandboxRequestException(
@@ -75,8 +75,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 SandboxErrorCodes.CapabilityUnsupported,
                 "Host Process builds a system-only filesystem view on Linux only (bubblewrap); refusing rather than show the whole host.");
 
-        var readOnlyRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadOnly).ToArray();
-        var writableRoots = request.Workspaces.Where(workspace => workspace.Root.Access == AccessMode.ReadWrite).ToArray();
+        var readOnlyRoots = request.Folders.Where(workspace => workspace.Root.Access == AccessMode.ReadOnly).ToArray();
+        var writableRoots = request.Folders.Where(workspace => workspace.Root.Access == AccessMode.ReadWrite).ToArray();
         foreach (var readOnly in readOnlyRoots)
         {
             foreach (var writable in writableRoots)
@@ -92,12 +92,12 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         var isolation = request.Isolation;
         if (isolation.Mode == ProcessIsolationMode.Disabled && readOnlyRoots.Length != 0)
             throw new InvalidOperationException("Read-only host workspaces require process isolation.");
-        if (request.Workspaces.Count > 0 && isolation.Mode == ProcessIsolationMode.ProviderDefault)
+        if (request.Folders.Count > 0 && isolation.Mode == ProcessIsolationMode.ProviderDefault)
             isolation = isolation with { Mode = ProcessIsolationMode.Isolated };
 
         if (!OperatingSystem.IsWindows() && isolation.Mode == ProcessIsolationMode.Isolated)
         {
-            var workspaceRules = request.Workspaces.SelectMany(static workspace => new[]
+            var workspaceRules = request.Folders.SelectMany(static workspace => new[]
             {
                 new PathAccessRule { Kind = PathAccessRuleKind.AllowRead, Path = new HostPath(workspace.ExecutionPath.Value) },
                 new PathAccessRule
@@ -114,8 +114,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 },
             };
         }
-        bool liveWorkspace = OperatingSystem.IsWindows() && request.Workspaces.Count > 0 &&
-            request.Workspaces.All(workspace =>
+        bool liveWorkspace = OperatingSystem.IsWindows() && request.Folders.Count > 0 &&
+            request.Folders.All(workspace =>
                 workspace.Source is { Kind: ContentSelectorKind.HostPath, HostPath.Kind: HostPathKind.Directory } &&
                 workspace.Root.Access is AccessMode.ReadWrite or AccessMode.ReadOnly) &&
             isolation.Filesystem.Rules.Count == 0 &&
@@ -132,7 +132,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
             },
             SandboxEnforcementLocation.Host,
             report => RefineSandboxCapabilities(
-                report, isolation, request.Workspaces.Count != 0 && !liveWorkspace))
+                report, isolation, request.Folders.Count != 0 && !liveWorkspace))
         {
             Isolation = isolation,
             CreateUnit = !liveWorkspace && request.Programs.Count == 0 ? null : host => new ExecutionUnitSpec
@@ -140,7 +140,7 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
                 PreferredHost = host,
                 ProviderExtensions =
                 [
-                    .. (liveWorkspace ? request.Workspaces : []).Select(static workspace => WindowsUnitWorkspaces.Extension(
+                    .. (liveWorkspace ? request.Folders : []).Select(static workspace => WindowsUnitWorkspaces.Extension(
                         workspace.Source.HostPath!.Path.Value, workspace.Root.Access == AccessMode.ReadWrite)),
                     .. request.Programs.Select(HostUnitPrograms.Extension),
                 ],
@@ -248,8 +248,8 @@ public sealed class HostProcessProviderModule : ISandboxProvisioningProvider, IA
         builder.AddProcessProvider(_processProvider);
         builder.AddContentProjectionProvider(
             new HostProcessContentProjectionProvider(_state));
-        builder.AddWorkspaceFileStoreProvider(
-            new HostProcessWorkspaceFileStoreProvider(
+        builder.AddFileStoreProvider(
+            new HostProcessFileStoreProvider(
                 _processProvider));
     }
 

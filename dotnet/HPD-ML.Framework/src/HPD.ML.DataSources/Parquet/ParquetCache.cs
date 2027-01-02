@@ -46,6 +46,9 @@ internal sealed class Plan
     {
         switch (data)
         {
+            case KeptPlan kept:
+                Add(kept.Plan);
+                break;
             case CachedFile cached:
                 Line("cache", cached.Fingerprint);
                 break;
@@ -114,56 +117,10 @@ internal sealed class Plan
 
     private string Expression(Expr expression, DataSchema schema)
     {
-        var text = new StringBuilder();
-        Write(expression);
-        return text.ToString();
-
-        void Write(Expr e)
-        {
-            text.Append(e.Op).Append('<').Append(e.Bind(schema)).Append(">(");
-            if (e.Op == ExprOp.Column)
-                Part(e.ColumnNames.Single());
-            else if (e.Op == ExprOp.Literal)
-            {
-                if (Literal(e) is { } value)
-                    Part(value);
-                else
-                    Cannot("an expression with a value of a type of your own");
-            }
-            foreach (var operand in e.Operands)
-                Write(operand);
-            text.Append(')');
-        }
-
-        void Part(string part) => text.Append(part.Length).Append(':').Append(part);
-    }
-
-    private static string? Literal(Expr e)
-    {
-        var invariant = CultureInfo.InvariantCulture;
-        return e switch
-        {
-            Literal<bool> v => v.Value ? "true" : "false",
-            Literal<sbyte> v => v.Value.ToString(invariant),
-            Literal<short> v => v.Value.ToString(invariant),
-            Literal<int> v => v.Value.ToString(invariant),
-            Literal<long> v => v.Value.ToString(invariant),
-            Literal<byte> v => v.Value.ToString(invariant),
-            Literal<ushort> v => v.Value.ToString(invariant),
-            Literal<uint> v => v.Value.ToString(invariant),
-            Literal<ulong> v => v.Value.ToString(invariant),
-            Literal<Half> v => BitConverter.HalfToUInt16Bits(v.Value).ToString(invariant),
-            Literal<float> v => BitConverter.SingleToUInt32Bits(v.Value).ToString(invariant),
-            Literal<double> v => BitConverter.DoubleToUInt64Bits(v.Value).ToString(invariant),
-            Literal<decimal> v => v.Value.ToString(invariant),
-            Literal<string> v => v.Value,
-            Literal<byte[]> v => Convert.ToHexString(v.Value),
-            Literal<DateTime> v => $"{v.Value.Ticks} {v.Value.Kind}",
-            Literal<DateOnly> v => v.Value.DayNumber.ToString(invariant),
-            Literal<TimeOnly> v => v.Value.Ticks.ToString(invariant),
-            Literal<Guid> v => v.Value.ToString(),
-            _ => null
-        };
+        var text = PlanText.Expression(expression, schema, out bool whole);
+        if (!whole)
+            Cannot("an expression with a value of a type of your own");
+        return text;
     }
 }
 

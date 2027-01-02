@@ -1,3 +1,5 @@
+using HPD.Agent.ToolHarness.Coding;
+using HPD.Environment.Contracts;
 using HPD.Agent;
 using HPD.Agent.Middleware;
 
@@ -8,11 +10,16 @@ namespace HPDOS.ToolHarnesses.Middleware;
 public interface ILanguageServerWorkspaceRegistry : IAsyncDisposable
 {
     /// <summary>Acquires an execution-owned reference to the matching Agent-owned service.</summary>
-    /// <param name="canonicalWorkspaceIdentity">The identity of the bound workspace and execution environment.</param>
+    /// <param name="workspace">Where the servers run, and on which content.</param>
     /// <param name="options">The complete language-server configuration used to form the sharing key.</param>
     /// <returns>A lease that retains the keyed service for the accepted execution.</returns>
-    ILanguageServerWorkspaceLease Acquire(string canonicalWorkspaceIdentity, LanguageServerOptions options);
+    ILanguageServerWorkspaceLease Acquire(LanguageServerWorkspaceKey workspace, LanguageServerOptions options);
 }
+
+/// <summary>What agents must have in common to share language servers.</summary>
+/// <param name="Target">Where programs of the agent run. Agents with other rights have another one.</param>
+/// <param name="Content">The content its tools and programs see.</param>
+public sealed record LanguageServerWorkspaceKey(TargetHandle<ExecutionUnit> Target, EnvironmentContentIdentity Content);
 
 /// <summary>Execution-owned reference to an Agent-owned language-server workspace service.</summary>
 public interface ILanguageServerWorkspaceLease : IAsyncDisposable
@@ -29,8 +36,8 @@ public interface ILanguageServerService : IAsyncDisposable
     /// source-compatible while real services override it.
     /// </summary>
     ValueTask ConfigureRuntimeAsync(
-        RuntimeProcessExecutionBinding processExecution,
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentExecution processExecution,
+        EnvironmentFileAccess workspace,
         CancellationToken cancellationToken = default) =>
         ValueTask.CompletedTask;
 
@@ -257,7 +264,7 @@ public sealed record LanguageServerRootContext
 {
     public required string Path { get; init; }
     public required string WorkspaceRoot { get; init; }
-    public required RuntimeWorkspaceBinding Workspace { get; init; }
+    public required EnvironmentFileAccess Workspace { get; init; }
     public required LanguageServerDefinition Definition { get; init; }
     public required LanguageServerOptions Options { get; init; }
 }
@@ -266,7 +273,7 @@ public sealed record LanguageServerLaunchContext
 {
     public required string Root { get; init; }
     public required string WorkspaceRoot { get; init; }
-    public required RuntimeWorkspaceBinding Workspace { get; init; }
+    public required EnvironmentFileAccess Workspace { get; init; }
     public required LanguageServerDefinition Definition { get; init; }
     public required LanguageServerOptions Options { get; init; }
     public required ILanguageServerToolResolver ToolResolver { get; init; }
@@ -276,7 +283,7 @@ public sealed record LanguageServerInitializationContext
 {
     public required string Root { get; init; }
     public required string WorkspaceRoot { get; init; }
-    public required RuntimeWorkspaceBinding Workspace { get; init; }
+    public required EnvironmentFileAccess Workspace { get; init; }
     public required LanguageServerDefinition Definition { get; init; }
     public required LanguageServerOptions Options { get; init; }
     public required ILanguageServerToolResolver ToolResolver { get; init; }
