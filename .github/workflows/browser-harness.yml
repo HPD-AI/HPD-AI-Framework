@@ -91,10 +91,10 @@ jobs:
           HPD_TEST_BROWSER_IMAGE: hpd-test-browser
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 62 ] || { echo "::error::not the 62 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 73 ] || { echo "::error::not the 73 tests that run here"; exit 1; }
           exit "$exit_code"
 
   windows:
@@ -130,11 +130,11 @@ jobs:
           HPD_TEST_FIREFOX: C:\Program Files\Mozilla Firefox\firefox.exe
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
-          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 46 || echo 36)
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 56 || echo 40)
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
@@ -163,10 +163,10 @@ jobs:
           HPD_TEST_FIREFOX: /Applications/Firefox.app/Contents/MacOS/firefox
         run: |
           dotnet restore src/HPD-Agent.EventPrecompiler
-          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 57 ] || { echo "::error::not the 57 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 68 ] || { echo "::error::not the 68 tests that run here"; exit 1; }
           exit "$exit_code"
       # A browser has sockets in folders of its own. Nobody else's may get there.
       - name: The sandbox around it

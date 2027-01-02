@@ -214,6 +214,8 @@ conditions:   # what if: can say. The harness decides each
   chooser_named_field:     "file_chooser named the field."
   frame_inside_tab:        "It is for a frame inside the tab's page that has no target of its own."
   frame_inside_tab_silent: "The same, and the agent does not listen to the console."
+  carried:                 "The browser itself carries what is dragged (drag_begun)."
+  not_carried:             "It does not, and the page follows the mouse."
   named:                   "The element has a name."
   not_in_section:          "It is not in an article, aside, main, nav or section."
   outermost_editable:      "What is around it cannot be edited."
@@ -222,7 +224,8 @@ repeats:   # what repeat: can say
   events:     "Each event of the list, as $event."
   clicks:     "count times. $n is 1, then 2."
   characters: "Each character of the text, in order."
-  drag_moves: "drag_moves times. $at_x and $at_y go from the start to the end."
+  drag_starts: "drag_starts times. $at_x and $at_y go a few pixels from the start, enough for a page to see that something is dragged."
+  drag_moves: "drag_moves times. $at_x and $at_y go from where it is to the end."
 
 harness_steps:
   top_point:    "Adds the places of the frames around the element, so that a point in a frame is one in the tab. Each frame's place comes from the browser, not from page script."
@@ -233,6 +236,7 @@ harness_steps:
   allowed_url:  "Refuses an address of a kind that is not allowed (access.rules)."
   allowed_file: "Refuses a file outside the folders the agent has, and turns its path into the one the browser sees."
   release:      "Lets go of every key and button that is still held, also after a dialog or an error interrupted."
+  drag_end:     "Brings where it ends into sight and gives its point as $to_x and $to_y; $carried is what the browser carries, when it does."
   history_entry: "The entry before or after the current one; no_history_entry when there is none."
 
 # ---------------------------------------------------------------------------
@@ -395,14 +399,26 @@ actions:
         - { page: ready_point }
         - { harness: top_point }
         - { send: Input.dispatchMouseEvent, params: { type: mouseMoved, x: $x, y: $y } }
-        - { send: Input.dispatchMouseEvent, params: { type: mousePressed, x: $x, y: $y, button: left, clickCount: 1 } }
-        - { send: Input.dispatchMouseEvent, repeat: drag_moves, params: { type: mouseMoved, x: $at_x, y: $at_y, button: left, buttons: 1 } }
-        - { send: Input.dispatchMouseEvent, params: { type: mouseReleased, x: $to_x, y: $to_y, button: left, clickCount: 1 } }
+        - { harness: chord }
+        - { send: Input.setInterceptDrags, params: { enabled: true }, experimental: true }
+        - { send: Input.dispatchMouseEvent, params: { type: mousePressed, x: $x, y: $y, button: left, clickCount: 1, modifiers: "$modifiers?" } }
+        - { send: Input.dispatchMouseEvent, repeat: drag_starts, params: { type: mouseMoved, x: $at_x, y: $at_y, button: left, buttons: 1, modifiers: "$modifiers?" } }
+        - { harness: drag_end }
+        - { send: Input.dispatchDragEvent, if: carried, params: { type: dragEnter, x: $x, y: $y, data: $carried, modifiers: "$modifiers?" }, experimental: true }
+        - { send: Input.dispatchDragEvent, if: carried, repeat: drag_moves, params: { type: dragOver, x: $at_x, y: $at_y, data: $carried, modifiers: "$modifiers?" }, experimental: true }
+        - { send: Input.dispatchMouseEvent, if: not_carried, repeat: drag_moves, params: { type: mouseMoved, x: $at_x, y: $at_y, button: left, buttons: 1, modifiers: "$modifiers?" } }
+        - { harness: drag_end }
+        - { send: Input.dispatchDragEvent, if: carried, params: { type: dragOver, x: $to_x, y: $to_y, data: $carried, modifiers: "$modifiers?" }, experimental: true }
+        - { send: Input.dispatchDragEvent, if: carried, params: { type: drop, x: $to_x, y: $to_y, data: $carried, modifiers: "$modifiers?" }, experimental: true }
+        - { send: Input.dispatchMouseEvent, if: not_carried, params: { type: mouseMoved, x: $to_x, y: $to_y, button: left, buttons: 1, modifiers: "$modifiers?" } }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseReleased, x: $to_x, y: $to_y, button: left, clickCount: 1, modifiers: "$modifiers?" } }
+        - { send: Input.setInterceptDrags, params: { enabled: false }, experimental: true }
         - { harness: release }
-      note: "The move is sent in drag_moves parts. Whether draggable elements (HTML drag and drop) follow it is not tried."
+      note: "What the page declares draggable (HTML drag and drop) is carried by the browser itself and no longer follows the mouse: drag_begun tells of it, and then the drag events are sent. Where it ends is looked for when it is held, as a page can scroll or make room then."
     bidi:
       steps:
         - { page: ready_point }
+        - { harness: chord }
         - send: input.performActions
           params:
             context: $frame
@@ -413,11 +429,15 @@ actions:
                 actions:
                   - { type: pointerMove, x: $x, y: $y, origin: viewport }
                   - { type: pointerDown, button: 0 }
-                  - { type: pointerMove, x: $to_x, y: $to_y, origin: viewport, duration: $duration }
-                  - { type: pointerUp, button: 0 }
+        - { send: input.performActions, repeat: drag_starts, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerMove, x: $at_x, y: $at_y, origin: viewport }, { type: pause, duration: 16 }] }] } }
+        - { harness: drag_end }
+        - { send: input.performActions, repeat: drag_moves, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerMove, x: $at_x, y: $at_y, origin: viewport }, { type: pause, duration: 16 }] }] } }
+        - { harness: drag_end }
+        - { send: input.performActions, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerMove, x: $to_x, y: $to_y, origin: viewport }, { type: pause, duration: 50 }] }] } }
+        - { send: input.performActions, params: { context: $frame, actions: [{ type: pointer, id: mouse, parameters: { pointerType: mouse }, actions: [{ type: pointerUp, button: 0 }, { type: pause, duration: 100 }] }] } }
         - { harness: release }
         - { send: input.releaseActions, params: { context: $frame } }
-      note: "Both ends in one frame."
+      note: "All points are of the tab, as the ends can be in different frames."
   scroll:
     takes: { target: "What to scroll; the page when left out.", by: "How far, in pixels.", to: "Or an element to bring into view." }
     access: page
@@ -427,13 +447,17 @@ actions:
       steps:
         - { page: ready_point }
         - { harness: top_point }
-        - { send: Input.dispatchMouseEvent, params: { type: mouseWheel, x: $x, y: $y, deltaX: $dx, deltaY: $dy } }
+        - { harness: chord }
+        - { send: Input.dispatchMouseEvent, params: { type: mouseWheel, x: $x, y: $y, deltaX: $dx, deltaY: $dy, modifiers: "$modifiers?" } }
+        - { harness: release }
         - { page: scroll }
     bidi:
       steps:
         - { page: ready_point }
         - { harness: whole }
+        - { harness: chord }
         - { send: input.performActions, params: { context: $frame, actions: [{ type: wheel, id: wheel, actions: [{ type: scroll, x: $x, y: $y, deltaX: $dx, deltaY: $dy, origin: viewport }] }] } }
+        - { harness: release }
         - { page: scroll }
     note: "Pages that load more as they scroll listen to the wheel or to the position; the wheel gives them both."
   focus:
@@ -581,14 +605,12 @@ actions:
     proof: { proof: none }
     cdp:
       steps:
-        - { send: Page.bringToFront }
-        - { send: Page.getLayoutMetrics }
-        - { send: Page.captureScreenshot, params: { format: png, "clip?": { x: $x, y: $y, width: $width, height: $height, scale: $scale }, captureBeyondViewport: "$whole?" }, experimental: true }
-      note: "In front first: a picture of an element in a tab behind another one was never answered (tried). The clip counts from the top of the page, and BiDi's from what is visible: here cssVisualViewport's pageX and pageY are added. cssContentSize is the whole page. Without a place, the tab as it is."
+        - { send: Page.captureScreenshot, params: { format: $format, quality: "$quality?", clip: { x: $x, y: $y, width: $width, height: $height, scale: $scale }, captureBeyondViewport: "$beyond?" }, experimental: true }
+      note: "The clip counts from the top of the page. A tab behind another one that does not answer within a moment is brought to the front with Page.bringToFront and asked once more."
     bidi:
       steps:
-        - { send: browsingContext.captureScreenshot, params: { context: $tab, origin: $origin, format: { type: image/png }, "clip?": { type: box, x: $x, y: $y, width: $width, height: $height } } }
-      note: "origin is viewport, or document for the whole page. Without a place, the tab as it is."
+        - { send: browsingContext.captureScreenshot, params: { context: $tab, origin: $origin, format: { type: $type, quality: "$quality?" }, clip: { type: box, x: $x, y: $y, width: $width, height: $height } } }
+      note: "origin is viewport, and the clip counts from what is visible; or document, and it counts from the top of the page. It cannot be made larger or smaller."
     note: "Not by default: the view is text. For what is drawn (canvas, charts, maps), and for how a page looks."
   set_viewport:
     takes: { width: "", height: "", scale: "Pixels for each CSS pixel.", mobile: "As a phone." }
@@ -654,6 +676,9 @@ events:
       cdp: [{ event: Page.frameNavigated, fields: [frame] }]
       bidi: [{ event: browsingContext.navigationFailed, fields: [context, navigation, url] }]
       note: "CDP: when the frame has unreachableUrl. For what navigate itself opened, errorText says why."
+    drag_begun:
+      cdp: [{ event: Input.dragIntercepted, fields: [data], experimental: true }]
+      bidi: { none: "Firefox carries what is draggable along with the pointer." }
     dialog_opened:
       cdp: [{ event: Page.javascriptDialogOpening, fields: [message, type, defaultPrompt] }]
       bidi: [{ event: browsingContext.userPromptOpened, fields: [context, message, type, defaultValue] }]
@@ -1079,4 +1104,5 @@ timing:   # guesses until measured
   load_ms: 15000
   command_ms: 20000
   new_tab_ms: 5000     # an empty tab that says nothing for so long is closed and another one opened, twice at most (W47)
-  drag_moves: 5
+  drag_moves: 10
+  drag_starts: 3

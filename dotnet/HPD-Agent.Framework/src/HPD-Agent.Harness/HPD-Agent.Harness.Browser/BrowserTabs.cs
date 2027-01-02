@@ -22,23 +22,51 @@ internal sealed partial class BrowserTabs : IAgentMiddleware
 
     private HashSet<string> _whole = [];
 
+    /// <summary>Whether a model is known to take no pictures.</summary>
+    internal static bool Blind(IReadOnlyList<string>? inputs) => inputs is not null && !inputs.Contains("image", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The first number for a new picture, for the same reason as <see cref="From"/>.</summary>
+    public int FromPicture { get; private set; } = 1;
+
     /// <summary>Whether the thread still shows this answer whole. One that was shortened has lost what it showed of a page.</summary>
     public bool Stands(string call) => _whole.Contains(call);
 
-    public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
+    public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (context.Options?.Tools is { } tools && BrowserHarnessConfig.In(context.AgentConfig) is { } settings)
+        {
+            var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var pictures = settings.OfferCapture && settings.Opened().Allowed(Vocabulary.AccessClass.Capture) && !Blind(model?.Capabilities?.InputModalities);
+            for (var i = tools.Count - 1; i >= 0; i--)
+                if (tools[i] is { } tool && (tool.Name == "BrowserObserve" && !settings.OfferObserve || tool.Name == "BrowserCapture" && !pictures) && tool.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner) && owner is nameof(BrowserToolHarness)) tools.RemoveAt(i);
+        }
+
         var saved = context.GetMiddlewareState<BrowserRefState>()?.Last ?? 0;
         var last = Math.Max(saved, LastIn(context.Messages));
         From = last + 1;
+        var (savedPicture, lastPicture) = (context.GetMiddlewareState<BrowserRefState>()?.LastPicture ?? 0, LastIn(context.Messages, Picture()));
+        FromPicture = Math.Max(savedPicture, lastPicture) + 1;
         // Ours ends as JSON does; what was cut ends somewhere.
-        _whole = [.. context.Messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().Where(static r => r.Result?.ToString()?.TrimEnd().EndsWith('}') == true).Select(static r => r.CallId)];
-        if (last > saved) context.UpdateMiddlewareState<BrowserRefState>(_ => new() { Last = last });
+        _whole = [.. context.Messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().Where(static r => Said(r.Result).TrimEnd() is [.., '}' or ']']).Select(static r => r.CallId)];
+        if (last > saved || lastPicture > savedPicture) context.UpdateMiddlewareState<BrowserRefState>(_ => new() { Last = last, LastPicture = FromPicture - 1 });
+    }
+
+    /// <summary>A result with a picture is parts, and the first is the text.</summary>
+    private static string Said(object? result) => result is IEnumerable<AIContent> parts ? parts.OfType<TextContent>().FirstOrDefault()?.Text ?? "" : result?.ToString() ?? "";
+
+    /// <summary>Puts the picture that an answer brings beside its text.</summary>
+    public Task AfterFunctionAsync(AfterFunctionContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Exception is null && context.ResultMetadata.TryGet<IReadOnlyList<AIContent>>(BrowserToolHarness.Parts, out var parts)) context.Result = parts;
         return Task.CompletedTask;
     }
 
     /// <summary>The highest number of a ref in what these messages say.</summary>
-    internal static int LastIn(IEnumerable<ChatMessage> messages)
+    internal static int LastIn(IEnumerable<ChatMessage> messages) => LastIn(messages, Ref());
+
+    private static int LastIn(IEnumerable<ChatMessage> messages, Regex named)
     {
         var last = 0;
         foreach (var content in messages.SelectMany(static m => m.Contents)) Read(content);
@@ -59,11 +87,12 @@ internal sealed partial class BrowserTabs : IAgentMiddleware
 
         void Scan(string text)
         {
-            foreach (var match in Ref().EnumerateMatches(text))
-                if (int.TryParse(text.AsSpan(match.Index + 1, match.Length - 1), out var number) && number <= MostSeen) last = Math.Max(last, number);
+            foreach (var match in named.EnumerateMatches(text))
+                if (int.TryParse(text.AsSpan(match.Index, match.Length).TrimStart("bcap-"), out var number) && number <= MostSeen) last = Math.Max(last, number);
         }
     }
 
+    [GeneratedRegex(@"\bcap-\d{1,7}\b")] private static partial Regex Picture();
     [GeneratedRegex(@"(?<![\p{L}\d_])b\d{1,7}(?!\w)|(?<=\\[nrt])b\d{1,7}(?!\w)")] private static partial Regex Ref();
 }
 
@@ -72,4 +101,7 @@ internal sealed partial class BrowserTabs : IAgentMiddleware
 internal sealed record BrowserRefState
 {
     public int Last { get; init; }
+
+    /// <summary>The same of its pictures.</summary>
+    public int LastPicture { get; init; }
 }

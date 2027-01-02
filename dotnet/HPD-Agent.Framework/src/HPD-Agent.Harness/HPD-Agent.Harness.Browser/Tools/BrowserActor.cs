@@ -19,12 +19,15 @@ internal sealed record ActOptions
     /// <summary>Asks before a page sends something because of a step. Null: nobody is asked.</summary>
     public Func<BrowserSending, CancellationToken, Task<SendingAnswer>>? Ask { get; init; }
 
+    /// <summary>How many pictures the model is sent; null when it is to get none.</summary>
+    public int? Pictures { get; init; }
+
     /// <summary>What raw commands may touch.</summary>
     public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
 }
 
 /// <summary>Does the steps of a <c>BrowserAct</c> call in order, each checked before and proven after. The list ends at the first that failed.</summary>
-internal sealed class BrowserActor(BrowserConversation conversation, ActOptions options)
+internal sealed partial class BrowserActor(BrowserConversation conversation, ActOptions options)
 {
     private readonly List<Note> _notes = [];
 
@@ -71,7 +74,9 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             foreach (var asking in conversation.Tabs)
                 if (asking.Dialog is { IsCompletedSuccessfully: true, Result: var asks }) _notes.Add(new(NoteKinds.PageAsks, asks.Told(asking.Name)));
             if (conversation.Current is { } now) _notes.AddRange(now.Traffic.Telling(page?.Address));
-            var result = new BrowserActResult { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, View = await ViewAsync(cancellationToken).ConfigureAwait(false), Notes = _notes.Count > 0 ? _notes : null };
+            var (view, drawn) = await ViewAsync(cancellationToken).ConfigureAwait(false);
+            var taken = await TakenAsync(view, drawn, cancellationToken).ConfigureAwait(false);
+            var result = new BrowserActResult { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, View = view, Picture = taken?.Result.Got, Taken = taken, Notes = _notes.Count > 0 ? _notes : null };
             await ToldAsync(result, cancellationToken).ConfigureAwait(false);
             return result;
         }
@@ -101,21 +106,33 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
     }
 
     /// <summary>What the tab shows, as far as it is new to the agent. After a refusal too, so that nobody has to look.</summary>
-    private async Task<string?> ViewAsync(CancellationToken cancellationToken)
+    private async Task<(string? Text, int Drawn)> ViewAsync(CancellationToken cancellationToken)
     {
-        if (conversation.Current is not { } tab || tab == _silent || tab.Dialog.IsCompletedSuccessfully) return null;
+        if (conversation.Current is not { } tab || tab == _silent || tab.Dialog.IsCompletedSuccessfully) return (null, 0);
         try
         {
             var (view, text) = await new PageShower(Actor(tab), tab).ShowAsync(answer: options.Answer, stands: options.Stands, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (view.Behind) _notes.Add(new(NoteKinds.Warning, "A dialog of the page is open, and only that is shown. The page behind it cannot be used until it is closed."));
-            if (view.Drawn >= 30) _notes.Add(new(NoteKinds.Warning, $"{view.Drawn}% of what is in sight is a drawing, which has no text."));
-            return text;
+            return (text, view.Drawn);
         }
         catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost)
         {
             _notes.Add(new(NoteKinds.Warning, $"The page could not be read: {e.Message}"));
-            return null;
+            return (null, 0);
         }
+    }
+
+    private const int MostlyDrawn = 30;
+
+    /// <summary>A picture comes along when text does not say enough: much of what is in sight is drawn, or a step pointed into one.</summary>
+    private async Task<Capturing?> TakenAsync(string? view, int drawn, CancellationToken cancellationToken)
+    {
+        if (view is null || !_pointed && drawn < MostlyDrawn || conversation.Current is not { } tab || tab == _silent || tab.Dialog.IsCompletedSuccessfully) return null;
+        if (options.Pictures is { } keep)
+            try { return await BrowserCapturer.TakeAsync(conversation, Actor(tab), null, false, false, keep, cancellationToken).ConfigureAwait(false) is { Image: not null } taken ? taken : null; }
+            catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { _notes.Add(new(NoteKinds.Warning, $"No picture could be taken: {e.Message}")); }
+        if (drawn >= MostlyDrawn) _notes.Add(new(NoteKinds.Warning, $"{drawn}% of what is in sight is a drawing, which has no text."));
+        return null;
     }
 
     /// <summary>Each tab is told which of its things are in the answer.</summary>
@@ -137,12 +154,12 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
     private async Task<StepAnswer> OneAsync(BrowserStep step, CancellationToken cancellationToken)
     {
-        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or AnswerDialogStep or RawStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
+        if (options.Ask is not { } ask || step is not (ClickStep or FillStep or TypeStep or DragStep or AnswerDialogStep or ScriptStep or RawStep)) return await DoAsync(step, cancellationToken).ConfigureAwait(false);
         var name = BrowserToolHarness.NameOf(step);
-        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, _ => null };
+        _on = step switch { ClickStep s => s.On, TypeStep s => s.On, DragStep s => s.On, _ => null };
         try
         {
-            var tab = conversation.TabNamed(step.Tab);
+            var tab = conversation.TabNamed(TabOf(step));
             _hold = await conversation.Sending.HoldAsync(tab, (sending, token) => ask(BrowserSending.Of(sending, name, _on), token), cancellationToken).ConfigureAwait(false);
         }
         catch (BrowserException e) { return Answer(step, Effects.Refused) with { Error = e.Error }; }
@@ -188,7 +205,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
                 if (open.To is null) throw new BrowserException(Refusal.InvalidStep, "No page is open, so there is none to change the size of.") { Hint = "Give to as well." };
                 conversation.Current = await conversation.OpenTabAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             }
-            else conversation.Current = conversation.TabNamed(step.Tab == StepChecks.NewTab ? null : step.Tab);
+            else conversation.Current = conversation.TabNamed(step.Tab == StepChecks.NewTab ? null : TabOf(step));
 
             var tab = conversation.Current!;
             actor = Actor(tab);
@@ -205,6 +222,11 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
                 TypeStep s => await TypeAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 CloseTabStep => await CloseAsync(actor, cancellationToken).ConfigureAwait(false),
                 AnswerDialogStep s => await DialogAsync(tab, s, cancellationToken).ConfigureAwait(false),
+                HoverStep s => await HoverAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                DragStep s => await DragAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                ScrollStep s => await ScrollAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                WaitStep s => await WaitAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                ScriptStep s => await ScriptAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 RawStep s => await SendAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 _ => throw new BrowserException(Refusal.ActionUnsupported, "This is not built yet."),
             };
@@ -341,7 +363,13 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
     private async Task<StepAnswer> ClickAsync(PageActor actor, ClickStep step, CancellationToken cancellationToken)
     {
-        if (step.On.Capture is not null) throw new BrowserException(Refusal.CaptureNotFound, $"There is no picture {step.On.Capture}.");
+        if (step.On.Capture is not null)
+        {
+            var (at, _) = await PointAsync(actor, step.On, cancellationToken).ConfigureAwait(false);
+            var what = at.Thing!;
+            return await PressAsync(actor, new(what.Ref, what.Role, what.Name, null, null, null, 1, null, true, at.Place, []), step.Button ?? "left", step.Count, await HeldAsync(actor, step.Modifiers, cancellationToken).ConfigureAwait(false), false, cancellationToken,
+                () => AimAsync(actor, step.On, cancellationToken)).ConfigureAwait(false);
+        }
         var thing = await actor.ResolveAsync(step.On, "press", cancellationToken).ConfigureAwait(false);
         return await PressAsync(actor, thing, step.Button ?? "left", step.Count, Held(step.Modifiers, step.Modifiers?.Any(static m => m.Equals(KeyChord.Primary, StringComparison.OrdinalIgnoreCase)) == true
             && await actor.OnMacAsync(cancellationToken).ConfigureAwait(false)), step.On.Ref is not null, cancellationToken).ConfigureAwait(false);
@@ -349,10 +377,10 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
     private static readonly string[] Shows = ["checked", "expanded", "collapsed", "pressed", "selected"];
 
-    private async Task<StepAnswer> PressAsync(PageActor actor, PageFind thing, string button, int count, KeyModifiers held, bool strict, CancellationToken cancellationToken)
+    private async Task<StepAnswer> PressAsync(PageActor actor, PageFind thing, string button, int count, KeyModifiers held, bool strict, CancellationToken cancellationToken, Func<Task<(PagePoint At, PageMark Mark)>>? aim = null)
     {
         if (await HeldAsync(actor, thing, cancellationToken).ConfigureAwait(false) is { Kind: "file" } file) throw new BrowserException(Refusal.ActionUnsupported, $"{file.Said} opens a window of the system, which nobody can use here.") { Hint = "Give it files with fill." };
-        var (at, mark) = await actor.AimAsync(thing, strict, () => actor.MarkAsync(thing.Place, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var (at, mark) = aim is not null ? await aim().ConfigureAwait(false) : await actor.AimAsync(thing, strict, () => actor.MarkAsync(thing.Place, cancellationToken), cancellationToken).ConfigureAwait(false);
         var before = at.Thing!;
         _on = before.On;
         await actor.ClickAsync(at, button, count, held, cancellationToken).ConfigureAwait(false);
@@ -368,7 +396,8 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             if (before.Kind == "check" && !(before.Radio && before.Is("checked")) && !came.Seen) return answer with { Effect = Effects.SuspectedNoop, Got = Json(new JsonObject { ["checked"] = now.Is("checked") }) };
         }
         if (came.Seen || came.Focus && before.Kind is "text") return answer;
-        return answer with { Effect = came.Looks > 0 || came.Requests > 0 ? Effects.Unverifiable : Effects.SuspectedNoop };
+        // A drawing changes without a word of it. The picture that comes along shows it.
+        return answer with { Effect = came.Looks > 0 || came.Requests > 0 || aim is not null ? Effects.Unverifiable : Effects.SuspectedNoop };
     }
 
     private static async Task<PageThing?> HeldAsync(PageActor actor, PageFind thing, CancellationToken cancellationToken)
@@ -722,6 +751,20 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
 
         // With on the cursor was put at the end; without it nobody knows where it was.
         string? Wanted() => step.Replace ? step.Text : step.On is not null ? (before!.Value ?? "") + step.Text : before!.Value is null or "" ? step.Text : null;
+    }
+
+    // ------------------------------------------------------------------ script
+
+    private async Task<StepAnswer> ScriptAsync(PageActor actor, ScriptStep step, CancellationToken cancellationToken)
+    {
+        if (!options.Allowed(AccessClass.Scripts)) throw new BrowserException(Refusal.PolicyDenied, "Scripts are not allowed here.") { Hint = "The other steps and BrowserObserve do without." };
+        var thing = step.On is { } on ? await actor.ResolveAsync(on, "press", cancellationToken).ConfigureAwait(false) : null;
+        // A frame is where it runs, and not what it is given.
+        var inside = thing is null ? null : await actor.FrameOfAsync(thing, cancellationToken).ConfigureAwait(false);
+        var mark = await actor.MarkAsync(thing?.Place, cancellationToken).ConfigureAwait(false);
+        var value = await actor.ScriptAsync(step.Code, inside ?? thing?.Place ?? new(actor.Tab.Id), inside is null ? thing : null, cancellationToken).ConfigureAwait(false);
+        await ComesAsync(actor, mark, null, cancellationToken, look: false).ConfigureAwait(false);
+        return new() { On = thing?.On, Effect = Effects.Unverifiable, Got = value.ValueKind == System.Text.Json.JsonValueKind.Undefined ? null : RawCommands.Shown(value, _notes) };
     }
 
     // ------------------------------------------------------------------ send

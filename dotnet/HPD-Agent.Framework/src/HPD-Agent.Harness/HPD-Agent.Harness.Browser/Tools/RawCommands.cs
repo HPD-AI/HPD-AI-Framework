@@ -64,7 +64,7 @@ internal static partial class RawCommands
                 return a;
             case JsonValue v when v.GetValueKind() == JsonValueKind.String && Place().Match(v.GetValue<string>()) is { Success: true } m:
                 var thing = await actor.WhichAsync(new() { Ref = m.Groups[1].Value }, cancellationToken).ConfigureAwait(false);
-                if (m.Groups[2].Value == "node") throw new BrowserException(Refusal.ActionUnsupported, "The browser's handle of a thing cannot be given yet.");
+                if (m.Groups[2].Value == "node") return await actor.HandleAsync(thing.Place, thing.Ref, cancellationToken).ConfigureAwait(false);
                 var at = await actor.ReadyAsync(thing, true, true, cancellationToken).ConfigureAwait(false);
                 return JsonValue.Create(Math.Round(m.Groups[2].Value == "x" ? at.TopX : at.TopY, 1));
             default: return node;

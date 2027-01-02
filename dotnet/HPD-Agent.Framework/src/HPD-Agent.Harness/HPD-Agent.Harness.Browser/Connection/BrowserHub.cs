@@ -194,6 +194,9 @@ internal sealed class BrowserHub
                 case BrowserEvent.DialogOpened when Whose() is { } asks:
                     asks.Asks(new(Text("type") ?? "alert", Text("message") ?? "", Text("defaultPrompt") ?? Text("defaultValue")) { Frame = Text("context") });
                     break;
+                case BrowserEvent.DragBegun when Whose()?.Carried is { } carried:
+                    carried.TrySetResult(m.Params.GetProperty("data").Clone());
+                    break;
                 case BrowserEvent.DialogClosed when Whose() is { } answered:
                     answered.Asks(null);
                     break;
@@ -330,6 +333,12 @@ internal sealed class BrowserTab(string id, string? session)
     public ConcurrentDictionary<string, string> Frames { get; } = new(StringComparer.Ordinal);
 
     public bool Closed => _gone is not null;
+    /// <summary>Where it was when it was last asked, whole.</summary>
+    public string? Address { get; set; }
+
+    /// <summary>CDP: gets what the browser itself carries, while something is dragged.</summary>
+    internal TaskCompletionSource<JsonElement>? Carried { get; set; }
+
     /// <summary>CDP: what lets go of a button or key that was down when a dialog came. The browser takes it only when the dialog is gone.</summary>
     internal (string Method, byte[] Parameters)? Down { get; set; }
     public bool Crashed => _gone?.Refusal == Refusal.TabCrashed;
@@ -415,6 +424,9 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
 
     public string Id => id;
     public BrowserHub Hub => hub;
+
+    /// <summary>The pictures that were taken, for who points into one.</summary>
+    public BrowserPictures Pictures { get; } = new();
 
     /// <summary>Asks a person before its pages send what they do not send by themselves.</summary>
     public SendingGate Sending => field ?? Interlocked.CompareExchange(ref field, new(hub, this), null) ?? field;

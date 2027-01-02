@@ -100,7 +100,7 @@ public sealed record SecretField : FormField
 [Description("Presses keys: text, keys, or both, the text first. With on, after what is there, or in its place with replace. To say what fields shall hold, use fill; to search or to write a message, this.")]
 public sealed record TypeStep : BrowserStep
 {
-    [Description("A new line in it presses Enter, which sends in some chats.")] public string? Text { get; init; }
+    [Description("A new line in it is a new line, and sends nothing: for that, keys.")] public string? Text { get; init; }
     [Description("One chord, e.g. \"enter\", \"escape\", \"primary+a\" (primary is Command on a Mac, Ctrl elsewhere).")] public string? Keys { get; init; }
     [Description("Where; default what has the keyboard.")] public On? On { get; init; }
     [Description("The text takes the place of what the field holds.")] public bool Replace { get; init; } = false;
@@ -197,6 +197,8 @@ public sealed record BrowserActResult
     public Picture? Picture { get; init; }
     /// <summary>A page that is new to the agent in full, and after that what changed.</summary>
     public string? View { get; init; }
+    /// <summary>The picture itself, which goes beside the text.</summary>
+    [JsonIgnore] internal Capturing? Taken { get; init; }
 
     /// <summary>How many steps were done, for programs: the model reads it from the steps.</summary>
     [JsonIgnore] public int Completed => Steps.Count(static s => s.Error is null && s.Effect != Effects.NotRun);

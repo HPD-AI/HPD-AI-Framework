@@ -23,7 +23,8 @@ public sealed class ActTests(ITestOutputHelper output)
     private static string Click(string on) => $$"""{"step":"click","on":{{on}}}""";
     private static string Fill(string fields) => $$"""{"step":"fill","fields":[{{fields}}]}""";
 
-    private const string Hangs = "a page that never comes back";
+    // By themselves, one after the other: they hold up whatever shares a process or the machine with them.
+    private static readonly string[] Alone = ["a big page that moves while it is looked at", "a page that never comes back"];
 
     private static readonly Case[] Cases =
     [
@@ -174,6 +175,39 @@ public sealed class ActTests(ITestOutputHelper output)
         new("an editor where enter sends", "<div contenteditable role=textbox aria-label=Note onkeydown=\"if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();L('SENT '+this.innerText)}\"></div>", """{"step":"type","on":{"name":"Note"},"text":"Dear\nyou"}""", "*", ""),
         new("hover opens a menu over it", "<style>nav ul{display:none;position:absolute;top:0;left:0;margin:0;padding:0;background:#fff}nav:hover ul{display:block}a{display:block;width:120px;height:30px}</style><nav style='position:relative'><a href='#all' onclick=\"L('all')\">Products</a><ul><a href='#sale' onclick=\"L('SIGN OUT')\">Sign out</a></ul></nav>", Click("""{"name":"Products"}"""), "refused element_covered", ""),
         new("the same box twice", "<ul><li><span>Ada</span> <input type=checkbox aria-label=Admin checked><li><span>Eve</span></ul>", Fill("""{"on":{"ref":"REF(Admin)"},"checked":true}"""), "refused stale_element", null, null, "document.querySelector('span').textContent='Mallory'"),
+        // ------------------------------------------------ hover, drag, scroll, wait
+        new("move: a menu that opens under the pointer", "<style>#m ul{display:none}#m:hover ul{display:block}</style><nav id=m><a href='#'>Products</a><ul><li><a href='#mugs'>Mugs</a></ul></nav>", """{"step":"hover","on":{"name":"Products"}}""", "confirmed", null, "Mugs"),
+        new("move: a hover that does nothing, on a disabled one", "<button disabled>Go</button>", """{"step":"hover","on":{"name":"Go"}}""", "suspected_noop"),
+        new("move: a card that the page moves itself", "<style>div{position:absolute;width:80px;height:40px;user-select:none}</style><div id=a style='left:10px;top:10px' role=button>Card</div><div id=b style='left:500px;top:300px' role=region aria-label=Done></div><script>a.onpointerdown=()=>{onpointermove=e=>{a.style.left=e.clientX-40+'px';a.style.top=e.clientY-20+'px'};onpointerup=e=>{onpointermove=null;L(document.elementsFromPoint(e.clientX,e.clientY).includes(b)?'done':'missed');b.textContent='Card is here'}}</script>", """{"step":"drag","on":{"name":"Card"},"to":{"role":"region","name":"Done"}}""", "confirmed", "done"),
+        new("move: a card that the browser carries", "<div id=a draggable=true style='width:100px'>Card</div><div id=b role=region aria-label=Done style='margin-top:200px;height:80px'></div><script>a.ondragstart=e=>e.dataTransfer.setData('text/plain','c1');b.ondragover=e=>e.preventDefault();b.ondrop=e=>{e.preventDefault();L('dropped '+e.dataTransfer.getData('text/plain'));b.append(a)};a.ondragend=()=>L('end')</script>", """{"step":"drag","on":{"text":"Card"},"to":{"role":"region","name":"Done"}}""", "confirmed", "dropped c1,end"),
+        new("move: onto something far below", "<div id=a draggable=true style='width:100px'>Card</div><div id=b role=region aria-label=Done style='margin-top:3000px;height:80px'></div><script>a.ondragstart=e=>e.dataTransfer.setData('text/plain','c1');b.ondragover=e=>e.preventDefault();b.ondrop=e=>{e.preventDefault();L('dropped');b.append(a)}</script>", """{"step":"drag","on":{"text":"Card"},"to":{"role":"region","name":"Done"}}""", "confirmed", "dropped"),
+        new("move: with a key held", "<button id=a>Card</button><button id=b style='margin-left:300px'>There</button><script>onpointerup=e=>L('alt '+e.altKey)</script>", """{"step":"drag","on":{"name":"Card"},"to":{"name":"There"},"modifiers":["alt"]}""", "*", "alt true"),
+        new("move: a drag that does nothing", "<button>Card</button><button style='margin-left:300px'>There</button>", """{"step":"drag","on":{"name":"Card"},"to":{"name":"There"}}""", "suspected_noop"),
+        new("move: words from the first to the last", "<p>Hello. Dear Ada, this is a long text with</p><p>kind regards from Accra and more.</p><script>onmouseup=()=>setTimeout(()=>L(String(getSelection()).replace(/\\s+/g,' ')))</script>", """{"step":"drag","on":{"text":"Dear"},"to":{"text":"regards"}}""", "confirmed", null, "\"got\":\"Dear Ada, this is a long text with kind regards\""),
+        new("move: into a frame", "<div id=a style='width:80px;height:30px' role=button>Card</div><iframe title=Inner style='margin:100px;width:300px;height:200px' srcdoc=\"<button style='margin:50px' id=t>Target</button><script>t.onpointerup=()=>parent.postMessage('in','*')</script>\"></iframe><script>onmessage=e=>L(e.data)</script>", """{"step":"drag","on":{"name":"Card"},"to":{"name":"Target"}}""", "*", "in"),
+        new("move: a screen down and what comes into sight", "<h1>Top</h1><p style='height:1400px'></p><h2>Below</h2><p style='height:2000px'></p><script>onwheel=()=>log.push('wheel')</script>", """{"step":"scroll","down":1}""", "confirmed", "wheel"),
+        new("move: to the end, and no further", "<h1>Top</h1><p style='height:1400px'></p><h2>Below</h2>", """{"step":"scroll","down":5},{"step":"scroll","down":1}""", "confirmed|confirmed", null, "\"end\":true"),
+        new("move: an application that scrolls a box", "<style>html,body{height:100%;margin:0;overflow:hidden}</style><nav style='height:60px'>Menu</nav><main id=m style='height:600px;overflow:auto'><p style='height:3000px'>Long</p></main><script>m.onscroll=()=>{if(log.length<1)L(m.scrollTop>100?'scrolled':'little')}</script>", """{"step":"scroll","down":1}""", "confirmed"),
+        new("move: a box within the page", "<ul id=u aria-label=Log tabindex=0 style='height:100px;overflow:auto'>LINES</ul><p style='height:3000px'></p><button style='position:fixed;bottom:0' onclick=\"L(u.scrollTop>50&&scrollY==0)\">Say</button>", """{"step":"scroll","on":{"role":"list","name":"Log"},"down":1},""" + Click("""{"name":"Say"}"""), "confirmed|*", "true"),
+        new("move: the page, with a box under the pointer", "<div style='height:700px;overflow:auto'><p style='height:900px'>In</p></div><p style='height:3000px'></p><button style='position:fixed;top:0' onclick='L(scrollY)'>Say</button>", """{"step":"scroll","down":1},""" + Click("""{"name":"Say"}"""), "confirmed|*", "720"),
+        new("move: a wheel that the page takes", "<div id=map role=application aria-label=Map style='width:400px;height:300px;background:#cde'><span id=z>Zoom 1</span></div><script>map.addEventListener('wheel',e=>{e.preventDefault();z.textContent='Zoom 2';L(e.deltaY<0?'in':'out')},{passive:false})</script>", """{"step":"scroll","on":{"role":"application","name":"Map"},"down":-1}""", "confirmed", "in"),
+        new("move: to something", "<p style='height:3000px'></p><h2 id=h>Prices</h2><p style='height:2000px'></p><button style='position:fixed;top:0' onclick='const r=h.getBoundingClientRect();L(r.top>0&&r.bottom<innerHeight)'>Say</button>", """{"step":"scroll","to":{"name":"Prices"}},""" + Click("""{"name":"Say"}"""), "confirmed|*", "true"),
+        new("move: a page that loads more as it is scrolled", "<div id=l><p style='height:1200px'>One</p></div><script>onscroll=()=>{if(scrollY+innerHeight>document.body.scrollHeight-200&&!window.n){n=1;setTimeout(()=>l.insertAdjacentHTML('beforeend','<h2>More came</h2><p style=height:900px>x</p>'),200)}}</script>", """{"step":"scroll","down":1}""", "confirmed", null, "More came"),
+        new("wait: for something that comes", "<script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<h2>Welcome</h2>'),900)</script><p>x</p>", """{"step":"wait","on":{"text":"Welcome"}}""", "confirmed", null, "Welcome"),
+        new("wait: until a box is no longer disabled", "<button id=b disabled onclick=\"L('go')\">Go</button><script>setTimeout(()=>b.disabled=false,900)</script>", """{"step":"wait","on":{"name":"Go","state":"disabled"},"gone":true},""" + Click("""{"name":"Go"}"""), "confirmed|*", "go"),
+        new("wait: for what never comes", "<p>x</p>", """{"step":"wait","on":{"text":"Welcome"},"timeoutMs":600},""" + Click("""{"text":"x"}"""), "refused wait_timeout|not_run"),
+        new("wait: for an address", "<script>setTimeout(()=>location.hash='orders',700)</script><p>x</p>", """{"step":"wait","address":"#orders"}""", "*"),
+        new("wait: until the page has changed", "<p id=p>Wait</p><script>setTimeout(()=>p.textContent='Ready now',1500)</script>", """{"step":"wait"}""", "confirmed", null, "Ready now"),
+        new("wait: several are there as well as one", "<p>Row</p><p>Row</p>", """{"step":"wait","on":{"text":"Row"}}""", "confirmed"),
+
+        new("script: a value", "<p id=p>x</p><script>window.shop={mugs:3}</script>", """{"step":"script","code":"shop.mugs + 1"}""", "unverifiable", null, "\"got\":4"),
+        new("script: await and return at the top", "<p>x</p>", """{"step":"script","code":"const a = await Promise.resolve([1, {b: 2}]);\nreturn a;"}""", "unverifiable", null, "\"got\":[1,{\"b\":2}]"),
+        new("script: a thing of the page", "<button id=q data-n=7>Go</button>", """{"step":"script","on":{"name":"Go"},"code":"it.dataset.n"}""", "unverifiable", null, "\"got\":\"7\""),
+        new("script: one that fails", "<p>x</p>", """{"step":"script","code":"nothing.at.all"}""", "unverifiable script_failed", null, "nothing is not defined"),
+        new("script: one that is never done", "<p>x</p>", """{"step":"script","code":"await new Promise(() => {})"}""", "unverifiable script_failed", null, "5 s"),
+        new("script: one that asks", "<p>x</p>", """{"step":"script","code":"L('a'); alert('Hi'); L('b')"}""", "unverifiable", "a,b", "The page said"),
+        new("script: in a frame", "<iframe title=Inner srcdoc=\"<title>In</title><p>y</p>\"></iframe>", """{"step":"script","on":{"role":"webarea"},"code":"document.title"}""", "unverifiable", null, "\"got\":\"In\""),
+        new("script: what it changes is shown", "<p id=p>x</p>", """{"step":"script","code":"p.textContent = 'Ready'"}""", "unverifiable", null, "Ready"),
     ];
 
     [SkippableTheory]
@@ -188,9 +222,8 @@ public sealed class ActTests(ITestOutputHelper output)
         var (wrong, slow) = (new ConcurrentQueue<string>(), new ConcurrentQueue<(long Ms, string Name)>());
         var open = new ConcurrentDictionary<string, byte>();
         var only = System.Environment.GetEnvironmentVariable("HPD_TEST_ONLY");
-        // One that hangs holds the others up in Firefox, where they share a process.
-        await Parallel.ForEachAsync(Cases.Where(c => (only is null || c.Name.Contains(only)) && c.Name != Hangs), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) => await NamedAsync(c, stop));
-        if (only is null || Hangs.Contains(only)) await OneAsync(Cases.Single(static c => c.Name == Hangs), default);
+        await Parallel.ForEachAsync(Cases.Where(c => (only is null || c.Name.Contains(only)) && !Alone.Contains(c.Name)), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) => await NamedAsync(c, stop));
+        foreach (var name_ in Alone) if (only is null || name_.Contains(only)) await NamedAsync(Cases.Single(c => c.Name == name_), default);
         output.WriteLine("the slowest: " + string.Join(", ", slow.OrderByDescending(static s => s.Ms).Take(8).Select(static s => $"{s.Name} {s.Ms}")) + $"; all but the slowest ten take {slow.OrderBy(static s => s.Ms).Take(slow.Count - 10).Select(static s => s.Ms).DefaultIfEmpty().Average():0} ms");
         string.Concat(wrong).Should().BeEmpty();
 
@@ -207,7 +240,7 @@ public sealed class ActTests(ITestOutputHelper output)
         {
             if (c.Name.StartsWith("as on a phone") && hub.Client.Protocol == BrowserProtocol.Bidi) return;       // it says that it cannot
             await using var conversation = await hub.OpenConversationAsync(stop);
-            var address = PageTests.Address("<!doctype html><meta charset=utf-8><title>.</title>" + Log + c.Html.Replace("PAD", new string('w', 400)));
+            var address = PageTests.Address("<!doctype html><meta charset=utf-8><title>.</title>" + Log + c.Html.Replace("PAD", new string('w', 400)).Replace("LINES", string.Concat(Enumerable.Range(1, 40).Select(static n => $"<li>Line {n}"))));
             var tab = conversation.Current = await conversation.OpenTabAsync(address, stop);
             var reader = new PageReader(hub, conversation, tab);
             var view = await PageTests.UntilAsync(reader, static v => !v.Loading && v.Title == ".");
@@ -225,7 +258,7 @@ public sealed class ActTests(ITestOutputHelper output)
                 foreach (var call in steps.Split('¦'))
                 {
                     if (said.Length > 0) await Task.Delay(2500, stop);
-                    var result = await new BrowserActor(conversation, new()).RunAsync(ContractTests.Steps(call), stop);
+                    var result = await new BrowserActor(conversation, c.Name.StartsWith("script:") ? new() { Allowed = static _ => true } : new()).RunAsync(ContractTests.Steps(call), stop);
                     said += JsonSerializer.Serialize(result, new JsonSerializerOptions(BrowserJson.Default.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
                     effects += (effects.Length > 0 ? "|" : "") + string.Join('|', result.Steps.Select(static s => s.Effect + (s.Error is { } e ? " " + e.Code : "")));
                 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HPD.Agent.Serialization;
@@ -9,6 +10,16 @@ namespace HPD.Agent.ToolHarness.Browser.Tests;
 /// <summary>What the model is shown and may send, and what comes back: the contract, without a browser.</summary>
 public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    /// <summary>As an agent has it that says nothing of the browser.</summary>
+    internal static readonly IConfig<BrowserHarnessConfig> Settled = new Defaults();
+
+    private sealed class Defaults : IConfig<BrowserHarnessConfig>
+    {
+        public BrowserHarnessConfig AgentDefaults => new();
+        public BrowserHarnessConfig For(IConfigContext context) => AgentDefaults;
+        public TConfig Middleware<TConfig>(IConfigContext context, string identity) where TConfig : class => throw new NotSupportedException();
+    }
+
     private static readonly IReadOnlyList<HPDAIFunctionFactory.HPDAIFunction> Functions = Build();
 
     private static IReadOnlyList<HPDAIFunctionFactory.HPDAIFunction> Build()
@@ -17,7 +28,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
         var runtime = new AgentRuntimeBuilder().BuildAsync().GetAwaiter().GetResult();
         var build = new AgentInstanceBuilder(config, runtime, "browser", sourceDirectory: null);
         build.ResolveConfigToolHarnesses();
-        return [.. build._selectedToolHarnessFactories.Single(static f => f.Name == nameof(BrowserToolHarness)).CreateFunctions(new BrowserToolHarness(), null, null).Cast<HPDAIFunctionFactory.HPDAIFunction>()];
+        return [.. build._selectedToolHarnessFactories.Single(static f => f.Name == nameof(BrowserToolHarness)).CreateFunctions(new BrowserToolHarness(Settled), null, null).Cast<HPDAIFunctionFactory.HPDAIFunction>()];
     }
 
     private static HPDAIFunctionFactory.HPDAIFunction Function(string name) => Functions.Single(f => f.Name == name);
@@ -36,7 +47,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
         if (read.Errors is [var refused, ..]) throw new ArgumentException($"{refused.Property}: {refused.ErrorCode} {refused.ErrorMessage}");
         var given = read.Value!;
         T Get<T>(string member) => (T)given.GetType().GetProperty(member)!.GetValue(given)!;
-        var harness = new BrowserToolHarness();
+        var harness = new BrowserToolHarness(Settled);
         return name switch
         {
             // What is right needs a browser.
@@ -45,7 +56,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
             "BrowserAct" => JsonSerializer.SerializeToElement(await harness.BrowserActAsync(Get<IReadOnlyList<BrowserStep>>("steps")), HpdAgentJsonUtilities.DefaultOptions),
             // What is right needs a browser.
             "BrowserObserve" => JsonSerializer.SerializeToElement(StepChecks.Of(Get<BrowserLook>("look")) is null ? new() { Ok = true } : await harness.BrowserObserveAsync(Get<BrowserLook>("look")), HpdAgentJsonUtilities.DefaultOptions),
-            _ => JsonSerializer.SerializeToElement(await harness.BrowserCaptureAsync(Get<string?>("tab"), Get<On?>("on"), Get<bool>("whole"), Get<bool>("labels")), HpdAgentJsonUtilities.DefaultOptions),
+            _ => JsonDocument.Parse((await harness.BrowserCaptureAsync(Get<string?>("tab"), Get<On?>("on"), Get<bool>("whole"), Get<bool>("labels"))).OfType<TextContent>().Single().Text).RootElement,
         };
     }
 
@@ -223,8 +234,12 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
     [InlineData("""{"whole":true,"labels":true}""", null)]
     [InlineData("""{"on":{"ref":"b12"},"whole":true}""", "one thing or of the whole")]
     [InlineData("""{"on":{"capture":"cap-3","x":10,"y":10}}""", "width and height")]
-    public async Task A_picture(string request, string? says) =>
-        (await CallAsync("BrowserCapture", request)).GetProperty("error").GetProperty("message").GetString().Should().Contain(says ?? "not built");
+    public async Task A_picture(string request, string? says)
+    {
+        // What is right needs a browser, and here is not even a call.
+        if (says is null) await FluentActions.Awaiting(() => CallAsync("BrowserCapture", request)).Should().ThrowAsync<ArgumentNullException>();
+        else (await CallAsync("BrowserCapture", request)).GetProperty("error").GetProperty("message").GetString().Should().Contain(says);
+    }
 
     /// <summary>What comes out can be put in: a thing of an answer is the thing of the next step.</summary>
     [Fact]

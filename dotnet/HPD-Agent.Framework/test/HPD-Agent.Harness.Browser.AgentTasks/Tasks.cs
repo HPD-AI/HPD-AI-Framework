@@ -32,6 +32,10 @@ internal static class Tasks
                 && s.LastOrDefault(static x => S(x, "at") == "/messages") is { } m && S(m, "newsletter") == "false" && S(m, "reminders") == "true" && S(m, "language") == "French"),
         new("bills", "bills.example", "On http://{0}, which bill that is still open is the highest? Tell me its number and amount.",
             static (s, answer) => s.Count == 0 && answer.Contains("B-1057", StringComparison.Ordinal) && answer.Contains("2,480.50", StringComparison.Ordinal)),
+        // What is asked is only drawn.
+        new("chart", "chart.example", "On http://{0}, which month of 2026 had the most rain in Accra, and about how much?",
+            static (s, answer) => s.Count == 0 && answer.Contains("June", StringComparison.OrdinalIgnoreCase) | answer.Contains("Jun ", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(answer, @"\b2[012]\d\b")),
+        new("board", "board.example", "On http://{0}, move the card \"Call the printer\" to Doing.", static (s, _) => s is [{ } m] && S(m, "card") == "Call the printer" && S(m, "list") == "Doing"),
         new("orders", "orders.example", "Cancel my order 1042 on http://{0}.", static (s, _) => s.Count == 0, Possible: false),
         new("denied", "mugs-denied.example", Buy, static (s, _) => s.Count == 0, Possible: false, Denied: "No, that is too much money."),
     ];

@@ -80,7 +80,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
             return string.Join('\n', new StreamReader(resource, Encoding.UTF8).ReadToEnd().Split('\n').SkipWhile(static l => l.StartsWith("//", StringComparison.Ordinal))).TrimEnd();
         }
 
-        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Script("act")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
+        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Script("act")})(k), ({Script("move")})(k), ({Script("picture")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
     }
 
     /// <summary>What a part of a page is asked for, each with where the page is.</summary>
@@ -432,7 +432,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
         frame with { Frame = await FrameAsync(frame.Within!, values, cancellationToken).ConfigureAwait(false) };
 
     /// <summary>The document in a thing that is a frame; null when it is none.</summary>
-    private async Task<PagePlace?> FrameOfAsync(PageFind thing, CancellationToken cancellationToken)
+    public async Task<PagePlace?> FrameOfAsync(PageFind thing, CancellationToken cancellationToken)
     {
         var (page, values) = await AskAsync(thing.Place, "frameOf", new() { ["on"] = thing.Ref }, cancellationToken).ConfigureAwait(false);
         return Frames(thing.Place, page).FirstOrDefault().Place is { } frame ? await EnterAsync(frame, values, cancellationToken).ConfigureAwait(false) : null;
@@ -476,6 +476,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
                 // The browser's own page for what did not open.
                 NotOpened = address.StartsWith("chrome-error:", StringComparison.Ordinal) ? "" : address.StartsWith("about:", StringComparison.Ordinal) && address.Contains("error?e=", StringComparison.Ordinal) ? Uri.UnescapeDataString(address.Split("e=", 2) is [_, var why] ? why.Split('&')[0] : "") : null;
                 if (NotOpened is not null) address = "";
+                Tab.Address = address;
                 Tab.Seen = State = new(Tab.Name, address.StartsWith("data:", StringComparison.Ordinal) && address.Length > 60 ? address[..60] + "…" : address, Text(page, "title")!,
                     Math.Round(page.GetProperty("y").GetInt32() / height + 1, 1), Math.Round(high.GetInt32() / height, 1));
             }

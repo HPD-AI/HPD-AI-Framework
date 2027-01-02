@@ -89,6 +89,35 @@ public sealed class AgentTests(ITestOutputHelper output)
     [SkippableTheory]
     [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
     [InlineData("HPD_TEST_FIREFOX")]
+    public async Task An_agent_sees_pictures(string variable)
+    {
+        var path = System.Environment.GetEnvironmentVariable(variable);
+        Skip.If(string.IsNullOrEmpty(path), $"{variable} names a browser.");
+        Skip.If(variable.EndsWith("FIREFOX") && OperatingSystem.IsWindows(), "Firefox does not run in a sandbox of Windows itself.");
+        var page = PageTests.Address("<title>Map</title><canvas id=c width=1200 height=700></canvas><script>const x=c.getContext('2d');x.fillRect(100,100,200,200);c.onclick=()=>x.fillRect(500,100,200,200)</script>");
+        var model = new Script(
+            $$$"""{"steps":[{"step":"navigate","to":"{{{page}}}"}]}""",
+            """{"steps":[{"step":"click","on":{"capture":"cap-1","x":150,"y":150}}]}""",
+            """{"labels":false}""",
+            """{"steps":[{"step":"script","code":"1"}]}""");
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
+        environment.Services["browser"] = variable.EndsWith("FIREFOX") ? new FirefoxBrowser { Path = path } : new ChromeBrowser { Path = path };
+        var agent = new AgentConfig { Name = "browser", MaxAgenticIterations = 12 }.WithToolHarness<BrowserToolHarness>(static o => o.Configure(new BrowserHarnessConfig { Allow = ["page", "capture", "scripts"] })).WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass).AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+        for (var i = 0; i < model.Results.Count; i++) output.WriteLine($"{model.Images[i]} {model.Results[i]}");
+        // A page that is mostly drawn brings its picture by itself, and so does a step that points into one. Nothing new is not sent twice.
+        model.Images.Should().Equal("cap-1 image/png", "cap-2 image/png", "", "");
+        JsonDocument.Parse(model.Results[0]).RootElement.GetProperty("picture").GetProperty("capture").GetString().Should().Be("cap-1");
+        JsonDocument.Parse(model.Results[2]).RootElement.GetProperty("got").GetProperty("capture").GetString().Should().Be("cap-2");
+        JsonDocument.Parse(model.Results[3]).RootElement.GetProperty("steps")[0].GetProperty("got").GetInt32().Should().Be(1);
+    }
+
+    /// <summary>It opens a page, fills in a form and sends it, and is told what came of it.</summary>
+    [SkippableTheory]
+    [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
+    [InlineData("HPD_TEST_FIREFOX")]
     public async Task An_agent_uses_pages(string variable)
     {
         var path = System.Environment.GetEnvironmentVariable(variable);
@@ -127,6 +156,9 @@ public sealed class AgentTests(ITestOutputHelper output)
     internal sealed class Script(params string[] calls) : IChatClient
     {
         public List<string> Results { get; } = [];
+
+        /// <summary>The picture that came with each result.</summary>
+        public List<string> Images { get; } = [];
         public Dictionary<int, Func<Task>> Before { get; } = [];
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -134,13 +166,18 @@ public sealed class AgentTests(ITestOutputHelper output)
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             var results = messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().ToDictionary(static r => r.CallId);
-            for (var i = Results.Count; results.TryGetValue($"call-{i}", out var result); i++) Results.Add(result.Result?.ToString() ?? "");
+            for (var i = Results.Count; results.TryGetValue($"call-{i}", out var result); i++)
+            {
+                var parts = result.Result as IEnumerable<AIContent> ?? [];
+                Results.Add(parts.OfType<TextContent>().FirstOrDefault()?.Text ?? result.Result?.ToString() ?? "");
+                Images.Add(string.Join(' ', parts.Where(static p => p is not TextContent).Select(static p => p is DataContent { Data.Length: > 0 } image ? $"{image.Name} {image.MediaType}" : p.GetType().Name)));
+            }
             if (Results.Count == calls.Length) { yield return new(ChatRole.Assistant, "done") { FinishReason = ChatFinishReason.Stop }; yield break; }
             var open = options?.Tools?.Any(static t => t.Name == "BrowserObserve") == true;
             if (open && Before.Remove(Results.Count, out var before)) await before();
             yield return new()
             {
-                Contents = [open ? new FunctionCallContent($"call-{Results.Count}", calls[Results.Count].StartsWith("{\"steps\"") ? "BrowserAct" : "BrowserObserve", JsonSerializer.Deserialize<Dictionary<string, object?>>(calls[Results.Count])) : new FunctionCallContent("open", nameof(BrowserToolHarness), new Dictionary<string, object?>())],
+                Contents = [open ? new FunctionCallContent($"call-{Results.Count}", calls[Results.Count].StartsWith("{\"steps\"") ? "BrowserAct" : calls[Results.Count].StartsWith("{\"look\"") ? "BrowserObserve" : "BrowserCapture", JsonSerializer.Deserialize<Dictionary<string, object?>>(calls[Results.Count])) : new FunctionCallContent("open", nameof(BrowserToolHarness), new Dictionary<string, object?>())],
                 FinishReason = ChatFinishReason.ToolCalls,
             };
         }

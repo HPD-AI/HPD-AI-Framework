@@ -46,7 +46,7 @@ internal sealed record PageMark(IReadOnlyList<PagePlace> Places, int Started, in
 /// Acts on a tab as a person's hand would: through the browser, with a pointer and keys. Before, it asks the page whether the element is there, can be used and is not covered; after, whether anything came of it.
 /// Nothing is ever forced past a check.
 /// </summary>
-internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : PageReader(hub, conversation, tab)
+internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : PageReader(hub, conversation, tab)
 {
     /// <summary>Letter by letter, as some pages count the keys and not what the field holds. Longer texts go in at once but for their last one.</summary>
     private const int ByKey = 200;
@@ -269,6 +269,13 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
             }
             if (tries == 3) throw said.ValueKind == JsonValueKind.Object ? Refused(Text(said, "no")!, thing.Ref, What(said), said) : Refused("moving", thing.Ref, at.Thing, default);
         }
+    }
+
+    /// <summary>Brings the pointer to a point and leaves it there.</summary>
+    public async Task HoverAsync(PagePoint at, CancellationToken cancellationToken)
+    {
+        await PointAsync(at, cancellationToken).ConfigureAwait(false);
+        Sent = true;
     }
 
     private async Task PointAsync(PagePoint at, CancellationToken cancellationToken)
@@ -540,6 +547,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     public override bool Holds(StepCondition condition, StepValues values) => condition switch
     {
         StepCondition.KeyHasText => values.ContainsKey("text"),
+        StepCondition.Carried => values.ContainsKey("carried"),
+        StepCondition.NotCarried => !values.ContainsKey("carried"),
         StepCondition.CharacterHasKey => values.ContainsKey("key"),
         StepCondition.CharacterWithoutKey => !values.ContainsKey("key"),
         _ => base.Holds(condition, values),
@@ -549,6 +558,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     {
         StepRepeat.Clicks => Enumerable.Range(1, (int)values["count"]!).Select(static n => new StepValues { ["n"] = n }),
         StepRepeat.Characters => Letters((string)values["text"]!),
+        StepRepeat.DragStarts => Starts(values),
+        StepRepeat.DragMoves => Moves(values),
         _ => base.Rounds(repeat, values),
     };
 
@@ -577,7 +588,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     {
         switch (work)
         {
-            case HarnessWork.TopPoint or HarnessWork.TypeKeys: break;
+            case HarnessWork.TopPoint or HarnessWork.TypeKeys or HarnessWork.Whole: break;
+            case HarnessWork.DragEnd: await DragEndAsync(values).ConfigureAwait(false); break;
             case HarnessWork.Chord:
                 if (values.TryGetValue("held", out var held))
                     foreach (var (modifier, _, key) in BrowserKeys.Modifiers)

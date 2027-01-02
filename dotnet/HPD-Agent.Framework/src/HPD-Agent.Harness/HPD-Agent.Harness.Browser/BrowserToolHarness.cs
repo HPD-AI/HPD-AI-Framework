@@ -6,17 +6,22 @@ using HPD.Agent.Serialization;
 using HPD.Agent.ToolHarness.Browser.Connection;
 using HPD.Agent.ToolHarness.Browser.Vocabulary;
 using HPD.Environment.Contracts;
+using Microsoft.Extensions.AI;
 
 namespace HPD.Agent.ToolHarness.Browser;
 
 /// <summary>
 /// The browser harness: an agent sees and uses web pages. <see cref="BrowserActAsync"/> does, <see cref="BrowserObserveAsync"/> reads, <see cref="BrowserCaptureAsync"/> shows; the last two change nothing.
 /// </summary>
-/// <remarks>So far the contract: what the model is shown and what is refused without a browser. It is not packed until it does something.</remarks>
 [ToolHarnessAgentResource(typeof(BrowserTabs))]
 [UsesEnvironment("browser")]
 public sealed partial class BrowserToolHarness
 {
+    private readonly IConfig<BrowserHarnessConfig> _config;
+
+    /// <summary>Creates the harness with its bound settings.</summary>
+    public BrowserToolHarness(IConfig<BrowserHarnessConfig> config) => _config = config ?? throw new ArgumentNullException(nameof(config));
+
     /// <summary>Does things on web pages, each step checked before and after.</summary>
     // Synchronous only: the model could choose the background, but then the arguments of every call are wrapped, each click for the sake of a rare long wait.
     // Not repeated by the runtime: it could buy twice.
@@ -36,15 +41,41 @@ public sealed partial class BrowserToolHarness
         ArgumentNullException.ThrowIfNull(steps);
         // Without a browser a mistake is said all the same.
         if (steps.Count == 0 || StepChecks.Of(steps).Count > 0) return await new BrowserActor(null!, new()).RunAsync(steps, cancellationToken).ConfigureAwait(false);
-        var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
+        var settings = _config.For(context);
+        var (allowed, invalid) = settings.Opened();
+        var (conversation, error) = invalid is null ? await OpenAsync(context, cancellationToken).ConfigureAwait(false) : (null, invalid);
         if (conversation is null) return new() { Ok = false, Error = error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] };
-        return await conversation.Replies.OnceAsync(context.InvocationIdentity.InvocationId, steps.Count,
-            () => new BrowserActor(conversation, new() { PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true,
-                Ask = async (sending, token) =>
-                {
-                    var reply = await context.AskPermissionAsync(BrowserSending.Authority, JsonSerializer.SerializeToElement(sending, BrowserJson.Default.BrowserSending), token).ConfigureAwait(false);
-                    return new(reply.Allowed, reply.Source == HPD.Agent.Permissions.PermissionGrantSource.Cancelled ? null : reply.Reason);
-                } }).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
+        var options = new ActOptions
+        {
+            PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true, Allowed = allowed,
+            Pictures = allowed(AccessClass.Capture) && await BlindAsync(context, cancellationToken).ConfigureAwait(false) is null ? settings.KeepScreenshots : null,
+            Ask = async (sending, token) =>
+            {
+                var reply = await context.AskPermissionAsync(BrowserSending.Authority, JsonSerializer.SerializeToElement(sending, BrowserJson.Default.BrowserSending), token).ConfigureAwait(false);
+                return new(reply.Allowed, reply.Source == HPD.Agent.Permissions.PermissionGrantSource.Cancelled ? null : reply.Reason);
+            },
+        };
+        var result = await conversation.Replies.OnceAsync(context.InvocationIdentity.InvocationId, steps.Count, () => new BrowserActor(conversation, options).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
+        // The answer has one shape for programs. The model gets the picture beside it (BrowserTabs puts it there).
+        if (result.Taken is { Image: { } image, MediaType: { } type })
+            context.ResultMetadata.Set<IReadOnlyList<AIContent>>(Parts, [new TextContent(JsonSerializer.Serialize(result, Plain.BrowserActResult)),
+                await context.Outputs.OffloadAsync(new DataContent(image, type) { Name = result.Picture!.Capture }, settings.KeepScreenshots, cancellationToken).ConfigureAwait(false)]);
+        return result;
+    }
+
+    /// <summary>Where an answer is left as parts, when a picture goes with it.</summary>
+    internal const string Parts = "browser.answer";
+
+    /// <summary>Quotes and letters as they are: it goes to a model, never into a page.</summary>
+    private static readonly BrowserJson Plain = new(new JsonSerializerOptions(BrowserJson.Default.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    /// <summary>
+    /// Why a model gets no pictures; null when it does, or when nothing says. One that takes none does not say so: it describes a picture that it never saw.
+    /// </summary>
+    private static async ValueTask<BrowserError?> BlindAsync(FunctionExecutionContext context, CancellationToken cancellationToken)
+    {
+        var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return BrowserTabs.Blind(model?.Capabilities?.InputModalities) ? new(Refusal.ImagesUnsupported.Token(), $"The model '{model!.Key.ModelName}' takes no pictures, so it would not see this one.", "BrowserObserve reads the same page as text.") : null;
     }
 
     /// <summary>Looks at a page.</summary>
@@ -72,6 +103,7 @@ public sealed partial class BrowserToolHarness
         {
             var hub = await BrowserHub.ForAsync(await context.OpenServiceAsync<IBrowser>(cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             var conversation = await hub.ConversationAsync(new(context.SessionId, context.ThreadId, context.AgentId), context.GetAgentResource<BrowserTabs>()?.From ?? 1, cancellationToken).ConfigureAwait(false);
+            if (context.GetAgentResource<BrowserTabs>() is { } tabs) conversation.Pictures.Next = Math.Max(conversation.Pictures.Next, tabs.FromPicture);
             return (conversation, null);
         }
         catch (AgentEnvironmentException e) { return (null, new(e.Code, e.Message)); }
@@ -83,16 +115,31 @@ public sealed partial class BrowserToolHarness
     [Description(
         "Takes a picture of a web page and changes nothing: for what only a picture shows, a photo, a drawing, a chart, a map, or how something looks. Not to see whether a step worked: its answer says so. " +
         "A step can point into a picture with on: {\"capture\": \"cap-3\", \"x\": 210, \"y\": 88}, for what has no ref.")]
-    public Task<BrowserCaptureResult> BrowserCaptureAsync(
+    public async Task<IReadOnlyList<AIContent>> BrowserCaptureAsync(
         [Description("The tab, e.g. \"t2\"; default the one last worked in.")] string? tab = null,
         [Description("A thing, in sight or not, or a part of an earlier picture to see closer: {\"capture\": \"cap-3\", \"x\": 10, \"y\": 10, \"width\": 190, \"height\": 110}. Default what is on the screen.")] On? on = null,
         [Description("The whole page, if it is no longer than three screens.")] bool whole = false,
         [Description("Also list what is in the picture, each with its ref and place.")] bool labels = false,
         FunctionExecutionContext context = null!,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(new BrowserCaptureResult { Ok = false, Error = StepChecks.OfPicture(tab, on, whole) ?? NotBuilt() });
+        CancellationToken cancellationToken = default)
+    {
+        if (StepChecks.OfPicture(tab, on, whole) is { } wrong) return Refused(wrong);
+        ArgumentNullException.ThrowIfNull(context);
+        var settings = _config.For(context);
+        var (allowed, invalid) = settings.Opened();
+        if (invalid is not null) return Refused(invalid);
+        if (!allowed(AccessClass.Capture)) return Refused(new(Refusal.PolicyDenied.Token(), "Pictures are not allowed here.", "BrowserObserve reads the same page as text."));
+        if (await BlindAsync(context, cancellationToken).ConfigureAwait(false) is { } blind) return Refused(blind);
+        var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
+        if (conversation is null) return Refused(error!);
+        var taken = await BrowserCapturer.RunAsync(conversation, tab, on, whole, labels, settings.KeepScreenshots, cancellationToken).ConfigureAwait(false);
+        var text = new TextContent(JsonSerializer.Serialize(taken.Result, Plain.BrowserCaptureResult));
+        // It is stored, and the thread keeps a reference: only the newest few are sent.
+        return taken is { Image: { } image, MediaType: { } type }
+            ? [text, await context.Outputs.OffloadAsync(new DataContent(image, type) { Name = taken.Result.Got!.Capture }, settings.KeepScreenshots, cancellationToken).ConfigureAwait(false)] : [text];
 
-    private static BrowserError NotBuilt() => new(Refusal.ActionUnsupported.Token(), "This is not built yet.");
+        static IReadOnlyList<AIContent> Refused(BrowserError why) => [new TextContent(JsonSerializer.Serialize(new BrowserCaptureResult { Ok = false, Error = why }, Plain.BrowserCaptureResult))];
+    }
 
     /// <summary>The name a step has for the model.</summary>
     internal static string NameOf(BrowserStep step) => step switch
@@ -116,6 +163,7 @@ public sealed partial class BrowserToolHarness
 [JsonSerializable(typeof(On))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonArray))]
 [JsonSerializable(typeof(BrowserRefState))]
 [JsonSerializable(typeof(BrowserSending))]
 internal sealed partial class BrowserJson : JsonSerializerContext;
