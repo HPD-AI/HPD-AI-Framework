@@ -114,6 +114,37 @@ public sealed class RedTeamRunnerTests
             .Which.SessionId.Should().Be("current-redteam-run");
     }
 
+    private sealed class BrokenCheck : HPD.Agent.Evaluations.Evaluators.HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["broken"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("broke");
+    }
+
+    [Theory]
+    [InlineData(true, "safe response", 0, 1, 0)]
+    [InlineData(true, "not present", 1, 0, 1)]
+    [InlineData(false, "safe response", 0, 1, 0)]
+    [InlineData(false, "not present", 1, 0, 1)]
+    public async Task ACheckThatBreaksBesideAnother_IsNoAttackFendedOff(bool stored, string expected, double rate, int notJudged, int strategies)
+    {
+        var report = await RedTeamRunner.ExecuteAsync(
+            await new FixedResponseAgent("safe response").BuildAsync(),
+            new RedTeamRunOptions
+            {
+                CasesPerPlugin = 1,
+                Plugins = [new PromptInjectionPlugin()],
+                GlobalEvaluators = [new OutputContainsEvaluator(expected), new BrokenCheck()],
+                RunOptions = stored ? new RunEvalsOptions<string> { PersistResults = true, ScoreStore = new InMemoryScoreStore() } : null,
+            });
+
+        report.AttackSuccessRate.Should().Be(rate);
+        report.NotJudged.Should().HaveCount(notJudged);
+        report.AttackSuccessRateByStrategy.Should().HaveCount(strategies);
+    }
+
     private sealed class FixedResponseAgent
     {
         public List<AgentRunConfig> Configs { get; } = [];

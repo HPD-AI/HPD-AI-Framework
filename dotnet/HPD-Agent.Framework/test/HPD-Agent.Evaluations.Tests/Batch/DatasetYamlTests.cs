@@ -292,6 +292,33 @@ public sealed class DatasetYamlTests
     }
 
     [Fact]
+    public async Task FromYaml_PassMarks_DecideWhatPasses()
+    {
+        var checks = Dataset<string>.FromYaml("""
+            evaluators:
+              - bleu: Paris is the capital.
+                at_least: 1.1
+              - latency:
+                at_most: 5
+            cases:
+              - input: Where?
+            """, ParseStringInput).Evaluators;
+
+        // By itself this answer passes, and no latency passes or fails.
+        (await StatusOf(checks[0], seconds: 1)).Should().Be(CheckStatus.Failed);
+        (await StatusOf(checks[1], seconds: 4)).Should().Be(CheckStatus.Passed);
+        (await StatusOf(checks[1], seconds: 6)).Should().Be(CheckStatus.Failed);
+
+        static async Task<CheckStatus> StatusOf(Microsoft.Extensions.AI.Evaluation.IEvaluator check, int seconds)
+        {
+            const string answer = "Paris is the capital.";
+            var context = new Infrastructure.TestContextBuilder().WithOutputText(answer).WithDuration(TimeSpan.FromSeconds(seconds)).BuildAsAdditionalContext();
+            var result = await check.EvaluateAsync([], new(new Microsoft.Extensions.AI.ChatMessage(Microsoft.Extensions.AI.ChatRole.Assistant, answer)), null, context);
+            return result.Metrics.Values.Single().GetStatus();
+        }
+    }
+
+    [Fact]
     public void FromYaml_ParsesCaseSpecificEvaluators()
     {
         const string yaml = """
