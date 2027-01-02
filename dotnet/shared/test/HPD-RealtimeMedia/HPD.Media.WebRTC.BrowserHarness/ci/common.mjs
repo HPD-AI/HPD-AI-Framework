@@ -180,7 +180,7 @@ export function summarise(name, title, { browser, started, fatal, extra = {} }) 
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${name}.json`), JSON.stringify(summary, null, 1));
   if (harness) writeFileSync(join(outDir, `${name}.harness.log`), harness.log.join('\n') + '\n');
-  const cell = value => JSON.stringify(value).replace(/\|/g, '/');
+  const cell = value => JSON.stringify(value ?? null).replace(/\|/g, '/');
   const markdown = [`## ${title} (${browser ?? 'no browser'}): ${summary.passed} bars passed, ${missed} missed, ${notRun} not run, ${summary.seconds} s`,
     ...(extra.size ? ['', `Pictures of ${extra.size}. What the page found the browser to have: \`${JSON.stringify(extra.features)}\``] : []),
     ...paths.flatMap(p => ['', `### Path ${p.id}: ${p.title}${p.load ? ` (load ${p.load.loadAverage1m}, CPU ${p.load.busyPercent} % of ${p.load.cpus}, ${p.seconds} s)` : ''}`, '',

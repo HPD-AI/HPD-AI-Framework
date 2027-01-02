@@ -90,15 +90,40 @@ export type RealtimeCallHandlers = { [K in keyof RealtimeCallEvents]?: (value: R
 
 /** When and how long to restart ICE after the connection drops. */
 export interface ReconnectPolicy {
-  /** How long to go on trying after a drop before the call fails. Default 120000 ms. */
+  /**
+   * How long to go on trying after a drop before the call is `failed`. Default 120000 ms. Later the tries start anew when the browser
+   * says that it is online, or the page wakes or is seen again.
+   */
   limitMs?: number;
   /**
    * The wait before the first try. It is doubled for the second and the third; every later wait is ten times this.
-   * Default 500 ms: tries after 0.5, 1, 2 and then every 5 s.
+   * Default 500 ms: tries after 0.5, 1, 2 and then every 5 s. Each wait is drawn at random from half to one and a half times
+   * that, so that pages that lost the same server do not all come back at once.
    */
   delayMs?: number;
   /** How long `disconnected` may last before it counts as a drop. Default 2000 ms. */
   disconnectedGraceMs?: number;
+}
+
+/** One event of how the call's connection dropped and came back, in {@link RealtimeCallStats.reconnects}. */
+export interface ReconnectEvent {
+  /** When, as `Date.now()` gives it. */
+  at: number;
+  /**
+   * `dropped`: the tries began. `answered`, `failed` (with `reason`) and `given_up` (for a newer one): how a try ended.
+   * `returned`: the server still had the call, and it goes on over a new connection. `restarted`: the call was gone, and the server
+   * answered a new one. `online`, `woke` and `seen`: what the browser said. `connected`:
+   * the connection is back. `stopped`: the tries ended in vain.
+   */
+  what: 'dropped' | 'answered' | 'failed' | 'given_up' | 'returned' | 'restarted' | 'online' | 'woke' | 'seen' | 'connected' | 'stopped';
+  /** Why a try failed. */
+  reason?: string;
+  /** How long a try took, in milliseconds. */
+  tookMs?: number;
+  /** Whether the browser said then that it has a network. */
+  online: boolean;
+  /** Whether the page was seen then. */
+  visible: boolean;
 }
 
 /** Options for {@link RealtimeCall.connect}. */
@@ -245,4 +270,6 @@ export interface RealtimeCallStats {
   video: RealtimeVideoStats;
   screen: RealtimeVideoStats;
   screenAudio: RealtimeAudioStats;
+  /** How the connection dropped and came back, the latest last; the last 60 events. Nothing in it is an address or secret. */
+  reconnects: ReconnectEvent[];
 }

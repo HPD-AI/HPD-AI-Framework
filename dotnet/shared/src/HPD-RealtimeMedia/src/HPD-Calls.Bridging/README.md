@@ -38,10 +38,12 @@ await CallBridge.RunAsync(browser, room, new CallBridgeOptions
 - While a playback (`PlayAsync`) sends on a call, what the bridge would send to it in the same
   media is dropped, and goes on afterwards. A paused playback does not hold the bridge back.
 - A call is bridged by one bridge at a time.
-- **A page that comes back as a new call is not in the bridge.** A browser call waits 30 s for a page
-  without a network, and the bridge with it. After that, and in Firefox often sooner, the page starts
-  a new call (`restarted`). The bridge ends with the old one and hangs up the other call. To join them
-  again, set `HangUpTogether` to false, keep the other call, and bridge it to the new one.
+- **A page that loses its network comes back into the bridge.** Its call is `Disconnected`, and the
+  other person stays connected and hears silence; the camera and screen of the one who is away end
+  there, and come back with them. A call waits `ReturnTimeout` for the page, 60 s from its last
+  answer. After that it ends, and the bridge hangs up the other call; a page that comes
+  later, or was reloaded, has a new call, which is in no bridge. To join those, set `HangUpTogether`
+  to false, keep the other call, and bridge it to the new one.
 - A call whose sound goes to `InboundAudioSink` cannot be bridged in that sound.
 - `CallBridgeOptions.Tap` (`ICallBridgeTap`) lends what passes, such as to a recorder.
 

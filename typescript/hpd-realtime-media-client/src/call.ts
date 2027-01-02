@@ -67,6 +67,12 @@ const Encodings: Record<MediaKind, RTCRtpEncodingParameters> = {
   screenAudio: { priority: 'medium', maxBitrate: 128_000 },
 };
 
+/** What of a sender's parameters is the page's own; the rest is what the server asks for. */
+interface SenderSettings {
+  encoding: RTCRtpEncodingParameters;
+  degradationPreference?: RTCDegradationPreference;
+}
+
 /** The sections that send a picture, by the name requests use. */
 const RequestSources: Record<VideoRequestSource, MediaKind> = { camera: 'video', screen: 'screen' };
 
@@ -116,8 +122,12 @@ export class RealtimeCall {
   private screenStream: MediaStream | null = null;
   private sections: Partial<Record<MediaKind, Section>> = {};
   private pc: RTCPeerConnection | null = null;
+  /** The last connection the server answered, while one in its place is not answered yet: closing it says goodbye to the server. */
+  private leaving: RTCPeerConnection | null = null;
   private generation = 0;
   private id: string | null = null;
+  /** Proves to the server that a request comes from this client. It is sent with every request and never shown. */
+  private token: string | null = null;
   private current: RealtimeCallState = 'new';
   private noVideo = false;
   private noAudio = false;
@@ -135,6 +145,8 @@ export class RealtimeCall {
   private readonly asked = new Map<MediaKind, VideoRequest>();
   /** The last thing this connection heard of each of the server's pictures: whether it is over, and its number. */
   private readonly pictures = new Map<MediaKind, { number: number; ended: boolean }>();
+  /** How the page set its senders (`peerConnection`), for the connection that takes the place of theirs. */
+  private readonly settings = new Map<MediaKind, SenderSettings>();
   private readonly applying = new Map<MediaKind, { queued: boolean; done: Promise<void>; failures: number }>();
   private requestTimer: ReturnType<typeof setInterval> | null = null;
   private readonly negotiations = new NegotiationQueue(iceRestart => this.runNegotiation(iceRestart));
@@ -149,8 +161,8 @@ export class RealtimeCall {
   private closing: Promise<void> | null = null;
   private released = false;
   private readonly onPageHide = (): void => this.closeForPageHide();
-  private readonly onOnline = (): void => this.reconnection?.hint(true);
-  private readonly onResume = (): void => this.reconnection?.hint(true);
+  private readonly onOnline = (): void => this.reconnection?.hint(true, 'online');
+  private readonly onResume = (): void => this.reconnection?.hint(true, 'woke');
   private readonly onVisibility = (): void => (hidden() ? this.onHidden() : this.onVisible());
   private readonly onDeviceChange = (): void => void this.checkDevices();
   private readonly onPictureInPicture = (): void => this.updatePause();
@@ -422,7 +434,7 @@ export class RealtimeCall {
       const section = this.sections[kind];
       return section && !section.refused ? [{ kind, transceiver: section.transceiver }] : [];
     });
-    return this.statistics.read(this.generation, sections);
+    return this.statistics.read(this.generation, sections).then(read => ({ ...read, reconnects: this.reconnection?.record ?? [] }));
   }
 
   /**
@@ -483,6 +495,8 @@ export class RealtimeCall {
     }
     this.control?.close();
     this.forgetRequests();
+    this.leaving?.close();
+    this.leaving = null;
     this.pc?.close();
     for (const kind of Roles) {
       this.sources[kind].generation++;
@@ -497,7 +511,7 @@ export class RealtimeCall {
     if (!this.id) {
       return;
     }
-    const sent = hangUp({ ...this.options, keepalive: true }, { pc_id: this.id }).then(
+    const sent = hangUp({ ...this.options, keepalive: true }, { pc_id: this.id, ...this.proof() }).then(
       () => undefined,
       error => {
         // The server already ended the call, or cannot be reached: either way the call is over.
@@ -940,7 +954,7 @@ export class RealtimeCall {
     this.updatePause();
     // A browser may have stopped the elements meanwhile; a refusal raises `blocked`.
     void this.playback.start();
-    this.reconnection?.hint(false);
+    this.reconnection?.hint(false, 'seen');
     void this.checkDevices();
     void this.renew(this.sources.audio);
     void this.renew(this.sources.video);
@@ -1017,7 +1031,7 @@ export class RealtimeCall {
     const transceiver = this.pc!.addTransceiver(source.track ?? (isSound(kind) ? 'audio' : 'video'), {
       direction: this.directionOf(kind),
       streams: [stream],
-      sendEncodings: [{ ...Encodings[kind] }],
+      sendEncodings: [{ ...(this.settings.get(kind)?.encoding ?? Encodings[kind]) }],
     });
     transceiver.receiver.track.addEventListener('unmute', () => this.updateRemote());
     const section = (this.sections[kind] = { transceiver, offered: null, refused: false });
@@ -1125,6 +1139,44 @@ export class RealtimeCall {
         }
       }
     });
+  }
+
+  private keepSettings(): void {
+    for (const kind of Roles) {
+      const parameters = this.sections[kind]?.transceiver.sender.getParameters();
+      const encoding = parameters?.encodings?.[0];
+      if (!encoding) {
+        continue;
+      }
+      // Not the size, the frame rate and the pause, which the server asks for; nor what a browser only reports, such as the
+      // `ssrc` of Safari, which it refuses in a new section.
+      const own: RTCRtpEncodingParameters = {};
+      if (encoding.maxBitrate !== undefined) own.maxBitrate = encoding.maxBitrate;
+      if (encoding.priority !== undefined) own.priority = encoding.priority;
+      if (encoding.networkPriority !== undefined) own.networkPriority = encoding.networkPriority;
+      this.settings.set(kind, { encoding: own, degradationPreference: parameters!.degradationPreference });
+    }
+  }
+
+  /** What `sendEncodings` cannot say. Before the first picture leaves, so that it has the size the page wants. */
+  private async restoreSettings(): Promise<void> {
+    for (const [kind, settings] of this.settings) {
+      const sender = this.sections[kind]?.transceiver.sender;
+      if (!sender || !settings.degradationPreference) {
+        continue;
+      }
+      const parameters = sender.getParameters();
+      if (parameters.degradationPreference === settings.degradationPreference) {
+        continue;
+      }
+      parameters.degradationPreference = settings.degradationPreference;
+      try {
+        await sender.setParameters(parameters);
+      } catch (error) {
+        this.emitError(error);
+      }
+    }
+    this.settings.clear();
   }
 
   private forgetRequests(): void {
@@ -1272,8 +1324,8 @@ export class RealtimeCall {
 
     let answer = anew ? 'unknown_call' as const : await this.exchange(first || iceRestart, {});
     if (answer === 'unknown_call') {
-      // The server no longer has the call (it timed out or restarted), or the page lost its end of it: start over under the
-      // same id. The DTLS session died with it, so the connection is new, with the same sections.
+      // The connection is over, here or at the server, or the server no longer has the call. The offer of a new connection, with the same
+      // sections, brings the page back to its call if that still waits; otherwise the server answers with a new one.
       this.startingOver = true;
       await this.stats().catch(ignore);
       await this.reopen();
@@ -1283,6 +1335,11 @@ export class RealtimeCall {
       this.createConnection();
       this.setState('connecting');
       answer = await this.exchange(true, { restart_pc: true });
+      if (answer === 'unknown_call') {
+        // The server does not take the page for the one that had the call: it asks for a new one like any other.
+        this.id = this.token = null;
+        answer = await this.exchange(true, { restart_pc: true });
+      }
     }
     if (typeof answer === 'string' || !answer) {
       if (answer === 'unknown_call') {
@@ -1293,7 +1350,17 @@ export class RealtimeCall {
 
     const { pc, response, offered } = answer;
     this.id = response.pc_id;
+    // A new call comes with a token; one the page returned to, or still has, keeps its own. A server that gives none takes
+    // nobody back.
+    const renewed = typeof response.resume_token === 'string' || this.token === null;
+    this.token = response.resume_token ?? this.token;
     await pc.setRemoteDescription({ type: 'answer', sdp: response.sdp });
+    if (pc !== this.pc || this.closed) {
+      return;
+    }
+    this.leaving?.close();
+    this.leaving = null;
+    await this.restoreSettings();
     if (pc !== this.pc || this.closed) {
       return;
     }
@@ -1306,7 +1373,10 @@ export class RealtimeCall {
     }
     if (this.startingOver) {
       this.startingOver = false;
-      this.emit('restarted', { pcId: response.pc_id });
+      this.reconnection?.note(renewed ? 'restarted' : 'returned');
+      if (renewed) {
+        this.emit('restarted', { pcId: response.pc_id });
+      }
     }
     await this.candidates.answered();
   }
@@ -1348,10 +1418,10 @@ export class RealtimeCall {
         sections[mid] = SectionNames[kind];
       }
     }
-    const request = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...how };
+    const request = { sdp, sections, type: 'offer' as const, pc_id: this.id, ...this.proof(), ...how };
     try {
       // The offer that makes the call may take its time; one for a call there is may vanish on a dead network.
-      const response = this.id === null
+      const response = this.id === null && !how.restart_pc
         ? await sendOffer(this.options, request)
         : await this.requests.run(gather, signal => sendOffer(this.options, request, signal), how.restart_pc ? this.requests.newCallLimit() : REQUEST_LIMIT_MS);
       return pc !== this.pc || this.closed ? null : { pc, response, offered };
@@ -1359,11 +1429,16 @@ export class RealtimeCall {
       if (this.closed && this.id !== null) {
         return null;
       }
-      if (this.id && !how.restart_pc && error instanceof RealtimeMediaError && error.reason === 'unknown_call') {
+      const reason = this.id && error instanceof RealtimeMediaError ? error.reason : null;
+      if (how.restart_pc ? reason === 'resume_denied' : reason === 'unknown_call' || reason === 'connection_lost') {
         return 'unknown_call';
       }
       throw error;
     }
+  }
+
+  private proof(): { resume_token?: string } {
+    return this.token === null ? {} : { resume_token: this.token };
   }
 
   private createConnection(): void {
@@ -1371,6 +1446,10 @@ export class RealtimeCall {
     const pc = this.options.createPeerConnection?.(configuration) ?? new RTCPeerConnection(configuration);
     const previous = this.pc;
     const old = this.sections;
+    // One that was never answered may not have all of them yet.
+    if (previous?.remoteDescription) {
+      this.keepSettings();
+    }
     this.pc = pc;
     this.generation++;
     // A new call on the server asks anew; until it does, the page sends as it does by itself.
@@ -1410,7 +1489,11 @@ export class RealtimeCall {
       this.apply(kind);
     }
 
-    previous?.close();
+    if (previous && !this.leaving && previous.remoteDescription) {
+      this.leaving = previous;
+    } else {
+      previous?.close();
+    }
     this.updateRemote();
   }
 
@@ -1438,7 +1521,7 @@ export class RealtimeCall {
     }
     try {
       const pcId = this.id;
-      await this.requests.run(false, signal => sendCandidates(this.options, { pc_id: pcId, candidates }, signal));
+      await this.requests.run(false, signal => sendCandidates(this.options, { pc_id: pcId, ...this.proof(), candidates }, signal));
     } catch (error) {
       if (!this.closed) {
         this.emitError(error);
