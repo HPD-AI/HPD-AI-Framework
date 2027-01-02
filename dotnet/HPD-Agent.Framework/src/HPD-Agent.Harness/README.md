@@ -3,6 +3,10 @@
 A harness is a class with tools for an agent. This is a whole one:
 
 ```csharp
+using HPD.Agent;
+using HPD.Agent.Middleware;
+using HPD.Environment.Contracts;
+
 [UsesEnvironment(EnvironmentFeatureIds.Files, EnvironmentFeatureIds.Commands)]
 public sealed class GitToolHarness
 {
@@ -22,6 +26,15 @@ An agent gets it with `new AgentConfig().WithToolHarness<GitToolHarness>()`, and
 
 **Use `context.Environment`, and never `System.IO.File`, `Directory` or `Process.Start`.** Those work on the computer of the application. The agent may work in a container or in a virtual machine, and in a sandbox that keeps it from
 your other files. `context.Environment` is where the agent works, with the rights it has, and nothing more.
+
+The compiler warns you (`HPDENV001`) when a class with `[UsesEnvironment]` does it all the same, and names what to use instead. It sees the harness and the types inside it, and not the other classes it calls.
+Now and then a harness does mean the computer of the application, for a file of its own. Say so there:
+
+```csharp
+#pragma warning disable HPDENV001 // the license is a file of the application
+var license = File.ReadAllText(licensePath);
+#pragma warning restore HPDENV001
+```
 
 `[UsesEnvironment]` says what the harness cannot work without. An agent that does not get it is refused when the runtime is built, and not in the middle of a run.
 
