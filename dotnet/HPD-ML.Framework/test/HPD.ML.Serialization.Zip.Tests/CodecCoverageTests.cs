@@ -139,6 +139,7 @@ public class CodecCoverageTests
             hpd.ml.ssa-change-point-detector
             hpd.ml.ssa-forecaster
             hpd.ml.ssa-spike-detector
+            hpd.ml.target-encode
             hpd.ml.text-featurize
             hpd.ml.tokenize
             hpd.ml.tree-ensemble-scoring
@@ -167,6 +168,7 @@ public class CodecCoverageTests
             hpd.ml.pca-parameters
             hpd.ml.pipeline-parameters
             hpd.ml.ssa-parameters
+            hpd.ml.target-encode-parameters
             hpd.ml.text-featurize-parameters
             hpd.ml.tree-ensemble-parameters
             hpd.ml.word-list

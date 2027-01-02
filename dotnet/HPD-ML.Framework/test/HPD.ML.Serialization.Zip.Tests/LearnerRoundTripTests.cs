@@ -82,6 +82,8 @@ public class LearnerRoundTripTests
         Case("Pca, one number", new PcaLearner("X")),
         Case("OneHotEncode", new OneHotEncodeLearner("Colour", outputColumnName: "Encoded")),
         Case("OneHotEncode, unknown categories", new OneHotEncodeLearner("Colour", maxCategories: 2)),
+        Case("TargetEncode", new TargetEncodeLearner("Colour", "Target", outputColumnName: "Encoded")),
+        Case("TargetEncode, in place", new TargetEncodeLearner("Colour", "IsPositive")),
         Case("MissingValueReplace, mean", new MissingValueReplaceLearner("Gaps")),
         Case("MissingValueReplace, median", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Median)),
         Case("MissingValueReplace, mode", new MissingValueReplaceLearner("Gaps", ReplacementStrategy.Mode)),

@@ -27,6 +27,8 @@ public class TransformRoundTripTests
         ("Concatenate", new ConcatenateTransform("Joined", ["Key", "Inputs", "X"])),
         ("OneHotEncode", new OneHotEncodeTransform("Colour", Colours, "Encoded")),
         ("ValueToKey", new ValueToKeyTransform("Colour", Colours, "Id")),
+        ("TargetEncode", new TargetEncodeTransform("Colour", Colours, [0.1f, 0.5f, float.NaN], 0.25f, 0.75f, "Encoded")),
+        ("TargetEncode, in place", new TargetEncodeTransform("Colour", Colours, [0.1f, 0.5f, 1f], 0.25f, 0.75f)),
         ("ValueToKey, in place", new ValueToKeyTransform("Colour", Colours)),
         ("KeyToValue", new KeyToValueTransform("Key", ["zero", "one", "two"], "Name")),
         ("KeyToValue, in place", new KeyToValueTransform("Key", ["zero", "one", "two"])),
@@ -221,6 +223,10 @@ public class TransformRoundTripTests
         Assert.Equal(new MissingValueParameters(0.1f), Parameters(new MissingValueParameters(0.1f)));
         Assert.Equal<float[]>([[0.1f, 2f], []], Parameters(new BinParameters([[0.1f, 2f], []])).Edges);
         Assert.Equal(Colours, Parameters(new OneHotParameters(Colours)).KeyMapping);
+        var encoding = Parameters(new TargetEncodeParameters(Colours, [0.1f, 0.2f, 0.3f], 0.5f));
+        Assert.Equal(Colours, encoding.Keys);
+        Assert.Equal([0.1f, 0.2f, 0.3f], encoding.Values);
+        Assert.Equal(0.5f, encoding.Mean);
         Assert.Equal(0.1, Parameters(new MutualInfoParameters(new Dictionary<string, double> { ["x"] = 0.1 })).FeatureScores["x"]);
         var components = Parameters(Components);
         Assert.Equal(Components.Mean, components.Mean);

@@ -109,7 +109,7 @@ public sealed class CrossFitJourneyTests
             "AveragedPerceptronLearner", "ImplicitMatrixFactorizationLearner", "LightGbmLearner", "LinearSvmLearner",
             "LogisticRegressionLearner", "MatrixFactorizationLearner", "MulticlassLogisticRegressionLearner",
             "MutualInfoFeatureSelectionLearner", "NaiveBayesLearner", "NeuralNetworkLearner", "OnlineGradientDescentLearner",
-            "OrdinaryLeastSquaresLearner", "PoissonRegressionLearner", "SdcaLearner", "SdcaRegressionLearner"
+            "OrdinaryLeastSquaresLearner", "PoissonRegressionLearner", "SdcaLearner", "SdcaRegressionLearner", "TargetEncodeLearner"
         ];
         string[] not =
         [

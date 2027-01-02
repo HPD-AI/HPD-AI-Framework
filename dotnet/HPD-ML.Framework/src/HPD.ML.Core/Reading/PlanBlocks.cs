@@ -61,7 +61,12 @@ internal sealed class PlanBlocks : ScanNode, IDisposable
                 var all = new List<(ScanNode, List<StepNode>)>();
                 foreach (var source in concat.Sources)
                 {
-                    if (Leaves(PlanNode.Of(source)) is not { } leaves)
+                    // An operator in a concatenation may not be prepared yet, so the whole is read as a stream.
+                    var from = PlanNode.Of(source);
+                    var bottom = from;
+                    while (bottom.Input is { } before)
+                        bottom = before;
+                    if (bottom is OperatorNode || Leaves(from) is not { } leaves)
                         return null;
                     all.AddRange(leaves.Select(l => (l.Item1, l.Item2.Concat(steps).ToList())));
                 }
