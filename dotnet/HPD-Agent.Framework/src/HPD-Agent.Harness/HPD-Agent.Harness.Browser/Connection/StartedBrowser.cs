@@ -8,7 +8,7 @@ namespace HPD.Agent.ToolHarness.Browser.Connection;
 /// <param name="why">Asked once when its messages have ended.</param>
 internal abstract class StartedBrowser(BrowserProtocol protocol, IBrowserFiles? files, Func<Task<string>> why) : IBrowser
 {
-    private static readonly TimeSpan GreetingTime = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan GreetingTime = TimeSpan.FromSeconds(30);
 
     private readonly TaskCompletionSource<string> _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _disposed;

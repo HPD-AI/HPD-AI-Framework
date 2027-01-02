@@ -22,8 +22,10 @@ internal static class BrowserObserver
             {
                 TreeLook s => await TreeAsync(reader, s, cancellationToken).ConfigureAwait(false),
                 FindLook s => await FindAsync(reader, s, cancellationToken).ConfigureAwait(false),
+                TableLook s => await TableAsync(reader, s, cancellationToken).ConfigureAwait(false),
                 BehindLook => await BehindAsync(reader, tab, cancellationToken).ConfigureAwait(false),
-                _ => throw new BrowserException(Refusal.ActionUnsupported, "This is not built yet."),
+                TextLook s => await TextAsync(reader, s, cancellationToken).ConfigureAwait(false),
+                _ => throw new ArgumentOutOfRangeException(nameof(look)),
             };
             return result with { Page = reader.State, Tabs = Others(conversation, tab) };
         }
@@ -52,6 +54,25 @@ internal static class BrowserObserver
             Ok = true, Total = total, Unread = Any(unread),
             Got = Json([.. found.Select(static f => new Match(f.On, f.Text, f.Under, f.Screen, f.Address))], BrowserJson.Default.IReadOnlyListMatch),
         };
+    }
+
+    private static async Task<BrowserLookResult> TextAsync(PageReader reader, TextLook look, CancellationToken cancellationToken)
+    {
+        var (text, total, next) = await reader.TextAsync(look.On, look.From ?? 0, cancellationToken).ConfigureAwait(false);
+        return new() { Ok = true, Got = Json(text, BrowserJson.Default.String), Total = total, Next = next };
+    }
+
+    private static async Task<BrowserLookResult> TableAsync(PageReader reader, TableLook look, CancellationToken cancellationToken)
+    {
+        var from = look.From ?? 0;
+        var table = await reader.RowsAsync(look.On, look.Columns, from, look.Limit, look.Links, cancellationToken).ConfigureAwait(false);
+        List<Note> notes = [];
+        if (table.Missing.Count > 0) notes.Add(new(NoteKinds.Warning, $"There is no column {string.Join(", ", table.Missing.Select(static m => $"'{m}'"))}. The columns are: {string.Join(", ", table.Rows.Columns ?? [])}."));
+        if (table.More is not null) notes.Add(new(NoteKinds.Warning, table.Next is { } next
+            ? $"These are the rows of this page of the list. {next} brings the next: {{\"step\": \"collect\", \"on\": {{\"ref\": \"{look.On.Ref ?? table.Rows.All.FirstOrDefault()?.On?.Ref}\"}}, \"more\": {{\"ref\": \"{next}\"}}}} gets them all."
+            : "These are the rows that are loaded. More come when it is scrolled, as the collect step does."));
+        var end = from + table.Rows.All.Count;
+        return new() { Ok = true, Got = Json(table.Rows, BrowserJson.Default.Rows), Total = table.Total ?? (table.More is null ? table.Rows.Found : null), Next = end < table.Rows.Found ? end : null, Notes = Any(notes) };
     }
 
     private static async Task<BrowserLookResult> BehindAsync(PageReader reader, BrowserTab tab, CancellationToken cancellationToken)

@@ -33,6 +33,7 @@ public sealed class AgentTests(ITestOutputHelper output)
     {
         var path = System.Environment.GetEnvironmentVariable(variable);
         Skip.If(string.IsNullOrEmpty(path), $"{variable} names a browser.");
+        Skip.If(variable.EndsWith("FIREFOX") && OperatingSystem.IsWindows(), "Firefox does not run in a sandbox of Windows itself.");
         BrowserService service = variable.EndsWith("FIREFOX") ? new FirefoxBrowser { Path = path } : new ChromeBrowser { Path = path };
         var browser = new Known(service) { Sandbox = service.Sandbox };
         var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };

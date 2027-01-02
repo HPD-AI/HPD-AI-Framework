@@ -59,8 +59,8 @@
   const drawn = (e, part) => {         // the text that a style puts before or after
     const look = styleOf(e, part), c = look.content;
     if (!c || c[0] !== '"' || look.visibility !== 'visible' || look.display === 'none') return '';
-    const alt = /^"(?:[^"\\]|\\.)*"\s*\/\s*"((?:[^"\\]|\\.)*)"/.exec(c);
-    return alt ? alt[1] : c.replace(/^"|"$/g, '');
+    const alt = /^"(?:[^"\\]|\\.)*"\s*\/\s*"((?:[^"\\]|\\.)*)"/.exec(c), own = alt ? alt[1] : /^"((?:[^"\\]|\\.)*)"$/.exec(c)?.[1];      // with a counter in it, nobody tells its number
+    return (own ?? '').replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (m, hex, c) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10FFFF) || 32) : c);
   };
   const inlineBox = e => /^(inline|contents|ruby)/.test(styleOf(e).display) && tag(e) !== 'br';
 
@@ -191,6 +191,8 @@
 
   function read(root, screen, unseen) {
     const layers = [];
+    // Under a dialog a page is often held still, pushed up by as far as it was scrolled. What is above the screen then is not out of the page.
+    const held = document.body ? boxOf(document.body) : { x0: 0, y0: 0 }, base = { x: Math.min(-window.scrollX, held.x0), y: Math.min(-window.scrollY, held.y0) };
     const from = { cut: screen, faint: false, cursor: 'auto', scrolled: false, inert: false };
     const control = (e, box, sight, inert) => {
       const role = roleOf(e), states = statesOf(e);
@@ -208,7 +210,7 @@
       if (style.display === 'none' || style.contentVisibility === 'hidden')
         // A field for files is often hidden behind a button of the site's. It is what takes the file.
         return is(e, 'input[type=file]') ? { ...control(e, from.box, from.sight, from.inert), hidden: true } : null;
-      const shown = style.visibility === 'visible', faint = from.faint || +style.opacity < 0.05 || parseFloat(style.fontSize) === 0;
+      const shown = style.visibility === 'visible', faint = from.faint || +style.opacity < 0.05, tiny = parseFloat(style.fontSize) === 0;      // letters without a size; what is in it can have one of its own
       const box = boxOf(e), bare = style.display === 'contents', size = box.x1 > box.x0 && box.y1 > box.y0;
       const fixed = style.position === 'fixed', inert = from.inert || has(e, 'inert');
       // What is out of a box that cuts or scrolls its contents is not in sight, wherever it would be drawn.
@@ -218,13 +220,13 @@
       const scrolls = !open && /auto|scroll/.test(style.overflowY) && prop(e, 'scrollHeight') > prop(e, 'clientHeight') + 4 && prop(e, 'clientHeight') > 40;
       const inner = open ? cut : clip(box, cut);
       // Put above or to the left of the page, where nobody can scroll to. In a box that scrolls it is only not in sight.
-      const away = size && !(from.scrolled && !fixed) && (fixed ? box.y1 <= 0 || box.x1 <= 0 : box.y1 + window.scrollY <= 0 || box.x1 + window.scrollX <= 0);
+      const away = size && !(from.scrolled && !fixed) && (fixed ? box.y1 <= 0 || box.x1 <= 0 : box.y1 <= base.y || box.x1 <= base.x);
       let role = shown && !away ? roleOf(e) : null, guessed = false;
       if (scrolls && !role) role = 'scrollarea';
       if (shown && !away && !role && !root && t !== 'svg' && (clickable(e, style, from.cursor) || reachable(e))) { role = 'button'; guessed = true; }
       const isControl = is(e, CONTROL);
       const node = { e, role, guessed, box, sight: shown && !seen.empty, block: !/^(inline|contents|ruby)/.test(style.display) && !prop(e, 'ownerSVGElement'), pre: /^pre/.test(style.whiteSpace), kids: [] };
-      if (role && !(faint && !isControl)) {
+      if (role && !((faint || tiny && !childrenOf(e).length) && !isControl)) {
         // A cell is for pressing when it is a button, can have the keyboard or can be chosen: the days of a calendar.
         node.control = isControl || (NO_NAME.has(role) && (prop(e, 'tabIndex') >= 0 || has(e, 'aria-selected') || clickable(e, style, from.cursor))) || /^(button|link|checkbox|radio|switch|tab|menuitem|option|combobox|textbox|slider|spinbutton)$/.test(role);
         node.states = statesOf(e);
@@ -241,7 +243,7 @@
       if (field && shown && is(field, 'input[type=checkbox], input[type=radio], input[type=file]') && hidden(field) && !is(field, 'input[type=file]')) return { ...control(field, box, node.sight, inert), block: node.block };
       if (field && !Element.prototype.querySelector.call(e, 'a[href], button') && !hidden(field) && words(e.textContent) && nameOf(field, roleOf(field)).includes(words(e.textContent)))
         return inside(e, field) ? walk(field, pass) : null;
-      const quiet = !shown || faint || away;
+      const quiet = !shown || faint || tiny || away;
       const before = drawn(e, '::before'), after = drawn(e, '::after');
       if (!quiet && words(before)) node.kids.push({ text: before, box, sight: node.sight });
       const closed = t === 'details' && !has(e, 'open') ? childrenOf(e) && [...childrenOf(e)].find(c => tag(c) === 'summary') : undefined;
@@ -295,7 +297,7 @@
       try { c = walk(e, { ...pass, mute: true }); } catch { return null; }
       const parts = []; (function all(n) { if (!n) return; if (n.control) { const to = attr(n.e, 'href'); if (!to || ![...document.querySelectorAll('a[href]')].some(a => a !== n.e && attr(a, 'href') === to && !closest(a, '[aria-hidden=true]'))) parts.push(n); } else if (n.text !== undefined) { if (!n.space && letters(n.text)) parts.push(n); } else n.kids.forEach(all); })(c);
       const there = parts.filter(n => { if (!n.sight) return false; const b = n.box, top = at(document, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); return top && inside(n.e || e, top); });
-      if (!there.length || /icon|symbol|awesome/i.test(styleOf(e).fontFamily)) return null;
+      if (!there.length || /icon|symbol|awesome/i.test(styleOf(e).fontFamily.split(',')[0])) return null;
       return { e, role: null, box, sight: true, block: false, kids: there };
     }
 

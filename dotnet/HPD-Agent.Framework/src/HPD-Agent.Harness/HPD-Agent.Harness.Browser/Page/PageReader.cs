@@ -37,6 +37,12 @@ internal sealed record PageView(string Url, string Title, int Status, bool Loadi
 /// <param name="Order">Its place in the page, and that of the frames around it.</param>
 internal sealed record PagePlace(string Frame, string? Session = null, bool Sight = true, int Depth = 0, string? Within = null, IReadOnlyList<int>? Order = null);
 
+/// <summary>Rows, and what the page says of more of them.</summary>
+/// <param name="Total">How many the page claims to have.</param>
+/// <param name="More">What brings more: <c>scroll</c>, or <c>next</c> with the ref of it. Null is not known, and not that there are none.</param>
+/// <param name="Missing">Columns that were asked for and are not there.</param>
+internal sealed record PageRows(Rows Rows, int? Total, string? More, string? Next, IReadOnlyList<string> Missing);
+
 /// <summary>Something that was found on a page.</summary>
 /// <param name="Near">Words that it shares a place with and that tell it from others like it.</param>
 internal sealed record PageFind(string Ref, string? Role, string? Name, string? Text, string? Near, string? Under, double Screen, string? Address, bool Exact, PagePlace Place, IReadOnlyList<int> Order)
@@ -70,8 +76,27 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             return string.Join('\n', new StreamReader(resource, Encoding.UTF8).ReadToEnd().Split('\n').SkipWhile(static l => l.StartsWith("//", StringComparison.Ordinal))).TrimEnd();
         }
 
-        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k)); }} return ({Call})(a); }}";
+        return $"a => {{ if (!globalThis.hpd) {{ const h = ({Script("page")})({PageTables.Json}), k = h.kit; globalThis.hpd = Object.assign(h, ({Script("find")})(k), ({Parts})(k, ({Script("rows")})(k), ({Script("article")})(k))); }} return ({Call})(a); }}";
     }
+
+    /// <summary>What a part of a page is asked for, each with where the page is.</summary>
+    private const string Parts =
+        """
+        (k, rows, article) => ({
+          table({ from, on, columns, start, limit, links }) {
+            k.begin(from); const e = k.byRef(on), got = e && rows(e, { columns: columns ?? undefined, from: start, limit, links });
+            return { ...k.about(), frames: [], rows: got ?? null, gone: !e, next: k.next() };
+          },
+          article({ from, on, start }) {
+            k.begin(from); const e = on ? k.byRef(on) : null;
+            if (on && !e) return { ...k.about(), frames: [], gone: true, next: k.next() };
+            const said = article(e, { from: start });
+            // A page that is hardly more than a frame: a mail, a manual.
+            const frames = on || said.total > 500 ? [] : [...document.querySelectorAll('iframe, frame')].filter(f => !k.hidden(f)).map(f => ({ ref: k.refOf(f), sight: true }));
+            return { ...k.about(), frames, text: said.text, total: said.total, more: said.next, next: k.next() };
+          },
+        })
+        """;
 
     private PagePlace Whole => new(Tab.Id);
 
@@ -229,6 +254,59 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
         IEnumerable<PageFind> ordered = found.OrderBy(static f => !f.Exact).ThenBy(static f => f.Order, Comparer<IReadOnlyList<int>>.Create(Compare));
         if (on?.Nth is { } nth) return ([.. ordered.Skip(nth).Take(1)], total, unread);
         return ([.. ordered.Take(limit)], total, unread);
+    }
+
+    /// <summary>A page or a part of it as a text to read, without what is not text.</summary>
+    /// <returns>The text, how long it is in all, and where to go on.</returns>
+    public async Task<(string Text, int Total, int? Next)> TextAsync(On? on, int start, CancellationToken cancellationToken = default)
+    {
+        for (var i = 1; ; i++)
+            try
+            {
+                var thing = on is null ? null : await WhichAsync(on, cancellationToken).ConfigureAwait(false);
+                var place = thing is null ? Whole : await FrameOfAsync(thing, cancellationToken).ConfigureAwait(false);
+                return await ReadTextAsync(place ?? thing!.Place, place is null ? thing!.Ref : null).ConfigureAwait(false);
+            }
+            catch (PageReplacedException) when (i < Tries) { }
+
+        async Task<(string Text, int Total, int? Next)> ReadTextAsync(PagePlace place, string? part)
+        {
+            var (page, values) = await AskAsync(place, "article", new() { ["on"] = part, ["start"] = start }, cancellationToken).ConfigureAwait(false);
+            if (page.TryGetProperty("gone", out _)) throw Gone(part);
+            var best = (Text: Text(page, "text")!, Total: page.GetProperty("total").GetInt32(), Next: page.TryGetProperty("more", out var more) ? more.GetInt32() : (int?)null);
+            if (place.Depth >= PageTables.FrameDepth) return best;
+            foreach (var frame in Frames(place, page))
+                try
+                {
+                    var inner = await ReadTextAsync(await EnterAsync(frame.Place, values, cancellationToken).ConfigureAwait(false), null).ConfigureAwait(false);
+                    if (inner.Total > best.Total) best = inner;
+                }
+                catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { /* what can be read counts */ }
+            return best;
+        }
+    }
+
+    /// <summary>The rows that are there of what a thing is one of.</summary>
+    public async Task<PageRows> RowsAsync(On on, IReadOnlyList<string>? columns, int start, int limit, bool links, CancellationToken cancellationToken = default)
+    {
+        for (var i = 1; ; i++)
+            try
+            {
+                var thing = await WhichAsync(on, cancellationToken).ConfigureAwait(false);
+                var (page, _) = await AskAsync(thing.Place, "table", new()
+                {
+                    ["on"] = thing.Ref, ["start"] = start, ["limit"] = limit, ["links"] = links, ["columns"] = columns is null ? null : new JsonArray([.. columns.Select(static c => (JsonNode)c)]),
+                }, cancellationToken).ConfigureAwait(false);
+                if (page.GetProperty("gone").GetBoolean()) throw Gone(thing.Ref);
+                var rows = page.GetProperty("rows");
+                if (rows.ValueKind != JsonValueKind.Object) throw new BrowserException(Refusal.NotFound, $"{thing.Ref} is no table or list, and nothing like it is beside it.") { Hint = "Point at the table, the list or one item in it. For its words, use text or tree." };
+                static IReadOnlyList<string> Words(JsonElement of) => [.. of.EnumerateArray().Select(static w => w.GetString() ?? "")];
+                return new(
+                    new(rows.TryGetProperty("columns", out var heads) ? Words(heads) : null,
+                        [.. rows.GetProperty("rows").EnumerateArray().Select(static r => new Row(new() { Ref = Text(r, "ref") }, Words(r.GetProperty("cells")), Text(r, "address")))], rows.GetProperty("found").GetInt32()),
+                    rows.TryGetProperty("total", out var total) ? total.GetInt32() : null, Text(rows, "more"), Text(rows, "next"), rows.TryGetProperty("missing", out var missing) ? Words(missing) : []);
+            }
+            catch (PageReplacedException) when (i < Tries) { }
     }
 
     /// <summary>Runs a script in the page and in every frame of it.</summary>

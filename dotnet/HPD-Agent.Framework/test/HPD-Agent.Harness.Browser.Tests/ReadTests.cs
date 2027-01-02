@@ -78,6 +78,12 @@ public sealed class ReadTests(ITestOutputHelper output)
         (await reader.FindAsync(new() { Text = "nowhere" }, null, 10, true)).Should().BeEquivalentTo((Array.Empty<PageFind>(), 0, Array.Empty<string>()));
         (await reader.FindAsync(null, "(a+)+$", 10, false)).Total.Should().BeGreaterThan(0, "no pattern takes forever here");
 
+        // What repeats, from anything in it.
+        var cards = await reader.RowsAsync(new() { Text = "Red mug" }, null, 0, 50, false);
+        cards.Rows.All.Select(static r => r.Cells[0]).Should().Equal("Blue mug | Nice one | Add", "Red mug | Nice one", "Green mug | Nice one | Add");
+        (await reader.RowsAsync(new() { Role = "table" }, null, 1, 50, false)).Rows.All.Should().ContainSingle().Which.Cells.Should().Equal("Bob", "Delete");
+        await RefusedAsync(() => reader.RowsAsync(new() { Name = "Card" }, null, 0, 50, false), Refusal.NotFound, static _ => { });
+
         // A part in full, and of one thing everything.
         var table = await reader.TreeAsync(new() { Ref = RefIn(" table") });
         table.Lines.Should().HaveCount(3);
@@ -101,5 +107,38 @@ public sealed class ReadTests(ITestOutputHelper output)
         from.Should().BeNull();
         lines.Count(static l => l.Contains("Nice one")).Should().Be(3);
         lines.Should().OnlyHaveUniqueItems(static l => l.Contains('e') && l.Contains("button") ? l : Guid.NewGuid().ToString(), "nothing is shown twice");
+    }
+
+    [SkippableTheory]
+    [InlineData("shell")]
+    [InlineData("firefox")]
+    public async Task A_text_is_read_without_what_is_around_it(string name)
+    {
+        var (session, browser) = await PageTests.OpenAsync(name, SandboxInternet.Blocked);
+        await using var _ = session;
+        var hub = await BrowserHub.ForAsync(browser);
+        await using var conversation = await hub.OpenConversationAsync();
+        var words = string.Concat(Enumerable.Range(1, 90).Select(static n => $"<p>Paragraph {n} tells of the sea, and of the ships on it, which is a long story and well worth reading to its end.</p>"));
+        var page = $"<title>Sea</title><nav><a href=/a>Home</a> <a href=/b>Shop</a></nav><article><h1>The sea</h1>{words}<h2>Ships</h2><ul><li>Old<li>New</ul><h2>Ports</h2><p>Few.</p></article><footer><a href=/c>Imprint</a></footer>";
+        var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address(page)));
+        await PageTests.UntilAsync(reader, static v => !v.Loading && v.Title == "Sea");
+
+        var (all, total, next) = await reader.TextAsync(null, 0);
+        all.Should().StartWith("# The sea\n\nParagraph 1 tells").And.NotContain("Shop");
+        next.Should().NotBeNull();
+        for (var i = 0; next is { } from && i < 5; i++)
+        {
+            var part = await reader.TextAsync(null, from);
+            all += part.Text;
+            next = part.Next;
+        }
+        all.Length.Should().Be(total);
+        all.Should().EndWith("Few.").And.NotContain("Imprint");
+        (await reader.TextAsync(new() { Role = "heading", Name = "Ships" }, 0)).Text.Should().Be("## Ships\n\n- Old\n- New");
+
+        // A page that is only a frame around it.
+        var framed = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address($"<title>Mail</title><p>Inbox</p><iframe srcdoc=\"{words}\"></iframe>")));
+        await PageTests.UntilAsync(framed, static v => v.Text.Contains("Paragraph 1"));
+        (await framed.TextAsync(null, 0)).Text.Should().StartWith("Paragraph 1 tells");
     }
 }

@@ -54,7 +54,9 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
 
         var changesTabs = step.Method is "browsingContext.create" or "browsingContext.close" or "browser.removeUserContext";
         if (changesTabs) await hub.TabChange.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { values.Last = await hub.Client.SendAsync(step.Method, parameters, session, cancellationToken: cancellationToken).ConfigureAwait(false); }
+        // To be let in is still a part of its start, and on a busy machine takes as long.
+        TimeSpan? within = step.Method is "session.new" or "Browser.getVersion" ? StartedBrowser.GreetingTime : null;
+        try { values.Last = await hub.Client.SendAsync(step.Method, parameters, session, within, cancellationToken).ConfigureAwait(false); }
         catch (BrowserException refused) when (step.Repeat == StepRepeat.Events && hub.Client.End is null)
         {
             // One event the browser does not know is no reason to have none.
