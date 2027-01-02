@@ -293,7 +293,6 @@ public sealed class InMemoryDatasetStore : IDatasetStore
                 GroundTruth = evalCase.GroundTruth,
                 Metadata = evalCase.Metadata,
                 Evaluators = evalCase.Evaluators,
-                ReportEvaluators = evalCase.ReportEvaluators,
             };
         }).ToList();
 
@@ -322,7 +321,6 @@ public sealed class InMemoryDatasetStore : IDatasetStore
             GroundTruth = evalCase.GroundTruth,
             Metadata = evalCase.Metadata,
             Evaluators = evalCase.Evaluators,
-            ReportEvaluators = evalCase.ReportEvaluators,
         };
 
     internal static string ComputeDatasetHash<TInput>(

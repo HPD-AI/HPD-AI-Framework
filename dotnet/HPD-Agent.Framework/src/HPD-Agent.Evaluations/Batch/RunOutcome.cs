@@ -39,6 +39,9 @@ public sealed record RunProblem(string Code, string Message)
     /// <summary>Decides whose fault <paramref name="error"/> is. The outermost environment error says so, if there is one.</summary>
     internal static (RunOutcome Outcome, RunProblem Problem) From(Exception error)
     {
+        if (error is CaseTimeoutException late)
+            return (late.ModelWasCalled ? RunOutcome.AgentFailed : RunOutcome.InfrastructureError, new(RunProblemCodes.CaseTimeout, late.Message));
+
         var (outcome, code) = Chain(error).OfType<AgentEnvironmentException>().FirstOrDefault() is { } environment
             ? (OutcomeOf(environment.Code), environment.Code)
             : Chain(error).Any(static inner => inner is ValidationException or AgentRunConfigurationException)
@@ -71,11 +74,22 @@ public sealed record RunProblem(string Code, string Message)
     }
 }
 
+/// <summary>A run took longer than <see cref="RunEvalsOptions.CaseTimeout"/>.</summary>
+internal sealed class CaseTimeoutException(TimeSpan limit, bool modelWasCalled) : Exception(
+    $"The run was not done within {limit}{(modelWasCalled ? "" : ", and the model was not called yet")}.")
+{
+    /// <summary>Before that the agent did nothing that could have taken the time.</summary>
+    internal bool ModelWasCalled => modelWasCalled;
+}
+
 /// <summary>The codes of a <see cref="RunProblem"/> that do not come from an environment.</summary>
 public static class RunProblemCodes
 {
     /// <summary>The run of the agent threw.</summary>
     public const string AgentFailed = "agent_failed";
+
+    /// <summary>The run took longer than <see cref="RunEvalsOptions.CaseTimeout"/>.</summary>
+    public const string CaseTimeout = "case_timeout";
 
     /// <summary><see cref="RunEvalsOptions{TInput}.PrepareCase"/> threw.</summary>
     public const string PrepareCaseFailed = "prepare_case_failed";

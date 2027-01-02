@@ -12,10 +12,10 @@ namespace HPD.Agent.Evaluations.Batch;
 /// </summary>
 public sealed class EvalEnvironment : IAsyncDisposable
 {
-    /// <summary>The agent that works in this environment. Null: the agent the batch was started with.</summary>
-    public HPD.Agent.AgentRuntime? Agent { get; init; }
+    /// <summary>The runtime of the agent that works in this environment. Null: the one the batch was started with.</summary>
+    public HPD.Agent.AgentRuntime? Runtime { get; init; }
 
-    /// <summary>Which of <see cref="Agent"/>'s agents to run. Null: <see cref="RunEvalsOptions.AgentId"/>.</summary>
+    /// <summary>Which of <see cref="Runtime"/>'s agents to run. Null: <see cref="RunEvalsOptions.AgentId"/>.</summary>
     public string? AgentId { get; init; }
 
     /// <summary>What to ask, when it depends on the environment (a path, an address). Null: the case's own input.</summary>

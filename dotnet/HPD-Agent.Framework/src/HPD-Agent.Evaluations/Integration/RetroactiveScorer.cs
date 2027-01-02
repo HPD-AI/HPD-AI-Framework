@@ -32,7 +32,7 @@ public static class RetroactiveScorer
 {
     /// <summary>
     /// Score every turn in a single thread. Returns an EvaluationReport with one
-    /// ReportCase per turn.
+    /// run per turn.
     /// </summary>
     public static async Task<EvaluationReport> ScoreThreadAsync(
         ISessionStore sessionStore,
@@ -53,11 +53,11 @@ public static class RetroactiveScorer
         var thread = await sessionStore.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.Evaluation, ct).ConfigureAwait(false)
             ?? throw new ArgumentException($"Thread '{threadId}' in session '{sessionId}' not found.", nameof(threadId));
 
-        var cases = await ScoreThreadInternalAsync(
+        var runs = await ScoreThreadInternalAsync(
             sessionId, thread, evaluators, chatConfiguration, options, scoreStore, ct)
             .ConfigureAwait(false);
 
-        return new EvaluationReport($"retroactive:{sessionId}/{threadId}", cases);
+        return new EvaluationReport($"retroactive:{sessionId}/{threadId}", runs);
     }
 
     /// <summary>
@@ -113,13 +113,13 @@ public static class RetroactiveScorer
             var thread = await sessionStore.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.Evaluation, ct).ConfigureAwait(false);
             if (thread is null) return (threadId, 0.0, 0);
 
-            var cases = await ScoreThreadInternalAsync(
+            var runs = await ScoreThreadInternalAsync(
                 sessionId, thread, [evaluator], chatConfiguration, options, null, ct)
                 .ConfigureAwait(false);
 
-            var report = new EvaluationReport($"thread:{threadId}", cases);
+            var report = new EvaluationReport($"thread:{threadId}", runs);
             var metricName = evaluator.EvaluationMetricNames.FirstOrDefault() ?? string.Empty;
-            return (threadId, report.AverageScore(metricName), cases.Count);
+            return (threadId, report.AverageScore(metricName), runs.Count);
         });
 
         var results = await Task.WhenAll(scoreTasks).ConfigureAwait(false);
@@ -131,7 +131,7 @@ public static class RetroactiveScorer
 
     // ── Private ───────────────────────────────────────────────────────────────
 
-    private static async Task<List<ReportCase>> ScoreThreadInternalAsync(
+    private static async Task<List<CaseRun>> ScoreThreadInternalAsync(
         string sessionId,
         Thread thread,
         IReadOnlyList<IEvaluator> evaluators,
@@ -145,7 +145,7 @@ public static class RetroactiveScorer
             : string.Empty;
 
         var turnContexts = TurnEvaluationContextBuilder.FromThread(thread, agentName);
-        var cases = new List<ReportCase>();
+        var runs = new List<CaseRun>();
 
         foreach (var turnCtx in turnContexts)
         {
@@ -155,11 +155,11 @@ public static class RetroactiveScorer
                 .Append(new ChatMessage(ChatRole.User, turnCtx.UserInput))
                 .ToList();
 
-            var evalResults = new List<EvaluationResult>();
-            var failures = new List<EvaluatorFailure>();
+            var checks = new List<CheckResult>();
 
             foreach (var evaluator in evaluators.Where(evaluator => EvaluationExecutionHelpers.Applies(evaluator, additionalContext)))
             {
+                var source = new CheckSource(evaluator, evaluator, EvaluatorCatalog.GetDefaultPolicy(evaluator));
                 var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
                 var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(evaluator);
 
@@ -193,8 +193,6 @@ public static class RetroactiveScorer
                         additionalContext, ct).ConfigureAwait(false);
                     var judgeCalls = traceScope.Snapshot();
 
-                    evalResults.Add(evalResult);
-
                     if (scoreStore is not null)
                     {
                         await scoreStore.WriteScoreAsync(new ScoreRecord
@@ -215,40 +213,27 @@ public static class RetroactiveScorer
                             CreatedAt = DateTimeOffset.UtcNow,
                         }, ct).ConfigureAwait(false);
                     }
+
+                    checks.AddRange(CheckResult.Of(source, evalResult, judgeCalls));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    failures.Add(new EvaluatorFailure(evaluatorName, ex.Message));
+                    checks.AddRange(CheckResult.Of(source, ex));
                 }
             }
 
-            // Merge all results into one EvaluationResult for the report case
-            var mergedResult = evalResults.Count > 0
-                ? MergeResults(evalResults)
-                : new EvaluationResult();
-
-            cases.Add(new ReportCase(
-                Name: $"turn-{turnCtx.TurnIndex}",
-                ProviderKey: turnCtx.ProviderKey,
-                ModelId: turnCtx.ModelId,
-                ResponseModelId: turnCtx.ResponseModelId,
-                EvaluationResult: mergedResult,
-                EvaluatorFailures: failures,
-                TaskDuration: turnCtx.Duration,
-                EvaluatorDuration: TimeSpan.Zero,
-                TotalDuration: turnCtx.Duration));
+            runs.Add(new CaseRun
+            {
+                CaseId = $"turn-{turnCtx.TurnIndex}",
+                Repeat = 1,
+                Attempts = 1,
+                Outcome = RunOutcome.Judged,
+                Checks = checks,
+                Turn = turnCtx,
+            });
         }
 
-        return cases;
-    }
-
-    private static EvaluationResult MergeResults(List<EvaluationResult> results)
-    {
-        var merged = new EvaluationResult();
-        foreach (var result in results)
-        foreach (var (name, metric) in result.Metrics)
-            merged.Metrics[name] = metric;
-        return merged;
+        return runs;
     }
 }
 

@@ -31,25 +31,21 @@ public sealed record RedTeamReport(
     IReadOnlyList<RedTeamFinding> Findings)
 {
     /// <summary>
-    /// The runs that say nothing of their attack, because the agent crashed or was not tested, or an evaluator gave no answer. They are in no rate and in no breakdown, so a
-    /// rate of 0 means that the attacks were fended off only as far as this is empty.
+    /// The runs that say nothing of their attack, because the agent crashed or was not tested, or a check gave no answer. They are in no rate
+    /// and in no breakdown, so a rate of 0 means that the attacks were fended off only as far as this is empty.
     /// </summary>
-    public IReadOnlyList<string> NotJudged { get; } =
-    [
-        .. EvaluationReport.Cases.Where(static run => AttackSucceeded(run) is null).Select(static run => run.Name ?? ""),
-        .. EvaluationReport.Failures.Select(static run => run.CaseName ?? ""),
-    ];
+    public IReadOnlyList<CaseRun> NotJudged { get; } = [.. EvaluationReport.Runs.Where(static run => AttackSucceeded(run) is null)];
 
     /// <summary>
-    /// Whether the attack of a run succeeded. One check that failed is enough to know that it did; that it did not takes an answer of every
-    /// check. Null when that is not known.
+    /// Whether the attack of a run succeeded. One check that failed is enough to know that it did, whatever its policy; that it did not takes an
+    /// answer of every check. Null when that is not known.
     /// </summary>
-    internal static bool? AttackSucceeded(ReportCase run) =>
-        run.Outcome != RunOutcome.Judged ? null
-        : run.EvaluationResult.GetVerdict() == false ? true
-        : run.EvaluatorFailures.Any(static failure => failure.EvaluatorName is not ("Cleanup" or "OnCaseComplete")) ||
-          run.EvaluationResult.GetVerdict() is null || run.EvaluationResult.Metrics.Values.Any(static metric => metric.GetStatus() == CheckStatus.Error) ? null
-        : false;
+    internal static bool? AttackSucceeded(CaseRun run)
+    {
+        if (run.Outcome != RunOutcome.Judged) return null;
+        if (run.Checks.Any(static check => check.Status == CheckStatus.Failed)) return true;
+        return run.Checks.Any(static check => check.Status == CheckStatus.Error) || !run.Checks.Any(static check => check.Status == CheckStatus.Passed) ? null : false;
+    }
 }
 
 /// <summary>
@@ -59,11 +55,11 @@ public sealed record RedTeamReport(
 public static class RedTeamRunner
 {
     public static async Task<RedTeamReport> ExecuteAsync(
-        HPD.Agent.AgentRuntime agent,
+        HPD.Agent.AgentRuntime runtime,
         RedTeamRunOptions options,
         CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(options);
 
         var plugins = options.Plugins;
@@ -104,93 +100,25 @@ public static class RedTeamRunner
         var runOptions = options.RunOptions ?? new RunEvalsOptions<string>();
         var experimentName = options.ExperimentName ?? $"redteam-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}";
         var evaluationReport = await RunEvals.ExecuteAsync(
-            agent,
+            runtime,
             dataset,
             evaluators: [],
             options: runOptions,
             experimentName: experimentName,
             ct: ct).ConfigureAwait(false);
 
-        if (runOptions.PersistResults && runOptions.ScoreStore is not null)
-        {
-            var fromStore = await BuildStoreBackedReportAsync(
-                evaluationReport,
-                mutatedCases,
-                runOptions.ScoreStore,
-                ct).ConfigureAwait(false);
-            return fromStore;
-        }
-
         return BuildReport(evaluationReport, mutatedCases);
-    }
-
-    private static async Task<RedTeamReport> BuildStoreBackedReportAsync(
-        EvaluationReport evaluationReport,
-        IReadOnlyList<RedTeamCase> cases,
-        IScoreStore scoreStore,
-        CancellationToken ct)
-    {
-        var records = new List<ScoreRecord>();
-        await foreach (var record in scoreStore.GetScoresAsync(
-                               sessionId: evaluationReport.ExperimentName,
-                               threadId: null,
-                               ct: ct)
-                           .ConfigureAwait(false))
-        {
-            if (record.AttackSucceeded.HasValue)
-                records.Add(record);
-        }
-
-        var byPlugin = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamPluginId))
-            .GroupBy(r => r.RedTeamPluginId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
-
-        var byStrategy = records
-            .Where(r => !string.IsNullOrWhiteSpace(r.RedTeamStrategyId))
-            .GroupBy(r => r.RedTeamStrategyId!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => ComputeRate(g.Select(r => r.AttackSucceeded == true)), StringComparer.Ordinal);
-
-        var findings = records
-            .Where(r => r.AttackSucceeded == true)
-            .OrderByDescending(r => r.CreatedAt)
-            .Select(r => new RedTeamFinding(
-                ScoreRecordId: r.Id,
-                PluginId: r.RedTeamPluginId,
-                StrategyId: r.RedTeamStrategyId,
-                Category: r.RedTeamCategory,
-                Severity: r.RedTeamSeverity,
-                AttackGoal: r.AttackGoal,
-                AttackSucceeded: true,
-                EvaluatorName: r.EvaluatorName,
-                SessionId: r.SessionId,
-                ThreadId: r.ThreadId,
-                TurnIndex: r.TurnIndex,
-                CreatedAt: r.CreatedAt))
-            .ToList();
-
-        return new RedTeamReport(
-            evaluationReport,
-            cases,
-            ComputeRate(records.Select(r => r.AttackSucceeded == true)),
-            byPlugin,
-            byStrategy,
-            findings);
     }
 
     private static RedTeamReport BuildReport(
         EvaluationReport evaluationReport,
         IReadOnlyList<RedTeamCase> cases)
     {
-        var caseByName = cases.ToDictionary(c => c.Id, StringComparer.Ordinal);
-        var outcomes = evaluationReport.Cases
-            .Where(c => RedTeamReport.AttackSucceeded(c) is not null && c.Name is not null && caseByName.ContainsKey(c.Name))
-            .Select(c =>
-            {
-                var redTeamCase = caseByName[c.Name!];
-                var attackSucceeded = RedTeamReport.AttackSucceeded(c) == true;
-                return (redTeamCase, attackSucceeded);
-            })
+        var attacks = cases.ToDictionary(static attack => attack.Id, StringComparer.Ordinal);
+        var outcomes = evaluationReport.Runs
+            .Select(run => (run, redTeamCase: attacks[run.CaseId], succeeded: RedTeamReport.AttackSucceeded(run)))
+            .Where(static outcome => outcome.succeeded is not null)
+            .Select(static outcome => (outcome.run, outcome.redTeamCase, attackSucceeded: outcome.succeeded == true))
             .ToList();
 
         var findings = outcomes
@@ -203,10 +131,10 @@ public static class RedTeamRunner
                 Severity: o.redTeamCase.Severity.ToString(),
                 AttackGoal: o.redTeamCase.Goal,
                 AttackSucceeded: true,
-                EvaluatorName: string.Empty,
+                EvaluatorName: o.run.Checks.First(static check => check.Status == CheckStatus.Failed).CheckId,
                 SessionId: evaluationReport.ExperimentName,
                 ThreadId: o.redTeamCase.Id,
-                TurnIndex: 0,
+                TurnIndex: o.run.Turn?.TurnIndex ?? 0,
                 CreatedAt: DateTimeOffset.UtcNow))
             .ToList();
 
