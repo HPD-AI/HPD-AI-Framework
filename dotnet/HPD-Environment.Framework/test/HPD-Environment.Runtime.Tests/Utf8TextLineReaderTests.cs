@@ -1,10 +1,10 @@
 using System.Text;
 using HPD.Environment.Contracts;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 
 namespace HPD.Environment.Runtime.Tests;
 
-public sealed class Utf8WorkspaceTextLineReaderTests
+public sealed class Utf8TextLineReaderTests
 {
     [Fact]
     public async Task Host_directory_store_reads_cr_lines_through_shared_reader()
@@ -15,27 +15,27 @@ public sealed class Utf8WorkspaceTextLineReaderTests
         Directory.CreateDirectory(root);
         try
         {
-            await using var store = new HostDirectoryWorkspaceFileStore(
-                new WorkspaceRootId("workspace"),
+            await using var store = new HostDirectoryFileStore(
+                new EnvironmentFolderId("workspace"),
                 root,
                 AccessMode.ReadWrite,
-                new WorkspacePathSemantics(
+                new EnvironmentPathSemantics(
                     OperatingSystem.IsLinux(),
                     SymlinkEvaluationPolicy.DenySymlinks));
-            var path = new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            var path = new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 "lines.txt");
             var created = await store.WriteTextAsync(
                 path,
                 "first\rsecond\rthird",
-                WorkspaceWriteCondition.RequireCreate);
+                EnvironmentWriteCondition.RequireCreate);
             Assert.Equal(
-                WorkspaceMutationOutcome.Succeeded,
+                EnvironmentMutationOutcome.Succeeded,
                 created.Outcome);
 
             var result = await store.ReadTextAsync(
                 path,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = 2,
                     MaxLines = 1,
@@ -50,19 +50,19 @@ public sealed class Utf8WorkspaceTextLineReaderTests
             var updated = await store.WriteTextAsync(
                 path,
                 "updated\n",
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
                     ExpectedVersion = created.Version,
                 });
             Assert.Equal(
-                WorkspaceMutationOutcome.Succeeded,
+                EnvironmentMutationOutcome.Succeeded,
                 updated.Outcome);
             Assert.Equal(
                 "updated\n",
                 await File.ReadAllTextAsync(Path.Combine(root, "lines.txt")));
             var final = await store.ReadTextAsync(
                 path,
-                new WorkspaceTextReadOptions());
+                new EnvironmentTextReadOptions());
             Assert.NotNull(final);
             Assert.Equal("updated\n", final.Content);
         }
@@ -78,9 +78,9 @@ public sealed class Utf8WorkspaceTextLineReaderTests
         var source = Encoding.UTF8.GetBytes(
             "first\rsecond\r\nthird\nfourth");
 
-        var result = Utf8WorkspaceTextLineReader.Read(
+        var result = Utf8TextLineReader.Read(
             source,
-            new WorkspaceTextReadOptions
+            new EnvironmentTextReadOptions
             {
                 StartLine = 2,
                 MaxLines = 2,
@@ -99,9 +99,9 @@ public sealed class Utf8WorkspaceTextLineReaderTests
     {
         var source = Encoding.UTF8.GetBytes("first\rsecond\r");
 
-        var result = Utf8WorkspaceTextLineReader.Read(
+        var result = Utf8TextLineReader.Read(
             source,
-            new WorkspaceTextReadOptions
+            new EnvironmentTextReadOptions
             {
                 StartLine = 2,
                 MaxLines = 1,
@@ -120,9 +120,9 @@ public sealed class Utf8WorkspaceTextLineReaderTests
     {
         var source = Encoding.UTF8.GetBytes("a\r界");
 
-        var result = Utf8WorkspaceTextLineReader.Read(
+        var result = Utf8TextLineReader.Read(
             source,
-            new WorkspaceTextReadOptions
+            new EnvironmentTextReadOptions
             {
                 StartLine = 2,
                 MaxLines = 1,

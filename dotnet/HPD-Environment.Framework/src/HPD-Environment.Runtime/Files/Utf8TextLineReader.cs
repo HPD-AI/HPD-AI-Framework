@@ -2,25 +2,25 @@ using System.Globalization;
 using System.Text;
 using HPD.Environment.Contracts;
 
-namespace HPD.Environment.Runtime.Workspaces;
+namespace HPD.Environment.Runtime.Files;
 
-internal readonly record struct Utf8WorkspaceTextReadResult(
+internal readonly record struct Utf8TextReadResult(
     string Content,
     long StartLine,
     long EndLine,
     long TotalLines,
     bool Truncated);
 
-internal static class Utf8WorkspaceTextLineReader
+internal static class Utf8TextLineReader
 {
     internal const int MaxSourceBytes = 64 * 1024 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    public static Utf8WorkspaceTextReadResult Read(
+    public static Utf8TextReadResult Read(
         ReadOnlySpan<byte> source,
-        WorkspaceTextReadOptions options)
+        EnvironmentTextReadOptions options)
     {
         if (source.Length > MaxSourceBytes)
         {
@@ -39,7 +39,7 @@ internal static class Utf8WorkspaceTextLineReader
         var totalLines = CountLines(source);
         if (totalLines == 0 || options.StartLine > totalLines)
         {
-            return new Utf8WorkspaceTextReadResult(
+            return new Utf8TextReadResult(
                 string.Empty,
                 options.StartLine,
                 options.StartLine - 1,
@@ -74,7 +74,7 @@ internal static class Utf8WorkspaceTextLineReader
             : Math.Min(
                 totalLines,
                 options.StartLine + linesRead - 1);
-        return new Utf8WorkspaceTextReadResult(
+        return new Utf8TextReadResult(
             content,
             options.StartLine,
             endLine,

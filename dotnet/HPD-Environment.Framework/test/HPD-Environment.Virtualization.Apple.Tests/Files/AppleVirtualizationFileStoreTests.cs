@@ -1,12 +1,12 @@
-namespace HPD.Environment.Virtualization.Apple.Tests.Workspaces;
+namespace HPD.Environment.Virtualization.Apple.Tests.Files;
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using FluentAssertions;
 using HPD.Environment.Contracts;
-using HPD.Environment.Runtime.Workspaces;
-using HPD.Environment.Virtualization.Apple.Workspaces;
+using HPD.Environment.Runtime.Files;
+using HPD.Environment.Virtualization.Apple.Files;
 using Xunit;
 
 public sealed class AppleVirtualizationWorkspaceFileStoreTests
@@ -40,44 +40,44 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
             return;
         }
         await using var store =
-            new ProcessWorkspaceFileStore(
-                new WorkspaceRootId("workspace"),
+            new ProcessFileStore(
+                new EnvironmentFolderId("workspace"),
                 _root,
                 AccessMode.ReadWrite,
-                new WorkspacePathSemantics(
+                new EnvironmentPathSemantics(
                     true,
                     SymlinkEvaluationPolicy.DenySymlinks),
                 new LocalShellProcessProvider(),
                 UnitHandle(),
                 "AppleVirtualization");
-        var logical = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var logical = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             "src/file.txt");
-        WorkspaceMutationResult write =
+        EnvironmentMutationResult write =
             await store.WriteTextAsync(
                 logical,
                 "guest line\nneedle\n",
-                WorkspaceWriteCondition.RequireCreate);
+                EnvironmentWriteCondition.RequireCreate);
         write.Outcome.Should().Be(
-            WorkspaceMutationOutcome.Succeeded);
+            EnvironmentMutationOutcome.Succeeded);
         (await File.ReadAllTextAsync(
             Path.Combine(_root, "src", "file.txt")))
             .Should().Be("guest line\nneedle\n");
         store.ToExecutionPath(logical).Value
             .Should().Be(_root + "/src/file.txt");
 
-        WorkspaceTextSnapshot text =
+        EnvironmentTextSnapshot text =
             (await store.ReadTextAsync(
                 logical,
-                new WorkspaceTextReadOptions()))!;
+                new EnvironmentTextReadOptions()))!;
         text.Content.Should().Be("guest line\nneedle\n");
         text.TotalLines.Should().Be(2);
         text.Version.ContentDigest.Should().NotBeNull();
 
-        WorkspaceBinarySnapshot binary =
+        EnvironmentBinarySnapshot binary =
             (await store.ReadBytesAsync(
                 logical,
-                new WorkspaceByteReadOptions
+                new EnvironmentByteReadOptions
                 {
                     Offset = 6,
                     MaxBytes = 4,
@@ -85,12 +85,12 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         Encoding.UTF8.GetString(binary.Content.Span)
             .Should().Be("line");
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await store.ListAsync(
-                new WorkspacePath(
-                    new WorkspaceRootId("workspace"),
+                new EnvironmentPath(
+                    new EnvironmentFolderId("workspace"),
                     string.Empty),
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     GlobPattern = "src/*.txt",
@@ -98,12 +98,12 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         listing.Entries.Should().ContainSingle(entry =>
             entry.Path == logical);
 
-        WorkspaceSearchResultSet search =
+        EnvironmentSearchResultSet search =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
-                    Root = new WorkspacePath(
-                        new WorkspaceRootId("workspace"),
+                    Root = new EnvironmentPath(
+                        new EnvironmentFolderId("workspace"),
                         "src"),
                     Query = "needle",
                 });
@@ -111,20 +111,20 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         search.Results[0].Path.Should().Be(logical);
         search.Results[0].Line.Should().Be(2);
 
-        WorkspaceMutationResult stale =
+        EnvironmentMutationResult stale =
             await store.WriteTextAsync(
                 logical,
                 "stale",
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
-                    ExpectedVersion = new WorkspaceContentVersion(
+                    ExpectedVersion = new EnvironmentContentVersion(
                         null,
                         new Digest("sha256", "not-current"),
                         null,
                         default),
                 });
         stale.Outcome.Should().Be(
-            WorkspaceMutationOutcome.Stale);
+            EnvironmentMutationOutcome.Stale);
     }
 
     [Fact]
@@ -158,45 +158,45 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
             Path.Combine(_root, ".hidden.txt"),
             "needle\n");
         await using var store =
-            new ProcessWorkspaceFileStore(
-                new WorkspaceRootId("workspace"),
+            new ProcessFileStore(
+                new EnvironmentFolderId("workspace"),
                 _root,
                 AccessMode.ReadOnly,
-                new WorkspacePathSemantics(
+                new EnvironmentPathSemantics(
                     true,
                     SymlinkEvaluationPolicy.DenySymlinks),
                 new LocalShellProcessProvider(),
                 UnitHandle(),
                 "AppleVirtualization");
-        var root = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var root = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             string.Empty);
 
-        WorkspaceSearchResultSet files =
+        EnvironmentSearchResultSet files =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
                     OutputMode =
-                        WorkspaceSearchOutputMode.FilesWithMatches,
+                        EnvironmentSearchOutputMode.FilesWithMatches,
                 });
         files.Files.Should().BeEquivalentTo(new[]
         {
-            new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 "src/file.txt"),
-            new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 "src/nested/deep.txt"),
-            new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 "src/second.txt"),
         });
 
-        WorkspaceSearchResultSet context =
+        EnvironmentSearchResultSet context =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
@@ -209,9 +209,9 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         context.Results[0].ContextLines.Select(line => line.Text)
             .Should().Equal("before", "other");
 
-        WorkspaceSearchResultSet multiline =
+        EnvironmentSearchResultSet multiline =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = @"alpha\s+other",
@@ -221,17 +221,17 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
                 });
         multiline.Results.Should().ContainSingle();
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await store.ListAsync(
                 root,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     GlobPattern = "**/*.txt",
                     MaxDepth = 2,
                     MaxEntries = 1,
                 });
-        listing.Status.Should().Be(WorkspaceListStatus.Truncated);
+        listing.Status.Should().Be(EnvironmentListStatus.Truncated);
         listing.Entries.Should().ContainSingle();
     }
 
@@ -256,24 +256,24 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
             Path.Combine(_root, "src", "ignored", "hidden.txt"),
             "needle\n");
         await using var store =
-            new ProcessWorkspaceFileStore(
-                new WorkspaceRootId("workspace"),
+            new ProcessFileStore(
+                new EnvironmentFolderId("workspace"),
                 _root,
                 AccessMode.ReadOnly,
-                new WorkspacePathSemantics(
+                new EnvironmentPathSemantics(
                     true,
                     SymlinkEvaluationPolicy.DenySymlinks),
                 new LocalShellProcessProvider(),
                 UnitHandle(),
                 "AppleVirtualization",
                 enableRipgrep: false);
-        var root = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var root = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             string.Empty);
 
-        WorkspaceSearchResultSet context =
+        EnvironmentSearchResultSet context =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
@@ -285,9 +285,9 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
             .Select(line => line.Text)
             .Should().Equal("before", "other");
 
-        WorkspaceSearchResultSet multiline =
+        EnvironmentSearchResultSet multiline =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = @"alpha\s+other",
@@ -297,13 +297,13 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         multiline.Results.Should().ContainSingle();
         multiline.Results[0].LineText.Should().Contain("other");
 
-        WorkspaceSearchResultSet counts =
+        EnvironmentSearchResultSet counts =
             await store.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
-                    OutputMode = WorkspaceSearchOutputMode.Count,
+                    OutputMode = EnvironmentSearchOutputMode.Count,
                 });
         counts.Counts.Should().ContainSingle();
         counts.Counts[0].Count.Should().Be(1);

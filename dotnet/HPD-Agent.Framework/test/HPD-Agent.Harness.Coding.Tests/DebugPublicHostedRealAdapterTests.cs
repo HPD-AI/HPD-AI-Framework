@@ -48,7 +48,7 @@ public sealed class DebugPublicHostedRealAdapterTests
                     ProjectPath: project,
                     TargetFramework: FixtureTargetFramework),
                 AdapterId: "netcoredbg",
-                WorkspacePath: workspaceRoot,
+                EnvironmentPath: workspaceRoot,
                 InitialConfiguration: new DebugInitialConfigurationInput(
                     ExceptionBreakpoints:
                     [
@@ -92,7 +92,7 @@ public sealed class DebugPublicHostedRealAdapterTests
             new LaunchDebugOperation(
                 new ExecutableDebugTarget(output),
                 AdapterId: "netcoredbg",
-                WorkspacePath: workspaceRoot),
+                EnvironmentPath: workspaceRoot),
             fixture.Context(
                 "test-artifact-public",
                 "launch",
@@ -122,7 +122,7 @@ public sealed class DebugPublicHostedRealAdapterTests
                 ProjectPath: project,
                 TargetFramework: FixtureTargetFramework),
             AdapterId: "netcoredbg",
-            WorkspacePath: workspaceRoot,
+            EnvironmentPath: workspaceRoot,
             StopOnEntry: false,
             InitialConfiguration: new DebugInitialConfigurationInput(
                 FunctionBreakpoints:
@@ -818,7 +818,7 @@ public sealed class DebugPublicHostedRealAdapterTests
                 Filter: filter,
                 TargetFramework: FixtureTargetFramework),
             AdapterId: "netcoredbg",
-            WorkspacePath: FixtureWorkspace(project),
+            EnvironmentPath: FixtureWorkspace(project),
             StopOnEntry: true,
             InitialConfiguration: initialConfiguration);
 

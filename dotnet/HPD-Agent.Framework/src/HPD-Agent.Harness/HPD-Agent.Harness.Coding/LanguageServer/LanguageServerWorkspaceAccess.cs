@@ -11,18 +11,18 @@ namespace HPDOS.ToolHarnesses.Middleware;
 /// </summary>
 internal static class LanguageServerWorkspaceAccess
 {
-    public static WorkspacePath ResolvePath(
+    public static EnvironmentPath ResolvePath(
         RuntimeWorkspaceBinding workspace,
         string path) =>
         workspace.Paths.TryFromExecutionPath(
-            new WorkspaceExecutionPath(path)) ??
+            new EnvironmentExecutionPath(path)) ??
         HPD.Agent.ToolHarness.Coding.CodingWorkspacePathAccess.Resolve(
             workspace,
             path);
 
-    public static WorkspacePath ResolveRelative(
+    public static EnvironmentPath ResolveRelative(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+        EnvironmentPath directory,
         string path)
     {
         if (Path.IsPathRooted(path) || path.StartsWith('@'))
@@ -51,36 +51,36 @@ internal static class LanguageServerWorkspaceAccess
             }
             segments.Add(segment);
         }
-        return new WorkspacePath(
+        return new EnvironmentPath(
             directory.RootId,
             string.Join('/', segments));
     }
 
-    public static async ValueTask<WorkspacePath> ResolveDirectoryAsync(
+    public static async ValueTask<EnvironmentPath> ResolveDirectoryAsync(
         RuntimeWorkspaceBinding workspace,
         string path,
         CancellationToken cancellationToken)
     {
-        WorkspacePath resolved = ResolvePath(workspace, path);
+        EnvironmentPath resolved = ResolvePath(workspace, path);
         return await workspace.Files.GetInfoAsync(
                 resolved,
                 cancellationToken).ConfigureAwait(false) is
-            { Kind: WorkspaceEntryKind.File }
+            { Kind: EnvironmentEntryKind.File }
                 ? Parent(resolved) ??
-                    new WorkspacePath(
+                    new EnvironmentPath(
                         resolved.RootId,
                         string.Empty)
                 : resolved;
     }
 
-    public static async ValueTask<WorkspacePath?> ResolveAsync(
+    public static async ValueTask<EnvironmentPath?> ResolveAsync(
         RuntimeWorkspaceBinding workspace,
         string path,
         CancellationToken cancellationToken)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(path)) ??
+                new EnvironmentExecutionPath(path)) ??
             HPD.Agent.ToolHarness.Coding.CodingWorkspacePathAccess.Resolve(
                 workspace,
                 path);
@@ -93,7 +93,7 @@ internal static class LanguageServerWorkspaceAccess
 
     public static async ValueTask<bool> MarkerExistsAsync(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+        EnvironmentPath directory,
         string marker,
         CancellationToken cancellationToken)
     {
@@ -110,7 +110,7 @@ internal static class LanguageServerWorkspaceAccess
 
         if (!marker.Contains('*') && !marker.Contains('?'))
         {
-            WorkspacePath candidate =
+            EnvironmentPath candidate =
                 ResolveRelative(
                     workspace,
                     directory,
@@ -120,10 +120,10 @@ internal static class LanguageServerWorkspaceAccess
                     cancellationToken).ConfigureAwait(false) is not null;
         }
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await workspace.Files.ListAsync(
                 directory,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = false,
                     MaxEntries = 256,
@@ -145,14 +145,14 @@ internal static class LanguageServerWorkspaceAccess
         });
     }
 
-    public static WorkspacePath? Parent(WorkspacePath path)
+    public static EnvironmentPath? Parent(EnvironmentPath path)
     {
         if (path.RelativePath.Length == 0)
         {
             return null;
         }
         int separator = path.RelativePath.LastIndexOf('/');
-        return new WorkspacePath(
+        return new EnvironmentPath(
             path.RootId,
             separator < 0
                 ? string.Empty
@@ -161,6 +161,6 @@ internal static class LanguageServerWorkspaceAccess
 
     public static string ToExecutionPath(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath path) =>
+        EnvironmentPath path) =>
         workspace.Paths.ToExecutionPath(path).Value;
 }

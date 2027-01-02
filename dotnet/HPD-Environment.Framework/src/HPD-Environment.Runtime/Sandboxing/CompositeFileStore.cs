@@ -2,49 +2,49 @@ namespace HPD.Environment.Runtime;
 
 using HPD.Environment.Contracts;
 
-/// <summary>Associates one session workspace root with its provider attachment.</summary>
+/// <summary>Associates one session folder with its provider attachment.</summary>
 internal sealed record WorkspaceFileStoreRegistration(
-    WorkspaceRootId RootId,
-    WorkspaceFileStoreAttachment Attachment);
+    EnvironmentFolderId RootId,
+    EnvironmentFileStoreAttachment Attachment);
 
 /// <summary>Routes logical file operations to the attachment for their root.</summary>
-internal sealed class CompositeWorkspaceFileStore(
+internal sealed class CompositeFileStore(
     IReadOnlyList<WorkspaceFileStoreRegistration> registrations)
-    : IWorkspaceFileStore
+    : IEnvironmentFileStore
 {
     private readonly IReadOnlyDictionary<
-        WorkspaceRootId,
+        EnvironmentFolderId,
         WorkspaceFileStoreRegistration> _byRoot =
         registrations.ToDictionary(
             registration => registration.RootId);
 
-    public ValueTask<WorkspaceFileInfo?> GetInfoAsync(
-        WorkspacePath path,
+    public ValueTask<EnvironmentFileInfo?> GetInfoAsync(
+        EnvironmentPath path,
         CancellationToken cancellationToken = default) =>
         Resolve(path).GetInfoAsync(path, cancellationToken);
 
-    public ValueTask<WorkspaceTextSnapshot?> ReadTextAsync(
-        WorkspacePath path,
-        WorkspaceTextReadOptions options,
+    public ValueTask<EnvironmentTextSnapshot?> ReadTextAsync(
+        EnvironmentPath path,
+        EnvironmentTextReadOptions options,
         CancellationToken cancellationToken = default) =>
         Resolve(path).ReadTextAsync(
             path,
             options,
             cancellationToken);
 
-    public ValueTask<WorkspaceBinarySnapshot?> ReadBytesAsync(
-        WorkspacePath path,
-        WorkspaceByteReadOptions options,
+    public ValueTask<EnvironmentBinarySnapshot?> ReadBytesAsync(
+        EnvironmentPath path,
+        EnvironmentByteReadOptions options,
         CancellationToken cancellationToken = default) =>
         Resolve(path).ReadBytesAsync(
             path,
             options,
             cancellationToken);
 
-    public ValueTask<WorkspaceMutationResult> WriteTextAsync(
-        WorkspacePath path,
+    public ValueTask<EnvironmentMutationResult> WriteTextAsync(
+        EnvironmentPath path,
         string content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default) =>
         Resolve(path).WriteTextAsync(
             path,
@@ -52,10 +52,10 @@ internal sealed class CompositeWorkspaceFileStore(
             condition,
             cancellationToken);
 
-    public ValueTask<WorkspaceMutationResult> WriteBytesAsync(
-        WorkspacePath path,
+    public ValueTask<EnvironmentMutationResult> WriteBytesAsync(
+        EnvironmentPath path,
         ReadOnlyMemory<byte> content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default) =>
         Resolve(path).WriteBytesAsync(
             path,
@@ -63,9 +63,9 @@ internal sealed class CompositeWorkspaceFileStore(
             condition,
             cancellationToken);
 
-    public ValueTask<WorkspaceMutationResult> DeleteAsync(
-        WorkspacePath path,
-        WorkspaceWriteCondition condition,
+    public ValueTask<EnvironmentMutationResult> DeleteAsync(
+        EnvironmentPath path,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default) =>
         Resolve(path).DeleteAsync(
             path,
@@ -73,59 +73,59 @@ internal sealed class CompositeWorkspaceFileStore(
             cancellationToken);
 
     public ValueTask CreateDirectoryAsync(
-        WorkspacePath path,
+        EnvironmentPath path,
         CancellationToken cancellationToken = default) =>
         Resolve(path).CreateDirectoryAsync(
             path,
             cancellationToken);
 
-    public ValueTask<WorkspaceListResultSet> ListAsync(
-        WorkspacePath directory,
-        WorkspaceListOptions options,
+    public ValueTask<EnvironmentListResultSet> ListAsync(
+        EnvironmentPath directory,
+        EnvironmentListOptions options,
         CancellationToken cancellationToken = default) =>
         Resolve(directory).ListAsync(
             directory,
             options,
             cancellationToken);
 
-    public ValueTask<WorkspaceSearchResultSet> SearchTextAsync(
-        WorkspaceSearchRequest request,
+    public ValueTask<EnvironmentSearchResultSet> SearchTextAsync(
+        EnvironmentSearchRequest request,
         CancellationToken cancellationToken = default) =>
         Resolve(request.Root).SearchTextAsync(
             request,
             cancellationToken);
 
-    private IWorkspaceFileStore Resolve(WorkspacePath path) =>
+    private IEnvironmentFileStore Resolve(EnvironmentPath path) =>
         (_byRoot.TryGetValue(path.RootId, out var registration)
             ? registration
             : throw new UnauthorizedAccessException(
-                $"Workspace root '{path.RootId.Value}' is not available in this session."))
+                $"Folder '{path.RootId.Value}' is not available in this session."))
         .Attachment.Files;
 }
 
 /// <summary>Routes trusted execution-path mapping across all session roots.</summary>
-internal sealed class CompositeWorkspacePathMapper(
+internal sealed class CompositePathMapper(
     IReadOnlyList<WorkspaceFileStoreRegistration> registrations)
-    : IWorkspacePathMapper
+    : IEnvironmentPathMapper
 {
     private readonly IReadOnlyDictionary<
-        WorkspaceRootId,
+        EnvironmentFolderId,
         WorkspaceFileStoreRegistration> _byRoot =
         registrations.ToDictionary(
             registration => registration.RootId);
     private readonly IReadOnlyList<WorkspaceFileStoreRegistration>
         _registrations = registrations;
 
-    public WorkspaceExecutionPath ToExecutionPath(
-        WorkspacePath path) =>
+    public EnvironmentExecutionPath ToExecutionPath(
+        EnvironmentPath path) =>
         (_byRoot.TryGetValue(path.RootId, out var registration)
             ? registration
             : throw new UnauthorizedAccessException(
-                $"Workspace root '{path.RootId.Value}' is not available in this session."))
+                $"Folder '{path.RootId.Value}' is not available in this session."))
         .Attachment.Paths.ToExecutionPath(path);
 
-    public WorkspacePath? TryFromExecutionPath(
-        WorkspaceExecutionPath path)
+    public EnvironmentPath? TryFromExecutionPath(
+        EnvironmentExecutionPath path)
     {
         foreach (WorkspaceFileStoreRegistration registration in
                  _registrations)
@@ -139,14 +139,14 @@ internal sealed class CompositeWorkspacePathMapper(
         return null;
     }
 
-    public Uri ToExecutionFileUri(WorkspacePath path) =>
+    public Uri ToExecutionFileUri(EnvironmentPath path) =>
         (_byRoot.TryGetValue(path.RootId, out var registration)
             ? registration
             : throw new UnauthorizedAccessException(
-                $"Workspace root '{path.RootId.Value}' is not available in this session."))
+                $"Folder '{path.RootId.Value}' is not available in this session."))
         .Attachment.Paths.ToExecutionFileUri(path);
 
-    public WorkspacePath? TryFromExecutionFileUri(Uri uri)
+    public EnvironmentPath? TryFromExecutionFileUri(Uri uri)
     {
         foreach (WorkspaceFileStoreRegistration registration in
                  _registrations)

@@ -20,8 +20,8 @@ public sealed partial class DockerContainersProviderModule
         if (_options.SandboxImage is not { Length: > 0 } image)
             throw new SandboxRequestException(SandboxErrorCodes.RequestInvalid, $"The container of the sandboxes needs a {nameof(_options.SandboxImage)}.");
 
-        var isolation = SandboxRules.WithFolders(request.Isolation, shared.Folders.Select(folder => folder.Path), request.Workspaces, "container");
-        var workspaces = request.Workspaces.Select(workspace => workspace with
+        var isolation = SandboxRules.WithFolders(request.Isolation, shared.Folders.Select(folder => folder.Path), request.Folders, "container");
+        var workspaces = request.Folders.Select(workspace => workspace with
         {
             Source = workspace.CopyInOut
                 ? new ContentSelector
@@ -30,7 +30,7 @@ public sealed partial class DockerContainersProviderModule
                     ProviderSource = new ProviderSourceSelection(Descriptor.Id, $"copy:{workspace.Root.Id.Value}"),
                 }
                 : workspace.Source,
-            Root = workspace.Root with { PathSemantics = new WorkspacePathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
+            Root = workspace.Root with { PathSemantics = new EnvironmentPathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
             SecurityPolicy = workspace.SecurityPolicy with { ReadOnlyEnforcement = ReadOnlyEnforcementPolicy.GuestEnforced },
         }).ToArray();
         var options = new DockerContainersSandboxUnitOptions
@@ -49,7 +49,7 @@ public sealed partial class DockerContainersProviderModule
             LifecyclePolicy = request.Lifecycle,
         }, SandboxEnforcementLocation.Container)
         {
-            Workspaces = workspaces,
+            Folders = workspaces,
             Isolation = isolation,
             CreateUnit = host => new ExecutionUnitSpec
             {

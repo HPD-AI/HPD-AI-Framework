@@ -1,22 +1,22 @@
 namespace HPD.Environment.HostProcess;
 
 using HPD.Environment.Contracts;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 
 /// <summary>
 /// Opens Host Process workspace operations over one already-authorized host
 /// directory. The execution path must equal the source path because Host
 /// Process cannot remap content.
 /// </summary>
-internal sealed class HostProcessWorkspaceFileStoreProvider(
+internal sealed class HostProcessFileStoreProvider(
     IProcessProvider processProvider)
-    : IWorkspaceFileStoreProvider
+    : IEnvironmentFileStoreProvider
 {
     public ProviderId ProviderId =>
         HostProcessProviderDescriptor.ProviderId;
 
-    public ValueTask<WorkspaceFileStoreAttachment> OpenAsync(
-        WorkspaceFileStoreSpec spec,
+    public ValueTask<EnvironmentFileStoreAttachment> OpenAsync(
+        EnvironmentFileStoreSpec spec,
         TargetHandle<ExecutionUnit>? unit,
         CancellationToken cancellationToken = default)
     {
@@ -69,16 +69,16 @@ internal sealed class HostProcessWorkspaceFileStoreProvider(
                 "Host Process cannot remap a workspace to a different execution path; source and destination must match.");
         }
 
-        var store = new HostDirectoryWorkspaceFileStore(
+        var store = new HostDirectoryFileStore(
             spec.RootId,
             sourcePath,
             spec.Access,
             spec.PathSemantics,
-            new ProcessWorkspaceRipgrepExecutor(
+            new ProcessRipgrepExecutor(
                 processProvider,
                 unit.Value,
                 sourcePath));
-        return ValueTask.FromResult(new WorkspaceFileStoreAttachment
+        return ValueTask.FromResult(new EnvironmentFileStoreAttachment
         {
             Files = store,
             Paths = store,

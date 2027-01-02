@@ -42,7 +42,7 @@ public partial class CodingToolHarness
                     "No Environment workspace binding is available for EditFile.");
             }
 
-            WorkspacePath logical =
+            EnvironmentPath logical =
                 CodingWorkspacePathAccess.Resolve(workspace, path);
             resolvedDisplayPath =
                 CodingWorkspacePathAccess.Display(workspace, logical);
@@ -82,14 +82,14 @@ public partial class CodingToolHarness
 
     private async Task<string> EditWorkspaceFileAsync(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath logical,
+        EnvironmentPath logical,
         string displayPath,
         IReadOnlyList<FileEditReplacement> edits,
         EditFileConfig editConfig,
         FileMutationConfig mutationConfig,
         FunctionExecutionContext context)
     {
-        WorkspaceRootBinding root =
+        EnvironmentFolder root =
             CodingWorkspacePathAccess.GetRoot(workspace, logical);
         if (root.Access == AccessMode.ReadOnly)
         {

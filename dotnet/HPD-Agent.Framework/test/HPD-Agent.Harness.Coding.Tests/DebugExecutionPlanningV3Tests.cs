@@ -345,8 +345,8 @@ public sealed class DebugExecutionPlanningV3Tests
                 solution,
                 "<Solution><Project Path=\"../project/App.csproj\" /></Solution>");
             var workspace = TestRuntimeWorkspace.Create(
-                SandboxWorkspaceRequest.HostDirectory(solutionRoot, rootId: "solution"),
-                SandboxWorkspaceRequest.HostDirectory(projectRoot, rootId: "project"));
+                SandboxFolderRequest.HostDirectory(solutionRoot, rootId: "solution"),
+                SandboxFolderRequest.HostDirectory(projectRoot, rootId: "project"));
             var context = Context() with
             {
                 Target = new ApplicationProjectDebugTarget(solution),

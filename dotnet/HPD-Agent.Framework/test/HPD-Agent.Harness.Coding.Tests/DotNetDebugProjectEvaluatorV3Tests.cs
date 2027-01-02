@@ -917,5 +917,5 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
 
     private static HPD.Agent.Middleware.RuntimeWorkspaceBinding Workspace(params string[] roots) =>
         TestRuntimeWorkspace.Create(roots.Select((path, index) =>
-            SandboxWorkspaceRequest.HostDirectory(path, rootId: $"root{index + 1}")).ToArray());
+            SandboxFolderRequest.HostDirectory(path, rootId: $"root{index + 1}")).ToArray());
 }

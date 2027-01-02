@@ -626,7 +626,7 @@ public sealed class LanguageServerService : ILanguageServerService
     {
         if (_workspace is not null)
         {
-            WorkspacePath logical =
+            EnvironmentPath logical =
                 CodingWorkspacePathAccess.Resolve(
                     _workspace,
                     path);
@@ -669,9 +669,9 @@ public sealed class LanguageServerService : ILanguageServerService
             _workspace ??
             throw new InvalidOperationException(
                 "Language services require a workspace binding.");
-        WorkspacePath logicalPath =
+        EnvironmentPath logicalPath =
             workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(normalizedPath)) ??
+                new EnvironmentExecutionPath(normalizedPath)) ??
             throw new UnauthorizedAccessException(
                 "The language-server document is outside the session workspace.");
         foreach (var workspaceFolder in _options.WorkspaceFolders)
@@ -679,7 +679,7 @@ public sealed class LanguageServerService : ILanguageServerService
             if (string.IsNullOrWhiteSpace(workspaceFolder))
                 continue;
 
-            WorkspacePath folder =
+            EnvironmentPath folder =
                 CodingWorkspacePathAccess.Resolve(
                     workspace,
                     workspaceFolder);

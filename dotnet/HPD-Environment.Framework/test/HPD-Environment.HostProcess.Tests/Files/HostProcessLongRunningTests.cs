@@ -1,4 +1,4 @@
-namespace HPD.Environment.HostProcess.Tests.Workspaces;
+namespace HPD.Environment.HostProcess.Tests.Files;
 
 using FluentAssertions;
 using Xunit;
@@ -23,7 +23,7 @@ public sealed class HostProcessLongRunningTests
     };
 
     private static SandboxSessionRequest Request(string root) =>
-        new() { Isolation = ProcessIsolationPolicy.Default, Workspaces = [SandboxWorkspaceRequest.HostDirectory(root)] };
+        new() { Isolation = ProcessIsolationPolicy.Default, Folders = [SandboxFolderRequest.HostDirectory(root)] };
 
     [SkippableFact]
     public async Task Processes_start_in_order_inside_the_os_sandbox_and_stop_in_reverse_before_release()

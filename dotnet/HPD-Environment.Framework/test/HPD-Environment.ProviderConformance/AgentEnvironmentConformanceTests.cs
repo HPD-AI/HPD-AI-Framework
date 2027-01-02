@@ -62,7 +62,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
     }
 
     protected static string PathOf(IAgentEnvironmentAccess access, string folder, string file) =>
-        access.Files!.Paths.ToExecutionPath(new WorkspacePath(new WorkspaceRootId(folder), file)).Value;
+        access.Files!.Paths.ToExecutionPath(new EnvironmentPath(new EnvironmentFolderId(folder), file)).Value;
 
     private static async Task<string> RefusedAsync(ValueTask<IAgentEnvironmentAccess> access) =>
         (await Assert.ThrowsAsync<AgentEnvironmentException>(async () => await access)).Code;
@@ -83,11 +83,11 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Contains("project-content", output);
         Assert.Equal("made", File.ReadAllText(Path.Combine(Project, "made.txt")));
         var read = await access.Files!.Store.ReadTextAsync(
-            new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), "made.txt"), new WorkspaceTextReadOptions());
+            new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), "made.txt"), new EnvironmentTextReadOptions());
         Assert.Contains("made", read!.Content);
-        var found = await access.Files.Store.SearchTextAsync(new WorkspaceSearchRequest
+        var found = await access.Files.Store.SearchTextAsync(new EnvironmentSearchRequest
         {
-            Root = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), ""),
+            Root = new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), ""),
             Query = "project-content",
         });
         Assert.Single(found.Results);
@@ -104,9 +104,9 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
 
         foreach (string start in (string[])["", "src", "src/.hidden", "src/.hidden/deep.txt"])
         {
-            var found = await files.Store.SearchTextAsync(new WorkspaceSearchRequest
+            var found = await files.Store.SearchTextAsync(new EnvironmentSearchRequest
             {
-                Root = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), start),
+                Root = new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), start),
                 Query = "needle",
                 IncludeHidden = true,
             });
@@ -213,10 +213,10 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Empty((await FindAsync("default")).Results);
         Assert.Single((await FindAsync("bare")).Results);
 
-        async Task<WorkspaceSearchResultSet> FindAsync(string sandbox) =>
-            await (await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = sandbox })).Files!.Store.SearchTextAsync(new WorkspaceSearchRequest
+        async Task<EnvironmentSearchResultSet> FindAsync(string sandbox) =>
+            await (await session.ForAgentAsync(new AgentEnvironmentSettings { Sandbox = sandbox })).Files!.Store.SearchTextAsync(new EnvironmentSearchRequest
             {
-                Root = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), ""),
+                Root = new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), ""),
                 Query = "project-content",
             });
     }
@@ -245,8 +245,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         try
         {
             var write = await access.Files!.Store.WriteTextAsync(
-                new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), "code.txt"), "changed", new WorkspaceWriteCondition());
-            Assert.NotEqual(WorkspaceMutationOutcome.Succeeded, write.Outcome);
+                new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), "code.txt"), "changed", new EnvironmentWriteCondition());
+            Assert.NotEqual(EnvironmentMutationOutcome.Succeeded, write.Outcome);
         }
         catch (UnauthorizedAccessException) { }
 
@@ -272,14 +272,14 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         string owner = Owner();
         await using var session = await OpenAsync(Create(Project));
         var files = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Files!;
-        var path = new WorkspacePath(new WorkspaceRootId(EnvironmentPartNames.Default), name);
-        var read = await files.Store.ReadTextAsync(path, new WorkspaceTextReadOptions());
+        var path = new EnvironmentPath(new EnvironmentFolderId(EnvironmentPartNames.Default), name);
+        var read = await files.Store.ReadTextAsync(path, new EnvironmentTextReadOptions());
 
         foreach (string text in (string[])["any", "checked"])
         {
             var written = await files.Store.WriteTextAsync(path, text, text == "any" ? new() : new() { ExpectedVersion = (await files.Store.GetInfoAsync(path))!.Version });
 
-            Assert.True(written.Outcome == WorkspaceMutationOutcome.Succeeded, $"{written.Outcome} {written.Message}");
+            Assert.True(written.Outcome == EnvironmentMutationOutcome.Succeeded, $"{written.Outcome} {written.Message}");
             Assert.Equal((rights, owner), (File.GetUnixFileMode(file), Owner()));
             Assert.Equal(text, File.ReadAllText(file));
         }
@@ -349,7 +349,7 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         Assert.Equal("docs-content", File.ReadAllText(Path.Combine(Docs, "guide.txt")));
         Assert.Equal("project", Assert.Single(one.Files!.Folders).Id.Value);
         await Assert.ThrowsAnyAsync<Exception>(async () => await one.Files.Store.ReadTextAsync(
-            new WorkspacePath(new WorkspaceRootId("docs"), "guide.txt"), new WorkspaceTextReadOptions()));
+            new EnvironmentPath(new EnvironmentFolderId("docs"), "guide.txt"), new EnvironmentTextReadOptions()));
     }
 
     [SkippableFact]
@@ -538,8 +538,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         await RunAsync(reviewer, $"echo changed > '{PathOf(reviewer, "project", "code.txt")}'");
         Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
         var write = await reviewer.Files.Store.WriteTextAsync(
-            new WorkspacePath(new WorkspaceRootId("project"), "code.txt"), "changed", new WorkspaceWriteCondition());
-        Assert.NotEqual(WorkspaceMutationOutcome.Succeeded, write.Outcome);
+            new EnvironmentPath(new EnvironmentFolderId("project"), "code.txt"), "changed", new EnvironmentWriteCondition());
+        Assert.NotEqual(EnvironmentMutationOutcome.Succeeded, write.Outcome);
         Assert.Equal("project-content", File.ReadAllText(Path.Combine(Project, "code.txt")));
         var part = environment.Features[EnvironmentFeatureIds.Commands]!.Parts.Single(sandbox => sandbox.Name == "review");
         Assert.Equal(("project", "readOnly"), (part.Facts[EnvironmentFeatureFacts.Folders], part.Facts[EnvironmentFeatureFacts.Access]));

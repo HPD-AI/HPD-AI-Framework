@@ -1,4 +1,4 @@
-namespace HPD.Environment.Runtime.Workspaces;
+namespace HPD.Environment.Runtime.Files;
 
 using System.Text;
 using HPD.Environment.Contracts;
@@ -8,12 +8,12 @@ using HPD.Environment.Contracts;
 /// execute ripgrep through the Environment process lane and return null when the
 /// backend has no ripgrep binary.
 /// </summary>
-internal interface IWorkspaceRipgrepExecutor
+internal interface IRipgrepExecutor
 {
     /// <summary>Runs ripgrep against the workspace the executor was made for.</summary>
-    ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
-        WorkspaceRootId rootId,
-        WorkspaceSearchRequest request,
+    ValueTask<EnvironmentSearchResultSet?> ExecuteAsync(
+        EnvironmentFolderId rootId,
+        EnvironmentSearchRequest request,
         CancellationToken cancellationToken);
 }
 
@@ -23,18 +23,18 @@ internal interface IWorkspaceRipgrepExecutor
 /// its own isolation; otherwise the search may read only the searched root.
 /// </summary>
 /// <param name="executionRoot">The workspace's root as the unit's processes see it.</param>
-internal sealed class ProcessWorkspaceRipgrepExecutor(
+internal sealed class ProcessRipgrepExecutor(
     IProcessProvider processProvider,
     TargetHandle<ExecutionUnit> unit,
     string executionRoot,
     ProcessIsolationPolicy? isolation = null)
-    : IWorkspaceRipgrepExecutor
+    : IRipgrepExecutor
 {
     private const int MaximumOutputBytes = 4 * 1024 * 1024;
 
-    public async ValueTask<WorkspaceSearchResultSet?> ExecuteAsync(
-        WorkspaceRootId rootId,
-        WorkspaceSearchRequest request,
+    public async ValueTask<EnvironmentSearchResultSet?> ExecuteAsync(
+        EnvironmentFolderId rootId,
+        EnvironmentSearchRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -150,15 +150,15 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
                     Encoding.UTF8.GetString(
                         result.Output.Stderr.CapturedBytes.Span),
                     path => MapPath(rootId, directory, path));
-            WorkspaceSearchResultSet resultSet =
+            EnvironmentSearchResultSet resultSet =
                 result.Output.Stdout.Truncated &&
                 parsed.ResultSet.Status is
-                    WorkspaceSearchStatus.Completed or
-                    WorkspaceSearchStatus.NoMatches
+                    EnvironmentSearchStatus.Completed or
+                    EnvironmentSearchStatus.NoMatches
                     ? parsed.ResultSet with
                     {
                         Status =
-                            WorkspaceSearchStatus.Truncated,
+                            EnvironmentSearchStatus.Truncated,
                         Message = "output_limit",
                     }
                     : parsed.ResultSet;
@@ -177,15 +177,15 @@ internal sealed class ProcessWorkspaceRipgrepExecutor(
         }
     }
 
-    private static WorkspacePath? MapPath(
-        WorkspaceRootId rootId,
+    private static EnvironmentPath? MapPath(
+        EnvironmentFolderId rootId,
         string directory,
         string path)
     {
         string normalized = $"{directory}/{path}";
         try
         {
-            return new WorkspacePath(
+            return new EnvironmentPath(
                 rootId,
                 NormalizeRelative(normalized));
         }

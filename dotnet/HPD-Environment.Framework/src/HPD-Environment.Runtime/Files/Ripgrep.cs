@@ -1,4 +1,4 @@
-namespace HPD.Environment.Runtime.Workspaces;
+namespace HPD.Environment.Runtime.Files;
 
 using System.Globalization;
 using System.Text;
@@ -25,7 +25,7 @@ internal static class WorkspaceRipgrep
 
     /// <summary>Builds deterministic JSON-output arguments for one search.</summary>
     internal static IReadOnlyList<string> BuildArguments(
-        WorkspaceSearchRequest request,
+        EnvironmentSearchRequest request,
         string searchPath)
     {
         var arguments = new List<string>
@@ -38,13 +38,13 @@ internal static class WorkspaceRipgrep
         };
         switch (request.OutputMode)
         {
-            case WorkspaceSearchOutputMode.Matches:
+            case EnvironmentSearchOutputMode.Matches:
                 arguments.Add("--json");
                 break;
-            case WorkspaceSearchOutputMode.FilesWithMatches:
+            case EnvironmentSearchOutputMode.FilesWithMatches:
                 arguments.Add("--files-with-matches");
                 break;
-            case WorkspaceSearchOutputMode.Count:
+            case EnvironmentSearchOutputMode.Count:
                 arguments.Add("--count");
                 arguments.Add("--with-filename");
                 break;
@@ -56,13 +56,13 @@ internal static class WorkspaceRipgrep
         }
         switch (request.CaseMode)
         {
-            case WorkspaceSearchCaseMode.Sensitive:
+            case EnvironmentSearchCaseMode.Sensitive:
                 arguments.Add("--case-sensitive");
                 break;
-            case WorkspaceSearchCaseMode.Insensitive:
+            case EnvironmentSearchCaseMode.Insensitive:
                 arguments.Add("--ignore-case");
                 break;
-            case WorkspaceSearchCaseMode.Smart:
+            case EnvironmentSearchCaseMode.Smart:
                 arguments.Add("--smart-case");
                 break;
             default:
@@ -137,14 +137,14 @@ internal static class WorkspaceRipgrep
     /// </summary>
     internal static WorkspaceRipgrepParseResult Parse(
         string standardOutput,
-        WorkspaceSearchRequest request,
+        EnvironmentSearchRequest request,
         int? exitCode,
         bool timedOut,
         bool cancelled,
         string? standardError,
-        Func<string, WorkspacePath?> mapPath)
+        Func<string, EnvironmentPath?> mapPath)
     {
-        if (request.OutputMode != WorkspaceSearchOutputMode.Matches)
+        if (request.OutputMode != EnvironmentSearchOutputMode.Matches)
         {
             return ParseFileOutput(
                 standardOutput,
@@ -158,9 +158,9 @@ internal static class WorkspaceRipgrep
 
         var matches = new List<MutableWorkspaceMatch>();
         var pendingContext =
-            new Dictionary<WorkspacePath, List<WorkspaceSearchContextLine>>();
+            new Dictionary<EnvironmentPath, List<EnvironmentSearchContextLine>>();
         var lastMatch =
-            new Dictionary<WorkspacePath, MutableWorkspaceMatch>();
+            new Dictionary<EnvironmentPath, MutableWorkspaceMatch>();
         bool capReached = false;
         string? parseError = null;
 
@@ -188,7 +188,7 @@ internal static class WorkspaceRipgrep
                     {
                         continue;
                     }
-                    var contextLine = new WorkspaceSearchContextLine
+                    var contextLine = new EnvironmentSearchContextLine
                     {
                         Line = context.Line,
                         Text = TrimLineEnding(context.Text),
@@ -204,7 +204,7 @@ internal static class WorkspaceRipgrep
                     {
                         if (!pendingContext.TryGetValue(
                                 context.Path,
-                                out List<WorkspaceSearchContextLine>? pending))
+                                out List<EnvironmentSearchContextLine>? pending))
                         {
                             pending = [];
                             pendingContext[context.Path] = pending;
@@ -239,7 +239,7 @@ internal static class WorkspaceRipgrep
                 };
                 if (pendingContext.Remove(
                         match.Path,
-                        out List<WorkspaceSearchContextLine>? before))
+                        out List<EnvironmentSearchContextLine>? before))
                 {
                     result.ContextLines.AddRange(before);
                 }
@@ -253,34 +253,34 @@ internal static class WorkspaceRipgrep
             }
         }
 
-        WorkspaceSearchStatus status;
+        EnvironmentSearchStatus status;
         if (cancelled)
         {
-            status = WorkspaceSearchStatus.Cancelled;
+            status = EnvironmentSearchStatus.Cancelled;
         }
         else if (timedOut)
         {
-            status = WorkspaceSearchStatus.TimedOut;
+            status = EnvironmentSearchStatus.TimedOut;
         }
         else if (parseError is not null)
         {
-            status = WorkspaceSearchStatus.Failed;
+            status = EnvironmentSearchStatus.Failed;
         }
         else if (capReached)
         {
-            status = WorkspaceSearchStatus.Truncated;
+            status = EnvironmentSearchStatus.Truncated;
         }
         else if (exitCode == 0)
         {
-            status = WorkspaceSearchStatus.Completed;
+            status = EnvironmentSearchStatus.Completed;
         }
         else if (exitCode == 1)
         {
-            status = WorkspaceSearchStatus.NoMatches;
+            status = EnvironmentSearchStatus.NoMatches;
         }
         else
         {
-            status = WorkspaceSearchStatus.Failed;
+            status = EnvironmentSearchStatus.Failed;
         }
 
         string? message = parseError ??
@@ -290,10 +290,10 @@ internal static class WorkspaceRipgrep
                     : null
                 : Bounded(standardError, 2_048));
         return new WorkspaceRipgrepParseResult(
-            new WorkspaceSearchResultSet
+            new EnvironmentSearchResultSet
             {
                 Results = matches
-                    .Select(match => new WorkspaceSearchResult
+                    .Select(match => new EnvironmentSearchResult
                     {
                         Path = match.Path,
                         Line = match.Line,
@@ -312,31 +312,31 @@ internal static class WorkspaceRipgrep
 
     private static WorkspaceRipgrepParseResult ParseFileOutput(
         string standardOutput,
-        WorkspaceSearchRequest request,
+        EnvironmentSearchRequest request,
         int? exitCode,
         bool timedOut,
         bool cancelled,
         string? standardError,
-        Func<string, WorkspacePath?> mapPath)
+        Func<string, EnvironmentPath?> mapPath)
     {
-        var files = new List<WorkspacePath>();
-        var counts = new List<WorkspaceSearchCount>();
+        var files = new List<EnvironmentPath>();
+        var counts = new List<EnvironmentSearchCount>();
         string? parseError = null;
         bool capReached = false;
         using var reader = new StringReader(standardOutput);
         while (reader.ReadLine() is { Length: > 0 } line)
         {
-            if ((request.OutputMode == WorkspaceSearchOutputMode.FilesWithMatches
+            if ((request.OutputMode == EnvironmentSearchOutputMode.FilesWithMatches
                     ? files.Count
                     : counts.Count) >= request.MaxResults)
             {
                 capReached = true;
                 break;
             }
-            WorkspacePath? path;
+            EnvironmentPath? path;
             long count = 0;
             if (request.OutputMode ==
-                WorkspaceSearchOutputMode.Count)
+                EnvironmentSearchOutputMode.Count)
             {
                 int separator = line.LastIndexOf(':');
                 if (separator <= 0 ||
@@ -360,13 +360,13 @@ internal static class WorkspaceRipgrep
                 continue;
             }
             if (request.OutputMode ==
-                WorkspaceSearchOutputMode.FilesWithMatches)
+                EnvironmentSearchOutputMode.FilesWithMatches)
             {
                 files.Add(path.Value);
             }
             else
             {
-                counts.Add(new WorkspaceSearchCount
+                counts.Add(new EnvironmentSearchCount
                 {
                     Path = path.Value,
                     Count = count,
@@ -374,22 +374,22 @@ internal static class WorkspaceRipgrep
             }
         }
 
-        WorkspaceSearchStatus status = cancelled
-            ? WorkspaceSearchStatus.Cancelled
+        EnvironmentSearchStatus status = cancelled
+            ? EnvironmentSearchStatus.Cancelled
             : timedOut
-                ? WorkspaceSearchStatus.TimedOut
+                ? EnvironmentSearchStatus.TimedOut
                 : parseError is not null
-                    ? WorkspaceSearchStatus.Failed
+                    ? EnvironmentSearchStatus.Failed
                     : capReached
-                        ? WorkspaceSearchStatus.Truncated
+                        ? EnvironmentSearchStatus.Truncated
                         : exitCode switch
                         {
-                            0 => WorkspaceSearchStatus.Completed,
-                            1 => WorkspaceSearchStatus.NoMatches,
-                            _ => WorkspaceSearchStatus.Failed,
+                            0 => EnvironmentSearchStatus.Completed,
+                            1 => EnvironmentSearchStatus.NoMatches,
+                            _ => EnvironmentSearchStatus.Failed,
                         };
         return new WorkspaceRipgrepParseResult(
-            new WorkspaceSearchResultSet
+            new EnvironmentSearchResultSet
             {
                 Files = files,
                 Counts = counts,
@@ -408,7 +408,7 @@ internal static class WorkspaceRipgrep
 
     private static WorkspaceRipgrepLine? ReadLine(
         JsonElement root,
-        Func<string, WorkspacePath?> mapPath)
+        Func<string, EnvironmentPath?> mapPath)
     {
         if (!root.TryGetProperty("data", out JsonElement data) ||
             !data.TryGetProperty("path", out JsonElement pathElement) ||
@@ -524,22 +524,22 @@ internal static class WorkspaceRipgrep
     }
 
     private sealed record WorkspaceRipgrepLine(
-        WorkspacePath Path,
+        EnvironmentPath Path,
         long Line,
         long Column,
         string Text);
 
     private sealed record MutableWorkspaceMatch
     {
-        public required WorkspacePath Path { get; init; }
+        public required EnvironmentPath Path { get; init; }
         public required long Line { get; init; }
         public required long Column { get; init; }
         public required string LineText { get; init; }
-        public List<WorkspaceSearchContextLine> ContextLines { get; } = [];
+        public List<EnvironmentSearchContextLine> ContextLines { get; } = [];
     }
 }
 
 /// <summary>Portable results plus whether ripgrep completed normally.</summary>
 internal sealed record WorkspaceRipgrepParseResult(
-    WorkspaceSearchResultSet ResultSet,
+    EnvironmentSearchResultSet ResultSet,
     bool CompletedNormally);

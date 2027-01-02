@@ -15,7 +15,7 @@ using HPD.Environment.Virtualization.Apple.Projections;
 using HPD.Environment.Virtualization.Apple.Protocol;
 using HPD.Environment.Virtualization.Apple.State;
 using HPD.Environment.Virtualization.Apple.Storage;
-using HPD.Environment.Virtualization.Apple.Workspaces;
+using HPD.Environment.Virtualization.Apple.Files;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
 using HPD.Environment.Sandboxing.Programs;
@@ -103,21 +103,21 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
         if (request.Isolation.Mode != ProcessIsolationMode.Isolated)
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported, "Everything in a guest runs in a sandbox, because others share the guest.");
-        if (request.Workspaces.Any(workspace => workspace.CopyInOut))
+        if (request.Folders.Any(workspace => workspace.CopyInOut))
             throw new SandboxRequestException(SandboxErrorCodes.CapabilityUnsupported, "Folders are shared with a guest and cannot be copied into it.");
 
-        var isolation = SandboxRules.WithFolders(request.Isolation, _sandboxes.Folders.Select(folder => folder.Path), request.Workspaces, "guest");
+        var isolation = SandboxRules.WithFolders(request.Isolation, _sandboxes.Folders.Select(folder => folder.Path), request.Folders, "guest");
         var options = new SandboxUnitOptions
         {
-            WorkingDirectory = request.Workspaces.FirstOrDefault()?.ExecutionPath.Value ?? "/",
+            WorkingDirectory = request.Folders.FirstOrDefault()?.ExecutionPath.Value ?? "/",
             Rules = SandboxIsolationCompiler.Compile(isolation) with { Programs = request.Programs },
         };
         return new SandboxProvisioningPlan(CreateHostSpec(request), SandboxEnforcementLocation.Guest)
         {
             Activation = CreateActivationSpec(),
-            Workspaces = request.Workspaces.Select(workspace => workspace with
+            Folders = request.Folders.Select(workspace => workspace with
             {
-                Root = workspace.Root with { PathSemantics = new WorkspacePathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
+                Root = workspace.Root with { PathSemantics = new EnvironmentPathSemantics(true, SymlinkEvaluationPolicy.DenySymlinks) },
                 SecurityPolicy = workspace.SecurityPolicy with { ReadOnlyEnforcement = ReadOnlyEnforcementPolicy.GuestEnforced },
                 // It is the folder on this Mac itself, so there is nothing to bring back at the end.
                 FinalizationPolicy = FinalizationPolicy.None,
@@ -258,8 +258,8 @@ public sealed class AppleVirtualizationProviderModule : ISandboxProvisioningProv
             runtimeHostProvider,
             shared);
         builder.AddProcessProvider(processProvider);
-        builder.AddWorkspaceFileStoreProvider(
-            new AppleVirtualizationWorkspaceFileStoreProvider(
+        builder.AddFileStoreProvider(
+            new AppleVirtualizationFileStoreProvider(
                 processProvider));
         builder.AddNetworkProvider(networkProvider);
         builder.AddNetworkMembershipProvider(networkProvider);
@@ -892,7 +892,7 @@ public sealed class AppleVirtualizationCapabilityReporter : IProviderCapabilityR
                 StandardSandboxEnvironmentCapabilities.ProcessIdentity,
                 CapabilityState.Unsupported,
                 "Per-process identity switching is not implemented."),
-            .. StandardWorkspaceEnvironmentCapabilities
+            .. StandardFileEnvironmentCapabilities
                 .RequiredFor(AccessMode.ReadWrite)
                 .Select(id => new CapabilityFact
                 {

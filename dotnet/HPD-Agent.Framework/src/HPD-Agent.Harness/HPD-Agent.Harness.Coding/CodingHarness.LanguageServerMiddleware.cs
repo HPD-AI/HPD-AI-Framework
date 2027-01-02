@@ -673,7 +673,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         if (capabilities.TryGet<RuntimeWorkspaceBinding>(
                 out var workspace))
         {
-            WorkspacePath logical =
+            EnvironmentPath logical =
                 CodingWorkspacePathAccess.Resolve(workspace, path);
             return new LanguageServerPathMap(
                 logical,
@@ -711,7 +711,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         RuntimeWorkspaceBinding workspace,
         string path) =>
         workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(path)) is { } logical
+                new EnvironmentExecutionPath(path)) is { } logical
             ? logical.ToString()
             : path;
 
@@ -722,10 +722,10 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
         if (paths.Workspace is not null &&
             paths.Logical is { } logical)
         {
-            WorkspaceTextSnapshot? snapshot =
+            EnvironmentTextSnapshot? snapshot =
                 await paths.Workspace.Files.ReadTextAsync(
                     logical,
-                    new WorkspaceTextReadOptions
+                    new EnvironmentTextReadOptions
                     {
                         StartLine = 1,
                         MaxLines = null,
@@ -753,7 +753,7 @@ public sealed class CodingLanguageServerMiddleware : IToolHarnessMiddleware, IAs
     }
 
     private sealed record LanguageServerPathMap(
-        WorkspacePath? Logical,
+        EnvironmentPath? Logical,
         string ExecutionPath,
         RuntimeWorkspaceBinding? Workspace)
     {

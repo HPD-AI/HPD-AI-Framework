@@ -1,4 +1,4 @@
-namespace HPD.Environment.HostProcess.Tests.Workspaces;
+namespace HPD.Environment.HostProcess.Tests.Files;
 
 using FluentAssertions;
 using HPD.Environment.Contracts;
@@ -31,24 +31,24 @@ public sealed class HostProcessWorkspaceFileStoreTests
     [Fact]
     public async Task Read_write_search_and_conditional_mutation_are_root_scoped()
     {
-        await using WorkspaceFileStoreAttachment attachment =
+        await using EnvironmentFileStoreAttachment attachment =
             await OpenAsync(AccessMode.ReadWrite);
-        var readme = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var readme = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             "src/readme.txt");
 
-        WorkspaceMutationResult created = await attachment.Files.WriteTextAsync(
+        EnvironmentMutationResult created = await attachment.Files.WriteTextAsync(
             readme,
             "first\nneedle here\n",
-            WorkspaceWriteCondition.RequireCreate);
+            EnvironmentWriteCondition.RequireCreate);
         created.Outcome.Should().Be(
-            WorkspaceMutationOutcome.Succeeded);
+            EnvironmentMutationOutcome.Succeeded);
         created.Version.Should().NotBeNull();
 
-        WorkspaceTextSnapshot read =
+        EnvironmentTextSnapshot read =
             (await attachment.Files.ReadTextAsync(
                 readme,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = 2,
                     MaxLines = 1,
@@ -57,10 +57,10 @@ public sealed class HostProcessWorkspaceFileStoreTests
         read.StartLine.Should().Be(2);
         read.EndLine.Should().Be(2);
 
-        WorkspaceBinarySnapshot binary =
+        EnvironmentBinarySnapshot binary =
             (await attachment.Files.ReadBytesAsync(
                 readme,
-                new WorkspaceByteReadOptions
+                new EnvironmentByteReadOptions
                 {
                     Offset = 6,
                     MaxBytes = 6,
@@ -69,12 +69,12 @@ public sealed class HostProcessWorkspaceFileStoreTests
                 binary.Content.Span)
             .Should().Be("needle");
 
-        WorkspaceSearchResultSet search =
+        EnvironmentSearchResultSet search =
             await attachment.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
-                    Root = new WorkspacePath(
-                        new WorkspaceRootId("workspace"),
+                    Root = new EnvironmentPath(
+                        new EnvironmentFolderId("workspace"),
                         "src"),
                     Query = "needle",
                     GlobPattern = "*.txt",
@@ -83,33 +83,33 @@ public sealed class HostProcessWorkspaceFileStoreTests
         search.Results[0].Path.Should().Be(readme);
         search.Results[0].Line.Should().Be(2);
 
-        WorkspaceMutationResult stale =
+        EnvironmentMutationResult stale =
             await attachment.Files.WriteTextAsync(
                 readme,
                 "stale",
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
-                    ExpectedVersion = new WorkspaceContentVersion(
+                    ExpectedVersion = new EnvironmentContentVersion(
                         null,
                         new Digest("sha256", "not-current"),
                         null,
                         default),
                 });
-        stale.Outcome.Should().Be(WorkspaceMutationOutcome.Stale);
+        stale.Outcome.Should().Be(EnvironmentMutationOutcome.Stale);
 
-        WorkspaceMutationResult updated =
+        EnvironmentMutationResult updated =
             await attachment.Files.WriteTextAsync(
                 readme,
                 "updated\n",
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
                     ExpectedVersion = created.Version,
                 });
         updated.Outcome.Should().Be(
-            WorkspaceMutationOutcome.Succeeded);
+            EnvironmentMutationOutcome.Succeeded);
         (await attachment.Files.ReadTextAsync(
             readme,
-            new WorkspaceTextReadOptions()))!
+            new EnvironmentTextReadOptions()))!
             .Content.Should().Be("updated\n");
     }
 
@@ -123,25 +123,25 @@ public sealed class HostProcessWorkspaceFileStoreTests
         await File.WriteAllTextAsync(
             Path.Combine(_root, "nested", "b.txt"),
             "text");
-        await using WorkspaceFileStoreAttachment attachment =
+        await using EnvironmentFileStoreAttachment attachment =
             await OpenAsync(AccessMode.ReadOnly);
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await attachment.Files.ListAsync(
-                new WorkspacePath(
-                    new WorkspaceRootId("workspace"),
+                new EnvironmentPath(
+                    new EnvironmentFolderId("workspace"),
                     string.Empty),
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     GlobPattern = "**/*.cs",
                 });
         listing.Entries.Should().ContainSingle();
-        listing.Entries[0].Path.Should().Be(new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        listing.Entries[0].Path.Should().Be(new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             "nested/a.cs"));
 
-        WorkspaceExecutionPath execution =
+        EnvironmentExecutionPath execution =
             attachment.Paths.ToExecutionPath(listing.Entries[0].Path);
         execution.Value.Should().Be(
             Path.Combine(_root, "nested", "a.cs"));
@@ -156,24 +156,24 @@ public sealed class HostProcessWorkspaceFileStoreTests
     [Fact]
     public async Task ReadOnly_traversal_and_symlink_requests_fail_closed()
     {
-        await using WorkspaceFileStoreAttachment attachment =
+        await using EnvironmentFileStoreAttachment attachment =
             await OpenAsync(AccessMode.ReadOnly);
-        var path = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var path = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             "file.txt");
 
-        WorkspaceMutationResult mutation =
+        EnvironmentMutationResult mutation =
             await attachment.Files.WriteTextAsync(
                 path,
                 "denied",
-                WorkspaceWriteCondition.RequireCreate);
+                EnvironmentWriteCondition.RequireCreate);
         mutation.Outcome.Should().Be(
-            WorkspaceMutationOutcome.AccessDenied);
+            EnvironmentMutationOutcome.AccessDenied);
 
         Func<Task> traversal = async () =>
             await attachment.Files.GetInfoAsync(
-                new WorkspacePath(
-                    new WorkspaceRootId("workspace"),
+                new EnvironmentPath(
+                    new EnvironmentFolderId("workspace"),
                     "../outside.txt"));
         await traversal.Should().ThrowAsync<UnauthorizedAccessException>();
 
@@ -183,8 +183,8 @@ public sealed class HostProcessWorkspaceFileStoreTests
         {
             Func<Task> symlinkRead = async () =>
                 await attachment.Files.GetInfoAsync(
-                    new WorkspacePath(
-                        new WorkspaceRootId("workspace"),
+                    new EnvironmentPath(
+                        new EnvironmentFolderId("workspace"),
                         "link"));
             await symlinkRead.Should()
                 .ThrowAsync<UnauthorizedAccessException>();
@@ -306,42 +306,42 @@ public sealed class HostProcessWorkspaceFileStoreTests
         await File.WriteAllTextAsync(
             Path.Combine(_root, ".hidden.cs"),
             "needle alpha\n");
-        await using WorkspaceFileStoreAttachment attachment =
+        await using EnvironmentFileStoreAttachment attachment =
             await OpenAsync(AccessMode.ReadOnly);
-        var root = new WorkspacePath(
-            new WorkspaceRootId("workspace"),
+        var root = new EnvironmentPath(
+            new EnvironmentFolderId("workspace"),
             string.Empty);
 
-        WorkspaceSearchResultSet files =
+        EnvironmentSearchResultSet files =
             await attachment.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
                     OutputMode =
-                        WorkspaceSearchOutputMode.FilesWithMatches,
+                        EnvironmentSearchOutputMode.FilesWithMatches,
                 });
         files.Files.Should().Equal(
-            new WorkspacePath(
-                new WorkspaceRootId("workspace"),
+            new EnvironmentPath(
+                new EnvironmentFolderId("workspace"),
                 "src/a.cs"));
 
-        WorkspaceSearchResultSet counts =
+        EnvironmentSearchResultSet counts =
             await attachment.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
-                    OutputMode = WorkspaceSearchOutputMode.Count,
+                    OutputMode = EnvironmentSearchOutputMode.Count,
                     IncludeGlobs = ["**/*.cs"],
                     ExcludeGlobs = ["ignored/**"],
                 });
         counts.Counts.Should().ContainSingle();
         counts.Counts[0].Count.Should().Be(1);
 
-        WorkspaceSearchResultSet context =
+        EnvironmentSearchResultSet context =
             await attachment.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = "needle",
@@ -352,9 +352,9 @@ public sealed class HostProcessWorkspaceFileStoreTests
         context.Results[0].ContextLines.Select(line => line.Text)
             .Should().Equal("before", "other");
 
-        WorkspaceSearchResultSet multiline =
+        EnvironmentSearchResultSet multiline =
             await attachment.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = root,
                     Query = @"alpha\s+other",
@@ -389,33 +389,33 @@ public sealed class HostProcessWorkspaceFileStoreTests
         await File.WriteAllTextAsync(
             Path.Combine(_root, ".hidden.cs"),
             "hidden");
-        await using WorkspaceFileStoreAttachment attachment =
+        await using EnvironmentFileStoreAttachment attachment =
             await OpenAsync(AccessMode.ReadOnly);
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await attachment.Files.ListAsync(
-                new WorkspacePath(
-                    new WorkspaceRootId("workspace"),
+                new EnvironmentPath(
+                    new EnvironmentFolderId("workspace"),
                     string.Empty),
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     GlobPattern = "**/*.cs",
                     MaxDepth = 2,
                     MaxEntries = 1,
                 });
-        listing.Status.Should().Be(WorkspaceListStatus.Truncated);
+        listing.Status.Should().Be(EnvironmentListStatus.Truncated);
         listing.Entries.Should().ContainSingle();
         listing.IgnoredCount.Should().BeGreaterThan(0);
     }
 
-    private async ValueTask<WorkspaceFileStoreAttachment> OpenAsync(
+    private async ValueTask<EnvironmentFileStoreAttachment> OpenAsync(
         AccessMode access)
     {
         var registry = new EnvironmentProviderRegistry();
         registry.RegisterModule(_module);
-        IWorkspaceFileStoreProvider provider =
-            registry.WorkspaceFileStoreProviders.Single();
+        IEnvironmentFileStoreProvider provider =
+            registry.FileStoreProviders.Single();
         var unit = new TargetHandle<ExecutionUnit>(
             new TargetRoute
             {
@@ -429,9 +429,9 @@ public sealed class HostProcessWorkspaceFileStoreTests
             TargetHandleAuthority.Read |
             TargetHandleAuthority.Write);
         return await provider.OpenAsync(
-            new WorkspaceFileStoreSpec
+            new EnvironmentFileStoreSpec
             {
-                RootId = new WorkspaceRootId("workspace"),
+                RootId = new EnvironmentFolderId("workspace"),
                 Source = new ContentSelector
                 {
                     Kind = ContentSelectorKind.HostPath,
@@ -440,9 +440,9 @@ public sealed class HostProcessWorkspaceFileStoreTests
                         HostPathKind.Directory),
                 },
                 ExecutionPath =
-                    new WorkspaceExecutionPath(_root),
+                    new EnvironmentExecutionPath(_root),
                 Access = access,
-                PathSemantics = new WorkspacePathSemantics(
+                PathSemantics = new EnvironmentPathSemantics(
                     OperatingSystem.IsLinux(),
                     SymlinkEvaluationPolicy.DenySymlinks),
             },

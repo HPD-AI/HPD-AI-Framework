@@ -300,10 +300,10 @@ public sealed class ReadFileTests : IDisposable
         string? docsRoot = null)
     {
         string cwd = defaultRoot ?? Directory.GetCurrentDirectory();
-        var primary = SandboxWorkspaceRequest.HostDirectory(cwd, rootId: "default");
+        var primary = SandboxFolderRequest.HostDirectory(cwd, rootId: "default");
         var workspace = docsRoot is null
             ? TestRuntimeWorkspace.Create(primary)
-            : TestRuntimeWorkspace.Create(primary, SandboxWorkspaceRequest.HostDirectory(docsRoot, rootId: "docs"));
+            : TestRuntimeWorkspace.Create(primary, SandboxFolderRequest.HostDirectory(docsRoot, rootId: "docs"));
         return TestRuntimeWorkspace.RunConfig(workspace);
     }
 }

@@ -10,7 +10,7 @@ public sealed class LocalDesktopPlanTests
     private static readonly SandboxSessionRequest Request = new()
     {
         Isolation = ProcessIsolationPolicy.Default with { Network = ProcessIsolationPolicy.Default.Network with { Mode = NetworkEgressMode.Blocked } },
-        Workspaces = [],
+        Folders = [],
     };
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class LocalDesktopPlanTests
         plan.Request.Isolation.Interactive.PrivateDesktop.Should().BeTrue();
         plan.Request.Isolation.Network.Mode.Should().Be(NetworkEgressMode.Blocked);
         plan.Request.Processes.Should().ContainSingle().Which.Command.Should().Equal(@"C:\apps\editor.exe", "--new");
-        plan.Request.Workspaces.Should().ContainSingle().Which.Root.Access.Should().Be(AccessMode.ReadOnly);
+        plan.Request.Folders.Should().ContainSingle().Which.Root.Access.Should().Be(AccessMode.ReadOnly);
         SandboxCapabilityAdmission.RequiredFor(plan.Request).Should().Contain(StandardSandboxEnvironmentCapabilities.PrivateDesktop);
     }
 

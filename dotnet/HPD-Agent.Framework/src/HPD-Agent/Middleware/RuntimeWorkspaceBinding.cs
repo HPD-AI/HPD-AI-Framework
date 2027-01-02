@@ -9,17 +9,17 @@ namespace HPD.Agent.Middleware;
 public sealed record RuntimeWorkspaceBinding
 {
     /// <summary>File operations over the logical workspace content.</summary>
-    public required IWorkspaceFileStore Files { get; init; }
+    public required IEnvironmentFileStore Files { get; init; }
 
     /// <summary>Trusted mapping to backend execution paths and file URIs.</summary>
-    public required IWorkspacePathMapper Paths { get; init; }
+    public required IEnvironmentPathMapper Paths { get; init; }
 
     /// <summary>Default logical directory for command execution.</summary>
-    public required WorkspacePath WorkingDirectory { get; init; }
+    public required EnvironmentPath WorkingDirectory { get; init; }
 
     /// <summary>Logical roots available in this session.</summary>
-    public required IReadOnlyList<WorkspaceRootBinding> Roots { get; init; }
+    public required IReadOnlyList<EnvironmentFolder> Roots { get; init; }
 
     /// <summary>Content identity that must match the process and projection.</summary>
-    public required WorkspaceContentIdentity Content { get; init; }
+    public required EnvironmentContentIdentity Content { get; init; }
 }

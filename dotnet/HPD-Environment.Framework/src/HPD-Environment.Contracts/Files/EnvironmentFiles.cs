@@ -4,15 +4,15 @@ namespace HPD.Environment.Contracts;
 
 using System;
 
-/// <summary>Identifies a logical workspace root for the lifetime of a sandbox session.</summary>
-public readonly record struct WorkspaceRootId(string Value);
+/// <summary>Identifies a folder of the environment for the lifetime of a sandbox session.</summary>
+public readonly record struct EnvironmentFolderId(string Value);
 
 /// <summary>
-/// A model-facing workspace address. The relative path is POSIX-style and is
+/// A model-facing address. The relative path is POSIX-style and is
 /// always interpreted below its logical root.
 /// </summary>
-public readonly record struct WorkspacePath(
-    WorkspaceRootId RootId,
+public readonly record struct EnvironmentPath(
+    EnvironmentFolderId RootId,
     string RelativePath)
 {
     public override string ToString() =>
@@ -25,13 +25,13 @@ public readonly record struct WorkspacePath(
 /// A backend-specific path used only by trusted HPD tooling such as language
 /// servers and debug adapters.
 /// </summary>
-public readonly record struct WorkspaceExecutionPath(string Value);
+public readonly record struct EnvironmentExecutionPath(string Value);
 
 /// <summary>
 /// Identifies the content instance shared by process execution, content
-/// projection, and workspace file access.
+/// projection, and file access.
 /// </summary>
-public readonly record struct WorkspaceContentIdentity(
+public readonly record struct EnvironmentContentIdentity(
     string Value,
     ResourceRef<Workspace>? Resource = null)
 {
@@ -39,12 +39,12 @@ public readonly record struct WorkspaceContentIdentity(
 }
 
 /// <summary>Describes path behavior that differs between execution backends.</summary>
-public readonly record struct WorkspacePathSemantics(
+public readonly record struct EnvironmentPathSemantics(
     bool CaseSensitive,
     SymlinkEvaluationPolicy Symlinks);
 
-/// <summary>Classifies an entry exposed by a workspace file store.</summary>
-public enum WorkspaceEntryKind
+/// <summary>Classifies an entry exposed by a file store.</summary>
+public enum EnvironmentEntryKind
 {
     File,
     Directory,
@@ -55,23 +55,23 @@ public enum WorkspaceEntryKind
 /// <summary>
 /// Content identity returned by reads and required for stale-write validation.
 /// </summary>
-public sealed record WorkspaceContentVersion(
+public sealed record EnvironmentContentVersion(
     long? BackendRevision,
     Digest? ContentDigest,
     DateTimeOffset? ModifiedAt,
     ByteSize Size);
 
 /// <summary>Controls create and optimistic-concurrency requirements for a mutation.</summary>
-public sealed record WorkspaceWriteCondition
+public sealed record EnvironmentWriteCondition
 {
     /// <summary>Requires the target file not to exist before the mutation.</summary>
-    public static WorkspaceWriteCondition RequireCreate { get; } = new()
+    public static EnvironmentWriteCondition RequireCreate { get; } = new()
     {
         CreateOnly = true,
     };
 
     /// <summary>Version observed before the mutation; omission disables the check.</summary>
-    public WorkspaceContentVersion? ExpectedVersion { get; init; }
+    public EnvironmentContentVersion? ExpectedVersion { get; init; }
 
     /// <summary>Rejects the mutation when the target already exists.</summary>
     public bool CreateOnly { get; init; }
@@ -81,7 +81,7 @@ public sealed record WorkspaceWriteCondition
 }
 
 /// <summary>Bounds text reads by line and byte count.</summary>
-public sealed record WorkspaceTextReadOptions
+public sealed record EnvironmentTextReadOptions
 {
     /// <summary>One-based first line to return.</summary>
     public long StartLine { get; init; } = 1;
@@ -94,7 +94,7 @@ public sealed record WorkspaceTextReadOptions
 }
 
 /// <summary>Bounds a binary read to a byte range.</summary>
-public sealed record WorkspaceByteReadOptions
+public sealed record EnvironmentByteReadOptions
 {
     /// <summary>Zero-based byte offset at which to start reading.</summary>
     public long Offset { get; init; }
@@ -103,8 +103,8 @@ public sealed record WorkspaceByteReadOptions
     public int MaxBytes { get; init; } = 1_048_576;
 }
 
-/// <summary>Bounds workspace directory enumeration.</summary>
-public sealed record WorkspaceListOptions
+/// <summary>Bounds directory enumeration.</summary>
+public sealed record EnvironmentListOptions
 {
     /// <summary>Includes descendants when true.</summary>
     public bool Recursive { get; init; }
@@ -131,8 +131,8 @@ public sealed record WorkspaceListOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
-/// <summary>Terminal state of one backend workspace listing.</summary>
-public enum WorkspaceListStatus
+/// <summary>Terminal state of one backend listing.</summary>
+public enum EnvironmentListStatus
 {
     Completed,
     Truncated,
@@ -145,14 +145,14 @@ public enum WorkspaceListStatus
 /// Bounded directory entries plus completion state. Entries remain available
 /// when a backend reports a cap, timeout, or failure.
 /// </summary>
-public sealed record WorkspaceListResultSet
+public sealed record EnvironmentListResultSet
 {
     /// <summary>Entries accepted by the backend in enumeration order.</summary>
-    public IReadOnlyList<WorkspaceDirectoryEntry> Entries { get; init; } = [];
+    public IReadOnlyList<EnvironmentDirectoryEntry> Entries { get; init; } = [];
 
     /// <summary>Terminal backend state for the listing.</summary>
-    public WorkspaceListStatus Status { get; init; } =
-        WorkspaceListStatus.Completed;
+    public EnvironmentListStatus Status { get; init; } =
+        EnvironmentListStatus.Completed;
 
     /// <summary>Number of paths omitted because of backend ignore rules.</summary>
     public int IgnoredCount { get; init; }
@@ -165,17 +165,17 @@ public sealed record WorkspaceListResultSet
 /// Defines a root-scoped text search. Implementations must not escape the
 /// supplied logical root.
 /// </summary>
-public sealed record WorkspaceSearchRequest
+public sealed record EnvironmentSearchRequest
 {
     /// <summary>Logical root or subdirectory searched by the operation.</summary>
-    public required WorkspacePath Root { get; init; }
+    public required EnvironmentPath Root { get; init; }
 
     /// <summary>Literal or regular-expression text to find.</summary>
     public required string Query { get; init; }
 
     /// <summary>Selects match lines, matching files, or per-file counts.</summary>
-    public WorkspaceSearchOutputMode OutputMode { get; init; } =
-        WorkspaceSearchOutputMode.Matches;
+    public EnvironmentSearchOutputMode OutputMode { get; init; } =
+        EnvironmentSearchOutputMode.Matches;
 
     /// <summary>Optional relative glob restricting files in the search.</summary>
     public string? GlobPattern { get; init; }
@@ -187,8 +187,8 @@ public sealed record WorkspaceSearchRequest
     public IReadOnlyList<string> ExcludeGlobs { get; init; } = [];
 
     /// <summary>Controls backend matching case behavior.</summary>
-    public WorkspaceSearchCaseMode CaseMode { get; init; } =
-        WorkspaceSearchCaseMode.Smart;
+    public EnvironmentSearchCaseMode CaseMode { get; init; } =
+        EnvironmentSearchCaseMode.Smart;
 
     /// <summary>Interprets <see cref="Query"/> as literal text.</summary>
     public bool FixedStrings { get; init; }
@@ -233,24 +233,24 @@ public sealed record WorkspaceSearchRequest
     public int MaxResults { get; init; } = 1_000;
 }
 
-/// <summary>Output projection produced by a workspace text search.</summary>
-public enum WorkspaceSearchOutputMode
+/// <summary>Output projection produced by a text search.</summary>
+public enum EnvironmentSearchOutputMode
 {
     Matches,
     FilesWithMatches,
     Count,
 }
 
-/// <summary>Case behavior for portable workspace text search.</summary>
-public enum WorkspaceSearchCaseMode
+/// <summary>Case behavior for portable text search.</summary>
+public enum EnvironmentSearchCaseMode
 {
     Smart,
     Sensitive,
     Insensitive,
 }
 
-/// <summary>Terminal state of one backend workspace text search.</summary>
-public enum WorkspaceSearchStatus
+/// <summary>Terminal state of one backend text search.</summary>
+public enum EnvironmentSearchStatus
 {
     Completed,
     NoMatches,
@@ -264,20 +264,20 @@ public enum WorkspaceSearchStatus
 /// Bounded search results plus a backend completion state. Partial results
 /// remain available when a backend reports truncation, timeout, or failure.
 /// </summary>
-public sealed record WorkspaceSearchResultSet
+public sealed record EnvironmentSearchResultSet
 {
     /// <summary>Matches retained by the backend in result order.</summary>
-    public IReadOnlyList<WorkspaceSearchResult> Results { get; init; } = [];
+    public IReadOnlyList<EnvironmentSearchResult> Results { get; init; } = [];
 
     /// <summary>Files retained for a files-with-matches search.</summary>
-    public IReadOnlyList<WorkspacePath> Files { get; init; } = [];
+    public IReadOnlyList<EnvironmentPath> Files { get; init; } = [];
 
     /// <summary>Per-file counts retained for a count search.</summary>
-    public IReadOnlyList<WorkspaceSearchCount> Counts { get; init; } = [];
+    public IReadOnlyList<EnvironmentSearchCount> Counts { get; init; } = [];
 
     /// <summary>Terminal backend state for the search.</summary>
-    public WorkspaceSearchStatus Status { get; init; } =
-        WorkspaceSearchStatus.Completed;
+    public EnvironmentSearchStatus Status { get; init; } =
+        EnvironmentSearchStatus.Completed;
 
     /// <summary>Number of files omitted because of backend ignore rules.</summary>
     public int IgnoredFileCount { get; init; }
@@ -286,30 +286,30 @@ public sealed record WorkspaceSearchResultSet
     public string? Message { get; init; }
 }
 
-/// <summary>Number of accepted matches in one workspace file.</summary>
-public sealed record WorkspaceSearchCount
+/// <summary>Number of accepted matches in one file.</summary>
+public sealed record EnvironmentSearchCount
 {
     /// <summary>Logical path of the counted file.</summary>
-    public required WorkspacePath Path { get; init; }
+    public required EnvironmentPath Path { get; init; }
 
     /// <summary>Number of non-overlapping matches in the file.</summary>
     public required long Count { get; init; }
 }
 
-/// <summary>Metadata for a workspace entry.</summary>
-public sealed record WorkspaceFileInfo
+/// <summary>Metadata for an entry.</summary>
+public sealed record EnvironmentFileInfo
 {
-    public required WorkspacePath Path { get; init; }
-    public required WorkspaceEntryKind Kind { get; init; }
-    public required WorkspaceContentVersion Version { get; init; }
+    public required EnvironmentPath Path { get; init; }
+    public required EnvironmentEntryKind Kind { get; init; }
+    public required EnvironmentContentVersion Version { get; init; }
 }
 
 /// <summary>A bounded text read with its content version.</summary>
-public sealed record WorkspaceTextSnapshot
+public sealed record EnvironmentTextSnapshot
 {
-    public required WorkspacePath Path { get; init; }
+    public required EnvironmentPath Path { get; init; }
     public required string Content { get; init; }
-    public required WorkspaceContentVersion Version { get; init; }
+    public required EnvironmentContentVersion Version { get; init; }
     public long StartLine { get; init; } = 1;
     public long EndLine { get; init; }
     public long TotalLines { get; init; }
@@ -317,28 +317,28 @@ public sealed record WorkspaceTextSnapshot
 }
 
 /// <summary>A bounded binary read with its content version.</summary>
-public sealed record WorkspaceBinarySnapshot
+public sealed record EnvironmentBinarySnapshot
 {
-    public required WorkspacePath Path { get; init; }
+    public required EnvironmentPath Path { get; init; }
     public required ReadOnlyMemory<byte> Content { get; init; }
-    public required WorkspaceContentVersion Version { get; init; }
+    public required EnvironmentContentVersion Version { get; init; }
     public long Offset { get; init; }
     public bool Truncated { get; init; }
 }
 
 /// <summary>An entry returned by directory listing.</summary>
-public sealed record WorkspaceDirectoryEntry
+public sealed record EnvironmentDirectoryEntry
 {
-    public required WorkspacePath Path { get; init; }
-    public required WorkspaceEntryKind Kind { get; init; }
-    public required WorkspaceContentVersion Version { get; init; }
+    public required EnvironmentPath Path { get; init; }
+    public required EnvironmentEntryKind Kind { get; init; }
+    public required EnvironmentContentVersion Version { get; init; }
 }
 
-/// <summary>A single text-search match using a logical workspace path.</summary>
-public sealed record WorkspaceSearchResult
+/// <summary>A single text-search match using a logical path.</summary>
+public sealed record EnvironmentSearchResult
 {
     /// <summary>Logical path containing the match.</summary>
-    public required WorkspacePath Path { get; init; }
+    public required EnvironmentPath Path { get; init; }
 
     /// <summary>One-based starting line of the match.</summary>
     public required long Line { get; init; }
@@ -350,12 +350,12 @@ public sealed record WorkspaceSearchResult
     public required string LineText { get; init; }
 
     /// <summary>Requested context lines associated with this match.</summary>
-    public IReadOnlyList<WorkspaceSearchContextLine> ContextLines { get; init; } =
+    public IReadOnlyList<EnvironmentSearchContextLine> ContextLines { get; init; } =
         [];
 }
 
 /// <summary>One line of context attached to a text-search match.</summary>
-public sealed record WorkspaceSearchContextLine
+public sealed record EnvironmentSearchContextLine
 {
     /// <summary>One-based line number in the source file.</summary>
     public required long Line { get; init; }
@@ -364,8 +364,8 @@ public sealed record WorkspaceSearchContextLine
     public required string Text { get; init; }
 }
 
-/// <summary>Outcome of a workspace mutation.</summary>
-public enum WorkspaceMutationOutcome
+/// <summary>Outcome of a mutation.</summary>
+public enum EnvironmentMutationOutcome
 {
     Succeeded,
     NotFound,
@@ -380,12 +380,12 @@ public enum WorkspaceMutationOutcome
 /// Mutation result including the new version or the version that caused a
 /// stale-write conflict.
 /// </summary>
-public sealed record WorkspaceMutationResult
+public sealed record EnvironmentMutationResult
 {
-    public required WorkspaceMutationOutcome Outcome { get; init; }
-    public required WorkspacePath Path { get; init; }
-    public WorkspaceContentVersion? Version { get; init; }
-    public WorkspaceContentVersion? ObservedVersion { get; init; }
+    public required EnvironmentMutationOutcome Outcome { get; init; }
+    public required EnvironmentPath Path { get; init; }
+    public EnvironmentContentVersion? Version { get; init; }
+    public EnvironmentContentVersion? ObservedVersion { get; init; }
     public string? Message { get; init; }
 }
 
@@ -393,48 +393,48 @@ public sealed record WorkspaceMutationResult
 /// Session-scoped file access for model-facing tools. Implementations operate
 /// on the same logical content observed by the selected execution backend.
 /// </summary>
-public interface IWorkspaceFileStore
+public interface IEnvironmentFileStore
 {
     /// <summary>Gets entry metadata, or null when the path does not exist.</summary>
-    ValueTask<WorkspaceFileInfo?> GetInfoAsync(
-        WorkspacePath path,
+    ValueTask<EnvironmentFileInfo?> GetInfoAsync(
+        EnvironmentPath path,
         CancellationToken cancellationToken = default);
 
     /// <summary>Reads a bounded text range plus its content version.</summary>
-    ValueTask<WorkspaceTextSnapshot?> ReadTextAsync(
-        WorkspacePath path,
-        WorkspaceTextReadOptions options,
+    ValueTask<EnvironmentTextSnapshot?> ReadTextAsync(
+        EnvironmentPath path,
+        EnvironmentTextReadOptions options,
         CancellationToken cancellationToken = default);
 
     /// <summary>Reads a bounded binary range plus its content version.</summary>
-    ValueTask<WorkspaceBinarySnapshot?> ReadBytesAsync(
-        WorkspacePath path,
-        WorkspaceByteReadOptions options,
+    ValueTask<EnvironmentBinarySnapshot?> ReadBytesAsync(
+        EnvironmentPath path,
+        EnvironmentByteReadOptions options,
         CancellationToken cancellationToken = default);
 
     /// <summary>Writes UTF-8 text using the supplied concurrency condition.</summary>
-    ValueTask<WorkspaceMutationResult> WriteTextAsync(
-        WorkspacePath path,
+    ValueTask<EnvironmentMutationResult> WriteTextAsync(
+        EnvironmentPath path,
         string content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default);
 
     /// <summary>Writes bytes using the supplied concurrency condition.</summary>
-    ValueTask<WorkspaceMutationResult> WriteBytesAsync(
-        WorkspacePath path,
+    ValueTask<EnvironmentMutationResult> WriteBytesAsync(
+        EnvironmentPath path,
         ReadOnlyMemory<byte> content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default);
 
     /// <summary>Deletes an entry using the supplied concurrency condition.</summary>
-    ValueTask<WorkspaceMutationResult> DeleteAsync(
-        WorkspacePath path,
-        WorkspaceWriteCondition condition,
+    ValueTask<EnvironmentMutationResult> DeleteAsync(
+        EnvironmentPath path,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default);
 
     /// <summary>Creates a directory and any required parents within the root.</summary>
     ValueTask CreateDirectoryAsync(
-        WorkspacePath path,
+        EnvironmentPath path,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -442,9 +442,9 @@ public interface IWorkspaceFileStore
     /// glob, depth, hidden-path, and ignore-file filtering before enforcing
     /// the entry cap.
     /// </summary>
-    ValueTask<WorkspaceListResultSet> ListAsync(
-        WorkspacePath directory,
-        WorkspaceListOptions options,
+    ValueTask<EnvironmentListResultSet> ListAsync(
+        EnvironmentPath directory,
+        EnvironmentListOptions options,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -452,52 +452,52 @@ public interface IWorkspaceFileStore
     /// backend applies content filters, matching modes, output bounds, and
     /// context generation to the content visible to the execution unit.
     /// </summary>
-    ValueTask<WorkspaceSearchResultSet> SearchTextAsync(
-        WorkspaceSearchRequest request,
+    ValueTask<EnvironmentSearchResultSet> SearchTextAsync(
+        EnvironmentSearchRequest request,
         CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Translates logical workspace paths to backend-specific execution paths for
+/// Translates logical paths to backend-specific execution paths for
 /// trusted HPD tooling.
 /// </summary>
-public interface IWorkspacePathMapper
+public interface IEnvironmentPathMapper
 {
     /// <summary>Maps a logical path to the effective backend path.</summary>
-    WorkspaceExecutionPath ToExecutionPath(WorkspacePath path);
+    EnvironmentExecutionPath ToExecutionPath(EnvironmentPath path);
 
     /// <summary>Maps a backend path back to a logical path when it is in scope.</summary>
-    WorkspacePath? TryFromExecutionPath(
-        WorkspaceExecutionPath path);
+    EnvironmentPath? TryFromExecutionPath(
+        EnvironmentExecutionPath path);
 
     /// <summary>Creates the effective file URI used by trusted tooling.</summary>
-    Uri ToExecutionFileUri(WorkspacePath path);
+    Uri ToExecutionFileUri(EnvironmentPath path);
 
     /// <summary>Maps an effective file URI back to a logical path when it is in scope.</summary>
-    WorkspacePath? TryFromExecutionFileUri(Uri uri);
+    EnvironmentPath? TryFromExecutionFileUri(Uri uri);
 }
 
 /// <summary>
-/// Provider-neutral input for opening the workspace content visible to one
+/// Provider-neutral input for opening the content visible to one
 /// execution unit. The source and destination are kept explicit so a provider
 /// can reject requests whose file store would not match the process view.
 /// </summary>
-public sealed record WorkspaceFileStoreSpec
+public sealed record EnvironmentFileStoreSpec
 {
     /// <summary>Stable logical root identifier for the session.</summary>
-    public required WorkspaceRootId RootId { get; init; }
+    public required EnvironmentFolderId RootId { get; init; }
 
     /// <summary>Content selected for the workspace projection.</summary>
     public required ContentSelector Source { get; init; }
 
     /// <summary>Trusted path where the execution unit sees the root.</summary>
-    public required WorkspaceExecutionPath ExecutionPath { get; init; }
+    public required EnvironmentExecutionPath ExecutionPath { get; init; }
 
     /// <summary>Access granted to model-facing operations.</summary>
     public AccessMode Access { get; init; } = AccessMode.ReadOnly;
 
     /// <summary>Path behavior guaranteed by the provider.</summary>
-    public required WorkspacePathSemantics PathSemantics { get; init; }
+    public required EnvironmentPathSemantics PathSemantics { get; init; }
 }
 
 /// <summary>
@@ -505,16 +505,16 @@ public sealed record WorkspaceFileStoreSpec
 /// optional lifetime is disposed after projections and before the execution
 /// unit so provider-owned transport or file handles cannot outlive the session.
 /// </summary>
-public sealed record WorkspaceFileStoreAttachment : IAsyncDisposable
+public sealed record EnvironmentFileStoreAttachment : IAsyncDisposable
 {
     /// <summary>Model-facing file operations over the selected content.</summary>
-    public required IWorkspaceFileStore Files { get; init; }
+    public required IEnvironmentFileStore Files { get; init; }
 
     /// <summary>Trusted logical-to-execution path mapping.</summary>
-    public required IWorkspacePathMapper Paths { get; init; }
+    public required IEnvironmentPathMapper Paths { get; init; }
 
     /// <summary>Effective path semantics reported by the provider.</summary>
-    public required WorkspacePathSemantics PathSemantics { get; init; }
+    public required EnvironmentPathSemantics PathSemantics { get; init; }
 
     /// <summary>Optional resource released when the workspace session closes.</summary>
     public IAsyncDisposable? Lifetime { get; init; }
@@ -525,18 +525,18 @@ public sealed record WorkspaceFileStoreAttachment : IAsyncDisposable
 }
 
 /// <summary>
-/// Opens provider-owned workspace file access for one execution unit. A
+/// Opens provider-owned file access for one execution unit. A
 /// provider must fail rather than substitute host filesystem access when it
 /// cannot address the execution unit's effective workspace.
 /// </summary>
-public interface IWorkspaceFileStoreProvider
+public interface IEnvironmentFileStoreProvider
 {
     /// <summary>Environment provider that owns the returned file operations.</summary>
     ProviderId ProviderId { get; }
 
     /// <summary>Opens a session-scoped attachment for the requested workspace.</summary>
-    ValueTask<WorkspaceFileStoreAttachment> OpenAsync(
-        WorkspaceFileStoreSpec spec,
+    ValueTask<EnvironmentFileStoreAttachment> OpenAsync(
+        EnvironmentFileStoreSpec spec,
         TargetHandle<ExecutionUnit>? unit,
         CancellationToken cancellationToken = default);
 }

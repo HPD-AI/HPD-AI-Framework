@@ -58,7 +58,7 @@ public partial class CodingToolHarness
     }
 
     private static string? FormatSourceVersionHash(
-        WorkspaceContentVersion version)
+        EnvironmentContentVersion version)
         => version.ContentDigest is { } digest
             ? $"{digest.Algorithm}:{digest.Value}"
             : version.BackendRevision?.ToString(CultureInfo.InvariantCulture);
@@ -285,17 +285,17 @@ public partial class CodingToolHarness
     /// </summary>
     internal async Task<FileMutationResult> ApplyWorkspaceTextMutationAsync(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath path,
+        EnvironmentPath path,
         FileMutationRequest request,
         CancellationToken cancellationToken = default)
     {
         var fileConfig = request.Config;
-        WorkspaceFileInfo? info =
+        EnvironmentFileInfo? info =
             await workspace.Files.GetInfoAsync(
                 path,
                 cancellationToken).ConfigureAwait(false);
         FileMutationContent before;
-        WorkspaceContentVersion? expectedVersion = null;
+        EnvironmentContentVersion? expectedVersion = null;
         if (info is null)
         {
             before = FileMutationContent.Missing(request.Path);
@@ -309,16 +309,16 @@ public partial class CodingToolHarness
         }
         else
         {
-            if (info.Kind == WorkspaceEntryKind.Directory)
+            if (info.Kind == EnvironmentEntryKind.Directory)
             {
                 throw new FileMutationException(
                     FileMutationErrorKind.PathIsDirectory,
                     "Cannot mutate a directory.");
             }
-            WorkspaceTextSnapshot snapshot =
+            EnvironmentTextSnapshot snapshot =
                 (await workspace.Files.ReadTextAsync(
                     path,
-                    new WorkspaceTextReadOptions
+                    new EnvironmentTextReadOptions
                     {
                         StartLine = 1,
                         MaxLines = null,
@@ -370,20 +370,20 @@ public partial class CodingToolHarness
             NormalizeMutationTextEdits(
                 request.TextEdits,
                 fileConfig);
-        WorkspaceContentVersion finalVersion =
+        EnvironmentContentVersion finalVersion =
             expectedVersion ??
-            new WorkspaceContentVersion(
+            new EnvironmentContentVersion(
                 null,
                 null,
                 null,
                 default);
         if (changed)
         {
-            WorkspaceMutationResult write =
+            EnvironmentMutationResult write =
                 await workspace.Files.WriteTextAsync(
                     path,
                     finalText,
-                    new WorkspaceWriteCondition
+                    new EnvironmentWriteCondition
                     {
                         ExpectedVersion = expectedVersion,
                         CreateOnly = expectedVersion is null,
@@ -391,25 +391,25 @@ public partial class CodingToolHarness
                     },
                     cancellationToken).ConfigureAwait(false);
             if (write.Outcome !=
-                WorkspaceMutationOutcome.Succeeded)
+                EnvironmentMutationOutcome.Succeeded)
             {
                 throw write.Outcome switch
                 {
-                    WorkspaceMutationOutcome.Stale =>
+                    EnvironmentMutationOutcome.Stale =>
                         new FileMutationException(
                             FileMutationErrorKind.StaleFile,
                             write.Message ??
                                 "File has been modified since it was read."),
-                    WorkspaceMutationOutcome.AccessDenied =>
+                    EnvironmentMutationOutcome.AccessDenied =>
                         new UnauthorizedAccessException(
                             write.Message ??
                                 "Workspace mutation was denied."),
-                    WorkspaceMutationOutcome.AlreadyExists =>
+                    EnvironmentMutationOutcome.AlreadyExists =>
                         new FileMutationException(
                             FileMutationErrorKind.StaleFile,
                             write.Message ??
                                 "File already exists."),
-                    WorkspaceMutationOutcome.NotFound =>
+                    EnvironmentMutationOutcome.NotFound =>
                         new FileMutationException(
                             FileMutationErrorKind.FileNotFound,
                             write.Message ??
@@ -483,7 +483,7 @@ public partial class CodingToolHarness
             eventEmitted);
     }
 
-    private static WorkspaceTextSnapshot MissingAfterMetadataRead(
+    private static EnvironmentTextSnapshot MissingAfterMetadataRead(
         FileMutationRequest request)
     {
         request.ValidateBeforeMutation?.Invoke(
@@ -500,13 +500,13 @@ public partial class CodingToolHarness
     internal static async ValueTask<FileMutationContent>
         ReadWorkspaceMutationContentAsync(
             RuntimeWorkspaceBinding workspace,
-            WorkspacePath path,
+            EnvironmentPath path,
             bool allowMissing,
             string displayPath,
             FileMutationConfig fileConfig,
             CancellationToken cancellationToken = default)
     {
-        WorkspaceFileInfo? info =
+        EnvironmentFileInfo? info =
             await workspace.Files.GetInfoAsync(
                 path,
                 cancellationToken).ConfigureAwait(false);
@@ -520,7 +520,7 @@ public partial class CodingToolHarness
             }
             return FileMutationContent.Missing(displayPath);
         }
-        if (info.Kind == WorkspaceEntryKind.Directory)
+        if (info.Kind == EnvironmentEntryKind.Directory)
         {
             throw new FileMutationException(
                 FileMutationErrorKind.PathIsDirectory,
@@ -532,10 +532,10 @@ public partial class CodingToolHarness
                 FileMutationErrorKind.FileTooLarge,
                 "File is too large to mutate.");
         }
-        WorkspaceBinarySnapshot? sample =
+        EnvironmentBinarySnapshot? sample =
             await workspace.Files.ReadBytesAsync(
                 path,
-                new WorkspaceByteReadOptions
+                new EnvironmentByteReadOptions
                 {
                     MaxBytes = 4096,
                 },
@@ -549,10 +549,10 @@ public partial class CodingToolHarness
                 FileMutationErrorKind.BinaryFile,
                 "Cannot mutate binary file.");
         }
-        WorkspaceTextSnapshot snapshot =
+        EnvironmentTextSnapshot snapshot =
             (await workspace.Files.ReadTextAsync(
                 path,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = 1,
                     MaxLines = null,

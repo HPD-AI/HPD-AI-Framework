@@ -57,8 +57,8 @@ public sealed class DebugRuntimeBindingTests
         Directory.CreateDirectory(first);
         Directory.CreateDirectory(second);
         var workspace = TestRuntimeWorkspace.Create(
-            SandboxWorkspaceRequest.HostDirectory(first, rootId: "a"),
-            SandboxWorkspaceRequest.HostDirectory(second, rootId: "b"));
+            SandboxFolderRequest.HostDirectory(first, rootId: "a"),
+            SandboxFolderRequest.HostDirectory(second, rootId: "b"));
         var isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated };
         var context = CreateContext(
             new DebugSessionManager(new DebugTerminalRecordStore(

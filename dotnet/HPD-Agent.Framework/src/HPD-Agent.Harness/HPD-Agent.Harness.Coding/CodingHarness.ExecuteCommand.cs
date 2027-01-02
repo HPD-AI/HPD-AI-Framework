@@ -147,7 +147,7 @@ public partial class CodingToolHarness
             return await StopBackgroundCommandAsync(normalized.Request, context, cancellationToken).ConfigureAwait(false);
 
         var workspace = context.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
-        WorkspaceFileInfo? directory;
+        EnvironmentFileInfo? directory;
         try
         {
             directory = await workspace.Files.GetInfoAsync(
@@ -159,7 +159,7 @@ public partial class CodingToolHarness
                 ExecuteCommandErrorKind.WorkingDirectoryNotFound, normalized.Request.Command,
                 normalized.Request.WorkingDirectory, exception.Message));
         }
-        if (directory?.Kind != WorkspaceEntryKind.Directory)
+        if (directory?.Kind != EnvironmentEntryKind.Directory)
         {
             return FormatExecuteCommandError(new ExecuteCommandError(
                 directory is null ? ExecuteCommandErrorKind.WorkingDirectoryNotFound : ExecuteCommandErrorKind.WorkingDirectoryIsFile,
@@ -948,7 +948,7 @@ public partial class CodingToolHarness
         {
             try
             {
-                WorkspacePath logical = string.IsNullOrWhiteSpace(workingDirectory)
+                EnvironmentPath logical = string.IsNullOrWhiteSpace(workingDirectory)
                     ? sessionWorkspace.WorkingDirectory
                     : CodingWorkspacePathAccess.Resolve(sessionWorkspace, workingDirectory);
                 return new ExecuteCommandWorkingDirectoryResult(
@@ -1964,7 +1964,7 @@ internal sealed record ExecuteCommandRequest(
     TimeSpan Delay,
     IReadOnlyDictionary<string, string?> Environment,
     ProcessIsolationPolicy Isolation,
-    WorkspacePath? LogicalWorkingDirectory);
+    EnvironmentPath? LogicalWorkingDirectory);
 
 internal sealed record ExecuteCommandNormalizationResult(
     ExecuteCommandRequest? Request,
@@ -1973,7 +1973,7 @@ internal sealed record ExecuteCommandNormalizationResult(
 internal sealed record ExecuteCommandWorkingDirectoryResult(
     string? WorkingDirectory,
     ExecuteCommandError? Error,
-    WorkspacePath? LogicalPath = null);
+    EnvironmentPath? LogicalPath = null);
 
 /// <summary>Canonical typed result for every ExecuteCommand action.</summary>
 public sealed record ExecuteCommandResult

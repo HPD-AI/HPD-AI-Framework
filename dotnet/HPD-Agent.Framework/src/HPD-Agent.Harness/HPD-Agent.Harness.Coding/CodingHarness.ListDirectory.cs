@@ -92,11 +92,11 @@ public partial class CodingToolHarness
         SortDirection sortDirection,
         bool includeMetadata)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceFileInfo? info =
+        EnvironmentFileInfo? info =
             await workspace.Files.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
@@ -105,7 +105,7 @@ public partial class CodingToolHarness
                 displayPath,
                 BuildMissingDirectoryMessage(displayPath));
         }
-        if (info.Kind != WorkspaceEntryKind.Directory)
+        if (info.Kind != EnvironmentEntryKind.Directory)
         {
             return FormatListDirectoryError(
                 displayPath,
@@ -120,10 +120,10 @@ public partial class CodingToolHarness
         int effectiveDepth = recursive
             ? maxDepth ?? MaxDepth
             : DefaultMaxDepth;
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await workspace.Files.ListAsync(
                 logical,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = recursive,
                     MaxDepth = effectiveDepth,
@@ -131,7 +131,7 @@ public partial class CodingToolHarness
                     RespectIgnoreFiles = respectIgnoreFiles,
                     MaxEntries = maxEntries,
                 }).ConfigureAwait(false);
-        IEnumerable<WorkspaceDirectoryEntry> filtered = listing.Entries
+        IEnumerable<EnvironmentDirectoryEntry> filtered = listing.Entries
             .Where(entry =>
             {
                 string relative = EntryRelativePath(
@@ -151,9 +151,9 @@ public partial class CodingToolHarness
             .Where(entry => kind switch
             {
                 DirectoryEntryKindFilter.Files =>
-                    entry.Kind == WorkspaceEntryKind.File,
+                    entry.Kind == EnvironmentEntryKind.File,
                 DirectoryEntryKindFilter.Directories =>
-                    entry.Kind == WorkspaceEntryKind.Directory,
+                    entry.Kind == EnvironmentEntryKind.Directory,
                 _ => true,
             });
         DirectoryEntryInfo[] entries = filtered
@@ -162,7 +162,7 @@ public partial class CodingToolHarness
                 string relative =
                     EntryRelativePath(logical, entry.Path);
                 DirectoryEntryKind entryKind =
-                    entry.Kind == WorkspaceEntryKind.Directory
+                    entry.Kind == EnvironmentEntryKind.Directory
                         ? DirectoryEntryKind.Directory
                         : DirectoryEntryKind.File;
                 return new DirectoryEntryInfo
@@ -182,7 +182,7 @@ public partial class CodingToolHarness
                         ? entry.Version.ModifiedAt
                         : null,
                     IsSymlink =
-                        entry.Kind == WorkspaceEntryKind.Symlink,
+                        entry.Kind == EnvironmentEntryKind.Symlink,
                 };
             })
             .ToArray();
@@ -198,12 +198,12 @@ public partial class CodingToolHarness
         bool hasMore =
             offset - 1 + page.Length < sorted.Length;
         bool sourceTruncated =
-            listing.Status == WorkspaceListStatus.Truncated &&
+            listing.Status == EnvironmentListStatus.Truncated &&
             listing.Entries.Count >= maxEntries &&
             maxEntries < MaxRecursiveTraversalEntries ||
             listing.Entries.Count >= MaxRecursiveTraversalEntries ||
-            listing.Status is WorkspaceListStatus.TimedOut or
-                WorkspaceListStatus.Failed;
+            listing.Status is EnvironmentListStatus.TimedOut or
+                EnvironmentListStatus.Failed;
         var result = new ListDirectoryResult
         {
             Path = displayPath,
@@ -235,8 +235,8 @@ public partial class CodingToolHarness
     }
 
     private static string EntryRelativePath(
-        WorkspacePath directory,
-        WorkspacePath entry)
+        EnvironmentPath directory,
+        EnvironmentPath entry)
     {
         if (directory.RelativePath.Length == 0)
         {

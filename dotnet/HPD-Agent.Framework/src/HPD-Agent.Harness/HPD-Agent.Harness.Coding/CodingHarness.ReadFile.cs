@@ -72,22 +72,22 @@ public partial class CodingToolHarness
         int offset,
         int limit)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceFileInfo? info =
+        EnvironmentFileInfo? info =
             await workspace.Files.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
             return FormatError(displayPath, BuildMissingFileMessage(displayPath));
-        if (info.Kind == WorkspaceEntryKind.Directory)
+        if (info.Kind == EnvironmentEntryKind.Directory)
             return FormatError(displayPath, "Path is a directory. Use ListDirectory instead.");
 
-        WorkspaceBinarySnapshot sample =
+        EnvironmentBinarySnapshot sample =
             (await workspace.Files.ReadBytesAsync(
                 logical,
-                new WorkspaceByteReadOptions
+                new EnvironmentByteReadOptions
                 {
                     MaxBytes = 4096,
                 }).ConfigureAwait(false))!;
@@ -98,10 +98,10 @@ public partial class CodingToolHarness
             return FormatError(displayPath, "Cannot read binary file.");
         }
 
-        WorkspaceTextSnapshot snapshot =
+        EnvironmentTextSnapshot snapshot =
             (await workspace.Files.ReadTextAsync(
                 logical,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = offset,
                     MaxLines = limit,

@@ -1,4 +1,4 @@
-namespace HPD.Environment.Runtime.Workspaces;
+namespace HPD.Environment.Runtime.Files;
 
 using System.Globalization;
 using System.Security.Cryptography;
@@ -12,9 +12,9 @@ using Microsoft.Extensions.FileSystemGlobbing;
 /// process provider. The process lane determines whether the root is a
 /// container, VM guest, or another provider-owned filesystem.
 /// </summary>
-internal sealed class ProcessWorkspaceFileStore
-    : IWorkspaceFileStore,
-      IWorkspacePathMapper,
+internal sealed class ProcessFileStore
+    : IEnvironmentFileStore,
+      IEnvironmentPathMapper,
       IAsyncDisposable
 {
     private const int MaxCapturedBytes = 4 * 1024 * 1024;
@@ -22,10 +22,10 @@ internal sealed class ProcessWorkspaceFileStore
     internal static readonly ProcessIsolationPolicy Isolation =
         ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Disabled };
 
-    private readonly WorkspaceRootId _rootId;
+    private readonly EnvironmentFolderId _rootId;
     private readonly string _root;
     private readonly AccessMode _access;
-    private readonly WorkspacePathSemantics _semantics;
+    private readonly EnvironmentPathSemantics _semantics;
     private readonly IProcessProvider _process;
     private readonly TargetHandle<ExecutionUnit> _unit;
     private readonly string _providerName;
@@ -33,11 +33,11 @@ internal sealed class ProcessWorkspaceFileStore
     private readonly SemaphoreSlim _mutationGate = new(1, 1);
     private bool _disposed;
 
-    public ProcessWorkspaceFileStore(
-        WorkspaceRootId rootId,
+    public ProcessFileStore(
+        EnvironmentFolderId rootId,
         string root,
         AccessMode access,
-        WorkspacePathSemantics semantics,
+        EnvironmentPathSemantics semantics,
         IProcessProvider process,
         TargetHandle<ExecutionUnit> unit,
         string providerName,
@@ -59,7 +59,7 @@ internal sealed class ProcessWorkspaceFileStore
     /// Validates an absolute POSIX root used by a process-backed workspace.
     /// </summary>
     internal static void ValidateExecutionRoot(
-        WorkspaceExecutionPath path)
+        EnvironmentExecutionPath path)
     {
         if (!string.Equals(
                 path.Value,
@@ -68,13 +68,13 @@ internal sealed class ProcessWorkspaceFileStore
             !path.Value.StartsWith('/'))
         {
             throw new ArgumentException(
-                "Workspace execution path must be an absolute normalized POSIX path.",
+                "Execution path must be an absolute normalized POSIX path.",
                 nameof(path));
         }
     }
 
-    public async ValueTask<WorkspaceFileInfo?> GetInfoAsync(
-        WorkspacePath path,
+    public async ValueTask<EnvironmentFileInfo?> GetInfoAsync(
+        EnvironmentPath path,
         CancellationToken cancellationToken = default)
     {
         EnsureOpen();
@@ -82,20 +82,20 @@ internal sealed class ProcessWorkspaceFileStore
             Resolve(path),
             cancellationToken).ConfigureAwait(false);
         return info.Exists
-            ? new WorkspaceFileInfo
+            ? new EnvironmentFileInfo
             {
                 Path = path,
                 Kind = info.Directory
-                    ? WorkspaceEntryKind.Directory
-                    : WorkspaceEntryKind.File,
+                    ? EnvironmentEntryKind.Directory
+                    : EnvironmentEntryKind.File,
                 Version = info.Version,
             }
             : null;
     }
 
-    public async ValueTask<WorkspaceTextSnapshot?> ReadTextAsync(
-        WorkspacePath path,
-        WorkspaceTextReadOptions options,
+    public async ValueTask<EnvironmentTextSnapshot?> ReadTextAsync(
+        EnvironmentPath path,
+        EnvironmentTextReadOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -118,13 +118,13 @@ internal sealed class ProcessWorkspaceFileStore
         if (info.Directory)
         {
             throw new IOException(
-                "The requested workspace entry is a directory.");
+                "The requested entry is a directory.");
         }
         if (info.Version.Size.Value >
-            Utf8WorkspaceTextLineReader.MaxSourceBytes)
+            Utf8TextLineReader.MaxSourceBytes)
         {
             throw new IOException(
-                $"Text reads are limited to {Utf8WorkspaceTextLineReader.MaxSourceBytes.ToString(CultureInfo.InvariantCulture)} source bytes.");
+                $"Text reads are limited to {Utf8TextLineReader.MaxSourceBytes.ToString(CultureInfo.InvariantCulture)} source bytes.");
         }
 
         string target = Resolve(path);
@@ -137,9 +137,9 @@ internal sealed class ProcessWorkspaceFileStore
             .ConfigureAwait(false);
         byte[] source = Convert.FromBase64String(
             Encoding.ASCII.GetString(output));
-        Utf8WorkspaceTextReadResult read =
-            Utf8WorkspaceTextLineReader.Read(source, options);
-        return new WorkspaceTextSnapshot
+        Utf8TextReadResult read =
+            Utf8TextLineReader.Read(source, options);
+        return new EnvironmentTextSnapshot
         {
             Path = path,
             Content = read.Content,
@@ -151,9 +151,9 @@ internal sealed class ProcessWorkspaceFileStore
         };
     }
 
-    public async ValueTask<WorkspaceBinarySnapshot?> ReadBytesAsync(
-        WorkspacePath path,
-        WorkspaceByteReadOptions options,
+    public async ValueTask<EnvironmentBinarySnapshot?> ReadBytesAsync(
+        EnvironmentPath path,
+        EnvironmentByteReadOptions options,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -174,7 +174,7 @@ internal sealed class ProcessWorkspaceFileStore
         if (info.Directory)
         {
             throw new IOException(
-                "The requested workspace entry is a directory.");
+                "The requested entry is a directory.");
         }
         string target = Resolve(path);
         string script =
@@ -203,7 +203,7 @@ internal sealed class ProcessWorkspaceFileStore
                 output,
                 newline + 1,
                 output.Length - newline - 1));
-        return new WorkspaceBinarySnapshot
+        return new EnvironmentBinarySnapshot
         {
             Path = path,
             Content = content,
@@ -213,10 +213,10 @@ internal sealed class ProcessWorkspaceFileStore
         };
     }
 
-    public ValueTask<WorkspaceMutationResult> WriteTextAsync(
-        WorkspacePath path,
+    public ValueTask<EnvironmentMutationResult> WriteTextAsync(
+        EnvironmentPath path,
         string content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default) =>
         WriteBytesAsync(
             path,
@@ -224,24 +224,24 @@ internal sealed class ProcessWorkspaceFileStore
             condition,
             cancellationToken);
 
-    public async ValueTask<WorkspaceMutationResult> WriteBytesAsync(
-        WorkspacePath path,
+    public async ValueTask<EnvironmentMutationResult> WriteBytesAsync(
+        EnvironmentPath path,
         ReadOnlyMemory<byte> content,
-        WorkspaceWriteCondition condition,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(condition);
         EnsureOpen();
         if (_access == AccessMode.ReadOnly)
         {
-            return Denied(path, "The workspace root is read-only.");
+            return Denied(path, "The folder is read-only.");
         }
         string target = Resolve(path);
         await _mutationGate.WaitAsync(cancellationToken)
             .ConfigureAwait(false);
         try
         {
-            WorkspaceMutationResult? check =
+            EnvironmentMutationResult? check =
                 await ValidateConditionAsync(
                     path,
                     target,
@@ -287,17 +287,17 @@ internal sealed class ProcessWorkspaceFileStore
                 cancellationToken).ConfigureAwait(false);
             if (result.ExitCode == 42)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.AlreadyExists,
+                    Outcome = EnvironmentMutationOutcome.AlreadyExists,
                     Path = path,
                 };
             }
             if (result.ExitCode == 43)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.Stale,
+                    Outcome = EnvironmentMutationOutcome.Stale,
                     Path = path,
                     ObservedVersion =
                         (await StatAsync(target, cancellationToken)
@@ -308,9 +308,9 @@ internal sealed class ProcessWorkspaceFileStore
             GuestPathInfo info = await StatAsync(
                 target,
                 cancellationToken).ConfigureAwait(false);
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.Succeeded,
+                Outcome = EnvironmentMutationOutcome.Succeeded,
                 Path = path,
                 Version = info.Version,
             };
@@ -321,27 +321,27 @@ internal sealed class ProcessWorkspaceFileStore
         }
     }
 
-    public async ValueTask<WorkspaceMutationResult> DeleteAsync(
-        WorkspacePath path,
-        WorkspaceWriteCondition condition,
+    public async ValueTask<EnvironmentMutationResult> DeleteAsync(
+        EnvironmentPath path,
+        EnvironmentWriteCondition condition,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(condition);
         EnsureOpen();
         if (_access == AccessMode.ReadOnly)
         {
-            return Denied(path, "The workspace root is read-only.");
+            return Denied(path, "The folder is read-only.");
         }
         string target = Resolve(path);
         if (string.Equals(target, _root, StringComparison.Ordinal))
         {
-            return Denied(path, "The workspace root cannot be deleted.");
+            return Denied(path, "The folder cannot be deleted.");
         }
         await _mutationGate.WaitAsync(cancellationToken)
             .ConfigureAwait(false);
         try
         {
-            WorkspaceMutationResult? check =
+            EnvironmentMutationResult? check =
                 await ValidateConditionAsync(
                     path,
                     target,
@@ -361,16 +361,16 @@ internal sealed class ProcessWorkspaceFileStore
                 cancellationToken).ConfigureAwait(false);
             if (result.ExitCode == 44)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.NotFound,
+                    Outcome = EnvironmentMutationOutcome.NotFound,
                     Path = path,
                 };
             }
             EnsureSuccess(result, "delete");
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.Succeeded,
+                Outcome = EnvironmentMutationOutcome.Succeeded,
                 Path = path,
             };
         }
@@ -381,14 +381,14 @@ internal sealed class ProcessWorkspaceFileStore
     }
 
     public async ValueTask CreateDirectoryAsync(
-        WorkspacePath path,
+        EnvironmentPath path,
         CancellationToken cancellationToken = default)
     {
         EnsureOpen();
         if (_access == AccessMode.ReadOnly)
         {
             throw new UnauthorizedAccessException(
-                "The workspace root is read-only.");
+                "The folder is read-only.");
         }
         string target = Resolve(path);
         string script =
@@ -402,10 +402,10 @@ internal sealed class ProcessWorkspaceFileStore
             "create directory");
     }
 
-    public async ValueTask<WorkspaceListResultSet>
+    public async ValueTask<EnvironmentListResultSet>
         ListAsync(
-            WorkspacePath directory,
-            WorkspaceListOptions options,
+            EnvironmentPath directory,
+            EnvironmentListOptions options,
             CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -424,7 +424,7 @@ internal sealed class ProcessWorkspaceFileStore
             cancellationToken).ConfigureAwait(false);
         if (!rootInfo.Exists || !rootInfo.Directory)
         {
-            return new WorkspaceListResultSet();
+            return new EnvironmentListResultSet();
         }
         string enumeration = options.Recursive
             ? $"find {Quote(guestDirectory)} -print0"
@@ -451,7 +451,7 @@ internal sealed class ProcessWorkspaceFileStore
                 ? await ReadIgnoreRulesAsync(cancellationToken)
                     .ConfigureAwait(false)
                 : [];
-        var entries = new List<WorkspaceDirectoryEntry>();
+        var entries = new List<EnvironmentDirectoryEntry>();
         int ignoredCount = 0;
         bool truncated = false;
         foreach (string guestPath in guestPaths)
@@ -499,32 +499,32 @@ internal sealed class ProcessWorkspaceFileStore
                 truncated = true;
                 break;
             }
-            WorkspacePath logical = new(
+            EnvironmentPath logical = new(
                 _rootId,
                 relative);
-            entries.Add(new WorkspaceDirectoryEntry
+            entries.Add(new EnvironmentDirectoryEntry
             {
                 Path = logical,
                 Kind = candidateInfo.Directory
-                    ? WorkspaceEntryKind.Directory
-                    : WorkspaceEntryKind.File,
+                    ? EnvironmentEntryKind.Directory
+                    : EnvironmentEntryKind.File,
                 Version = candidateInfo.Version,
             });
         }
-        return new WorkspaceListResultSet
+        return new EnvironmentListResultSet
         {
             Entries = entries,
             Status = truncated
-                ? WorkspaceListStatus.Truncated
-                : WorkspaceListStatus.Completed,
+                ? EnvironmentListStatus.Truncated
+                : EnvironmentListStatus.Completed,
             IgnoredCount = ignoredCount,
             Message = truncated ? "entry_limit" : null,
         };
     }
 
-    public async ValueTask<WorkspaceSearchResultSet>
+    public async ValueTask<EnvironmentSearchResultSet>
         SearchTextAsync(
-            WorkspaceSearchRequest request,
+            EnvironmentSearchRequest request,
             CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -549,13 +549,13 @@ internal sealed class ProcessWorkspaceFileStore
             cancellationToken).ConfigureAwait(false);
         if (!rootInfo.Exists)
         {
-            return new WorkspaceSearchResultSet
+            return new EnvironmentSearchResultSet
             {
-                Status = WorkspaceSearchStatus.NoMatches,
+                Status = EnvironmentSearchStatus.NoMatches,
             };
         }
 
-        WorkspaceSearchResultSet? accelerated =
+        EnvironmentSearchResultSet? accelerated =
             _enableRipgrep
                 ? await TrySearchWithGuestRipgrepAsync(
                     request,
@@ -567,11 +567,11 @@ internal sealed class ProcessWorkspaceFileStore
             return accelerated;
         }
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             rootInfo.Directory
                 ? await ListAsync(
                     request.Root,
-                    new WorkspaceListOptions
+                    new EnvironmentListOptions
                     {
                         Recursive = true,
                         MaxEntries = 10_000,
@@ -582,28 +582,28 @@ internal sealed class ProcessWorkspaceFileStore
                         Timeout = request.Timeout,
                     },
                     cancellationToken).ConfigureAwait(false)
-                : new WorkspaceListResultSet
+                : new EnvironmentListResultSet
                 {
                     Entries =
                     [
-                        new WorkspaceDirectoryEntry
+                        new EnvironmentDirectoryEntry
                         {
                             Path = request.Root,
-                            Kind = WorkspaceEntryKind.File,
+                            Kind = EnvironmentEntryKind.File,
                             Version = rootInfo.Version,
                         },
                     ],
                 };
         Regex? regex = CreateSearchRegex(request);
-        var results = new List<WorkspaceSearchResult>();
-        var files = new HashSet<WorkspacePath>();
-        var counts = new Dictionary<WorkspacePath, long>();
+        var results = new List<EnvironmentSearchResult>();
+        var files = new HashSet<EnvironmentPath>();
+        var counts = new Dictionary<EnvironmentPath, long>();
         int ignored = listing.IgnoredCount;
         try
         {
-            foreach (WorkspaceDirectoryEntry entry in listing.Entries)
+            foreach (EnvironmentDirectoryEntry entry in listing.Entries)
             {
-                if (entry.Kind != WorkspaceEntryKind.File)
+                if (entry.Kind != EnvironmentEntryKind.File)
                 {
                     continue;
                 }
@@ -629,10 +629,10 @@ internal sealed class ProcessWorkspaceFileStore
                     ignored++;
                     continue;
                 }
-                WorkspaceTextSnapshot? snapshot =
+                EnvironmentTextSnapshot? snapshot =
                     await ReadTextAsync(
                         entry.Path,
-                        new WorkspaceTextReadOptions
+                        new EnvironmentTextReadOptions
                         {
                             StartLine = 1,
                             MaxLines = null,
@@ -673,36 +673,36 @@ internal sealed class ProcessWorkspaceFileStore
                     }
                     int outputCount = request.OutputMode switch
                     {
-                        WorkspaceSearchOutputMode.Matches =>
+                        EnvironmentSearchOutputMode.Matches =>
                             results.Count,
-                        WorkspaceSearchOutputMode.FilesWithMatches =>
+                        EnvironmentSearchOutputMode.FilesWithMatches =>
                             files.Count,
                         _ => counts.Count,
                     };
                     bool alreadyMatched =
                         request.OutputMode ==
-                            WorkspaceSearchOutputMode.FilesWithMatches &&
+                            EnvironmentSearchOutputMode.FilesWithMatches &&
                         files.Contains(entry.Path);
                     if (!alreadyMatched &&
                         outputCount >= request.MaxResults)
                     {
-                        return new WorkspaceSearchResultSet
+                        return new EnvironmentSearchResultSet
                         {
                             Results = results,
                             Files = files.ToArray(),
                             Counts = counts.Select(pair =>
-                                new WorkspaceSearchCount
+                                new EnvironmentSearchCount
                                 {
                                     Path = pair.Key,
                                     Count = pair.Value,
                                 }).ToArray(),
-                            Status = WorkspaceSearchStatus.Truncated,
+                            Status = EnvironmentSearchStatus.Truncated,
                             IgnoredFileCount = ignored,
                             Message = "result_limit",
                         };
                     }
                     if (request.OutputMode ==
-                        WorkspaceSearchOutputMode.FilesWithMatches)
+                        EnvironmentSearchOutputMode.FilesWithMatches)
                     {
                         files.Add(entry.Path);
                         matchesInFile++;
@@ -711,7 +711,7 @@ internal sealed class ProcessWorkspaceFileStore
                         continue;
                     }
                     if (request.OutputMode ==
-                        WorkspaceSearchOutputMode.Count)
+                        EnvironmentSearchOutputMode.Count)
                     {
                         counts[entry.Path] =
                             counts.GetValueOrDefault(entry.Path) + 1;
@@ -726,7 +726,7 @@ internal sealed class ProcessWorkspaceFileStore
                     {
                         lineStart--;
                     }
-                    var result = new WorkspaceSearchResult
+                    var result = new EnvironmentSearchResult
                     {
                         Path = entry.Path,
                         Line = line,
@@ -769,22 +769,22 @@ internal sealed class ProcessWorkspaceFileStore
                 UnauthorizedAccessException or
                 RegexMatchTimeoutException)
         {
-            return new WorkspaceSearchResultSet
+            return new EnvironmentSearchResultSet
             {
                 Results = results,
                 Files = files.ToArray(),
                 Counts = counts.Select(pair =>
-                    new WorkspaceSearchCount
+                    new EnvironmentSearchCount
                     {
                         Path = pair.Key,
                         Count = pair.Value,
                     }).ToArray(),
-                Status = WorkspaceSearchStatus.Failed,
+                Status = EnvironmentSearchStatus.Failed,
                 IgnoredFileCount = ignored,
                 Message = exception.Message,
             };
         }
-        return new WorkspaceSearchResultSet
+        return new EnvironmentSearchResultSet
         {
             Results = results,
             Files = files
@@ -796,7 +796,7 @@ internal sealed class ProcessWorkspaceFileStore
                 .OrderBy(
                     pair => pair.Key.RelativePath,
                     StringComparer.Ordinal)
-                .Select(pair => new WorkspaceSearchCount
+                .Select(pair => new EnvironmentSearchCount
                 {
                     Path = pair.Key,
                     Count = pair.Value,
@@ -805,15 +805,15 @@ internal sealed class ProcessWorkspaceFileStore
             Status = results.Count == 0 &&
                 files.Count == 0 &&
                 counts.Count == 0
-                ? WorkspaceSearchStatus.NoMatches
-                : WorkspaceSearchStatus.Completed,
+                ? EnvironmentSearchStatus.NoMatches
+                : EnvironmentSearchStatus.Completed,
             IgnoredFileCount = ignored,
         };
     }
 
-    private async ValueTask<WorkspaceSearchResultSet?>
+    private async ValueTask<EnvironmentSearchResultSet?>
         TrySearchWithGuestRipgrepAsync(
-            WorkspaceSearchRequest request,
+            EnvironmentSearchRequest request,
             string guestRoot,
             CancellationToken cancellationToken)
     {
@@ -867,7 +867,7 @@ internal sealed class ProcessWorkspaceFileStore
             {
                 try
                 {
-                    return new WorkspacePath(
+                    return new EnvironmentPath(
                         _rootId,
                         NormalizeRelative(path));
                 }
@@ -876,14 +876,14 @@ internal sealed class ProcessWorkspaceFileStore
                     return null;
                 }
             });
-        WorkspaceSearchResultSet resultSet =
+        EnvironmentSearchResultSet resultSet =
             result.StdoutTruncated &&
             parsed.ResultSet.Status is
-                WorkspaceSearchStatus.Completed or
-                WorkspaceSearchStatus.NoMatches
+                EnvironmentSearchStatus.Completed or
+                EnvironmentSearchStatus.NoMatches
                 ? parsed.ResultSet with
                 {
-                    Status = WorkspaceSearchStatus.Truncated,
+                    Status = EnvironmentSearchStatus.Truncated,
                     Message = "output_limit",
                 }
                 : parsed.ResultSet;
@@ -895,7 +895,7 @@ internal sealed class ProcessWorkspaceFileStore
     }
 
     private static Regex CreateSearchRegex(
-        WorkspaceSearchRequest request)
+        EnvironmentSearchRequest request)
     {
         string pattern = request.FixedStrings
             ? Regex.Escape(request.Query)
@@ -907,9 +907,9 @@ internal sealed class ProcessWorkspaceFileStore
         RegexOptions options = RegexOptions.CultureInvariant;
         bool insensitive = request.CaseMode switch
         {
-            WorkspaceSearchCaseMode.Insensitive => true,
-            WorkspaceSearchCaseMode.Sensitive => false,
-            WorkspaceSearchCaseMode.Smart =>
+            EnvironmentSearchCaseMode.Insensitive => true,
+            EnvironmentSearchCaseMode.Sensitive => false,
+            EnvironmentSearchCaseMode.Smart =>
                 !request.Query.Any(char.IsUpper),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(request.CaseMode)),
@@ -948,7 +948,7 @@ internal sealed class ProcessWorkspaceFileStore
         return line;
     }
 
-    private static IReadOnlyList<WorkspaceSearchContextLine>
+    private static IReadOnlyList<EnvironmentSearchContextLine>
         CreateContextLines(
             IReadOnlyList<string> lines,
             long matchLine,
@@ -957,14 +957,14 @@ internal sealed class ProcessWorkspaceFileStore
     {
         long first = Math.Max(1, matchLine - before);
         long last = Math.Min(lines.Count, matchLine + after);
-        var context = new List<WorkspaceSearchContextLine>();
+        var context = new List<EnvironmentSearchContextLine>();
         for (long line = first; line <= last; line++)
         {
             if (line == matchLine)
             {
                 continue;
             }
-            context.Add(new WorkspaceSearchContextLine
+            context.Add(new EnvironmentSearchContextLine
             {
                 Line = line,
                 Text = lines[checked((int)line - 1)],
@@ -1180,17 +1180,17 @@ internal sealed class ProcessWorkspaceFileStore
         }
     }
 
-    public WorkspaceExecutionPath ToExecutionPath(
-        WorkspacePath path) =>
+    public EnvironmentExecutionPath ToExecutionPath(
+        EnvironmentPath path) =>
         new(Resolve(path));
 
-    public WorkspacePath? TryFromExecutionPath(
-        WorkspaceExecutionPath path)
+    public EnvironmentPath? TryFromExecutionPath(
+        EnvironmentExecutionPath path)
     {
         EnsureOpen();
         if (path.Value == _root)
         {
-            return new WorkspacePath(_rootId, string.Empty);
+            return new EnvironmentPath(_rootId, string.Empty);
         }
         if (!path.Value.StartsWith(
                 _root + "/",
@@ -1202,12 +1202,12 @@ internal sealed class ProcessWorkspaceFileStore
         }
         string relative = path.Value[_root.Length..]
             .TrimStart('/');
-        return new WorkspacePath(
+        return new EnvironmentPath(
             _rootId,
             NormalizeRelative(relative));
     }
 
-    public Uri ToExecutionFileUri(WorkspacePath path) =>
+    public Uri ToExecutionFileUri(EnvironmentPath path) =>
         new UriBuilder
         {
             Scheme = Uri.UriSchemeFile,
@@ -1215,7 +1215,7 @@ internal sealed class ProcessWorkspaceFileStore
             Path = Resolve(path),
         }.Uri;
 
-    public WorkspacePath? TryFromExecutionFileUri(Uri uri)
+    public EnvironmentPath? TryFromExecutionFileUri(Uri uri)
     {
         ArgumentNullException.ThrowIfNull(uri);
         if (!uri.IsAbsoluteUri ||
@@ -1228,7 +1228,7 @@ internal sealed class ProcessWorkspaceFileStore
             return null;
         }
         return TryFromExecutionPath(
-            new WorkspaceExecutionPath(
+            new EnvironmentExecutionPath(
                 Uri.UnescapeDataString(uri.AbsolutePath)));
     }
 
@@ -1243,13 +1243,13 @@ internal sealed class ProcessWorkspaceFileStore
         return ValueTask.CompletedTask;
     }
 
-    private string Resolve(WorkspacePath path)
+    private string Resolve(EnvironmentPath path)
     {
         EnsureOpen();
         if (!path.RootId.Equals(_rootId))
         {
             throw new UnauthorizedAccessException(
-                $"Workspace root '{path.RootId.Value}' is not available.");
+                $"Folder '{path.RootId.Value}' is not available.");
         }
         string relative = NormalizeRelative(
             path.RelativePath);
@@ -1265,7 +1265,7 @@ internal sealed class ProcessWorkspaceFileStore
             value.StartsWith('/'))
         {
             throw new UnauthorizedAccessException(
-                "Workspace paths must be relative POSIX paths.");
+                "Paths must be relative POSIX paths.");
         }
         var segments = new List<string>();
         foreach (string segment in value.Split('/'))
@@ -1277,18 +1277,18 @@ internal sealed class ProcessWorkspaceFileStore
             if (segment == "..")
             {
                 throw new UnauthorizedAccessException(
-                    "Workspace path traversal is denied.");
+                    "Path traversal is denied.");
             }
             segments.Add(segment);
         }
         return string.Join('/', segments);
     }
 
-    private async ValueTask<WorkspaceMutationResult?>
+    private async ValueTask<EnvironmentMutationResult?>
         ValidateConditionAsync(
-            WorkspacePath logical,
+            EnvironmentPath logical,
             string guestPath,
-            WorkspaceWriteCondition condition,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken)
     {
         GuestPathInfo info = await StatAsync(
@@ -1296,9 +1296,9 @@ internal sealed class ProcessWorkspaceFileStore
             cancellationToken).ConfigureAwait(false);
         if (condition.CreateOnly && info.Exists)
         {
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.AlreadyExists,
+                Outcome = EnvironmentMutationOutcome.AlreadyExists,
                 Path = logical,
                 ObservedVersion = info.Version,
             };
@@ -1307,17 +1307,17 @@ internal sealed class ProcessWorkspaceFileStore
         {
             if (!info.Exists)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.NotFound,
+                    Outcome = EnvironmentMutationOutcome.NotFound,
                     Path = logical,
                 };
             }
             if (!VersionsMatch(expected, info.Version))
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.Stale,
+                    Outcome = EnvironmentMutationOutcome.Stale,
                     Path = logical,
                     ObservedVersion = info.Version,
                 };
@@ -1325,9 +1325,9 @@ internal sealed class ProcessWorkspaceFileStore
         }
         if (!info.Exists && !condition.AllowCreate)
         {
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.NotFound,
+                Outcome = EnvironmentMutationOutcome.NotFound,
                 Path = logical,
             };
         }
@@ -1380,7 +1380,7 @@ internal sealed class ProcessWorkspaceFileStore
         return new GuestPathInfo(
             true,
             parts[0] == "D",
-            new WorkspaceContentVersion(
+            new EnvironmentContentVersion(
                 BackendRevision: null,
                 ContentDigest:
                     parts[0] == "F" && parts[3].Length > 0
@@ -1483,7 +1483,7 @@ internal sealed class ProcessWorkspaceFileStore
             target.Contains('\r'))
         {
             throw new UnauthorizedAccessException(
-                "Guest workspace paths cannot contain shell control characters.");
+                "Guest paths cannot contain shell control characters.");
         }
         var script = new StringBuilder();
         script.Append("current=")
@@ -1497,7 +1497,7 @@ internal sealed class ProcessWorkspaceFileStore
             if (segment == "..")
             {
                 throw new UnauthorizedAccessException(
-                    "Guest workspace path traversal is denied.");
+                    "Guest path traversal is denied.");
             }
             script.Append(
                     "current=$(printf '%s/%s' \"$current\" ")
@@ -1508,8 +1508,8 @@ internal sealed class ProcessWorkspaceFileStore
     }
 
     private static bool VersionsMatch(
-        WorkspaceContentVersion expected,
-        WorkspaceContentVersion observed) =>
+        EnvironmentContentVersion expected,
+        EnvironmentContentVersion observed) =>
         expected.ContentDigest is { } expectedDigest &&
         observed.ContentDigest is { } observedDigest &&
         string.Equals(
@@ -1586,12 +1586,12 @@ internal sealed class ProcessWorkspaceFileStore
             $"Guest workspace {operation} failed with exit code {result.ExitCode}: {detail}");
     }
 
-    private static WorkspaceMutationResult Denied(
-        WorkspacePath path,
+    private static EnvironmentMutationResult Denied(
+        EnvironmentPath path,
         string message) =>
         new()
         {
-            Outcome = WorkspaceMutationOutcome.AccessDenied,
+            Outcome = EnvironmentMutationOutcome.AccessDenied,
             Path = path,
             Message = message,
         };
@@ -1613,12 +1613,12 @@ internal sealed class ProcessWorkspaceFileStore
     private sealed record GuestPathInfo(
         bool Exists,
         bool Directory,
-        WorkspaceContentVersion Version)
+        EnvironmentContentVersion Version)
     {
         public static GuestPathInfo Missing { get; } = new(
             false,
             false,
-            new WorkspaceContentVersion(
+            new EnvironmentContentVersion(
                 null,
                 null,
                 null,

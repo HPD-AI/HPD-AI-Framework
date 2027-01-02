@@ -29,7 +29,7 @@ public sealed record RuntimeProcessExecutionBinding
     /// composition layer sets this value; independently constructed bindings
     /// may omit it when they do not expose a workspace.
     /// </summary>
-    public WorkspaceContentIdentity? WorkspaceContent { get; init; }
+    public EnvironmentContentIdentity? WorkspaceContent { get; init; }
     /// <summary>Sandbox policy applied to tool-owned processes in this session.</summary>
     public ProcessIsolationPolicy Isolation { get; init; } =
         ProcessIsolationPolicy.Default;

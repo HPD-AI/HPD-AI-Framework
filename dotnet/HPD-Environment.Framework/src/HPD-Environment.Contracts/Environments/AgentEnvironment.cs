@@ -52,15 +52,15 @@ public interface IAgentEnvironmentAccess
 /// <summary>The folders an agent may use.</summary>
 public sealed record EnvironmentFileAccess
 {
-    public required IWorkspaceFileStore Store { get; init; }
-    public required IWorkspacePathMapper Paths { get; init; }
+    public required IEnvironmentFileStore Store { get; init; }
+    public required IEnvironmentPathMapper Paths { get; init; }
 
     /// <summary>Where relative paths and commands start.</summary>
-    public required WorkspacePath WorkingDirectory { get; init; }
-    public required IReadOnlyList<WorkspaceRootBinding> Folders { get; init; }
+    public required EnvironmentPath WorkingDirectory { get; init; }
+    public required IReadOnlyList<EnvironmentFolder> Folders { get; init; }
 
     /// <summary>The content that file operations and commands share.</summary>
-    public required WorkspaceContentIdentity Content { get; init; }
+    public required EnvironmentContentIdentity Content { get; init; }
 }
 
 /// <summary>How an agent starts processes. The provider refuses what the agent was not granted.</summary>

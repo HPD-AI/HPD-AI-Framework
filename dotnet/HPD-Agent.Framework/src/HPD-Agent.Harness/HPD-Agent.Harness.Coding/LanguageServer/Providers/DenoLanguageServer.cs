@@ -19,24 +19,24 @@ public sealed partial class DenoLanguageServer : ILanguageServerProvider
         LanguageServerRootContext context,
         CancellationToken cancellationToken = default)
     {
-        WorkspacePath start =
+        EnvironmentPath start =
             await LanguageServerWorkspaceAccess.ResolveAsync(
                 context.Workspace,
                 context.Path,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(
                 "The Deno document is outside the session workspace.");
-        WorkspaceFileInfo info =
+        EnvironmentFileInfo info =
             await context.Workspace.Files.GetInfoAsync(
                 start,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(
                 "The Deno document disappeared.");
-        WorkspacePath? directory = info.Kind ==
-            WorkspaceEntryKind.Directory
+        EnvironmentPath? directory = info.Kind ==
+            EnvironmentEntryKind.Directory
                 ? start
                 : LanguageServerWorkspaceAccess.Parent(start);
-        WorkspacePath workspaceRoot =
+        EnvironmentPath workspaceRoot =
             HPD.Agent.ToolHarness.Coding.CodingWorkspacePathAccess.Resolve(
                 context.Workspace,
                 context.WorkspaceRoot);

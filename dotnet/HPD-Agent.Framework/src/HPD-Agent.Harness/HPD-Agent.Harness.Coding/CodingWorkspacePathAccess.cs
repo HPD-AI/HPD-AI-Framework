@@ -23,7 +23,7 @@ internal static class CodingWorkspacePathAccess
     }
 
     /// <summary>Resolves a tool path to a logical workspace address.</summary>
-    public static WorkspacePath Resolve(
+    public static EnvironmentPath Resolve(
         RuntimeWorkspaceBinding binding,
         string path)
     {
@@ -54,8 +54,8 @@ internal static class CodingWorkspacePathAccess
                 throw new UnauthorizedAccessException(
                     $"Workspace root '{rootId}' is not available in this session.");
             }
-            return new WorkspacePath(
-                new WorkspaceRootId(rootId),
+            return new EnvironmentPath(
+                new EnvironmentFolderId(rootId),
                 Normalize(relative));
         }
 
@@ -68,7 +68,7 @@ internal static class CodingWorkspacePathAccess
         if (Path.IsPathRooted(trimmed))
         {
             if (binding.Paths.TryFromExecutionPath(
-                    new WorkspaceExecutionPath(trimmed)) is { } logical)
+                    new EnvironmentExecutionPath(trimmed)) is { } logical)
             {
                 return logical;
             }
@@ -76,23 +76,23 @@ internal static class CodingWorkspacePathAccess
                 "Absolute execution paths are not model-facing workspace addresses.");
         }
 
-        WorkspacePath working = binding.WorkingDirectory;
+        EnvironmentPath working = binding.WorkingDirectory;
         string combined = working.RelativePath.Length == 0
             ? trimmed
             : working.RelativePath + "/" + trimmed;
-        return new WorkspacePath(
+        return new EnvironmentPath(
             working.RootId,
             Normalize(combined));
     }
 
     /// <summary>Gets root metadata for an access-checked logical path.</summary>
-    public static WorkspaceRootBinding GetRoot(
+    public static EnvironmentFolder GetRoot(
         RuntimeWorkspaceBinding binding,
-        WorkspacePath path)
+        EnvironmentPath path)
     {
         // Session creation rejects duplicate root identifiers, so the first
         // matching root is the single authoritative access policy.
-        WorkspaceRootBinding root = binding.Roots.FirstOrDefault(
+        EnvironmentFolder root = binding.Roots.FirstOrDefault(
                 candidate => candidate.Id.Equals(path.RootId)) ??
             throw new UnauthorizedAccessException(
                 $"Workspace root '{path.RootId.Value}' is not available in this session.");
@@ -102,7 +102,7 @@ internal static class CodingWorkspacePathAccess
     /// <summary>Gets a stable model-facing display path.</summary>
     public static string Display(
         RuntimeWorkspaceBinding binding,
-        WorkspacePath path) =>
+        EnvironmentPath path) =>
         binding.Roots.Count == 1
             ? path.RelativePath.Length == 0
                 ? "."

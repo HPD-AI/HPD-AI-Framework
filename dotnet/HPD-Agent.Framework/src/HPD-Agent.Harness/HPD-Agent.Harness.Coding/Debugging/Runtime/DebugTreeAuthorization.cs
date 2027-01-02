@@ -47,7 +47,7 @@ public sealed record DebugTreeAuthorization
     public required string TrustPolicyRevision { get; init; }
     public required string EnvironmentId { get; init; }
     public required long EnvironmentRevision { get; init; }
-    public required WorkspaceContentIdentity WorkspaceContent { get; init; }
+    public required EnvironmentContentIdentity WorkspaceContent { get; init; }
     public required long PolicyRevision { get; init; }
     public required string CanonicalWorkingDirectory { get; init; }
     public required string WorkingDirectoryScope { get; init; }

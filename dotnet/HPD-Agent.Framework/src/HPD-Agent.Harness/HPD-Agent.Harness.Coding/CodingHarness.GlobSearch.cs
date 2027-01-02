@@ -90,11 +90,11 @@ public partial class CodingToolHarness
         GlobSortBy sortBy,
         SortDirection sortDirection)
     {
-        WorkspacePath root =
+        EnvironmentPath root =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, root);
-        WorkspaceFileInfo? rootInfo =
+        EnvironmentFileInfo? rootInfo =
             await workspace.Files.GetInfoAsync(root)
                 .ConfigureAwait(false);
         if (rootInfo is null)
@@ -103,7 +103,7 @@ public partial class CodingToolHarness
                 displayPath,
                 BuildMissingDirectoryMessage(displayPath));
         }
-        if (rootInfo.Kind != WorkspaceEntryKind.Directory)
+        if (rootInfo.Kind != EnvironmentEntryKind.Directory)
         {
             return FormatGlobSearchError(
                 displayPath,
@@ -117,10 +117,10 @@ public partial class CodingToolHarness
                 ? StringComparison.Ordinal
                 : StringComparison.OrdinalIgnoreCase);
         matcher.AddInclude(effectivePattern);
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await workspace.Files.ListAsync(
                 root,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     GlobPattern = effectivePattern,
@@ -129,7 +129,7 @@ public partial class CodingToolHarness
                     MaxEntries = MaxGlobTraversalEntries,
                 }).ConfigureAwait(false);
         var candidates = new List<GlobMatchInfo>();
-        foreach (WorkspaceDirectoryEntry entry in listing.Entries)
+        foreach (EnvironmentDirectoryEntry entry in listing.Entries)
         {
             string relative = EntryRelativePath(root, entry.Path);
             if (!includeHidden &&
@@ -141,7 +141,7 @@ public partial class CodingToolHarness
                 continue;
             }
             GlobEntryKind entryKind =
-                entry.Kind == WorkspaceEntryKind.Directory
+                entry.Kind == EnvironmentEntryKind.Directory
                     ? GlobEntryKind.Directory
                     : GlobEntryKind.File;
             if (kind == GlobEntryKindFilter.Files &&
@@ -165,7 +165,7 @@ public partial class CodingToolHarness
                 LastWriteTimeUtc =
                     entry.Version.ModifiedAt,
                 IsSymlink =
-                    entry.Kind == WorkspaceEntryKind.Symlink,
+                    entry.Kind == EnvironmentEntryKind.Symlink,
             });
         }
 
@@ -181,7 +181,7 @@ public partial class CodingToolHarness
         bool hasMore =
             offset - 1 + page.Length < sorted.Count;
         bool providerTruncated =
-            listing.Status == WorkspaceListStatus.Truncated ||
+            listing.Status == EnvironmentListStatus.Truncated ||
             listing.Entries.Count >= MaxGlobTraversalEntries;
         return FormatGlobSearchResult(new GlobSearchResult
         {

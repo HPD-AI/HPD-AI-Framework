@@ -598,7 +598,7 @@ internal sealed class ProvisionedEnvironmentSession(
     internal static IAgentEnvironmentAccess Grant(
         string name, ProvisionedSandbox sandbox, bool commands, bool escape, IAgentDesktop? desktop, IReadOnlyList<IAgentService> services) => new Access(
         name,
-        sandbox.Workspace is { } workspace
+        sandbox.Folders is { } workspace
             ? new EnvironmentFileAccess
             {
                 Store = workspace.Files,
@@ -615,7 +615,7 @@ internal sealed class ProvisionedEnvironmentSession(
                     sandbox.Processes,
                     sandbox.Target,
                     sandbox.Isolation,
-                    sandbox.Workspace is { } folders ? folders.Paths.ToExecutionPath(folders.WorkingDirectory).Value : null,
+                    sandbox.Folders is { } folders ? folders.Paths.ToExecutionPath(folders.WorkingDirectory).Value : null,
                     escape),
                 Target = sandbox.Target,
                 Isolation = sandbox.Isolation,

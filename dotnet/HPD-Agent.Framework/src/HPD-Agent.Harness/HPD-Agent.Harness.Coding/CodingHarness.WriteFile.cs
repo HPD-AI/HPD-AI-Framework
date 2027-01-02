@@ -76,11 +76,11 @@ public partial class CodingToolHarness
         FileMutationConfig fileConfig,
         FunctionExecutionContext context)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceRootBinding root =
+        EnvironmentFolder root =
             CodingWorkspacePathAccess.GetRoot(workspace, logical);
         if (root.Access == AccessMode.ReadOnly)
         {

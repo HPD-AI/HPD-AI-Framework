@@ -2,22 +2,22 @@ namespace HPD.Environment.Containers.Docker;
 
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 
 /// <summary>
 /// Opens host-side file operations for a verified local-engine bind mount. A
 /// remote or opaque engine must provide a different provider implementation.
 /// </summary>
-internal sealed class DockerContainersWorkspaceFileStoreProvider(
+internal sealed class DockerContainersFileStoreProvider(
     DockerContainersProviderState state,
     IProcessProvider processProvider)
-    : IWorkspaceFileStoreProvider
+    : IEnvironmentFileStoreProvider
 {
     public ProviderId ProviderId =>
         DockerContainersProviderDescriptor.ProviderId;
 
-    public ValueTask<WorkspaceFileStoreAttachment> OpenAsync(
-        WorkspaceFileStoreSpec spec,
+    public ValueTask<EnvironmentFileStoreAttachment> OpenAsync(
+        EnvironmentFileStoreSpec spec,
         TargetHandle<ExecutionUnit>? unit,
         CancellationToken cancellationToken = default)
     {
@@ -57,7 +57,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
         if (!spec.PathSemantics.CaseSensitive)
         {
             throw new NotSupportedException(
-                "Docker Containers Linux workspace paths require case-sensitive semantics.");
+                "Docker Containers Linux paths require case-sensitive semantics.");
         }
         if (spec.Source.Kind == ContentSelectorKind.ProviderSource)
         {
@@ -72,9 +72,9 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 throw new NotSupportedException(
                     "DockerContainers.ProviderWorkspaceSourceInvalid: provider-owned workspace sources must be owned by this provider and identify a non-empty source.");
             }
-            ProcessWorkspaceFileStore.ValidateExecutionRoot(
+            ProcessFileStore.ValidateExecutionRoot(
                 spec.ExecutionPath);
-            var guestStore = new ProcessWorkspaceFileStore(
+            var guestStore = new ProcessFileStore(
                 spec.RootId,
                 spec.ExecutionPath.Value,
                 spec.Access,
@@ -83,7 +83,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 unit.Value,
                 "DockerContainers");
             return ValueTask.FromResult(
-                new WorkspaceFileStoreAttachment
+                new EnvironmentFileStoreAttachment
                 {
                     Files = guestStore,
                     Paths = guestStore,
@@ -109,51 +109,51 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
         }
         string hostSource = Path.GetFullPath(
             source.Path.Value);
-        var store = new HostDirectoryWorkspaceFileStore(
+        var store = new HostDirectoryFileStore(
             spec.RootId,
             hostSource,
             spec.Access,
             spec.PathSemantics,
-            new ProcessWorkspaceRipgrepExecutor(
+            new ProcessRipgrepExecutor(
                 processProvider,
                 unit.Value,
                 mount.ContainerPath,
                 ProcessIsolationPolicy.Default));
-        return ValueTask.FromResult(new WorkspaceFileStoreAttachment
+        return ValueTask.FromResult(new EnvironmentFileStoreAttachment
         {
             Files = store,
-            Paths = new DockerContainersWorkspacePathMapper(
+            Paths = new DockerContainersPathMapper(
                 spec.RootId,
-                new WorkspaceExecutionPath(
+                new EnvironmentExecutionPath(
                     mount.ContainerPath)),
             PathSemantics = spec.PathSemantics,
             Lifetime = store,
         });
     }
 
-    private sealed class DockerContainersWorkspacePathMapper(
-        WorkspaceRootId rootId,
-        WorkspaceExecutionPath containerRoot)
-        : IWorkspacePathMapper
+    private sealed class DockerContainersPathMapper(
+        EnvironmentFolderId rootId,
+        EnvironmentExecutionPath containerRoot)
+        : IEnvironmentPathMapper
     {
-        public WorkspaceExecutionPath ToExecutionPath(
-            WorkspacePath path)
+        public EnvironmentExecutionPath ToExecutionPath(
+            EnvironmentPath path)
         {
             if (!path.RootId.Equals(rootId))
             {
                 throw new UnauthorizedAccessException(
-                    $"Workspace root '{path.RootId.Value}' is not mapped by this container workspace.");
+                    $"Folder '{path.RootId.Value}' is not mapped by this container workspace.");
             }
             string relative = Normalize(path.RelativePath);
-            return new WorkspaceExecutionPath(
+            return new EnvironmentExecutionPath(
                 relative.Length == 0
                     ? containerRoot.Value
                     : containerRoot.Value.TrimEnd('/') +
                         "/" + relative);
         }
 
-        public WorkspacePath? TryFromExecutionPath(
-            WorkspaceExecutionPath path)
+        public EnvironmentPath? TryFromExecutionPath(
+            EnvironmentExecutionPath path)
         {
             string root = containerRoot.Value.TrimEnd('/');
             if (!path.Value.StartsWith('/') ||
@@ -171,14 +171,14 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             }
             string relative = Normalize(
                 path.Value[root.Length..].TrimStart('/'));
-            return new WorkspacePath(
+            return new EnvironmentPath(
                 rootId,
                 relative);
         }
 
-        public Uri ToExecutionFileUri(WorkspacePath path)
+        public Uri ToExecutionFileUri(EnvironmentPath path)
         {
-            WorkspaceExecutionPath execution =
+            EnvironmentExecutionPath execution =
                 ToExecutionPath(path);
             return new UriBuilder
             {
@@ -188,7 +188,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             }.Uri;
         }
 
-        public WorkspacePath? TryFromExecutionFileUri(Uri uri)
+        public EnvironmentPath? TryFromExecutionFileUri(Uri uri)
         {
             if (!uri.IsAbsoluteUri ||
                 !string.Equals(
@@ -212,7 +212,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
             {
                 return null;
             }
-            return new WorkspacePath(
+            return new EnvironmentPath(
                 rootId,
                 Normalize(
                     value[root.Length..].TrimStart('/')));
@@ -230,7 +230,7 @@ internal sealed class DockerContainersWorkspaceFileStoreProvider(
                 if (segment == "..")
                 {
                     throw new UnauthorizedAccessException(
-                        "Workspace path traversal is denied.");
+                        "Path traversal is denied.");
                 }
                 segments.Add(segment);
             }

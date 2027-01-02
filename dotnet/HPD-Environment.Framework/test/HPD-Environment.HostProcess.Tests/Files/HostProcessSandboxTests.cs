@@ -4,7 +4,7 @@ using HPD.Environment.HostProcess;
 using HPD.Environment.Runtime;
 using Xunit;
 
-namespace HPD.Environment.HostProcess.Tests.Workspaces;
+namespace HPD.Environment.HostProcess.Tests.Files;
 
 public sealed class HostProcessSandboxTests
 {
@@ -30,15 +30,15 @@ public sealed class HostProcessSandboxTests
             string[] originalAces = ReadAceIdentities();
             await using var unit = await new ProvisionedPlace(() => new HostProcessProviderModule()).OpenAsync(ObservationOnlyOptions() with
             {
-                Workspaces = [
-                    SandboxWorkspaceRequest.HostDirectory(project.FullName),
-                    SandboxWorkspaceRequest.HostDirectory(reference.FullName, AccessMode.ReadOnly, rootId: "reference"),
+                Folders = [
+                    SandboxFolderRequest.HostDirectory(project.FullName),
+                    SandboxFolderRequest.HostDirectory(reference.FullName, AccessMode.ReadOnly, rootId: "reference"),
                 ],
             });
             ReadAceIdentities().Should().NotEqual(originalAces);
             var session = unit.Sandbox;
-            var path = new WorkspacePath(new WorkspaceRootId("workspace"), "project.txt");
-            string cwd = session.Workspace!.Paths.ToExecutionPath(session.Workspace!.WorkingDirectory).Value;
+            var path = new EnvironmentPath(new EnvironmentFolderId("workspace"), "project.txt");
+            string cwd = session.Folders!.Paths.ToExecutionPath(session.Folders!.WorkingDirectory).Value;
             async Task<ProcessInvocationResult> RunAsync(string command, string? directory = null) =>
                 await session.Processes.RunAsync(new ProcessInvocationSpec
                 {
@@ -53,7 +53,7 @@ public sealed class HostProcessSandboxTests
                 });
 
             (await RunAsync("echo edited>project.txt")).ExitCode.Should().Be(0);
-            (await session.Workspace!.Files.ReadTextAsync(path, new WorkspaceTextReadOptions()))!
+            (await session.Folders!.Files.ReadTextAsync(path, new EnvironmentTextReadOptions()))!
                 .Content.Trim().Should().Be("edited");
             var second = await RunAsync("type project.txt");
             second.ExitCode.Should().Be(0);
@@ -113,7 +113,7 @@ public sealed class HostProcessSandboxTests
                                     HostProcessProviderDescriptor.CurrentPlatform(),
                             },
                     });
-            var rootId = new WorkspaceRootId("workspace");
+            var rootId = new EnvironmentFolderId("workspace");
             var commandPolicy = new ProcessIsolationPolicy
             {
                 Mode = ProcessIsolationMode.Disabled,
@@ -141,9 +141,9 @@ public sealed class HostProcessSandboxTests
                     new SandboxSessionRequest
                     {
                         Isolation = commandPolicy,
-                        Workspaces =
+                        Folders =
                         [
-                            new SandboxWorkspaceRequest
+                            new SandboxFolderRequest
                             {
                                 Source = new ContentSelector
                                 {
@@ -152,25 +152,25 @@ public sealed class HostProcessSandboxTests
                                         new HostPath(root),
                                         HostPathKind.Directory),
                                 },
-                                Root = new WorkspaceRootBinding
+                                Root = new EnvironmentFolder
                                 {
                                     Id = rootId,
                                     DisplayName = "Workspace",
                                     Access = AccessMode.ReadWrite,
                                     DefaultExecutionPath =
-                                        new WorkspacePath(
+                                        new EnvironmentPath(
                                             rootId,
                                             string.Empty),
                                     Content =
-                                        new WorkspaceContentIdentity(
+                                        new EnvironmentContentIdentity(
                                             "workspace-content"),
                                     PathSemantics =
-                                        new WorkspacePathSemantics(
+                                        new EnvironmentPathSemantics(
                                             OperatingSystem.IsLinux(),
                                             SymlinkEvaluationPolicy.DenySymlinks),
                                 },
                                 ExecutionPath =
-                                    new WorkspaceExecutionPath(root),
+                                    new EnvironmentExecutionPath(root),
                                 SecurityPolicy =
                                     ContentProjectionSecurityPolicy.Default with
                                     {
@@ -180,20 +180,20 @@ public sealed class HostProcessSandboxTests
                             },
                         ],
                     });
-            var logicalPath = new WorkspacePath(
+            var logicalPath = new EnvironmentPath(
                 rootId,
                 "shared.txt");
 
-            WorkspaceMutationResult write =
-                await session.Workspace!.Files.WriteTextAsync(
+            EnvironmentMutationResult write =
+                await session.Folders!.Files.WriteTextAsync(
                     logicalPath,
                     "shared-content\n",
-                    WorkspaceWriteCondition.RequireCreate);
+                    EnvironmentWriteCondition.RequireCreate);
 
             write.Outcome.Should().Be(
-                WorkspaceMutationOutcome.Succeeded);
-            session.Workspace!.Roots.Should().ContainSingle();
-            session.Workspace!.Paths.ToExecutionPath(logicalPath)
+                EnvironmentMutationOutcome.Succeeded);
+            session.Folders!.Roots.Should().ContainSingle();
+            session.Folders!.Paths.ToExecutionPath(logicalPath)
                 .Value.Should().Be(
                     Path.Combine(root, "shared.txt"));
 
@@ -218,9 +218,9 @@ public sealed class HostProcessSandboxTests
             System.Text.Encoding.UTF8.GetString(
                     process.Output.Stdout.CapturedBytes.Span)
                 .Should().Be("shared-content\n");
-            (await session.Workspace!.Files.ReadTextAsync(
+            (await session.Folders!.Files.ReadTextAsync(
                 logicalPath,
-                new WorkspaceTextReadOptions()))!
+                new EnvironmentTextReadOptions()))!
                 .Content.Should().Be("shared-content\n");
         }
         finally

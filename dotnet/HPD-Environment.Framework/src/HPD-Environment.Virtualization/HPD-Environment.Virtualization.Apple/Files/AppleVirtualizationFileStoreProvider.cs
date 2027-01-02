@@ -1,21 +1,21 @@
-namespace HPD.Environment.Virtualization.Apple.Workspaces;
+namespace HPD.Environment.Virtualization.Apple.Files;
 
 using HPD.Environment.Contracts;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 
 /// <summary>
 /// Opens workspace access through the Apple guest process provider. File
 /// operations execute in the guest and never fall back to host filesystem APIs.
 /// </summary>
-internal sealed class AppleVirtualizationWorkspaceFileStoreProvider(
+internal sealed class AppleVirtualizationFileStoreProvider(
     IProcessProvider processProvider)
-    : IWorkspaceFileStoreProvider
+    : IEnvironmentFileStoreProvider
 {
     public ProviderId ProviderId =>
         AppleVirtualizationProviderDescriptor.ProviderId;
 
-    public ValueTask<WorkspaceFileStoreAttachment> OpenAsync(
-        WorkspaceFileStoreSpec spec,
+    public ValueTask<EnvironmentFileStoreAttachment> OpenAsync(
+        EnvironmentFileStoreSpec spec,
         TargetHandle<ExecutionUnit>? unit,
         CancellationToken cancellationToken = default)
     {
@@ -34,8 +34,8 @@ internal sealed class AppleVirtualizationWorkspaceFileStoreProvider(
             throw new NotSupportedException(
                 $"AppleVirtualization.WorkspaceAccessUnsupported: access mode '{spec.Access}' is not supported.");
         }
-        ProcessWorkspaceFileStore.ValidateExecutionRoot(spec.ExecutionPath);
-        var store = new ProcessWorkspaceFileStore(
+        ProcessFileStore.ValidateExecutionRoot(spec.ExecutionPath);
+        var store = new ProcessFileStore(
             spec.RootId,
             spec.ExecutionPath.Value,
             spec.Access,
@@ -43,7 +43,7 @@ internal sealed class AppleVirtualizationWorkspaceFileStoreProvider(
             processProvider,
             unit.Value,
             "AppleVirtualization");
-        return ValueTask.FromResult(new WorkspaceFileStoreAttachment
+        return ValueTask.FromResult(new EnvironmentFileStoreAttachment
         {
             Files = store,
             Paths = store,

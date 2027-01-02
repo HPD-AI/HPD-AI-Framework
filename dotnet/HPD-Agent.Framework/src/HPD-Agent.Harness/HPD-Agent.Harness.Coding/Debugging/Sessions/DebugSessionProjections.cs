@@ -464,7 +464,7 @@ internal sealed class DebugSessionProjections
             return null;
         }
         if (_workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(effectivePath)) is { } logical)
+                new EnvironmentExecutionPath(effectivePath)) is { } logical)
         {
             return logical.ToString();
         }

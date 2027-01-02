@@ -25,7 +25,7 @@ internal static class TestRuntimeWorkspace
             ? workspace
             : Create(Directory.GetCurrentDirectory());
 
-    public static RuntimeWorkspaceBinding Create(params SandboxWorkspaceRequest[] requests)
+    public static RuntimeWorkspaceBinding Create(params SandboxFolderRequest[] requests)
     {
         var roots = requests.Select(request => request.Root).ToArray();
         var selected = roots[0];
@@ -35,7 +35,7 @@ internal static class TestRuntimeWorkspace
         {
             Files = new LocalWorkspaceFileStore(roots, mapper),
             Paths = mapper,
-            WorkingDirectory = new WorkspacePath(
+            WorkingDirectory = new EnvironmentPath(
                 selected.Id,
                 string.Empty),
             Roots = roots,
@@ -53,22 +53,22 @@ internal static class TestRuntimeWorkspace
         string fullPath = resolveLinks
             ? PhysicalPath(rootPath)
             : Path.GetFullPath(rootPath);
-        var root = new WorkspaceRootBinding
+        var root = new EnvironmentFolder
         {
-            Id = new WorkspaceRootId(rootId),
+            Id = new EnvironmentFolderId(rootId),
             DisplayName = Path.GetFileName(fullPath),
             Access = access,
             DefaultExecutionPath =
-                new WorkspacePath(
-                    new WorkspaceRootId(rootId),
+                new EnvironmentPath(
+                    new EnvironmentFolderId(rootId),
                     string.Empty),
-            Content = new WorkspaceContentIdentity($"test:{fullPath}"),
-            PathSemantics = new WorkspacePathSemantics(
+            Content = new EnvironmentContentIdentity($"test:{fullPath}"),
+            PathSemantics = new EnvironmentPathSemantics(
                 CaseSensitive: OperatingSystem.IsLinux(),
                 Symlinks: SymlinkEvaluationPolicy.DenySymlinks),
         };
         var mapper = new LocalWorkspacePathMapper(
-            new Dictionary<WorkspaceRootId, string>
+            new Dictionary<EnvironmentFolderId, string>
             {
                 [root.Id] = fullPath,
             },
@@ -77,7 +77,7 @@ internal static class TestRuntimeWorkspace
         {
             Files = new LocalWorkspaceFileStore([root], mapper),
             Paths = mapper,
-            WorkingDirectory = new WorkspacePath(root.Id, string.Empty),
+            WorkingDirectory = new EnvironmentPath(root.Id, string.Empty),
             Roots = [root],
             Content = root.Content,
         };
@@ -118,17 +118,17 @@ internal static class TestRuntimeWorkspace
     }
 
     private sealed class MutatingWorkspaceFileStore(
-        IWorkspaceFileStore inner,
+        IEnvironmentFileStore inner,
         int? infoMutationNumber,
         int? textMutationNumber,
         Action mutation)
-        : IWorkspaceFileStore
+        : IEnvironmentFileStore
     {
         private int _infoReadCount;
         private int _textReadCount;
 
-        public ValueTask<WorkspaceFileInfo?> GetInfoAsync(
-            WorkspacePath path,
+        public ValueTask<EnvironmentFileInfo?> GetInfoAsync(
+            EnvironmentPath path,
             CancellationToken cancellationToken = default)
         {
             if (infoMutationNumber is { } number &&
@@ -140,9 +140,9 @@ internal static class TestRuntimeWorkspace
             return inner.GetInfoAsync(path, cancellationToken);
         }
 
-        public async ValueTask<WorkspaceTextSnapshot?> ReadTextAsync(
-            WorkspacePath path,
-            WorkspaceTextReadOptions options,
+        public async ValueTask<EnvironmentTextSnapshot?> ReadTextAsync(
+            EnvironmentPath path,
+            EnvironmentTextReadOptions options,
             CancellationToken cancellationToken = default)
         {
             if (textMutationNumber is { } number &&
@@ -157,62 +157,62 @@ internal static class TestRuntimeWorkspace
                 cancellationToken).ConfigureAwait(false);
         }
 
-        public ValueTask<WorkspaceBinarySnapshot?> ReadBytesAsync(
-            WorkspacePath path,
-            WorkspaceByteReadOptions options,
+        public ValueTask<EnvironmentBinarySnapshot?> ReadBytesAsync(
+            EnvironmentPath path,
+            EnvironmentByteReadOptions options,
             CancellationToken cancellationToken = default)
             => inner.ReadBytesAsync(path, options, cancellationToken);
 
-        public ValueTask<WorkspaceMutationResult> WriteTextAsync(
-            WorkspacePath path,
+        public ValueTask<EnvironmentMutationResult> WriteTextAsync(
+            EnvironmentPath path,
             string content,
-            WorkspaceWriteCondition condition,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
             => inner.WriteTextAsync(path, content, condition, cancellationToken);
 
-        public ValueTask<WorkspaceMutationResult> WriteBytesAsync(
-            WorkspacePath path,
+        public ValueTask<EnvironmentMutationResult> WriteBytesAsync(
+            EnvironmentPath path,
             ReadOnlyMemory<byte> content,
-            WorkspaceWriteCondition condition,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
             => inner.WriteBytesAsync(path, content, condition, cancellationToken);
 
-        public ValueTask<WorkspaceMutationResult> DeleteAsync(
-            WorkspacePath path,
-            WorkspaceWriteCondition condition,
+        public ValueTask<EnvironmentMutationResult> DeleteAsync(
+            EnvironmentPath path,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
             => inner.DeleteAsync(path, condition, cancellationToken);
 
         public ValueTask CreateDirectoryAsync(
-            WorkspacePath path,
+            EnvironmentPath path,
             CancellationToken cancellationToken = default)
             => inner.CreateDirectoryAsync(path, cancellationToken);
 
-        public ValueTask<WorkspaceListResultSet> ListAsync(
-            WorkspacePath directory,
-            WorkspaceListOptions options,
+        public ValueTask<EnvironmentListResultSet> ListAsync(
+            EnvironmentPath directory,
+            EnvironmentListOptions options,
             CancellationToken cancellationToken = default)
             => inner.ListAsync(directory, options, cancellationToken);
 
-        public ValueTask<WorkspaceSearchResultSet> SearchTextAsync(
-            WorkspaceSearchRequest request,
+        public ValueTask<EnvironmentSearchResultSet> SearchTextAsync(
+            EnvironmentSearchRequest request,
             CancellationToken cancellationToken = default)
             => inner.SearchTextAsync(request, cancellationToken);
     }
 
     private sealed class LocalWorkspacePathMapper(
-        IReadOnlyDictionary<WorkspaceRootId, string> roots,
+        IReadOnlyDictionary<EnvironmentFolderId, string> roots,
         bool resolveLinks = true)
-        : IWorkspacePathMapper
+        : IEnvironmentPathMapper
     {
-        public WorkspaceExecutionPath ToExecutionPath(
-            WorkspacePath path)
+        public EnvironmentExecutionPath ToExecutionPath(
+            EnvironmentPath path)
         {
             string root = roots.TryGetValue(path.RootId, out string? value)
                 ? value
                 : throw new UnauthorizedAccessException(
                     $"Unknown workspace root '{path.RootId.Value}'.");
-            return new WorkspaceExecutionPath(
+            return new EnvironmentExecutionPath(
                 path.RelativePath.Length == 0
                     ? root
                     : Path.Combine(
@@ -222,10 +222,10 @@ internal static class TestRuntimeWorkspace
                             Path.DirectorySeparatorChar)));
         }
 
-        public WorkspacePath? TryFromExecutionPath(
-            WorkspaceExecutionPath path)
+        public EnvironmentPath? TryFromExecutionPath(
+            EnvironmentExecutionPath path)
         {
-            foreach ((WorkspaceRootId rootId, string rootPath) in roots)
+            foreach ((EnvironmentFolderId rootId, string rootPath) in roots)
             {
                 string relative = Path.GetRelativePath(
                     rootPath,
@@ -239,7 +239,7 @@ internal static class TestRuntimeWorkspace
                          $"..{Path.DirectorySeparatorChar}",
                          StringComparison.Ordinal)))
                 {
-                    return new WorkspacePath(
+                    return new EnvironmentPath(
                         rootId,
                         relative == "."
                             ? string.Empty
@@ -251,17 +251,17 @@ internal static class TestRuntimeWorkspace
             return null;
         }
 
-        public Uri ToExecutionFileUri(WorkspacePath path) =>
+        public Uri ToExecutionFileUri(EnvironmentPath path) =>
             new(
                 ToExecutionPath(path).Value,
                 UriKind.Absolute);
 
-        public WorkspacePath? TryFromExecutionFileUri(Uri uri)
+        public EnvironmentPath? TryFromExecutionFileUri(Uri uri)
         {
             ArgumentNullException.ThrowIfNull(uri);
             return uri.IsFile && uri.IsAbsoluteUri
                 ? TryFromExecutionPath(
-                    new WorkspaceExecutionPath(uri.LocalPath))
+                    new EnvironmentExecutionPath(uri.LocalPath))
                 : null;
         }
     }
@@ -290,12 +290,12 @@ internal static class TestRuntimeWorkspace
     }
 
     private sealed class LocalWorkspaceFileStore(
-        IReadOnlyList<WorkspaceRootBinding> roots,
-        IWorkspacePathMapper paths)
-        : IWorkspaceFileStore
+        IReadOnlyList<EnvironmentFolder> roots,
+        IEnvironmentPathMapper paths)
+        : IEnvironmentFileStore
     {
-        public async ValueTask<WorkspaceFileInfo?> GetInfoAsync(
-            WorkspacePath path,
+        public async ValueTask<EnvironmentFileInfo?> GetInfoAsync(
+            EnvironmentPath path,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -307,21 +307,21 @@ internal static class TestRuntimeWorkspace
             {
                 return null;
             }
-            return new WorkspaceFileInfo
+            return new EnvironmentFileInfo
             {
                 Path = path,
                 Kind = info is DirectoryInfo
-                    ? WorkspaceEntryKind.Directory
-                    : WorkspaceEntryKind.File,
+                    ? EnvironmentEntryKind.Directory
+                    : EnvironmentEntryKind.File,
                 Version = await VersionAsync(
                     info,
                     cancellationToken).ConfigureAwait(false),
             };
         }
 
-        public async ValueTask<WorkspaceTextSnapshot?> ReadTextAsync(
-            WorkspacePath path,
-            WorkspaceTextReadOptions options,
+        public async ValueTask<EnvironmentTextSnapshot?> ReadTextAsync(
+            EnvironmentPath path,
+            EnvironmentTextReadOptions options,
             CancellationToken cancellationToken = default)
         {
             string fullPath = paths.ToExecutionPath(path).Value;
@@ -357,10 +357,10 @@ internal static class TestRuntimeWorkspace
                         .AsSpan(0, maximumBytes)
                         .ToArray());
             }
-            WorkspaceFileInfo info =
+            EnvironmentFileInfo info =
                 (await GetInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false))!;
-            return new WorkspaceTextSnapshot
+            return new EnvironmentTextSnapshot
             {
                 Path = path,
                 Content = content,
@@ -374,9 +374,9 @@ internal static class TestRuntimeWorkspace
             };
         }
 
-        public async ValueTask<WorkspaceBinarySnapshot?> ReadBytesAsync(
-            WorkspacePath path,
-            WorkspaceByteReadOptions options,
+        public async ValueTask<EnvironmentBinarySnapshot?> ReadBytesAsync(
+            EnvironmentPath path,
+            EnvironmentByteReadOptions options,
             CancellationToken cancellationToken = default)
         {
             string fullPath = paths.ToExecutionPath(path).Value;
@@ -391,10 +391,10 @@ internal static class TestRuntimeWorkspace
                 .Skip(checked((int)options.Offset))
                 .Take(Math.Max(0, options.MaxBytes))
                 .ToArray();
-            WorkspaceFileInfo info =
+            EnvironmentFileInfo info =
                 (await GetInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false))!;
-            return new WorkspaceBinarySnapshot
+            return new EnvironmentBinarySnapshot
             {
                 Path = path,
                 Content = selected,
@@ -405,10 +405,10 @@ internal static class TestRuntimeWorkspace
             };
         }
 
-        public async ValueTask<WorkspaceMutationResult> WriteTextAsync(
-            WorkspacePath path,
+        public async ValueTask<EnvironmentMutationResult> WriteTextAsync(
+            EnvironmentPath path,
             string content,
-            WorkspaceWriteCondition condition,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
         {
             return await WriteBytesAsync(
@@ -418,31 +418,31 @@ internal static class TestRuntimeWorkspace
                 cancellationToken).ConfigureAwait(false);
         }
 
-        public async ValueTask<WorkspaceMutationResult> WriteBytesAsync(
-            WorkspacePath path,
+        public async ValueTask<EnvironmentMutationResult> WriteBytesAsync(
+            EnvironmentPath path,
             ReadOnlyMemory<byte> content,
-            WorkspaceWriteCondition condition,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
         {
-            WorkspaceRootBinding root = roots.Single(candidate =>
+            EnvironmentFolder root = roots.Single(candidate =>
                 candidate.Id.Equals(path.RootId));
             if (root.Access != AccessMode.ReadWrite)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.AccessDenied,
+                    Outcome = EnvironmentMutationOutcome.AccessDenied,
                     Path = path,
                 };
             }
             string fullPath = paths.ToExecutionPath(path).Value;
-            WorkspaceFileInfo? before =
+            EnvironmentFileInfo? before =
                 await GetInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false);
             if (condition.CreateOnly && before is not null)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.AlreadyExists,
+                    Outcome = EnvironmentMutationOutcome.AlreadyExists,
                     Path = path,
                 };
             }
@@ -450,9 +450,9 @@ internal static class TestRuntimeWorkspace
                 (before is null ||
                  before.Version.ContentDigest != expected.ContentDigest))
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.Stale,
+                    Outcome = EnvironmentMutationOutcome.Stale,
                     Path = path,
                     ObservedVersion = before?.Version,
                 };
@@ -463,49 +463,49 @@ internal static class TestRuntimeWorkspace
                 fullPath,
                 content.ToArray(),
                 cancellationToken).ConfigureAwait(false);
-            WorkspaceFileInfo after =
+            EnvironmentFileInfo after =
                 (await GetInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false))!;
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.Succeeded,
+                Outcome = EnvironmentMutationOutcome.Succeeded,
                 Path = path,
                 Version = after.Version,
             };
         }
 
-        public async ValueTask<WorkspaceMutationResult> DeleteAsync(
-            WorkspacePath path,
-            WorkspaceWriteCondition condition,
+        public async ValueTask<EnvironmentMutationResult> DeleteAsync(
+            EnvironmentPath path,
+            EnvironmentWriteCondition condition,
             CancellationToken cancellationToken = default)
         {
-            WorkspaceRootBinding root = roots.Single(candidate =>
+            EnvironmentFolder root = roots.Single(candidate =>
                 candidate.Id.Equals(path.RootId));
             if (root.Access != AccessMode.ReadWrite)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.AccessDenied,
+                    Outcome = EnvironmentMutationOutcome.AccessDenied,
                     Path = path,
                 };
             }
-            WorkspaceFileInfo? before =
+            EnvironmentFileInfo? before =
                 await GetInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false);
             if (before is null)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.NotFound,
+                    Outcome = EnvironmentMutationOutcome.NotFound,
                     Path = path,
                 };
             }
             if (condition.ExpectedVersion is { } expected &&
                 before.Version.ContentDigest != expected.ContentDigest)
             {
-                return new WorkspaceMutationResult
+                return new EnvironmentMutationResult
                 {
-                    Outcome = WorkspaceMutationOutcome.Stale,
+                    Outcome = EnvironmentMutationOutcome.Stale,
                     Path = path,
                     ObservedVersion = before.Version,
                 };
@@ -519,15 +519,15 @@ internal static class TestRuntimeWorkspace
             {
                 Directory.Delete(fullPath, recursive: false);
             }
-            return new WorkspaceMutationResult
+            return new EnvironmentMutationResult
             {
-                Outcome = WorkspaceMutationOutcome.Succeeded,
+                Outcome = EnvironmentMutationOutcome.Succeeded,
                 Path = path,
             };
         }
 
         public ValueTask CreateDirectoryAsync(
-            WorkspacePath path,
+            EnvironmentPath path,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -536,18 +536,18 @@ internal static class TestRuntimeWorkspace
             return ValueTask.CompletedTask;
         }
 
-        public async ValueTask<WorkspaceListResultSet>
+        public async ValueTask<EnvironmentListResultSet>
             ListAsync(
-            WorkspacePath directory,
-            WorkspaceListOptions options,
+            EnvironmentPath directory,
+            EnvironmentListOptions options,
             CancellationToken cancellationToken = default)
         {
             string fullPath = paths.ToExecutionPath(directory).Value;
             if (!Directory.Exists(fullPath))
             {
-                return new WorkspaceListResultSet();
+                return new EnvironmentListResultSet();
             }
-            var entries = new List<WorkspaceDirectoryEntry>();
+            var entries = new List<EnvironmentDirectoryEntry>();
             foreach (string candidate in Directory.EnumerateFileSystemEntries(
                          fullPath,
                          "*",
@@ -581,7 +581,7 @@ internal static class TestRuntimeWorkspace
                         continue;
                     }
                 }
-                WorkspacePath logical = new(
+                EnvironmentPath logical = new(
                     directory.RootId,
                     directory.RelativePath.Length == 0
                         ? relative.Replace(
@@ -592,12 +592,12 @@ internal static class TestRuntimeWorkspace
                             relative.Replace(
                                 Path.DirectorySeparatorChar,
                                 '/'));
-                WorkspaceFileInfo? info = await GetInfoAsync(
+                EnvironmentFileInfo? info = await GetInfoAsync(
                     logical,
                     cancellationToken).ConfigureAwait(false);
                 if (info is not null)
                 {
-                    entries.Add(new WorkspaceDirectoryEntry
+                    entries.Add(new EnvironmentDirectoryEntry
                     {
                         Path = info.Path,
                         Kind = info.Kind,
@@ -609,27 +609,27 @@ internal static class TestRuntimeWorkspace
                     break;
                 }
             }
-            return new WorkspaceListResultSet
+            return new EnvironmentListResultSet
             {
                 Entries = entries,
                 Status = entries.Count >= options.MaxEntries
-                    ? WorkspaceListStatus.Truncated
-                    : WorkspaceListStatus.Completed,
+                    ? EnvironmentListStatus.Truncated
+                    : EnvironmentListStatus.Completed,
                 Message = entries.Count >= options.MaxEntries
                     ? "entry_limit"
                     : null,
             };
         }
 
-        public async ValueTask<WorkspaceSearchResultSet>
+        public async ValueTask<EnvironmentSearchResultSet>
             SearchTextAsync(
-            WorkspaceSearchRequest request,
+            EnvironmentSearchRequest request,
             CancellationToken cancellationToken = default)
         {
-            WorkspaceListResultSet listing =
+            EnvironmentListResultSet listing =
                 await ListAsync(
                     request.Root,
-                    new WorkspaceListOptions
+                    new EnvironmentListOptions
                     {
                         Recursive = true,
                         MaxEntries = 20_000,
@@ -639,9 +639,9 @@ internal static class TestRuntimeWorkspace
                         RespectIgnoreFiles = request.RespectIgnoreFiles,
                     },
                     cancellationToken).ConfigureAwait(false);
-            var results = new List<WorkspaceSearchResult>();
-            var files = new HashSet<WorkspacePath>();
-            var counts = new Dictionary<WorkspacePath, long>();
+            var results = new List<EnvironmentSearchResult>();
+            var files = new HashSet<EnvironmentPath>();
+            var counts = new Dictionary<EnvironmentPath, long>();
             string query = request.FixedStrings
                 ? Regex.Escape(request.Query)
                 : request.Query;
@@ -650,8 +650,8 @@ internal static class TestRuntimeWorkspace
                 query = $@"\b(?:{query})\b";
             }
             bool insensitive = request.CaseMode ==
-                WorkspaceSearchCaseMode.Insensitive ||
-                request.CaseMode == WorkspaceSearchCaseMode.Smart &&
+                EnvironmentSearchCaseMode.Insensitive ||
+                request.CaseMode == EnvironmentSearchCaseMode.Smart &&
                 !request.Query.Any(char.IsUpper);
             var expression = new Regex(
                 query,
@@ -661,14 +661,14 @@ internal static class TestRuntimeWorkspace
                     ? RegexOptions.Singleline
                     : RegexOptions.None),
                 TimeSpan.FromSeconds(1));
-            foreach (WorkspaceDirectoryEntry entry in listing.Entries)
+            foreach (EnvironmentDirectoryEntry entry in listing.Entries)
             {
-                if (entry.Kind != WorkspaceEntryKind.File)
+                if (entry.Kind != EnvironmentEntryKind.File)
                 {
                     continue;
                 }
                 string searchRoot = paths.ToExecutionPath(
-                    new WorkspacePath(
+                    new EnvironmentPath(
                         request.Root.RootId,
                         request.Root.RelativePath)).Value;
                 string candidatePath =
@@ -687,10 +687,10 @@ internal static class TestRuntimeWorkspace
                 {
                     continue;
                 }
-                WorkspaceTextSnapshot? snapshot =
+                EnvironmentTextSnapshot? snapshot =
                     await ReadTextAsync(
                         entry.Path,
-                        new WorkspaceTextReadOptions
+                        new EnvironmentTextReadOptions
                         {
                             MaxLines = null,
                             MaxBytes = 1024 * 1024,
@@ -719,7 +719,7 @@ internal static class TestRuntimeWorkspace
                         files.Add(entry.Path);
                         counts[entry.Path] =
                             counts.GetValueOrDefault(entry.Path) + 1;
-                        results.Add(new WorkspaceSearchResult
+                        results.Add(new EnvironmentSearchResult
                         {
                             Path = entry.Path,
                             Line = lineNumber,
@@ -744,7 +744,7 @@ internal static class TestRuntimeWorkspace
                     files.Add(entry.Path);
                     counts[entry.Path] =
                         counts.GetValueOrDefault(entry.Path) + 1;
-                    results.Add(new WorkspaceSearchResult
+                    results.Add(new EnvironmentSearchResult
                     {
                         Path = entry.Path,
                         Line = line + 1,
@@ -753,36 +753,36 @@ internal static class TestRuntimeWorkspace
                     });
                     if (results.Count >= request.MaxResults)
                     {
-                        return new WorkspaceSearchResultSet
+                        return new EnvironmentSearchResultSet
                         {
                             Results = results,
                             Files = files.ToArray(),
                             Counts = counts.Select(pair =>
-                                new WorkspaceSearchCount
+                                new EnvironmentSearchCount
                                 {
                                     Path = pair.Key,
                                     Count = pair.Value,
                                 }).ToArray(),
-                            Status = WorkspaceSearchStatus.Truncated,
+                            Status = EnvironmentSearchStatus.Truncated,
                             IgnoredFileCount = listing.IgnoredCount,
                             Message = "result_limit",
                         };
                     }
                 }
             }
-            return new WorkspaceSearchResultSet
+            return new EnvironmentSearchResultSet
             {
                 Results = results,
                 Files = files.ToArray(),
                 Counts = counts.Select(pair =>
-                    new WorkspaceSearchCount
+                    new EnvironmentSearchCount
                     {
                         Path = pair.Key,
                         Count = pair.Value,
                     }).ToArray(),
                 Status = results.Count == 0
-                    ? WorkspaceSearchStatus.NoMatches
-                    : WorkspaceSearchStatus.Completed,
+                    ? EnvironmentSearchStatus.NoMatches
+                    : EnvironmentSearchStatus.Completed,
                 IgnoredFileCount = listing.IgnoredCount,
             };
         }
@@ -796,7 +796,7 @@ internal static class TestRuntimeWorkspace
             return matcher.Match(path).HasMatches;
         }
 
-        private static async ValueTask<WorkspaceContentVersion>
+        private static async ValueTask<EnvironmentContentVersion>
             VersionAsync(
             FileSystemInfo info,
             CancellationToken cancellationToken)
@@ -806,7 +806,7 @@ internal static class TestRuntimeWorkspace
                 byte[] bytes = await File.ReadAllBytesAsync(
                     file.FullName,
                     cancellationToken).ConfigureAwait(false);
-                return new WorkspaceContentVersion(
+                return new EnvironmentContentVersion(
                     null,
                     new Digest(
                         "sha256",
@@ -816,7 +816,7 @@ internal static class TestRuntimeWorkspace
                     file.LastWriteTimeUtc,
                     new ByteSize(file.Length));
             }
-            return new WorkspaceContentVersion(
+            return new EnvironmentContentVersion(
                 null,
                 null,
                 info.LastWriteTimeUtc,

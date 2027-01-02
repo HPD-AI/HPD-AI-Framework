@@ -1,4 +1,4 @@
-namespace HPD.Environment.HostProcess.Tests.Workspaces;
+namespace HPD.Environment.HostProcess.Tests.Files;
 
 using System.Collections.Concurrent;
 using FluentAssertions;

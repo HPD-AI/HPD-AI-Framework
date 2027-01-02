@@ -420,11 +420,11 @@ internal sealed class DebugOwnedProcessResource(
 /// <summary>Owns one trusted preparation output explicitly marked for cleanup.</summary>
 internal sealed class DebugOwnedFileResource(
     RuntimeWorkspaceBinding workspace,
-    WorkspacePath path) : IDebugOwnedResource
+    EnvironmentPath path) : IDebugOwnedResource
 {
     private readonly RuntimeWorkspaceBinding _workspace =
         workspace ?? throw new ArgumentNullException(nameof(workspace));
-    private readonly WorkspacePath _path = path;
+    private readonly EnvironmentPath _path = path;
     private int _disposed;
 
     public string Kind => "file";
@@ -445,22 +445,22 @@ internal sealed class DebugOwnedFileResource(
         {
             return;
         }
-        WorkspaceFileInfo? info = await _workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo? info = await _workspace.Files.GetInfoAsync(
             _path).ConfigureAwait(false);
         if (info is null)
         {
             return;
         }
-        WorkspaceMutationResult result =
+        EnvironmentMutationResult result =
             await _workspace.Files.DeleteAsync(
                 _path,
-                new WorkspaceWriteCondition
+                new EnvironmentWriteCondition
                 {
                     ExpectedVersion = info.Version,
                 }).ConfigureAwait(false);
         if (result.Outcome is not (
-            WorkspaceMutationOutcome.Succeeded or
-            WorkspaceMutationOutcome.NotFound))
+            EnvironmentMutationOutcome.Succeeded or
+            EnvironmentMutationOutcome.NotFound))
         {
             throw new IOException(
                 result.Message ??

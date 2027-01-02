@@ -49,23 +49,23 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             throw new ArgumentOutOfRangeException(nameof(markers));
         }
 
-        WorkspacePath canonicalStart =
+        EnvironmentPath canonicalStart =
             DebugWorkspaceAccess.FromEffective(
                 workspace,
                 startingExecutionPath);
-        WorkspaceFileInfo startInfo =
+        EnvironmentFileInfo startInfo =
             await workspace.Files.GetInfoAsync(
                 canonicalStart,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
                 "debug_target_not_found",
                 "The selected debug target is not visible in the workspace.");
-        WorkspacePath directory = startInfo.Kind ==
-            WorkspaceEntryKind.Directory
+        EnvironmentPath directory = startInfo.Kind ==
+            EnvironmentEntryKind.Directory
                 ? canonicalStart
                 : DebugWorkspaceAccess.Parent(canonicalStart) ??
                     DebugWorkspaceAccess.Root(canonicalStart.RootId);
-        WorkspacePath owningRoot =
+        EnvironmentPath owningRoot =
             DebugWorkspaceAccess.Root(canonicalStart.RootId);
         string[] normalizedMarkers = markers
             .Where(marker => !string.IsNullOrWhiteSpace(marker))
@@ -83,7 +83,7 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             bool directoryMatched = false;
             foreach (string marker in normalizedMarkers)
             {
-                foreach (WorkspacePath path in await MatchesAsync(
+                foreach (EnvironmentPath path in await MatchesAsync(
                              workspace,
                              directory,
                              marker,
@@ -135,9 +135,9 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
     }
 
     private static async ValueTask<
-        IReadOnlyList<WorkspacePath>> MatchesAsync(
+        IReadOnlyList<EnvironmentPath>> MatchesAsync(
         RuntimeWorkspaceBinding workspace,
-        WorkspacePath directory,
+        EnvironmentPath directory,
         string marker,
         CancellationToken cancellationToken)
     {
@@ -155,7 +155,7 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
             marker.Contains('?');
         if (!isGlob)
         {
-            WorkspacePath candidate = DebugWorkspaceAccess.ResolveRelative(
+            EnvironmentPath candidate = DebugWorkspaceAccess.ResolveRelative(
                 workspace,
                 directory,
                 marker);
@@ -166,10 +166,10 @@ public sealed class WorkspaceRootMarkerResolver : IWorkspaceRootMarkerResolver
                 : [candidate];
         }
 
-        WorkspaceListResultSet listing =
+        EnvironmentListResultSet listing =
             await workspace.Files.ListAsync(
                 directory,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = false,
                     MaxEntries = MaximumMatches + 1,

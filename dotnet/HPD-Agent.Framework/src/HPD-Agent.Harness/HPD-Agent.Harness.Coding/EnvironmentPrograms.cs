@@ -60,10 +60,10 @@ internal static class EnvironmentPrograms
         bool onPath,
         CancellationToken cancellationToken)
     {
-        WorkspacePath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
+        EnvironmentPath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
         if (!OnWindows(processes))
         {
-            var last = workspace.Paths.ToExecutionPath(new WorkspacePath(start.RootId, string.Empty)).Value;
+            var last = workspace.Paths.ToExecutionPath(new EnvironmentPath(start.RootId, string.Empty)).Value;
             var from = workspace.Paths.ToExecutionPath(start).Value;
             return Lines(await RunAsync(processes, "sh",
                 ["-lc", Script, "hpd-find", from.TrimEnd('/'), last.TrimEnd('/'), onPath ? "path" : "", string.Join('\n', ProjectDirectories), .. names],
@@ -94,7 +94,7 @@ internal static class EnvironmentPrograms
         string directory,
         CancellationToken cancellationToken)
     {
-        WorkspacePath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
+        EnvironmentPath start = await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(workspace, directory, cancellationToken).ConfigureAwait(false);
         foreach (var place in Ancestors(start))
             foreach (var name in VirtualEnvironments)
                 if (await FileAsync(workspace, place, name + "/pyvenv.cfg", cancellationToken).ConfigureAwait(false) is not null)
@@ -283,19 +283,19 @@ internal static class EnvironmentPrograms
             ? [name]
             : WindowsProgramExtensions.Select(extension => name + extension);
 
-    private static IEnumerable<WorkspacePath> Ancestors(WorkspacePath start)
+    private static IEnumerable<EnvironmentPath> Ancestors(EnvironmentPath start)
     {
-        for (WorkspacePath? place = start; place is { } current; place = LanguageServerWorkspaceAccess.Parent(current))
+        for (EnvironmentPath? place = start; place is { } current; place = LanguageServerWorkspaceAccess.Parent(current))
             yield return current;
     }
 
     private static async ValueTask<string?> FileAsync(
-        RuntimeWorkspaceBinding workspace, WorkspacePath directory, string path, CancellationToken cancellationToken)
+        RuntimeWorkspaceBinding workspace, EnvironmentPath directory, string path, CancellationToken cancellationToken)
     {
-        WorkspacePath candidate = LanguageServerWorkspaceAccess.ResolveRelative(workspace, directory, path);
+        EnvironmentPath candidate = LanguageServerWorkspaceAccess.ResolveRelative(workspace, directory, path);
         try
         {
-            return await workspace.Files.GetInfoAsync(candidate, cancellationToken).ConfigureAwait(false) is { Kind: WorkspaceEntryKind.File }
+            return await workspace.Files.GetInfoAsync(candidate, cancellationToken).ConfigureAwait(false) is { Kind: EnvironmentEntryKind.File }
                 ? workspace.Paths.ToExecutionPath(candidate).Value
                 : null;
         }

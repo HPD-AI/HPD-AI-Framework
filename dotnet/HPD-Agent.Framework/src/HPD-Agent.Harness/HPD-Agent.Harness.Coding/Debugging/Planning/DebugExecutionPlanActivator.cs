@@ -250,11 +250,11 @@ internal sealed class DebugExecutionPlanActivator(
                 throw new DebugStartPlanningException(
                     "debug_preparation_failed",
                     "The trusted debug preparation did not complete successfully.");
-            WorkspacePath outputLogical =
+            EnvironmentPath outputLogical =
                 DebugWorkspaceAccess.FromEffective(
                     workspace,
                     plan.Preparation.ExpectedOutputPath);
-            WorkspacePath workingLogical =
+            EnvironmentPath workingLogical =
                 DebugWorkspaceAccess.FromEffective(
                     workspace,
                     plan.CanonicalWorkingDirectory);
@@ -264,7 +264,7 @@ internal sealed class DebugExecutionPlanActivator(
             if (await workspace.Files.GetInfoAsync(
                     outputLogical,
                     cancellationToken).ConfigureAwait(false) is not
-                { Kind: WorkspaceEntryKind.File })
+                { Kind: EnvironmentEntryKind.File })
                 throw new DebugStartPlanningException(
                     "debug_preparation_output_missing",
                     "Debug preparation did not produce the exact expected output.");
@@ -336,8 +336,8 @@ internal sealed class DebugExecutionPlanActivator(
     }
 
     private static bool IsLogicalSubpath(
-        WorkspacePath directory,
-        WorkspacePath candidate)
+        EnvironmentPath directory,
+        EnvironmentPath candidate)
     {
         if (!directory.RootId.Equals(candidate.RootId))
         {

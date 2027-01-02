@@ -60,14 +60,14 @@ internal sealed class DebugSourcePreviewProvider(
         RuntimeWorkspaceBinding workspace = request.Workspace;
         try
         {
-            WorkspacePath logical =
+            EnvironmentPath logical =
                 DebugWorkspaceAccess.Resolve(
                     workspace,
                     request.Path);
-            WorkspaceTextSnapshot? snapshot =
+            EnvironmentTextSnapshot? snapshot =
                 await workspace.Files.ReadTextAsync(
                     logical,
-                    new WorkspaceTextReadOptions
+                    new EnvironmentTextReadOptions
                     {
                         StartLine = 1,
                         MaxLines = null,

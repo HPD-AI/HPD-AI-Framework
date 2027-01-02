@@ -146,11 +146,11 @@ public partial class CodingToolHarness
         bool includeHidden,
         bool respectIgnoreFiles)
     {
-        WorkspacePath searchRoot =
+        EnvironmentPath searchRoot =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, searchRoot);
-        WorkspaceFileInfo? rootInfo =
+        EnvironmentFileInfo? rootInfo =
             await workspace.Files.GetInfoAsync(searchRoot)
                 .ConfigureAwait(false);
         if (rootInfo is null)
@@ -175,29 +175,29 @@ public partial class CodingToolHarness
             CalculateEffectiveAfterContext(
                 contextLines,
                 afterContext);
-        WorkspaceSearchResultSet search =
+        EnvironmentSearchResultSet search =
             await workspace.Files.SearchTextAsync(
-                new WorkspaceSearchRequest
+                new EnvironmentSearchRequest
                 {
                     Root = searchRoot,
                     Query = pattern.Trim(),
                     OutputMode = outputMode switch
                     {
                         GrepOutputMode.FilesWithMatches =>
-                            WorkspaceSearchOutputMode.FilesWithMatches,
+                            EnvironmentSearchOutputMode.FilesWithMatches,
                         GrepOutputMode.Count =>
-                            WorkspaceSearchOutputMode.Count,
-                        _ => WorkspaceSearchOutputMode.Matches,
+                            EnvironmentSearchOutputMode.Count,
+                        _ => EnvironmentSearchOutputMode.Matches,
                     },
                     IncludeGlobs = includes,
                     ExcludeGlobs = exclusions,
                     CaseMode = caseMode switch
                     {
                         GrepCaseMode.Sensitive =>
-                            WorkspaceSearchCaseMode.Sensitive,
+                            EnvironmentSearchCaseMode.Sensitive,
                         GrepCaseMode.Insensitive =>
-                            WorkspaceSearchCaseMode.Insensitive,
-                        _ => WorkspaceSearchCaseMode.Smart,
+                            EnvironmentSearchCaseMode.Insensitive,
+                        _ => EnvironmentSearchCaseMode.Smart,
                     },
                     FixedStrings = fixedStrings,
                     WordRegexp = wordRegexp,
@@ -218,8 +218,8 @@ public partial class CodingToolHarness
                     MaxResults = searchLimit,
                 }).ConfigureAwait(false);
         bool providerTruncated =
-            search.Status == WorkspaceSearchStatus.Truncated;
-        WorkspaceSearchResult[] filtered = search.Results
+            search.Status == EnvironmentSearchStatus.Truncated;
+        EnvironmentSearchResult[] filtered = search.Results
             .DistinctBy(result => (
                 result.Path.RootId,
                 result.Path.RelativePath,
@@ -248,9 +248,9 @@ public partial class CodingToolHarness
             {
                 var fileCandidates =
                     new List<(string Path, DateTimeOffset ModifiedAt)>();
-                foreach (WorkspacePath file in search.Files)
+                foreach (EnvironmentPath file in search.Files)
                 {
-                    WorkspaceFileInfo? info =
+                    EnvironmentFileInfo? info =
                         await workspace.Files.GetInfoAsync(
                             file).ConfigureAwait(false);
                     fileCandidates.Add((
@@ -412,29 +412,29 @@ public partial class CodingToolHarness
             GrepCompletionStatus completionStatus =
                 search.Status switch
                 {
-                    WorkspaceSearchStatus.Completed
+                    EnvironmentSearchStatus.Completed
                         when resultsRead == 0 =>
                         GrepCompletionStatus.NoMatches,
-                    WorkspaceSearchStatus.Completed =>
+                    EnvironmentSearchStatus.Completed =>
                         pageHasMore
                             ? GrepCompletionStatus.Truncated
                             : GrepCompletionStatus.Success,
-                    WorkspaceSearchStatus.NoMatches =>
+                    EnvironmentSearchStatus.NoMatches =>
                         GrepCompletionStatus.NoMatches,
-                    WorkspaceSearchStatus.Truncated =>
+                    EnvironmentSearchStatus.Truncated =>
                         GrepCompletionStatus.Truncated,
-                    WorkspaceSearchStatus.TimedOut =>
+                    EnvironmentSearchStatus.TimedOut =>
                         GrepCompletionStatus.TimedOut,
-                    WorkspaceSearchStatus.Cancelled =>
+                    EnvironmentSearchStatus.Cancelled =>
                         GrepCompletionStatus.Cancelled,
                     _ => GrepCompletionStatus.Failed,
                 };
             bool partial =
                 pageHasMore ||
                 providerTruncated ||
-                search.Status is WorkspaceSearchStatus.TimedOut or
-                    WorkspaceSearchStatus.Cancelled or
-                    WorkspaceSearchStatus.Failed;
+                search.Status is EnvironmentSearchStatus.TimedOut or
+                    EnvironmentSearchStatus.Cancelled or
+                    EnvironmentSearchStatus.Failed;
             var completion = new GrepCompletionEvent
             {
                 Status = completionStatus,
@@ -446,9 +446,9 @@ public partial class CodingToolHarness
                 },
                 Partial = partial,
                 TimedOut =
-                    search.Status == WorkspaceSearchStatus.TimedOut,
+                    search.Status == EnvironmentSearchStatus.TimedOut,
                 Cancelled =
-                    search.Status == WorkspaceSearchStatus.Cancelled,
+                    search.Status == EnvironmentSearchStatus.Cancelled,
                 Truncated =
                     pageHasMore || providerTruncated,
                 MatchesEmitted = resultsRead,

@@ -323,7 +323,7 @@ public sealed record EnvironmentContext
         if (workspace is { Roots.Count: > 0 })
         {
             var rootId = workspace.WorkingDirectory.RootId;
-            var workspaceRoot = new WorkspacePath(rootId, string.Empty);
+            var workspaceRoot = new EnvironmentPath(rootId, string.Empty);
             var workingDirectory = CodingWorkspacePathAccess.Display(workspace, workspace.WorkingDirectory);
             builder.AppendLine($"    <workspace_root>{EscapeXml(workspaceRoot.ToString())}</workspace_root>");
             builder.AppendLine("    <selected_workspace>");
@@ -332,7 +332,7 @@ public sealed record EnvironmentContext
             builder.AppendLine("      <roots>");
             foreach (var root in workspace.Roots)
             {
-                var address = new WorkspacePath(root.Id, string.Empty);
+                var address = new EnvironmentPath(root.Id, string.Empty);
                 builder.AppendLine(
                     $"        <root id=\"{EscapeXml(root.Id.Value)}\" label=\"{EscapeXml(root.DisplayName)}\" path=\"{EscapeXml(address.ToString())}\" access=\"{root.Access}\" />");
             }

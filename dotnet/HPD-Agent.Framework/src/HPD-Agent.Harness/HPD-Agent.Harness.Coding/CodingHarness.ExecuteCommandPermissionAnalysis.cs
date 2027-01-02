@@ -556,7 +556,7 @@ public readonly record struct RawCommandText(string Value);
 public readonly record struct NormalizedCommandText(string Value);
 public readonly record struct SafeCommandPrefix(string Value);
 public readonly record struct PermissionFingerprint(string Value);
-public readonly record struct WorkspaceRootId(string Value);
+public readonly record struct EnvironmentFolderId(string Value);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "planKind")]
 [JsonDerivedType(typeof(SimpleCommandPermissionPlan), "simple")]
@@ -1031,7 +1031,7 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
     public string? Sandbox { get; init; }
 
     internal static ExecuteCommandPermissionWorkspaceScope From(
-        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
+        RuntimeWorkspaceBinding? workspace, EnvironmentPath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
     {
         if (workspace is null || workingDirectory is not { } logical)
         {
@@ -1042,7 +1042,7 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
         return new ExecuteCommandPermissionWorkspaceScope
         {
             RootId = root.Id.Value,
-            RootPath = workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, string.Empty)).Value,
+            RootPath = workspace.Paths.ToExecutionPath(new EnvironmentPath(root.Id, string.Empty)).Value,
             RelativeWorkingDirectory = logical.RelativePath,
             ContentId = root.Content.Value,
             // A saved rule must match after a restart. The environment's id is new each time it opens, so a rule given in one without a name

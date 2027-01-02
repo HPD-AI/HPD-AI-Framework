@@ -167,7 +167,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
             _launchDescriptor.WorkingDirectory ?? _root;
         if (_workspace is not null &&
             _workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(
+                new EnvironmentExecutionPath(
                     workingDirectory)) is { } logical)
         {
             workingDirectory = _workspace.Paths
