@@ -1,0 +1,41 @@
+name: Try Edge
+# For now: where Edge on Windows on ARM ends by itself after a minute.
+on:
+  push:
+    paths: [.github/workflows/try-edge.yml]
+jobs:
+  edge:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        working-directory: dotnet/HPD-Agent.Framework
+        shell: bash
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet build test/HPD-Agent.Harness.Browser.Tests -f net10.0 -v q
+      - name: Where it ends
+        working-directory: dotnet/HPD-Agent.Framework
+        shell: pwsh
+        env:
+          HPD_TRY_EDGE: 1
+          HPD_TEST_EDGE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+        run: |
+          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\*\cdb.exe' -ErrorAction SilentlyContinue
+          "debuggers: $($cdb.FullName -join ', ')"
+          $cdb = ($cdb | Sort-Object { $_.FullName -notmatch 'arm64' } | Select-Object -First 1).FullName
+          $test = Start-Process dotnet -PassThru -NoNewWindow -RedirectStandardOutput test.txt -ArgumentList 'test','test/HPD-Agent.Harness.Browser.Tests','-f','net10.0','--no-build','--filter','FullyQualifiedName~TryEdgeTests','--logger','console;verbosity=detailed'
+          $edge = $null
+          for ($i = 0; $i -lt 300 -and -not $edge; $i++) { Start-Sleep -Milliseconds 200; $edge = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1 }
+          "edge: $($edge.ProcessId)"
+          Start-Sleep 15
+          Set-Content do.txt '.symopt+ 0x10','.echo ATTACHED','sxi *','sxn eh','sxe -c ".echo FIRST; kn 45; gn" -c2 ".echo SECOND; .lastevent; kn 80; q" eh','g'
+          & $cdb -p $edge.ProcessId -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -cf do.txt -lines 2>&1 | Select-Object -Last 400
+          $test.WaitForExit(60000) | Out-Null
+          Get-Content test.txt | Select-String TRIED
