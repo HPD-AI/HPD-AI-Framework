@@ -249,7 +249,8 @@ public sealed record LiveKitTrackStreamStateChangedEvent(string? ParticipantIden
 
 /// <summary>
 /// The server said that somebody watches one of this side's video tracks again, or that nobody does any more
-/// (<see cref="LiveKitLocalTrack.IsWatched"/>). A track that is watched again should send a keyframe.
+/// (<see cref="LiveKitLocalTrack.IsWatched"/>), or that another size of it is the largest watched
+/// (<see cref="LiveKitLocalTrack.LargestWatchedEncoding"/>). A track that is watched again should send a keyframe.
 /// </summary>
 /// <param name="Track">The track.</param>
 /// <param name="IsWatched">Whether the server asks for any of it now.</param>

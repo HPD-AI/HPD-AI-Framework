@@ -27,6 +27,9 @@ public abstract class OperatorNode : PlanNode
 
     public sealed override IReadOnlyList<PlanNode> Inputs => _inputs;
 
+    /// <summary>What sets a node apart from another of its kind over the same inputs, such as a join's keys.</summary>
+    internal virtual string Settings => "";
+
     /// <summary>Known once prepared, unless a node can tell before.</summary>
     public override long? RowCount => _result?.RowCount;
 
@@ -65,7 +68,7 @@ public abstract class OperatorNode : PlanNode
     // prepared: by then the inputs are read, and asking a source cannot block.
     internal override ulong StampIdentity()
     {
-        ulong identity = StreamNode.Hash(GetType().FullName!);
+        ulong identity = StreamNode.Hash(GetType().FullName! + Settings);
         foreach (var input in _inputs)
             identity = SeededRandom.Key(identity, input.StampIdentity());
         return identity;

@@ -29,7 +29,7 @@ public sealed class OpusCodecAdapterTests
         var factory = new OpusCodecFactory(providerFactory);
 
         Assert.True(factory.TryCreateDecoder(OpusFormat, out IAudioDecoder decoder));
-        Assert.True(factory.TryCreateEncoder(PcmFormat, OpusFormat, out IAudioEncoder encoder));
+        Assert.True(factory.TryCreateEncoder(PcmFormat, OpusFormat, new AudioEncodingOptions(), out IAudioEncoder encoder));
         Assert.IsType<OpusDecoder>(decoder);
         Assert.IsType<OpusEncoder>(encoder);
     }
@@ -42,9 +42,9 @@ public sealed class OpusCodecAdapterTests
 
         bool zeroRateDecoder = factory.TryCreateDecoder(OpusFormat with { SampleRate = 0 }, out _);
         bool zeroClockDecoder = factory.TryCreateDecoder(OpusFormat with { RtpClockRate = 0 }, out _);
-        bool zeroChannelEncoder = factory.TryCreateEncoder(PcmFormat with { ChannelCount = 0 }, OpusFormat, out _);
-        bool mismatchedOutput = factory.TryCreateEncoder(PcmFormat, OpusFormat with { SampleRate = 16000 }, out _);
-        bool mismatchedClock = factory.TryCreateEncoder(PcmFormat, OpusFormat with { RtpClockRate = 16000 }, out _);
+        bool zeroChannelEncoder = factory.TryCreateEncoder(PcmFormat with { ChannelCount = 0 }, OpusFormat, new AudioEncodingOptions(), out _);
+        bool mismatchedOutput = factory.TryCreateEncoder(PcmFormat, OpusFormat with { SampleRate = 16000 }, new AudioEncodingOptions(), out _);
+        bool mismatchedClock = factory.TryCreateEncoder(PcmFormat, OpusFormat with { RtpClockRate = 16000 }, new AudioEncodingOptions(), out _);
 
         Assert.False(zeroRateDecoder);
         Assert.False(zeroClockDecoder);
@@ -215,7 +215,7 @@ public sealed class OpusCodecAdapterTests
             MaxPcmBytes = 512
         });
         Assert.True(factory.TryCreateDecoder(OpusFormat, out IAudioDecoder retainedDecoder));
-        Assert.True(factory.TryCreateEncoder(PcmFormat, OpusFormat, out IAudioEncoder retainedEncoder));
+        Assert.True(factory.TryCreateEncoder(PcmFormat, OpusFormat, new AudioEncodingOptions(), out IAudioEncoder retainedEncoder));
         var decoder = Assert.IsAssignableFrom<IRealtimeAudioDecoder>(retainedDecoder);
         var encoder = Assert.IsAssignableFrom<IRealtimeAudioEncoder>(retainedEncoder);
         var audioSink = new CountingAudioFrameViewSink();
@@ -539,6 +539,7 @@ public sealed class OpusCodecAdapterTests
             in AudioFormat inputFormat,
             in EncodedAudioFormat outputFormat,
             OpusCodecOptions options,
+            AudioEncodingOptions encoding,
             out IOpusEncoderProvider provider)
         {
             provider = null!;

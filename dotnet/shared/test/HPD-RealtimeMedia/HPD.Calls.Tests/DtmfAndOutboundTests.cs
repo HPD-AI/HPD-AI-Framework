@@ -529,23 +529,25 @@ public sealed class DtmfAndOutboundTests
 
     private sealed class DtmfCall : Call
     {
+        private readonly CallAudioRoute voice;
         private readonly bool canSend;
         private readonly bool overrideCore;
 
         public DtmfCall(bool canSend = false, bool overrideCore = true, bool canSendAudio = true, CallDirection direction = CallDirection.Inbound, bool createEndpoints = true)
             : base("dtmf", direction, new CallIdentity("test"), new DtmfCallOptions())
         {
+            voice = SupportAudio(Audio);
             this.canSend = canSend;
             this.overrideCore = overrideCore;
             if (createEndpoints)
             {
-                CreateAudioEndpoints(Pcm, canReceive: true, canSend: canSendAudio);
+                voice.CreateEndpoints(Pcm, canReceive: true, canSend: canSendAudio);
             }
         }
 
-        public AudioFormat? EndpointFormat => AudioEndpointFormat;
+        public AudioFormat? EndpointFormat => voice.Format;
 
-        public void CreateEndpoints() => CreateAudioEndpoints(Pcm, canReceive: true, canSend: true);
+        public void CreateEndpoints() => voice.CreateEndpoints(Pcm, canReceive: true, canSend: true);
 
         public List<(DtmfDigit[] Digits, TimeSpan Tone)> Sent { get; } = [];
 
@@ -553,22 +555,20 @@ public sealed class DtmfAndOutboundTests
 
         public override CallStatistics Statistics => default;
 
-        protected override AudioStatistics ReadAudioStatistics() => default;
-
         public void Connect() => SetConnected();
 
         public void AttachTarget(IAudioSink? sink, bool open = true)
         {
-            AttachOutbound(sink);
+            voice.AttachOutbound(sink);
             if (open)
             {
-                OpenOutbound();
+                voice.OpenOutbound();
             }
         }
 
-        public void Open() => OpenOutbound();
+        public void Open() => voice.OpenOutbound();
 
-        public bool WriteInbound(in AudioFrameView frame) => InboundFrameSink!.TryWrite(frame);
+        public bool WriteInbound(in AudioFrameView frame) => voice.InboundSink!.TryWrite(frame);
 
         public void Publish(DtmfDigit digit, int second) =>
             PublishDtmf(new DtmfEvent(digit, DtmfSource.Rfc4733, Epoch.AddSeconds(second), null));

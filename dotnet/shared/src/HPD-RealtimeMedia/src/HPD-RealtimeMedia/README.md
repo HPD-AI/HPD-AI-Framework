@@ -4,7 +4,7 @@ One install for HPD realtime media calls: every call kind and route with working
 It brings in the call model and host (`Call`, `CallHost`, `ICallHandler`,
 `ICallDialer`), WebRTC calls with BouncyCastle DTLS, LiveKit rooms as calls, SIP calls and trunks with the Twilio and
 Telnyx presets, carrier calls with Twilio, Opus (bundled libopus) and G.711, VP8 (bundled libvpx) for browser
-and LiveKit calls with video, and `AudioBridge` for
+and LiveKit calls with video, and `CallBridge` for
 connecting two calls. `RealtimeMediaDefaults` holds the options each call kind starts from.
 
 ## Install
@@ -23,7 +23,8 @@ package.
 Opus, then PCMU. `RealtimeMediaDefaults.Sip` gives `SipCallOptions` with PCMU, then PCMA, the
 codecs trunks and PBXs carry. `RealtimeMediaDefaults.LiveKit` gives `LiveKitCallOptions` (the
 calls of LiveKit rooms) with BouncyCastle DTLS and, for audio, Opus alone, since LiveKit forwards audio without
-transcoding; `RealtimeMediaDefaults.OpusCodec(bitrate)` gives Opus at another bitrate. Each read
+transcoding; `RealtimeMediaDefaults.OpusCodec` is that codec. Its bitrate is not the codec's but each audio's
+(`CallAudioOptions.Encoding`, such as `new AudioEncodingOptions { Bitrate = 24000 }`). Each read of the options
 returns a new instance; change it with `with`:
 
 ```csharp

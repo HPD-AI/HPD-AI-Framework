@@ -71,6 +71,7 @@ public class RequiredColumnsTests
         (new BinNormalizeLearner("X"), [("X", "Text")]),
         (new PcaLearner("Inputs"), [("Inputs", "Text")]),
         (new OneHotEncodeLearner("Colour"), [("Colour", null)]),
+        (new TargetEncodeLearner("Colour", "Target"), [("Colour", "Inputs"), ("Target", "Text")]),
         (new MissingValueReplaceLearner("Gaps"), [("Gaps", "Text")]),
         (new TextFeaturizeLearner("Text"), [("Text", "X")]),
         (new MutualInfoFeatureSelectionLearner("Target", ["X", "Key"], topK: 1), [("X", "Text"), ("Key", "Text"), ("Target", "Text")]),

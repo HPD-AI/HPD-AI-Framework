@@ -31,6 +31,25 @@ public readonly record struct CallVideoState
     /// <see cref="CanSend"/> is false, and while the call is not connected.
     /// </summary>
     public VideoPause SendPause { get; init; }
+
+    /// <summary>
+    /// Gets what the peer asks of the picture sent to it: a size, a frame rate, a pause. What is larger or more often than that
+    /// is not seen, so rendering it is wasted work. <see cref="VideoReceiveRequest.Full"/> when the peer asks for nothing, and
+    /// for a call whose signaling cannot say it.
+    /// </summary>
+    /// <remarks>
+    /// A browser says it with its receive request. A LiveKit server names sizes by rank only: while the largest size is watched,
+    /// and while nothing is (<see cref="VideoPause.NotWatched"/>), there is no limit; otherwise it is the size of the largest one
+    /// watched, of the sizes the picture was published with. A peer that asks for no picture also shows as
+    /// <see cref="VideoPause.Requested"/> in <see cref="SendPause"/>.
+    /// </remarks>
+    public VideoReceiveRequest PeerRequest
+    {
+        get => field ?? VideoReceiveRequest.Full;
+
+        // One value for "nothing asked", so that two states that say the same are equal.
+        init => field = value is null || value == VideoReceiveRequest.Full ? null : value;
+    }
 }
 
 /// <summary>

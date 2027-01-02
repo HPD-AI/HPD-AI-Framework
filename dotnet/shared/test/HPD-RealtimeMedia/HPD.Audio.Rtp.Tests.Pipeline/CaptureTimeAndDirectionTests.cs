@@ -287,9 +287,9 @@ public sealed class CaptureTimeAndDirectionTests
     {
         public CaptureCall(AudioFormat pcm)
             : base("capture-call", HPD.Calls.CallDirection.Outbound, new HPD.Calls.CallIdentity("test"), new CaptureOptions()) =>
-            CreateAudioEndpoints(pcm, canReceive: true, canSend: true);
+            Voice.Route.CreateEndpoints(pcm, canReceive: true, canSend: true);
 
-        public IAudioFrameViewSink Sink => PipelineInboundAudioSink!;    // there once the endpoints are
+        public IAudioFrameViewSink Sink => Voice.InboundSink!;    // there once the endpoints are
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
     }

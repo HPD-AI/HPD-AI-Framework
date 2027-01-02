@@ -17,9 +17,18 @@ internal sealed record LinuxSandboxHost
     /// </summary>
     public string? UserMapper { get; init; }
 
+    /// <summary>
+    /// The user and the group, as numbers, to whom it belongs what a command makes as root, with a <see cref="UserMapper"/>: those of the
+    /// project. In the sandbox the two change places, so that the command is root there and the project its own.
+    /// </summary>
+    public (uint User, uint Group) Owner { get; init; }
+
     /// <summary>The command that starts bubblewrap with these arguments.</summary>
-    public PreparedSandboxCommand StartBubblewrap(IEnumerable<string> arguments) =>
-        UserMapper is null ? new(Bubblewrap, arguments) : new(UserMapper, ["--map-users", Bubblewrap, .. arguments]);
+    /// <param name="arguments">bubblewrap's.</param>
+    /// <param name="forOwner">Whether it is for a command, whose files are the <see cref="Owner"/>'s, and not for what belongs to the sandbox.</param>
+    public PreparedSandboxCommand StartBubblewrap(IEnumerable<string> arguments, bool forOwner) =>
+        UserMapper is null ? new(Bubblewrap, arguments)
+            : new(UserMapper, ["--map-users", forOwner ? $"{Owner.User}:{Owner.Group}" : "0:0", Bubblewrap, .. arguments]);
 
     /// <summary>The path of <see cref="LinuxSandboxInit"/>; null looks for it next to the application.</summary>
     public string? Init { get; init; }
@@ -226,7 +235,7 @@ internal sealed class LinuxProcessIsolationBackend(
             start.Add("--allow-unix-sockets");
         else if (rules.Network.Mode is NetworkEgressMode.Filtered or NetworkEgressMode.Blocked)
             start.Add("--own-unix-sockets"); // Known by the network they were made in, so not where that is the machine's.
-        var prepared = _host.StartBubblewrap(builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]).ArgumentList);
+        var prepared = _host.StartBubblewrap(builder.BuildCommand([.. start, "--", command.FileName, .. command.ArgumentList]).ArgumentList, forOwner: true);
         return home?.Enter(prepared, init) ?? prepared;
     }
 

@@ -7,6 +7,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 [LanguageServerRootMarkers("pyproject.toml", "pyrightconfig.json", "setup.py", "setup.cfg", "requirements.txt", "Pipfile")]
 [LanguageServerExecutable("pyright-langserver")]
 [LanguageServerArguments("--stdio")]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class PyrightLanguageServer;
 
 /// <summary>Provides an alternative Python language server through python-lsp-server.</summary>
@@ -26,6 +27,7 @@ public sealed class PythonLspLanguageServer;
 [LanguageServerExecutable("basedpyright-langserver")]
 [LanguageServerArguments("--stdio")]
 [LanguageServerDisabledByDefault]
+[LanguageServerTraits(LanguageServerTraits.StartsProgramsFromNode)]
 public sealed class BasedPyrightLanguageServer;
 
 /// <summary>Provides Python diagnostics and formatting through Ruff.</summary>

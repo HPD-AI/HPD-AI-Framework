@@ -1,0 +1,131 @@
+name: Publish Studio NuGet Packages
+
+# HPD-AI.Platform, the application Studio runs in, and the modules for Base, Graph and Agent. They come after the packages they show, whose version is theirs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish. HPD-Base and the HPD-Agent packages of this version have to be there already.'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version to publish'
+        required: true
+        type: string
+    secrets:
+      NUGET_API_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check-published:
+    runs-on: ubuntu-latest
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: echo "version=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
+      - name: Check published packages
+        id: check
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: python3 dotnet/eng/nuget/check-published-packages.py studio "$PACKAGE_VERSION"
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: check-published
+    if: needs.check-published.outputs.complete != 'true'
+    timeout-minutes: 60
+    env:
+      PACKAGE_VERSION: ${{ needs.check-published.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build Studio frontend assets
+        run: bash dotnet/eng/build-studio-assets.sh
+
+      - name: Pack Studio packages
+        run: |
+          set -euo pipefail
+          PROJECTS=(
+            "dotnet/HPD-AI.Platform/HPD-AI.Platform.csproj"
+            "dotnet/HPD-Base.Framework/src/HPD.Base.Studio/HPD.Base.Studio.csproj"
+            "dotnet/HPD-Graph.Framework/src/HPD-Graph.Studio/HPD-Graph.Studio.csproj"
+            "dotnet/HPD-Agent.Framework/src/HPD-Agent.Studio/HPD-Agent.Studio.csproj"
+          )
+          dotnet/eng/nuget/validate-package-identities.sh "${PROJECTS[@]}"
+
+          for PROJECT in "${PROJECTS[@]}"; do
+            dotnet pack "$PROJECT" -c Release -o ./nupkg-studio --nologo -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION"
+          done
+
+      - name: Validate that Studio is in them, and that what they need is published
+        run: |
+          set -euo pipefail
+          HAS() { unzip -Z1 "./nupkg-studio/$1.$PACKAGE_VERSION.nupkg" | grep -q "$2" || { echo "::error::$1 has no $2"; exit 1; }; }
+          HAS HPD-Base.Studio '^studio-assets/.*\.js$'
+          HAS HPD-Graph.Studio '^studio-assets/.*\.js$'
+          HAS HPD-Agent.Studio '^studio-assets/agent/agent\.js$'
+          python3 - <<'PY'
+          import glob, os, re, sys, urllib.error, urllib.request, zipfile
+          ours = {os.path.basename(p)[:-len('.' + os.environ['PACKAGE_VERSION'] + '.nupkg')].lower() for p in glob.glob('nupkg-studio/*.nupkg')}
+          needs = set()
+          for package in glob.glob('nupkg-studio/*.nupkg'):
+              with zipfile.ZipFile(package) as z:
+                  spec = z.read(next(n for n in z.namelist() if n.endswith('.nuspec'))).decode()
+              needs |= {(i.lower(), v.strip('[]()').split(',')[0].lower()) for i, v in re.findall(r'<dependency id="(HPD[^"]+)" version="([^"]+)"', spec)}
+          missing = []
+          for i, v in sorted(needs):
+              if i in ours: continue
+              try: urllib.request.urlopen(urllib.request.Request(f'https://api.nuget.org/v3-flatcontainer/{i}/{v}/{i}.{v}.nupkg', method='HEAD'), timeout=30)
+              except urllib.error.HTTPError: missing.append(f'{i} {v}')
+          if missing: sys.exit('::error::Publish these first: ' + ', '.join(missing))
+          PY
+
+      - name: Upload Studio packages as artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-nuget-packages
+          path: ./nupkg-studio/*.nupkg
+
+      - name: Push Studio packages to NuGet
+        env:
+          NUGET_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_KEY" ]; then
+            echo "No NuGet API key available. Set the NUGET_API_KEY repository secret."
+            exit 1
+          fi
+          dotnet nuget push ./nupkg-studio/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_KEY" --skip-duplicate
+
+      - name: Wait for NuGet package availability
+        run: |
+          for attempt in {1..180}; do
+            # An answer that did not come is none.
+            if ANSWER="$(python3 dotnet/eng/nuget/check-published-packages.py studio "$PACKAGE_VERSION")" && [[ "$ANSWER" != *Missing:* ]]; then exit 0; fi
+            echo "Waiting for the Studio packages (attempt $attempt/180)..."
+            sleep 10
+          done
+          echo "::error::The Studio packages did not become available within 30 minutes."
+          exit 1

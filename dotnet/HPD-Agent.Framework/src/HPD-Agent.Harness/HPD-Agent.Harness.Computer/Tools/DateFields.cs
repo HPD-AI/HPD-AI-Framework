@@ -96,7 +96,7 @@ internal static class DateFields
         if (sent.Delivery == Delivery.NotDelivered) return (null, sent);
         string? now;
         var tries = 0;
-        for (var until = DateTimeOffset.UtcNow + Readback.Window; (now = await ReadAsync().ConfigureAwait(false)) == before && DateTimeOffset.UtcNow < until && !deadline.Expired;)
+        for (var until = DateTimeOffset.UtcNow + Readback.Window; (now = await ReadAsync().ConfigureAwait(false)) == before && !Readback.Over(until, tries) && !deadline.Expired;)
             await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false);
         var most = double.TryParse(now, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : 0;
         if (now == before && (most == 0 || most > 59)) return ("1..9999", null);
@@ -198,15 +198,7 @@ internal static class DateFields
             ? new(Delivery.DeliveredVerified, ActionEffect.Confirmed, Route, [new("value_readback", $"every part of {value} reads back")]) { Committed = CommitState.Unproven }
             : new(Delivery.DeliveredVerified, ActionEffect.Partial, Route, [new("value_readback", string.Join("; ", wrong))], Hint: "The field took only a part of the value; it may not allow this date or time.") { Committed = CommitState.Unproven };
 
-        async Task<bool> UntilAsync(Func<Task<bool>> done)
-        {
-            var tries = 0;
-            for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), ct).ConfigureAwait(false))
-            {
-                if (await done().ConfigureAwait(false)) return true;
-                if (DateTimeOffset.UtcNow >= until || deadline.Expired) return false;
-            }
-        }
+        Task<bool> UntilAsync(Func<Task<bool>> done) => Readback.UntilAsync(done, Readback.Window, deadline, ct);
     }
 
     private static string Name(DatePart part) => part switch { DatePart.Hour24 or DatePart.Hour12 => "hour", DatePart.Meridiem => "half of the day", _ => part.ToString().ToLowerInvariant() };

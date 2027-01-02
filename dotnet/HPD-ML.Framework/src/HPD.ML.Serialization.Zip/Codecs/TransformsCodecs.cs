@@ -18,6 +18,22 @@ internal static class TransformsCodecs
             (t, w) => { w.Write(t.ColumnName); w.WriteArray([.. t.KeyValues]); w.WriteOptional(t.OutputColumnName); },
             r => new KeyToValueTransform(r.ReadString(), r.ReadStringArray(), r.ReadOptionalString()));
 
+        s.Transform<TargetEncodeTransform>("hpd.ml.target-encode",
+            (t, w) =>
+            {
+                w.Write(t.ColumnName);
+                w.WriteMap(t.Keys);
+                w.WriteArray([.. t.Values]);
+                w.Write(t.Missing);
+                w.Write(t.Unknown);
+                w.Write(t.OutputColumnName);
+            },
+            r => new TargetEncodeTransform(
+                r.ReadString(), r.ReadInt32Map(), r.ReadSingleArray(), r.ReadSingle(), r.ReadSingle(), r.ReadString()));
+        s.Parameters<TargetEncodeParameters>("hpd.ml.target-encode-parameters",
+            (p, w) => { w.WriteMap(p.Keys); w.WriteArray([.. p.Values]); w.Write(p.Mean); },
+            r => new TargetEncodeParameters(r.ReadInt32Map(), r.ReadSingleArray(), r.ReadSingle()));
+
         // ── Combining ──────────────────────────────────────────
         s.Transform<ConcatenateTransform>("hpd.ml.concatenate",
             (t, w) => { w.Write(t.OutputColumnName); w.WriteArray([.. t.InputColumnNames]); },

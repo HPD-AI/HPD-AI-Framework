@@ -44,6 +44,18 @@ internal static class Readback
     /// <param name="tries">How often it was re-read already.</param>
     public static bool Over(DateTimeOffset until, int tries) => tries >= 4 && DateTimeOffset.UtcNow >= until;
 
+    /// <summary>Waits until something is so; false when it is not once the time is over (<see cref="Over"/>).</summary>
+    public static async Task<bool> UntilAsync(Func<Task<bool>> done, TimeSpan within, Deadline deadline, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(done);
+        var tries = 0;
+        for (var until = DateTimeOffset.UtcNow + within; ; await Task.Delay(Pause(tries++), ct).ConfigureAwait(false))
+        {
+            if (await done().ConfigureAwait(false)) return true;
+            if (Over(until, tries) || deadline.Expired) return false;
+        }
+    }
+
     /// <summary>
     /// Whether the element is "on" for a flip rule: true when any listed state is present, null when
     /// none is present but one is unknown, false otherwise.
@@ -223,7 +235,7 @@ internal static class Readback
                 last = now.IsKnown ? Evaluate(rule, before, now.Value!, request.Value) : Evidence<EvidenceItem>.Unknown(now.Reason ?? "element unreadable");
             }
             if (last.IsKnown) return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [last.Value!]);
-            if (DateTimeOffset.UtcNow >= until || deadline.Expired) break;
+            if (Over(until, tries) || deadline.Expired) break;
             await Task.Delay(Pause(tries++), cancellationToken).ConfigureAwait(false);
         }
         return last.IsAbsent

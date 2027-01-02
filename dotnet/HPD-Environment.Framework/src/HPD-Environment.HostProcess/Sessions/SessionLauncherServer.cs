@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Threading.Channels;
 
 namespace HPD.Environment.HostProcess.Sessions;
 
@@ -103,17 +104,19 @@ internal static class SessionLauncherServer
     /// <summary>Standard input and signals from the provider, until the connection ends.</summary>
     private static async Task ReadInputAsync(Stream connection, ISessionChild child, CancellationToken ct)
     {
+        // Given to the child beside the reading: one that does not take its input is still sent a signal, and still ends with the connection.
+        var input = Channel.CreateUnbounded<ReadOnlyMemory<byte>>(new() { SingleReader = true, SingleWriter = true });
+        _ = Task.Run(() => GiveInputAsync(input.Reader, child, ct), CancellationToken.None);
         try
         {
             while (await SessionLauncherProtocol.ReadAsync(connection, ct).ConfigureAwait(false) is { } frame)
                 switch (frame.Kind)
                 {
-                    case SessionFrame.Stdin when child.StandardInput is { } stdin:
-                        try { await stdin.WriteAsync(frame.Payload, ct).ConfigureAwait(false); await stdin.FlushAsync(ct).ConfigureAwait(false); }
-                        catch (IOException) { } // the child closed its end
+                    case SessionFrame.Stdin:
+                        input.Writer.TryWrite(frame.Payload);
                         break;
                     case SessionFrame.StdinEnd:
-                        child.CloseStandardInput();
+                        input.Writer.TryComplete();
                         break;
                     case SessionFrame.Signal:
                         child.SignalGroup(SessionLauncherProtocol.Int(frame.Payload));
@@ -122,5 +125,24 @@ internal static class SessionLauncherServer
         }
         catch (IOException) { }
         catch (OperationCanceledException) { }
+        finally { input.Writer.TryComplete(); }
+    }
+
+    private static async Task GiveInputAsync(ChannelReader<ReadOnlyMemory<byte>> input, ISessionChild child, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var bytes in input.ReadAllAsync(ct).ConfigureAwait(false))
+                if (child.StandardInput is { } stdin)
+                {
+                    await stdin.WriteAsync(bytes, ct).ConfigureAwait(false);
+                    await stdin.FlushAsync(ct).ConfigureAwait(false);
+                }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // It closed its end, or has ended.
+        }
+        child.CloseStandardInput();
     }
 }

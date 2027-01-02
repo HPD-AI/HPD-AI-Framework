@@ -40,9 +40,11 @@ public class FindBestTests
         Assert.Same(winner, result.Learner);
         Assert.Equal(best, result.BestOnSearchFolds.Score);
         Assert.Equal(best, result.BestOnSearchFolds.Settings["x"]);
-        Assert.Equal(6, winner.Seen.Count);
-        Assert.Equal(Data.Xs(Data.Hundred), winner.Seen[5]);
-        Assert.All(winner.Seen.Take(5), fold => Assert.Equal(80, fold.Length));
+        // Five folds of the 80 rows that are not held back, those 80 for the held back score, then all.
+        Assert.Equal(7, winner.Seen.Count);
+        Assert.Equal(Data.Xs(Data.Hundred), winner.Seen[6]);
+        Assert.Equal(80, winner.Seen[5].Length);
+        Assert.All(winner.Seen.Take(5), fold => Assert.Equal(64, fold.Length));
         Assert.Same(result.BestOnSearchFolds, result.Trials[0]);
         Assert.Equal(20, result.Trials.Count);
     }
@@ -216,7 +218,7 @@ public class FindBestTests
     [Fact]
     public async Task Cancelling_StopsIt_WithoutAResult()
     {
-        foreach (int fits in new[] { 1, 7, 101 }) // in the first try, in the second, and while the best is trained again
+        foreach (int fits in new[] { 1, 7, 101, 102 }) // in the first try, in the second, and in each of the two trainings of the best
         {
             using var cancel = new CancellationTokenSource();
             int fitted = 0;

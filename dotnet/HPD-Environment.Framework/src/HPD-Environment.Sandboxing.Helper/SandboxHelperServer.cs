@@ -14,7 +14,8 @@ namespace HPD.Environment.Sandboxing.Helper;
 /// It starts nothing itself: <c>hpd-sandbox-run</c> becomes the command, so that its input and output are the engine's.
 /// </summary>
 /// <param name="programs">The folder with bubblewrap and <c>hpd-sandbox-init</c>.</param>
-internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
+/// <param name="project">The folder to whose owner it belongs what commands make as root; null for root.</param>
+internal sealed class SandboxHelperServer(string programs, string? project) : IAsyncDisposable
 {
     private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(5);
 
@@ -24,6 +25,7 @@ internal sealed class SandboxHelperServer(string programs) : IAsyncDisposable
         UserMapper = Path.Combine(programs, "hpd-sandbox-run"),
         Init = Path.Combine(programs, LinuxSandboxInit.FileName),
         InContainer = true,
+        Owner = project is null ? default : LinuxProcess.OwnerOf(project),
     }, new ContainerLog());
     private readonly ConcurrentDictionary<string, OpenSandbox> _sandboxes = new(StringComparer.Ordinal);
 

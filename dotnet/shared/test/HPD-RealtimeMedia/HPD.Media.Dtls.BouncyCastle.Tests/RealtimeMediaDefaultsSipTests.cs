@@ -67,7 +67,7 @@ public sealed class RealtimeMediaDefaultsSipTests
         foreach (AudioEncoding encoding in new[] { AudioEncoding.Pcmu, AudioEncoding.Pcma })
         {
             var encoded = new EncodedAudioFormat { Encoding = encoding, SampleRate = 8000, ChannelCount = 1, RtpClockRate = 8000 };
-            Assert.True(codecs.TryCreateEncoder(pcm, encoded, out IAudioEncoder encoder));
+            Assert.True(codecs.TryCreateEncoder(pcm, encoded, new AudioEncodingOptions(), out IAudioEncoder encoder));
             Assert.True(codecs.TryCreateDecoder(encoded, out IAudioDecoder decoder));
             await encoder.DisposeAsync();
             await decoder.DisposeAsync();

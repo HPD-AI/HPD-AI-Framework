@@ -118,6 +118,7 @@ public sealed class LearnerBaselineTests
             AllFilled | new PcaLearner(options: new() { Components = 3, Whiten = true }), "Features"),
         Fit<OneHotEncodeLearner>("one-hot-whole-number", BaselineData.Regression, new OneHotEncodeLearner("Count"), "Count"),
         Fit<OneHotEncodeLearner>("one-hot-text", BaselineData.Texts, new OneHotEncodeLearner("Colour"), "Colour"),
+        Fit<TargetEncodeLearner>("target-encode", BaselineData.Regression, new TargetEncodeLearner("Count", "Label"), "Count"),
         Fit<MissingValueReplaceLearner>("replace-missing-mean", BaselineData.Regression, new MissingValueReplaceLearner("Count"), "Count"),
         Fit<MissingValueReplaceLearner>("replace-missing-median", BaselineData.Regression,
             new MissingValueReplaceLearner("Weight", ReplacementStrategy.Median), "Weight"),

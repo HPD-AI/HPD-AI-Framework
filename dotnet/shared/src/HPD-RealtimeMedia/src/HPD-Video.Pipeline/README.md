@@ -16,6 +16,8 @@ that has none does not exist: no thread, no loop, no stream.
 - Times: the timestamps sent keep the spacing of the source's `CaptureTime`, held near the line the sender reports give, so no
   capture time (missing, repeated or going back) drops a frame. A received frame's `CaptureTime` is time since the call connected,
   by the sender's clock, when the pipeline has the call's `VideoPipelineOptions.CaptureTimeline`, and null otherwise.
+- `VideoPipeline.ForgetPicture` ends the picture sent: a frame that waits is dropped, the last one is not repeated, and the
+  next frame written is sent as a keyframe.
 
 ## Install
 

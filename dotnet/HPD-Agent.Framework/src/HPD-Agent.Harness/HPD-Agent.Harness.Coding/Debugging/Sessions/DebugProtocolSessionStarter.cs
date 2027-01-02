@@ -206,7 +206,9 @@ internal sealed class DebugProtocolSessionStarter(
             await session.Protocol.SendAsync(
                 DebugProtocolDescriptors.ConfigurationDoneRequest,
                 new ConfigurationDoneArguments(),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                // Some start the program only now, and the first start of a debugger takes long.
+                TimeSpan.FromSeconds(30)).ConfigureAwait(false);
         }
         catch (DebugAdapterRequestException exception)
             when (order.BreakpointsFirst && exception.Error.ResponseMessage == "notStopped")

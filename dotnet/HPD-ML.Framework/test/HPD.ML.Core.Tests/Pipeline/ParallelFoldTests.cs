@@ -21,7 +21,7 @@ public class ParallelFoldTests
     public void FoldsTrainTogether_AndGiveTheSameBitsAsOneAtATime()
     {
         var alone = new Slow();
-        var together = new Slow();
+        var together = new Slow { Meet = Together };
 
         var expected = Scores(alone.CrossFit(atOnce: 1));
         var scores = Scores(together);
@@ -34,7 +34,7 @@ public class ParallelFoldTests
     [Fact]
     public void TheNumberOfFoldsAtOnceCanBeLimited_AndALearnerThatDoesNotSayHasOne()
     {
-        var two = new Slow();
+        var two = new Slow { Meet = Math.Min(2, Together) };
         var silent = new Slow { Most = 1 };
 
         Scores(two.CrossFit(atOnce: 2));
@@ -161,6 +161,9 @@ public class ParallelFoldTests
 
         public int Running, Peak;
         public int Most { get; init; } = int.MaxValue;
+        /// <summary>No fold goes on before this many have been running at once, however late their threads start.</summary>
+        public int Meet { get; init; } = 1;
+        private readonly ManualResetEventSlim _met = new();
         public Func<int, bool> Fails { get; init; } = _ => false;
         public Action<int> OnFold { get; init; } = _ => { };
 
@@ -177,12 +180,21 @@ public class ParallelFoldTests
             if (fold > 0)
             {
                 lock (_gate)
+                {
                     Peak = Math.Max(Peak, ++Running);
+                    if (Running >= Meet)
+                        _met.Set();
+                }
             }
             try
             {
                 if (fold > 0)
+                {
+                    // If they never meet, Peak shows it; the wait only keeps the test from hanging.
+                    if (!_met.Wait(TimeSpan.FromSeconds(30), ct))
+                        _met.Set();
                     OnFold(fold);
+                }
                 // Later folds finish sooner.
                 for (int step = 0; step < 3; step++)
                 {

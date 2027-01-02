@@ -12,6 +12,7 @@ namespace HPD.Agent.ToolHarness.Coding.Debugging.Adapters;
 [DebugAdapterCommandHint("python")]
 [DebugAdapterArgumentHints("-I", "-m", "debugpy.adapter")]
 [DebugAdapterProbe("-I", "-c", "import debugpy; import debugpy.adapter; print(debugpy.__version__)")]
+[DebugAdapterNeeds(DebugAdapterNeeds.LocalPorts)]
 [DebugAdapterFactory(typeof(DebugPyAdapterFactory))]
 public sealed class DebugPyAdapterDeclaration;
 
@@ -23,7 +24,7 @@ public sealed class DebugPyAdapterDeclaration;
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("netcoredbg")]
 [DebugAdapterArgumentHints("--interpreter=vscode")]
-[DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers)]
+[DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers | DebugAdapterNeeds.NamedPipes)]
 public sealed class NetCoreDbgAdapterDeclaration;
 
 [HpdDebugAdapter("gdb")]
@@ -59,6 +60,7 @@ public sealed class LldbDapAdapterDeclaration;
 [DebugAdapterTargetKinds(DebugTargetKind.Executable | DebugTargetKind.Process)]
 [DebugAdapterProgramKinds(DebugAdapterProgramKind.ExecutableFile)]
 [DebugAdapterCommandHint("codelldb")]
+[DebugAdapterFactory(typeof(CodeLldbAdapterFactory))]
 [DebugAdapterDisabledByDefault]
 [DebugAdapterNeeds(DebugAdapterNeeds.ProcessNumbers)]
 [DebugAdapterProbe("--help")]

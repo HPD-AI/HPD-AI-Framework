@@ -3,26 +3,44 @@
 <head>
   <meta charset="utf-8">
   <title>HPD video call</title>
-  <style>video { width: 320px; background: #000 }</style>
+  <style>video { width: 320px; background: #000 } video.reader { width: 32px }</style>
+  <script>
+    // What goes wrong in the page, and whether it was hidden, for the test that drives it: WebDriver has no console.
+    window.__errors = [];
+    addEventListener('error', e => __errors.push(String(e.message)));
+    addEventListener('unhandledrejection', e => __errors.push(String(e.reason)));
+    const logged = console.error.bind(console);
+    console.error = (...all) => { __errors.push(all.map(String).join(' ')); logged(...all); };
+    window.__visibility = [];
+    document.addEventListener('visibilitychange', () => __visibility.push([Date.now(), document.visibilityState]));
+  </script>
 </head>
 <body>
-  <p>A video call with HPD through the TypeScript client. <code>ci/chrome-video.mjs</code> drives it; open it and call
+  <p>A video call with HPD through the TypeScript client. <code>ci/browser-video.mjs</code> drives it; open it and call
   <code>harness.connect({ camera: true })</code> in the console to look at it.</p>
+  <button id="go">Allow sound</button>
+  <button id="share">Share a tab</button>
   <video id="remote" autoplay playsinline></video>
   <video id="screen" autoplay playsinline muted></video>
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
 
-    import { pattern } from '/video/source.js';
+    import { PAGE_SOUND, explainConnections, pattern, sides } from '/video/source.js';
+
+    explainConnections();
 
     const PAGE_CAMERA = 1, PAGE_SCREEN = 2;
 
     const now = () => performance.timeOrigin + performance.now();
 
+    // ?reader=elements reads what arrives from elements and Web Audio even where the browser gives a track's frames.
+    const byElements = !window.MediaStreamTrackProcessor || new URLSearchParams(location.search).get('reader') === 'elements';
+
     // The page's sound: a 440 Hz tone, or a 100 ms beep of 1000 Hz with each flash of the camera.
     let audio = null;
+    const audioContext = () => audio ??= new AudioContext({ sampleRate: 48000 });
     function sound(frequency, gain) {
-      audio ??= new AudioContext({ sampleRate: 48000 });
+      audioContext();
       const oscillator = new OscillatorNode(audio, { frequency });
       const volume = new GainNode(audio, { gain });
       const destination = new MediaStreamAudioDestinationNode(audio);
@@ -31,6 +49,15 @@
       return { stream: destination.stream, volume };
     }
     let beep = null;
+
+    // A shared screen of the page's own: the numbered screen, and a tone on each side that is louder with each flash.
+    function sharedScreen() {
+      audioContext();
+      const destination = new MediaStreamAudioDestinationNode(audio);
+      const tones = sides(audio, PAGE_SOUND, destination);
+      const picture = pattern(PAGE_SCREEN, number => { if (number % 30 === 0) tones.beep(); });
+      return { ...picture, stream: new MediaStream([...picture.stream.getTracks(), ...destination.stream.getTracks()]) };
+    }
 
     function cameraPattern(source) {
       return pattern(source, number => {
@@ -44,16 +71,86 @@
     }
 
     // What the server sends, read from the tracks by video-watch.js on its own thread, so that reading does not hold up what the
-    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude].
+    // page draws. Every picture: [arrival, number, PSNR, width, source, flash]; the sound: [arrival, SNR of 600 Hz, amplitude, frequency].
     const pictures = { video: [], screen: [] };
     const windows = [], beeps = [];
+    // The screen's sound, side by side.
+    const sideWindows = [], screenBeeps = [];
     // The page's own flashes, when drawn, and beeps, as they leave the sound graph: what the source itself is out of step.
     const own = { flashes: [], beeps: [] };
     const watcher = new Worker('/video/watch.js', { type: 'module' });
     watcher.onmessage = ({ data }) => {
       if (data.error) events.push(`error reading ${data.kind}: ${data.error}`);
-      else (data.kind === 'audio' ? windows : data.kind === 'beep' ? beeps : data.kind === 'ownBeep' ? own.beeps : pictures[data.kind]).push(data.record);
+      else ({ audio: windows, beep: beeps, ownBeep: own.beeps, screenAudio: sideWindows, screenBeep: screenBeeps }[data.kind] ?? pictures[data.kind]).push(data.record);
     };
+
+    // Sound and playback that a browser allows only after a click.
+    document.getElementById('go').addEventListener('click', () => {
+      void audioContext().resume();
+      void call?.startPlayback();
+    });
+    // The browser asks what to share only for a click.
+    document.getElementById('share').addEventListener('click', () => {
+      void call?.shareScreen().catch(e => events.push(`error sharing ${e.reason} ${e.browserError}`));
+    });
+
+    // What a worker cannot read of a track itself: each picture an element shows, or each piece of sound Web Audio renders.
+    let tap = null;
+    async function hear(kind, track) {
+      // The screen's sound is read side by side; everything else is one channel.
+      const channels = kind === 'screenAudio' ? 2 : 1;
+      const context = audioContext();
+      tap ??= context.audioWorklet.addModule(URL.createObjectURL(new Blob([`
+        registerProcessor('tap', class extends AudioWorkletProcessor {
+          constructor(options) { super(); this.held = Array.from({ length: options.processorOptions.channels }, () => new Float32Array(960)); this.length = 0; }
+          process(inputs) {
+            const count = inputs[0][0]?.length ?? 128;
+            for (let i = 0; i < count; i++) {
+              this.held.forEach((held, channel) => held[this.length] = inputs[0][channel]?.[i] ?? 0);
+              if (++this.length === 960) { this.port.postMessage(this.held.map(held => held.slice())); this.length = 0; }
+            }
+            return true;
+          }
+        });`], { type: 'text/javascript' })));
+      await tap;
+      const node = new AudioWorkletNode(context, 'tap', { numberOfOutputs: 1, processorOptions: { channels },
+        ...channels === 2 && { channelCount: 2, channelCountMode: 'explicit' } });
+      node.port.onmessage = ({ data }) => watcher.postMessage({ kind, samples: channels === 2 ? data : data[0], rate: context.sampleRate, at: now() },
+        data.map(samples => samples.buffer));
+      const silent = new GainNode(context, { gain: 0 });
+      context.createMediaStreamSource(new MediaStream([track])).connect(node).connect(silent).connect(context.destination);
+    }
+    function look(kind, track) {
+      const element = document.body.appendChild(document.createElement('video'));
+      element.className = 'reader';
+      element.muted = true;
+      element.playsInline = true;
+      element.srcObject = new MediaStream([track]);
+      void element.play();
+      // Drawn and read here: an ImageBitmap does not reach a worker in Safari.
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const each = () => {
+        const at = now(), width = element.videoWidth, height = element.videoHeight;
+        if (width && height) {
+          if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+          context.drawImage(element, 0, 0);
+          const { data } = context.getImageData(0, 0, width, height);
+          watcher.postMessage({ kind, picture: { data, width, height }, at }, [data.buffer]);
+        }
+        element.requestVideoFrameCallback(each);
+      };
+      element.requestVideoFrameCallback(each);
+    }
+    function read(kind, track) {
+      if (byElements) {
+        if (kind === 'audio' || kind === 'ownAudio' || kind === 'screenAudio') hear(kind, track).catch(error => events.push(`error reading ${kind}: ${error}`));
+        else look(kind, track);
+        return;
+      }
+      const { readable } = new MediaStreamTrackProcessor({ track });
+      watcher.postMessage({ kind, readable }, [readable]);
+    }
 
     const remote = document.getElementById('remote');
     const screen = document.getElementById('screen');
@@ -66,8 +163,7 @@
       const track = e.stream?.getTracks()[0];
       if (!track || watched.has(track)) return;
       watched.add(track);
-      const { readable } = new MediaStreamTrackProcessor({ track });
-      watcher.postMessage({ kind: e.kind, readable }, [readable]);
+      read(e.kind, track);
     }
 
     // Chrome takes over 20 s to reach 720p by itself; the paths that compare pictures keep the size.
@@ -77,20 +173,148 @@
         if (sender.track?.kind !== 'video') continue;
         const parameters = sender.getParameters();
         parameters.degradationPreference = 'maintain-resolution';
-        await sender.setParameters(parameters);
+        await sender.setParameters(parameters).catch(error => events.push(`maintain-resolution refused: ${error.name}`));
       }
     }
 
+    // Devices that a test can take away: the client's own options for getUserMedia, the device list, the permission and the
+    // device event. Each device sends something of its own, so that the server can say which it receives: camera 1 draws
+    // video 1 and camera 2 video 5; microphone 1 is loud and microphone 2 quieter.
+    const DEVICES = {
+      'cam-1': { kind: 'videoinput', open: () => cameraPattern(PAGE_CAMERA) },
+      'cam-2': { kind: 'videoinput', open: () => cameraPattern(5) },
+      'mic-1': { kind: 'audioinput', open: () => sound(440, 0.25) },
+      'mic-2': { kind: 'audioinput', open: () => sound(440, 0.1) },
+    };
+    function simulate() {
+      const present = new Set(Object.keys(DEVICES));
+      const changes = new EventTarget();
+      const permissions = {};
+      for (const name of ['camera', 'microphone']) permissions[name] = Object.assign(new EventTarget(), { state: 'granted' });
+      const live = { audio: null, video: null };
+      const opened = [];
+      const open = (kind, wanted) => {
+        const type = kind === 'audio' ? 'audioinput' : 'videoinput';
+        opened.push([Date.now(), kind]);
+        if (permissions[kind === 'audio' ? 'microphone' : 'camera'].state === 'denied') throw new DOMException('Permission denied', 'NotAllowedError');
+        const named = wanted?.deviceId?.exact ?? wanted?.deviceId?.ideal ?? wanted?.deviceId;
+        const id = present.has(named) && DEVICES[named].kind === type ? named
+          : wanted?.deviceId?.exact === undefined ? [...present].find(device => DEVICES[device].kind === type) : undefined;
+        if (!id) throw new DOMException('Requested device not found', 'NotFoundError');
+        const made = DEVICES[id].open();
+        const track = made.stream.getTracks()[0];
+        const settings = track.getSettings.bind(track), stop = track.stop.bind(track);
+        track.getSettings = () => ({ ...settings(), deviceId: id });
+        track.stop = () => { made.stop?.(); stop(); };
+        live[kind] = { id, track };
+        return track;
+      };
+      return {
+        options: {
+          async getUserMedia(constraints) {
+            const tracks = [];
+            if (constraints.audio) tracks.push(open('audio', constraints.audio));
+            if (constraints.video) tracks.push(open('video', constraints.video));
+            return new MediaStream(tracks);
+          },
+          enumerateDevices: async () => [...present].map(deviceId => ({ deviceId, kind: DEVICES[deviceId].kind, label: deviceId, groupId: deviceId })),
+          queryPermission: async ({ name }) => permissions[name],
+          deviceChanges: changes,
+        },
+        // The device in use is unplugged: gone from the list, its track ended, and the change said.
+        unplug(kind) {
+          const { id, track } = live[kind];
+          present.delete(id);
+          track.stop();
+          track.dispatchEvent(new Event('ended'));
+          changes.dispatchEvent(new Event('devicechange'));
+          return id;
+        },
+        plug(...ids) {
+          for (const id of ids) present.add(id);
+          changes.dispatchEvent(new Event('devicechange'));
+        },
+        // The permission is taken away, or given back: a track in use ends, as when a user takes it away.
+        permission(name, state) {
+          permissions[name].state = state;
+          permissions[name].dispatchEvent(new Event('change'));
+          const taken = live[name === 'camera' ? 'video' : 'audio'];
+          if (state === 'denied' && taken?.track.readyState === 'live') {
+            taken.track.stop();
+            taken.track.dispatchEvent(new Event('ended'));
+          }
+        },
+        change: () => changes.dispatchEvent(new Event('devicechange')),
+        opened,
+      };
+    }
+    let devices = null;
+    // What happened and when (Unix ms), and the offers the client has sent.
+    const marks = [], offers = [];
+    const mark = (...what) => marks.push([Date.now(), what.join(' ')]);
+
+    // Two connections of this page to each other, to find out what this browser's statistics hold.
+    async function loopback() {
+      const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+      a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate);
+      b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+      const picture = pattern(9);
+      const tone = sound(440, 0.01);
+      const stream = new MediaStream([...tone.stream.getTracks(), ...picture.stream.getTracks()]);
+      for (const track of stream.getTracks()) a.addTrack(track, stream);
+      const element = document.body.appendChild(document.createElement('video'));
+      element.className = 'reader';
+      element.muted = true;
+      b.ontrack = e => { element.srcObject = e.streams[0]; void element.play(); };
+      await a.setLocalDescription();
+      await b.setRemoteDescription(a.localDescription);
+      await b.setLocalDescription();
+      await a.setRemoteDescription(b.localDescription);
+      let found = {};
+      for (const end = Date.now() + 12000; Date.now() < end; await new Promise(r => setTimeout(r, 250))) {
+        const rows = [...(await b.getStats()).values()].filter(r => r.type === 'inbound-rtp');
+        const video = rows.find(r => r.kind === 'video'), heard = rows.find(r => r.kind === 'audio');
+        found = {
+          freezeCount: video?.freezeCount !== undefined,
+          totalFreezesDuration: video?.totalFreezesDuration !== undefined,
+          estimatedPlayoutTimestamp: video?.estimatedPlayoutTimestamp !== undefined && heard?.estimatedPlayoutTimestamp !== undefined,
+          concealedSamples: heard?.concealedSamples !== undefined,
+        };
+        if (Object.values(found).every(Boolean)) break;
+      }
+      picture.stop();
+      element.srcObject = null;
+      element.remove();
+      a.close();
+      b.close();
+      return found;
+    }
+
     window.harness = {
+      screenSound: () => call?.remoteScreenAudio ?? null,
+      // What this browser can do, found out here.
+      async features() {
+        return { trackProcessor: !!window.MediaStreamTrackProcessor, ...await loopback().catch(error => ({ loopback: String(error) })) };
+      },
       // microphone: 'tone' (default), 'beep' or false.
-      async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, ...options } = {}) {
+      // microphone: 'tone' (default), 'beep' or false. simulated: the call opens its devices itself, from simulate().
+      // tab: the browser's own screen capture, for #share, in place of the page's numbered screen.
+      async connect({ endpoint = '/video/offer', camera: withCamera = false, microphone = 'tone', maintainResolution = false, simulated = false, tab = false, ...options } = {}) {
         sharp = maintainResolution;
-        if (withCamera) camera = cameraPattern(PAGE_CAMERA);
+        if (withCamera && !simulated) camera = cameraPattern(PAGE_CAMERA);
         let voice = false;
-        if (microphone === 'beep') {
+        if (simulated) {
+          devices = simulate();
+          Object.assign(options, devices.options, {
+            fetch: (url, init) => {
+              if (init?.method === 'POST' && String(init.body).includes('"offer"')) offers.push(Date.now());
+              return fetch(url, init);
+            },
+          });
+          voice = !!microphone;
+        } else if (microphone === 'beep') {
           voice = (beep = sound(1000, 0)).stream;
-          const { readable } = new MediaStreamTrackProcessor({ track: voice.getAudioTracks()[0].clone() });
-          watcher.postMessage({ kind: 'ownAudio', readable }, [readable]);
+          read('ownAudio', voice.getAudioTracks()[0].clone());
         } else if (microphone) voice = sound(440, 0.25).stream;
         call = await RealtimeCall.connect({
           endpoint,
@@ -98,12 +322,15 @@
           videoElement: remote,
           screenElement: screen,
           microphone: voice,
-          camera: camera ? camera.stream : false,
-          getDisplayMedia: async () => (share = cameraPattern(PAGE_SCREEN)).stream,
+          camera: simulated ? withCamera : camera ? camera.stream : false,
+          ...!tab && { getDisplayMedia: async () => (share = cameraPattern(PAGE_SCREEN)).stream },
           on: {
-            state: value => events.push(`state ${value}`),
+            state: value => { events.push(`state ${value}`); mark('state', value); },
             track: onTrack,
-            error: e => events.push(`error ${e.reason}`),
+            error: e => { events.push(`error ${e.reason}`); mark('error', e.reason); },
+            local: e => mark('local', e.kind, e.stream ? 'on' : 'off'),
+            restarted: () => mark('restarted'),
+            playback: value => mark('playback', value),
           },
           ...options,
         });
@@ -125,6 +352,25 @@
         await keepSize();
       },
       microphoneOn: () => call.setMicrophone(sound(440, 0.25).stream),
+      // The page's own shared screen with its sound, passed to the client as a stream.
+      async shareSound() {
+        share = sharedScreen();
+        await call.shareScreen(share.stream);
+        await keepSize();
+      },
+      stopShare: async () => {
+        await call.stopScreenShare();
+        share?.stop();
+      },
+      // The sound sections' tracks as they are sent.
+      sharing: () => call.peerConnection.getTransceivers().filter(t => t.sender.track?.kind === 'audio')
+        .map(t => [t.mid, t.currentDirection, t.sender.track.readyState, t.sender.track.muted, t.sender.track.enabled]),
+      // What is being shared now, as the browser describes it.
+      shared: () => ({
+        sending: call.peerConnection.getTransceivers().flatMap(t => t.sender.track?.readyState === 'live' ? [t.sender.track.kind] : []),
+        screen: !!call.localScreen,
+        restrictOwnAudio: navigator.mediaDevices.getSupportedConstraints().restrictOwnAudio === true,
+      }),
       // An audio section the client does not know of; the next negotiation offers it.
       addSecondAudio: () => {
         call.peerConnection.addTransceiver(sound(1500, 0.25).stream.getAudioTracks()[0], { direction: 'sendonly' });
@@ -140,8 +386,18 @@
         return ufrag() !== before;
       },
       close: () => call.close(),
+      devices: (method, ...args) => devices[method](...args),
+      // What happened, the offers sent, the opens asked for, and what each section sends now.
+      life: () => ({
+        marks, offers, opened: devices?.opened ?? [], pcId: call.pcId, state: call.state,
+        directions: call.peerConnection.getTransceivers().map(t => [t.receiver.track.kind, t.direction, t.sender.track?.readyState ?? null]),
+      }),
+      // The browser's own words for the network.
+      network: online => dispatchEvent(new Event(online ? 'online' : 'offline')),
       wish: (source, request) => call.setVideoRequest(source, request),
       receiveVideo: on => call.setReceiveVideo(on),
+      // The pictures the call's own element shows: none once the server has ended its camera's.
+      shownPictures: () => remote.srcObject?.getVideoTracks().length ?? 0,
       // What this page sends of its camera and what it was told, the ICE credentials, and whether there is a data channel.
       async sending() {
         const sender = call.peerConnection.getTransceivers().filter(t => t.receiver.track.kind === 'video')[0]?.sender;
@@ -160,9 +416,11 @@
       sdp: () => call.peerConnection.remoteDescription.sdp.split('\r\n')
         .filter(line => /^(m=|a=(mid|sendrecv|sendonly|recvonly|inactive|msid|group))/.test(line)),
       // Everything after what was read before.
-      status: (video = 0, screenFrom = 0, audioFrom = 0) => ({
+      status: (video = 0, screenFrom = 0, audioFrom = 0, sidesFrom = 0) => ({
         pictures: { video: pictures.video.slice(video), screen: pictures.screen.slice(screenFrom) },
         windows: windows.slice(audioFrom),
+        sides: sideWindows.slice(sidesFrom),
+        screenBeeps,
         beeps,
         own,
         written: { camera: camera?.written(), screen: share?.written() },

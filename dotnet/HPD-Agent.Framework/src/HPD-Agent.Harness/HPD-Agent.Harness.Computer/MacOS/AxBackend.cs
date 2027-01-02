@@ -470,7 +470,8 @@ internal sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityE
     private static async Task<Outcome> MenusGoneAsync(AxElement el, string route, Deadline deadline, CancellationToken cancellationToken)
     {
         if (!TryDecodeWindow(el.Identity.Window, out var pid, out _, out _)) return new Outcome(Delivery.DeliveredUnverified, ActionEffect.Unverifiable, route, []);
-        for (var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1); ; await Task.Delay(25, cancellationToken).ConfigureAwait(false))
+        var tries = 0;
+        for (var until = DateTimeOffset.UtcNow + Readback.Window; ; await Task.Delay(Readback.Pause(tries++), cancellationToken).ConfigureAwait(false))
         {
             var open = MenuWindows(pid);
             if (open is { IsKnown: true, Value: 0 })
@@ -478,7 +479,7 @@ internal sealed partial class AxBackend : IAccessibilityBackend, IAccessibilityE
                 await Task.Delay(NativeMenus.SettleMs(AccessibilityPlatform.Ax), cancellationToken).ConfigureAwait(false);
                 return new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route, [new EvidenceItem("menu", "no menu of the app is on screen")]);
             }
-            if (deadline.Expired || DateTimeOffset.UtcNow >= until)
+            if (deadline.Expired || Readback.Over(until, tries))
                 return new Outcome(Delivery.DeliveredUnverified, open.IsKnown ? ActionEffect.SuspectedNoop : ActionEffect.Unverifiable, route, [new EvidenceItem("menu", open.IsKnown ? $"{open.Value} menus of the app are still on screen" : open.Reason ?? "")]);
         }
     }

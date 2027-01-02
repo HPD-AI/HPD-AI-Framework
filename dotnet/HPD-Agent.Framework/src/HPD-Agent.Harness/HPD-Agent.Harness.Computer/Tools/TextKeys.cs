@@ -82,7 +82,7 @@ internal sealed class TextKeys(IAccessibilityBackend a11y, IInputBackend input, 
         {
             var now = await read().ConfigureAwait(false);
             // The first looks come too close together to tell that it stands.
-            if (now is null || now == expected || (tries > 4 && now == last && now != from) || DateTimeOffset.UtcNow >= until || deadline.Expired) return now;
+            if (now is null || now == expected || (tries > 4 && now == last && now != from) || Readback.Over(until, tries) || deadline.Expired) return now;
             last = now;
         }
     }

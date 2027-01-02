@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Chrome is told to share the tab of this title (ci/browser-video.mjs). -->
+  <title>hpd-shared-tab</title>
+  <style>body { margin: 0; overflow: hidden } canvas { display: block; width: 100vw; height: 100vh }</style>
+</head>
+<body>
+  <script type="module">
+    // The tab that the screen-sound path shares: the harness's numbered screen over the whole of it, and a tone on each side
+    // that is louder with each flash.
+    import { PAGE_SOUND, pattern, sides } from '/video/source.js';
+
+    const audio = new AudioContext({ sampleRate: 48000 });
+    // Not waited for: without a sound device a context never starts.
+    void audio.resume();
+    const tones = sides(audio, PAGE_SOUND, audio.destination);
+    const picture = pattern(2, number => { if (number % 30 === 0) tones.beep(); });
+    document.body.appendChild(picture.canvas);
+    window.ready = true;
+  </script>
+</body>
+</html>

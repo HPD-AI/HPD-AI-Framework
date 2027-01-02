@@ -176,12 +176,28 @@ public sealed class DebugExecutionStartOrchestratorV3Tests
         var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
         var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
 
-        await fixture.Starter.Transport!.FeedDiagnosticAsync("Couldn't find a valid ICU package."u8.ToArray());
+        await fixture.Starter.Transport!.FeedDiagnosticAsync(System.Text.Encoding.UTF8.GetBytes("Couldn't find a valid ICU package." + new string('\n', 1000)));
         await Task.Delay(100);
         fixture.Starter.Transport.Complete();
 
         (await FluentActions.Awaiting(() => observed.WaitAsync(TimeSpan.FromSeconds(10))).Should().ThrowAsync<InvalidOperationException>())
             .WithMessage("The debugger 'fixture' ended unexpectedly. Couldn't find a valid ICU package.");
+    }
+
+    [Fact]
+    public async Task A_program_that_writes_between_the_messages_of_its_debugger_is_quoted()
+    {
+        await using var fixture = new Fixture();
+        var result = await fixture.Orchestrator.StartAsync(fixture.Request(), CancellationToken.None);
+        var tree = fixture.Manager.ResolveTree(fixture.Scope, result.DebugTreeId);
+        var observed = new DebugSessionOperation(fixture.Manager, fixture.Scope, tree).ObserveAsync(CancellationToken.None).AsTask();
+
+        await fixture.Starter.Transport!.FeedDiagnosticAsync(Enumerable.Repeat((byte)'x', 3000).ToArray());
+        await Task.Delay(100);
+        await fixture.Starter.Transport.FeedProtocolAsync("42\r\nContent-Length: 2\r\n\r\n{}"u8.ToArray());
+
+        (await FluentActions.Awaiting(() => observed.WaitAsync(TimeSpan.FromSeconds(10))).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("The debugger 'fixture' ended unexpectedly. Something that is not its protocol came with its messages: 42*xxx");
     }
 
     [Fact]

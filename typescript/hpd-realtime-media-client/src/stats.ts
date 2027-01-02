@@ -1,5 +1,5 @@
 // Hand-written runtime: call statistics by section, as totals that never go back. The generator copies this file unchanged.
-import type { MediaKind, RealtimeCallStats, RealtimeVideoStats } from './types.js';
+import type { MediaKind, RealtimeAudioStats, RealtimeCallStats, RealtimeVideoStats } from './types.js';
 
 type Report = Record<string, unknown> & { id: string; type: string; timestamp?: number };
 type Counters = Record<string, number>;
@@ -33,9 +33,10 @@ export class CallStats {
 
   private async collect(generation: number, sections: StatsSection[]): Promise<RealtimeCallStats> {
     const result: RealtimeCallStats = {
-      audio: { receivedPackets: 0, lostPackets: 0, droppedPackets: 0, sentPackets: 0 },
+      audio: emptyAudio(),
       video: emptyVideo(),
       screen: emptyVideo(),
+      screenAudio: emptyAudio(),
     };
     let pairRoundTrip: number | undefined;
     let remoteRoundTrip: number | undefined;
@@ -57,12 +58,12 @@ export class CallStats {
         }
         const key = `${generation}:${kind}:${report.id}`;
         const codec = codecOf(inbound as unknown as Map<string, Report>, report);
-        if (kind === 'audio') {
+        if (kind === 'audio' || kind === 'screenAudio') {
           this.follow(key, report, 'packetsReceived', {
             receivedPackets: 'packetsReceived', lostPackets: 'packetsLost', droppedPackets: 'packetsDiscarded',
           });
-          result.audio.jitter = number(report['jitter']) ?? result.audio.jitter;
-          result.audio.codec = codec ?? result.audio.codec;
+          result[kind].jitter = number(report['jitter']) ?? result[kind].jitter;
+          result[kind].codec = codec ?? result[kind].codec;
         } else {
           this.follow(key, report, 'packetsReceived', {
             frames: 'framesDecoded', droppedFrames: 'framesDropped', keyFrames: 'keyFramesDecoded',
@@ -82,7 +83,7 @@ export class CallStats {
         if (report.type === 'remote-inbound-rtp') {
           // The voice's report is preferred: it is on every call that sends audio.
           remoteRoundTrip = kind === 'audio' || remoteRoundTrip === undefined ? number(report['roundTripTime']) ?? remoteRoundTrip : remoteRoundTrip;
-        } else if (report.type === 'media-source' && kind !== 'audio') {
+        } else if (report.type === 'media-source' && kind !== 'audio' && kind !== 'screenAudio') {
           this.follow(key, report, 'frames', { sourceFrames: 'frames' });
           const source = result[kind].outbound.source;
           source.width = number(report['width']);
@@ -90,9 +91,9 @@ export class CallStats {
           source.frameRate = number(report['framesPerSecond']);
         } else if (report.type === 'outbound-rtp') {
           const codec = codecOf(outbound as unknown as Map<string, Report>, report);
-          if (kind === 'audio') {
+          if (kind === 'audio' || kind === 'screenAudio') {
             this.follow(key, report, 'packetsSent', { sentPackets: 'packetsSent' });
-            result.audio.codec ??= codec;
+            result[kind].codec ??= codec;
           } else {
             this.follow(key, report, 'packetsSent', { sentFrames: 'framesEncoded', sentKeyFrames: 'keyFramesEncoded' });
             const encoding = result[kind].outbound.encodings[0]!;
@@ -149,8 +150,8 @@ export class CallStats {
         if (name === 'primary') {
           continue;
         }
-        if (kind === 'audio') {
-          result.audio[name as 'receivedPackets' | 'lostPackets' | 'droppedPackets' | 'sentPackets'] += value;
+        if (kind === 'audio' || kind === 'screenAudio') {
+          result[kind][name as 'receivedPackets' | 'lostPackets' | 'droppedPackets' | 'sentPackets'] += value;
         } else if (name === 'sourceFrames') {
           result[kind].outbound.source.frames += value;
         } else if (name === 'sentFrames') {
@@ -181,6 +182,10 @@ export class CallStats {
     this.rates.set(key, rate === undefined ? { bytes, timestamp } : { bytes, timestamp, rate });
     return rate;
   }
+}
+
+function emptyAudio(): RealtimeAudioStats {
+  return { receivedPackets: 0, lostPackets: 0, droppedPackets: 0, sentPackets: 0 };
 }
 
 function emptyVideo(): RealtimeVideoStats {

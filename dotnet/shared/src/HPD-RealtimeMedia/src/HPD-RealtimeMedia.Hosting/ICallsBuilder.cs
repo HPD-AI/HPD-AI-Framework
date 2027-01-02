@@ -31,7 +31,7 @@ public interface ICallFrontEnd
     /// <summary>Gets the front end's name in logs, such as <c>sip:trunks</c> or <c>webrtc</c>; unique among the front ends.</summary>
     string Name { get; }
 
-    /// <summary>Gets the kinds of media the front end's calls carry. Every route of this version carries <see cref="CallMediaKinds.Audio"/>.</summary>
+    /// <summary>Gets the kinds of media the front end's calls carry. Every route carries <see cref="CallMediaKinds.Audio"/>; browser and LiveKit calls also carry video when their options have it.</summary>
     CallMediaKinds Media { get; }
 
     /// <summary>Gets the dialers of the routes this front end places calls on, or an empty list when it places none.</summary>

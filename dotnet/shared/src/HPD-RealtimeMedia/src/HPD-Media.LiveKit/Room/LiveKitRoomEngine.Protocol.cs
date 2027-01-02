@@ -32,7 +32,7 @@ internal sealed partial class LiveKitRoomEngine
             AddParticipant(LiveKitModelMapping.ToParticipantInfo(other), alreadyPresent: true);
         }
 
-        PublishParticipants();
+        PublishRoom();
         await ReconcileSubscriptionsAsync().ConfigureAwait(false);
 
         // The first offer: the data channel section when data is on (its channels open once SCTP is up); otherwise one
@@ -331,9 +331,9 @@ internal sealed partial class LiveKitRoomEngine
             changed |= MergeParticipant(raw);
         }
 
+        PublishRoom();
         if (changed)
         {
-            PublishParticipants();
             await ReconcileSubscriptionsAsync().ConfigureAwait(false);
         }
 
@@ -391,7 +391,7 @@ internal sealed partial class LiveKitRoomEngine
 
                 LiveKitParticipantInfo unseen = LiveKitModelMapping.ToParticipantInfo(raw);
                 LiveKitLog.ParticipantLeft(logger, unseen.Identity, unseen.Sid, unseen.DisconnectReason);
-                Emit(new LiveKitParticipantLeftEvent(unseen, unseen.DisconnectReason));
+                Hold(new LiveKitParticipantLeftEvent(unseen, unseen.DisconnectReason));
                 return true;
             }
 
@@ -418,7 +418,7 @@ internal sealed partial class LiveKitRoomEngine
             identityBySid[rejoined.Sid] = rejoined.Identity;
             SyncRemoteTracks(rejoined);
             LiveKitLog.ParticipantRejoined(logger, rejoined.Identity, rejoined.Sid, current.Sid);
-            Emit(new LiveKitParticipantRejoinedEvent(rejoined, current.Sid));
+            Hold(new LiveKitParticipantRejoinedEvent(rejoined, current.Sid));
             return true;
         }
 
@@ -438,13 +438,13 @@ internal sealed partial class LiveKitRoomEngine
             retiredSids.Add(raw.Sid);
             EndParticipantTracks(raw.Identity, LiveKitTrackEndReason.ParticipantLeft);
             LiveKitLog.ParticipantLeft(logger, next.Identity, next.Sid, next.DisconnectReason);
-            Emit(new LiveKitParticipantLeftEvent(next, next.DisconnectReason));
+            Hold(new LiveKitParticipantLeftEvent(next, next.DisconnectReason));
             return true;
         }
 
         known.Info = next;
         SyncRemoteTracks(next);
-        Emit(new LiveKitParticipantUpdatedEvent(next, current));
+        Hold(new LiveKitParticipantUpdatedEvent(next, current));
         return true;
     }
 
@@ -457,7 +457,7 @@ internal sealed partial class LiveKitRoomEngine
         identityBySid[info.Sid] = info.Identity;
         SyncRemoteTracks(info);
         LiveKitLog.ParticipantJoined(logger, info.Identity, info.Sid, info.Kind, alreadyPresent);
-        Emit(new LiveKitParticipantJoinedEvent(info, alreadyPresent));
+        Hold(new LiveKitParticipantJoinedEvent(info, alreadyPresent));
     }
 
     /// <summary>Brings the remote track table in line with a participant's track list.</summary>
@@ -478,10 +478,9 @@ internal sealed partial class LiveKitRoomEngine
                 if (existing.Mapped is { } mapped)
                 {
                     existing.Mapped = mapped with { Info = track };
-                    PublishRemoteTracks();
                     if (before.Muted != track.Muted)
                     {
-                        Emit(new LiveKitRemoteTrackMutedEvent(existing.Mapped));
+                        Hold(new LiveKitRemoteTrackMutedEvent(existing.Mapped));
                     }
                 }
 
@@ -547,9 +546,8 @@ internal sealed partial class LiveKitRoomEngine
         if (track.Mapped is { } mapped)
         {
             LiveKitLog.RemoteTrackUnmapped(logger, trackSid, track.Identity, mapped.Mid, reason);
-            Emit(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
+            Hold(new LiveKitRemoteTrackUnsubscribedEvent(mapped, reason));
             track.Mapped = null;
-            PublishRemoteTracks();
         }
     }
 

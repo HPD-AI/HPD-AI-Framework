@@ -26,6 +26,10 @@ internal static class PlanText
                 Part(text, compute.Names.Single());
                 Part(text, Expression(expression, compute.Input.Schema, out _));
                 break;
+            case SampleNode sample:
+                Part(text, "sample");
+                Part(text, sample.Settings);
+                break;
             default:
                 Part(text, step.GetType().Name);
                 foreach (var field in step.Schema.Fields)
@@ -61,6 +65,8 @@ internal static class PlanText
             else
             {
                 Part(text, at.GetType().Name);
+                if (at is OperatorNode operation)
+                    Part(text, operation.Settings);
                 foreach (var field in at.Schema.Fields)
                     Part(text, $"{field.Name}: {field.Type}");
             }

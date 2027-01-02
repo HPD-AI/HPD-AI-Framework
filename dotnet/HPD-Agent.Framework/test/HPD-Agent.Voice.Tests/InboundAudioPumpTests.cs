@@ -232,6 +232,7 @@ public sealed class InboundAudioPumpTests
     /// <summary>A connected call whose inbound audio the test writes.</summary>
     private sealed class FeedingCall : HPD.Calls.Call
     {
+        private readonly HPD.Calls.CallAudioRoute voice;
         public FeedingCall()
             : base(
                 "call-" + Guid.NewGuid().ToString("N"),
@@ -239,16 +240,15 @@ public sealed class InboundAudioPumpTests
                 new HPD.Calls.CallIdentity("test", new HPD.Calls.CallParty { Number = "+1" }, new HPD.Calls.CallParty { Number = "+2" }),
                 new FeedingOptions())
         {
-            CreateAudioEndpoints(TestAudio.Format(16_000, 1), canReceive: true, canSend: true);
+            voice = SupportAudio(Audio);
+            voice.CreateEndpoints(TestAudio.Format(16_000, 1), canReceive: true, canSend: true);
             SetConnected();
         }
 
         public override HPD.Calls.CallStatistics Statistics => default;
 
-        protected override HPD.Calls.AudioStatistics ReadAudioStatistics() => default;
-
         public void Feed(byte[] pcm) =>
-            Assert.True(InboundFrameSink!.TryWrite(new AudioFrameView(pcm, TestAudio.Format(16_000, 1), pcm.Length / 2)));
+            Assert.True(voice.InboundSink!.TryWrite(new AudioFrameView(pcm, TestAudio.Format(16_000, 1), pcm.Length / 2)));
 
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
 

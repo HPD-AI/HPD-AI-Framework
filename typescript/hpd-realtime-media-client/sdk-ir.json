@@ -1,11 +1,11 @@
 {
   "irVersion": "1.0",
-  "generatorVersion": "0.2.2",
-  "sourceOpenApiSha256": "sha256:ff38d2a9013170623767e3d53273e6bc1a22f1b868b3b17abcac218232c52092",
+  "generatorVersion": "0.3.0",
+  "sourceOpenApiSha256": "sha256:d250123f9bbe91d45898fc37a9e19edcbc6b845bc193d638468d676bedecefb1",
   "api": {
     "title": "HPD Realtime Media signaling",
-    "apiVersion": "3.2.0",
-    "openApiVersion": "3.1.1"
+    "apiVersion": "3.3.0",
+    "openApiVersion": "3.1.2"
   },
   "types": [
     {
@@ -213,6 +213,20 @@
             }
           },
           {
+            "name": "sections",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "WebRtcSectionKind"
+              },
+              "description": "Gets what the offer's sections are, by mid, or null to name none (WebRtcCallDescription): a page that\nshares a screen or its sound names them."
+            }
+          },
+          {
             "name": "type",
             "required": false,
             "type": {
@@ -243,7 +257,7 @@
             }
           }
         ],
-        "description": "An offer posted by a client: `{\"sdp\", \"type\", \"pc_id\"}`, as pipecat's SmallWebRTC sends it."
+        "description": "An offer posted by a client: `{\"sdp\", \"type\", \"pc_id\"}`, as pipecat's SmallWebRTC sends it, and `sections`."
       }
     },
     {
@@ -260,6 +274,20 @@
               "primitive": "string",
               "nullable": false,
               "description": "Gets the answer SDP."
+            }
+          },
+          {
+            "name": "sections",
+            "required": true,
+            "type": {
+              "kind": "map",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "WebRtcSectionKind"
+              },
+              "description": "Gets what the answer's sections are, by mid."
             }
           },
           {
@@ -284,6 +312,21 @@
           }
         ],
         "description": "The answer returned to the client."
+      }
+    },
+    {
+      "componentId": "WebRtcSectionKind",
+      "schema": {
+        "kind": "enum",
+        "primitive": "string",
+        "nullable": false,
+        "enumValues": [
+          "voice",
+          "camera",
+          "screen",
+          "screenAudio"
+        ],
+        "description": "What a media section of a browser call is for, said by whoever offers it."
       }
     }
   ],

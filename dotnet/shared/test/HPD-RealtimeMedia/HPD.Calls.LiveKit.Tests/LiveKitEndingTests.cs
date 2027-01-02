@@ -358,6 +358,8 @@ public sealed class LiveKitEndingTests
 
         public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) => inner.SetTrackSettingsAsync(trackSid, settings, cancellationToken);
 
+        public Task SetTrackMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken) => inner.SetTrackMutedAsync(track, muted, cancellationToken);
+
         public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => inner.UnpublishTrackAsync(track, cancellationToken);
 
         public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) => inner.SetSubscriptionPermissionsAsync(permissions, cancellationToken);

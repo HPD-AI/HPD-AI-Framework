@@ -187,7 +187,7 @@ public sealed class DebugAdapterSourceGenerator : IIncrementalGenerator
             invalid = true;
         }
         var needs = GetInt(symbol, NeedsAttribute);
-        if ((needs & ~(1 | 2)) != 0)
+        if ((needs & ~(1 | 2 | 4 | 8)) != 0)
         {
             ReportAtAttributeArgument(context, DebugAdapterGeneratorDiagnostics.UnsupportedNeeds, symbol, NeedsAttribute, 0, 0, symbol.Name, needs);
             invalid = true;

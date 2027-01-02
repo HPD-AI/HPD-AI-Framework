@@ -1,6 +1,7 @@
 namespace HPD.ML.Transforms;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 
 /// <summary>
 /// C# 14 extension members for transform and learner discovery.
@@ -75,6 +76,17 @@ public static class TransformExtensions
             => new PcaLearner(columnName, options, outputColumn);
 
         // ── Categorical Learners ───────────────────────────────
+        /// <summary>
+        /// Replaces each value of a column by the mean label of its rows (<see cref="TargetEncodeLearner"/>). The
+        /// training rows that later steps see get their numbers out of fold, from other rows' labels only: the step is
+        /// cross-fitted, with these folds.
+        /// </summary>
+        public static ILearner TargetEncode(
+            string columnName, string labelColumn, int folds = 5, SplitBy? by = null, int? seed = null,
+            double smoothing = 10, string? outputColumn = null)
+            => new TargetEncodeLearner(columnName, labelColumn, folds, by, seed, smoothing, outputColumn)
+                .CrossFit(folds, by, seed);
+
         public static ILearner OneHotEncode(
             string columnName, int maxCategories = 1000, string? outputColumn = null)
             => new OneHotEncodeLearner(columnName, maxCategories, outputColumn);

@@ -386,7 +386,13 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 },
                 IceTcp = calls.IceTcp,
                 Data = data,
-                Subscriptions = new LiveKitSubscriptions { Audio = microphones, Video = video is null ? null : microphones },
+                Subscriptions = new LiveKitSubscriptions
+                {
+                    Audio = video?.ScreenAudio is null
+                        ? microphones
+                        : microphones with { Sources = [LiveKitTrackSource.Microphone, LiveKitTrackSource.ScreenShareAudio] },
+                    Video = video is null ? null : microphones
+                },
                 JoinTimeout = Options.JoinTimeout,
                 PublishTimeout = Options.PublishTimeout,
                 ReconnectTimeout = Options.ReconnectTimeout,
@@ -459,9 +465,11 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                 CanSubscribe = true,
                 CanPublishData = true,
                 CanUpdateOwnMetadata = true,
-                CanPublishSources = LiveKitMedia.VideoOf(Options.Calls) is null
+                CanPublishSources = LiveKitMedia.VideoOf(Options.Calls) is not { } video
                     ? [LiveKitTrackSource.Microphone]
-                    : [LiveKitTrackSource.Microphone, LiveKitTrackSource.Camera, LiveKitTrackSource.ScreenShare]
+                    : video.ScreenAudio is null
+                        ? [LiveKitTrackSource.Microphone, LiveKitTrackSource.Camera, LiveKitTrackSource.ScreenShare]
+                        : [LiveKitTrackSource.Microphone, LiveKitTrackSource.Camera, LiveKitTrackSource.ScreenShare, LiveKitTrackSource.ScreenShareAudio]
             }
         }, Options.TimeProvider);
     }

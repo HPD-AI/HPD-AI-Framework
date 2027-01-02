@@ -81,8 +81,8 @@ public sealed class WebRtcCallTests
         await offerer.AcceptAnswerAsync(answerer.LocalDescription);
         await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
-        Assert.DoesNotContain("typ host", offerer.LocalDescription, StringComparison.Ordinal);
-        Assert.DoesNotContain("typ host", answerer.LocalDescription, StringComparison.Ordinal);
+        Assert.DoesNotContain("typ host", offerer.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.DoesNotContain("typ host", answerer.LocalDescription.Sdp, StringComparison.Ordinal);
         await AssertToneBothWaysAsync(offerer, answerer);
         Assert.All(turn.PeerSources, source => Assert.Contains(source, turn.RelayedEndPoints));
     }
@@ -120,8 +120,8 @@ public sealed class WebRtcCallTests
             "a=end-of-candidates",
             string.Empty);
 
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offer, Options with { Codecs = [RtpAudioCodec.Pcmu()] });
-        string callUfrag = System.Text.RegularExpressions.Regex.Match(answerer.LocalDescription, @"a=ice-ufrag:(\S+)").Groups[1].Value;
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options with { Codecs = [RtpAudioCodec.Pcmu()] });
+        string callUfrag = System.Text.RegularExpressions.Regex.Match(answerer.LocalDescription.Sdp, @"a=ice-ufrag:(\S+)").Groups[1].Value;
         byte[] key = IceStunMessage.CreateShortTermKey(PeerPassword);
         byte[] buffer = new byte[2048];
         byte[] response = new byte[IceStunMessage.MaxMessageLength];
@@ -161,7 +161,7 @@ public sealed class WebRtcCallTests
     [Fact]
     public async Task AnswerAsync_RefusesAnOfferThatIsNotSdp()
     {
-        var failure = await Assert.ThrowsAsync<CallException>(() => WebRtcCall.AnswerAsync("not sdp", Options));
+        var failure = await Assert.ThrowsAsync<CallException>(() => WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = "not sdp" }, Options));
         Assert.Equal(CallFailure.OfferRejected, failure.Reason);
     }
 
@@ -169,7 +169,7 @@ public sealed class WebRtcCallTests
     public async Task AcceptAnswerAsync_RefusesAnAnswerThatIsNotSdp_AndASecondAnswer()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        var rejected = await Assert.ThrowsAsync<CallException>(() => offerer.AcceptAnswerAsync("not sdp"));
+        var rejected = await Assert.ThrowsAsync<CallException>(() => offerer.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = "not sdp" }));
         Assert.Equal(CallFailure.AnswerRejected, rejected.Reason);
 
         await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
@@ -186,8 +186,8 @@ public sealed class WebRtcCallTests
 
         // An answer carrying a fingerprint for some other certificate.
         await using WebRtcCall stranger = await WebRtcCall.OfferAsync(Options);
-        string forged = ReplaceFingerprint(answerer.LocalDescription, stranger.LocalDescription);
-        await offerer.AcceptAnswerAsync(forged);
+        string forged = ReplaceFingerprint(answerer.LocalDescription.Sdp, stranger.LocalDescription.Sdp);
+        await offerer.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = forged });
 
         var failure = await Assert.ThrowsAsync<CallException>(() => offerer.WaitForConnectedAsync().WaitAsync(Timeout));
         Assert.Equal(CallFailure.DtlsFailed, failure.Reason);
@@ -219,10 +219,10 @@ public sealed class WebRtcCallTests
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
 
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
         Assert.StartsWith("pc_", response.PcId, StringComparison.Ordinal);
         Assert.Equal("answer", response.Type);
-        await client.AcceptAnswerAsync(response.Sdp);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.Equal(1, host.ActiveCalls);
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
@@ -246,11 +246,11 @@ public sealed class WebRtcCallTests
         await using var host = new CallHost((_, _) => hold.Task, new CallHostOptions { MaxCalls = 1 });
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall first = await WebRtcCall.OfferAsync(Options);
-        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription });
+        await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = first.LocalDescription.Sdp });
 
         await using WebRtcCall second = await WebRtcCall.OfferAsync(Options);
         var busy = await Assert.ThrowsAsync<CallException>(
-            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription }));
+            () => endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription.Sdp }));
         Assert.Equal(CallFailure.Busy, busy.Reason);
 
         var unknown = await Assert.ThrowsAsync<CallException>(
@@ -265,8 +265,8 @@ public sealed class WebRtcCallTests
         await using var host = new CallHost((call, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
         var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
-        await client.AcceptAnswerAsync(response.Sdp);
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
         await client.WaitForConnectedAsync().WaitAsync(Timeout);
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
 
@@ -279,7 +279,7 @@ public sealed class WebRtcCallTests
         // The host still admits calls through another endpoint.
         await using var next = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall second = await WebRtcCall.OfferAsync(Options);
-        await next.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription });
+        await next.HandleOfferAsync(new WebRtcOfferRequest { Sdp = second.LocalDescription.Sdp });
         Assert.Equal(1, host.ActiveCalls);
     }
 
@@ -296,9 +296,9 @@ public sealed class WebRtcCallTests
             new CallHostOptions { HandlerFailed = (_, exception) => reported.TrySetResult(exception) });
         await using var endpoint = new WebRtcCallEndpoint(host, Options);
         await using WebRtcCall client = await WebRtcCall.OfferAsync(Options);
-        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription });
+        WebRtcOfferResponse response = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = client.LocalDescription.Sdp });
         Assert.True(host.TryGetCall(response.PcId, out Call? hosted));
-        await client.AcceptAnswerAsync(response.Sdp);
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = response.Sdp });
 
         Exception failure = await reported.Task.WaitAsync(Timeout);
         Assert.Equal("handler failed", failure.Message);
@@ -320,8 +320,8 @@ public sealed class WebRtcCallTests
             WebRtcCallJsonContext.Default.WebRtcCandidateRequest);
         Assert.Equal("0", patch!.Candidates[0].SdpMid);
 
-        string response = JsonSerializer.Serialize(new WebRtcOfferResponse { Sdp = "v=0", PcId = "pc_1" }, WebRtcCallJsonContext.Default.WebRtcOfferResponse);
-        Assert.Equal("""{"sdp":"v=0","type":"answer","pc_id":"pc_1"}""", response);
+        string response = JsonSerializer.Serialize(new WebRtcOfferResponse { Sdp = "v=0", Sections = new Dictionary<string, WebRtcSectionKind> { ["0"] = WebRtcSectionKind.ScreenAudio }, PcId = "pc_1" }, WebRtcCallJsonContext.Default.WebRtcOfferResponse);
+        Assert.Equal("""{"sdp":"v=0","sections":{"0":"screenAudio"},"type":"answer","pc_id":"pc_1"}""", response);
     }
 
     private static async Task AssertToneBothWaysAsync(WebRtcCall offerer, WebRtcCall answerer)

@@ -1,6 +1,6 @@
 {
   "description": "Signaling conformance fixtures for hpd-realtime-media-v3. Every client language runs these, and the server's tests check them against WebRtcCallEndpoint and CallProblem.",
-  "contractVersion": "3.2.0",
+  "contractVersion": "3.3.0",
   "fixtures": [
     {
       "kind": "request",
@@ -9,19 +9,28 @@
       "endpoint": "/offer",
       "input": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "offer",
         "pc_id": null
       },
       "expectedMethod": "POST",
       "expectedBody": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "offer",
         "pc_id": null
       },
       "responseStatus": 200,
-      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
       "expectedResult": {
         "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "answer",
         "pc_id": "pc_0123456789abcdef"
       }
@@ -33,19 +42,37 @@
       "endpoint": "/calls/offer",
       "input": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice",
+          "1": "camera",
+          "2": "screen",
+          "3": "screenAudio"
+        },
         "type": "offer",
         "pc_id": "pc_0123456789abcdef"
       },
       "expectedMethod": "POST",
       "expectedBody": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice",
+          "1": "camera",
+          "2": "screen",
+          "3": "screenAudio"
+        },
         "type": "offer",
         "pc_id": "pc_0123456789abcdef"
       },
       "responseStatus": 200,
-      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\", \"1\": \"camera\", \"2\": \"screen\", \"3\": \"screenAudio\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
       "expectedResult": {
         "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "sections": {
+          "0": "voice",
+          "1": "camera",
+          "2": "screen",
+          "3": "screenAudio"
+        },
         "type": "answer",
         "pc_id": "pc_0123456789abcdef"
       }
@@ -57,6 +84,9 @@
       "endpoint": "/offer",
       "input": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "offer",
         "pc_id": "pc_0123456789abcdef",
         "restart_pc": true
@@ -64,14 +94,20 @@
       "expectedMethod": "POST",
       "expectedBody": {
         "sdp": "v=0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "offer",
         "pc_id": "pc_0123456789abcdef",
         "restart_pc": true
       },
       "responseStatus": 200,
-      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
+      "responseBody": "{\"sdp\": \"v=0\\r\\no=- 1 2 IN IP4 0.0.0.0\\r\\n\", \"sections\": {\"0\": \"voice\"}, \"type\": \"answer\", \"pc_id\": \"pc_0123456789abcdef\"}",
       "expectedResult": {
         "sdp": "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n",
+        "sections": {
+          "0": "voice"
+        },
         "type": "answer",
         "pc_id": "pc_0123456789abcdef"
       }

@@ -19,6 +19,7 @@ public sealed record DockerContainersProviderOptions
     /// without: then the sandboxes themselves, seccomp and the container still hold.
     /// </summary>
     public string SandboxAppArmorProfile { get; init; } = SecurityProfiles.AppArmorName;
+    /// <summary>Where the engine listens: its Unix socket, or on Windows its named pipe (<c>\\.\pipe\docker_engine</c>). The usual places are looked at without it.</summary>
     public string? EngineSocketPath { get; init; }
     public string? WorkloadStateRoot { get; init; }
     public string? StorageRoot { get; init; }

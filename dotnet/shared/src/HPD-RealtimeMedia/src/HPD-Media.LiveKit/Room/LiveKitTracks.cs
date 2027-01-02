@@ -235,6 +235,26 @@ public sealed class LiveKitLocalTrack
 
     private bool watched = true;
 
+    /// <summary>
+    /// Gets the index of the largest encoding of <see cref="Sender"/> the server asks for, -1 when it asks for none. Until the
+    /// server says otherwise, and for audio, it is the last one. The server names sizes by rank, not in pixels
+    /// (<c>SubscribedQualityUpdate</c>). <see cref="LiveKitLocalTrackWatchedChangedEvent"/> says when it changes.
+    /// </summary>
+    public int LargestWatchedEncoding
+    {
+        get
+        {
+            int largest = Volatile.Read(ref largestWatched);
+            return largest == AllWatched ? Math.Max(Sender.EncodingCount - 1, 0) : largest;
+        }
+    }
+
+    internal const int AllWatched = int.MaxValue;
+
+    private int largestWatched = AllWatched;
+
+    internal int LargestWatched { get => Volatile.Read(ref largestWatched); set => Volatile.Write(ref largestWatched, value); }
+
     /// <summary>Gets a value indicating whether the track is unpublished (by this side or the server).</summary>
     public bool IsUnpublished { get; internal set; }
 

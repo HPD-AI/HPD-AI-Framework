@@ -6,6 +6,7 @@ congestion control and scheduling; the pipeline owns what is audio: decoders, th
 regrouping, and the send schedule; it registers its sender with the bitrate allocator, and an encoder with
 `IAudioEncoderRateControl` (Opus) follows the allocation, within its own range, less the per-packet overhead.
 `RtpAudioMediaMap` is the audio view of a negotiation.
+`AudioPipelineOptions.Encoding` says whether the stream is speech or music and at what bitrate.
 
 ```csharp
 RtpTransport transport = RtpTransport.Create(new RtpTransportOptions { Path = path, Keying = RtpKeying.None });

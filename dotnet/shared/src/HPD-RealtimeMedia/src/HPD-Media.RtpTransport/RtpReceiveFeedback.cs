@@ -595,10 +595,12 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
     /// <param name="arrivalTicks">When the packet arrived.</param>
     /// <param name="nowNtpMiddle32">The middle 32 bits of the NTP time now, 1/65536 s, on the clock the RRTR blocks use.</param>
     /// <param name="roundTrip">The round trip a DLRR gave.</param>
+    /// <param name="age">How long ago the RRTR it answers left.</param>
     /// <returns>True when <paramref name="roundTrip"/> was measured.</returns>
-    public bool OnExtendedReport(in RtcpExtendedReport report, long arrivalTicks, uint nowNtpMiddle32, out TimeSpan roundTrip)
+    public bool OnExtendedReport(in RtcpExtendedReport report, long arrivalTicks, uint nowNtpMiddle32, out TimeSpan roundTrip, out TimeSpan age)
     {
         roundTrip = default;
+        age = default;
         lock (gate)
         {
             if (disposed)
@@ -649,6 +651,7 @@ internal sealed partial class RtpReceiveFeedback : IDisposable
                 if (units >= 0)
                 {
                     roundTrip = TimeSpan.FromTicks((long)(units * (TimeSpan.TicksPerSecond / 65536.0)));
+                    age = roundTrip + TimeSpan.FromSeconds(sub.DelaySinceLastReceiverReport / 65536.0);
                     measured = true;
                 }
             }

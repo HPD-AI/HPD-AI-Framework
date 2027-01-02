@@ -88,6 +88,12 @@ public sealed class CongestionController
 
     // The propagation round trip of the newest feedback that reported a packet received, or zero.
     private long feedbackRoundTrip;
+
+    // The target when feedback stopped, before the halving of the silence; zero once a packet is reported received again.
+    private long targetBeforeSilence;
+
+    // The target when the cap of the senders' maximum fell below it; zero when no cap holds it down.
+    private long targetBeforeCap;
     private long lastHalving = long.MinValue;
     private bool hasFeedback;
     private bool noFeedbackHold;
@@ -125,7 +131,7 @@ public sealed class CongestionController
         history = new SendHistory(options.Matching == CongestionPacketMatching.SsrcAndRtpSequence);
         probes = new ProbeController();
         lastNow = scale.ToMicroseconds(options.TimeProvider.GetTimestamp());
-        ResetEstimators(lastNow);
+        ResetEstimators(lastNow, options.StartBitrate);
         reportedTarget = loss.TargetRate;
         reportedStable = loss.StableTarget;
         lastTarget = reportedTarget;
@@ -331,7 +337,7 @@ public sealed class CongestionController
         lock (gate)
         {
             history.Clear();
-            ResetEstimators(lastNow);
+            ResetEstimators(lastNow, options.StartBitrate);
             pendingLog.RouteChanged = true;
             changedSinceProcess = true;
             log = TakeLog();
@@ -340,7 +346,38 @@ public sealed class CongestionController
         Emit(in log);
     }
 
-    /// <summary>Gives the controller the allocator's totals. A larger maximum can start a probe (design section 4.4).</summary>
+    /// <summary>
+    /// Sending goes on after the transport held it while the path was silent. What was sent before is forgotten, so late
+    /// feedback reports no loss of it. When feedback had stopped, every estimator starts over from the target it had then,
+    /// not from what the silence halved it to, and probes as at a start.
+    /// </summary>
+    /// <param name="nowTicks">The time, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
+    public void OnSendingReleased(long nowTicks)
+    {
+        LogRequest log;
+        lock (gate)
+        {
+            Advance(scale.ToMicroseconds(nowTicks));
+            history.Clear();
+            unreportedBytes = 0;
+            lastSend = long.MinValue;
+            if (targetBeforeSilence > 0)
+            {
+                ResetEstimators(lastNow, targetBeforeSilence);
+                changedSinceProcess = true;
+            }
+
+            log = TakeLog();
+        }
+
+        Emit(in log);
+    }
+
+    /// <summary>
+    /// Gives the controller the allocator's totals. A larger maximum can start a probe (design section 4.4). While no feedback
+    /// arrives, as when only audio that nobody reports is sent, a larger maximum also gives back what the smaller one took:
+    /// nothing else would raise the target for a sender that joins.
+    /// </summary>
     /// <param name="newLimits">The totals.</param>
     public void OnAllocationLimits(in AllocationLimits newLimits)
     {
@@ -348,7 +385,10 @@ public sealed class CongestionController
         lock (gate)
         {
             limits = newLimits;
+            long target = loss.CurrentTarget;
+            long cap = loss.MaxConfigured;
             ApplyLimits();
+            FollowCap(target, cap);
             int count = probes.OnMaxTotalAllocatedBitrate(newLimits.MaxAllocatableBitrate, lastNow, ProbeScratch());
             CommitProbes(count);
             MaybeTriggerOnNetworkChanged(lastNow);
@@ -431,8 +471,9 @@ public sealed class CongestionController
         }
     }
 
-    private void ResetEstimators(long now)
+    private void ResetEstimators(long now, long start)
     {
+        targetBeforeSilence = 0;
         delay.Reset();
         queue.Reset();
         loss.Reset();
@@ -459,12 +500,13 @@ public sealed class CongestionController
         long min = options.MinBitrate;
         long max = options.MaxBitrate ?? 0;
         loss.SetMinMax(min, max);
-        loss.SetSendBitrate(options.StartBitrate, now);
-        delay.SetStartBitrate(options.StartBitrate);
+        loss.SetSendBitrate(start, now);
+        delay.SetStartBitrate(start);
         delay.SetMinBitrate(min);
-        probes.SetBitrates(options.StartBitrate, max);
-        alr.SetEstimatedBitrate(options.StartBitrate);
+        probes.SetBitrates(start, max);
+        alr.SetEstimatedBitrate(start);
         ApplyLimits();
+        targetBeforeCap = start > loss.MaxConfigured ? start : 0;
         reportedState = BandwidthState.NoFeedback;
         reportedLimit = BandwidthLimit.Start;
         lastTarget = loss.TargetRate;
@@ -476,6 +518,36 @@ public sealed class CongestionController
         {
             int count = probes.OnMaxTotalAllocatedBitrate(limits.MaxAllocatableBitrate, now, ProbeScratch());
             CommitProbes(count);
+        }
+    }
+
+    // Only what the cap took comes back: a target below the cap is what the network left of it.
+    private void FollowCap(long target, long previousCap)
+    {
+        bool capped = target >= previousCap;
+        long cap = loss.MaxConfigured;
+        if (cap < target)
+        {
+            targetBeforeCap = capped ? Math.Max(targetBeforeCap, target) : target;
+        }
+        else if (!capped)
+        {
+            targetBeforeCap = 0;
+        }
+        else if (cap > previousCap && targetBeforeCap > 0 && (!hasFeedback || lastNow - lastFeedback >= NoFeedbackHoldMicroseconds))
+        {
+            long back = Math.Min(targetBeforeCap, cap);
+            loss.SetSendBitrate(back, lastNow);
+            if (hasFeedback)
+            {
+                delay.SetEstimate(back, lastNow);
+                loss.RestartLossModel();
+            }
+
+            if (back == targetBeforeCap)
+            {
+                targetBeforeCap = 0;
+            }
         }
     }
 
@@ -593,6 +665,11 @@ public sealed class CongestionController
         }
 
         lastFeedback = feedbackTime;
+        if (receivedCount > 0)
+        {
+            targetBeforeSilence = 0;
+        }
+
         if (firstFeedback)
         {
             changedSinceProcess = true;
@@ -846,6 +923,11 @@ public sealed class CongestionController
         if (!noFeedbackHold)
         {
             noFeedbackHold = true;
+            if (hasFeedback && targetBeforeSilence == 0)
+            {
+                targetBeforeSilence = loss.TargetRate;
+            }
+
             pendingLog.FeedbackLost = true;
             pendingLog.Silence = silence;
             pendingLog.Target = loss.TargetRate;

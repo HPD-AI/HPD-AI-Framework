@@ -30,6 +30,11 @@
     <None Include="buildTransitive/HPD-Environment.HostProcess.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
+  <!-- What sets up sandboxes on Windows and agent accounts, one for each system (eng/build-session-launcher.sh): NuGet puts it beside the application. -->
+  <ItemGroup>
+    <None Include="programs/**/hpd-session-launcher;programs/**/hpd-session-launcher.exe" Pack="true" PackagePath="runtimes/" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />
   </ItemGroup>

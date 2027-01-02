@@ -13,7 +13,8 @@ public sealed record TuningOptions
 
     /// <summary>
     /// How long to search. A try that is running then is stopped and left out. Reading the rows before the search, and
-    /// training the best once more on all rows after it, come on top.
+    /// training the best after it, on all rows and for
+    /// <see cref="TuningResult.HeldBackScore"/>, come on top.
     /// </summary>
     public TimeSpan? TimeLimit { get; init; }
 
@@ -27,13 +28,14 @@ public sealed record TuningOptions
     public SplitBy? SplitBy { get; init; }
 
     /// <summary>
-    /// The part of the rows, such as 0.2, that the search does not see, to say how good its choice really is:
+    /// The part of the rows that the search does not see, to say how good its choice really is:
     /// <see cref="TuningResult.HeldBackScore"/>. The best try is trained on the other rows and measured on these, once;
-    /// the model that is returned is then trained on all rows as usual. It costs that one training, and the search
-    /// chooses from fewer rows. They are split as <see cref="SplitBy"/> says, so in time order they are the latest.
-    /// Default: 0, none.
+    /// the model that is returned is then trained on all rows. It costs that one training, and the search chooses from
+    /// fewer rows. They are split as <see cref="SplitBy"/> says, so in time order they are the latest. If the rows are
+    /// too few for it, such as fewer than 20 to hold back, all are searched and there is no score.
+    /// Default: 0.2. 0 turns it off.
     /// </summary>
-    public double HeldBack { get; init; }
+    public double HeldBack { get; init; } = 0.2;
 
     /// <summary>
     /// The same seed gives the same folds and the same tries, unless there is a <see cref="TimeLimit"/>. Learners with
