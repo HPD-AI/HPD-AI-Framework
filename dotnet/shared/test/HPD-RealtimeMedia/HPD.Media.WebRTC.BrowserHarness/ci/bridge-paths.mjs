@@ -449,12 +449,43 @@ export function bridgePaths(tools) {
     }
   }
 
+  // A page that is away for 45 s from a bridge with a phone.
+  async function phoneOutage() {
+    await network();
+    await post('/net/cut?media=false&signaling=false');
+    const a = await side({ phone: true, endpoint: '/shaped/video/sharp/offer' });
+    try {
+      await timeUntil(async () => (await status()).bridged, 20000, 200);
+      await sleep(5000);
+      await post('/net/cut?media=true&signaling=true');
+      await sleep(45000);
+      const away = await status();
+      bar('the phone is not hung up while the page is away', 'its call connected, the bridge running', { phone: away.second?.state, bridgeStopped: away.completed },
+        away.second?.state === 'Connected' && away.completed === false);
+      await post('/net/cut?media=false&signaling=false');
+      const mendedAt = Date.now();
+      await a.run('network', true);
+      const atPhone = await timeUntil(async () => (await status()).phoneHeard.some(h => h[0] > mendedAt + 200 && h[1] >= 15 && h[2] > 1000), 20000, 150);
+      const atPage = await timeUntil(async () => (await a.heard('remote', mendedAt + 200)).some(h => h[toneAt(PHONE)] > 300), 20000, 150);
+      const ms = atPhone.ms === null || atPage.ms === null ? null : Date.now() - mendedAt;
+      bar('the same call goes on with the phone, the voice both ways', 'within 5 s of the mend', { ms, page: (await a.run('life')).state }, ms !== null && ms <= 5000);
+      await sleep(4000);
+      const now = await status(), heard = now.phoneHeard.filter(h => h[0] > Date.now() - 3000);
+      bar('the phone hears the page as before', '440 Hz at >= 15 dB', { medianSnrDb: round(median(heard.map(h => h[1])), 1), windows: heard.length },
+        heard.length >= 5 && median(heard.map(h => h[1])) >= 15);
+    } finally {
+      await post('/net/cut?media=false&signaling=false');
+      await a.close();
+    }
+  }
+
   return [
     ['b5', `bridge: ${Name} and ${Name}, all four media`, allFour],
     ['b7', `bridge: ${Name} with camera and a SIP phone`, phone],
     ['b8', 'bridge: the viewer asks for less, pauses, returns', wishes],
     ['b9', 'bridge: a camera off and on', offAndOn],
     ['b10', 'bridge: a message to one side', message],
+    ['16b', '45 s without a network, in a bridge with a phone', phoneOutage],
     ['14b', '25 and 45 s without a network, in a bridge', outage],
   ];
 }

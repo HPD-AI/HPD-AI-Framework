@@ -296,6 +296,27 @@ public sealed class WebRtcCallReturnTests
         await UntilAsync(() => call.State == CallState.Connected, TimeSpan.FromSeconds(10));
     }
 
+    [Fact]
+    public async Task AHangUpWhileTheCallWaits_EndsItAtOnce()
+    {
+        using var relay = new CutRelay();
+        WebRtcCallOptions options = Options() with { ReconnectTimeout = TimeSpan.FromSeconds(9) };
+        await using var host = new CallHost((_, ct) => Task.Delay(System.Threading.Timeout.Infinite, ct));
+        await using var endpoint = new WebRtcCallEndpoint(host, options);
+        await using WebRtcCall client = await WebRtcCall.OfferAsync(Options());
+        WebRtcOfferResponse admitted = await endpoint.HandleOfferAsync(new WebRtcOfferRequest { Sdp = CutRelay.WithoutCandidates(client.LocalDescription.Sdp) });
+        await client.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = relay.Redirect(admitted.Sdp) });
+        await client.WaitForConnectedAsync().WaitAsync(Timeout);
+        Assert.True(host.TryGetCall(admitted.PcId, out Call? call));
+        relay.Cut = true;
+        await Task.Delay(TimeSpan.FromSeconds(10.5)); // Past the 9 s: the connection is over, and the call waits.
+        Assert.Equal(CallState.Disconnected, call.State);
+
+        await endpoint.HandleHangUpAsync(new WebRtcHangUpRequest { PcId = admitted.PcId, ResumeToken = admitted.ResumeToken }).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(CallEnd.RemoteHungUp, call.End);
+        Assert.Equal(0, host.ActiveCalls);
+    }
+
     private static async Task<WebRtcOfferResponse> OfferAsync(
         WebRtcCallEndpoint endpoint, WebRtcCall client, string? id = null, bool restart = false, string? token = null, CallParty? caller = null)
     {

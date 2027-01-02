@@ -1348,6 +1348,8 @@ const all = [
   ['15', '75 s without a network', async () => {
     for (const said of [true, false]) await outageCase(75, true, said);
   }],
+  // Past the two minutes for which the page tries by itself: the browser's online event starts it anew.
+  ['17', '3 minutes without a network', () => outageCase(180, true, true)],
   ...bridgePaths({ Name, WIDTH, HEIGHT, network, open, base: () => base, browser: () => browser })];
 
 const started = Date.now();

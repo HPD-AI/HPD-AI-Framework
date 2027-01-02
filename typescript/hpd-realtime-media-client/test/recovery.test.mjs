@@ -700,6 +700,24 @@ test('the waits differ from page to page by half their length either way', async
   assert.ok(first[0] >= 250 && first[0] <= 300 && first[1] === 500 && first[2] >= 700 && first[2] <= 800, `${first}`);
 });
 
+test('200 pages that hear of the network in the same moment ask over half a second', async () => {
+  const asked = [];
+  for (let page200 = 0; page200 < 200; page200++) {
+    Math.random.mock.mockImplementation(() => 0.5);
+    const { net, call } = await dropped(lostWay);
+    pc().setConnectionState('failed');
+    await pass(140_000);
+    const before = net.times.length, from = net.times.at(-1);
+    Math.random.mock.mockImplementation(() => page200 / 200);
+    page.dispatchEvent(new Event('online'));
+    await pass(2600);
+    assert.ok(net.times.length > before);
+    asked.push(net.times[before] - from);
+    await call.close();
+  }
+  assert.ok(Math.max(...asked) - Math.min(...asked) >= 400, `${Math.min(...asked)} to ${Math.max(...asked)}`);
+});
+
 test('the record keeps the last 60 events and says what the browser knew', async () => {
   const { call } = await dropped(lostWay);
   pc().setConnectionState('failed');
