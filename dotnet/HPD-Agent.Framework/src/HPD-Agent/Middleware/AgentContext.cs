@@ -107,7 +107,6 @@ public sealed class AgentContext
     internal IStructEventHub StructEvents => _structEvents;
     internal ToolHarnessPipelineRegistry? ToolHarnessPipelines => _toolHarnessExecutionScope?.Registry;
     internal ToolHarnessExecutionScope? ToolHarnessExecutionScope => _toolHarnessExecutionScope;
-    internal string? CanonicalWorkspaceIdentity => _toolHarnessExecutionScope?.CanonicalWorkspaceIdentity;
     internal IReadOnlyDictionary<Type, object> AgentResources => _agentResources;
     internal IReadOnlyList<SubAgentRunConfig>? SubAgentRunConfigs => _subAgentRunConfigs;
     internal ContentRetrievalBudget ContentRetrievalBudget => _contentRetrievalBudget;

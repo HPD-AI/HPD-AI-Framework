@@ -239,6 +239,9 @@ public class ErrorFormattingMiddleware : IAgentMiddleware
 
     private string FormatSanitizedModelError(Exception ex)
     {
+        if (GenericErrorHandler.OfEnvironment(ex) is not null)
+            return "The agent's environment failed. Check its settings, or start the run again.";
+
         // Try the exception and walk the inner chain to find one the provider handler can parse
         var details = _providerHandler.ParseError(ex);
         if (details == null && ex.InnerException != null)

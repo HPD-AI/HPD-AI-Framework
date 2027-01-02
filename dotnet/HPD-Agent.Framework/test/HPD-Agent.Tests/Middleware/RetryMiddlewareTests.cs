@@ -17,6 +17,37 @@ namespace HPD.Agent.Tests.Middleware;
 /// </summary>
 public class RetryMiddlewareTests
 {
+    #region The environment's errors
+
+    [Theory]
+    [InlineData("alone")]
+    [InlineData("wrapped")]
+    [InlineData("beside another")]
+    public async Task WhatTheEnvironmentRefuses_IsNotTriedAgain(string how)
+    {
+        var middleware = new RetryMiddleware(new RetryPolicySection
+        {
+            FunctionRetries = new() { MaxRetries = 3, RetryDelay = TimeSpan.FromMilliseconds(1) }
+        });
+        var lost = new HPD.Environment.Contracts.AgentEnvironmentException(HPD.Environment.Contracts.EnvironmentErrorCodes.Lost, "The sandbox ended.");
+        Exception error = how switch
+        {
+            "wrapped" => new InvalidOperationException("The tool failed.", lost),
+            "beside another" => new AggregateException(new IOException("Another."), new InvalidOperationException("The hook failed.", lost)),
+            _ => lost,
+        };
+        int attempts = 0;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => middleware.WrapFunctionCallAsync(
+            CreateFunctionRequest(), _ => { attempts++; throw error; }, CancellationToken.None));
+
+        Assert.Equal(1, attempts);
+        var details = new GenericErrorHandler().ParseError(error)!;
+        Assert.Equal((ErrorCategory.Environment, "environment_lost"), (details.Category, details.ErrorCode));
+    }
+
+    #endregion
+
     #region Basic Retry Behavior
 
     [Fact]

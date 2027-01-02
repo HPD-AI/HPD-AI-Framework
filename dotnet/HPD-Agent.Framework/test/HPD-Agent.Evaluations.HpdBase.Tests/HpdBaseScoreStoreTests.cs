@@ -82,6 +82,35 @@ public sealed class HpdBaseScoreStoreTests
         }
     }
 
+    /// <summary>More than one page of the database, which gives no cursor as long as no key for cursors was set up.</summary>
+    [Fact]
+    public async Task ScoreStore_ReadsEveryScoreAndRun()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            IScoreStore store = provider.GetRequiredService<IScoreStore>();
+            for (int i = 0; i < 300; i++)
+            {
+                await store.WriteScoreAsync(Score($"score-{i:000}", i >= 150, "s1"));
+                await store.WriteRunAsync(MakeRun("run", $"case-{i:000}", "1"));
+            }
+
+            int scores = 0, runs = 0;
+            await foreach (ScoreRecord _ in store.GetScoresAsync(sessionId: "s1")) scores++;
+            await foreach (EvaluationRunRecord _ in store.GetRunsAsync("run")) runs++;
+            (scores, runs).Should().Be((300, 300));
+            (await store.GetPassRateAsync("Quality")).Should().Be(0.5);
+            await store.DeleteRunsAsync("run");
+            await foreach (EvaluationRunRecord left in store.GetRunsAsync("run")) left.Should().BeNull();
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static ScoreRecord Score(
         string id,
         bool passed,

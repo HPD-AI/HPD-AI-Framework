@@ -1,11 +1,8 @@
 using System.Text;
-using UtfUnknown;
 
 public partial class CodingToolHarness
 {
     private const int BinarySniffBytes = 8192;
-    private const float MinDetectedEncodingConfidence = 0.20f;
-    private static readonly UTF8Encoding StrictUtf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     internal static bool LooksBinary(byte[] sample, bool hasTextBom)
     {
@@ -51,53 +48,5 @@ public partial class CodingToolHarness
         }
 
         return null;
-    }
-
-    private static Encoding DetectTextEncoding(byte[] sample, Encoding? bomEncoding)
-    {
-        if (bomEncoding != null)
-            return bomEncoding;
-
-        if (CanDecodeStrictly(sample, StrictUtf8NoBom))
-            return StrictUtf8NoBom;
-
-        try
-        {
-            var result = CharsetDetector.DetectFromBytes(sample);
-            var detected = result.Detected;
-
-            if (detected?.EncodingName is not null &&
-                detected.Confidence >= MinDetectedEncodingConfidence)
-            {
-                return GetStrictEncodingByName(detected.EncodingName);
-            }
-        }
-        catch
-        {
-            // Fall through to strict UTF-8.
-        }
-
-        return StrictUtf8NoBom;
-    }
-
-    private static bool CanDecodeStrictly(byte[] sample, Encoding encoding)
-    {
-        try
-        {
-            _ = encoding.GetString(sample);
-            return true;
-        }
-        catch (DecoderFallbackException)
-        {
-            return false;
-        }
-    }
-
-    private static Encoding GetStrictEncodingByName(string encodingName)
-    {
-        if (encodingName.Equals("latin1", StringComparison.OrdinalIgnoreCase))
-            encodingName = "iso-8859-1";
-
-        return Encoding.GetEncoding(encodingName, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
     }
 }

@@ -9,8 +9,8 @@ public class GenericErrorHandler : IProviderErrorHandler
 {
     public ProviderErrorDetails? ParseError(Exception exception)
     {
-        if (exception is HPD.Environment.Contracts.AgentEnvironmentException environment)
-            return new ProviderErrorDetails { Category = ErrorCategory.Unknown, ErrorCode = environment.Code, Message = environment.Message };
+        if (OfEnvironment(exception) is { } environment)
+            return new ProviderErrorDetails { Category = ErrorCategory.Environment, ErrorCode = environment.Code, Message = environment.Message };
 
         // Try to extract HTTP status from common exception types
         int? statusCode = ExtractStatusCode(exception);
@@ -50,7 +50,7 @@ public class GenericErrorHandler : IProviderErrorHandler
         // Don't retry terminal errors
         if (details.Category is ErrorCategory.ClientError or
             ErrorCategory.ContextWindow or ErrorCategory.RateLimitTerminal or
-            ErrorCategory.ModelNotFound)
+            ErrorCategory.ModelNotFound or ErrorCategory.Environment)
         {
             return null;
         }
@@ -67,6 +67,21 @@ public class GenericErrorHandler : IProviderErrorHandler
     public bool RequiresSpecialHandling(ProviderErrorDetails details)
     {
         return details.Category == ErrorCategory.AuthError;
+    }
+
+    /// <summary>The environment's error, also when something wrapped it; null when the environment did not fail.</summary>
+    internal static HPD.Environment.Contracts.AgentEnvironmentException? OfEnvironment(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception is HPD.Environment.Contracts.AgentEnvironmentException environment)
+                return environment;
+            // Several hooks can fail at once, and the environment's need not be the first.
+            if (exception is AggregateException several)
+                return several.InnerExceptions.Select(OfEnvironment).FirstOrDefault(static error => error is not null);
+        }
+
+        return null;
     }
 
     private static int? ExtractStatusCode(Exception exception)

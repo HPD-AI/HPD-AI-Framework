@@ -683,11 +683,16 @@ public record MessageTurnErrorEvent : AgentTurnEvent, IErrorEvent
         init => _committedCategory = value;
     }
 
+    private string? _committedCode;
     /// <summary>
-    /// Error code from the provider, if available.
+    /// The code the provider gave, or the environment when the category is <see cref="ErrorHandling.ErrorCategory.Environment"/>; null without
+    /// one. It is kept with the event, like the category.
     /// </summary>
-    [JsonIgnore]
-    public string? ErrorCode => GetErrorDetails()?.ErrorCode;
+    public string? ErrorCode
+    {
+        get => _committedCode ?? GetErrorDetails()?.ErrorCode;
+        init => _committedCode = value;
+    }
 
     /// <summary>
     /// Whether this is a model not found error.

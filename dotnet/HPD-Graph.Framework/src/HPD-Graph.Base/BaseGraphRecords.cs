@@ -7,7 +7,6 @@ namespace HPD.Graph.Base;
 /// <summary>What Graph's stores do with their records: find, list, and change one only as it was when it was read.</summary>
 internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, string what)
 {
-    private const int PageSize = 250;
     private const int MaximumAttempts = 20;
 
     /// <summary>The record id for a name made of <paramref name="parts"/>, which may be of any length and content.</summary>
@@ -40,15 +39,10 @@ internal sealed class BaseGraphRecords<T>(BaseCollectionSession<T> session, stri
     internal async Task<List<BaseRecord<T>>> ListAsync(Func<BaseQuery<T>, BaseQuery<T>> shape, CancellationToken ct)
     {
         var records = new List<BaseRecord<T>>();
-        var query = shape(session.Query()).Take(PageSize);
-        while (true)
-        {
-            var page = (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            records.AddRange(page.Items);
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return records;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        var query = shape(session.Query());
+        await foreach (var record in query.StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            records.Add(record);
+        return records;
     }
 
     /// <summary>Writes the record, whatever was there.</summary>

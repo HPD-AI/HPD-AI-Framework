@@ -2470,6 +2470,7 @@ export interface HPDAgentMessageTurnErrorEvent {
   clientSetup?: InlineHPDAgentMessageTurnErrorEventClientSetup | null;
   cancellation?: InlineHPDAgentMessageTurnErrorEventCancellation | null;
   category?: number | null;
+  errorCode?: string | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;

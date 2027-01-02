@@ -2,6 +2,7 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
+HPDENV002 | HPD.Agent.Environment | Warning | A harness does not say that it uses the environment
 HPDAI010 | HPD.Agent.SourceGenerator.AIContracts | Error | Key-discriminated AI contract union validation
 HPDAI011 | HPD.Agent.SourceGenerator.AIContracts | Error | Opaque JSON value member validation
 HPDAI012 | HPD.Agent.SourceGenerator.AIContracts | Error | Recursive AI contract depth-limit validation

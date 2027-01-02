@@ -1303,7 +1303,7 @@ namespace Ns
                 [Middleware("candidate")]
                 public sealed class Candidate : IToolHarnessMiddleware
                 {
-                    public Candidate(IResource resource, string workspace, IConfig<CandidateOptions> config) { }
+                    public Candidate(IResource resource, IConfig<CandidateOptions> config) { }
                 }
                 [Collapse("Resource", Middlewares = [typeof(Candidate)])]
                 public partial class Harness { [AIFunction] public string Ping() => "pong"; }
@@ -1312,6 +1312,34 @@ namespace Ns
 
         var (_, diagnostics) = RunGenerator(source);
         Assert.Contains(diagnostics, diagnostic => diagnostic.Id == "HPDAG0208");
+    }
+
+    /// <summary>It was given the application's current folder, which is not where the agent works. The run's environment says that.</summary>
+    [Fact]
+    public void SourceGen_RefusesMiddlewareThatAsksForAFolderByText()
+    {
+        var source = """
+            using System.Text.Json.Serialization;
+            using HPD.Agent;
+            using HPD.Agent.Middleware;
+            namespace Ns
+            {
+                public sealed class ResourceImplementation { }
+                [ToolHarnessAgentResource(typeof(ResourceImplementation))]
+                public interface IResource { }
+                public sealed record CandidateOptions { }
+                [Middleware("candidate")]
+                public sealed class Candidate : IToolHarnessMiddleware
+                {
+                    public Candidate(IResource resource, string workspace, IConfig<CandidateOptions> config) { }
+                }
+                [Collapse("Resource", Middlewares = [typeof(Candidate)])]
+                public partial class Harness { [AIFunction] public string Ping() => "pong"; }
+            }
+            """;
+
+        var (_, diagnostics) = RunGenerator(source);
+        Assert.Contains(diagnostics, diagnostic => diagnostic.Id == "HPDCFG005");
     }
 
     private static string StripGlobalQualifiers(string? generatedCode)

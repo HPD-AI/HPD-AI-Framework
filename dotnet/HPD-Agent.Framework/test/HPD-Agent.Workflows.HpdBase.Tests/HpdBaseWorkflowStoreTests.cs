@@ -161,6 +161,36 @@ public sealed class HpdBaseWorkflowStoreTests
         }
     }
 
+    /// <summary>More than one page of the database, which gives no cursor as long as no key for cursors was set up.</summary>
+    [Fact]
+    public async Task EveryWorkflowIsListed_AndEveryQueuedRunRuns()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            var store = provider.GetRequiredService<IGraphDefinitionStore>();
+            for (int i = 0; i < 300; i++)
+                await store.CreateAsync(Graph("v1") with { GraphId = $"post-{i:000}" });
+            (await store.ListAsync()).Select(static graph => graph.GraphId).Should().Equal(Enumerable.Range(0, 300).Select(static i => $"post-{i:000}"));
+
+            var queue = new HpdBaseWorkflowQueue(provider.GetRequiredService<IBaseSessionFactory>()) { PollInterval = TimeSpan.FromMilliseconds(50) };
+            for (int i = 0; i < 299; i++)
+                await queue.EnqueueAsync(Later($"a-{i:000}", DateTimeOffset.UtcNow.AddHours(1)));
+            await queue.EnqueueAsync(Later("z", null));
+            var ran = new TaskCompletionSource<string>();
+            await using IAsyncDisposable worker = await queue.StartAsync(new Runner((job, _) => { ran.TrySetResult(job.RunId); return Task.CompletedTask; }));
+            (await ran.Task.WaitAsync(TimeSpan.FromSeconds(30))).Should().Be("z");
+
+            static QueuedWorkflowRun Later(string id, DateTimeOffset? due) =>
+                new() { RunId = id, WorkflowId = "post", SessionId = "s", RootThreadId = "t", RequestHash = "h", DueAt = due };
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static StoredGraph Graph(string version) => new()
     {
         GraphId = "post",

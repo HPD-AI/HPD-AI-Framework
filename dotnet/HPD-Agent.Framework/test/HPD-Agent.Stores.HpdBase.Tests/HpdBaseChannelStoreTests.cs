@@ -377,6 +377,24 @@ public sealed class HpdBaseChannelStoreTests : IAsyncLifetime
         Assert.Null(await store.GetCheckpointAsync(Slack));
     }
 
+    /// <summary>More than one page of the database, which gives no cursor as long as no key for cursors was set up.</summary>
+    [Fact]
+    public async Task ListCheckpoints_ListsEveryKey()
+    {
+        var store = _store!;
+        for (int i = 0; i < 300; i++)
+        {
+            var key = new ChannelKey("call", $"{i:000}");
+            await store.SetAsync(key, new ChannelScope.Session($"session-{i:000}"));
+            await store.SetCheckpointAsync(key, new ChannelCheckpoint(ThreadSetCursor.Start));
+        }
+
+        var listed = new List<string>();
+        await foreach (var (key, _) in store.ListCheckpointsAsync())
+            listed.Add(key.Value);
+        Assert.Equal(Enumerable.Range(0, 300).Select(static i => $"{i:000}"), listed);
+    }
+
     [Fact]
     public async Task Checkpoint_RoundTripsEveryThreadPositionAndAdapterState()
     {

@@ -70,6 +70,24 @@ public sealed partial class AgentEventCodecTests
     }
 
     [Fact]
+    public void AnEnvironmentThatFailed_IsToldFromAModelThatDid_AlsoLater()
+    {
+        var value = new MessageTurnErrorEvent("turn-1", "The sandbox ended.", MessageTurnUsageSummary.Empty,
+            new HPD.Environment.Contracts.AgentEnvironmentException(HPD.Environment.Contracts.EnvironmentErrorCodes.Lost, "The sandbox ended."));
+
+        var later = (MessageTurnErrorEvent)CoreCodec.DeserializeEvent(CoreCodec.Serialize(value));
+
+        later.Category.Should().Be(HPD.Agent.ErrorHandling.ErrorCategory.Environment);
+        later.ErrorCode.Should().Be("environment_lost");
+        later.IsRetryable.Should().BeFalse();
+
+        // One stored before the code was kept.
+        var old = CoreCodec.Serialize(value).Replace("\"errorCode\":\"environment_lost\"", "\"agentName\":null", StringComparison.Ordinal);
+        old.Should().NotContain("environment_lost");
+        ((MessageTurnErrorEvent)CoreCodec.DeserializeEvent(old)).ErrorCode.Should().BeNull();
+    }
+
+    [Fact]
     public void ComputedErrorConveniences_AreNotSerialized()
     {
         var value = new MessageTurnErrorEvent(

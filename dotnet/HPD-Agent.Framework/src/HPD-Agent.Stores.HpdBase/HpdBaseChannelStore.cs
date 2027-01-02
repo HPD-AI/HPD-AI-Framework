@@ -27,7 +27,6 @@ namespace HPD.Agent.Stores.HpdBase;
 /// </remarks>
 public sealed class HpdBaseChannelStore : IChannelStore
 {
-    private const int PageSize = 250;
     private const int Attempts = 25;
     // Aliases removed in the key's own atomic batch; any beyond are removed first, one by one.
     private const int AliasesPerBatch = 90;
@@ -271,20 +270,11 @@ public sealed class HpdBaseChannelStore : IChannelStore
     {
         BaseQuery<HpdBaseChannelKey> query = _session.Collection(HpdBaseChannelKey.Collection).Query()
             .OrderBy(HpdBaseChannelKey.Fields.Kind)
-            .ThenBy(HpdBaseChannelKey.Fields.Value)
-            .Take(PageSize);
-        while (true)
+            .ThenBy(HpdBaseChannelKey.Fields.Value);
+        await foreach (var record in query.StreamAsync(int.MaxValue, cancellationToken).ConfigureAwait(false))
         {
-            BasePage<BaseRecord<HpdBaseChannelKey>> page = (await query.PageAsync(cancellationToken).ConfigureAwait(false))
-                .RequireValue();
-            foreach (var record in page.Items)
-            {
-                if (!IsAlias(record.Value) && ToCheckpoint(record.Value) is { } checkpoint)
-                    yield return (new ChannelKey(record.Value.Kind, record.Value.Value), checkpoint);
-            }
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                yield break;
-            query = query.ContinueFrom(page.Page.NextCursor);
+            if (!IsAlias(record.Value) && ToCheckpoint(record.Value) is { } checkpoint)
+                yield return (new ChannelKey(record.Value.Kind, record.Value.Value), checkpoint);
         }
     }
 
@@ -348,18 +338,9 @@ public sealed class HpdBaseChannelStore : IChannelStore
             .Where(HpdBaseChannelKey.Fields.AliasOfKind, key.Kind)
             .Where(HpdBaseChannelKey.Fields.AliasOfValue, key.Value)
             .OrderBy(HpdBaseChannelKey.Fields.Kind)
-            .ThenBy(HpdBaseChannelKey.Fields.Value)
-            .Take(PageSize);
-        while (true)
-        {
-            BasePage<BaseRecord<HpdBaseChannelKey>> page = (await query.PageAsync(cancellationToken).ConfigureAwait(false))
-                .RequireValue();
-            foreach (var record in page.Items)
-                yield return record;
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                yield break;
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+            .ThenBy(HpdBaseChannelKey.Fields.Value);
+        await foreach (var record in query.StreamAsync(int.MaxValue, cancellationToken).ConfigureAwait(false))
+            yield return record;
     }
 
     private async ValueTask<BaseRecord<T>?> GetRecordAsync<T>(

@@ -37,6 +37,7 @@ var license = File.ReadAllText(licensePath);
 ```
 
 `[UsesEnvironment]` says what the harness cannot work without. An agent that does not get it is refused when the runtime is built, and not in the middle of a run.
+The compiler warns you (`HPDENV002`) when a harness uses `context.Environment` and does not say so: it would work only beside another harness that has the attribute.
 
 ## Commands
 

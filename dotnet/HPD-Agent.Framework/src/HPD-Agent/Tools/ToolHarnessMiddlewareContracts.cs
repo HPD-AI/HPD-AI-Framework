@@ -76,8 +76,6 @@ public sealed record ToolHarnessMiddlewareDescriptor
     public ConfigDefinition? Config { get; init; }
     /// <summary>Gets which component owns deterministic middleware disposal.</summary>
     public ToolHarnessMiddlewareOwnership Ownership { get; init; } = ToolHarnessMiddlewareOwnership.Execution;
-    /// <summary>Gets whether activation requires the canonical workspace identity.</summary>
-    public bool RequiresCanonicalWorkspaceIdentity { get; init; }
     /// <summary>Gets the exact declared middleware type.</summary>
     public required Type MiddlewareType { get; init; }
 
@@ -132,7 +130,6 @@ public sealed class ToolHarnessActivationContext : IConfigContext
         IReadOnlyDictionary<Type, object>? agentResources = null,
         string? sessionId = null,
         string? threadId = null,
-        string? canonicalWorkspaceIdentity = null,
         Type? middlewareType = null,
         string? activationHook = null,
         AgentClientSet? clientSet = null)
@@ -144,7 +141,6 @@ public sealed class ToolHarnessActivationContext : IConfigContext
         RunConfig = runConfig;
         SessionId = sessionId;
         ThreadId = threadId;
-        CanonicalWorkspaceIdentity = canonicalWorkspaceIdentity;
         _middlewareType = middlewareType;
         _activationHook = activationHook;
         _agentResources = agentResources ?? new Dictionary<Type, object>();
@@ -180,7 +176,6 @@ public sealed class ToolHarnessActivationContext : IConfigContext
     public string? SessionId { get; }
     /// <summary>Gets the thread identity, when available.</summary>
     public string? ThreadId { get; }
-    internal string? CanonicalWorkspaceIdentity { get; }
 
     /// <summary>Gets an optional child-scope service.</summary>
     public T? GetService<T>()
@@ -213,15 +208,9 @@ public sealed class ToolHarnessActivationContext : IConfigContext
             ? typed
             : throw Failure($"required Agent resource '{typeof(T).FullName}' is unavailable");
 
-    /// <summary>Gets the canonical workspace identity required by workspace-owned middleware.</summary>
-    public string GetCanonicalWorkspaceIdentity() =>
-        !string.IsNullOrWhiteSpace(CanonicalWorkspaceIdentity)
-            ? CanonicalWorkspaceIdentity
-            : throw Failure("canonical workspace identity is unavailable");
-
     internal ToolHarnessActivationContext ForMiddleware(Type middlewareType, string activationHook) => new(
         HarnessIdentity, InputExecutionId, Services, RunConfig, _agentResources,
-        SessionId, ThreadId, CanonicalWorkspaceIdentity,
+        SessionId, ThreadId,
         middlewareType ?? throw new ArgumentNullException(nameof(middlewareType)),
         string.IsNullOrWhiteSpace(activationHook) ? throw new ArgumentException("Activation hook is required.", nameof(activationHook)) : activationHook);
 

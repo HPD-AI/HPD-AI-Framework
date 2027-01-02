@@ -2375,13 +2375,9 @@ $@"    /// <summary>
             sb.AppendLine("                    {");
             sb.AppendLine($"                        MiddlewareType = typeof({entry.FullyQualifiedTypeName}),");
             sb.AppendLine($"                        Ownership = global::HPD.Agent.ToolHarnessMiddlewareOwnership.{(entry.ServicesOwned ? "Services" : "Execution")},");
-            if (entry.RequiresCanonicalWorkspaceIdentity)
-                sb.AppendLine("                        RequiresCanonicalWorkspaceIdentity = true,");
             var resourceArguments = entry.AgentResourceTypeFqn is null
                 ? ""
                 : $"context.GetRequiredAgentResource<{entry.AgentResourceTypeFqn}>(), ";
-            if (entry.RequiresCanonicalWorkspaceIdentity)
-                resourceArguments += "context.GetCanonicalWorkspaceIdentity(), ";
             if (entry.HarnessConfigurationExpression is not null)
             {
                 if (entry.SettingsDefinitionFqn is not null)
@@ -2535,12 +2531,11 @@ $@"    /// <summary>
                 .Where(static constructor => constructor.DeclaredAccessibility == Accessibility.Public)
                 .ToArray();
             var resourceConstructors = publicConstructors.Where(constructor =>
-                constructor.Parameters.Length is 2 or 3 &&
+                constructor.Parameters.Length == 2 &&
                 constructor.Parameters[0].Type.GetAttributes().Any(attribute =>
                     agentResourceAttributeType is not null &&
                     SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, agentResourceAttributeType)) &&
-                (constructor.Parameters.Length == 2 || constructor.Parameters[1].Type.SpecialType == SpecialType.System_String) &&
-                ConfigType(constructor.Parameters[constructor.Parameters.Length - 1]) is not null)
+                ConfigType(constructor.Parameters[1]) is not null)
                 .ToArray();
             var configConstructors = publicConstructors.Where(static constructor =>
                 constructor.Parameters.Length == 1 &&
@@ -2623,7 +2618,7 @@ $@"    /// <summary>
                     resourceImplementation = resourceType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 }
                 entries.Add(new ToolHarnessMiddlewareEntry(namedType.Name, fqn, configTypeName, false,
-                    resourceInterface, resourceImplementation, resourceInterface is not null && projectionConstructor!.Parameters.Length == 3, expression, definition, identity));
+                    resourceInterface, resourceImplementation, expression, definition, identity));
                 continue;
             }
 

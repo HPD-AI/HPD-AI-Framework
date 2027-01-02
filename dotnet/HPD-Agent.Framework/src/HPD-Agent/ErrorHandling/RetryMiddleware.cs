@@ -284,6 +284,10 @@ public class RetryMiddleware : IAgentMiddleware
             return customDelay;
         }
 
+        // No provider's: a sandbox that ended stays ended for this run, and settings that were refused are refused again.
+        if (GenericErrorHandler.OfEnvironment(ex) is not null)
+            return null;
+
         //     
         // PRIORITY 2: Provider-Aware Handling
         //     
