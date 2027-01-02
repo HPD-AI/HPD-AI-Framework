@@ -51,14 +51,16 @@ public sealed class AgentTests(ITestOutputHelper output)
             var hub = await BrowserHub.ForAsync(await browser.Started.Task);
             var conversation = hub.Conversations.Should().ContainSingle().Which;
             conversation.Current = await conversation.OpenTabAsync(PageTests.Address("<title>One</title><h1>Hello</h1><button>Go</button><script>fetch('https://shop.example/orders?key=1').catch(()=>{});new Worker(URL.createObjectURL(new Blob([`fetch('https://shop.example/from-a-worker')`])))</script>"));
-            await Task.Delay(500);
+            // Its requests have been sent when they are known of.
+            var wanted = service is ChromeBrowser ? 2 : 1;
+            for (var i = 0; i < 200 && conversation.Current.Traffic.Look().Total < wanted; i++) await Task.Delay(50);
         };
         // A page that asks something stands still. That is said, and not waited for.
         model.Before[3] = async () =>
         {
             var conversation = (await BrowserHub.ForAsync(await browser.Started.Task)).Conversations[0];
-            await conversation.OpenTabAsync(PageTests.Address("<title>Two</title><script>setTimeout(()=>confirm('Leave?'),50)</script>"));
-            await Task.Delay(500);
+            var asks = await conversation.OpenTabAsync(PageTests.Address("<title>Two</title><script>setTimeout(()=>confirm('Leave?'),50)</script>"));
+            await asks.Dialog.WaitAsync(TimeSpan.FromSeconds(20));
         };
 
         var agent = new AgentConfig { Name = "browser", MaxAgenticIterations = 12 }.WithToolHarness<BrowserToolHarness>().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
