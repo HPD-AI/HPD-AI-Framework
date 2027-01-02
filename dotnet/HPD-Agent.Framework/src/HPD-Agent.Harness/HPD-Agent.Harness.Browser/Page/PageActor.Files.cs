@@ -21,7 +21,8 @@ internal sealed partial class PageActor
     private Task GiveAsync(StepValues values, string frame, string? session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         values["frame"] = frame;
-        values["files"] = JsonSerializer.SerializeToElement(new JsonArray([.. paths.Select(static p => (JsonNode)p)]), BrowserJson.Default.JsonArray);
+        // A browser of Windows takes its own paths only.
+        values["files"] = JsonSerializer.SerializeToElement(new JsonArray([.. paths.Select(static p => (JsonNode)(p.Length > 2 && p[1] == ':' && p[2] == '\\' ? p.Replace('/', '\\') : p))]), BrowserJson.Default.JsonArray);
         if (Protocol == BrowserProtocol.Cdp) values["session"] = session;
         Sent = true;
         return RunAsync(BrowserAction.Upload, values, cancellationToken);

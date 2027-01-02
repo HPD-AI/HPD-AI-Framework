@@ -85,6 +85,47 @@ public sealed class AgentTests(ITestOutputHelper output)
         Answer(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("Leave?");
     }
 
+    /// <summary>It works in two browsers, and each name it is told is of one thing only.</summary>
+    [SkippableFact]
+    public async Task An_agent_has_two_browsers()
+    {
+        var (chrome, firefox) = (System.Environment.GetEnvironmentVariable("HPD_TEST_CHROME_HEADLESS_SHELL"), System.Environment.GetEnvironmentVariable("HPD_TEST_FIREFOX"));
+        Skip.If(string.IsNullOrEmpty(chrome) || string.IsNullOrEmpty(firefox) || OperatingSystem.IsWindows(), "it takes two browsers");
+        static string Page(string title) => PageTests.Address($"<title>{title}</title><button onclick=\"document.title='pressed in {title}'\">Go</button>");
+        static string Open(string title, string? browser) => $$"""{"step":"navigate","tab":"new","to":"{{Page(title)}}"{{(browser is null ? "" : $",\"browser\":\"{browser}\"")}}}""";
+        var model = new Script(
+            $$"""{"steps":[{{Open("One", null)}}]}""",
+            $$"""{"steps":[{{Open("Two", "firefox")}}]}""",
+            """{"steps":[{"step":"click","on":{"ref":"b1"}}]}""",
+            """{"steps":[{"step":"click","on":{"ref":"b2"}}]}""",
+            """{"look":{"action":"tree","tab":"t1"}}""",
+            """{"steps":[{"step":"click","tab":"t1","on":{"name":"Go"}},{"step":"click","tab":"t2","on":{"name":"Go"}}]}""",
+            $$"""{"steps":[{{Open("Three", "opera")}}]}""",
+            """{"labels":false}""");
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
+        environment.Services["chrome"] = new ChromeBrowser { Path = chrome };
+        environment.Services["firefox"] = new FirefoxBrowser { Path = firefox };
+        var agent = new AgentConfig { Name = "browser", MaxAgenticIterations = 20 }.WithToolHarness<BrowserToolHarness>().UseEnvironment(static e => e.Services("chrome", "firefox")).WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass).AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+        foreach (var said in model.Results) output.WriteLine(said);
+
+        JsonElement Result(int i) => JsonDocument.Parse(model.Results[i]).RootElement;
+        static string PageOf(JsonElement e) => $"{e.GetProperty("tab").GetString()} {e.GetProperty("browser").GetString()} {e.GetProperty("title").GetString()}";
+        PageOf(Result(0).GetProperty("page")).Should().Be("t1 chrome One");
+        PageOf(Result(1).GetProperty("page")).Should().Be("t2 firefox Two");
+        PageOf(Result(1).GetProperty("tabs")[0]).Should().Be("t1 chrome One");
+        Result(1).GetProperty("view").GetString().Should().Contain("b2 button");
+        // By its name alone the thing says which browser it is in.
+        PageOf(Result(2).GetProperty("page")).Should().Be("t1 chrome pressed in One");
+        PageOf(Result(3).GetProperty("page")).Should().Be("t2 firefox pressed in Two");
+        PageOf(Result(4).GetProperty("page")).Should().Be("t1 chrome pressed in One");
+        Result(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("works in one browser");
+        Result(6).GetProperty("error").GetProperty("hint").GetString().Should().Be("There are \"chrome\", \"firefox\".");
+        PageOf(Result(7).GetProperty("page")).Should().Be("t1 chrome pressed in One", "it was the last that was looked at");
+    }
+
     /// <summary>It gives a page a file of its folder, and has what the page gives in its folder afterwards.</summary>
     [SkippableTheory]
     [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]

@@ -43,7 +43,7 @@ public sealed partial class BrowserToolHarness
         if (steps.Count == 0 || StepChecks.Of(steps).Count > 0) return await new BrowserActor(null!, new()).RunAsync(steps, cancellationToken).ConfigureAwait(false);
         var settings = _config.For(context);
         var (allowed, invalid) = settings.Opened();
-        var (conversation, error) = invalid is null ? await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false) : (null, invalid);
+        var (conversation, error) = invalid is null ? await OpenAsync(context, settings, ([.. steps.OfType<NavigateStep>().Select(static s => s.Browser).OfType<string>().Distinct()], NamesIn(steps, BrowserJson.Default.IReadOnlyListBrowserStep)), cancellationToken).ConfigureAwait(false) : (null, invalid);
         if (conversation is null) return new() { Ok = false, Error = error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] };
         // Before its first tab is opened, as far as it goes: a tab can download from the start.
         var folders = allowed(AccessClass.Files) && context.Environment.Files is { } files ? new AgentFolders(files, settings.Downloads) : null;
@@ -54,6 +54,7 @@ public sealed partial class BrowserToolHarness
             PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true, Allowed = allowed,
             Pictures = allowed(AccessClass.Capture) && await BlindAsync(context, cancellationToken).ConfigureAwait(false) is null ? settings.KeepScreenshots : null,
             Keep = await conversation.LoginAsync(static () => Task.FromResult<BrowserLogin?>(null)).ConfigureAwait(false) is { } login ? login.KeepAsync : null,
+            HandOver = settings.OfferHandOver ? (request, token) => context.RequestAsync<BrowserHandOverRequestEvent, BrowserHandOverResponseEvent>(request, token) : null,
             Folders = folders, Secrets = settings.Secrets.IsDefaultOrEmpty ? null : new(settings.Secrets, context.Services?.GetService(typeof(HPD.Agent.Secrets.ISecretResolver)) as HPD.Agent.Secrets.ISecretResolver),
             Ask = async (sending, token) =>
             {
@@ -97,24 +98,56 @@ public sealed partial class BrowserToolHarness
         ArgumentNullException.ThrowIfNull(look);
         // Without a browser a mistake is said all the same.
         if (StepChecks.Of(look) is { } wrong) return new() { Ok = false, Error = wrong };
-        var (conversation, error) = await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false);
+        var (conversation, error) = await OpenAsync(context, _config.For(context), ([], NamesIn(look, BrowserJson.Default.BrowserLook)), cancellationToken).ConfigureAwait(false);
         return conversation is null ? new() { Ok = false, Error = error } : await BrowserObserver.RunAsync(conversation, look, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Which of several browsers: the one that is named, or has the tab, thing or picture that is, or was last worked with, or is the first.</summary>
+    private static (string? Name, BrowserError? Error) Meant(string[] names, IReadOnlyList<(BrowserHub Hub, BrowserConversation Conversation)> used, (IReadOnlyList<string> Browsers, IReadOnlyList<string> Names) where)
+    {
+        if (where.Browsers.FirstOrDefault(b => !names.Contains(b)) is { } asked) return (null, new(Refusal.InvalidStep.Token(), $"There is no browser \"{asked}\".", $"There are {string.Join(", ", names.Select(static n => $"\"{n}\""))}."));
+        var has = used.Where(static u => u.Conversation.BrowserName is not null).Select(static u => u.Conversation).ToArray();
+        var found = where.Names.Select(n => has.FirstOrDefault(c => c.TabsEver.Any(t => t.Name == n) || c.Pictures.Find(n) is not null || n.StartsWith('b') && c.PlaceOf(n) is not null)?.BrowserName).OfType<string>().Concat(where.Browsers).Distinct().ToArray();
+        if (found.Length > 1) return (null, new(Refusal.InvalidStep.Token(), $"These steps are for {string.Join(" and ", found)}, and a call works in one browser.", "Make a call for each."));
+        return (found.FirstOrDefault() ?? has.MaxBy(static c => c.Used)?.BrowserName ?? names[0], null);
+    }
+
+    /// <summary>The names in a call, of tabs, things and pictures.</summary>
+    private static IReadOnlyList<string> NamesIn<T>(T call, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) =>
+        [.. Names().Matches(JsonSerializer.Serialize(call, type)).Select(static m => m.Groups[1].Value).Distinct()];
+
+    [System.Text.RegularExpressions.GeneratedRegex("\"(?:tab|ref|capture)\":\"((?:t|b|cap-)[0-9]{1,7})\"")]
+    private static partial System.Text.RegularExpressions.Regex Names();
+
     /// <summary>What this thread has of the agent's browser, which starts when it is first used, or why there is none.</summary>
-    private static async Task<(BrowserConversation? Conversation, BrowserError? Error)> OpenAsync(FunctionExecutionContext context, BrowserHarnessConfig settings, CancellationToken cancellationToken)
+    private static async Task<(BrowserConversation? Conversation, BrowserError? Error)> OpenAsync(FunctionExecutionContext context, BrowserHarnessConfig settings, (IReadOnlyList<string> Browsers, IReadOnlyList<string> Names) where, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         try
         {
-            var hub = await BrowserHub.ForAsync(await context.Environment.OpenServiceAsync<IBrowser>(cancellationToken: cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-            var conversation = await hub.ConversationAsync(new(context.SessionId, context.ThreadId, context.AgentId), context.GetAgentResource<BrowserTabs>()?.From ?? 1, cancellationToken).ConfigureAwait(false);
-            if (context.GetAgentResource<BrowserTabs>() is { } tabs) conversation.Pictures.Next = Math.Max(conversation.Pictures.Next, tabs.FromPicture);
-            if (settings.Login is { Length: > 0 } name)
+            var key = new ConversationKey(context.SessionId, context.ThreadId, context.AgentId);
+            var names = context.Environment.Services.Where(static s => s.Type.IsAssignableTo(typeof(IBrowser))).Select(static s => s.Name).ToArray();
+            string? name = null;
+            var used = BrowserHub.Of(key);
+            if (names.Length > 1)
+            {
+                var (meant, unclear) = Meant(names, used, where);
+                if (unclear is not null) return (null, unclear);
+                name = meant;
+            }
+
+            var hub = await BrowserHub.ForAsync(await context.Environment.OpenServiceAsync<IBrowser>(name, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            var conversation = await hub.ConversationAsync(key, context.GetAgentResource<BrowserTabs>()?.From ?? 1, cancellationToken).ConfigureAwait(false);
+            var others = used.Select(static u => u.Conversation).Where(c => c != conversation).ToArray();
+            // A new one goes on where the others are.
+            if (others.Length > 0 && conversation.Numbers != others[0].Numbers) conversation.Numbers = others[0].Numbers;
+            (conversation.BrowserName, conversation.Beside, conversation.Used) = (name, others, System.Diagnostics.Stopwatch.GetTimestamp());
+            if (context.GetAgentResource<BrowserTabs>() is { } tabs) conversation.Numbers.Picture = Math.Max(conversation.Numbers.Picture, tabs.FromPicture);
+            if (settings.Login is { Length: > 0 } kept)
             {
                 var store = context.Services?.GetService(typeof(HPD.Agent.Secrets.ISecretStore)) as HPD.Agent.Secrets.ISecretStore;
                 if (store is null) return (null, new("invalid_settings", "browser.login needs a place to keep it.", "Register an ISecretStore in the application's services, and give it to the runtime with AddSecretResolver too."));
-                await conversation.LoginAsync(async () => { var login = new BrowserLogin(conversation, name, store); await login.BeginAsync(CancellationToken.None).ConfigureAwait(false); return login; }).WaitAsync(cancellationToken).ConfigureAwait(false);
+                await conversation.LoginAsync(async () => { var login = new BrowserLogin(conversation, kept, store); await login.BeginAsync(CancellationToken.None).ConfigureAwait(false); return login; }).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
             return (conversation, null);
         }
@@ -142,7 +175,7 @@ public sealed partial class BrowserToolHarness
         if (invalid is not null) return Refused(invalid);
         if (!allowed(AccessClass.Capture)) return Refused(new(Refusal.PolicyDenied.Token(), "Pictures are not allowed here.", "BrowserObserve reads the same page as text."));
         if (await BlindAsync(context, cancellationToken).ConfigureAwait(false) is { } blind) return Refused(blind);
-        var (conversation, error) = await OpenAsync(context, _config.For(context), cancellationToken).ConfigureAwait(false);
+        var (conversation, error) = await OpenAsync(context, settings, ([], [.. new[] { tab, on?.Ref, on?.Capture }.OfType<string>()]), cancellationToken).ConfigureAwait(false);
         if (conversation is null) return Refused(error!);
         var taken = await BrowserCapturer.RunAsync(conversation, tab, on, whole, labels, settings.KeepScreenshots, cancellationToken).ConfigureAwait(false);
         var text = new TextContent(JsonSerializer.Serialize(taken.Result, Plain.BrowserCaptureResult));

@@ -1,0 +1,7 @@
+<!doctype html><html lang=en><meta charset=utf-8><title>Volta Water</title><style>body{font:16px sans-serif;margin:20px}label{display:block;margin:8px 0}li{margin:8px 0}</style><h1>Volta Water</h1><div id=m></div><p role=status id=s></p>
+<script>
+const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function door(){m.innerHTML='<form><label>User <input name=user autocomplete=username></label><label>Password <input name=password type=password></label><button>Sign in</button></form>';m.firstChild.onsubmit=async e=>{e.preventDefault();const r=await(await fetch('/signin',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))})).json();if(r.error)s.textContent=r.error;else{s.textContent='';list()}}}
+function list(){m.innerHTML='<h2>Your invoices</h2><ul></ul><button>Older ones</button>';let y=2027,n=1;const more=()=>{for(let i=0;i<6;i++){if(--n<0){n=11;y--}const l=document.createElement('li');l.innerHTML=`${months[n]} ${y} <a href="/invoice?month=${y}-${String(n+1).padStart(2,'0')}">Download</a>`;m.querySelector('ul').append(l)}if(y<2026)m.querySelector('button').remove()};n=1;more();m.querySelector('button').onclick=more}
+door();
+</script>

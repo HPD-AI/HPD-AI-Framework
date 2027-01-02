@@ -20,9 +20,6 @@ internal sealed class BrowserPictures
     private const int Most = 30;
     private readonly List<TakenPicture> _all = [];
 
-    /// <summary>The next one's number.</summary>
-    public int Next { get; set; } = 1;
-
     public TakenPicture? Find(string name) { lock (_all) return _all.Find(p => p.Name == name); }
 
     /// <exception cref="BrowserException">There is none, or the page has gone elsewhere since.</exception>
@@ -105,7 +102,7 @@ internal static class BrowserCapturer
             return new(Answer(new(same.Name, same.Width, same.Height, calm, what)));
         }
 
-        var picture = new TakenPicture($"cap-{conversation.Pictures.Next++}", tab, tab.Moves.Documents, part, width, height, of, hash);
+        var picture = new TakenPicture($"cap-{conversation.Numbers.Picture++}", tab, tab.Moves.Documents, part, width, height, of, hash);
         await actor.RememberAsync(picture.Name, part, cancellationToken).ConfigureAwait(false);
         conversation.Pictures.Add(picture);
         // Each can be put into a step as it is.

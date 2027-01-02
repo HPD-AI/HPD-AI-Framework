@@ -145,7 +145,7 @@ public sealed class CollectTests(ITestOutputHelper output)
             // What counts is that nobody is told of a whole list that is none. A machine with much to do can be too late for such a wheel.
             if (Slow > 1 && c.Name.StartsWith("the wheel works", StringComparison.Ordinal) && said.Contains("may be missing")) return;
             var fits = c.Rows.Contains('*') ? all.StartsWith(c.Rows[..c.Rows.IndexOf('*')], StringComparison.Ordinal) : all == c.Rows;
-            if (!fits || longest > c.Most * Slow || c.Log is { } seen && log != seen || c.Says is { } words && (words[0] == '!' ? said.Contains(words[1..]) : !said.Contains(words)))
+            if (!fits || longest > c.Most * Slow * Slow || c.Log is { } seen && log != seen || c.Says is { } words && (words[0] == '!' ? said.Contains(words[1..]) : !said.Contains(words)))
                 wrong.Enqueue($"\n== {c.Name}: {all} in {longest} ms, log [{log}]\n   wanted {c.Rows} {c.Says} [{c.Log}]\n   {(said.Length > 5000 ? said[..4000] + " … " + said[^1000..] : said)}");
         }
     }

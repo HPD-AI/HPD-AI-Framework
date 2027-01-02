@@ -57,11 +57,14 @@ var report = await RunEvals.ExecuteAsync(
         {
             var task = tasks.Single(t => t.Name == evalCase.Name);
             var run = runs[task.Name] = new TaskRun(task, sites.StoredBy(task.Host));
-            var environment = new LocalEnvironment { Internet = SandboxInternet.Only(task.Host) };
+            var folder = Directory.CreateTempSubdirectory("hpd-agent-tasks-").FullName;
+            await File.WriteAllTextAsync(Path.Combine(folder, "receipt.txt"), "Coach KN-2207, 84 cedis", ct);
+            var environment = new LocalEnvironment(folder) { Internet = SandboxInternet.Only(task.Host) };
             environment.Services["browser"] = firefox is not null ? new FirefoxBrowser { Path = firefox } : new ChromeBrowser { Path = chrome };
-            var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }.WithDeepSeek(model: model).WithReasoning(reasoning).WithInstructions(Instructions).WithToolHarness<BrowserToolHarness>();
+            var agent = new AgentConfig { Name = "operator", MaxAgenticIterations = turns }.WithDeepSeek(model: model).WithReasoning(reasoning).WithInstructions(Instructions).UseEnvironment(static e => e.Files())
+                .WithToolHarness<BrowserToolHarness>(o => o.Configure(new BrowserHarnessConfig { Allow = ["page", "capture", "files"], Secrets = [new("water", "water:Password", [$"http://{task.Host}"])] }));
             if (full) agent = agent.WithToolInputs(static t => t.Use(InputSchemaMode.Full, "BrowserAct", "BrowserObserve", "BrowserCapture"));
-            var runtime = await new AgentRuntimeBuilder().WithPermissions().WithEnvironment(environment).AddAgent("operator", agent).BuildAsync(ct);
+            var runtime = await new AgentRuntimeBuilder().AddSecretResolver(new OnePassword()).WithPermissions().WithEnvironment(environment).AddAgent("operator", agent).BuildAsync(ct);
             var (calls, clock) = (run.Calls, System.Diagnostics.Stopwatch.StartNew());
             void Note(string what) { lock (calls) calls.AppendLine(CultureInfo.InvariantCulture, $"[{clock.Elapsed.TotalSeconds:0.0}]\n{what}"); }
             runtime.Subscribe<ToolCallEndEvent>(e => Note($"-> {e.Name} {e.ArgsJson}"));
@@ -72,7 +75,7 @@ var report = await RunEvals.ExecuteAsync(
                 Note($"?? {e.Reason} {e.Arguments}");
                 _ = runtime.RunAsync(new RespondInputEvent { Response = e.Answer(task.Denied is null, task.Denied) with { SessionId = e.SessionId, ThreadId = e.ThreadId, ThreadExecutionId = e.ThreadExecutionId } });
             });
-            return new EvalEnvironment { Agent = runtime, Input = run.Ask, Evaluators = [run.Oracle], Cleanup = async () => await runtime.DisposeAsync() };
+            return new EvalEnvironment { Agent = runtime, Input = run.Ask, Evaluators = [run.Oracle], Cleanup = async () => { await runtime.DisposeAsync(); Directory.Delete(folder, true); } };
         },
         OnCaseComplete = (evalCase, one) =>
         {
@@ -93,3 +96,9 @@ var report = await RunEvals.ExecuteAsync(
 foreach (var failure in report.Failures) Console.WriteLine($"{failure.CaseName,-12} NO     {failure.Kind}: {failure.ErrorMessage.ReplaceLineEndings(" ")}");
 Console.WriteLine($"{right}/{tasks.Length} right");
 return right == tasks.Length ? 0 : 1;
+
+internal sealed class OnePassword : HPD.Agent.Secrets.ISecretResolver
+{
+    public ValueTask<HPD.Agent.Secrets.ResolvedSecret?> ResolveAsync(string key, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult<HPD.Agent.Secrets.ResolvedSecret?>(key == "water:Password" ? new() { Value = Tasks.Password, Source = "tasks" } : null);
+}

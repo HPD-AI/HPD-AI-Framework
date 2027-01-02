@@ -97,6 +97,15 @@ internal sealed class BrowserHub
 
     internal static readonly TimeSpan Idle = TimeSpan.FromMinutes(30);
 
+    /// <summary>What an agent has in each browser that it used in this thread.</summary>
+    public static IReadOnlyList<(BrowserHub Hub, BrowserConversation Conversation)> Of(ConversationKey key)
+    {
+        List<(BrowserHub, BrowserConversation)> all = [];
+        foreach (var (_, hub) in Hubs)
+            lock (hub._kept) if (hub.Client.End is null && hub._kept.TryGetValue(key, out var kept) && kept.Conversation is { IsCompletedSuccessfully: true, Result: var has }) all.Add((hub, has));
+        return all;
+    }
+
     /// <summary>What an agent has of this browser in a thread, for as long as it is used. It stays between its turns.</summary>
     /// <param name="from">The first number for an element: the thread may show lower ones, of a browser that is gone.</param>
     public async Task<BrowserConversation> ConversationAsync(ConversationKey key, int from, CancellationToken cancellationToken = default)
@@ -203,6 +212,13 @@ internal sealed class BrowserHub
                     break;
                 case BrowserEvent.DialogClosed when Whose() is { } answered:
                     answered.Asks(null);
+                    break;
+                // A page of the browser's own, such as the one Edge opens beside a download: it is no page's doing, and nobody is to be taken there.
+                case BrowserEvent.DocumentChanged when m.Params.TryGetProperty("frame", out var shown) && shown.TryGetProperty("url", out var its) && its.GetString() is { } own
+                    && (own.StartsWith("edge://", StringComparison.Ordinal) || own.StartsWith("chrome://", StringComparison.Ordinal) && !own.StartsWith("chrome://new", StringComparison.Ordinal)) && Tab(shown.GetProperty("id").GetString()!) is { Conversation: not null } theirs:
+                    theirs.Own = true;
+                    Remove(theirs, "it was the browser's own");
+                    _ = Client.SendAsync("Target.closeTarget", System.Text.Encoding.UTF8.GetBytes($"{{\"targetId\":{JsonSerializer.Serialize(theirs.Id)}}}")).ContinueWith(static t => t.Exception, TaskScheduler.Default);
                     break;
                 case BrowserEvent.NavigationStarted or BrowserEvent.DocumentChanged or BrowserEvent.PlaceChanged or BrowserEvent.NavigationFailed or BrowserEvent.NavigationAborted or BrowserEvent.Readable or BrowserEvent.Loaded
                     when Tab(Text("frameId") ?? Frame() ?? "") is { } moving:
@@ -370,6 +386,12 @@ internal sealed class BrowserTab(string id, string? session)
     /// <summary>The rows that were last collected in it, for who goes on with them.</summary>
     public Collection? Collected { get; set; }
 
+    /// <summary>It showed something of the browser's own, and is gone. Nobody is told of it.</summary>
+    public volatile bool Own;
+
+    /// <summary>The button that a person holds down in it.</summary>
+    public string? Pressed { get; set; }
+
     /// <summary>Nothing it asks for leaves the browser.</summary>
     public volatile bool Empty;
 
@@ -440,6 +462,15 @@ internal sealed record RefPlace(string Tab, PagePlace Place);
 /// <summary>One agent's work in one thread: its cookies, storage and tabs are its alone.</summary>
 internal readonly record struct ConversationKey(string? SessionId, string? ThreadId, string? AgentId);
 
+/// <summary>The last numbers that were given.</summary>
+internal sealed class Numbers
+{
+    public int Ref { get; set; } = 1;
+    public int Tab { get; set; }
+    public int Picture { get; set; } = 1;
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+}
+
 /// <summary>What one conversation has of a browser: a context of its own, and the tabs in it. It can name no other.</summary>
 internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDisposable
 {
@@ -449,13 +480,17 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public string Id => id;
     public BrowserHub Hub => hub;
 
+    /// <summary>A person has it: until they give it back, the agent sees nothing of it.</summary>
+    public volatile bool HandedOver;
+
     private Task<BrowserLogin?>? _login;
 
     /// <summary>Its kept login, put in place by whoever asks first, before a page is opened.</summary>
     public Task<BrowserLogin?> LoginAsync(Func<Task<BrowserLogin?>> begin) { lock (_tabs) return _login is null or { IsFaulted: true } or { IsCanceled: true } ? _login = begin() : _login; }
 
     /// <summary>The tabs until now were nobody's: the next one is the first.</summary>
-    public void BeginAnew() { lock (_tabs) _named = 0; _tabs.Clear(); Told.Clear(); _current = null; }
+    /// <param name="named">The number of the last one that was somebody's.</param>
+    public void BeginAnew(int named) { lock (Numbers) Numbers.Tab = named; _tabs.Clear(); Told.Clear(); _current = null; }
 
     /// <summary>The secrets its pages were given, which are told to nobody.</summary>
     public Blanks Blanks { get; } = new();
@@ -470,10 +505,27 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public SendingGate Sending => field ?? Interlocked.CompareExchange(ref field, new(hub, this), null) ?? field;
 
     /// <summary>The next number for an element. Each is given once, whichever tab, frame or page it is of.</summary>
-    public int NextRef { get; set; } = 1;
+    public int NextRef { get => Numbers.Ref; set => Numbers.Ref = value; }
+
+    /// <summary>What names are made of. The browsers that an agent has in one thread share them, so that a name is of one thing only.</summary>
+    public Numbers Numbers { get; internal set; } = new();
+
+    /// <summary>What the agent calls this browser; null when it has no other.</summary>
+    public string? BrowserName { get; set; }
+
+    /// <summary>What it has in other browsers.</summary>
+    public IReadOnlyList<BrowserConversation> Beside { get; set; } = [];
+
+    /// <summary>When it was last worked with, to tell which browser is meant when nobody says.</summary>
+    public long Used { get; set; }
+
+    /// <summary>The other open tabs, those in other browsers too.</summary>
+    public IReadOnlyList<PageState>? Others(BrowserTab? but) =>
+        Beside.Append(this).SelectMany(static c => c.Tabs.Select(t => (Tab: t, c.BrowserName))).Where(t => t.Tab != but).OrderBy(static t => t.Tab.Number).Select(static t => (t.Tab.Seen ?? new PageState(t.Tab.Name, "", "")) with { Browser = t.BrowserName }).ToArray()
+            is { Length: > 0 } others ? others : null;
 
     /// <summary>Held while a page numbers its elements.</summary>
-    public SemaphoreSlim Numbering { get; } = new(1, 1);
+    public SemaphoreSlim Numbering => Numbers.Gate;
 
     // Sorted by the first number: they are given one after the other.
     private readonly List<(int From, int To, RefPlace Place)> _numbered = [];
@@ -501,8 +553,6 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
 
     /// <summary>With those that are closed.</summary>
     public IEnumerable<BrowserTab> TabsEver => _tabs.Values;
-
-    private int _named;
 
     /// <summary>Whether the browser runs on a Mac; null until somebody asked.</summary>
     public bool? Mac { get; set; }
@@ -533,7 +583,7 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     internal void Add(BrowserTab tab)
     {
         // It is told of by the event, and by whoever opened it.
-        lock (_tabs) if (tab.Number == 0) tab.Number = ++_named;
+        lock (Numbers) if (tab.Number == 0) tab.Number = ++Numbers.Tab;
         tab.Conversation = this;
         _tabs[tab.Id] = tab;
     }

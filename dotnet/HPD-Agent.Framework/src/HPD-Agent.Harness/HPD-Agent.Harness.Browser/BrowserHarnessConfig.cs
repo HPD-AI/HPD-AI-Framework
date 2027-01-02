@@ -36,6 +36,11 @@ public sealed partial record BrowserHarnessConfig
     /// </summary>
     public partial string Downloads { get; init; } = "downloads";
 
+    /// <summary>
+    /// Whether the agent can give its page to a person, for a captcha or a second factor. Only for a host that answers <see cref="BrowserHandOverRequestEvent"/> and shows the page: without one the agent would wait for nobody.
+    /// </summary>
+    [RunConfig(Combine.Replace)] public partial bool OfferHandOver { get; init; }
+
     /// <summary>How many pictures stay in what the model is sent: from this many up to twice as many less one, then the oldest are left out in one step.</summary>
     public partial int KeepScreenshots { get; init; } = 10;
 

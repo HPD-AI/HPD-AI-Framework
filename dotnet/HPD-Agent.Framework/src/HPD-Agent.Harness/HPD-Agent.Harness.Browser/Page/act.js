@@ -219,6 +219,8 @@
       typing.strayed ||= t; stop(ev);
     }, true);
   function types({ from, on }) { kit.begin(from); typing = { e: byRef(on), strayed: null, at: performance.now() }; return { at: location.href, next: kit.next() }; }
+  /** Whether what has the keyboard is for something that is a person's own: a password, a code, a card. */
+  function theirs({ from }) { kit.begin(from); const e = active(); return { theirs: !!e && (holds(e) === null || is(e, '[autocomplete~="one-time-code" i], [autocomplete*="password" i], [autocomplete*="cc-" i]')), next: kit.next() }; }
   /** What the site has stored here. A page without a site of its own has nothing, and may not ask. */
   function stored({ from }) {
     kit.begin(from); const out = { next: kit.next() };
@@ -400,5 +402,5 @@
   }
   const done = () => { acting = false; return { next: kit.next() }; };
 
-  return { told, same, arm, disarm, types, typed, here, stored, store, lists, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
+  return { told, same, arm, disarm, types, typed, here, stored, store, theirs, lists, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
 }

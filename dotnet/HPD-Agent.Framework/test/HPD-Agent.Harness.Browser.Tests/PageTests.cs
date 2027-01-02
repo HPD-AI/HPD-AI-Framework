@@ -181,7 +181,10 @@ public sealed class PageTests(ITestOutputHelper output)
         var hub = await BrowserHub.ForAsync(browser);
         await using var conversation = await hub.OpenConversationAsync();
 
-        var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(Address(Shop)));
+        // First it has to be there, with its frames: each look numbers what it sees, and what is there only for a moment too.
+        var tab = await conversation.OpenTabAsync(Address(Shop));
+        for (var i = 0; i < 500 && !tab.Moves.Loaded; i++) await Task.Delay(20);
+        var reader = new PageReader(hub, conversation, tab);
         var view = await UntilAsync(reader, v => !v.Loading && v.Lines.Count >= Whole.Split('\n').Length);
         output.WriteLine(view.Text);
         view.Text.Should().Be(Whole);

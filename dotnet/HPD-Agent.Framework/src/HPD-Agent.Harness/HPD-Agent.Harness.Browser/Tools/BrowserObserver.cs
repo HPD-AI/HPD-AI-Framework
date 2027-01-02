@@ -19,6 +19,7 @@ internal static class BrowserObserver
         BrowserTab? tab = null;
         try
         {
+            if (conversation.HandedOver) throw new BrowserException(Refusal.PolicyDenied, "A person has the browser now.") { Hint = "Wait until they give it back." };
             tab = conversation.TabNamed(look.Tab);
             reader = new PageReader(conversation.Hub, conversation, tab);
             var result = look switch
@@ -31,13 +32,10 @@ internal static class BrowserObserver
                 _ => throw new ArgumentOutOfRangeException(nameof(look)),
             };
             await reader.ToldAsync(result.Got?.GetRawText() ?? "", cancellationToken).ConfigureAwait(false);
-            return result with { Page = reader.State, Tabs = Others(conversation, tab) };
+            return result with { Page = reader.State, Tabs = conversation.Others(tab) };
         }
-        catch (BrowserException e) { return new() { Ok = false, Error = e.Error, Page = reader?.State, Tabs = Others(conversation, tab) }; }
+        catch (BrowserException e) { return new() { Ok = false, Error = e.Error, Page = reader?.State, Tabs = conversation.Others(tab) }; }
     }
-
-    private static IReadOnlyList<PageState>? Others(BrowserConversation conversation, BrowserTab? but) =>
-        conversation.Tabs.Where(t => t != but).OrderBy(static t => t.Number).Select(static t => t.Seen ?? new PageState(t.Name, "", "")).ToArray() is { Length: > 0 } others ? others : null;
 
     private static async Task<BrowserLookResult> TreeAsync(PageReader reader, BrowserTab tab, TreeLook look, CancellationToken cancellationToken)
     {

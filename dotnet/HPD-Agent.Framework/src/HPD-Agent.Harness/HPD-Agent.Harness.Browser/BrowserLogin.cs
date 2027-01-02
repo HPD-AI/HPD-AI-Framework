@@ -55,6 +55,7 @@ internal sealed class BrowserLogin(BrowserConversation conversation, string name
     /// <summary>Only a page of a site can store something for it. So each gets an empty one, which never leaves the browser.</summary>
     private async Task RestoreAsync(CancellationToken cancellationToken)
     {
+        var named = conversation.Numbers.Tab;
         var tab = await conversation.OpenTabAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         tab.Empty = true;
         var intercept = "";
@@ -78,7 +79,7 @@ internal sealed class BrowserLogin(BrowserConversation conversation, string name
             if (intercept.Length > 0) await SendAsync("network.removeIntercept", new() { ["intercept"] = intercept }, cancellationToken: CancellationToken.None).ConfigureAwait(false);
             await new PageActor(conversation.Hub, conversation, tab).CloseAsync(CancellationToken.None).ConfigureAwait(false);
             for (var i = 0; i < 100 && !tab.Closed; i++) await Task.Delay(20, CancellationToken.None).ConfigureAwait(false);
-            conversation.BeginAnew();
+            conversation.BeginAnew(named);
         }
     }
 

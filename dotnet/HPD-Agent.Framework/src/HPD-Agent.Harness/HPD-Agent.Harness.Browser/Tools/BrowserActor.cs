@@ -19,6 +19,9 @@ internal sealed record ActOptions
     /// <summary>Asks before a page sends something because of a step. Null: nobody is asked.</summary>
     public Func<BrowserSending, CancellationToken, Task<SendingAnswer>>? Ask { get; init; }
 
+    /// <summary>Gives the page to a person, and comes back when they are done; null when nobody is there who can see it.</summary>
+    public Func<BrowserHandOverRequestEvent, CancellationToken, Task<BrowserHandOverResponseEvent>>? HandOver { get; init; }
+
     /// <summary>Keeps the login as it is now, and gives what there is to say of it.</summary>
     public Func<CancellationToken, Task<string?>>? Keep { get; init; }
 
@@ -115,6 +118,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         foreach (var tab in conversation.Told.Where(static t => t.Closed).ToArray())
         {
             conversation.Told.Remove(tab);
+            if (tab.Own) continue;
             _notes.Add(new(NoteKinds.TabClosed, $"{tab.Name} {(tab.Crashed ? "crashed" : "was closed by its page")}{(conversation.Current is { } now ? $", and the steps go on in {now.Name}" : "")}."));
         }
     }
@@ -127,8 +131,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         if (current is not null && current != _silent)
             try { await Actor(current).WhereAsync(cancellationToken).ConfigureAwait(false); }
             catch (BrowserException) { /* a dialog holds it, or it is on its way: where it was last */ }
-        var others = conversation.Tabs.Where(t => t != current).OrderBy(static t => t.Number).Select(static t => t.Seen ?? new PageState(t.Name, "", "")).ToArray();
-        return (current is null ? null : current.Seen ?? new PageState(current.Name, "", ""), others.Length > 0 ? others : null);
+        return (current is null ? null : current.Seen ?? new PageState(current.Name, "", ""), conversation.Others(current));
     }
 
     /// <summary>What the tab shows, as far as it is new to the agent. After a refusal too, so that nobody has to look.</summary>
@@ -258,6 +261,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
                 DragStep s => await DragAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 ScrollStep s => await ScrollAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 WaitStep s => await WaitAsync(actor, s, cancellationToken).ConfigureAwait(false),
+                HandOverStep s => await HandOverAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 ScriptStep s => await ScriptAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 RawStep s => await SendAsync(actor, s, cancellationToken).ConfigureAwait(false),
                 _ => throw new BrowserException(Refusal.ActionUnsupported, "This is not built yet."),
@@ -309,6 +313,9 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         if (came.Passed is { } passed && !conversation.Told.Contains(passed)) _notes.Add(new(NoteKinds.TabClosed, $"The page opened {passed.Name}, which was closed by its page again."));
         if (came.Opened is { } opened)
         {
+            // One that nobody says he opened may be the browser's own, which is known when it shows something.
+            for (var i = 0; i < 50 && opened.OpenedBy is null && opened is { Closed: false, Moves.Documents: 0 }; i++) await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+            if (opened.Own) { conversation.Current = tab; return came with { Opened = null }; }
             conversation.Current = opened;
             _notes.Add(new(NoteKinds.TabOpened, $"The page opened {opened.Name}, and the steps go on there."));
             // From here on the agent knows of it, and is told when it goes, even in the same call.

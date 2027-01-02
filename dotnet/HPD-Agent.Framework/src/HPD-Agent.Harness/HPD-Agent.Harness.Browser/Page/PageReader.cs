@@ -514,7 +514,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
                 if (NotOpened is not null) address = "";
                 Tab.Address = address;
                 Tab.Seen = State = new(Tab.Name, address.StartsWith("data:", StringComparison.Ordinal) && address.Length > 60 ? address[..60] + "…" : address, Text(page, "title")!,
-                    Math.Round(page.GetProperty("y").GetInt32() / height + 1, 1), Math.Round(high.GetInt32() / height, 1));
+                    Math.Round(page.GetProperty("y").GetInt32() / height + 1, 1), Math.Round(high.GetInt32() / height, 1)) { Browser = conversation.BrowserName };
             }
             conversation.Numbered(from, page.GetProperty("next").GetInt32(), new(Tab.Id, place with { Session = session }));
             return (page, values);

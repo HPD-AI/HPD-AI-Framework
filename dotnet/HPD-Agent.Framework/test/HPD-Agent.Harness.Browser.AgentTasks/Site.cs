@@ -67,6 +67,13 @@ internal sealed class Sites : IAsyncDisposable
                 lock (stored) foreach (var (key, value) in stored.SelectMany(static s => s!.AsObject())) if (account.ContainsKey(key)) account[key] = value?.DeepClone();
                 return ("200 OK", json, account.ToJsonString());
             }
+            if (at.AbsolutePath == "/invoice")
+            {
+                var month = at.Query[7..];
+                var seen = StoredBy(at.Host);
+                lock (seen) seen.Add(new JsonObject { ["at"] = "/invoice", ["month"] = month });
+                return ("200 OK", $"application/pdf\r\nContent-Disposition: attachment; filename=\"{month}.pdf\"\r\nX-Of", "%PDF-1.4 an invoice");
+            }
             var file = Path.Combine(AppContext.BaseDirectory, "sites", $"{name}.html");
             return at.AbsolutePath == "/" && File.Exists(file) ? ("200 OK", "text/html", File.ReadAllText(file)) : ("404 Not Found", "text/html", "<title>Not found</title><h1>There is no such page</h1><a href=/>Home</a>");
         }
@@ -76,6 +83,7 @@ internal sealed class Sites : IAsyncDisposable
         string? wrong = at.AbsolutePath switch
         {
             "/order" when new[] { "name", "street", "city", "country", "phone" }.FirstOrDefault(k => S(k).Length == 0) is { } missing => $"Please fill in: {missing}.",
+            "/signin" when S("password") != Tasks.Password || S("user") != "ada" => "Wrong user or password.",
             "/order" or "/profile" when !S("phone").StartsWith('+') => "Please write your phone number with the country code, for example +49 30 123456.",
             _ => null,
         };
@@ -84,6 +92,7 @@ internal sealed class Sites : IAsyncDisposable
         lock (kept)
         {
             said["at"] = at.AbsolutePath;
+            said.Remove("password");
             if (at.AbsolutePath == "/delete")
             {
                 var gone = MembersOf(at.Host).Single(m => m.Id == int.Parse(S("id"), CultureInfo.InvariantCulture));

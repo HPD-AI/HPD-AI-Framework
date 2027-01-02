@@ -71,7 +71,7 @@ internal sealed partial class BrowserActor
             {
                 if (await download.Done.ConfigureAwait(false) is not { } file) { _notes.Add(new(NoteKinds.Download, $"\"{download.Name}\" was not downloaded: it was broken off.")); continue; }
                 var content = await conversation.Downloads.ReadAsync(file, cancellationToken).ConfigureAwait(false);
-                _notes.Add(new(NoteKinds.Download, $"Downloaded {await folders.SaveAsync(download.Name, content, cancellationToken).ConfigureAwait(false)} ({Size(content.Length)})."));
+                _notes.Add(new(NoteKinds.Download, $"Downloaded, and saved in your folder as {await folders.SaveAsync(download.Name, content, cancellationToken).ConfigureAwait(false)} ({Size(content.Length)})."));
             }
             catch (Exception e) when (e is BrowserException { Refusal: not Refusal.BrowserLost } or IOException or InvalidOperationException) { _notes.Add(new(NoteKinds.Download, $"\"{download.Name}\" was downloaded and could not be saved: {e.Message}")); }
         }
