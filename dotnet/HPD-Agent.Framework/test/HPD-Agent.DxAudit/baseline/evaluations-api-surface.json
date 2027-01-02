@@ -2,10 +2,10 @@
   "TypeCount": 164,
   "MethodCount": 451,
   "ConstructorCount": 121,
-  "PropertyCount": 525,
+  "PropertyCount": 526,
   "FieldCount": 85,
   "EventCount": 0,
-  "Fingerprint": "34be600befafd5454a9a8ae706c414d52c19d5e207bab2eddd06e37030f665e7",
+  "Fingerprint": "c8a109c65262c13ea9926cd8685c28c880c0058ec4b4dd19485a30164c9144f1",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -921,6 +921,7 @@
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? Judge { get; set; }",
         "System.String[]System.Boolean Enabled { get; set; }",
+        "System.String[]System.Boolean IsOff { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? AdditionalEvaluators { get; set; }",
         "System.String[]System.Nullable\u003CSystem.Double\u003E? SamplingRate { get; set; }"
       ],

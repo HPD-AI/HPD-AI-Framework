@@ -4,11 +4,11 @@ using HPD.Agent.Permissions;
 namespace HPD.Agent;
 
 /// <summary>
-/// What one run was limited to, its security and environment settings, and where it works. Work the run causes keeps them: a run one of its functions starts, and
+/// What one run was limited to, its security and environment settings, where it works, and whether it is not evaluated. Work the run causes keeps them: a run one of its functions starts, and
 /// the turn that reports its background work. Only what takes something away is passed on: a run that approves everything by itself does not make
 /// the runs it causes do so.
 /// </summary>
-internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment, RunPlace? Place = null, bool Continues = false)
+internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSettings? Environment, RunPlace? Place = null, bool Continues = false, bool EvaluationOff = false)
 {
     private static readonly AsyncLocal<Scope?> s_scope = new();
 
@@ -16,7 +16,7 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     internal static RunLimits? Current => s_scope.Value?.Limits;
 
     internal static RunLimits? Of(AgentRunConfig? run) =>
-        run is null ? null : Of(run.Security, run.Environment, run.Place);
+        run is null ? null : Of(run.Security, run.Environment, run.Place, run.EvaluationOff);
 
     /// <summary>What the run of execution <paramref name="threadExecutionId"/> was limited to, by the events of its thread, or null.</summary>
     internal static RunLimits? Of(IEnumerable<AgentEvent> events, string? threadExecutionId) =>
@@ -25,13 +25,14 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
             ? Of(started) : null;
 
     private static RunLimits? Of(MessageTurnStartedEvent started) =>
-        Of(started.Security, started.Environment, started.Place);
+        Of(started.Security, started.Environment, started.Place, started.EvaluationOff == true);
 
     // A place the run configuration names is part of Place. Passed on as a choice, it would win over what the agent of the other run says.
-    private static RunLimits? Of(AgentSecuritySettings? security, EnvironmentSettings? environment, RunPlace? place)
+    private static RunLimits? Of(AgentSecuritySettings? security, EnvironmentSettings? environment, RunPlace? place, bool evaluationOff)
     {
         environment = EnvironmentSettings.LimitsOf(environment);
-        return security is null && environment is null && place is null ? null : new RunLimits(security, environment, place);
+        return security is null && environment is null && place is null && !evaluationOff
+            ? null : new RunLimits(security, environment, place, EvaluationOff: evaluationOff);
     }
 
     /// <summary>
@@ -49,6 +50,7 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
         RunSections.Compose(run, new AgentRunConfig { Security = SecurityOver(run, definition), Environment = Environment });
         run.Place = Place ?? run.Place;
         run.FollowsCaller |= Continues && Place is not null;
+        run.EvaluationOff |= EvaluationOff;
     }
 
     /// <summary>

@@ -25,6 +25,18 @@ public sealed class SubAgentBoundaryInheritanceTests
         Assert.Equal(AgentSandboxEscapePolicy.Deny, child.Security.Sandbox.Escape);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AChildOfARunThatIsNotEvaluated_IsNotEither(bool off)
+    {
+        var child = new AgentRunConfig();
+
+        SubAgentRuntime.InheritControllerBoundary(child, new AgentRunConfig { EvaluationOff = off });
+
+        Assert.Equal(off, child.EvaluationOff);
+    }
+
     [Fact]
     public void ExplicitChildSettings_LayerOverTheParents()
     {

@@ -558,6 +558,11 @@ public record MessageTurnStartedEvent : AgentTurnEvent
     /// Gets where the run works, or null when nobody said and that is the runtime's default environment. Work the run causes stays there after a restart too.
     /// </summary>
     public RunPlace? Place { get; init; }
+
+    /// <summary>
+    /// Gets true when the run is not evaluated live, and null otherwise. Work the run causes is not evaluated after a restart either.
+    /// </summary>
+    public bool? EvaluationOff { get; init; }
 }
 
 /// <summary>

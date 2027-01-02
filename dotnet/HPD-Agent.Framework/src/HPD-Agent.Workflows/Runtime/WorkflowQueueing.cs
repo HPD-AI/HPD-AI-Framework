@@ -88,7 +88,8 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
                 new SavedRun(rootId, input, lease.Workflow.Stored?.Revision, lease.Workflow.Stored?.Config)
                 {
                     WorkflowId = workflowId,
-                    RunConfigs = data
+                    RunConfigs = data,
+                    EvaluationOff = RunLimits.Current?.EvaluationOff == true
                 },
                 cancellationToken).ConfigureAwait(false);
             var ticket = await queue.EnqueueAsync(

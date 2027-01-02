@@ -51,6 +51,10 @@ internal sealed class WorkflowExecution(
     /// <summary>Where the run is saved so that it can be resumed; null for one that cannot be.</summary>
     public RunRecord? Record { get; init; }
 
+    // The run that started or queued this one is not evaluated. A resumed run is no longer executing within it.
+    private bool EvaluationOff => _startedWithoutEvaluation || Record?.Resumed?.Saved.EvaluationOff == true;
+    private readonly bool _startedWithoutEvaluation = RunLimits.Current?.EvaluationOff == true;
+
     private string _runId = string.Empty;
     private readonly ConcurrentDictionary<string, string> _threads = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _creating = new(StringComparer.Ordinal);
@@ -347,6 +351,7 @@ internal sealed class WorkflowExecution(
                 .ConfigureAwait(false);
         }
 
+        config.EvaluationOff |= EvaluationOff;
         return config;
     }
 
@@ -555,7 +560,8 @@ internal sealed class WorkflowExecution(
         {
             WorkflowId = workflow.Id,
             RunConfigs = data,
-            RunConfigsInCode = entries.Count > 0 && data is null
+            RunConfigsInCode = entries.Count > 0 && data is null,
+            EvaluationOff = EvaluationOff
         };
     }
 

@@ -140,4 +140,35 @@ public sealed class RunLimitsTests
         Assert.DoesNotContain("security", json, StringComparison.OrdinalIgnoreCase);
         Assert.Null(RunLimits.Of([turn with { Security = run.Security }], "another run"));
     }
+
+    private sealed class Evaluation(bool off) : IAgentRunEvaluationConfig
+    {
+        public bool IsOff => off;
+        public IAgentRunEvaluationConfig Snapshot() => this;
+    }
+
+    [Fact]
+    public void ARunThatIsNotEvaluated_CausesNoneThatIs()
+    {
+        Assert.Null(RunLimits.Of(new AgentRunConfig { Evaluations = new Evaluation(off: false) }));
+        var limits = RunLimits.Of(new AgentRunConfig { Evaluations = new Evaluation(off: true) })!;
+
+        var caused = new AgentRunConfig { Evaluations = new Evaluation(off: false) };
+        limits.ToContinue().ApplyTo(caused, definition: null);
+        Assert.True(caused.EvaluationOff);
+
+        // What that run causes is off too, also after its configuration was copied or layered.
+        var copy = AgentRunConfigSnapshot.Capture(caused, composition: null);
+        Assert.True(RunLimits.Of(copy)!.EvaluationOff);
+        Assert.True(AgentRunConfig.Layer(new AgentRunConfig(), caused, new AgentRunConfig { Evaluations = new Evaluation(off: false) }).EvaluationOff);
+    }
+
+    [Fact]
+    public void ThatARunIsNotEvaluated_IsKeptWithItsTurn()
+    {
+        var turn = new MessageTurnStartedEvent("turn", "agent", "Agent") { ThreadExecutionId = "run" };
+
+        Assert.True(RunLimits.Of([turn with { EvaluationOff = true }], "run")!.EvaluationOff);
+        Assert.Null(RunLimits.Of([turn], "run"));
+    }
 }

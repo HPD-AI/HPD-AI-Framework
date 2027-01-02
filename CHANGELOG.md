@@ -285,6 +285,7 @@ All notable changes to the HPD AI Framework are documented in this file.
 - `EvaluationReport.PassRate` counts a case whose agent failed as not passed, and `Analyses` has what the dataset's report evaluators found.
 - **Breaking:** live evaluation uses the same rules as a batch: a numeric score passes from 0.5 on, not above 0, and `Latency` and `TurnAutonomy` added for one run are no gate.
 - **Breaking:** `HallucinationEvaluator` passes when no claim is contradicted. It was the wrong way round: an answer whose claims were all supported failed and one whose claims were all contradicted passed. Its score is the same as before, 0 for none. Without grounding documents it does not pass. Its version is 2.0.0, and scores stored before keep their old reading.
+- Live evaluation that is off for a run is off for everything the run causes: subagents, workflows it starts or queues, the turn that reports its background work, and its goals, after a restart too. A batch turns it off, and its subagents were scored all the same, with violations and the cost of judges. **Breaking:** nothing the run causes can turn it on again, and `IAgentRunEvaluationConfig` has `IsOff`. `MessageTurnStartedEvent` has `EvaluationOff`.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 

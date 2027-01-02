@@ -129,11 +129,13 @@ public sealed class AgentRunConfigSnapshotTests
 
     private sealed class SnapshottingEvaluationConfig : IAgentRunEvaluationConfig
     {
+        public bool IsOff => false;
         public IAgentRunEvaluationConfig Snapshot() => new SnapshottingEvaluationConfig();
     }
 
     private sealed class ThrowingEvaluationConfig : IAgentRunEvaluationConfig
     {
+        public bool IsOff => false;
         public IAgentRunEvaluationConfig Snapshot() => throw new InvalidOperationException("boom");
     }
 

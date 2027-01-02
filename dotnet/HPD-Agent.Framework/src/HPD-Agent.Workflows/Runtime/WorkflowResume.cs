@@ -246,6 +246,9 @@ internal sealed record SavedRun(string RootThreadId, string Input, string? Revis
     /// <summary>The run had entries that exist only in code, which resuming it needs given again.</summary>
     public bool RunConfigsInCode { get; init; }
 
+    /// <summary>The run that started or queued this one is not evaluated live, so this one is not either.</summary>
+    public bool EvaluationOff { get; init; }
+
     /// <summary>The run a journal's start describes; null when the execution is not a workflow run.</summary>
     public static SavedRun? Read(ExecutionStartedEntry started) =>
         started.Metadata?.TryGetValue(Key, out var json) == true
