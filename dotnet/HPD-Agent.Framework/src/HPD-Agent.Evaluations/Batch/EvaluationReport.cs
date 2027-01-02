@@ -82,7 +82,11 @@ public sealed record ReportCase(
     IReadOnlyList<EvaluatorFailure> EvaluatorFailures,
     TimeSpan TaskDuration,
     TimeSpan EvaluatorDuration,
-    TimeSpan TotalDuration);
+    TimeSpan TotalDuration)
+{
+    /// <summary>The metrics of a case whose agent failed before they could be judged. They count as not passed.</summary>
+    internal IReadOnlySet<string>? UnjudgedMetrics { get; init; }
+}
 
 // ── EvaluationReport ─────────────────────────────────────────────────────────
 
@@ -94,7 +98,7 @@ public sealed class EvaluationReport
     public string ExperimentName { get; }
     public IReadOnlyList<ReportCase> Cases { get; }
     public IReadOnlyList<ReportCaseFailure> Failures { get; }
-    public IReadOnlyList<ReportAnalysis> Analyses { get; private set; }
+    public IReadOnlyList<ReportAnalysis> Analyses { get; internal set; }
 
     private readonly List<PolicyViolation> _policyViolations = [];
 
@@ -126,9 +130,10 @@ public sealed class EvaluationReport
     /// <summary>Fraction of cases where the named metric passed (BooleanMetric = true, NumericMetric >= 0.5).</summary>
     public double PassRate(string evaluatorName)
     {
-        var relevant = Cases.Where(c => c.EvaluationResult.Metrics.ContainsKey(evaluatorName)).ToList();
+        var relevant = Cases.Where(c => c.EvaluationResult.Metrics.ContainsKey(evaluatorName) ||
+                                        c.UnjudgedMetrics?.Contains(evaluatorName) == true).ToList();
         if (relevant.Count == 0) return 0.0;
-        int passed = relevant.Count(c => IsMetricPassing(c.EvaluationResult.Metrics[evaluatorName]));
+        int passed = relevant.Count(c => c.EvaluationResult.Metrics.TryGetValue(evaluatorName, out var metric) && IsMetricPassing(metric));
         return (double)passed / relevant.Count;
     }
 
@@ -165,16 +170,23 @@ public sealed class EvaluationReport
 
     // ── Policy violations ─────────────────────────────────────────────────────
 
-    internal void AddPolicyViolation(IEvaluator evaluator, double passRate)
+    internal void AddPolicyViolation(IEvaluator evaluator, double passRate, string? reason = null)
         => _policyViolations.Add(new PolicyViolation(
             evaluator.EvaluationMetricNames.FirstOrDefault() ?? evaluator.GetType().Name,
-            passRate));
+            passRate,
+            reason is null ? null : OneLine(reason)));
+
+    private static string OneLine(string text)
+    {
+        var line = text.ReplaceLineEndings(" ").Trim();
+        return line.Length <= 200 ? line : line[..200] + "…";
+    }
 
     public string FormatPolicyViolations()
     {
         if (!HasPolicyViolations) return "(no policy violations)";
         return string.Join("\n", _policyViolations.Select(v =>
-            $"POLICY VIOLATION: '{v.EvaluatorName}' pass rate = {FormatPercent(v.PassRate)} (expected 100%)"));
+            $"POLICY VIOLATION: '{v.EvaluatorName}' pass rate = {FormatPercent(v.PassRate)} (expected 100%){(v.Reason is null ? "" : $": {v.Reason}")}"));
     }
 
     internal static string FormatPercent(double value) =>
@@ -410,7 +422,7 @@ public sealed class EvaluationReport
     private static bool IsMetricPassing(EvaluationMetric metric)
         => EvaluationMetricSemantics.IsPassing(metric);
 
-    private sealed record PolicyViolation(string EvaluatorName, double PassRate);
+    private sealed record PolicyViolation(string EvaluatorName, double PassRate, string? Reason);
 }
 
 // ── Built-in report evaluators ────────────────────────────────────────────────

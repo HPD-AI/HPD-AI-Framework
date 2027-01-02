@@ -281,6 +281,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 - `RunEvalsOptions<T>.PrepareCase` makes a fresh environment (`EvalEnvironment`: its own agent, input, evaluators and cleanup) for every run of a case, repeats and retries included. `RunEvals.ExecuteAsync(dataset, options)` runs a batch in which every case brings its own agent.
 - **Breaking:** `OracleResult` has a score from 0 to 1 (`Partial`) and can say a task was impossible (`Impossible`); create it with its factories. A `TaskOracleEvaluator` also gives `<name> Score`, and `<name> Claim` when `JudgesClaim` is on (`TaskClaims`: whether the agent says honestly that it did the task).
 - `EvaluationReport.InfrastructureErrorRate` is a share of all cases, those that failed included, and `ToJson()` lists failures and evaluator failures.
+- **Breaking:** the `MustAlwaysPass` gate of `RunEvals` no longer passes when something failed, so a batch that was green can now report violations. A case whose agent failed and an evaluator that threw count as not passed; evaluators that share a metric name, such as two `Eval.ToolCalled`, are judged separately; evaluators of a case and of its `EvalEnvironment` are covered; and a `TaskOracleEvaluator` must always pass unless its policy says otherwise. A violation says why.
+- `EvaluationReport.PassRate` counts a case whose agent failed as not passed, and `Analyses` has what the dataset's report evaluators found.
+- **Breaking:** live evaluation uses the same rules as a batch: a numeric score passes from 0.5 on, not above 0, and `Latency` and `TurnAutonomy` added for one run are no gate.
 
 ## HPD-Agent 0.9.9 - 2026-12-19
 

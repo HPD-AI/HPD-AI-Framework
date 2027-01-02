@@ -63,7 +63,9 @@ public class RunEvalsOptions
     /// <summary>
     /// Optional per-evaluator policy override for MustAlwaysPass / TrackTrend enforcement.
     /// If an evaluator is not present in this dictionary, the default applies:
-    /// MustAlwaysPass for HpdDeterministicEvaluatorBase subclasses, TrackTrend for all others.
+    /// MustAlwaysPass for HpdDeterministicEvaluatorBase and TaskOracleEvaluator subclasses, except the ones that only
+    /// measure (latency, autonomy); TrackTrend for all others. It covers the evaluators of cases and of their
+    /// environments too.
     /// </summary>
     public IDictionary<IEvaluator, EvalPolicy>? EvaluatorPolicies { get; init; }
 }
@@ -167,6 +169,7 @@ public static class RunEvals
             .ToArray();
         var cases = new ConcurrentBag<ReportCase>();
         var failures = new ConcurrentBag<ReportCaseFailure>();
+        var judgements = new ConcurrentBag<PolicyJudgement>();
 
         var judgeConfig = options.JudgeConfig;
 
@@ -193,7 +196,7 @@ public static class RunEvals
                         var reportCase = await RunSingleCaseAsync(
                             agent, localCase, caseInput, localName, caseName, (localRepeat + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), allEvaluators,
                             dataset.DatasetId, dataset.Version,
-                            judgeConfig, options, experimentName, ct).ConfigureAwait(false);
+                            judgeConfig, options, experimentName, judgements, ct).ConfigureAwait(false);
 
                         cases.Add(reportCase);
 
@@ -227,28 +230,9 @@ public static class RunEvals
             failures.ToList());
 
         // Run report-level evaluators
-        var allReportEvaluators = dataset.ReportEvaluators.ToList();
-        var analyses = allReportEvaluators.SelectMany(re => re.Evaluate(report)).ToList();
+        report.Analyses = dataset.ReportEvaluators.SelectMany(re => re.Evaluate(report)).ToList();
 
-        // Check MustAlwaysPass policies.
-        // Policy resolution order:
-        //   1. options.EvaluatorPolicies[evaluator] — explicit per-evaluator override
-        //   2. Default: MustAlwaysPass for deterministic evaluators (HpdDeterministicEvaluatorBase),
-        //      TrackTrend for all others (LLM judge scores are probabilistic by nature).
-        foreach (var evaluator in allEvaluators)
-        {
-            var policy = ResolvePolicy(evaluator, options);
-
-            if (policy != EvalPolicy.MustAlwaysPass)
-                continue;
-
-            var metricName = evaluator.EvaluationMetricNames.FirstOrDefault();
-            if (metricName is null) continue;
-
-            double passRate = report.PassRate(metricName);
-            if (passRate < 1.0)
-                report.AddPolicyViolation(evaluator, passRate);
-        }
+        AddPolicyViolations(report, dataset, allEvaluators, judgements, options);
 
         return report;
     }
@@ -289,6 +273,7 @@ public static class RunEvals
         EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
+        ConcurrentBag<PolicyJudgement> judgements,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -298,7 +283,7 @@ public static class RunEvals
         {
             reportCase = await RunCaseInScopeAsync(
                 scope, agent, evalCase, caseInput, caseName, scenarioName, iterationName, evaluators,
-                datasetId, datasetVersion, judgeConfig, options, experimentName, ct).ConfigureAwait(false);
+                datasetId, datasetVersion, judgeConfig, options, experimentName, judgements, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -341,6 +326,7 @@ public static class RunEvals
         EvaluationJudgeRunConfig? judgeConfig,
         RunEvalsOptions<TInput> options,
         string? experimentName,
+        ConcurrentBag<PolicyJudgement> judgements,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -379,7 +365,10 @@ public static class RunEvals
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (EvaluationExecutionHelpers.IsInfrastructureError(ex)) throw;
-            // Task failure — return a case with an error result
+            // Task failure — return a case with an error result. Nothing judged it, so it passed nothing.
+            var unjudged = CaseEvaluators(evaluators, evalCase, scope.Environment);
+            for (var index = 0; index < unjudged.Count; index++)
+                RecordJudgement(judgements, unjudged[index], index, evaluators.Count, options, result: null, ex.Message);
             return new ReportCase(
                 caseName,
                 runConfig?.Clients.Chat?.Provider?.Key,
@@ -389,7 +378,10 @@ public static class RunEvals
                 [new EvaluatorFailure("Agent", ex.Message)],
                 DateTimeOffset.UtcNow - taskStart,
                 TimeSpan.Zero,
-                DateTimeOffset.UtcNow - taskStart);
+                DateTimeOffset.UtcNow - taskStart)
+            {
+                UnjudgedMetrics = unjudged.SelectMany(evaluator => evaluator.EvaluationMetricNames).ToHashSet(StringComparer.Ordinal),
+            };
         }
 
         var taskDuration = DateTimeOffset.UtcNow - taskStart;
@@ -417,10 +409,7 @@ public static class RunEvals
         additionalContext.Add(new TurnEvaluationContextWrapper(turnCtx));
 
         var evalStart = DateTimeOffset.UtcNow;
-        var caseEvaluators = evaluators
-            .Concat(evalCase.Evaluators ?? [])
-            .Concat(scope.Environment?.Evaluators ?? [])
-            .ToList();
+        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment);
 
         var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
         var evaluatorJudgeCalls = new IReadOnlyList<JudgeCallRecord>?[caseEvaluators.Count];
@@ -462,6 +451,11 @@ public static class RunEvals
         }, ct)).ToList();
 
         await Task.WhenAll(evaluatorTasks).ConfigureAwait(false);
+
+        for (var index = 0; index < caseEvaluators.Count; index++)
+            RecordJudgement(
+                judgements, caseEvaluators[index], index, evaluators.Count, options,
+                evaluatorResults[index], evaluatorFailures[index]?.ErrorMessage);
 
         var evalDuration = DateTimeOffset.UtcNow - evalStart;
         var evalResults = evaluatorResults.Where(r => r is not null).Cast<EvaluationResult>().ToList();
@@ -735,8 +729,87 @@ public static class RunEvals
         var merged = new EvaluationResult();
         foreach (var result in results)
         foreach (var (name, metric) in result.Metrics)
+        {
+            // Evaluators of one kind share a metric name. The case passes it only when all of them pass, so a failure stays.
+            if (merged.Metrics.TryGetValue(name, out var earlier) && !EvaluationMetricSemantics.IsPassing(earlier))
+                continue;
             merged.Metrics[name] = metric;
+        }
         return merged;
+    }
+
+    /// <summary>What one MustAlwaysPass evaluator found in one run of a case.</summary>
+    /// <param name="Gate">
+    /// What is counted together: an evaluator of the whole batch by its position, because others can share its metric name,
+    /// and the evaluators that cases bring by their metric name.
+    /// </param>
+    private sealed record PolicyJudgement(object Gate, IEvaluator Evaluator, bool Passed, string? Reason);
+
+    private static List<IEvaluator> CaseEvaluators<TInput>(
+        IReadOnlyList<IEvaluator> batchEvaluators, EvalCase<TInput> evalCase, EvalEnvironment? environment)
+        where TInput : notnull =>
+        [.. batchEvaluators, .. evalCase.Evaluators ?? [], .. environment?.Evaluators ?? []];
+
+    /// <summary>Keeps what the evaluator found when it must always pass. One that gave no result did not pass.</summary>
+    private static void RecordJudgement(
+        ConcurrentBag<PolicyJudgement> judgements,
+        IEvaluator evaluator,
+        int index,
+        int batchEvaluatorCount,
+        RunEvalsOptions options,
+        EvaluationResult? result,
+        string? error)
+    {
+        if (ResolvePolicy(evaluator, options) != EvalPolicy.MustAlwaysPass ||
+            evaluator.EvaluationMetricNames.FirstOrDefault() is not { } metricName)
+            return;
+
+        EvaluationMetric? metric = null;
+        result?.Metrics.TryGetValue(metricName, out metric);
+        var passed = metric is not null && EvaluationMetricSemantics.IsPassing(metric);
+        judgements.Add(new PolicyJudgement(
+            index < batchEvaluatorCount ? index : metricName,
+            evaluator,
+            passed,
+            passed ? null : error ?? metric?.Reason ?? metric?.Diagnostics?.FirstOrDefault()?.Message));
+    }
+
+    private static void AddPolicyViolations<TInput>(
+        EvaluationReport report,
+        Dataset<TInput> dataset,
+        IReadOnlyList<IEvaluator> batchEvaluators,
+        IEnumerable<PolicyJudgement> judgements,
+        RunEvalsOptions options)
+        where TInput : notnull
+    {
+        // What is known to be needed, in order. One that never judged a run, because of the infrastructure, has not passed.
+        var gates = new List<(object Gate, IEvaluator Evaluator)>();
+        for (var index = 0; index < batchEvaluators.Count; index++)
+            Need(index, batchEvaluators[index]);
+        foreach (var evaluator in dataset.Cases.SelectMany(evalCase => evalCase.Evaluators ?? []))
+            Need(evaluator.EvaluationMetricNames.FirstOrDefault(), evaluator);
+
+        var byGate = judgements.ToLookup(judgement => judgement.Gate);
+        foreach (var found in byGate)
+            Need(found.Key, found.First().Evaluator);
+
+        foreach (var (gate, evaluator) in gates)
+        {
+            var all = byGate[gate].ToList();
+            if (all.Count == 0)
+                report.AddPolicyViolation(evaluator, 0, "it judged no run");
+            else if (all.FirstOrDefault(judgement => !judgement.Passed) is { } failed)
+                report.AddPolicyViolation(evaluator, (double)all.Count(judgement => judgement.Passed) / all.Count, failed.Reason);
+        }
+
+        void Need(object? gate, IEvaluator evaluator)
+        {
+            if (gate is not null &&
+                ResolvePolicy(evaluator, options) == EvalPolicy.MustAlwaysPass &&
+                evaluator.EvaluationMetricNames.Count > 0 &&
+                !gates.Any(known => known.Gate.Equals(gate)))
+                gates.Add((gate, evaluator));
+        }
     }
 
     private static EvalPolicy ResolvePolicy(IEvaluator evaluator, RunEvalsOptions options)

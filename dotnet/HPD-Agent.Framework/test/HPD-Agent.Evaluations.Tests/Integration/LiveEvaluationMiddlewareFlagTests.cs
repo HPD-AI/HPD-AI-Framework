@@ -5,8 +5,10 @@ using HPD.Agent.Serialization;
 using FluentAssertions;
 using System.Reflection;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.AI.Evaluation;
 using HPD.Agent;
 using HPD.Agent.Evaluations.Integration;
+using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Evaluators.Deterministic;
 using HPD.Agent.Evaluations.Evaluators.LlmJudge;
 using HPD.Agent.Evaluations.Storage;
@@ -396,6 +398,48 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    // ── The MustAlwaysPass gate means the same as in a batch ─────────────────
+
+    private sealed class FixedScoreEvaluator(double score) : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Fixed Score"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new EvaluationResult(new NumericMetric("Fixed Score", score)));
+    }
+
+    [Theory]
+    [InlineData(0.3, true)]
+    [InlineData(0.5, false)]
+    public async Task OnlineScoring_ANumericScorePassesFromAHalfOn(double score, bool violates) =>
+        (await JudgeAsync(new FixedScoreEvaluator(score))).Should().Be((EvalPolicy.MustAlwaysPass, violates));
+
+    [Fact]
+    public async Task OnlineScoring_AnEvaluatorOfTheRunThatOnlyMeasures_IsNoGate() =>
+        (await JudgeAsync(new LatencyEvaluator())).Should().Be((EvalPolicy.TrackTrend, false));
+
+    /// <summary>The policy of an evaluator that was added for one run, and whether it reports a violation.</summary>
+    private static async Task<(EvalPolicy Policy, bool Violated)> JudgeAsync(IEvaluator evaluator)
+    {
+        var client = new StubChatClient();
+        client.EnqueueText("Done.");
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
+            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
+        var store = new InMemoryScoreStore();
+        builder.UseScoreStore(store);
+        var agent = await builder.BuildAsync(CancellationToken.None);
+        var violated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var subscription = agent.Subscribe<EvalPolicyViolationEvent>(_ => violated.TrySetResult());
+
+        await RunAgentAsync(agent, "Hello", new AgentRunConfig { Evaluations = new EvaluationRunConfig { AdditionalEvaluators = [evaluator] } });
+
+        var record = (await WaitForScoresAsync(store, evaluator.GetType().Name)).Should().ContainSingle().Subject;
+        // The event, if any, comes after the score was stored.
+        await Task.WhenAny(violated.Task, Task.Delay(300));
+        return (record.Policy, violated.Task.IsCompleted);
+    }
 
     private static IReadOnlyList<EvaluatorRegistration> GetRegistrations(LiveEvaluationMiddleware middleware)
     {

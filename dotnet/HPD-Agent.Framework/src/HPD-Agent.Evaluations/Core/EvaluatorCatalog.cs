@@ -113,9 +113,8 @@ public static class EvaluatorCatalog
     ];
 
     internal static EvalPolicy GetDefaultPolicy(IEvaluator evaluator) =>
-        evaluator is HpdDeterministicEvaluatorBase &&
-        evaluator is not LatencyEvaluator &&
-        evaluator is not TurnAutonomyEvaluator
+        evaluator is TaskOracleEvaluator ||
+        evaluator is HpdDeterministicEvaluatorBase and not (LatencyEvaluator or TurnAutonomyEvaluator)
             ? EvalPolicy.MustAlwaysPass
             : EvalPolicy.TrackTrend;
 

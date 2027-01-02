@@ -871,6 +871,120 @@ public sealed class RunEvalsTests
         await FluentActions.Awaiting(() => RunEvals.ExecuteAsync(SingleCaseDataset("hello"), new RunEvalsOptions<string>()))
             .Should().ThrowAsync<ArgumentException>();
 
+    // ── The MustAlwaysPass gate ───────────────────────────────────────────────
+
+    private static Dataset<string> Cases(params EvalCase<string>[] cases) => new() { Cases = cases };
+
+    private static EvalCase<string> Named(string name, params IEvaluator[] evaluators) => new() { Name = name, Input = name, Evaluators = evaluators };
+
+    private sealed class ThrowingEvaluator : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Throws"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("broken check");
+    }
+
+    private sealed class FixedOracle(bool pass) : TaskOracleEvaluator
+    {
+        protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) =>
+            Task.FromResult(pass ? OracleResult.Pass() : OracleResult.Fail("wrong file"));
+    }
+
+    [Fact]
+    public async Task Gate_ACaseWhoseAgentFailed_CountsAsNotPassed()
+    {
+        var agent = new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("agent broke") };
+
+        var report = await RunEvals.ExecuteAsync(
+            await agent.BuildAsync(), Cases(Named("one"), Named("two")), [new OutputContainsEvaluator("response")]);
+
+        report.Cases.Should().HaveCount(2);
+        report.PassRate("Output Contains").Should().Be(0.5);
+        report.Invoking(r => r.ThrowIfPolicyViolations()).Should().Throw<InvalidOperationException>()
+            .WithMessage("*Output Contains*50.0%*agent broke*");
+    }
+
+    [Theory]
+    [InlineData("response", "absent")]
+    [InlineData("absent", "response")]
+    public async Task Gate_EvaluatorsThatShareAMetricName_AreJudgedSeparately(string first, string second)
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new OutputContainsEvaluator(first), new OutputContainsEvaluator(second)]);
+
+        report.PassRate("Output Contains").Should().Be(0);
+        report.FormatPolicyViolations().Split('\n').Should().ContainSingle().Which.Should().Contain("absent");
+    }
+
+    [Fact]
+    public async Task Gate_CoversEvaluatorsOfCases()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            Cases(Named("one", new OutputContainsEvaluator("response")), Named("two", new OutputContainsEvaluator("absent"))));
+
+        report.FormatPolicyViolations().Should().Contain("Output Contains").And.Contain("50.0%");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gate_CoversOraclesOfEnvironments(bool pass)
+    {
+        var agent = await new CapturingAgent().BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(Cases(Named("one")), new RunEvalsOptions<string>
+        {
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Agent = agent, Evaluators = [new FixedOracle(pass)] }),
+        });
+
+        report.HasPolicyViolations.Should().Be(!pass);
+    }
+
+    [Fact]
+    public async Task Gate_ATrackTrendOverride_NeverFailsIt()
+    {
+        var oracle = new FixedOracle(pass: false);
+
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one", oracle)),
+            options: new RunEvalsOptions<string> { EvaluatorPolicies = new Dictionary<IEvaluator, EvalPolicy> { [oracle] = EvalPolicy.TrackTrend } });
+
+        report.HasPolicyViolations.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Gate_AnEvaluatorThatThrows_DidNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new ThrowingEvaluator()]);
+
+        report.FormatPolicyViolations().Should().Contain("Throws").And.Contain("broken check");
+    }
+
+    [Fact]
+    public async Task Gate_ACaseEvaluatorThatNeverRan_DidNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one", new OutputContainsEvaluator("response"))),
+            options: new RunEvalsOptions<string> { PrepareCase = (_, _) => throw new IOException("no display") });
+
+        report.FormatPolicyViolations().Should().Contain("Output Contains").And.Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_KeepsWhatReportEvaluatorsFound()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            new Dataset<string> { Cases = [Named("one")], ReportEvaluators = [new PassRateThresholdAnalyzer("Output Contains", 1)] },
+            [new OutputContainsEvaluator("absent")]);
+
+        report.Analyses.Should().ContainSingle().Which.Passed.Should().BeFalse();
+    }
+
     private sealed class CapturingAgent
     {
         public const string ResponseModelId = "provider-reported-gpt-test";

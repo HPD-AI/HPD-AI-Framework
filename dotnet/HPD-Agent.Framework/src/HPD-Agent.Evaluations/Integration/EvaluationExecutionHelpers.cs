@@ -44,19 +44,6 @@ internal static class EvaluationExecutionHelpers
     internal static string ResolveEvaluatorVersion(IEvaluator evaluator) =>
         evaluator is IHpdEvaluator hpd ? hpd.Version : "ms-builtin";
 
-    internal static bool IsPassingMetric(EvaluationMetric metric) => metric switch
-    {
-        { Interpretation.Failed: false } => true,
-        { Interpretation.Failed: true } => false,
-        BooleanMetric bm => bm.Value == true,
-        NumericMetric nm => nm.Value.HasValue && nm.Value.Value > 0,
-        StringMetric sm => !string.IsNullOrWhiteSpace(sm.Value),
-        _ => false,
-    };
-
-    internal static bool IsFailingMetric(EvaluationMetric metric) =>
-        !IsPassingMetric(metric);
-
     internal static (string? modelId, UsageDetails? usage, TimeSpan? duration) ExtractJudgeMetadata(
         EvaluationResult result)
     {

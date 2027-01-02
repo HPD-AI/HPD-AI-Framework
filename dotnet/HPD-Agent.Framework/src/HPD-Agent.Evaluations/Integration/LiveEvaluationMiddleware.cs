@@ -450,7 +450,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         {
             foreach (var (metricName, metric) in result.Metrics)
             {
-                bool failed = EvaluationExecutionHelpers.IsFailingMetric(metric);
+                bool failed = !EvaluationMetricSemantics.IsPassing(metric);
 
                 if (failed)
                 {
@@ -488,17 +488,12 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             registrations.Add(new EvaluatorRegistration(
                 evaluator,
                 SamplingRate: 1.0,
-                Policy: ResolveDefaultPolicy(evaluator),
+                Policy: EvaluatorCatalog.GetDefaultPolicy(evaluator),
                 JudgeConfig: null));
         }
 
         return registrations;
     }
-
-    private static EvalPolicy ResolveDefaultPolicy(IEvaluator evaluator)
-        => evaluator is HpdDeterministicEvaluatorBase
-            ? EvalPolicy.MustAlwaysPass
-            : EvalPolicy.TrackTrend;
 
     private async Task WaitForAnnotationResponseAsync(
         string annotationId,

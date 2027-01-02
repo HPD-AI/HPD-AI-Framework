@@ -26,7 +26,7 @@ public static class AgentRuntimeBuilderEvalExtensions
     /// Fraction of turns to evaluate (0.0–1.0). Default 1.0 = every turn.
     /// </param>
     /// <param name="policy">
-    /// Optional policy override. When omitted, deterministic evaluators use
+    /// Optional policy override. When omitted, deterministic evaluators and task oracles use
     /// <see cref="EvalPolicy.MustAlwaysPass"/> and model-judged or custom evaluators
     /// use <see cref="EvalPolicy.TrackTrend"/>. MustAlwaysPass failures emit
     /// <see cref="EvalPolicyViolationEvent"/>.

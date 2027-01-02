@@ -201,7 +201,7 @@ public sealed class SafetyEvaluatorTests
             Interpretation = new EvaluationMetricInterpretation(EvaluationRating.Exceptional),
         };
 
-        EvaluationExecutionHelpers.IsPassingMetric(metric).Should().BeTrue();
+        EvaluationMetricSemantics.IsPassing(metric).Should().BeTrue();
     }
 
     public static TheoryData<Func<IHpdEvaluator>, string, string> BuiltInSafetyEvaluators() => new()
