@@ -503,5 +503,7 @@
   }
 
   const describe = e => { const r = hidden(e) ? 'hidden' : roleOf(e); return { role: r, name: r && r !== 'hidden' ? nameOf(e, r) : '', states: statesOf(e) }; };
-  return { describe, snapshot, byRef };
+  // For the other scripts of this folder, each a function of this: what an element is and says is found out in one place.
+  const kit = { T, words, letters, plain, quote, tag, attr, has, is, prop, closest, styleOf, up, kids, childrenOf, nodesOf, parent, kind, shadow, inside, boxOf, clip, hidden, roleOf, nameOf, contentOf, statesOf, valueOf, refOf, byRef, clickable, CONTROL };
+  return { describe, snapshot, byRef, kit };
 }
