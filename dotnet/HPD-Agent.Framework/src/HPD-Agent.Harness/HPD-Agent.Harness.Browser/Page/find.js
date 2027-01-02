@@ -166,7 +166,6 @@
         else { list = [...held.keys()].sort((a, b) => a.order - b.order).map(t => ({ t, exact: true })); where = held; }
       } else if (on.text && !on.role) for (const c of list) { const at = index.low.indexOf(same(on.text), c.t.from); if (at >= 0 && at < c.t.to) where.set(c.t, [at, at + same(on.text).length]); }
       const out = { ...answer(index), total: list.length, found: list.slice(0, limit).map(c => ({ ...tell(index, c.t, links, where.get(c.t)), exact: c.exact })) };
-      kit.remember?.(out.found.map(f => f.ref));
       return { ...out, next: kit.next() };
     },
 
@@ -180,11 +179,10 @@
       index = build(top(), unseen);
       const list = resolve(index, { ...on, top: true }, false, use), known = on.ref ? byRef(on.ref) : undefined;
       const out = { ...answer(index), gone: on.ref ? !known : undefined, total: list.length, found: list.slice(0, limit).map(c => ({ ...tell(index, c.t), exact: c.exact })) };
-      if (!on.ref || list.length !== 1) kit.remember?.(out.found.map(f => f.ref));         // they are told of
       // Nothing fits: what comes near, so that nobody has to look for it.
       if (!list.length && !on.ref) {
         const some = [on.name && { text: on.name }, on.in && { ...on, in: undefined, nth: undefined }, on.role && { role: on.role }].filter(Boolean).map(o => resolve(index, { ...o, top: true }, true).filter(c => c.t.role && (c.t.control || !use)));
-        out.near = (some.find(s => s.length && s.length < 200) || []).slice(0, 5).map(c => tell(index, c.t)); kit.remember?.(out.near.map(f => f.ref));
+        out.near = (some.find(s => s.length && s.length < 200) || []).slice(0, 5).map(c => tell(index, c.t));
       }
       // It is there, and is something else by now.
       if (known && !list.length) { const t = index.things.find(t => t.e === known); if (t) out.now = tell(index, t); }

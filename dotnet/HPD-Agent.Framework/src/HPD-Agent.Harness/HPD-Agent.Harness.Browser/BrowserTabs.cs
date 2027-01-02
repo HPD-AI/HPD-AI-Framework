@@ -20,12 +20,19 @@ internal sealed partial class BrowserTabs : IAgentMiddleware
     /// </summary>
     public int From { get; private set; } = 1;
 
+    private HashSet<string> _whole = [];
+
+    /// <summary>Whether the thread still shows this answer whole. One that was shortened has lost what it showed of a page.</summary>
+    public bool Stands(string call) => _whole.Contains(call);
+
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         var saved = context.GetMiddlewareState<BrowserRefState>()?.Last ?? 0;
         var last = Math.Max(saved, LastIn(context.Messages));
         From = last + 1;
+        // Ours ends as JSON does; what was cut ends somewhere.
+        _whole = [.. context.Messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().Where(static r => r.Result?.ToString()?.TrimEnd().EndsWith('}') == true).Select(static r => r.CallId)];
         if (last > saved) context.UpdateMiddlewareState<BrowserRefState>(_ => new() { Last = last });
         return Task.CompletedTask;
     }

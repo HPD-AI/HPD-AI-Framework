@@ -20,13 +20,14 @@ internal static class BrowserObserver
             reader = new PageReader(conversation.Hub, conversation, tab);
             var result = look switch
             {
-                TreeLook s => await TreeAsync(reader, s, cancellationToken).ConfigureAwait(false),
+                TreeLook s => await TreeAsync(reader, tab, s, cancellationToken).ConfigureAwait(false),
                 FindLook s => await FindAsync(reader, s, cancellationToken).ConfigureAwait(false),
                 TableLook s => await TableAsync(reader, s, cancellationToken).ConfigureAwait(false),
                 BehindLook => await BehindAsync(reader, tab, cancellationToken).ConfigureAwait(false),
                 TextLook s => await TextAsync(reader, s, cancellationToken).ConfigureAwait(false),
                 _ => throw new ArgumentOutOfRangeException(nameof(look)),
             };
+            await reader.ToldAsync(result.Got?.GetRawText() ?? "", cancellationToken).ConfigureAwait(false);
             return result with { Page = reader.State, Tabs = Others(conversation, tab) };
         }
         catch (BrowserException e) { return new() { Ok = false, Error = e.Error, Page = reader?.State, Tabs = Others(conversation, tab) }; }
@@ -35,15 +36,18 @@ internal static class BrowserObserver
     private static IReadOnlyList<PageState>? Others(BrowserConversation conversation, BrowserTab? but) =>
         conversation.Tabs.Where(t => t != but).OrderBy(static t => t.Number).Select(static t => t.Seen ?? new PageState(t.Name, "", "")).ToArray() is { Length: > 0 } others ? others : null;
 
-    private static async Task<BrowserLookResult> TreeAsync(PageReader reader, TreeLook look, CancellationToken cancellationToken)
+    private static async Task<BrowserLookResult> TreeAsync(PageReader reader, BrowserTab tab, TreeLook look, CancellationToken cancellationToken)
     {
-        if (look.Changes) throw new BrowserException(Refusal.ActionUnsupported, "changes is not built yet.");
-        var view = await reader.TreeAsync(look.On, look.From ?? 0, look.MaxDepth, look.Interactive, cancellationToken: cancellationToken).ConfigureAwait(false);
+        // What is different is chosen by what the agent has seen, and is short by itself.
+        if (look.Changes && (look.From is not null || look.MaxDepth is not null || look.Interactive)) throw new BrowserException(Refusal.InvalidStep, "changes goes with on alone.") { Hint = "Leave out from, maxDepth and interactive." };
+        var (view, text) = look.Changes
+            ? await new PageShower(reader, tab).ShowAsync(look.On, keep: false, cancellationToken: cancellationToken).ConfigureAwait(false)
+            : (await reader.TreeAsync(look.On, look.From ?? 0, look.MaxDepth, look.Interactive, cancellationToken: cancellationToken).ConfigureAwait(false), null);
         List<Note> notes = [];
         if (view.Status >= 400) notes.Add(new(NoteKinds.Warning, $"The server answered {view.Status} for this page."));
         if (view.Loading) notes.Add(new(NoteKinds.StillLoading, "The page is still loading, so more may come."));
         if (view.Behind) notes.Add(new(NoteKinds.Warning, "A dialog of the page is open, and only that is shown. The page behind it cannot be used until it is closed."));
-        return new() { Ok = true, Got = Json(view.Text, BrowserJson.Default.String), Total = view.Total, Next = view.Next, Unread = Any(view.Unread), Notes = Any(notes) };
+        return new() { Ok = true, Got = Json(text ?? view.Text, BrowserJson.Default.String), Total = look.Changes ? null : view.Total, Next = view.Next, Unread = Any(view.Unread), Notes = Any(notes) };
     }
 
     private static async Task<BrowserLookResult> FindAsync(PageReader reader, FindLook look, CancellationToken cancellationToken)

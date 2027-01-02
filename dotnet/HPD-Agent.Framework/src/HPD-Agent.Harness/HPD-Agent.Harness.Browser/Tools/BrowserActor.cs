@@ -12,6 +12,10 @@ internal sealed record ActOptions
     /// <summary>A person has written something: the list ends, so that they are heard.</summary>
     public Func<bool> PersonWaits { get; init; } = static () => false;
 
+    /// <summary>What this answer is called, and whether an earlier one is still in the conversation, whole.</summary>
+    public string? Answer { get; init; }
+    public Func<string, bool>? Stands { get; init; }
+
     /// <summary>What raw commands may touch.</summary>
     public Func<AccessClass, bool> Allowed { get; init; } = static c => c is AccessClass.Page or AccessClass.Capture;
 }
@@ -57,7 +61,9 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             var ok = error is null && answers.All(static a => a.Error is null && a.Effect != Effects.NotRun);
             var (page, tabs) = await WhereAsync(cancellationToken).ConfigureAwait(false);
             if (conversation.Current is { } now) _notes.AddRange(now.Traffic.Telling(page?.Address));
-            return new() { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, Notes = _notes.Count > 0 ? _notes : null };
+            var result = new BrowserActResult { Ok = ok, Steps = answers, Error = error, Page = page, Tabs = tabs, View = await ViewAsync(cancellationToken).ConfigureAwait(false), Notes = _notes.Count > 0 ? _notes : null };
+            await ToldAsync(result, cancellationToken).ConfigureAwait(false);
+            return result;
         }
         finally { conversation.Acting.Release(); }
     }
@@ -72,6 +78,32 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
             catch (BrowserException) { /* a dialog holds it, or it is on its way: where it was last */ }
         var others = conversation.Tabs.Where(t => t != current).OrderBy(static t => t.Number).Select(static t => t.Seen ?? new PageState(t.Name, "", "")).ToArray();
         return (current is null ? null : current.Seen ?? new PageState(current.Name, "", ""), others.Length > 0 ? others : null);
+    }
+
+    /// <summary>What the tab shows, as far as it is new to the agent. After a refusal too, so that nobody has to look.</summary>
+    private async Task<string?> ViewAsync(CancellationToken cancellationToken)
+    {
+        if (conversation.Current is not { } tab || tab.Dialog.IsCompletedSuccessfully) return null;
+        try
+        {
+            var (view, text) = await new PageShower(Actor(tab), tab).ShowAsync(answer: options.Answer, stands: options.Stands, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (view.Behind) _notes.Add(new(NoteKinds.Warning, "A dialog of the page is open, and only that is shown. The page behind it cannot be used until it is closed."));
+            if (view.Drawn >= 30) _notes.Add(new(NoteKinds.Warning, $"{view.Drawn}% of what is in sight is a drawing, which has no text."));
+            return text;
+        }
+        catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost)
+        {
+            _notes.Add(new(NoteKinds.Warning, $"The page could not be read: {e.Message}"));
+            return null;
+        }
+    }
+
+    /// <summary>Each tab is told which of its things are in the answer.</summary>
+    private async Task ToldAsync(BrowserActResult result, CancellationToken cancellationToken)
+    {
+        var said = JsonSerializer.Serialize(result, BrowserJson.Default.BrowserActResult);
+        foreach (var tab in conversation.Tabs.Where(static t => !t.Dialog.IsCompletedSuccessfully))
+            await Actor(tab).ToldAsync(said, cancellationToken).ConfigureAwait(false);
     }
 
     private PageActor Actor(BrowserTab tab) => new(conversation.Hub, conversation, tab);

@@ -92,6 +92,7 @@ public sealed class PageTests(ITestOutputHelper output)
         ("a page that listens as a whole", "<style>body{cursor:pointer}</style><p>One</p><p>Two</p>", ["One\nTwo"], ["button"]),
         ("a card with many words", "<div onclick='1' style='cursor:pointer'><h3>Card</h3><p>" + Long + "END</p></div>", ["(looks clickable)", "heading \"Card\"", "END"], []),
         ("fields called like what a window has", "<h1>Hi</h1><form><input name=ownerDocument aria-label=A><input name=tabIndex><input name=nodeType><input name=ownerSVGElement></form>", ["Hi", "textbox \"A\""], []),
+        ("icons that are letters", "<p>&#xf004; Liked</p><p>&#xf005;</p><button id=star>&#xf005;</button>", ["Liked\nb", "button (no name, perhaps \"star\")"], ["\uf004", "\uf005"]),
         ("letters without room", "<p>zero&#8203;width and bom&#65279;word</p>", ["zerowidth and bomword"], []),
         ("a list with numbers", "<ol start=3><li>Three<li value=7>Seven<li>Eight</ol>", ["3. Three\n7. Seven\n8. Eight"], []),
         ("a choice without a label", "<div onclick='1' style='cursor:pointer'><input type=radio checked style='display:none'><span>Express</span></div>", ["radio \"Express\" [checked]"], []),

@@ -38,7 +38,7 @@ public sealed partial class BrowserToolHarness
         var (conversation, error) = await OpenAsync(context, cancellationToken).ConfigureAwait(false);
         if (conversation is null) return new() { Ok = false, Error = error, Steps = [.. steps.Select(static s => new StepAnswer { Step = NameOf(s), Effect = Effects.NotRun })] };
         return await conversation.Replies.OnceAsync(context.InvocationIdentity.InvocationId, steps.Count,
-            () => new BrowserActor(conversation, new() { PersonWaits = () => context.UserInputWaiting }).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
+            () => new BrowserActor(conversation, new() { PersonWaits = () => context.UserInputWaiting, Answer = context.CallId, Stands = id => context.GetAgentResource<BrowserTabs>()?.Stands(id) ?? true }).RunAsync(steps, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>Looks at a page.</summary>

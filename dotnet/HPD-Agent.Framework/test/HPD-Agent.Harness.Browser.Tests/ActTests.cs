@@ -180,6 +180,7 @@ public sealed class ActTests(ITestOutputHelper output)
             .Should().Match<BrowserActResult>(static r => r.Ok && r.Page!.Title == "People" && r.Page.Tab == "t1");
         var reader = new PageReader(hub, conversation, conversation.Current!);
         var shown = (await reader.ReadAsync()).Text;
+        await reader.ToldAsync(shown, default);
         var ada = System.Text.RegularExpressions.Regex.Match(shown, @"Ada.*?\b(b\d+)\b").Groups[1].Value;
 
         // Ada is gone, and the page shows Bob in her row, with the same button.
@@ -191,6 +192,7 @@ public sealed class ActTests(ITestOutputHelper output)
         // It has been told now, so the same again is meant.
         (await ActAsync(Click($$"""{"ref":"{{ada}}"}"""))).Steps[0].Effect.Should().NotBe(Effects.Refused);
         (await ValueAsync(hub, conversation, conversation.Current!, "log.join()")).Should().Be("Bob Smith, Accra");
+        refused.View.Should().Contain("Bob Smith", "what is there now is shown with the refusal");
 
         // Elsewhere the ref is nobody's.
         (await ActAsync(To("<title>Second</title><button>Delete</button>") + "," + Click($$"""{"ref":"{{ada}}"}"""))).Steps.Select(static s => s.Error?.Code).Should().Equal(null, "stale_element");
@@ -242,7 +244,7 @@ public sealed class ActTests(ITestOutputHelper output)
                 try
                 {
                     var result = await new BrowserActor(conversation, new()).RunAsync(ContractTests.Steps(call), stop);
-                    said.Append($"\n> {call}\n  {clock.ElapsedMilliseconds} ms {string.Join(" | ", result.Steps.Select(static s => $"{s.Step} {s.Effect} {s.Got?.GetRawText()} {(s.Error is { } e ? $"{e.Code}: {e.Message} {string.Join(", ", e.Things?.Select(static t => $"{t.Role} {t.Name ?? t.Text}") ?? [])}" : "")}"))}\n  {result.Page?.Title} {result.Page?.Address} {string.Join("; ", result.Notes?.Select(static n => $"{n.Kind} {n.Text}") ?? [])}");
+                    said.Append($"\n> {call}\n  {clock.ElapsedMilliseconds} ms {string.Join(" | ", result.Steps.Select(static s => $"{s.Step} {s.Effect} {s.Got?.GetRawText()} {(s.Error is { } e ? $"{e.Code}: {e.Message} {string.Join(", ", e.Things?.Select(static t => $"{t.Role} {t.Name ?? t.Text}") ?? [])}" : "")}"))}\n  {result.Page?.Title} {result.Page?.Address} {string.Join("; ", result.Notes?.Select(static n => $"{n.Kind} {n.Text}") ?? [])}\n{result.View?.Replace("\n", "\n      ").Insert(0, "      ")}");
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { said.Append($"\n> {call}\n  {clock.ElapsedMilliseconds} ms THREW {e}"); }
             }

@@ -31,11 +31,12 @@
     if (item) { w = items.get(item); if (!w) items.set(item, w = said(item)); }
     return { role: roleOf(e), name: nameOf(e, roleOf(e)), item: w };
   }
-  /** Called with the lines that are shown. */
-  kit.remember = lines => {
-    const items = new Map();
-    for (const l of lines) for (const m of l.matchAll(/\bb(\d+)\b/g)) { const e = byRef('b' + m[1]); if (e) shown.set(+m[1], identity(e, items)); }
-  };
+  /** The agent has been told of these. Only what it was told counts: of the rest it knows that there is more. */
+  function told({ from, refs }) {
+    kit.begin(from); const items = new Map();
+    for (const r of refs) { const e = byRef(r); if (e) shown.set(+r.slice(1), identity(e, items)); }
+    return { next: kit.next() };
+  }
   /** What it is now when that is something else; undefined when it is the same. */
   function other(ref, e) {
     const was = shown.get(+ref.slice(1)); if (!was) return undefined;
@@ -115,7 +116,7 @@
     kit.begin(from);
     const answer = x => ({ ...x, next: kit.next() }), e = byRef(on);
     if (!e) return answer({ no: 'gone' });
-    if (strict) { const now = other(on, e); if (now) { kit.remember([on]); return answer({ no: 'other', things: [now] }); } }
+    if (strict) { const now = other(on, e); if (now) return answer({ no: 'other', things: [now] }); }
     const what = about(e);
     if (!hover && off(e)) return answer({ no: 'disabled', what });
     if (is(e, 'option')) return answer({ no: 'option', what });
@@ -310,5 +311,5 @@
   }
   const done = () => { acting = false; return { next: kit.next() }; };
 
-  return { ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
+  return { told, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
 }

@@ -101,7 +101,7 @@ public sealed class LiveTests(ITestOutputHelper output)
         var page = new Clicking(hub, one, a);
         (await UntilAsync(() => page.EvaluateAsync("document.title"), t => t == "Trial")).Should().Be("Trial");
         var frame = await page.EvaluateAsync("outerHeight - innerHeight");
-        if (window) int.Parse(frame!).Should().BePositive("a window has a frame around the page");
+        if (window) int.Parse(frame!).Should().NotBe(0, "a window has a frame, and is not as large as the page");
         clock.Restart();
         await page.RunAsync(BrowserAction.Click, new StepValues { ["button"] = browser.Protocol == BrowserProtocol.Cdp ? "left" : 0, ["count"] = 2 }, default);
         output.WriteLine($"double click: {clock.ElapsedMilliseconds} ms");

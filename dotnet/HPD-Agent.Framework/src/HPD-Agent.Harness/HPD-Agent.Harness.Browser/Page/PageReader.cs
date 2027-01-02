@@ -58,7 +58,7 @@ internal sealed record PageFind(string Ref, string? Role, string? Name, string? 
 }
 
 /// <summary>Reads what a tab shows, its frames in the places where they are, with the scripts of this folder.</summary>
-internal class PageReader(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : BrowserSteps(hub, conversation, tab)
+internal partial class PageReader(BrowserHub hub, BrowserConversation conversation, BrowserTab tab) : BrowserSteps(hub, conversation, tab)
 {
     private static readonly string Install = Scripts();
 
@@ -104,6 +104,8 @@ internal class PageReader(BrowserHub hub, BrowserConversation conversation, Brow
 
     protected PagePlace Whole => new(Tab.Id);
 
+    internal BrowserConversation Conversation => conversation;
+
     /// <summary>Where the tab was when it was last read.</summary>
     public PageState? State { get; private set; }
 
@@ -117,8 +119,52 @@ internal class PageReader(BrowserHub hub, BrowserConversation conversation, Brow
 
     /// <summary>What is in sight in full, and the rest as far as there is room.</summary>
     /// <param name="max">How many characters it may have.</param>
-    public Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) =>
-        LinesAsync(Whole, max, "snapshot", static _ => [], cancellationToken);
+    public async Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => (await ReadWholeAsync(cancellationToken).ConfigureAwait(false)).View(max);
+
+    /// <summary>All of the page, for who compares it with what it was.</summary>
+    public Task<PageReading> ReadWholeAsync(CancellationToken cancellationToken = default) => ReadWholeAsync(Whole, cancellationToken);
+
+    private async Task<PageReading> ReadWholeAsync(PagePlace place, CancellationToken cancellationToken)
+    {
+        for (var i = 1; ; i++)
+            try { return await ReadWholeOnceAsync(place, cancellationToken).ConfigureAwait(false); }
+            catch (PageReplacedException) when (i < Tries) { }
+    }
+
+    private async Task<PageReading> ReadWholeOnceAsync(PagePlace place, CancellationToken cancellationToken)
+    {
+        var (page, values) = await AskAsync(place, "snapshot", [], cancellationToken).ConfigureAwait(false);
+        var facts = page.TryGetProperty("facts", out var said) ? said : default;
+        var lines = page.GetProperty("text").EnumerateArray().Select((text, i) =>
+        {
+            if (facts.ValueKind != JsonValueKind.Array) return PageLine.Of(text.GetString()!) with { At = i, Within = place.Within, Frames = place.Depth };
+            int Fact(int which) => facts[i][which].GetInt32();
+            return PageLine.Of(text.GetString()!, Fact(0)) with { At = i, Within = place.Within, Frames = place.Depth, Sight = Fact(1) == 1, Controls = Fact(2), Heading = Fact(3), Area = Fact(4) == 1, Owner = Fact(3) > 0 || Fact(4) > 0, Far = Fact(5) };
+        }).ToList();
+        var keyboard = page.TryGetProperty("keyboard", out var has) ? has : default;
+        var (where, held, unread) = (keyboard.ValueKind == JsonValueKind.Object ? Text(keyboard, "ref") : null, keyboard.ValueKind == JsonValueKind.Object ? Text(keyboard, "text") : null, new List<string>());
+        // From the last one up, so that the places of the others stay right.
+        foreach (var inner in Frames(place, page).Reverse())
+        {
+            var outer = lines[inner.Line];
+            PageLine Ours(string text) => new(text, text, outer.Depth + 1) { At = 0, Within = inner.Place.Within, Frames = place.Depth + 1, Sight = outer.Sight, Far = outer.Far };
+            if (place.Depth >= PageTables.FrameDepth) lines.Insert(inner.Line + 1, Ours("(frames in frames go on here)"));
+            else
+                try
+                {
+                    var view = await ReadWholeAsync(await EnterAsync(inner.Place, values, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                    lines.InsertRange(inner.Line + 1, view.Lines.Select(l => l with { Depth = l.Depth + outer.Depth + 1, Far = outer.Far }));
+                    unread.AddRange(view.Unread);
+                    if (where == inner.Place.Within) held = view.Keyboard ?? held;
+                }
+                catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { lines.Insert(inner.Line + 1, Ours($"(could not be read: {e.Message})")); unread.Add($"{inner.Place.Within}: {e.Message}"); }
+        }
+
+        int Number(string name) => page.GetProperty(name).GetInt32();
+        double height = Math.Max(1, Number("height"));
+        return new(Text(page, "document") ?? "", Text(page, "url")!, Text(page, "title")!, Number("status"), Text(page, "state") == "loading", lines, held, page.TryGetProperty("behind", out _),
+            page.TryGetProperty("drawn", out var drawn) ? drawn.GetInt32() : 0, Math.Round(Number("y") / height + 1, 1), Math.Round(Number("pageHeight") / height, 1), Number("lines"), unread);
+    }
 
     /// <summary>The page or a part of it, in sight or not, from a line on.</summary>
     public async Task<PageView> TreeAsync(On? on, int start = 0, int? depth = null, bool interactive = false, int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default)
@@ -317,6 +363,17 @@ internal class PageReader(BrowserHub hub, BrowserConversation conversation, Brow
                     rows.TryGetProperty("total", out var total) ? total.GetInt32() : null, Text(rows, "more"), Text(rows, "next"), rows.TryGetProperty("missing", out var missing) ? Words(missing) : []);
             }
             catch (PageReplacedException) when (i < Tries) { }
+    }
+
+    [GeneratedRegex(@"\bb\d+\b")] private static partial Regex Ref();
+
+    /// <summary>Tells the pages which of their things the agent has now been told of, and so what each was when it was. Words of a page that look like a ref do no harm.</summary>
+    public async Task ToldAsync(string answer, CancellationToken cancellationToken)
+    {
+        var refs = Ref().Matches(answer).Select(static m => m.Value).Distinct().Select(r => (Ref: r, Place: conversation.PlaceOf(r))).Where(r => r.Place?.Tab == Tab.Id);
+        foreach (var some in refs.GroupBy(static r => r.Place!.Place.Frame))
+            try { await AskAsync(some.First().Place!.Place, "told", new() { ["refs"] = new JsonArray([.. some.Select(static r => (JsonNode)r.Ref)]) }, cancellationToken).ConfigureAwait(false); }
+            catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { /* its page is gone, and its refs with it */ }
     }
 
     /// <summary>Runs a script in the page and in every frame of it.</summary>

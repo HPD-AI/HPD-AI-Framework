@@ -1,7 +1,7 @@
 // What the browser harness runs in a page, in a world of its own that the page cannot see. The same in every browser.
 // It is a function of the tables that are generated from the vocabulary (PageTables). One object is made for each document of a frame.
 (T) => {
-  const solid = s => s.replace(/[\u200B\u2060\uFEFF]/g, '');           // letters that take no room are none
+  const solid = s => s.replace(/[\u200B\u2060\uFEFF\uE000-\uF8FF\u{F0000}-\u{10FFFD}]/gu, '');      // letters that take no room are none, nor are those of a font for icons
   const words = s => solid(s || '').replace(/\s+/g, ' ').trim();
   const roles = new Set(T.roles), ariaRoles = new Set(T.ariaRoles), contents = new Set(T.contents), fold = new Set(T.fold), areas = new Set(T.areas), inLine = new Set(T.inLine);
   // A form answers to the names of its fields: with a field called "matches", form.matches is that field. So nothing is asked of an element directly.
@@ -311,9 +311,15 @@
 
   // ------------------------------------------------------------------ writing: lines, each with its place
 
-  // The page's own words must not look like a line or a ref of ours.
+  // What can be another one while the line says the same stands between these two: refs, the keyboard, the number in a list. Who compares leaves it out.
+  const aside = s => '\x01' + s + '\x02', bare = s => s.replace(/[\x01\x02]/g, '');
+  const refIn = e => aside(refOf(e));
+  const listed = states => !states.length ? '' : !states.includes('focused') ? ` [${states.join(', ')}]` : states.length === 1 ? aside(' [focused]') : ` [${held(states)}]`;
+  const held = states => states.join(', ').replace(/focused, |, focused/, aside);
+
+  // The page's own words must not look like a line or a ref of ours, nor like a mark of what is new.
   const plain = s => s.replace(/\[(?=[^\]\n]*\bb\d+\b[^\]\n]*\])/g, '(');
-  const line = s => /^\W*(b\d+ |row: |… \d|in front of the page|\(the rest)/.test(s) ? `text ${quote(s)}` : s;
+  const line = s => /^\W*(b\d+ |row: |… \d|in front of the page|\(the rest)|^\s*[*+~-]/.test(s) ? `text ${quote(s)}` : s;
   const quote = s => '"' + (s.length > T.nameChars ? s.slice(0, T.nameChars).trimEnd() + '…' : s).replace(/"/g, "'") + '"';
 
   function write(tree, modal) {
@@ -331,7 +337,7 @@
       const states = (n.states || []).filter(s => s !== 'secure');
       let value = valueOf(n.e, n.role);
       const whole = n.cutName ? n.name.slice(0, 60).trimEnd() + '…' : n.name;
-      let out = refOf(n.e) + ' ' + n.role + (n.name ? ' ' + quote(whole) : '') + (states.length ? ` [${states.join(', ')}]` : '');
+      let out = refIn(n.e) + ' ' + n.role + (n.name ? ' ' + quote(whole) : '') + listed(states);
       if (n.guessed) out += ' (looks clickable)';
       if (reads(n)) out += ` (shows ${quote(reads(n))})`;
       if (!n.name && tag(n.e) !== 'canvas' && (n.role === 'image' || (n.control && !is(n.e, 'input:not([type=image]), select, textarea') && !/^(cell|columnheader|rowheader)$/.test(n.role)))) { const hint = words(hintOf(n.e)); out += hint ? ` (no name, perhaps ${quote(hint)})` : ' (no name)'; }
@@ -366,7 +372,7 @@
           if (!n.name && (n.control || large(n))) return null;
           if (n.role === 'image') return n.name ? `[image ${quote(n.name)}]` : '';
           const states = n.states;
-          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refOf(n.e)}${states.length ? ' ' + states.join(', ') : ''}${reads(n) ? ` shows ${quote(reads(n))}` : ''}]`;
+          return `[${n.role === 'link' ? '' : n.role + ' '}${n.name ? (n.role === 'link' ? cut(n.name) : quote(n.name)) + ' ' : ''}${refIn(n.e)}${!states.length ? '' : states.length === 1 && states[0] === 'focused' ? aside(' focused') : ' ' + held(states)}${reads(n) ? ` shows ${quote(reads(n))}` : ''}]`;
         }
       }
       let out = '', blocks = 0;
@@ -395,14 +401,14 @@
       if (n.frame) return add(depth, say(n), n, { frame: refOf(n.e) });
       if (r === 'heading') {
         const level = +(attr(n.e, 'aria-level') || tag(n.e)[1]) || 2;
-        add(depth, `${refOf(n.e)} heading ${quote(n.name || '')} = "${level}"`, n, { heading: level });
+        add(depth, `${refIn(n.e)} heading ${quote(n.name || '')} = "${level}"`, n, { heading: level });
         for (const k of n.kids) inside(k, depth + 1);
         return;
       }
       if (r === 'row') {               // its cells in one line, when each fits in one
         const cells = n.kids.filter(k => !k.space), parts = [];
         for (const c of cells) { const p = c.e && !c.control && /^(cell|columnheader|rowheader)$/.test(c.role) ? inline(c, { cell: true }) : inline(c, false); if (p === null) { parts.length = 0; break; } parts.push(words(p)); }
-        if (parts.length && parts.some(Boolean)) return add(depth, (n.states.length ? `${refOf(n.e)} row [${n.states.join(', ')}]: ` : 'row: ') + parts.join(' | '), n);
+        if (parts.length && parts.some(Boolean)) return add(depth, (n.states.length ? `${refIn(n.e)} row${listed(n.states)}: ` : 'row: ') + parts.join(' | '), n);
         if (!parts.length) return run(n.kids, depth);
         return;
       }
@@ -410,13 +416,13 @@
         const own = n.kids.filter(k => !k.space), text = r !== 'listitem' && own.length && own.every(k => k.control) ? null : inline(n, true);
         if (text !== null && (!n.name || r !== 'group')) {
           const t = words(text); if (!t) return;
-          const mark = r === 'listitem' ? markOf(n.e) : r === 'columnheader' || r === 'rowheader' ? r + ' ' : r === 'status' ? refOf(n.e) + ' status: ' : '';
+          const mark = r === 'listitem' ? aside(markOf(n.e)) : r === 'columnheader' || r === 'rowheader' ? r + ' ' : r === 'status' ? refIn(n.e) + ' status: ' : '';
           return add(depth, mark ? mark + t : line(t), n);
         }
         if (!n.name || /^(listitem|cell|definition|term|paragraph|text)$/.test(r)) {
           if (r !== 'listitem') return run(n.kids, depth);
           const at = lines.length; run(n.kids, depth);         // the first line of an item has the mark, the others stand under it
-          for (let i = at; i < lines.length; i++) if (i === at) lines[i].text = markOf(n.e) + lines[i].text; else lines[i].depth++;
+          for (let i = at; i < lines.length; i++) if (i === at) lines[i].text = aside(markOf(n.e)) + lines[i].text; else lines[i].depth++;
           return;
         }
       }
@@ -463,12 +469,14 @@
       if (modal) { lines.unshift(...own); continue; }
       lines.unshift({ depth: 0, text: 'in front of the page:', y0: own[0].y0, y1: own.at(-1).y1, sight: true, controls: 0, first: true }, ...own);
     }
+    // What is in a part has lines of its own there, and is not counted twice.
+    for (let i = lines.length - 1; i >= 0; i--) { let own = lines[i].controls; for (let k = i + 1; k < lines.length && lines[k].depth > lines[i].depth; k++) own -= lines[k].own; lines[i].own = Math.max(0, own); }
     return lines;
   }
 
-  // ------------------------------------------------------------------ the view: what fits, and what was left out
+  // ------------------------------------------------------------------ parts: what was left out, and how it is asked for
 
-  const size = l => l.text.length + 2 * l.depth + 1;
+  const size = l => bare(l.text).length + 2 * l.depth + 1;
 
   /** The lines that are kept, and between them how many were left out and how they are asked for. where: the part they are of, when it is not the page. */
   function between(lines, keep, where) {
@@ -477,7 +485,7 @@
       if (gap) out.push({ depth: gap.depth, text: `… ${gap.lines} more ${gap.lines === 1 ? 'line' : 'lines'}${gap.controls ? `, ${gap.controls} to click or fill in` : ''} [${where ? `on ${where} ` : ''}from ${gap.at}]` });
       gap = null;
     };
-    lines.forEach((l, i) => { if (keep.has(l)) { close(); out.push(l); } else { gap ||= { depth: l.depth, lines: 0, controls: 0, at: i }; gap.depth = Math.min(gap.depth, l.depth); gap.lines++; gap.controls += l.controls; } });
+    lines.forEach((l, i) => { if (keep.has(l)) { close(); out.push(l); } else { gap ||= { depth: l.depth, lines: 0, controls: 0, at: i }; gap.depth = Math.min(gap.depth, l.depth); gap.lines++; gap.controls += l.own; } });
     close();
     return out;
   }
@@ -492,33 +500,41 @@
   const openDialog = n => !!n && (n.over && n.modal || (n.kids || []).some(openDialog));      // then only that is shown, and what lies over it
   const finish = (info, out) => {
     info.frames = out.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
-    info.text = out.map(l => '  '.repeat(l.depth) + l.text.replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
+    info.text = out.map(l => '  '.repeat(l.depth) + bare(l.text).replace(/\n/g, '\n' + '  '.repeat(l.depth + 1)));
     info.next = next;
-    kit.remember?.(info.text);         // it is what the agent was shown
     return info;
   };
 
+  const born = Math.random().toString(36).slice(2);            // another document has another one, also at the same address
+
+  /** What has the keyboard, and what it holds. */
+  function keyboard() {
+    let e = document.activeElement;
+    while (e && shadow(e)?.activeElement) e = shadow(e).activeElement;
+    if (!e || e === document.body || e === document.documentElement) return undefined;
+    const role = roleOf(e), name = nameOf(e, role), value = valueOf(e, role), states = statesOf(e).filter(s => s !== 'focused' && s !== 'secure');
+    return { ref: refOf(e), text: `${refOf(e)} ${role || tag(e)}${name ? ' ' + quote(name) : ''}${listed(states)}${value === null ? e.value ? ' (secret, filled in)' : ' (secret, empty)' : value !== undefined ? ' = ' + quote(words(value)) : ''}` };
+  }
+
   /**
-   * What is in sight in full. The rest in full too when it all fits; otherwise its headings and areas, the nearest first, each with what is under it.
-   * max: how many characters it may have. unseen: the frame this is in is not in sight, so nothing in it is. within: the ref of that frame.
+   * The whole page, each line with what one goes by who chooses among them or compares them with earlier ones:
+   * [depth, 1 in sight, how many things to use it has and no line in it, level of a heading, 1 an area or 2 something else that lines are said to be in, how far from the middle of the screen, in tenths of one].
+   * unseen: the frame this is in is not in sight, so nothing in it is.
    */
-  function snapshot({ max, from, unseen, within }) {
+  function snapshot({ from, unseen }) {
     begin(from);
-    const d = document, screen = screenOf(), info = { ...about(), drawn: 0 };
+    const d = document, screen = screenOf(), info = { ...about(), document: born, drawn: 0 };
     const tree = read(d.body || d.documentElement, screen, unseen), modal = openDialog(tree), lines = tree ? write(tree, modal) : [];
     if (modal) info.behind = true;
     for (const c of d.querySelectorAll('canvas')) { const r = clip(boxOf(c), screen); if (!r.empty) info.drawn = Math.max(info.drawn, Math.round((r.x1 - r.x0) * (r.y1 - r.y0) / (screen.x1 * screen.y1) * 100)); }
-    const total = lines.reduce((s, l) => s + size(l), 0);
-    info.characters = total; info.lines = lines.length;
-    if (total <= max) return finish(info, lines);
-    let left = max; const keep = new Set();
-    const take = l => { if (!keep.has(l) && left >= size(l)) { keep.add(l); left -= size(l); return true; } return keep.has(l); };
-    for (const l of lines) if (l.sight) take(l);
-    const mid = screen.y1 / 2, far = l => Math.abs((l.y0 + l.y1) / 2 - mid) / screen.y1;
-    left = Math.min(left, Math.max(max / 3, left / 2));      // headings are not to fill what a page of text needs
-    for (const l of lines.filter(l => l.heading || l.area).sort((a, b) => (a.heading || 2) - (b.heading || 2) || far(a) - far(b))) take(l);
-    info.cut = true;
-    return finish(info, between(lines, keep, within));
+    info.lines = lines.length;
+    info.keyboard = keyboard();
+    const far = l => Math.min(9999, Math.round(Math.abs((l.y0 + l.y1) / 2 - screen.y1 / 2) / screen.y1 * 10)) || 0;
+    info.facts = lines.map(l => [l.depth, l.sight ? 1 : 0, l.own, l.heading || 0, l.area ? 1 : l.first || l.frame ? 2 : 0, far(l)]);
+    info.frames = lines.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
+    info.text = lines.map(l => l.text);
+    info.next = next;
+    return info;
   }
 
   /**
