@@ -58,8 +58,8 @@ What the model has learned is in `PcaParameters`: `Components` has the weight of
 
 - Missing numbers (NaN) are an error in training. Use `ReplaceMissing` on their columns first. In prediction they give NaN.
 - It needs at least two rows, and gives at most as many components as there are rows and values in a row.
-- The rows must fit in memory. If there are more than 10,000 rows and also more than 10,000 values in each, set `Components`, to at
-  most 1,000.
+- The rows need not fit in memory: they are then read again, with the same result. If there are more than 10,000 rows and
+  also more than 10,000 values in each, set `Components`, to at most 1,000.
 - The same data gives the same components every time. They do not depend on chance or on the number of cores.
 
 ## Speed

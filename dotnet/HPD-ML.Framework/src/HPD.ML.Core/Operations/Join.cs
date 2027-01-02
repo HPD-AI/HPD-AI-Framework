@@ -156,6 +156,24 @@ internal sealed class JoinNode : OperatorNode
         }
     }
 
+    // Rows that are not in the pool's memory, such as a table's, count against the budget all the same.
+    internal static long Unpooled(ColumnBatch batch)
+    {
+        var blocks = new HashSet<Block>();
+        long bytes = 0;
+        for (int c = 0; c < batch.Schema.Count; c++)
+        {
+            var column = batch[c];
+            column.PoolMemory(blocks);
+            if (ColumnData.FixedRowBytes(column.Type) is { } width)
+                bytes += width * column.Length;
+            else
+                for (int row = 0; row < column.Length; row++)
+                    bytes += column.RowBytes(row);
+        }
+        return Math.Max(0, bytes - blocks.Sum(b => (long)b.Size));
+    }
+
     /// <summary>The right side in memory: its keys, and where there are columns to add, its rows by key.</summary>
     private sealed class Right(JoinNode join, BatchPool pool) : IDisposable
     {
@@ -221,24 +239,6 @@ internal sealed class JoinNode : OperatorNode
                 return;
             _memory.Grow(bytes - _reserved);
             _reserved = bytes;
-        }
-
-        // Rows that are not in the pool's memory, such as a table's, count against the budget all the same.
-        private static long Unpooled(ColumnBatch batch)
-        {
-            var blocks = new HashSet<Block>();
-            long bytes = 0;
-            for (int c = 0; c < batch.Schema.Count; c++)
-            {
-                var column = batch[c];
-                column.PoolMemory(blocks);
-                if (ColumnData.FixedRowBytes(column.Type) is { } width)
-                    bytes += width * column.Length;
-                else
-                    for (int row = 0; row < column.Length; row++)
-                        bytes += column.RowBytes(row);
-            }
-            return Math.Max(0, bytes - blocks.Sum(b => (long)b.Size));
         }
 
         private void CheckOnce(ColumnData[] keys, int[] numbers, int before)

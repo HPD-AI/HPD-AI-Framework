@@ -56,15 +56,27 @@ public abstract class IdList : IReadOnlyList<object>
 
     private protected abstract IdList With(Array values);
 
-    private protected abstract int[] Add(Table rows, string column, bool[]? leaveOut);
-
-    /// <summary>Collects the ids of a training column, and gives the place in the list for each row.</summary>
-    /// <param name="rows">The training rows.</param>
-    /// <param name="column">A column with text or whole numbers.</param>
+    /// <summary>
+    /// Gives the place in the list for each row of a training batch, and adds the ids that are new.
+    /// </summary>
+    /// <param name="batch">The rows.</param>
+    /// <param name="column">The column with the ids.</param>
     /// <param name="leaveOut">The rows whose id is not added. Their place is -1.</param>
-    internal static (IdList Ids, int[] Places) Collect(Table rows, string column, bool[]? leaveOut = null)
+    internal abstract int[] Add(ColumnBatch batch, string column, bool[]? leaveOut);
+
+    /// <summary>Collects the ids of a column of rows in memory, and gives the place in the list for each row.</summary>
+    internal static (IdList Ids, int[] Places) Collect(Table rows, string column)
     {
-        var declared = rows.Schema[column].Type;
+        var ids = For(rows.Schema, column);
+        return (ids, [.. rows.Batches.SelectMany(batch => ids.Add(batch, column, null))]);
+    }
+
+    /// <summary>An empty list for the ids of a training column.</summary>
+    /// <param name="schema">The training data's columns.</param>
+    /// <param name="column">A column with text or whole numbers.</param>
+    internal static IdList For(DataSchema schema, string column)
+    {
+        var declared = schema[column].Type;
         var type = declared.Kind switch
         {
             DataKind.Text or DataKind.Categorical => typeof(string),
@@ -78,12 +90,9 @@ public abstract class IdList : IReadOnlyList<object>
             DataKind.UInt64 => typeof(ulong),
             _ => null
         };
-        var ids = type is null ? null : For(type);
-        if (ids is null)
-            throw new InvalidOperationException(
-                $"Column '{column}' holds {declared}, but users and items are named by text or whole numbers. " +
-                $"Convert it before this step, as in ITransform.ConvertType(\"{column}\", typeof(long)).");
-        return (ids, ids.Add(rows, column, leaveOut));
+        return (type is null ? null : For(type)) ?? throw new InvalidOperationException(
+            $"Column '{column}' holds {declared}, but users and items are named by text or whole numbers. " +
+            $"Convert it before this step, as in ITransform.ConvertType(\"{column}\", typeof(long)).");
     }
 
     private static IdList? For(Type type)
@@ -142,32 +151,28 @@ public abstract class IdList : IReadOnlyList<object>
             return this;
         }
 
-        private protected override int[] Add(Table rows, string column, bool[]? leaveOut)
+        internal override int[] Add(ColumnBatch batch, string column, bool[]? leaveOut)
         {
-            var places = new int[checked((int)rows.RowCount!.Value)];
-            int i = 0;
-            foreach (var batch in rows.Batches)
+            var places = new int[batch.Rows];
+            var data = batch[column];
+            for (int row = 0; row < places.Length; row++)
             {
-                var data = batch[column];
-                for (int row = 0; row < batch.Rows; row++, i++)
+                if (leaveOut?[row] is true)
                 {
-                    if (leaveOut?[i] is true)
-                    {
-                        places[i] = -1;
-                        continue;
-                    }
-                    if (!TryRead(data, row, out var id))
-                        throw new InvalidOperationException(
-                            $"Row {batch.Sources[row].Row} of '{column}' is missing. Drop such rows before Fit: ITransform.DropMissing(\"{column}\").Apply(data).");
-
-                    ref int place = ref CollectionsMarshal.GetValueRefOrAddDefault(_places, id, out bool known);
-                    if (!known)
-                    {
-                        place = _ids.Count;
-                        _ids.Add(id);
-                    }
-                    places[i] = place;
+                    places[row] = -1;
+                    continue;
                 }
+                if (!TryRead(data, row, out var id))
+                    throw new InvalidOperationException(
+                        $"Row {batch.Sources[row].Row} of '{column}' is missing. Drop such rows before Fit: ITransform.DropMissing(\"{column}\").Apply(data).");
+
+                ref int place = ref CollectionsMarshal.GetValueRefOrAddDefault(_places, id, out bool known);
+                if (!known)
+                {
+                    place = _ids.Count;
+                    _ids.Add(id);
+                }
+                places[row] = place;
             }
             return places;
         }
