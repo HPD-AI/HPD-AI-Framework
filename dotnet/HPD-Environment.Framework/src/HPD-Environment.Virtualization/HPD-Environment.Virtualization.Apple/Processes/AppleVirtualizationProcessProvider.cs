@@ -584,8 +584,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         AppleVirtualizationProcessStatusResponse? status = response.ProcessStatusResponse;
         ProcessInvocationResult result = status?.Result ?? CompletedResult(entry, status);
-        // The result holds only the beginning of a long output.
-        if (guestProcess.Capture.HasEvents || result.Output.Stdout.Truncated || result.Output.Stderr.Truncated)
+        // The result holds only the beginning of a long output, and nothing of one that is not kept. Why a program did not start is in there.
+        if (guestProcess.Capture.HasEvents || result.ExitCode is 126 or 127 && !guestProcess.Spec.Io.StandardError.Capture || result.Output.Stdout.Truncated || result.Output.Stderr.Truncated)
         {
             long ended = System.Environment.TickCount64;
             while (!guestProcess.OutputEnded &&
@@ -601,6 +601,10 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 // The one who asked for the output does not take it.
             }
         }
+
+        StartFailure notStarted = guestProcess.Capture.StartFailure;
+        if (!guestProcess.Capture.HasEvents)
+            notStarted.Add(result.Output.Stderr.CapturedBytes.Span);
 
         guestProcess.Finish();
         if (guestProcess.TimedOut)
@@ -618,6 +622,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 ? guestProcess.Capture.ToOutput(result.Output.OutputDrainTimedOut || !guestProcess.OutputEnded)
                 : BoundStoredOutput(result.Output, guestProcess.Spec.Io),
         };
+        if (result.CompletionKind is ProcessCompletionKind.Exited && notStarted.Read(result.ExitCode) is { } why)
+            result = StartFailure.Of(result, why);
         ProcessInvocationPhase phase = CompletionToPhase(result.CompletionKind, status?.ProcessPhase);
         ResourcePhase resourcePhase = phase == ProcessInvocationPhase.Failed ? ResourcePhase.Failed : ResourcePhase.Ready;
 
@@ -911,6 +917,28 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         _ledger.RemoveProcessInvocation(process);
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>For the one who started a process and needs it no more.</summary>
+    internal async ValueTask EndAsync(TargetHandle<ProcessInvocation> handle, ResourceRef<ProcessInvocation> process)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            if (!_ledger.TryGetProcessInvocation(process).Succeeded)
+                return;
+            if (!IsTerminal(ResolveProcess(handle).Status))
+            {
+                await StopAsync(handle, new ProcessStopRequest(StopKind.Kill), limit.Token).ConfigureAwait(false);
+                await WaitAsync(handle, limit.Token).ConfigureAwait(false);
+            }
+
+            await ReleaseAsync(process, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
+        {
+            // The guest cannot be asked anymore, or does not answer. The process ends with it.
+        }
     }
 
     private async ValueTask SendStdinAsync(
@@ -1610,6 +1638,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         private readonly StreamCapture _stderr;
         private bool _hasEvents;
 
+        public StartFailure StartFailure { get; } = new();
+
         public ProcessOutputCapture(ProcessIoSpec io, TimeSpan outputDrainTimeout)
         {
             _io = io;
@@ -1621,6 +1651,8 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         public ProcessOutputChunk Record(ProcessOutputChunk chunk)
         {
             _hasEvents = true;
+            if (chunk.Stream == ProcessOutputStream.Stderr)
+                StartFailure.Add(chunk.Bytes.Span);
             ProcessOutputStream stream = _io.MergeStandardError && chunk.Stream == ProcessOutputStream.Stderr
                 ? ProcessOutputStream.Stdout
                 : chunk.Stream;
@@ -1717,6 +1749,7 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 internal sealed class AppleVirtualizationProcessInvocationHandle : IProcessInvocationHandle
 {
     private readonly AppleVirtualizationProcessProvider _provider;
+    private int _disposed;
 
     public AppleVirtualizationProcessInvocationHandle(
         AppleVirtualizationProcessProvider provider,
@@ -1755,7 +1788,8 @@ internal sealed class AppleVirtualizationProcessInvocationHandle : IProcessInvoc
     public IAsyncEnumerable<ProcessOutputChunk> ReadOutputAsync(CancellationToken cancellationToken = default) =>
         _provider.ReadOutputAsync(Handle, cancellationToken);
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    /// <summary>Ends it, when it still runs, and frees what is kept of it.</summary>
+    public ValueTask DisposeAsync() => Interlocked.Exchange(ref _disposed, 1) != 0 ? ValueTask.CompletedTask : _provider.EndAsync(Handle, Resource!.Value);
 }
 
 internal static class ProcessDiagnostics

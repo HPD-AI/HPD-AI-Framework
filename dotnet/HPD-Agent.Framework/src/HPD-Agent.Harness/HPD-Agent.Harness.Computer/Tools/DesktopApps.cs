@@ -43,8 +43,15 @@ internal static class DesktopApps
         // PID namespace the started process and the window's owner have different numbers.
         var budget = TimeSpan.FromMilliseconds(WindowTiming.OpenMs);
         var until = DateTimeOffset.UtcNow + (budget < deadline.Remaining ? budget : deadline.Remaining);
+        var ended = process.WaitAsync(CancellationToken.None).AsTask();
         while (true)
         {
+            if (ended is { IsCompletedSuccessfully: true, Result: { CompletionKind: ProcessCompletionKind.FailedToStart } failed })
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+                return new(Outcome.Refused(RefusalCode.ActionUnsupported, route, $"{app} could not be started ({HelperProcess.WhyNotStarted(failed)})."), null, null);
+            }
+
             var now = await a11y.ListWindowsAsync(deadline, ct).ConfigureAwait(false);
             if (now.Windows.FirstOrDefault(w => !before.Contains(w.Id)) is { } window)
                 return new(new Outcome(Delivery.DeliveredVerified, ActionEffect.Confirmed, route,

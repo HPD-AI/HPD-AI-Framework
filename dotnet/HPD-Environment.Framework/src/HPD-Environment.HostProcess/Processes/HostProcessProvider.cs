@@ -328,6 +328,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     private readonly TaskCompletionSource<ProcessInvocationResult> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _captureLock = new();
+    private readonly StartFailure _startFailure = new();
     private Process? _process;
     private WindowsRestrictedProcess? _restricted;
     private Task? _pump;
@@ -419,6 +420,26 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 startInfo.Environment[key] = value;
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                string name = _spec.Command.FileName;
+                string program = name.AsSpan().IndexOfAny('\\', '/', ':') >= 0 ? name : ResolveWindowsExecutable(
+                    name, startInfo.WorkingDirectory, null, startInfo.Environment.Where(static one => one.Value is not null)
+                        .ToDictionary(static one => one.Key, static one => one.Value!, StringComparer.OrdinalIgnoreCase));
+                var command = WindowsCommand(program, _spec.Command.Arguments);
+                startInfo.FileName = command.Executable;
+                startInfo.ArgumentList.Clear();
+                startInfo.Arguments = command.Arguments;
+            }
+            catch (Exception error) when (error is FileNotFoundException or ArgumentException)
+            {
+                FailedToStart($"The program could not be started: {error.Message}");
+                return;
+            }
+        }
+
         if (_spec.Io.MergeStandardError)
             startInfo.RedirectStandardError = false;
 
@@ -437,14 +458,28 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 throw new InvalidOperationException(
                     "Failed to start Host Process.");
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or FileNotFoundException or DirectoryNotFoundException)
         {
-            _completion.TrySetResult(CreateFailedToStartResult(ex.Message));
             process.Dispose();
+            _process = null;
+            FailedToStart($"The program could not be started: '{_spec.Command.FileName}': {error.Message}");
+            return;
+        }
+        catch
+        {
+            process.Dispose();
+            _process = null;
             throw;
         }
 
         await StartPumpsAsync(process, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>It is no exception, because a program in a sandbox is found to be missing only once the sandbox runs.</summary>
+    private void FailedToStart(string why)
+    {
+        _output.Writer.TryComplete();
+        _completion.TrySetResult(CreateFailedToStartResult(why));
     }
 
     /// <summary>
@@ -468,10 +503,19 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         string workingDirectory = string.IsNullOrWhiteSpace(_spec.Command.WorkingDirectory)
             ? System.Environment.CurrentDirectory
             : Path.GetFullPath(_spec.Command.WorkingDirectory);
-        string executable = Path.IsPathFullyQualified(_spec.Command.FileName)
-            ? _spec.Command.FileName
-            : ResolveWindowsExecutable(_spec.Command.FileName, workingDirectory, null, environment);
-        (executable, string commandLine) = WindowsCommandLine(executable, _spec.Command.Arguments);
+        string executable, commandLine;
+        try
+        {
+            executable = Path.IsPathFullyQualified(_spec.Command.FileName)
+                ? _spec.Command.FileName
+                : ResolveWindowsExecutable(_spec.Command.FileName, workingDirectory, null, environment);
+            (executable, commandLine) = WindowsCommandLine(executable, _spec.Command.Arguments);
+        }
+        catch (Exception error) when (error is FileNotFoundException or ArgumentException)
+        {
+            FailedToStart($"The program could not be started: {error.Message}");
+            return;
+        }
         cancellationToken.ThrowIfCancellationRequested();
         var child = WindowsRestrictedProcess.Start(null, executable, commandLine, workingDirectory, environment,
             _spec.Io.MergeStandardError, appContainer: null, sharedDesktop: desktop);
@@ -562,6 +606,11 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 environment, _spec.Io.MergeStandardError, profile, SharedDesktop);
             await AttachRestrictedProcessAsync(child, cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception error) when (error is FileNotFoundException or ArgumentException)
+        {
+            await DisposeAsync().ConfigureAwait(false);
+            FailedToStart($"The program could not be started: {error.Message}");
+        }
         catch
         {
             await DisposeAsync().ConfigureAwait(false);
@@ -607,20 +656,27 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
         static string? FindExecutable(string candidate)
         {
-            if (!Path.HasExtension(candidate))
-                candidate += ".exe";
-            return File.Exists(candidate) ? candidate : null;
+            string[] endings = [".com", ".exe", ".bat", ".cmd"];
+            return endings.Any(ending => candidate.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) ? File.Exists(candidate) ? candidate : null
+                : endings.Select(ending => candidate + ending).FirstOrDefault(File.Exists)
+                    ?? (Path.HasExtension(candidate) && File.Exists(candidate) ? candidate : null);
         }
     }
 
     // Windows itself would give a batch file to cmd.exe, but in a way that is denied in an AppContainer.
     private static (string Executable, string CommandLine) WindowsCommandLine(string executable, IReadOnlyList<string> arguments)
     {
+        var command = WindowsCommand(executable, arguments);
+        return (command.Executable, command.Arguments.Length == 0 ? QuoteWindowsArgument(command.Executable) : $"{QuoteWindowsArgument(command.Executable)} {command.Arguments}");
+    }
+
+    private static (string Executable, string Arguments) WindowsCommand(string executable, IReadOnlyList<string> arguments)
+    {
         var command = HostCommand.Resolve([executable, .. arguments]);
         bool batch = command is [_, _, _, "/c", "call", ..];
         // A batch file takes an argument apart at these signs when it has no quotes.
-        return (command[0], string.Join(" ", command.Select((argument, index) =>
-            batch && index > 4 && argument.AsSpan().IndexOfAny("=,;") >= 0 ? AlwaysQuoteWindowsArgument(argument) : QuoteWindowsArgument(argument))));
+        return (command[0], string.Join(" ", command.Skip(1).Select((argument, index) =>
+            batch && index > 3 && argument.AsSpan().IndexOfAny("=,;") >= 0 ? AlwaysQuoteWindowsArgument(argument) : QuoteWindowsArgument(argument))));
     }
 
     internal static string QuoteWindowsArgument(string argument) =>
@@ -707,6 +763,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     public async ValueTask WriteStdinAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
     {
+        if (NeverStarted)
+            throw new IOException("The program did not start.");
         Stream input = Stdin(RequireProcess()) ?? throw new InvalidOperationException("Standard input is unavailable.");
         await input.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
         await input.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -714,7 +772,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     public ValueTask CloseStdinAsync(CancellationToken cancellationToken = default)
     {
-        Stdin(RequireProcess())?.Close();
+        if (!NeverStarted)
+            Stdin(RequireProcess())?.Close();
         return ValueTask.CompletedTask;
     }
 
@@ -724,6 +783,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
 
     public async ValueTask StopAsync(ProcessStopRequest request, CancellationToken cancellationToken = default)
     {
+        if (NeverStarted)
+            return;
         Process process = RequireProcess();
         if (OperatingSystem.IsWindows() && _restricted is { } child && request.Kind == StopKind.Kill)
         {
@@ -741,11 +802,21 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }
 
         // CloseMainWindow only reaches a process with a window; on Unix a graceful stop is SIGTERM.
-        if (OperatingSystem.IsWindows())
-            process.CloseMainWindow();
-        else
-            _ = UnixSignals.Terminate(UnixSignals.SandboxedCommand(process.Id));
         TimeSpan grace = request.GracePeriod ?? _spec.Policy.Stop.GracePeriod;
+        IReadOnlyList<Process> started = [];
+        if (OperatingSystem.IsWindows())
+        {
+            // Without a window it was not told, and has no reason to end.
+            if (!process.CloseMainWindow() && request.Kind is StopKind.GracefulThenKill && grace > WindowlessGrace)
+                grace = WindowlessGrace;
+        }
+        else
+        {
+            // A Linux sandbox ends whole. Elsewhere what the program started would go on when the program ends first.
+            if (request.Kind is StopKind.GracefulThenKill && _spec.Policy.StopProcessTree)
+                started = ProcessFamily.Of(process.Id);
+            _ = UnixSignals.Terminate(UnixSignals.SandboxedCommand(process.Id));
+        }
         try
         {
             await process.WaitForExitAsync(cancellationToken).WaitAsync(grace, cancellationToken).ConfigureAwait(false);
@@ -760,7 +831,13 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                     process.Kill(entireProcessTree: _spec.Policy.StopProcessTree);
             }
         }
+        finally
+        {
+            ProcessFamily.End(started);
+        }
     }
+
+    private static readonly TimeSpan WindowlessGrace = TimeSpan.FromSeconds(1);
 
     public ValueTask ResizeTerminalAsync(TerminalSpec size, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException(
@@ -799,6 +876,16 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         else if (_process is { HasExited: false } process)
         {
             process.Kill(entireProcessTree: true);
+        }
+
+        // What waits for its end still uses it.
+        if (_pump is { } pump)
+        {
+            try { await pump.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                // Something it started keeps its output open.
+            }
         }
 
         if (_process is not null)
@@ -960,6 +1047,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 ? _stdoutObserved += bytes.Length
                 : _stderrObserved += bytes.Length;
             _ = observed;
+            if (stream is ProcessOutputStream.Stderr)
+                _startFailure.Add(bytes);
 
             int max = spec.Capture ? spec.MaxCapturedBytes ?? int.MaxValue : 0;
             long captured = stream is ProcessOutputStream.Stdout ? _stdoutCaptured : _stderrCaptured;
@@ -1019,7 +1108,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
     {
         int? exitCode = ReadExitCode(process);
         var output = CreateCapturedOutput(outputDrainTimedOut);
-        return new()
+        return _startFailure.Apply(new()
         {
             SystemProcessId = process.Id,
             ProviderProcessId = process.Id.ToString(),
@@ -1033,7 +1122,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 WindowsSandboxReadiness.Explain(Text(output.Stdout) + Text(output.Stderr)) is { } closed
                 ? [new Condition("SandboxNotPrepared", ConditionStatus.True, "DeveloperToolsClosed", closed, exitedAt, new ResourceGeneration(0), DiagnosticSeverity.Warning)]
                 : [],
-        };
+        });
 
         static string Text(ProcessStreamOutput stream) => System.Text.Encoding.UTF8.GetString(stream.CapturedBytes.Span);
     }
@@ -1066,6 +1155,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             BytesDiscarded = Math.Max(0, observed - captured),
             Truncated = truncated,
         };
+
+    private bool NeverStarted => _process is null && _completion.Task is { IsCompletedSuccessfully: true, Result.CompletionKind: ProcessCompletionKind.FailedToStart };
 
     private Process RequireProcess() =>
         _process ?? throw new InvalidOperationException(
@@ -1122,7 +1213,7 @@ internal static partial class UnixSignals
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    private static List<int> Children(int pid)
+    internal static List<int> Children(int pid)
     {
         var children = new List<int>();
         foreach (var directory in Directory.EnumerateDirectories("/proc"))

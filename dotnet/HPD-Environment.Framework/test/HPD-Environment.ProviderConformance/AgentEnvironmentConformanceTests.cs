@@ -342,6 +342,197 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         }).AsTask().WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    /// <summary>Nobody has to know how each system says it, or to take the exit code 127 of a program for it.</summary>
+    [SkippableFact]
+    public async Task AProgramThatIsNotThere_DidNotStart()
+    {
+        RequireSandbox();
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!;
+        bool windows = commands.Platform?.OperatingSystem == "windows";
+
+        var missing = await commands.Processes.RunAsync(Spec(["hpd-no-such-program", "a b"], stream: false));
+        Assert.Equal((ProcessCompletionKind.FailedToStart, null), (missing.CompletionKind, missing.ExitCode));
+        Assert.Contains("hpd-no-such-program", Assert.Single(missing.Diagnostics, static one => one.Severity == DiagnosticSeverity.Error).Message, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (missing.Output.Stdout.CapturedBytes.Length, missing.Output.Stderr.CapturedBytes.Length));
+
+        // Also for one who talks with it, and keeps none of its output.
+        await using (var talk = await commands.Processes.StartAsync(Spec(["hpd-no-such-program"], stream: true)))
+        {
+            Assert.Equal(ProcessCompletionKind.FailedToStart, (await talk.WaitAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30))).CompletionKind);
+            await talk.StopAsync(new ProcessStopRequest(StopKind.GracefulThenKill));
+        }
+
+        var ran = await commands.Processes.RunAsync(Spec(windows ? ["cmd.exe", "/d", "/c", "exit 127"] : ["/bin/sh", "-c", "echo no >&2; exit 127"], stream: false));
+        Assert.Equal((ProcessCompletionKind.Exited, 127), (ran.CompletionKind, ran.ExitCode));
+
+        ProcessInvocationSpec Spec(string[] command, bool stream) => new()
+        {
+            Target = commands.Target,
+            Isolation = commands.Isolation,
+            Command = new ProcessCommandSpec { FileName = command[0], Arguments = command[1..] },
+            Io = !stream ? new ProcessIoSpec() : new ProcessIoSpec
+            {
+                StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream },
+                StandardOutput = new ProcessOutputSpec { Capture = false, Stream = true },
+                StandardError = new ProcessOutputSpec { Capture = false, Stream = true },
+            },
+        };
+    }
+
+    /// <summary>What an author of a harness writes: a command in one line.</summary>
+    [SkippableFact]
+    public async Task ACommand_IsOneLine()
+    {
+        RequireProvider();
+        var folders = Create();
+        // The first by name is the one the agent works in.
+        folders.Folders["code"] = Project;
+        folders.Folders["docs"] = Docs;
+        await using var session = await OpenAsync(folders);
+        var environment = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        var read = await environment.RunAsync("cat", ["code.txt"]);
+        Assert.True(read.Succeeded);
+        Assert.Equal((ProcessCompletionKind.Completed, 0, "project-content", "", false, 0), (read.Ended, read.ExitCode, read.Output, read.Error, read.Truncated, read.Notes.Count));
+
+        var fails = await environment.RunAsync("sh", ["-c", "echo no >&2; exit 3"]);
+        Assert.Equal((false, 3, "no\n"), (fails.Succeeded, fails.ExitCode, fails.Error));
+        var there = await environment.RunAsync("sh", ["-c", "cat; printf \"$HPD_TEST\"; cat guide.txt"], new()
+        {
+            WorkingDirectory = "@docs", Input = "in ", Variables = new Dictionary<string, string?> { ["HPD_TEST"] = "set " },
+        });
+        Assert.Equal("in set docs-content", there.Output);
+
+        var much = await environment.RunAsync("sh", ["-c", "printf 'aaaa\\303\\244b'"], new() { MaxOutputBytes = 5 });
+        Assert.Equal(("aaaa", true), (much.Output, much.Truncated));
+        var slow = await environment.RunAsync("sleep", ["30"], new() { Timeout = TimeSpan.FromSeconds(1) });
+        Assert.Equal((ProcessCompletionKind.TimedOut, null), (slow.Ended, slow.ExitCode));
+        var missing = await environment.RunAsync("hpd-no-such-program", []);
+        Assert.Equal(ProcessCompletionKind.FailedToStart, missing.Ended);
+        Assert.Contains("hpd-no-such-program", Assert.Single(missing.Notes), StringComparison.Ordinal);
+
+        using var tired = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await environment.RunAsync("sleep", ["30"], cancellationToken: tired.Token));
+    }
+
+    [SkippableFact]
+    public async Task AFile_IsReadWrittenAndChangedInOneLine()
+    {
+        RequireSandbox();
+        var folders = Create();
+        // The first by name is the one the agent works in.
+        folders.Folders["code"] = Project;
+        folders.Folders["docs"] = Docs;
+        await using var session = await OpenAsync(folders);
+        var environment = await session.ForAgentAsync(new AgentEnvironmentSettings());
+
+        Assert.Equal("project-content", await environment.ReadTextAsync("code.txt"));
+        Assert.Equal("docs-content", await environment.ReadTextAsync("@docs/guide.txt"));
+        Assert.Equal("docs-content", await environment.ReadTextAsync(environment.ExecutionPath("@docs/guide.txt")));
+        Assert.Null(await environment.ReadTextAsync("none.txt"));
+
+        await environment.WriteTextAsync("new/deep/text.txt", "one\r\ntwo\n");
+        Assert.Equal("one\r\ntwo\n", File.ReadAllText(Path.Combine(Project, "new", "deep", "text.txt")));
+        await environment.EditTextAsync("new/deep/text.txt", text => text.Replace("two", "zwei"));
+        Assert.Equal("one\r\nzwei\n", await environment.ReadTextAsync("new/deep/text.txt"));
+        await Assert.ThrowsAsync<FileNotFoundException>(async () => await environment.EditTextAsync("none.txt", static text => text + "x"));
+        Assert.False(File.Exists(Path.Combine(Project, "none.txt")));
+
+        // The mark stays, and who reads does not see it.
+        File.WriteAllBytes(Path.Combine(Project, "marked.txt"), [0xEF, 0xBB, 0xBF, .. "a"u8]);
+        Assert.Equal("a", await environment.ReadTextAsync("marked.txt"));
+        await environment.EditTextAsync("marked.txt", static text => text + "b");
+        Assert.Equal([0xEF, 0xBB, 0xBF, .. "ab"u8], File.ReadAllBytes(Path.Combine(Project, "marked.txt")));
+        File.WriteAllBytes(Path.Combine(Project, "picture.bin"), [0xFF, 0xD8, 0xFF]);
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await environment.ReadTextAsync("picture.bin"));
+
+        // Larger than what comes out of a container at once.
+        string large = new('x', 5_000_000);
+        await File.WriteAllTextAsync(Path.Combine(Project, "large.txt"), large);
+        Assert.True(large == await environment.ReadTextAsync("large.txt"));
+
+        // Somebody else was faster.
+        await Assert.ThrowsAsync<IOException>(async () => await environment.EditTextAsync("code.txt", text =>
+        {
+            File.WriteAllText(Path.Combine(Project, "code.txt"), "theirs, and longer");
+            return text + "mine";
+        }));
+        Assert.Equal("theirs, and longer", File.ReadAllText(Path.Combine(Project, "code.txt")));
+
+        var list = await environment.ListAsync("new");
+        Assert.Equal("new/deep", Assert.Single(list.Entries).Path.RelativePath);
+        await environment.WriteTextAsync("find.txt", "a.b\naxb\n");
+        Assert.Equal(1, Assert.Single((await environment.SearchAsync("a.b")).Results).Line);
+
+        foreach (string path in (string[])["../code.txt", "@other/a", "//server/share", environment.ExecutionPath("code.txt") + "-not-mine/../../../x"])
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await environment.ReadTextAsync(path));
+    }
+
+    [SkippableFact]
+    public async Task AProgramThatStays_IsTalkedWith_AndEndsWithItsOwner()
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var environment = await session.ForAgentAsync(new AgentEnvironmentSettings());
+        using var start = new CancellationTokenSource();
+
+        await using var server = await environment.StartAsync(
+            "sh", ["-c", "echo booting; echo 'ready on 1' >&2; while read -r line; do echo \"got $line\"; done; echo bye"], cancellationToken: start.Token);
+        // The token was for the start.
+        await start.CancelAsync();
+        Assert.Equal("ready on 1", await server.WaitForOutputAsync("ready").WaitAsync(TimeSpan.FromSeconds(30)));
+        // Asking took nothing away.
+        Assert.Equal("booting", await server.WaitForOutputAsync("boot").WaitAsync(TimeSpan.FromSeconds(30)));
+        await server.WriteAsync("one\n");
+        Assert.Equal("got one", await server.WaitForOutputAsync("got one").WaitAsync(TimeSpan.FromSeconds(30)));
+        await server.CloseInputAsync();
+        var end = await server.WaitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((ProcessCompletionKind.Completed, "booting\ngot one\nbye\n", "ready on 1\n"), (end.Ended, end.Output, end.Error));
+        var never = await Assert.ThrowsAsync<AgentEnvironmentException>(() => server.WaitForOutputAsync("never"));
+        Assert.Equal(EnvironmentErrorCodes.CommandEnded, never.Code);
+        Assert.Contains("exit code 0", never.Message, StringComparison.Ordinal);
+
+        // It goes on without a reader, and its last words are kept.
+        await using var loud = await environment.StartAsync("sh", ["-c", "i=0; while [ $i -lt 20000 ]; do echo \"line $i\"; i=$((i+1)); done; echo done; exec sleep 60"], new() { MaxOutputBytes = 1000 });
+        Assert.Equal("done", await loud.WaitForOutputAsync("done").WaitAsync(TimeSpan.FromSeconds(60)));
+        var stopped = await loud.StopAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal((ProcessCompletionKind.Stopped, null, true), (stopped.Ended, stopped.ExitCode, stopped.Truncated));
+        Assert.EndsWith("line 19999\ndone\n", stopped.Output, StringComparison.Ordinal);
+        Assert.Equal(1000, stopped.Output.Length);
+
+        await using var missing = await environment.StartAsync("hpd-no-such-program", []);
+        Assert.Equal(ProcessCompletionKind.FailedToStart, (await missing.WaitAsync().WaitAsync(TimeSpan.FromSeconds(30))).Ended);
+        Assert.Contains("hpd-no-such-program", (await Assert.ThrowsAsync<AgentEnvironmentException>(() => missing.WaitForOutputAsync("ready"))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A command that is stopped, and one whose owner is done with it, leave nothing running.</summary>
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEndedCommand_LeavesNothingRunning(bool stop)
+    {
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+        var commands = (await session.ForAgentAsync(new AgentEnvironmentSettings())).Commands!;
+        await using var command = await commands.Processes.StartAsync(new ProcessInvocationSpec
+        {
+            Target = commands.Target,
+            Isolation = commands.Isolation,
+            Command = new ProcessCommandSpec { FileName = "/bin/sh", Arguments = ["-c", "(trap '' HUP; sleep 4; echo late > late.txt) & echo up > up.txt; wait"] },
+        });
+        for (var wait = System.Diagnostics.Stopwatch.StartNew(); !File.Exists(Path.Combine(Project, "up.txt")); await Task.Delay(50))
+            Assert.True(wait.Elapsed < TimeSpan.FromSeconds(30));
+
+        if (stop)
+            await command.StopAsync(new ProcessStopRequest(StopKind.GracefulThenKill));
+        else
+            await command.DisposeAsync();
+
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        Assert.False(File.Exists(Path.Combine(Project, "late.txt")));
+    }
+
     [SkippableFact]
     public async Task AFolderThatWasNotGranted_CannotBeReachedWithAFileToolOrACommand()
     {

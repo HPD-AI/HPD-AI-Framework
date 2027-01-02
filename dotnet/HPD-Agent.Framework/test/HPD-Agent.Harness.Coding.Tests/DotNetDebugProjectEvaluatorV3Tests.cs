@@ -117,8 +117,7 @@ public sealed class DotNetDebugProjectEvaluatorV3Tests
         using var fixture = new EvaluationFixture();
         var provider = new FixedResultProcessProvider(new ProcessInvocationResult
         {
-            ExitCode = 127,
-            CompletionKind = ProcessCompletionKind.Exited,
+            CompletionKind = ProcessCompletionKind.FailedToStart,
             Output = new() { Stdout = new(), Stderr = new(), OutputDrainTimeout = TimeSpan.Zero },
         });
 
