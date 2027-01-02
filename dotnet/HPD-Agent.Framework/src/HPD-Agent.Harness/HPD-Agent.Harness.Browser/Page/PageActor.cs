@@ -32,11 +32,14 @@ internal sealed record PageOutcome(int Words, int Looks, bool Moved, bool Focus,
     /// <summary>It said something in a window of the browser's, and that was answered.</summary>
     public bool Spoke { get; init; }
 
+    /// <summary>A tab that it opened and that was closed again before anybody looked.</summary>
+    public BrowserTab? Passed { get; init; }
+
     /// <summary>Nothing at all did, as far as anybody can tell.</summary>
     public bool Nothing => !Seen && Looks == 0 && Requests == 0;
 
     /// <summary>Something that can be seen came of it.</summary>
-    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null || Spoke;
+    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null || Spoke || Passed is not null;
 }
 
 /// <summary>Where things stood before a step.</summary>
@@ -153,7 +156,7 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
         if (at is not null && at.Depth > 0) places.Add(at);
         foreach (var place in places) await SayAsync(place, "mark", [], cancellationToken).ConfigureAwait(false);
         var m = Tab.Moves;
-        return Mark = new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.Tabs.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64);
+        return Mark = new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.TabsEver.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64);
     }
 
     /// <summary>The last mark that nobody is done with.</summary>
@@ -234,7 +237,8 @@ internal sealed partial class PageActor(BrowserHub hub, BrowserConversation conv
                 }
                 catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { if (place.Depth > 0) words++; }            // the frame went with the step
         var opened = conversation.Tabs.Where(t => !mark.Tabs.Contains(t.Id) && (t.OpenedBy == Tab.Id || t.OpenedBy is null)).OrderBy(static t => t.Number).LastOrDefault();
-        return new(words, looks, moved, focus, m.Documents != mark.Documents, m.Places != mark.Moves, opened, Tab.Dialog is { IsCompletedSuccessfully: true } asks ? asks.Result : null, Tab.Traffic.CountSince(mark.Traffic));
+        return new(words, looks, moved, focus, m.Documents != mark.Documents, m.Places != mark.Moves, opened, Tab.Dialog is { IsCompletedSuccessfully: true } asks ? asks.Result : null, Tab.Traffic.CountSince(mark.Traffic))
+            { Passed = Conversation.TabsEver.Where(t => t.Closed && t.OpenedBy == Tab.Id && !mark.Tabs.Contains(t.Id)).MaxBy(static t => t.Number) };
     }
 
     /// <summary>What changes from here on, the page does by itself.</summary>

@@ -464,6 +464,9 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     /// <summary>The open ones, those a page opened among them.</summary>
     public IReadOnlyList<BrowserTab> Tabs => [.. _tabs.Values.Where(static t => !t.Closed)];
 
+    /// <summary>With those that are closed.</summary>
+    public IEnumerable<BrowserTab> TabsEver => _tabs.Values;
+
     private int _named;
 
     /// <summary>Whether the browser runs on a Mac; null until somebody asked.</summary>

@@ -278,6 +278,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         await actor.DoneAsync(mark, cancellationToken).ConfigureAwait(false);
         // What it said, and that it went, came of the step as well.
         came = came with { Spoke = spoke || tab.Closed };
+        if (came.Passed is { } passed && !conversation.Told.Contains(passed)) _notes.Add(new(NoteKinds.TabClosed, $"The page opened {passed.Name}, which was closed by its page again."));
         if (came.Opened is { } opened)
         {
             conversation.Current = opened;
@@ -354,7 +355,7 @@ internal sealed partial class BrowserActor(BrowserConversation conversation, Act
         var tab = step.Tab is null ? conversation.Tabs.FirstOrDefault(static t => t.Dialog.IsCompletedSuccessfully) ?? current : current;
         conversation.Current = tab;
         var (actor, asked) = (Actor(tab), tab.Dialog);
-        var mark = new PageMark([new(tab.Id)], tab.Moves.Started, tab.Moves.Documents, tab.Moves.Places, tab.Moves.Ended, tab.Traffic.Sequence, new HashSet<string>(conversation.Tabs.Select(static t => t.Id)), System.Environment.TickCount64);
+        var mark = new PageMark([new(tab.Id)], tab.Moves.Started, tab.Moves.Documents, tab.Moves.Places, tab.Moves.Ended, tab.Traffic.Sequence, new HashSet<string>(conversation.TabsEver.Select(static t => t.Id)), System.Environment.TickCount64);
         await actor.AnswerAsync(step.Accept, step.Text, cancellationToken).ConfigureAwait(false);
         // It is answered, whatever the page does next. What it asks then is told beside it.
         try { await ComesAsync(actor, mark, null, cancellationToken, look: false).ConfigureAwait(false); }
