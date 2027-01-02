@@ -256,7 +256,7 @@ public sealed record Note(string Kind, string Text, string? File = null);
 public static class NoteKinds
 {
     public const string RequestFailed = "request_failed", RequestPending = "request_pending", StillLoading = "still_loading", DialogAnswered = "dialog_answered", TabOpened = "tab_opened",
-        TabClosed = "tab_closed", Download = "download", BrowserAsked = "browser_asked", PersonNeeded = "person_needed", PageHasTools = "page_has_tools", Repeated = "repeated", Warning = "warning";
+        TabClosed = "tab_closed", PageAsks = "page_asks", Download = "download", BrowserAsked = "browser_asked", PersonNeeded = "person_needed", PageHasTools = "page_has_tools", Repeated = "repeated", Warning = "warning";
 }
 
 /// <summary>A picture that came along: a step can point into it by its name.</summary>

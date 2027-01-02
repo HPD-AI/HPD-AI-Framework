@@ -16,19 +16,26 @@
   // ------------------------------------------------------------------ is it what the agent was shown
 
   const shown = new Map();             // by number: what it was when the agent last read of it
-  /** The row, card or item it is in. A page that uses its rows again puts other words around the same button. */
+  const list = e => raw(e).slice(0, 600).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  /** The row, card or item it is in, and its like. A page that uses its rows again puts other words around the same button. */
   function itemOf(e) {
+    let near = null; const own = words(raw(e));
     for (let p = up(e), n = 0; p && n < 8 && p !== document.body; p = up(p), n++) {
-      if (/^(tr|li|article)$/.test(tag(p)) || /^(row|listitem|option|article|treeitem)$/.test(attr(p, 'role') || '')) return p;
-      const c = attr(p, 'class'), s = c && parent(p) ? [...parent(p).children] : [];
-      if (s.length > 1 && s.length < 500 && s.some(x => x !== p && tag(x) === tag(p) && attr(x, 'class') === c && x.childElementCount > 1)) return p;
+      const c = attr(p, 'class'), all = parent(p) ? [...parent(p).children] : [], like = all.length > 1 && all.length < 2000 ? all.filter(x => x !== p && tag(x) === tag(p) && attr(x, 'class') === c && x.childElementCount > 0) : [];
+      if (/^(tr|li|article)$/.test(tag(p)) || /^(row|listitem|option|article|treeitem)$/.test(attr(p, 'role') || '')) return { p, like: all.filter(x => x !== p && tag(x) === tag(p)) };
+      if (like.length && (c || like.some(x => x.childElementCount === p.childElementCount && queryAll(x, OTHERS).length === queryAll(p, OTHERS).length))) return { p, like };
+      if (!near && words(raw(p)) !== own && raw(p).length < 400) near = { p, like: [] };
     }
-    return null;
+    return near;
   }
-  const said = e => new Set(raw(e).slice(0, 600).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  /** The words that tell it from the others: not those that most of them have. */
+  function marks({ p, like }) {
+    const some = like.slice(0, 20).map(x => new Set(list(x)));
+    return [...new Set(list(p))].filter(w => some.filter(s => s.has(w)).length <= some.length / 2 || !some.length).slice(0, 40);
+  }
   function identity(e, items = new Map()) {
     const item = itemOf(e); let w = null;
-    if (item) { w = items.get(item); if (!w) items.set(item, w = said(item)); }
+    if (item) { w = items.get(item.p); if (!w) items.set(item.p, w = marks(item)); }
     return { role: roleOf(e), name: nameOf(e, roleOf(e)), item: w };
   }
   /** The agent has been told of these. Only what it was told counts: of the rest it knows that there is more. */
@@ -41,9 +48,10 @@
   function other(ref, e) {
     const was = shown.get(+ref.slice(1)); if (!was) return undefined;
     const now = identity(e), differs = was.role !== now.role || words(was.name) !== words(now.name);
-    let share = 1;
-    if (was.item && now.item && was.item.size > 1) { let n = 0; for (const w of was.item) if (now.item.has(w)) n++; share = n / (was.item.size + now.item.size - n); }
-    return differs || share < 0.5 ? { ...brief(e), beside: share < 0.5 && !differs ? plain(words(raw(itemOf(e))).slice(0, 100)) : undefined } : undefined;
+    // Numbers and words that come and go in a row are no other row. What it begins with and most of the rest have to be there.
+    const item = itemOf(e), all = item && new Set(list(item.p)), some = was.item || [], first = some.find(w => /\p{L}/u.test(w)) ?? some[0];
+    const moved = some.length > 0 && (!all || !all.has(first) || some.filter(w => all.has(w)).length < some.length / 2);
+    return differs || moved ? { ...brief(e), beside: moved && !differs && item ? plain(words(raw(item.p)).slice(0, 100)) : undefined } : undefined;
   }
 
   const clipped = s => s.length > 100 ? s.slice(0, 100).trimEnd() + '…' : s;
@@ -57,7 +65,7 @@
     if (is(e, 'input[type=checkbox], input[type=radio]') || /^(checkbox|radio|switch)$/.test(r) || /^menuitem(checkbox|radio)$/.test(attr(e, 'role') || '')) return 'check';
     if (tag(e) === 'select') return 'select';
     if (is(e, 'input[type=file]')) return 'file';
-    if (is(e, DIRECT)) return 'direct';
+    if (is(e, DIRECT)) return prop(e, 'readOnly') ? 'readonly' : 'direct';
     if (editable(e)) return prop(e, 'readOnly') ? 'readonly' : 'text';
     if (r === 'combobox' || r === 'listbox' || /^(listbox|true)$/.test(attr(e, 'aria-haspopup') || '')) return 'list';
     return 'other';
@@ -90,6 +98,8 @@
   function mine(e, t, hit) {
     if (!hit) return false;
     if (!(inside(t, hit) || inside(e, hit) || ofLabel(e, hit))) return inside(hit, t) && !is(t, OTHERS) && !kit.clickable(t, styleOf(t), '');      // words in a box that takes their press
+    // Something in it that does a thing of its own: a cross on a card.
+    for (let p = hit; p && p !== e && p !== t && (inside(t, p) || inside(e, p)); p = up(p)) if (!is(p, 'label') && (has(p, 'onclick') || styleOf(p).cursor === 'pointer' && up(p) && styleOf(up(p)).cursor !== 'pointer')) return false;
     const c = closest(hit, OTHERS);
     return !c || c === e || c === t || !inside(t, c) && !inside(e, c) && !ofLabel(e, c) || inside(c, e);
   }
@@ -112,6 +122,8 @@
    * Brings it into sight, waits until it stands still, and gives a point where a press reaches it. hover: a disabled one will do, and one that is in it may be hit.
    * Otherwise why not: gone, other, disabled, hidden, moving, covered.
    */
+  function same({ from, on }) { kit.begin(from); const e = byRef(on), now = e && other(on, e); return { ...(!e ? { no: 'gone' } : now ? { no: 'other', things: [now] } : {}), next: kit.next() }; }
+
   async function ready({ from, on, hover, strict }) {
     kit.begin(from);
     const answer = x => ({ ...x, next: kit.next() }), e = byRef(on);
@@ -147,15 +159,22 @@
     return answer({ no: last ? 'covered' : 'hidden', what, things: last ? cover(last, t) : undefined });
   }
 
+  // Whether it is drawn elsewhere than it is laid out. Firefox presses where a frame is laid out.
+  const shiftsIt = e => { for (let p = e; p; p = up(p)) { const s = styleOf(p); if (s.transform !== 'none' || s.translate !== 'none' || s.scale !== 'none' || s.rotate !== 'none') return true; } return false; };
   /** A point in the frame that an element holds, as one in this page; whether it is the frame that is there. */
-  function through({ from, on, x, y }) {
+  async function through({ from, on, x, y }) {
     kit.begin(from);
     const e = byRef(on); if (!e) return { no: 'gone', next: kit.next() };
-    const place = () => {
+    const shifted = shiftsIt(e), place = () => {
       const r = boxOf(e), s = styleOf(e), sx = (r.x1 - r.x0) / (e.offsetWidth || 1), sy = (r.y1 - r.y0) / (e.offsetHeight || 1);
-      return { x: r.x0 + (e.clientLeft + parseFloat(s.paddingLeft) + x) * sx, y: r.y0 + (e.clientTop + parseFloat(s.paddingTop) + y) * sy, scaled: Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01 };
+      return { x: r.x0 + (e.clientLeft + parseFloat(s.paddingLeft) + x) * sx, y: r.y0 + (e.clientTop + parseFloat(s.paddingTop) + y) * sy, scaled: shifted || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01 };
     };
     let p = place();
+    for (let n = 0, end = performance.now() + T_MOVES; ; n++) {       // the frame itself can be on its way
+      const was = p; await frame(); p = place();
+      if (Math.abs(p.x - was.x) + Math.abs(p.y - was.y) <= 1) break;
+      if (n > 15 && performance.now() > end) return { no: 'moving', next: kit.next() };
+    }
     if (p.x < 0 || p.y < 0 || p.x >= innerWidth || p.y >= innerHeight) { Element.prototype.scrollIntoView.call(e, { block: 'center', inline: 'center', behavior: 'instant' }); p = place(); }
     const hit = at(p.x, p.y);
     return hit && inside(e, hit) ? { ...p, next: kit.next() } : { no: hit ? 'covered' : 'hidden', things: hit ? cover(hit, e) : undefined, next: kit.next() };
@@ -163,6 +182,45 @@
 
   /** What is at a point of the page, for a press that names no thing. */
   function under({ from, x, y }) { kit.begin(from); const hit = at(x, y); return { ...(hit ? (is(hit, 'iframe, frame') ? { frame: refOf(hit) } : { what: about(closest(hit, OTHERS) || hit) }) : {}), next: kit.next() }; }
+
+  // ------------------------------------------------------------------ on guard while the browser presses and types
+
+  // The pointer's own arrival can open something under it, and a page can change between the look and the press. So what is really hit is looked at once more in the press itself, before
+  // the page hears of it, and stopped when it is something else.
+  let pressing = null, typing = null;
+  const targetOf = ev => ev.composedPath()[0];
+  const stop = ev => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'])
+    window.addEventListener(type, ev => {
+      if (!pressing || !ev.isTrusted || performance.now() - pressing.at > 5000) return;
+      if (type === 'pointerdown' || type === 'mousedown') { const hit = targetOf(ev); pressing.ok = kind(hit) === 1 && mine(pressing.e, pressing.t, hit); if (!pressing.ok) pressing.missed ||= hit; else pressing.hit = true; }
+      if (!pressing.ok) stop(ev);
+    }, true);
+  /** Whether the point still is on the thing now that the pointer is there. From here on a press goes nowhere else. */
+  async function arm({ from, on, x, y }) {
+    kit.begin(from); await frame();
+    const e = byRef(on); if (!e) return { no: 'gone', next: kit.next() };
+    const t = pressed(e), hit = at(x, y);
+    if (!hit || !mine(e, t, hit)) return { no: hit ? 'covered' : 'hidden', what: about(e), things: hit && !inside(hit, t) ? cover(hit, t) : undefined, next: kit.next() };
+    pressing = { e, t, ok: false, missed: null, hit: false, at: performance.now() };
+    return { next: kit.next() };
+  }
+  /** What the press came upon instead, when nothing of it reached the thing. */
+  function disarm({ from }) { kit.begin(from); const p = pressing; pressing = null; return { missed: p && p.missed && !p.hit ? [brief(closest(p.missed, OTHERS) || p.missed)] : undefined, next: kit.next() }; }
+
+  /** Some codes are typed into a row of small fields, each of which hands the keyboard to the next. */
+  const goesOn = (e, t) => is(e, 'input') && is(t, 'input') && e.maxLength > 0 && e.value.length >= e.maxLength && t.maxLength > 0 && t.maxLength <= e.maxLength && editable(t);
+  for (const type of ['keydown', 'keypress', 'beforeinput'])
+    window.addEventListener(type, ev => {
+      if (!typing || !ev.isTrusted || performance.now() - typing.at > 30000) return;
+      const t = targetOf(ev);
+      if (t === typing.e || inside(typing.e, t) || inside(t, typing.e) && prop(t, 'isContentEditable')) return;
+      if (goesOn(typing.e, t)) { typing.e = t; return; }
+      typing.strayed ||= t; stop(ev);
+    }, true);
+  function types({ from, on }) { kit.begin(from); typing = { e: byRef(on), strayed: null, at: performance.now() }; return { next: kit.next() }; }
+  /** Where the keys went when the page gave the keyboard to something else: they were stopped there. */
+  function typed({ from }) { kit.begin(from); const p = typing; typing = null; return { what: p?.strayed ? about(p.strayed) : undefined, last: p?.e ? refOf(p.e) : undefined, next: kit.next() }; }
 
   // ------------------------------------------------------------------ the keyboard
 
@@ -178,12 +236,12 @@
     kit.begin(from);
     const e = on ? byRef(on) : active(); if (!e) return { no: 'gone', next: kit.next() };
     if (on && active() !== e) { HTMLElement.prototype.focus.call(e, { preventScroll: true }); if (active() !== e && prop(e, 'isContentEditable')) HTMLElement.prototype.focus.call(host(e), { preventScroll: true }); }
-    const now = active();
+    const now = active(); let placed = true;
     if (place !== false && now) {
-      if (is(now, 'input, textarea')) { try { if (all) now.select(); else now.setSelectionRange(now.value.length, now.value.length); } catch { /* a field of numbers or mail has no places; all can be chosen */ if (all) now.select(); } }
+      if (is(now, 'input, textarea')) { try { if (all) now.select(); else now.setSelectionRange(now.value.length, now.value.length); } catch { /* a field of numbers or mail has no places; all can be chosen */ if (all) now.select(); else placed = now.value === ''; } }
       else if (prop(now, 'isContentEditable')) { const r = document.createRange(), s = getSelection(); r.selectNodeContents(prop(e, 'isContentEditable') && inside(now, e) ? e : now); if (!all) r.collapse(false); s.removeAllRanges(); s.addRange(r); }
     }
-    return { what: now ? about(now) : undefined, same: !!now && (now === e || inside(now, e) || inside(e, now)), takes: !!now && editable(now) && !prop(now, 'readOnly'), frame: now && is(now, 'iframe, frame') ? refOf(now) : undefined, next: kit.next() };
+    return { what: now ? about(now) : undefined, same: !!now && (now === e || inside(now, e) || inside(e, now)), takes: !!now && editable(now) && !prop(now, 'readOnly'), placed, frame: now && is(now, 'iframe, frame') ? refOf(now) : undefined, next: kit.next() };
   }
 
   // ------------------------------------------------------------------ fields
@@ -234,44 +292,69 @@
   const popup = e => { for (const a of ['aria-controls', 'aria-owns']) for (const id of (attr(e, a) || '').split(/\s+/).filter(Boolean)) { const p = e.getRootNode().getElementById?.(id) || document.getElementById(id); if (p && visible(p)) return p; } return null; };
   const LISTS = '[role=listbox], [role=menu], [role=tree], [role=grid], datalist, ul, ol';
   let before = new Set();              // the lists that were there when the step began
-  /** The list that belongs to a field or button and is open, with what can be chosen in it. */
+  const openLists = () => inDocument('[role=listbox], [role=menu]').filter(l => visible(l));
+  function lists({ from }) { kit.begin(from); before = new Set(openLists()); return { next: kit.next() }; }
+  /** The list that belongs to a field or button and is open, with what can be chosen in it. One that was open before is somebody else's. */
   function listed({ from, on, wanted }) {
     kit.begin(from); const e = on ? byRef(on) : active(); if (!e) return { no: 'gone', next: kit.next() };
     const own = roleOf(e) === 'listbox' ? e : popup(e), open = [own, ...inDocument('[role=listbox], [role=menu]').filter(l => !before.has(l))].find(l => l && visible(l, { visibilityProperty: true, opacityProperty: true }) && boxOf(l).y1 > boxOf(l).y0);
     const all = open ? queryAll(open, '[role=option], [role=menuitem], [role=menuitemradio], [role=treeitem]').filter(o => visible(o)) : [], some = all.length ? all : open ? queryAll(open, 'li').filter(o => visible(o)) : [];
-    const list = some.map(o => ({ o, label: nameOf(o, roleOf(o)) || words(raw(o)), value: attr(o, 'data-value') || '', off: attr(o, 'aria-disabled') === 'true' }));
-    const m = wanted === undefined || wanted === null ? {} : meant(list, wanted), tell = o => ({ ref: refOf(o.o), role: roleOf(o.o) || undefined, name: plain(clipped(words(o.label))) });
-    return { open: !!open, count: list.length, options: names(list), things: (m.several || list).slice(0, 10).map(tell), one: m.one ? { ...tell(m.one), off: m.one.off, chosen: attr(m.one.o, 'aria-selected') === 'true' } : undefined, several: !!m.several, expanded: attr(e, 'aria-expanded') === 'true', next: kit.next() };
+    const list_ = some.map(o => ({ o, label: nameOf(o, roleOf(o)) || words(raw(o)), value: attr(o, 'data-value') || '', off: attr(o, 'aria-disabled') === 'true' }));
+    const m = wanted === undefined || wanted === null ? {} : meant(list_, wanted), tell = o => ({ ref: refOf(o.o), role: roleOf(o.o) || undefined, name: plain(clipped(words(o.label))) });
+    return { open: !!open, count: list_.length, options: names(list_), things: (m.several || list_).slice(0, 10).map(tell), chosen: list_.filter(o => attr(o.o, 'aria-selected') === 'true').map(tell), one: m.one ? { ...tell(m.one), off: m.one.off, chosen: attr(m.one.o, 'aria-selected') === 'true' } : undefined, several: !!m.several, multi: !!open && attr(open, 'aria-multiselectable') === 'true', expanded: attr(e, 'aria-expanded') === 'true', next: kit.next() };
   }
 
   // ------------------------------------------------------------------ did anything come of it
 
-  const touched = new Map();           // elements that changed by themselves, with how often and when
+  // What changed by itself, with how often and when: an element's own words, its attributes, and the kinds of things that come and go in it.
+  const touched = new Map(), born = performance.now();
   let acting = false, mark_ = null, lastChange = performance.now();
   const roots = new WeakSet();
-  const observer = new MutationObserver(list => {
+  const sign = e => tag(e) + '.' + (attr(e, 'class') || '');
+  function* what(m) {
+    const e = kind(m.target) === 1 ? m.target : m.target.parentElement || m.target.host;
+    if (!e) return;
+    if (m.type === 'attributes') { if (attr(e, m.attributeName) !== m.oldValue) yield { e, as: 'attr' }; return; }      // written again as it was
+    const nodes = m.type === 'childList' ? [...m.addedNodes, ...m.removedNodes] : [];
+    const signs = new Set(nodes.filter(n => kind(n) === 1).map(sign));
+    if (!signs.size) yield { e, as: 'text' }; else for (const s of signs) yield { e, as: 'churn', s };
+  }
+  const isLoud = (loud, c) => {
+    if (c.as === 'churn' ? loud.churn.get(c.e)?.has(c.s) : loud[c.as].has(c.e)) return true;
+    for (let p = c.e, o = up(p); o; p = o, o = up(o)) if (loud.churn.get(o)?.has(sign(p))) return true;
+    return false;
+  };
+  function take(all) {
     const now = performance.now();
-    for (const m of list) {
-      const e = kind(m.target) === 1 ? m.target : m.target.parentElement || m.target.host;
-      if (!e || m.type === 'attributes' && attr(e, m.attributeName) === m.oldValue) continue;          // written again as it was
-      if (acting) { mark_.changed.add(e); if (!mark_.noisy(e)) lastChange = now; continue; }
-      const t = touched.get(e) || { n: 0, at: 0 }; if (now - t.at > 200) t.n++; t.at = now; touched.set(e, t);
-      if (touched.size > 5000) touched.clear();
+    if (acting && now - mark_.at > 60000) acting = false;      // nobody came back for it
+    for (const m of all) for (const c of what(m)) {
+      if (acting) { if (mark_.changed.length < 5000) mark_.changed.push(c); if (!isLoud(mark_.loud, c)) lastChange = now; continue; }
+      let t = touched.get(c.e); if (!t) touched.set(c.e, t = { text: null, attr: null, churn: new Map() });
+      const n = c.as === 'churn' ? t.churn.get(c.s) || { n: 0, at: 0 } : t[c.as] || { n: 0, at: 0 };
+      if (now - n.at > 200) n.n++; n.at = now; if (c.as === 'churn') t.churn.set(c.s, n); else t[c.as] = n;
       lastChange = now;
     }
-  });
+    if (touched.size > 2000) for (const e of touched.keys()) { if (!e.isConnected || touched.size > 5000) touched.delete(e); }
+  }
+  const observer = new MutationObserver(take);
+  function loudNow() {
+    const now = performance.now(), is_ = n => n && n.n > 1 && now - n.at < 5000, loud = { text: new Set(), attr: new Set(), churn: new Map() };
+    for (const [e, t] of touched) { if (is_(t.text)) loud.text.add(e); if (is_(t.attr)) loud.attr.add(e); const s = [...t.churn].filter(([, n]) => is_(n)).map(([s]) => s); if (s.length) loud.churn.set(e, new Set(s)); }
+    return loud;
+  }
   const follow = root => { if (!roots.has(root)) { roots.add(root); observer.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true }); } };
   const followAll = () => { follow(document); for (const e of document.querySelectorAll('*')) if (shadow(e)) follow(shadow(e)); };
   followAll();
 
   /** What can be read and how things stand, without what moves by itself. */
-  function print(noisy) {
+  function print(loud) {
     const out = [];
     (function walk(e) {
-      if (/^(script|style|template|noscript|head|link|meta)$/.test(tag(e)) || noisy(e, true) || !visible(e, { visibilityProperty: true, opacityProperty: true })) return;
+      if (/^(script|style|template|noscript|head|link|meta)$/.test(tag(e)) || !visible(e, { visibilityProperty: true, opacityProperty: true })) return;
       if (is(e, CONTROL) || has(e, 'role')) out.push('#' + tag(e) + statesOf(e).filter(s => s !== 'focused').join() + '=' + (is(e, 'input, select, textarea') ? (valueOf(e, '') === null ? String(e.value).length : valueOf(e, '')) : ''));
       else if (is(e, 'img, canvas, video, iframe')) out.push('#' + tag(e) + (e.currentSrc || e.src || ''));
-      for (const k of kids(e)) if (kind(k) === 3) { const w = words(k.data); if (w) out.push(w); } else if (kind(k) === 1) walk(k);
+      const gone = loud.churn.get(e), quiet = !loud.text.has(e);
+      for (const k of kids(e)) if (kind(k) === 3) { const w = quiet && words(k.data); if (w) out.push(w); } else if (kind(k) === 1 && !gone?.has(sign(k))) walk(k);
     })(document.body || document.documentElement);
     return out;
   }
@@ -279,37 +362,33 @@
 
   /** From here on is what comes of the step. What changed again and again before by itself does not count. */
   function mark({ from }) {
-    kit.begin(from); observer.takeRecords(); followAll();
-    const now = performance.now(), loud = new Set([...touched].filter(([e, t]) => t.n > 1 && now - t.at < 5000).map(([e]) => e));
-    const noisy = e => { for (let p = e; p; p = up(p)) if (loud.has(p)) return true; return false; };
-    // In one walk from the top down each is asked for itself.
-    mark_ = { changed: new Set(), noisy, loud, print: print((e, self) => loud.has(e)), y: scrollY, x: scrollX, url: document.URL, active: active() };
-    before = new Set(inDocument('[role=listbox], [role=menu]').filter(l => visible(l)));
+    kit.begin(from); take(observer.takeRecords()); followAll(); pressing = typing = null; before = new Set(openLists());
+    const now = performance.now(), loud = loudNow();
+    mark_ = { at: now, known: now - born > 2500, changed: [], loud, print: print(loud), y: scrollY, x: scrollX, url: document.URL, active: active() };
     acting = true; lastChange = now;
     return { next: kit.next() };
   }
 
   /** How long the page has stood still since the step, in ms, and whether it is there. */
-  const quiet = () => { const list = observer.takeRecords(); if (list.length) lastChange = performance.now(); return { quiet: Math.round(performance.now() - lastChange), loading: document.readyState === 'loading', state: document.readyState, next: kit.next() }; };
+  const quiet = () => { take(observer.takeRecords()); return { quiet: Math.round(performance.now() - lastChange), loading: document.readyState === 'loading', state: document.readyState, next: kit.next() }; };
 
   /**
-   * What came of it. words: how much that can be read is different. looks: how many elements changed without that. When it is very little, what ticks slowly is told apart by looking on
-   * for a little more than a second: a clock.
+   * What came of it. words: how much that can be read is different. looks: how many elements changed without that. On a page that is new, what ticks slowly is told apart by looking on for a
+   * little more than a second: a clock. Later it is known, and one that begins with the step came of it.
    */
   async function after({ from, on }) {
     kit.begin(from);
     if (!mark_) return { fresh: true, next: kit.next() };
-    observer.takeRecords();
+    take(observer.takeRecords());
     const m = mark_, e = on ? byRef(on) : null, near = x => e && (inside(x, e) || inside(e, x));
-    const real = () => [...m.changed].filter(x => x.isConnected && !m.noisy(x));
-    let d = differ(m.print, print(x => m.loud.has(x))).d, looks = real();
-    if (looks.length && looks.length <= 4 && d <= 6 && !looks.some(near)) {
-      m.changed.clear(); await wait(1150);
-      if (looks.every(x => [...m.changed].some(c => inside(x, c) || inside(c, x) && c !== document.body))) { d = 0; looks = []; }
+    let d = differ(m.print, print(m.loud)).d, looks = m.changed.filter(c => c.e.isConnected && !isLoud(m.loud, c));
+    if (!m.known && looks.length && looks.length <= 8 && d <= 6 && !looks.some(c => near(c.e))) {
+      m.changed = []; await wait(1150); take(observer.takeRecords());
+      if (looks.every(x => m.changed.some(c => c.e === x.e && c.as === x.as && c.s === x.s))) { d = 0; looks = []; }
     }
-    return { words: d, looks: looks.length, moved: Math.abs(scrollY - m.y) > 1 || Math.abs(scrollX - m.x) > 1, url: document.URL !== m.url, focus: active() !== m.active, next: kit.next() };
+    return { words: d, looks: new Set(looks.map(c => c.e)).size, moved: Math.abs(scrollY - m.y) > 1 || Math.abs(scrollX - m.x) > 1, url: document.URL !== m.url, focus: active() !== m.active, next: kit.next() };
   }
   const done = () => { acting = false; return { next: kit.next() }; };
 
-  return { told, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
+  return { told, same, arm, disarm, types, typed, lists, ready, through, under, keyboard, focus, held, set, choose, listed, mark, quiet, after, done };
 }

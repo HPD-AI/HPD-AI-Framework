@@ -17,7 +17,8 @@ internal static partial class RawCommands
     {
         var catalog = CommandCatalog.For(actor.Protocol);
         var given = step.Params is { ValueKind: JsonValueKind.Object } p ? JsonObject.Create(p)! : [];
-        given = (JsonObject)(await FillAsync(given, actor, cancellationToken).ConfigureAwait(false))!;
+        try { given = (JsonObject)(await FillAsync(given, actor, cancellationToken).ConfigureAwait(false))!; }
+        catch (ArgumentException) { throw new BrowserException(Refusal.InvalidStep, "params names something twice."); }
         // BiDi names the tab in the command, and one that names none would act on every conversation.
         if (actor.Protocol == BrowserProtocol.Bidi && catalog.Find(step.Method) is { } command) Scope(given, command, conversation);
         var parameters = JsonSerializer.SerializeToElement(given, BrowserJson.Default.JsonObject);

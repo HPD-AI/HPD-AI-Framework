@@ -16,11 +16,14 @@ public sealed class ActTests(ITestOutputHelper output)
     /// <param name="Effects">What each says, with the code of its error.</param>
     /// <param name="Log">What the page has seen, in <c>log</c>.</param>
     /// <param name="Says">Words that are in the answer.</param>
-    private sealed record Case(string Name, string Html, string Steps, string Effects, string? Log = null, string? Says = null);
+    /// <param name="Then">Runs in the page after the agent was shown it. REF(words) in the steps is the last ref in the line with these words, and ¦ ends a call.</param>
+    private sealed record Case(string Name, string Html, string Steps, string Effects, string? Log = null, string? Says = null, string? Then = null, int Wait = 0);
 
     private const string Log = "<script>var log=[];const L=x=>log.push(x)</script>";
     private static string Click(string on) => $$"""{"step":"click","on":{{on}}}""";
     private static string Fill(string fields) => $$"""{"step":"fill","fields":[{{fields}}]}""";
+
+    private const string Hangs = "a page that never comes back";
 
     private static readonly Case[] Cases =
     [
@@ -110,6 +113,65 @@ public sealed class ActTests(ITestOutputHelper output)
         new("a key with a modifier", "<script>onkeydown=e=>{if(e.key=='K'&&e.shiftKey&&e.ctrlKey){L('yes');document.body.append('ok')}}</script><p>x</p>", """{"step":"type","keys":"ctrl+shift+k"}""", "confirmed", "yes"),
         new("in a frame's field", "<iframe srcdoc=\"<input aria-label=Card>\"></iframe>", """{"step":"type","on":{"name":"Card"},"text":"4242"}""", "confirmed"),
         new("a long text", "<label>T <textarea></textarea></label><button onclick=\"L(document.querySelector('textarea').value.length)\">n</button>", """{"step":"type","on":{"name":"T"},"text":"LONG"},{"step":"click","on":{"name":"n"}}""", "confirmed|suspected_noop", "3000"),
+
+        // ------------------------------------------------ the page is at work while it is pressed and typed
+        new("hover lays another button over it", "<style>.c{position:relative;width:300px;height:100px}.q{display:none;position:absolute;inset:0}.c:hover .q{display:block}</style><div class=c><a href='#mug' style='display:block;height:100px' onclick=\"L('mug')\">Blue mug</a><button class=q onclick=\"L('CART')\">Add to cart</button></div>", Click("""{"name":"Blue mug"}"""), "refused element_covered", ""),
+        new("a row used again, with many equal words", "<ul><li><span>Ada Lovelace</span>, member since 2020, role admin, active <button onclick=\"L('deleted '+this.parentNode.firstChild.textContent)\">Delete</button><li><span>Eve Jones</span>, member since 2020, role admin, active <button>Delete</button></ul>", Click("""{"ref":"REF(Ada)","role":"button","name":"Delete"}"""), "refused stale_element", "", null, "document.querySelector('span').textContent='Bob Smith'"),
+        new("a row used again that is a plain div", "<div><div><span>Ada</span> <button onclick=\"L('deleted '+this.parentNode.firstChild.textContent)\">Delete</button></div><div><span>Eve</span> <button>Delete</button></div></div>", Click("""{"ref":"REF(Delete)","role":"button","name":"Delete"}"""), "refused stale_element", "", null, "document.querySelector('span').textContent='Bob'"),
+        new("a list of the page's own in a row used again", "<ul><li><span>Ada</span> <button aria-haspopup=listbox aria-controls=l aria-label=Role onclick=\"l.hidden=false\">x</button><li><span>Eve</span></ul><ul id=l role=listbox hidden><li role=option onclick=\"L(document.querySelector('span').textContent);l.hidden=true\">Admin</ul>", Fill("""{"on":{"ref":"REF(Role)"},"value":"Admin"}"""), "refused stale_element", "", null, "document.querySelector('span').textContent='Mallory'"),
+        new("a place of the same page that changes its rows", "<p>PAD</p><ul><li><span>Ada Lovelace, London</span> <button onclick=\"L('deleted '+this.previousElementSibling.textContent)\">Delete</button></ul><script>onhashchange=()=>document.querySelector('span').textContent='Bob Smith, Accra'</script>", """{"step":"navigate","to":"ADDRESS#b"},""" + Click("""{"ref":"REF(Ada)"}"""), "confirmed|refused stale_element", ""),
+        new("in holds the longer word", "<ul><li>Ada<li>Adam <button onclick=\"L('deleted Adam')\">Delete</button></ul>", Click("""{"name":"Delete","in":{"text":"Ada"}}"""), "refused not_found", ""),
+        new("a part of the name while the whole is on its way", "<button onclick=\"L('ALL')\">Delete all</button><script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<button onclick=\"L(1)\">Delete</button>'),500)</script>", Click("""{"name":"Delete"}"""), "*", "1"),
+        new("the whole name is hidden or no control", "<h2>Delete</h2><button onclick=\"L('ALL')\">Delete all</button>", Click("""{"name":"Delete"}"""), "refused ambiguous_target", ""),
+        new("a text for a button", "<p>Amount</p><button onclick=\"L('PAID');this.after('Paid')\">Pay</button>", Fill("""{"on":{"name":"Pay"},"value":"5"}"""), "refused not_editable", ""),
+        new("a field whose button has the shorter name", "<label>Search all of it <input oninput=\"L(this.value)\"></label><button>Search</button>", """{"step":"type","on":{"name":"Search"},"text":"x"}""", "confirmed", "x"),
+        new("typed on a link", "<a href='#x' onclick=\"L('PRESSED')\">Country</a>", """{"step":"type","on":{"name":"Country"},"text":"Ghana"}""", "refused not_editable", ""),
+        new("another list is open", "<ul role=listbox aria-label=Recent><li role=option onclick=\"L('WRONG');this.append('!')\">Large<li role=option>Tiny</ul><button aria-haspopup=listbox aria-label=Size onclick=\"l.hidden=false\">M</button><ul id=l role=listbox hidden><li role=option onclick=\"L('right');l.hidden=true\">Large</ul>", Fill("""{"on":{"name":"Size"},"value":"Large"}"""), "confirmed", "right"),
+        new("one that is chosen already is taken away", "<button aria-haspopup=listbox aria-controls=l aria-label=Colours onclick=\"l.hidden=false\">x</button><ul id=l role=listbox aria-multiselectable=true hidden><li role=option aria-selected=true onclick=\"this.ariaSelected=this.ariaSelected!='true';L('Red '+this.ariaSelected)\">Red<li role=option aria-selected=false onclick=\"this.ariaSelected='true';L('Blue')\">Blue</ul>", Fill("""{"on":{"name":"Colours"},"values":["Red","Blue"]}"""), "confirmed", "Blue"),
+        new("a dead choice of several", "<button aria-haspopup=listbox aria-controls=l aria-label=Colours onclick=\"l.hidden=false\">x</button><ul id=l role=listbox hidden><li role=option aria-selected=false>Red</ul>", Fill("""{"on":{"name":"Colours"},"values":["Red"]}"""), "suspected_noop"),
+        new("several lines where enter sends", "<label>Message <textarea onkeydown=\"if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();L('SENT '+this.value);this.value=''}\"></textarea></label>", Fill("""{"on":{"name":"Message"},"value":"Dear Ada\nyou are"}"""), "*", ""),
+        new("a tab in the text", "<label>Code <textarea></textarea></label><label>Next <input oninput=\"L(this.value)\"></label>", Fill("""{"on":{"name":"Code"},"value":"a\tbc"}"""), "*", ""),
+        new("the keyboard goes elsewhere halfway", "<label>Name <input id=n oninput=\"if(this.value.length==3)document.getElementById('o').focus()\"></label><label>Amount <input id=o oninput=\"L(this.value)\"></label>", Fill("""{"on":{"name":"Name"},"value":"Lovelace"}"""), "partial focus_unproven", ""),
+        new("the keyboard goes to a button before enter", "<label>Code <input maxlength=4 oninput=\"if(this.value.length==4)d.focus()\"></label><button id=d onclick=\"L('DELETED')\">Delete</button>", """{"step":"type","on":{"name":"Code"},"text":"1234","keys":"enter"}""", "partial focus_unproven", ""),
+        new("the keys go on in the next document", "<input aria-label=Q><script>if(window.name){document.querySelector('input').focus();document.querySelector('input').oninput=e=>L(e.target.value)}else document.querySelector('input').oninput=e=>{if(e.target.value.length==2){window.name='x';location.reload()}}</script>", """{"step":"type","on":{"name":"Q"},"text":"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"}""", "*", ""),
+        new("a list whose options are open in the browser", "<label>Land <select><option>France<option>Ghana</select></label><p style='height:300px'></p><button onclick=\"L('go');this.after('ok')\">Go</button>", Click("""{"role":"combobox"}""") + "," + Click("""{"name":"Go"}"""), "*|confirmed", "go"),
+        new("a frame that slides in", "<style>@keyframes m{from{transform:translateX(0)}to{transform:translateX(900px)}}iframe{animation:m 1s linear forwards}</style><script>addEventListener('message',e=>L(e.data))</script><iframe style='border:0;width:380px' srcdoc=\"<style>button{width:60px;height:40px;margin:0;padding:0}</style><script>for(const n of ['A1','B2','C3','D4','E5'])document.write('<button onclick=parent.postMessage(this.textContent,String.fromCharCode(42))>'+n+'</button>')</script>\"></iframe>", Click("""{"name":"C3"}"""), "*", "C3"),
+        new("a frame drawn elsewhere than it is laid out", "<style>@keyframes m{from{transform:translateX(0)}to{transform:translateX(900px)}}iframe{transform:translateX(900px)}</style><script>addEventListener('message',e=>L(e.data))</script><iframe style='border:0;width:380px' srcdoc=\"<style>button{width:60px;height:40px;margin:0;padding:0}</style><script>for(const n of ['A1','B2','C3','D4','E5'])document.write('<button onclick=parent.postMessage(this.textContent,String.fromCharCode(42))>'+n+'</button>')</script>\"></iframe>", Click("""{"name":"C3"}"""), "*", "C3"),
+        new("as on a phone, without a word of it in the page", "<div style='width:980px;height:200px'><button style='margin-left:600px;width:80px;height:30px' onclick=\"L('yes');this.after('ok')\">Pay</button><button onclick=\"L('NO')\" style='width:80px'>Other</button></div>", """{"step":"navigate","size":{"width":390,"height":844,"phone":true}},""" + Click("""{"name":"Pay"}"""), "*|confirmed", "yes"),
+        new("in the middle of a choice is its cross", "<div role=listbox><div role=option style='width:200px;text-align:center'><span onclick=\"event.stopPropagation();L('REMOVED')\" style='cursor:pointer'>xxxxxxxx</span></div></div>", Click("""{"role":"option"}"""), "*", ""),
+        new("a date to be read only", "<label>Day <input type=date readonly value=2026-01-01 onchange=\"L(this.value)\"></label>", Fill("""{"on":{"name":"Day"},"value":"2027-03-14"}"""), "* not_editable", ""),
+        new("a choice that is taken back", "<label>Land <select onchange=\"this.value='fr'\"><option value=fr>France<option value=gh>Ghana</select></label>", Fill("""{"on":{"name":"Land"},"value":"Ghana"}"""), "suspected_noop no_change"),
+        new("a choice that is taken back a little later", "<label>Land <select onchange=\"setTimeout(()=>this.value='fr',60)\"><option value=fr>France<option value=gh>Ghana</select></label>", Fill("""{"on":{"name":"Land"},"value":"Ghana"}"""), "suspected_noop no_change"),
+        new("a date that is taken back", "<label>Day <input type=date onchange=\"setTimeout(()=>this.value='',20)\"></label>", Fill("""{"on":{"name":"Day"},"value":"2027-03-14"}"""), "suspected_noop no_change"),
+        new("the second choice undoes the first", "<label>A <select id=a><option>x<option>y</select></label><label>B <select onchange=\"a.value='x'\"><option>1<option>2</select></label>", Fill("""{"on":{"name":"A"},"value":"y"},{"on":{"name":"B"},"value":"2"}"""), "partial no_change", null, "\"got\":\"x\""),
+        new("the second field clears a box", "<label><input type=checkbox id=a> Terms</label><label>B <input oninput=\"a.checked=false\"></label>", Fill("""{"on":{"name":"Terms"},"checked":true},{"on":{"name":"B"},"value":"2"}"""), "partial no_change"),
+        new("something came, beside a page that adds to its body", "<button onclick=\"L('sent');this.after('Sent')\">Send</button><script>setInterval(()=>document.body.append(document.createElement('i')),300)</script>", Click("""{"name":"Send"}"""), "confirmed", "sent", null, null, 1300),
+        new("a button that starts a clock", "<button onclick=\"L('s');setInterval(()=>c.textContent=+c.textContent+1,300)\">Start</button><p id=c>0</p>", Click("""{"name":"Start"}"""), "confirmed", "s", Wait: 2700),
+        new("one question, and the answer tells it", "<button onclick=\"confirm('Sure?')\">Del</button>", Click("""{"name":"Del"}"""), "confirmed", null, "Sure?"),
+        new("typed after a mail address", "<label>Mail <input type=email value=ada oninput=\"L(this.value)\"></label>", """{"step":"type","on":{"name":"Mail"},"text":"@x.org"}""", "confirmed", "*,ada@x.org"),
+        new("a dialog while typing", "<label>Q <input oninput=\"if(this.value.length==2)alert('Hi')\"></label><button onclick=\"L(document.querySelector('input').value)\">n</button>", Fill("""{"on":{"name":"Q"},"value":"abcdef"}""") + "," + Click("""{"name":"n"}"""), "partial dialog_open|not_run"),
+        new("a dialog when the button goes down", "<button onmousedown=\"L('down');alert('Hi')\" >Go</button><script>addEventListener('mouseup',()=>L('up'),true);addEventListener('mousemove',e=>L('buttons'+e.buttons))</script><button onclick=\"L('two')\">Two</button>", Click("""{"name":"Go"}""") + "," + Click("""{"name":"Two"}"""), "confirmed|*"),
+        new("a dialog when a key goes down", "<input aria-label=Q onkeydown=\"L('down');if(!window.z){z=1;alert('Hi')}\" onkeyup=\"L('up')\">", """{"step":"type","on":{"name":"Q"},"keys":"a"}""", "*", "down,up"),
+        new("one question after another", "<button onclick=\"for(let i=0;i<8;i++)L(confirm('Q'+i))\">Del</button>", Click("""{"name":"Del"}""") + string.Concat(Enumerable.Repeat(""",{"step":"answerDialog","accept":true}""", 8)), "confirmed|confirmed|confirmed|confirmed|confirmed|confirmed|confirmed|confirmed|confirmed"),
+        new("many alerts", "<button onclick=\"for(let i=0;i<5;i++)alert('Q'+i);L('end')\">Del</button>", Click("""{"name":"Del"}"""), "confirmed", "end"),
+        new("leaving with work that is not saved", "<label>A <input></label><script>onbeforeunload=e=>{e.preventDefault();e.returnValue='x'}</script>", Fill("""{"on":{"name":"A"},"value":"1"}""") + """,{"step":"navigate","to":"about:blank"},{"step":"answerDialog","accept":true}""", "confirmed|*|*"),
+        new("closing with work that is not saved", "<label>A <input></label><script>onbeforeunload=e=>{e.preventDefault();e.returnValue='x'}</script>", Fill("""{"on":{"name":"A"},"value":"1"}""") + """,{"step":"closeTab"}""", "confirmed|*"),
+        new("a page that never comes back", "<button onclick=\"for(;;);\">Go</button>", Click("""{"name":"Go"}""") + "," + Click("""{"name":"Go"}"""), "*|not_run"),
+        new("a question that has an answer already", "<button onclick=\"L(prompt('Name','Ada'))\">P</button>", Click("""{"name":"P"}""") + """,{"step":"answerDialog","accept":true}""", "confirmed|confirmed", "Ada"),
+        new("a tab that closes itself goes back to who opened it", "<button onclick=\"L('right')\">Delete</button><button onclick=\"window.open('about:blank').document.write('<button onclick=window.close()>Done</button>')\">Open</button>", """{"step":"navigate","tab":"new","to":"data:text/html,<title>Else</title><button onclick=this.after(1)>Delete</button>"},{"step":"click","tab":"t1","on":{"name":"Open"}},{"step":"click","on":{"name":"Done"}},{"step":"click","on":{"name":"Delete"}}""", "confirmed|confirmed|*|*", "right"),
+        new("raw with one name twice", "<p>x</p>", """{"step":"send","method":"Page.navigate","params":{"url":"about:blank","url":"about:blank"}}""", "refused invalid_step"),
+        new("a dead button among many clocks, after a question", "<button onclick=\"L(confirm('Sure?'))\">Del</button><button>Dead</button><script>for(let i=0;i<8;i++){const p=document.createElement('p');p.textContent=0;document.body.append(p);setInterval(()=>p.textContent=+p.textContent+1,500)}</script>", Click("""{"name":"Del"}""") + "," + """{"step":"answerDialog","accept":true}¦""" + Click("""{"name":"Dead"}"""), "confirmed|confirmed|suspected_noop"),
+        new("a dead button among many clocks, and no question", "<button onclick=\"L(1)\">Del</button><button>Dead</button><script>for(let i=0;i<8;i++){const p=document.createElement('p');p.textContent=0;document.body.append(p);setInterval(()=>p.textContent=+p.textContent+1,500)}</script>", Click("""{"name":"Del"}""") + "¦" + Click("""{"name":"Dead"}"""), "*|suspected_noop"),
+        new("a tab that closes itself between two calls", "<button onclick=\"L('right')\">Delete</button><button onclick=\"const w=window.open('about:blank');w.document.write('<p>Wait</p>');setTimeout(()=>w.close(),1800)\">Open</button>", """{"step":"navigate","tab":"new","to":"data:text/html,<title>Else</title><button onclick=this.after(1)>Delete</button>"},{"step":"click","tab":"t1","on":{"name":"Open"}}¦{"step":"click","on":{"name":"Delete"}}""", "confirmed|confirmed|*", "right", "tab_closed"),
+        new("it says it is done", "<button onclick=\"L('ordered');alert('Order placed')\">Order</button>", Click("""{"name":"Order"}"""), "confirmed", "ordered"),
+        new("two questions, answered in two calls", "<button onclick=\"L(confirm('Save?'));L(confirm('Delete all?'))\">Go</button>", Click("""{"name":"Go"}""") + """¦{"step":"answerDialog","accept":true}""", "confirmed|confirmed", "true,false", "Delete all?"),
+        new("a big page that moves while it is looked at", "<div style='height:3000px'></div><div style='position:relative;height:60px'><button id=a style='position:absolute;left:0;width:100px;height:50px' onclick=\"L('keep')\">Keep</button><button id=b style='position:absolute;left:200px;width:100px;height:50px' onclick=\"L('DELETED')\">Delete</button></div><script>let h='';for(let i=0;i<20000;i++)h+='<p>Words of '+i+'</p>';document.body.insertAdjacentHTML('beforeend',h);addEventListener('scroll',()=>setTimeout(()=>{a.style.left='200px';b.style.left='0'},150),{once:true})</script>", Click("""{"name":"Keep"}"""), "*", "keep"),
+        new("a masked editor", "<div contenteditable role=textbox aria-label=Pin style='-webkit-text-security:disc'>12</div>", Click("""{"name":"Pin"}""") + "," + """{"step":"type","text":"34"}""", "*|*", null, null),
+        new("a raw press at a ref", "<button style='margin:10.3px;width:61px;height:23px' onclick=\"L('yes')\">Go</button>", "RAWPRESS", "unverifiable|unverifiable", "yes"),
+        new("a card with a cross that is a span", "<div role=button aria-label=Card onclick=\"L('card')\" style='width:200px;height:60px;cursor:pointer'><span onclick=\"event.stopPropagation();L('REMOVED')\" style='display:block;margin:0 50px;height:60px'>x</span></div>", Click("""{"name":"Card"}"""), "*", "card"),
+        new("an editor where enter sends", "<div contenteditable role=textbox aria-label=Note onkeydown=\"if(event.key=='Enter'&&!event.shiftKey){event.preventDefault();L('SENT '+this.innerText)}\"></div>", """{"step":"type","on":{"name":"Note"},"text":"Dear\nyou"}""", "*", ""),
+        new("hover opens a menu over it", "<style>nav ul{display:none;position:absolute;top:0;left:0;margin:0;padding:0;background:#fff}nav:hover ul{display:block}a{display:block;width:120px;height:30px}</style><nav style='position:relative'><a href='#all' onclick=\"L('all')\">Products</a><ul><a href='#sale' onclick=\"L('SIGN OUT')\">Sign out</a></ul></nav>", Click("""{"name":"Products"}"""), "refused element_covered", ""),
+        new("the same box twice", "<ul><li><span>Ada</span> <input type=checkbox aria-label=Admin checked><li><span>Eve</span></ul>", Fill("""{"on":{"ref":"REF(Admin)"},"checked":true}"""), "refused stale_element", null, null, "document.querySelector('span').textContent='Mallory'"),
     ];
 
     [SkippableTheory]
@@ -123,20 +185,38 @@ public sealed class ActTests(ITestOutputHelper output)
         var hub = await BrowserHub.ForAsync(browser);
         var (wrong, slow) = (new ConcurrentQueue<string>(), new ConcurrentQueue<(long Ms, string Name)>());
         var only = System.Environment.GetEnvironmentVariable("HPD_TEST_ONLY");
-        await Parallel.ForEachAsync(Cases.Where(c => only is null || c.Name.Contains(only)), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) =>
+        // One that hangs holds the others up in Firefox, where they share a process.
+        await Parallel.ForEachAsync(Cases.Where(c => (only is null || c.Name.Contains(only)) && c.Name != Hangs), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (c, stop) => await OneAsync(c, stop));
+        if (only is null || Hangs.Contains(only)) await OneAsync(Cases.Single(static c => c.Name == Hangs), default);
+        output.WriteLine("the slowest: " + string.Join(", ", slow.OrderByDescending(static s => s.Ms).Take(8).Select(static s => $"{s.Name} {s.Ms}")) + $"; all but the slowest ten take {slow.OrderBy(static s => s.Ms).Take(slow.Count - 10).Select(static s => s.Ms).DefaultIfEmpty().Average():0} ms");
+        string.Concat(wrong).Should().BeEmpty();
+
+        async Task OneAsync(Case c, CancellationToken stop)
         {
+            if (c.Name.StartsWith("as on a phone") && hub.Client.Protocol == BrowserProtocol.Bidi) return;       // it says that it cannot
             await using var conversation = await hub.OpenConversationAsync(stop);
-            var tab = conversation.Current = await conversation.OpenTabAsync(PageTests.Address("<!doctype html><meta charset=utf-8><title>.</title>" + Log + c.Html), stop);
-            await PageTests.UntilAsync(new PageReader(hub, conversation, tab), static v => !v.Loading && v.Title == ".");
-            if (c.Name.Contains("clock")) await Task.Delay(1300, stop);
-            var steps = ContractTests.Steps(c.Steps.Replace("LONG", string.Concat(Enumerable.Repeat("word. ", 500))));
+            var address = PageTests.Address("<!doctype html><meta charset=utf-8><title>.</title>" + Log + c.Html.Replace("PAD", new string('w', 400)));
+            var tab = conversation.Current = await conversation.OpenTabAsync(address, stop);
+            var reader = new PageReader(hub, conversation, tab);
+            var view = await PageTests.UntilAsync(reader, static v => !v.Loading && v.Title == ".");
+            await reader.ToldAsync(view.Text, stop);
+            if (c.Then is { } then) await ValueAsync(hub, conversation, tab, then);
+            await Task.Delay(c.Wait == 0 && c.Name.Contains("clock") ? 1300 : c.Wait, stop);
+            var steps = c.Steps.Replace("LONG", string.Concat(Enumerable.Repeat("word. ", 500))).Replace("ADDRESS", address).Replace("RAWPRESS", hub.Client.Protocol == BrowserProtocol.Cdp
+                ? """{"step":"send","method":"Input.dispatchMouseEvent","params":{"type":"mousePressed","x":"$b1.x","y":"$b1.y","button":"left","clickCount":1}},{"step":"send","method":"Input.dispatchMouseEvent","params":{"type":"mouseReleased","x":"$b1.x","y":"$b1.y","button":"left","clickCount":1}}"""
+                : """{"step":"send","method":"input.performActions","params":{"context":"t1","actions":[{"type":"pointer","id":"m","actions":[{"type":"pointerMove","x":"$b1.x","y":"$b1.y"},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]}},{"step":"send","method":"input.releaseActions","params":{"context":"t1"}}""");
+            steps = System.Text.RegularExpressions.Regex.Replace(steps, @"REF\((.*?)\)", m => System.Text.RegularExpressions.Regex.Matches(view.Lines.First(l => l.Contains(m.Groups[1].Value)), @"\bb\d+\b")[^1].Value);
             var clock = Stopwatch.StartNew();
-            string said, effects;
+            var (said, effects) = ("", "");
             try
             {
-                var result = await new BrowserActor(conversation, new()).RunAsync(steps, stop);
-                said = JsonSerializer.Serialize(result, new JsonSerializerOptions(BrowserJson.Default.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-                effects = string.Join('|', result.Steps.Select(static s => s.Effect + (s.Error is { } e ? " " + e.Code : "")));
+                foreach (var call in steps.Split('¦'))
+                {
+                    if (said.Length > 0) await Task.Delay(2500, stop);
+                    var result = await new BrowserActor(conversation, new()).RunAsync(ContractTests.Steps(call), stop);
+                    said += JsonSerializer.Serialize(result, new JsonSerializerOptions(BrowserJson.Default.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+                    effects += (effects.Length > 0 ? "|" : "") + string.Join('|', result.Steps.Select(static s => s.Effect + (s.Error is { } e ? " " + e.Code : "")));
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException) { (said, effects) = (e.ToString(), "threw"); }
             slow.Enqueue((clock.ElapsedMilliseconds, c.Name));
@@ -145,15 +225,13 @@ public sealed class ActTests(ITestOutputHelper output)
             try
             {
                 foreach (var asking in conversation.Tabs.Where(static t => t.Dialog.IsCompletedSuccessfully)) await new PageActor(hub, conversation, asking).AnswerAsync(false, null, stop);
-                log = await ValueAsync(hub, conversation, tab, "log.join()");
+                log = await ValueAsync(hub, conversation, tab, "log.join()").WaitAsync(TimeSpan.FromSeconds(8), stop);
             }
-            catch (BrowserException e) { log = e.Message; }
+            catch (Exception e) when (e is BrowserException or TimeoutException or KeyNotFoundException) { log = e.Message; }
             var fits = c.Effects.Split('|').Zip(effects.Split('|')).All(static p => p.First == p.Second || p.First == "*" || p.First.StartsWith("* ") && p.Second.EndsWith(p.First[1..])) && c.Effects.Count(static x => x == '|') == effects.Count(static x => x == '|');
             if (!fits || c.Says is { } words && !said.Contains(words) || c.Log is { } seen && !(seen.StartsWith('*') ? log.EndsWith(seen[1..]) : log == seen))
                 wrong.Enqueue($"\n== {c.Name}: {effects}, log [{log}]\n   wanted {c.Effects}, log [{c.Log}] {c.Says}\n   {said}");
-        });
-        output.WriteLine("the slowest: " + string.Join(", ", slow.OrderByDescending(static s => s.Ms).Take(8).Select(static s => $"{s.Name} {s.Ms}")) + $"; all but the slowest ten take {slow.OrderBy(static s => s.Ms).Take(slow.Count - 10).Average(static s => s.Ms):0} ms");
-        string.Concat(wrong).Should().BeEmpty();
+        }
     }
 
     /// <summary>A page uses its rows again, goes elsewhere, and is told raw commands.</summary>

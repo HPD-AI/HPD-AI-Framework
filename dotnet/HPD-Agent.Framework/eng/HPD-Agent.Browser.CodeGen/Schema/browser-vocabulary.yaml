@@ -865,7 +865,7 @@ raw:
     DeviceAccess: browser
     DeviceOrientation: page
     DigitalCredentials: credentials
-    DOM: { default: page, except: { files: [setFileInputFiles, getFileInfo], scripts: [setOuterHTML, setAttributeValue, setAttributesAsText] } }   # onclick and the like are code
+    DOM: { default: page, except: { files: [setFileInputFiles, getFileInfo], scripts: [setOuterHTML, setAttributeValue, setAttributesAsText, setNodeName, copyTo, moveTo] } }   # onclick and the like are code, and so is a text that is made a script
     DOMDebugger: internals
     DOMSnapshot: page
     DOMStorage: credentials
@@ -1029,6 +1029,11 @@ keys:
     x: cut
     z: undo
     shift+z: redo
+    left: moveToLeftEndOfLine
+    right: moveToRightEndOfLine
+    up: moveToBeginningOfDocument
+    down: moveToEndOfDocument
+    backspace: deleteToBeginningOfLine
   function_keys: { range: 1-12, bidi_from: E031, cdp: { key: "F{x}", code: "F{x}", vk_from: 112 } }
 
 timing:   # guesses until measured

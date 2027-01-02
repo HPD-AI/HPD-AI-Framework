@@ -1,4 +1,4 @@
-# source HPD-AI/HPD-Agent-InternalDocs@fa5bfd9052c0d5559964d0c6b7242db05800b2fa
+# source HPD-AI/HPD-Agent-InternalDocs@095204b11d1a62db1818aebeee59475b9c0bdc99
 # Regenerate with sync-schema.sh; the generator refuses files whose hash differs.
 # upstream cdp ChromeDevTools/devtools-protocol e954eeb1e944c59798cf938314da20802a2b3b5e
 # upstream bidi w3c/webdriver-bidi b2b7aa1f61fcee2349bb90ebc3e2dbc8fdca1ac1
@@ -25,7 +25,7 @@ cdf39780f44a3f34d0ce3916240cca867ebe6cf6d9e59464c37b1593508a85e5  bidi/ua-client
 d61e4e7013c83bc94d6c496f3097ee41d647f4f1ec03f78b77a1b0be6b22c8a4  bidi/web-bluetooth.cddl
 a58f770f6ef1c95c151cc3f9b1a182a49f8313f77ad39a66476e73076a511628  bidi/webdriver-codes.txt
 b49f1437e51fea43510959f684ea6f2b4fa77d80f7c83d5e572fc319ad6a8605  bidi/webdriver-keys.txt
-6454d65d6af8680295e35556908e8cd6bd0a028139ccd1f845865a1f27d369ee  browser-vocabulary.yaml
+f2d89b107c16b1aea2f192180d5e3413cc59a1886a477377bd48b3e3dc4a2df8  browser-vocabulary.yaml
 7a209dd1b94cabdb5ea9c6f9164b9546ffa5daaa671e7767d49510db055f5c51  cdp/LICENSE
 5df888d7cc0fb3353206521c2fd12cfc8794cb4a18f036fefb84a5ef85814d9c  cdp/browser_protocol.json
 cd77c2c629bd3ca2901ea6634ba8a29fdfd4fff35d0ec63d6f21904007b5a0a6  cdp/js_protocol.json

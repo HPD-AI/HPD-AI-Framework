@@ -44,8 +44,12 @@
   function holders(ix, text) {
     const need = same(text), found = new Set();
     // The innermost ones, without asking each thing about each place: of many places, only the things around them.
-    for (let at = ix.low.indexOf(need); need && at >= 0 && found.size < 5000; at = ix.low.indexOf(need, at + need.length)) { const h = holder(ix, at, at + need.length); if (h) found.add(h); }
-    return [...found].sort((a, b) => a.order - b.order);
+    // Whole words before parts of them: Ada is not Adam.
+    const edge = c => !c || !/[\p{L}\p{N}]/u.test(c), part = new Set();
+    for (let at = ix.low.indexOf(need); need && at >= 0 && found.size + part.size < 5000; at = ix.low.indexOf(need, at + need.length)) {
+      const h = holder(ix, at, at + need.length); if (h) (edge(ix.low[at - 1]) && edge(ix.low[at + need.length]) ? found : part).add(h);
+    }
+    return [...(found.size ? found : part)].sort((a, b) => a.order - b.order);
   }
 
   /** All that fit the words, and of those what has exactly this name. Without in and nth. */
@@ -111,7 +115,12 @@
   function resolve(ix, on, all, use) {
     let list = fits(ix, on);
     // "Login" is the form, its heading and its button. Who wants to press means what can be pressed.
-    const meant = use && list.filter(c => USES[use](c.t)); if (meant?.length) list = meant;
+    const fit = use && list.filter(c => USES[use](c.t));
+    if (fit?.length) {
+      // What has all of the name and cannot be pressed stands against what can and has a part of it: nobody knows which was meant. Only a field can be written in.
+      const whole = use === 'press' ? list.filter(c => c.exact) : [];
+      list = fit.some(c => c.exact) || !whole.length ? fit : [...whole, ...fit].map(c => ({ ...c, exact: true }));
+    }
     if (on.in) { const marks = resolve(ix, { ...on.in, nth: on.in.nth }, false); list = near(ix, list.filter(c => !marks.some(m => m.t === c.t)), marks); }
     const exact = list.filter(c => c.exact);
     if (exact.length) list = all ? [...exact, ...list.filter(c => !c.exact)] : exact;

@@ -21,7 +21,8 @@ public sealed record FirefoxBrowser : BrowserService
     private protected override (string, string[], string[], string[]) Programs => ("Firefox", ["firefox", "firefox-esr"], ["/Applications/Firefox.app/Contents/MacOS/firefox"],
         ["firefox.exe", InProgramFiles("Mozilla Firefox\\firefox.exe")]);
 
-    // Firefox confines its own pages, which does not work inside another sandbox. The rest keeps it from asking the person, and from calling home.
+    // Firefox confines its own pages, which does not work inside another sandbox. The rest keeps it from asking the person, and from calling home. Several
+    // conversations share it, so a page that is not in front runs as one that is, as in Chrome.
     private const string Settings =
         """
         user_pref("security.sandbox.content.level", 0);
@@ -33,6 +34,10 @@ public sealed record FirefoxBrowser : BrowserService
         user_pref("datareporting.policy.dataSubmissionEnabled", false);
         user_pref("app.update.disabledForTesting", true);
         user_pref("network.trr.mode", 5);
+        user_pref("dom.min_background_timeout_value", 4);
+        user_pref("dom.min_background_timeout_value_without_budget_throttling", 4);
+        user_pref("dom.timeout.enable_budget_timer_throttling", false);
+        user_pref("widget.windows.window_occlusion_tracking.enabled", false);
 
         """;
 

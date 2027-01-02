@@ -29,11 +29,14 @@ internal sealed record PagePoint(PagePlace Place, double X, double Y, double Top
 /// <param name="Looks">How many elements changed without that.</param>
 internal sealed record PageOutcome(int Words, int Looks, bool Moved, bool Focus, bool Document, bool Address, BrowserTab? Opened, PageDialog? Dialog, int Requests)
 {
+    /// <summary>It said something in a window of the browser's, and that was answered.</summary>
+    public bool Spoke { get; init; }
+
     /// <summary>Nothing at all did, as far as anybody can tell.</summary>
     public bool Nothing => !Seen && Looks == 0 && Requests == 0;
 
     /// <summary>Something that can be seen came of it.</summary>
-    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null;
+    public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null || Spoke;
 }
 
 /// <summary>Where things stood before a step.</summary>
@@ -52,6 +55,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     private static readonly TimeSpan Still = TimeSpan.FromMilliseconds(100), Restless = TimeSpan.FromMilliseconds(800), Answers = TimeSpan.FromMilliseconds(1500), Loading = TimeSpan.FromSeconds(3);
 
     private static readonly TimeSpan LetGo = TimeSpan.FromMilliseconds(500);
+
+    private const int PartWaits = 700;
 
     /// <summary>Whether anything was sent to the page since this was last set to false.</summary>
     public bool Sent { get; set; }
@@ -76,8 +81,14 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// <param name="use">What for: press, write or tick.</param>
     public async Task<PageFind> ResolveAsync(On on, string use, CancellationToken cancellationToken)
     {
-        for (var until = System.Environment.TickCount64 + (long)BrowserTiming.Wait.TotalMilliseconds; ; await Task.Delay(100, cancellationToken).ConfigureAwait(false))
-            try { return await WhichAsync(on, cancellationToken, use).ConfigureAwait(false); }
+        var began = System.Environment.TickCount64;
+        for (var until = began + (long)BrowserTiming.Wait.TotalMilliseconds; ; await Task.Delay(100, cancellationToken).ConfigureAwait(false))
+            try
+            {
+                var found = await WhichAsync(on, cancellationToken, use).ConfigureAwait(false);
+                // Only a part of its name fits: the one that has all of it may be on its way.
+                if (found.Exact || System.Environment.TickCount64 - began > PartWaits) return found;
+            }
             catch (BrowserException e) when (e.Refusal is Refusal.NotFound && System.Environment.TickCount64 < until) { }
     }
 
@@ -92,6 +103,13 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         var (x, y) = (said.GetProperty("x").GetDouble(), said.GetProperty("y").GetDouble());
         var (topX, topY, scaled) = await TopAsync(thing.Place, x, y, what, cancellationToken).ConfigureAwait(false);
         return new(thing.Place, x, y, topX, topY, scaled, what);
+    }
+
+    /// <exception cref="BrowserException">It is something else than what the agent was shown.</exception>
+    public async Task SameAsync(PageFind thing, CancellationToken cancellationToken)
+    {
+        var said = await SayAsync(thing.Place, "same", new() { ["on"] = thing.Ref }, cancellationToken).ConfigureAwait(false);
+        if (Text(said, "no") is { } no) throw Refused(no, thing.Ref, null, said);
     }
 
     /// <summary>A point of a frame as one of the tab. A banner over a frame covers what is in it.</summary>
@@ -130,12 +148,16 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// <summary>Notes where things stand, in the tab and in the frame that is meant.</summary>
     public async Task<PageMark> MarkAsync(PagePlace? at, CancellationToken cancellationToken)
     {
+        if (Mark is { } before) await DoneAsync(before, cancellationToken).ConfigureAwait(false);
         List<PagePlace> places = [Whole];
         if (at is not null && at.Depth > 0) places.Add(at);
         foreach (var place in places) await SayAsync(place, "mark", [], cancellationToken).ConfigureAwait(false);
         var m = Tab.Moves;
-        return new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.Tabs.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64);
+        return Mark = new(places, m.Started, m.Documents, m.Places, m.Ended, Tab.Traffic.Sequence, conversation.Tabs.Select(static t => t.Id).ToHashSet(StringComparer.Ordinal), System.Environment.TickCount64);
     }
+
+    /// <summary>The last mark that nobody is done with.</summary>
+    public PageMark? Mark { get; private set; }
 
     /// <summary>
     /// Waits until what the step set off has come: another document that can be read, or a page that stands still. A page that never does is not waited for.
@@ -208,6 +230,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// <summary>What changes from here on, the page does by itself.</summary>
     public async Task DoneAsync(PageMark mark, CancellationToken cancellationToken)
     {
+        Mark = null;
         if (Tab.Closed || Tab.Dialog.IsCompletedSuccessfully || Tab.Moves.Documents != mark.Documents) return;
         foreach (var place in mark.Places)
             try { await SayAsync(place, "done", [], cancellationToken).ConfigureAwait(false); }
@@ -216,18 +239,71 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
 
     // ------------------------------------------------------------------ the pointer
 
+    /// <summary>
+    /// Brings the pointer there and looks once more. Its arrival can open something under it, and then another place of the thing is looked for, or it is refused with what lies over it.
+    /// </summary>
+    /// <param name="mark">Called when the pointer is there: what it opened by coming is not what the press came to.</param>
+    public async Task<(PagePoint At, PageMark Mark)> AimAsync(PageFind thing, bool strict, Func<Task<PageMark>> mark, CancellationToken cancellationToken)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var at = await ReadyAsync(thing, false, strict, cancellationToken).ConfigureAwait(false);
+            await PointAsync(at, cancellationToken).ConfigureAwait(false);
+            var marked = await mark().ConfigureAwait(false);
+            var said = await SayAsync(thing.Place, "arm", new() { ["on"] = thing.Ref, ["x"] = at.X, ["y"] = at.Y }, cancellationToken).ConfigureAwait(false);
+            if (Text(said, "no") is null)
+            {
+                var (x, y, _) = await TopAsync(at.Place, at.X, at.Y, at.Thing, cancellationToken).ConfigureAwait(false);
+                if (Math.Abs(x - at.TopX) + Math.Abs(y - at.TopY) <= 2) return (at, marked);
+                said = default;
+            }
+            if (tries == 3) throw said.ValueKind == JsonValueKind.Object ? Refused(Text(said, "no")!, thing.Ref, What(said), said) : Refused("moving", thing.Ref, at.Thing, default);
+        }
+    }
+
+    private async Task PointAsync(PagePoint at, CancellationToken cancellationToken)
+    {
+        var values = Pointer(at);
+        try { await RunAsync(BrowserAction.Hover, values, cancellationToken).ConfigureAwait(false); }
+        catch (PageReplacedException) { }
+        // A pointer that came and went is no press.
+        Sent = false;
+    }
+
+    private StepValues Pointer(PagePoint at)
+    {
+        // Firefox takes a point in a frame as if the frame were shown as large as it is, so there it is one of the tab.
+        var (values, cdp) = (Input(at.Scaled ? Whole : at.Place), Protocol == BrowserProtocol.Cdp);
+        values["x"] = cdp ? at.TopX : Math.Floor(at.Scaled ? at.TopX : at.X);
+        values["y"] = cdp ? at.TopY : Math.Floor(at.Scaled ? at.TopY : at.Y);
+        return values;
+    }
+
     /// <summary>Presses at a point. That a dialog opens or the page goes while the button is down is what the press came to.</summary>
     public async Task ClickAsync(PagePoint at, string button, int count, KeyModifiers held, CancellationToken cancellationToken)
     {
         var cdp = Protocol == BrowserProtocol.Cdp;
-        // Firefox takes a point in a frame as if the frame were shown as large as it is, so there it is one of the tab.
-        var values = Input(at.Scaled ? Whole : at.Place);
-        values["x"] = cdp ? at.TopX : Math.Floor(at.Scaled ? at.TopX : at.X);
-        values["y"] = cdp ? at.TopY : Math.Floor(at.Scaled ? at.TopY : at.Y);
+        var values = Pointer(at);
         values["button"] = cdp ? button : button switch { "left" => 0, "middle" => 1, _ => 2 };
         values["count"] = count;
         await RunInputAsync(BrowserAction.Click, values, held, cancellationToken).ConfigureAwait(false);
+        if (Tab.Closed || Tab.Dialog.IsCompletedSuccessfully || at.Thing is not { } thing) return;
+        try
+        {
+            // It changed in the very moment. The page has heard nothing of it.
+            var said = await SayAsync(at.Place, "disarm", [], cancellationToken).ConfigureAwait(false);
+            if (said.TryGetProperty("missed", out var missed) && missed.ValueKind == JsonValueKind.Array)
+            {
+                Sent = false;
+                throw new BrowserException(Refusal.ElementCovered, $"{missed[0].GetProperty("ref").GetString()} came where {thing.Said} was, in the moment of the press, so it was stopped.")
+                    { Hint = "Try again.", Things = [new() { Ref = Text(missed[0], "ref"), Role = Text(missed[0], "role"), Name = Text(missed[0], "name") }] };
+            }
+        }
+        catch (BrowserException e) when (e.Refusal is not (Refusal.ElementCovered or Refusal.BrowserLost)) { /* its page or frame went with the press */ }
     }
+
+    /// <summary>A dialog came while it was pressed or typed, and the rest of it was not sent.</summary>
+    public bool Interrupted { get; private set; }
 
     private StepValues Input(PagePlace place) => new() { ["frame"] = Protocol == BrowserProtocol.Cdp ? Tab.Id : place.Frame };
 
@@ -236,14 +312,18 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         if (held != KeyModifiers.None) { values["held"] = held; values["modifiers"] = (int)held; }
         try { await RunAsync(action, values, cancellationToken).ConfigureAwait(false); }
         catch (PageReplacedException) { }
-        catch (BrowserException e) when (e.Refusal == Refusal.DialogOpen && Sent) { }
-        finally { await ReleaseAsync(values).ConfigureAwait(false); }
+        catch (BrowserException e) when (e.Refusal == Refusal.DialogOpen && Sent) { Interrupted = true; }
+        finally
+        {
+            await ReleaseAsync(values).ConfigureAwait(false);
+        }
     }
 
     // ------------------------------------------------------------------ the keyboard
 
     /// <summary>What a field is and holds after it was given the keyboard, and whether the keyboard came to it.</summary>
-    internal sealed record Keyboard(PagePlace Place, PageThing? What, bool Same, bool Takes);
+    /// <param name="Placed">Whether the cursor could be put after what is there.</param>
+    internal sealed record Keyboard(PagePlace Place, PageThing? What, bool Same, bool Takes, bool Placed = true);
 
     /// <summary>Gives a field the keyboard, with the cursor after what is there or all of it chosen.</summary>
     public async Task<Keyboard> FocusAsync(PageFind thing, bool all, bool cursor, CancellationToken cancellationToken)
@@ -257,7 +337,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         }
         var said = await SayAsync(thing.Place, "focus", new() { ["on"] = thing.Ref, ["all"] = all, ["place"] = cursor }, cancellationToken).ConfigureAwait(false);
         if (Text(said, "no") is not null) throw Gone(thing.Ref);
-        return new(thing.Place, What(said), said.GetProperty("same").GetBoolean(), said.GetProperty("takes").GetBoolean());
+        return new(thing.Place, What(said), said.GetProperty("same").GetBoolean(), said.GetProperty("takes").GetBoolean(), said.GetProperty("placed").GetBoolean());
     }
 
     /// <summary>What has the keyboard, in whichever frame; null when nothing has.</summary>
@@ -279,31 +359,56 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// <summary>Puts the cursor after what has the keyboard holds, or chooses all of it.</summary>
     public Task PlaceAsync(Keyboard keyboard, bool all, CancellationToken cancellationToken) => SayAsync(keyboard.Place, "focus", new() { ["all"] = all, ["place"] = true }, cancellationToken);
 
-    /// <summary>Writes where the cursor is. What was chosen goes.</summary>
-    public async Task WriteAsync(PagePlace place, string text, CancellationToken cancellationToken)
+    /// <summary>Writes into a field that has the keyboard. What was chosen goes. Keys for anything else are stopped.</summary>
+    /// <param name="text">Its line breaks are letters, and not the enter key, which sends in many places.</param>
+    /// <returns>Where the keyboard went when the page gave it to something else before the end, and the field that had it last.</returns>
+    public async Task<(PageThing? Strayed, string? Last)> WriteAsync(PagePlace place, string field, string text, CancellationToken cancellationToken)
     {
         text = text.ReplaceLineEndings("\n");
+        var bidi = Protocol == BrowserProtocol.Bidi;
         // These are special keys on BiDi, and nobody's letters.
         if (text.Any(static c => c is >= '\uE000' and <= '\uE05D')) throw new BrowserException(Refusal.TextDropped, "The text has characters that stand for keys, which cannot be typed as letters.");
-        if (text.Length == 0)
+        if (bidi && text.Contains('\t')) throw new BrowserException(Refusal.TextDropped, "This browser takes a tab for the key that goes to the next field.") { Hint = "Use spaces." };
+        Interrupted = false;
+        await SayAsync(place, "types", new() { ["on"] = field }, cancellationToken).ConfigureAwait(false);
+        _leaves = (Tab.Moves.Started, Tab.Moves.Documents);
+        try
         {
-            await ChordAsync(place, KeyChord.Parse("backspace"), false, cancellationToken).ConfigureAwait(false);
-            return;
+            if (text.Length == 0) await ChordAsync(place, KeyChord.Parse("backspace"), false, cancellationToken).ConfigureAwait(false);
+            else if (bidi && text.Contains('\n'))
+                foreach (var (line, i) in text.Split('\n').Select(static (l, i) => (l, i)))
+                {
+                    if (i > 0) await ChordAsync(place, KeyChord.Parse("shift+enter"), false, cancellationToken).ConfigureAwait(false);
+                    if (line.Length > 0) await LettersAsync(line).ConfigureAwait(false);
+                }
+            else await LettersAsync(text).ConfigureAwait(false);
         }
+        finally { _leaves = null; }
 
-        var values = Input(place);
-        var head = Protocol == BrowserProtocol.Cdp && text.Length > ByKey ? Last(text) : 0;
-        if (head > 0)
+        if (Tab.Closed || Tab.Dialog.IsCompletedSuccessfully) return (null, null);
+        try
         {
-            Sent = true;
-            await SendAsync(Insert, StepTemplate.Fill(Insert.Params, new Dictionary<string, object?> { ["value"] = text[..head] }), values, cancellationToken).ConfigureAwait(false);
+            var said = await SayAsync(place, "typed", [], cancellationToken).ConfigureAwait(false);
+            return (What(said), Text(said, "last"));
         }
-        values["text"] = text[head..];
-        await RunInputAsync(BrowserAction.Type, values, KeyModifiers.None, cancellationToken).ConfigureAwait(false);
+        catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { return (null, null); }
 
-        // Where the last letter begins: it can be two characters, and a line break is a key of its own.
-        static int Last(string s) => s.Length > 1 && char.IsLowSurrogate(s[^1]) ? s.Length - 2 : s.Length - 1;
+        async Task LettersAsync(string letters)
+        {
+            var values = Input(place);
+            var head = !bidi && letters.Length > ByKey ? letters.Length - (char.IsLowSurrogate(letters[^1]) ? 2 : 1) : 0;
+            if (head > 0)
+            {
+                Sent = true;
+                await SendAsync(Insert, StepTemplate.Fill(Insert.Params, new Dictionary<string, object?> { ["value"] = letters[..head] }), values, cancellationToken).ConfigureAwait(false);
+            }
+            values["text"] = letters[head..];
+            await RunInputAsync(BrowserAction.Type, values, KeyModifiers.None, cancellationToken).ConfigureAwait(false);
+        }
     }
+
+    // Set while a field is written into: when its page goes, the rest must not go into the next one.
+    private (int Started, int Documents)? _leaves;
 
     private static readonly SendStep Insert = new("Input.insertText", """{"text":"$value"}""", StepTarget.Tab);
 
@@ -316,7 +421,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         // With ctrl or command a key writes nothing.
         if (key.Text is { } text && (held & (KeyModifiers.Ctrl | KeyModifiers.Meta)) == 0) values["text"] = text;
         // On a Mac Chrome does not edit by a shortcut alone.
-        if (mac && Protocol == BrowserProtocol.Cdp && BrowserKeys.MacCommand(string.Join('+', BrowserKeys.Modifiers.Where(m => held.HasFlag(m.Modifier)).Select(static m => m.Name).Append(chord.Name.ToLowerInvariant()))) is { } command)
+        if (mac && Protocol == BrowserProtocol.Cdp && held.HasFlag(KeyModifiers.Meta) && BrowserKeys.MacCommand(string.Join('+', BrowserKeys.Modifiers.Where(m => m.Modifier != KeyModifiers.Meta && held.HasFlag(m.Modifier)).Select(static m => m.Name).Append(chord.Name.ToLowerInvariant()))) is { } command)
             values["commands"] = new[] { command };
         await RunInputAsync(BrowserAction.Keys, values, held, cancellationToken).ConfigureAwait(false);
     }
@@ -390,12 +495,21 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     public async Task AnswerAsync(bool accept, string? text, CancellationToken cancellationToken)
     {
         if (Tab.Dialog is not { IsCompletedSuccessfully: true } asks) throw new BrowserException(Refusal.InvalidStep, $"The page in {Tab.Name} asks nothing.");
+        // What stands there already is the answer when nobody writes another.
+        if (accept && asks.Result.Type == "prompt") text ??= asks.Result.Default;
         var values = new StepValues { ["accept"] = accept, ["dialog_frame"] = asks.Result.Frame ?? Tab.Id };
         if (text is not null) values["text"] = text;
         var step = BrowserActions.For(BrowserAction.AnswerDialog).Routes[0].Steps(Protocol).OfType<SendStep>().Single();
         Sent = true;
         await Hub.Client.SendAsync(step.Method, StepTemplate.Fill(step.Params, values), Tab.Session, cancellationToken: cancellationToken).ConfigureAwait(false);
-        Tab.Asks(null);
+        Tab.Asks(null, asks.Result);
+        if (Tab.Down is var (method, parameters) && !Tab.Dialog.IsCompletedSuccessfully)
+        {
+            // What was down when the dialog came stays down for the page until it hears otherwise.
+            Tab.Down = null;
+            try { await Hub.Client.SendAsync(method, parameters, Tab.Session, cancellationToken: cancellationToken).WaitAsync(LetGo, cancellationToken).ConfigureAwait(false); }
+            catch (Exception e) when (e is TimeoutException or BrowserException { Refusal: not Refusal.BrowserLost }) { }
+        }
     }
 
     public Task CloseAsync(CancellationToken cancellationToken) { Sent = true; return RunAsync(BrowserAction.CloseTab, new() { ["frame"] = Tab.Id }, cancellationToken); }
@@ -433,8 +547,8 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
         foreach (var rune in text.EnumerateRunes())
         {
             var (letter, one) = (rune.ToString(), new StepValues());
-            var key = letter == "\n" ? (BrowserKeys.Named("enter")!, false) : letter == "\t" ? (BrowserKeys.Named("tab")!, false) : letter.Length == 1 ? BrowserKeys.Printing(letter[0]) : null;
-            if (Protocol == BrowserProtocol.Bidi) one["key"] = letter == "\n" ? key!.Value.Key.Bidi.ToString() : letter == "\t" ? key!.Value.Key.Bidi.ToString() : letter;
+            var key = letter.Length == 1 && letter is not ("\n" or "\t") ? BrowserKeys.Printing(letter[0]) : null;
+            if (Protocol == BrowserProtocol.Bidi) one["key"] = letter;
             else if (key is var (native, shift))
             {
                 Key(one, native);
@@ -505,7 +619,20 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
             catch (BrowserException) { }
             return;
         }
+        if (_leaves is var (started, documents) && (Tab.Moves.Started != started || Tab.Moves.Documents != documents)) throw new PageReplacedException();
         Sent = true;
+        // What lets go of it, should something come between.
+        if (step.Method == "Input.dispatchMouseEvent" && step.Params.Contains("mousePressed", StringComparison.Ordinal)) Tab.Down = (step.Method, Up(parameters, "mouseReleased"));
+        else if (step.Method == "Input.dispatchKeyEvent" && step.Params.Contains("KeyDown", StringComparison.OrdinalIgnoreCase)) Tab.Down = (step.Method, Up(parameters, "keyUp"));
         await base.SendAsync(step, parameters, values, cancellationToken).ConfigureAwait(false);
+        if (step.Params.Contains("mouseReleased", StringComparison.Ordinal) || step.Params.Contains("keyUp", StringComparison.Ordinal)) Tab.Down = null;
+
+        static byte[] Up(ReadOnlyMemory<byte> down, string type)
+        {
+            var o = (JsonObject)JsonNode.Parse(down.Span)!;
+            o["type"] = type;
+            o.Remove("text");
+            return Encoding.UTF8.GetBytes(o.ToJsonString());
+        }
     }
 }

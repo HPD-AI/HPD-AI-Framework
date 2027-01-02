@@ -303,6 +303,9 @@ internal sealed class BrowserTab(string id, string? session)
     public ConcurrentDictionary<string, string> Frames { get; } = new(StringComparer.Ordinal);
 
     public bool Closed => _gone is not null;
+    /// <summary>CDP: what lets go of a button or key that was down when a dialog came. The browser takes it only when the dialog is gone.</summary>
+    internal (string Method, byte[] Parameters)? Down { get; set; }
+    public bool Crashed => _gone?.Refusal == Refusal.TabCrashed;
 
     public PageTraffic Traffic { get; } = new();
     public PageMoves Moves { get; } = new();
@@ -321,11 +324,15 @@ internal sealed class BrowserTab(string id, string? session)
     /// <summary>Ends when the page asks something that has to be answered first. When it does already, it has ended.</summary>
     public Task<PageDialog> Dialog => _asks.Task;
 
-    internal void Asks(PageDialog? dialog)
+    /// <param name="answered">Only when it is still this one: the next can be there before its answer is.</param>
+    internal void Asks(PageDialog? dialog, PageDialog? answered = null)
     {
-        // On the thread that reads, as all of this.
-        if (_asks.Task.IsCompleted) _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (dialog is not null) _asks.TrySetResult(dialog);
+        lock (_ready)
+        {
+            if (answered is not null && !(_asks.Task.IsCompletedSuccessfully && ReferenceEquals(_asks.Task.Result, answered))) return;
+            if (_asks.Task.IsCompleted) _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (dialog is not null) _asks.TrySetResult(dialog);
+        }
     }
 
     /// <summary>Returns when commands can be sent to it.</summary>
@@ -422,8 +429,23 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
 
     public ReplyStore Replies { get; } = new();
 
-    /// <summary>The tab that was last worked in.</summary>
-    public BrowserTab? Current { get => field is { Closed: false } tab ? tab : null; set; }
+    private BrowserTab? _current;
+
+    /// <summary>The tab that was last worked in. When it is gone, the one it was opened from.</summary>
+    public BrowserTab? Current
+    {
+        get
+        {
+            if (_current is not { Closed: true }) return _current;
+            for (var tab = _current; tab is not null; tab = tab.OpenedBy is { } from ? _tabs.GetValueOrDefault(from) : null)
+                if (!tab.Closed) return _current = tab;
+            return null;
+        }
+        set => _current = value;
+    }
+
+    /// <summary>The tabs the agent has been told of.</summary>
+    public HashSet<BrowserTab> Told { get; } = [];
 
     internal void Add(BrowserTab tab)
     {
@@ -437,6 +459,13 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
     public BrowserTab TabNamed(string? name)
     {
         var open = Tabs.OrderBy(static t => t.Number).ToArray();
+        if (name is null && Current is null && _current is { } gone)
+        {
+            // Nobody knows which other one is meant. It is said once, and then the newest is as good as any.
+            _current = null;
+            throw new BrowserException(gone.Crashed ? Refusal.TabCrashed : Refusal.TabNotYours, gone.Crashed ? Refusal.TabCrashed.Explanation() : $"{gone.Name}, where the last step was, is closed.")
+                { Hint = open.Length > 0 ? $"Name a tab. Open are {string.Join(", ", open.Select(static t => t.Name))}." : "{\"step\": \"navigate\", \"to\": \"https://...\"}" };
+        }
         var tab = name is null ? Current ?? open.LastOrDefault() : Array.Find(open, t => t.Name == name);
         return tab ?? throw new BrowserException(Refusal.TabNotYours, open.Length == 0 ? "No page is open." : $"There is no tab {name}. Open are {string.Join(", ", open.Select(static t => t.Name))}.")
             { Hint = open.Length == 0 ? "{\"step\": \"navigate\", \"to\": \"https://...\"}" : null };

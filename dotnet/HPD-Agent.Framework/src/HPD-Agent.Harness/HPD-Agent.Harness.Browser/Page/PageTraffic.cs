@@ -84,5 +84,8 @@ internal sealed record PageDialog(string Type, string Message, string? Default)
     /// <summary>BiDi: the frame that asks.</summary>
     public string? Frame { get; init; }
 
+    /// <summary>What it asks, for who has to answer.</summary>
+    public string Told(string tab) => $"The page in {tab} asks ({Type}): \"{Message}\"{(Default is { Length: > 0 } ? $", with \"{Default}\" as the answer that stands there" : "")}. Nothing else can be done until it is answered, with {{\"step\": \"answerDialog\", \"accept\": true}} or false.";
+
     public BrowserException Refused(string tab) => new(Vocabulary.Refusal.DialogOpen, $"The page in {tab} asks and waits for an answer ({Type}): \"{Message}\"") { Hint = "{\"step\": \"answerDialog\", \"accept\": true} or false." };
 }

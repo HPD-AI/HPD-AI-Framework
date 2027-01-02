@@ -13,7 +13,7 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
 
     public BrowserProtocol Protocol => hub.Client.Protocol;
     protected BrowserHub Hub => hub;
-    protected BrowserTab Tab => _tab ?? throw new InvalidOperationException("The step needs a tab.");
+    public BrowserTab Tab => _tab ?? throw new InvalidOperationException("The step needs a tab.");
 
     public Task RunAsync(SessionWork work, StepValues values, CancellationToken cancellationToken) =>
         StepRunner.RunAsync(this, BrowserActions.For(work, Protocol), values, cancellationToken);
