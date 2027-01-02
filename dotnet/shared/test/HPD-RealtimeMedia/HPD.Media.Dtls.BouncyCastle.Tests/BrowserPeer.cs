@@ -99,8 +99,16 @@ internal sealed class BrowserPeer : IAsyncDisposable
         return added;
     }
 
+    /// <summary>Comes back to a call that another peer had, as a browser does with a new connection.</summary>
+    public async Task ReturnAsync(WebRtcCall call)
+    {
+        Call = call;
+        called = true;
+        await OfferAsync(returns: true);
+    }
+
     /// <summary>Offers to the call: the first time as a new call, afterwards as a renegotiation.</summary>
-    public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null, bool iceRestart = false)
+    public async Task<WebRtcCall> OfferAsync(WebRtcCallOptions? options = null, bool iceRestart = false, bool returns = false)
     {
         await Connection.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
         WebRtcLocalOffer offer = await Connection.CreateOfferAsync(iceRestart);
@@ -120,7 +128,7 @@ internal sealed class BrowserPeer : IAsyncDisposable
         }
         else
         {
-            answered = await Call.RenegotiateAsync(description).WaitAsync(Timeout);
+            answered = await (returns ? Call.ReturnAsync(description) : Call.RenegotiateAsync(description)).WaitAsync(Timeout);
         }
 
         (Answer, AnswerNames) = (answered.Sdp, answered.Sections);
