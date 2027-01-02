@@ -367,7 +367,7 @@ public sealed class LiveKitRooms : ILiveKitRooms, IAsyncDisposable
                     Srtp = LiveKitMedia.SrtpProtectors.Instance,
                     Codecs = video is null
                         ? new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus) }
-                        : new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus), Video = LiveKitMedia.VideoCapabilities(video) },
+                        : new RtpCodecCapabilities { Audio = LiveKitMedia.Capabilities(opus), Video = LiveKitMedia.VideoCapabilities(video, screen: false) },
 
                     // With video each stream reports within its first second, so that voice and picture can be matched.
                     Transport = new WebRtcTransportOptions { Rtcp = new RtpRtcpOptions { Interval = calls.RtcpInterval, ReducedMinimum = video is not null } },

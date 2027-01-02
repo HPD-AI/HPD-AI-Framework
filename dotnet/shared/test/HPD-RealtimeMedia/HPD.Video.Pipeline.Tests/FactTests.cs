@@ -246,7 +246,7 @@ public sealed class FactTests
         Assert.Equal(2, feed.Assembler.WaitingFrames);
 
         // Gone when the keyframe is handed out, whatever the decoder then makes of it.
-        Assert.True(feed.Assembler.TryTakeDecodable(out VideoAssembledFrame frame));
+        Assert.True(feed.Assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame));
         Assert.Equal(13, frame.FirstSequenceNumber);
         Assert.Equal(0, feed.Assembler.WaitingFrames);
     }
@@ -922,7 +922,7 @@ public sealed class FactTests
     {
         var feed = Feed.Vp8();
         feed.Packet(50_000, 1, true, Key(5));
-        Assert.True(feed.Assembler.TryTakeDecodable(out VideoAssembledFrame frame));
+        Assert.True(feed.Assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame));
         for (int i = 0; i < 3; i++)
         {
             feed.Packet(100 + i, 1000u + (uint)i, true, Delta(900 + i));
@@ -995,7 +995,7 @@ public sealed class FactTests
         feed.Packet(11, 7, true, Feed.Vp8Payload(pictureId: 5, start: false), at: 20, orientation: new RtpVideoOrientation(90));
         feed.Packet(10, 7, false, Key(5), at: 30, orientation: new RtpVideoOrientation(180), delay: delay);
 
-        Assert.True(feed.Assembler.TryTakeDecodable(out VideoAssembledFrame frame));
+        Assert.True(feed.Assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame));
         Assert.Equal((10L, 11L, 7u, 2), (frame.FirstSequenceNumber, frame.LastSequenceNumber, frame.Timestamp, frame.PacketCount));
         Assert.Equal(20, (frame.FirstArrival - DateTimeOffset.UnixEpoch).TotalMilliseconds);
         Assert.Equal(30, (frame.LastArrival - DateTimeOffset.UnixEpoch).TotalMilliseconds);

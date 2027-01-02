@@ -34,6 +34,7 @@ public sealed partial class WebRtcPeerConnectionTests
         "a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid",
         "a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
         "a=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay", "a=extmap:13 urn:3gpp:video-orientation",
+        "a=extmap:6 https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
         .. identifiers,
         "a=setup:actpass", "a=rtcp-mux", "a=rtcp-rsize",
         .. streams

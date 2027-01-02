@@ -52,6 +52,19 @@ public sealed record RtpVideoOptions
     public required IVideoCodecFactory Codecs { get; init; }
 
     /// <summary>
+    /// Gets the order in which <see cref="Call.Video"/> tries the codecs, or null for the order of <see cref="Codecs"/>. A codec that is
+    /// not named comes after those that are, and one the factory does not have is passed over. The peer may not take the first.
+    /// </summary>
+    /// <remarks>The order is for both directions of a call between two: a media section of SDP has one.</remarks>
+    public IReadOnlyList<VideoEncoding>? CodecPreference { get; init; }
+
+    /// <summary>
+    /// Gets the order in which <see cref="Call.Screen"/> tries the codecs, as <see cref="CodecPreference"/> does for the camera. The default
+    /// puts AV1 first: it has tools for text and for pictures that move as a whole, and is many times sharper at the same bitrate.
+    /// </summary>
+    public IReadOnlyList<VideoEncoding>? ScreenCodecPreference { get; init; } = [VideoEncoding.Av1];
+
+    /// <summary>
     /// Gets how <see cref="Call.Video"/> is sent. Its <see cref="VideoSendOptions.PlayoutDelay"/> must be null: any maximum
     /// the sender states caps what a browser may add to keep the lips in step with the voice.
     /// </summary>
@@ -93,11 +106,40 @@ public sealed record RtpVideoOptions
     /// </summary>
     public long? MaxBitrate { get; init; }
 
+    /// <summary>Gets what <see cref="Codecs"/> encodes and decodes, in the order that a video tries it.</summary>
+    /// <param name="screen">Whether the video is <see cref="Call.Screen"/>, not <see cref="Call.Video"/>.</param>
+    public IReadOnlyList<VideoCodecCapability> CapabilitiesInOrder(bool screen)
+    {
+        IReadOnlyList<VideoCodecCapability> all = Codecs.Capabilities;
+        if ((screen ? ScreenCodecPreference : CodecPreference) is not { Count: > 0 } preference)
+        {
+            return all;
+        }
+
+        // A stable sort: what the preference does not tell apart stays in the factory's order.
+        return [.. all.OrderBy(capability => RankOf(capability.Encoding))];
+
+        int RankOf(VideoEncoding encoding)
+        {
+            for (int i = 0; i < preference.Count; i++)
+            {
+                if (preference[i] == encoding)
+                {
+                    return i;
+                }
+            }
+
+            return preference.Count;
+        }
+    }
+
     /// <summary>Checks the options, where a bad value is the caller's mistake rather than a failed call later.</summary>
     /// <exception cref="ArgumentException">An option is invalid; the message names it.</exception>
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Codecs, "options.Video.Codecs");
+        RequireDefined(CodecPreference, "options.Video.CodecPreference");
+        RequireDefined(ScreenCodecPreference, "options.Video.ScreenCodecPreference");
         ArgumentNullException.ThrowIfNull(Send, "options.Video.Send");
         ArgumentNullException.ThrowIfNull(ScreenSend, "options.Video.ScreenSend");
         ArgumentNullException.ThrowIfNull(Playout, "options.Video.Playout");
@@ -124,5 +166,16 @@ public sealed record RtpVideoOptions
         ScreenAudio?.Validate();
         VideoPipeline.Validate(Send);
         VideoPipeline.Validate(ScreenSend);
+    }
+
+    private static void RequireDefined(IReadOnlyList<VideoEncoding>? preference, string name)
+    {
+        foreach (VideoEncoding encoding in preference ?? [])
+        {
+            if (!Enum.IsDefined(encoding))
+            {
+                throw new ArgumentException($"{encoding} is not a video codec.", name);
+            }
+        }
     }
 }

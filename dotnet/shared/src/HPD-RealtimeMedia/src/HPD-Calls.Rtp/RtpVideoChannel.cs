@@ -47,6 +47,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     private readonly CallVideoRoute route;
     private readonly RtpVideoOptions options;
     private readonly VideoSendOptions send;
+    private readonly string scalabilityMode;
     private readonly RtpVideoRole role;
     private readonly RtpVideoBudget budget;
     private readonly RtpCaptureTimeline captureTimeline;
@@ -149,6 +150,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
     /// Whether each size is kept from going quiet (<see cref="VideoPipelineOptions.KeepSizesAlive"/>): for a camera towards a server
     /// that drops a size that does.
     /// </param>
+    /// <param name="scalabilityMode">The temporal layers of each size where <see cref="VideoSendOptions.ScalabilityMode"/> leaves it open.</param>
     public RtpVideoChannel(
         CallVideoRoute route,
         RtpVideoOptions options,
@@ -162,7 +164,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         int minimumPictureSide = 0,
         Action<int, int>? outgrown = null,
         bool keepSizesAlive = false,
-        Action<bool>? pictureEnded = null)
+        Action<bool>? pictureEnded = null,
+        VideoScalabilityMode scalabilityMode = VideoScalabilityMode.L1T1)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(options);
@@ -179,6 +182,7 @@ public sealed class RtpVideoChannel : IAsyncDisposable
         send = role == RtpVideoRole.Camera
             ? options.Send
             : options.ScreenSend with { ContentHint = options.ScreenSend.ContentHint ?? VideoContentHint.Detail };
+        this.scalabilityMode = (send.ScalabilityMode ?? scalabilityMode).ToString();
         route.SetStatisticsSource(ReadStatistics);
         this.askPeer = askPeer;
         this.publish = publish;
@@ -529,7 +533,8 @@ public sealed class RtpVideoChannel : IAsyncDisposable
                 sender = send?.Sender;
                 if (sender is not null)
                 {
-                    sender.UpdateEncodings(encoding => encoding with { Priority = PriorityOf(role) });
+                    string? mode = sender.Kind == RtpMediaKind.Video ? scalabilityMode : null;
+                    sender.UpdateEncodings(encoding => encoding with { Priority = PriorityOf(role), ScalabilityMode = mode });
                 }
 
                 lock (sizes)

@@ -32,6 +32,14 @@ public sealed record VideoSendOptions
     /// </summary>
     public int MaxEncodings { get; init; } = 3;
 
+    /// <summary>
+    /// Gets the temporal layers each size is sent in, or null for the route's choice: three in a LiveKit room, whose server can then give a
+    /// viewer on a weak path fewer pictures a second, and one between two, where more would only cost quality. An encoder that has fewer
+    /// gives those it has. A pipeline that is started without a route reads it from
+    /// <see cref="HPD.Media.RtpTransport.RtpEncodingParameters.ScalabilityMode"/>.
+    /// </summary>
+    public VideoScalabilityMode? ScalabilityMode { get; init; }
+
     /// <summary>Gets the most frames a second the encoder is given; frames beyond it are dropped before it.</summary>
     public double MaxFrameRate { get; init; } = 30;
 
@@ -74,6 +82,11 @@ public sealed record VideoSendOptions
         if (!(MaxFrameRate > 0) || double.IsPositiveInfinity(MaxFrameRate))
         {
             throw new ArgumentOutOfRangeException("options.Send.MaxFrameRate", MaxFrameRate, "The frame rate must be a number above zero.");
+        }
+
+        if (ScalabilityMode is { } mode && !Enum.IsDefined(mode))
+        {
+            throw new ArgumentOutOfRangeException("options.Send.ScalabilityMode", mode, "The scalability mode is not defined.");
         }
 
         if (ContentHint is { } hint && !Enum.IsDefined(hint))

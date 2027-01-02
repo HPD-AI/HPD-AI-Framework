@@ -12,6 +12,7 @@ using HPD.Media.WebRTC;
 using HPD.Media.Sdp;
 using HPD.RealtimeMedia;
 using HPD.Video.Pipeline;
+using HPD.Video.Codecs;
 using HPD.Video.Primitives;
 using Xunit;
 
@@ -78,6 +79,41 @@ public sealed class WebRtcCallVideoNegotiationTests
         Assert.Contains("a=sendrecv\r\n", answered, StringComparison.Ordinal);
         Assert.Equal(CallMediaKinds.Video, call.Media);
     }
+
+    /// <summary>A camera and a screen each try the codecs in their own order, in an offer and, with the browser's numbers, in an answer.</summary>
+    [Fact]
+    public async Task TheCameraAndTheScreen_EachHaveTheirOwnOrderOfCodecs()
+    {
+        VideoCodecCapability vp8 = new FakeVideoCodecs().Capabilities[0];
+        var codecs = new FakeVideoCodecs { Capabilities = [vp8, vp8 with { Encoding = VideoEncoding.H264, H264Profile = H264Profile.ConstrainedBaseline }] };
+        WebRtcCallOptions options = Options(codecs);
+        options = options with { Video = options.Video! with { ScreenCodecPreference = [VideoEncoding.H264] } };
+
+        await using WebRtcCall offering = await WebRtcCall.OfferAsync(options);
+        Assert.Equal(["VP8", "H264"], FirstCodecs(offering.LocalDescription.Sdp));
+
+        await using WebRtcCall answering = await WebRtcCall.AnswerAsync(offering.LocalDescription, options with
+        {
+            Video = options.Video! with { CodecPreference = [VideoEncoding.Av1, VideoEncoding.H264], ScreenCodecPreference = null }
+        });
+        Assert.Equal(["H264", "VP8"], FirstCodecs(answering.LocalDescription.Sdp));
+    }
+
+    [Fact]
+    public void ACodecThatIsNotOne_IsRefusedInAPreference()
+    {
+        RtpVideoOptions options = new() { Codecs = new FakeVideoCodecs() };
+        Assert.Throws<ArgumentException>(() => (options with { CodecPreference = [(VideoEncoding)0] }).Validate());
+        Assert.Throws<ArgumentException>(() => (options with { ScreenCodecPreference = [(VideoEncoding)99] }).Validate());
+        (options with { CodecPreference = [], ScreenCodecPreference = [] }).Validate();
+    }
+
+    // The name of the first codec of each video section.
+    private static string[] FirstCodecs(string sdp) =>
+    [
+        .. sdp.Split("\r\nm=").Where(static section => section.StartsWith("video", StringComparison.Ordinal)).Select(static section =>
+            section.Split("a=rtpmap:" + section.Split("\r\n")[0].Split(' ')[3] + " ")[1].Split('/')[0])
+    ];
 
     [Fact]
     public async Task VideoAddedLater_FlowsBothWays()

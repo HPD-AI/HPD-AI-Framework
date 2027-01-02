@@ -74,19 +74,23 @@ internal sealed class RecordingPath : IDatagramPath
 /// <summary>What the test encoder was given for one frame.</summary>
 internal sealed record EncodedInput(int Id, int Width, int Height, uint RtpTimestamp, bool KeyFrame, VideoPixelFormat PixelFormat, byte FirstSample);
 
-/// <summary>An encoder of the test codec: each frame refers to the one before, so a frame that is not sent is missed.</summary>
+/// <summary>
+/// An encoder of the test codec: each frame refers to the one before, or to those of its temporal layers' pattern, so a frame that is not
+/// sent is missed.
+/// </summary>
 internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
 {
     private VideoEncoderConfiguration configuration;
     private bool keyFrameNext = true;
-    private int previous = -1;
+    private VideoTemporalPattern pattern = new(VideoScalabilityMode.L1T1);
+    private readonly List<int> made = [];
     private int sinceKeyFrame;
 
     public VideoEncoderInfo Info { get; } = new()
     {
         Encoding = VideoEncoding.Vp8,
         Implementation = "test",
-        ScalabilityModes = [VideoScalabilityMode.L1T1],
+        ScalabilityModes = Enum.GetValues<VideoScalabilityMode>(),
         MinWidth = 1,
         MinHeight = 1,
         MaxWidth = 16384,
@@ -104,6 +108,7 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
 
         configuration = next;
         owner.Configurations.Add(next);
+        pattern = new VideoTemporalPattern(next.ScalabilityMode);
         keyFrameNext = true;
         return VideoCodecStatus.Success;
     }
@@ -137,8 +142,10 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
         keyFrameNext = false;
         sinceKeyFrame = key ? 1 : sinceKeyFrame + 1;
         int id = owner.Frames.Count;
-        int[] references = key ? [] : [previous];
-        previous = id;
+        VideoTemporalStep step = pattern.Next(key);
+        pattern.Encoded(key);
+        int[] references = [.. Enumerable.Range(0, step.Dependencies.ReferenceCount).Select(i => made[^step.Dependencies.GetReference(i)])];
+        made.Add(id);
         int size = owner.Size(key);
         bool h264 = configuration.Format.Encoding == VideoEncoding.H264;
         int version = owner.Configurations.Count - 1;
@@ -176,6 +183,8 @@ internal sealed class SendTestEncoder(SendTestCodecs owner) : IVideoEncoder
             Width = frame.Format.Width,
             Height = frame.Format.Height,
             RtpTimestamp = frame.RtpTimestamp,
+            Layers = step.Layers,
+            Dependencies = step.Dependencies,
         });
 
         // As the real encoders answer a sink that refuses.

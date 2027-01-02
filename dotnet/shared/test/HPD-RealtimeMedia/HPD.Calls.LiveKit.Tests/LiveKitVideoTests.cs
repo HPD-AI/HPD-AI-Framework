@@ -130,6 +130,10 @@ public sealed partial class LiveKitVideoTests
         await using SfuPicture heard = await SfuPicture.ReceiveAsync(sfu, camera.Cid, codecs);
         await WriteUntilAsync(bob.Video, 5, () => heard.Received.Marks.Contains((byte)5));
 
+        // In three rates, which the server can leave out for a viewer on a weak path.
+        LiveKitLocalTrack published = sfu.Room.Membership.PublishedTracks.Single(track => track.Cid == camera.Cid);
+        Assert.All(published.Transceiver.Sender.GetParameters().Encodings, static encoding => Assert.Equal("L1T3", encoding.ScalabilityMode));
+
         // The participant may subscribe the picture: the permissions list it beside the voice.
         await CallsHarness.EventuallyAsync(
             () => sfu.LastPermission?.TrackPermissions.Single().TrackSids.Contains(sfu.PublishedSids[camera.Cid]) == true,

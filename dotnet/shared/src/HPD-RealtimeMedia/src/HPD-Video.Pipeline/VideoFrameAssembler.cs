@@ -75,6 +75,7 @@ internal sealed class VideoFrameAssembler
     private readonly SequenceHistory history = new();
     private readonly VideoReferenceTracker tracker;
     private readonly Vp8ReferenceRules? vp8References;
+    private readonly DescriptorReferenceRules descriptors;
     private readonly FrameBufferPool pool = new(MaxWaitingBytes);
     private readonly List<VideoAssembledFrame> waiting = new(MaxWaitingFrames + 2);
     private readonly Stack<VideoAssembledFrame> spare = new(MaxWaitingFrames + 2);
@@ -93,6 +94,7 @@ internal sealed class VideoFrameAssembler
     private uint keyTimestamp;
     private long keyStart;
     private bool reportedNoKeyFrame;
+    private bool reportedLayer;
     private VideoKeyFrameNeeds needs;
 
     public VideoFrameAssembler(
@@ -105,7 +107,8 @@ internal sealed class VideoFrameAssembler
         requireSpsPpsIdr = requireSpsPpsIdrInKeyFrame;
         parameterSets = encoding == VideoEncoding.H264 ? new H264ParameterSetStore(descriptionParameterSets ?? []) : null;
         vp8References = encoding == VideoEncoding.Vp8 ? new Vp8ReferenceRules(history) : null;
-        tracker = new VideoReferenceTracker(vp8References ?? new VideoReferenceRules(history));
+        descriptors = new DescriptorReferenceRules(history);
+        tracker = new VideoReferenceTracker(vp8References ?? new VideoReferenceRules(history), descriptors);
     }
 
     /// <summary>Gets what proves references. The caller tells it what was decoded, and when the decoder lost the chain.</summary>
@@ -139,6 +142,11 @@ internal sealed class VideoFrameAssembler
 
     /// <summary>Whether a packet with this timestamp belongs to the newest keyframe that began to arrive.</summary>
     public bool IsOfNewestKeyFrame(uint timestamp) => hasKeyStart && timestamp == keyTimestamp;
+
+    /// <summary>
+    /// Gets when the first packet arrived of a picture that could be decoded in part and is held for the rest of its layers, or null.
+    /// </summary>
+    public DateTimeOffset? HeldForLayersSince { get; private set; }
 
     /// <summary>Gets a waiting frame; they are in sequence order.</summary>
     public VideoAssembledFrame WaitingFrame(int index) => waiting[index];
@@ -281,9 +289,14 @@ internal sealed class VideoFrameAssembler
             return;
         }
 
+        bool described = !packet.DependencyDescriptor.IsEmpty;
+        RtpDependencyDescriptor descriptorRead = default;
+        bool readable = described && descriptors.TryRead(packet.DependencyDescriptor, sequence, out descriptorRead);
+        bool structure = readable && descriptorRead.AttachedStructure is not null;
+
         (long PictureId, long Tl0PicIdx) counters = info.Vp8 is { } descriptor ? vp8References!.Observe(descriptor, sequence) : default;
 
-        if (info.IsKeyFrameStart || info.HasIdr || info.HasSps)
+        if (info.IsKeyFrameStart || info.HasIdr || info.HasSps || structure)
         {
             if (!hasKeyStart || (packet.Timestamp != keyTimestamp && sequence > keyStart))
             {
@@ -302,7 +315,7 @@ internal sealed class VideoFrameAssembler
 
         if (hasKeyStart && packet.Timestamp == keyTimestamp)
         {
-            ReadKeyFrameSize(info);
+            ReadKeyFrameSize(info, descriptorRead);
         }
 
         slot = new Slot
@@ -318,7 +331,14 @@ internal sealed class VideoFrameAssembler
             PictureId = counters.PictureId,
             Tl0PicIdx = counters.Tl0PicIdx,
             StartsFrame = info.Vp8 is not null && info.FrameStartCandidate,
+            EndsFrame = packet.Marker && (!described || readable),
+            StartsKeyFrame = info.IsKeyFrameStart,
+            TemporalId = info.Vp8?.TemporalId ?? 0,
         };
+        if (readable)
+        {
+            Describe(ref slot, descriptorRead);
+        }
 
         // Below the floor only the fact that it arrived matters: it can prove where a later frame starts. What belongs to
         // the newest keyframe is kept whole.
@@ -328,10 +348,25 @@ internal sealed class VideoFrameAssembler
         }
         else
         {
-            slot.Buffer = pool.Rent(packet.Payload.Length);
+            // A descriptor that cannot be read yet waits behind the payload for its structure.
+            int kept = described && !readable ? Math.Min(packet.DependencyDescriptor.Length, byte.MaxValue) : 0;
+            slot.Buffer = pool.Rent(packet.Payload.Length + kept);
             packet.Payload.CopyTo(slot.Buffer);
+            packet.DependencyDescriptor[..kept].CopyTo(slot.Buffer.AsSpan(packet.Payload.Length));
             slot.Length = packet.Payload.Length;
+            slot.UnreadDescriptor = (byte)kept;
             bufferedBytes += slot.Length;
+        }
+
+        if (structure)
+        {
+            ReadWaitingDescriptors(sequence);
+        }
+        else if (described && !readable && packet.Marker && !tracker.HasDecodedKeyFrame && !reportedNoKeyFrame)
+        {
+            // Its frame cannot be put together before a keyframe brings a structure, so nothing that waits would ask for one.
+            reportedNoKeyFrame = true;
+            needs |= VideoKeyFrameNeeds.NoKeyFrame;
         }
 
         TryComplete(sequence);
@@ -339,12 +374,19 @@ internal sealed class VideoFrameAssembler
     }
 
     /// <summary>
-    /// Takes the next frame to decode: the newest keyframe that may be decoded, or else the oldest delta frame whose
-    /// references were decoded. Frames that can no longer be decoded are dropped. The caller says
-    /// <see cref="VideoReferenceTracker.Decoded"/> before it asks again, and gives the frame back with <see cref="Recycle"/>.
+    /// Takes the next picture to decode: the newest keyframe that may be decoded, or else the oldest delta frame whose
+    /// references were decoded, with every higher layer of it that can follow it. Frames that can no longer be decoded are dropped.
+    /// The caller says <see cref="VideoReferenceTracker.Decoded"/> before it asks again, and gives the frame back with
+    /// <see cref="Recycle"/>.
     /// </summary>
-    public bool TryTakeDecodable(out VideoAssembledFrame frame)
+    /// <param name="partsBefore">
+    /// A picture whose first packet arrived at this time or before it is taken without the layers that are still missing; a later one is held for
+    /// them (<see cref="HeldForLayersSince"/>).
+    /// </param>
+    /// <param name="frame">The picture.</param>
+    public bool TryTakeDecodable(DateTimeOffset partsBefore, out VideoAssembledFrame frame)
     {
+        HeldForLayersSince = null;
         while (true)
         {
             while (waiting.Count > 0 && !tracker.IsNewer(waiting[0]))
@@ -392,6 +434,13 @@ internal sealed class VideoFrameAssembler
             }
 
             VideoAssembledFrame candidate = waiting[chosen];
+            if (!candidate.EndsPicture && candidate.FirstArrival > partsBefore && IsOpen(chosen))
+            {
+                HeldForLayersSince = candidate.FirstArrival;
+                frame = null!;
+                return false;
+            }
+
             if (candidate.IsKeyFrame)
             {
                 // Every older frame is discarded.
@@ -401,12 +450,117 @@ internal sealed class VideoFrameAssembler
                 }
 
                 reportedNoKeyFrame = false;
+                reportedLayer = false;
             }
 
             waiting.RemoveAt(chosen);
             bufferedBytes -= candidate.Length;
+            JoinLayers(candidate, chosen);
             frame = candidate;
             return true;
+        }
+    }
+
+    // Whether a layer of the picture that starts at this frame may still come: a packet is missing after it, or none came yet.
+    private bool IsOpen(int index)
+    {
+        // What ends the picture may be there and need none of what is missing, as where layers refer to each other at keyframes only.
+        for (int next = index + 1; next < waiting.Count && waiting[next].Timestamp == waiting[index].Timestamp; next++)
+        {
+            if (waiting[next].EndsPicture && tracker.CanDecodeWith(waiting[next], waiting[index]))
+            {
+                return false;
+            }
+        }
+
+        VideoAssembledFrame last = waiting[index];
+        for (int next = index + 1; next < waiting.Count && waiting[next].Timestamp == last.Timestamp && Follows(last.LastSequenceNumber, waiting[next].FirstSequenceNumber); next++)
+        {
+            last = waiting[next];
+            if (last.EndsPicture)
+            {
+                return false;
+            }
+        }
+
+        for (long at = last.LastSequenceNumber + 1; at <= newest; at++)
+        {
+            if (!history.IsReceived(at))
+            {
+                return true;
+            }
+
+            int slot = Find(at);
+            if (slot >= 0 && slots[slot].State != SlotState.Padding)
+            {
+                // Packets of the picture that do not make a frame yet, or already the next picture.
+                return slots[slot].Timestamp == last.Timestamp && slots[slot].State == SlotState.Media;
+            }
+        }
+
+        return true;
+    }
+
+    // Joins what follows of the picture to the frame that was taken from this place. A layer without its references goes, and so do
+    // those that build on it; when it is one of the base rate, only a keyframe brings it back.
+    private void JoinLayers(VideoAssembledFrame picture, int index)
+    {
+        while (index < waiting.Count && waiting[index].Timestamp == picture.Timestamp && picture.LayerCount < VideoAssembledFrame.MaxLayers)
+        {
+            VideoAssembledFrame layer = waiting[index];
+            if (!tracker.CanDecodeWith(layer, picture))
+            {
+                // A keyframe that is decoded answers what was asked before it, so a layer it lacks itself is missed by the next picture.
+                if (layer.TemporalId == 0 && !reportedLayer && !picture.IsKeyFrame)
+                {
+                    reportedLayer = true;
+                    needs |= VideoKeyFrameNeeds.MissingReference;
+                }
+
+                Drop(index);
+                continue;
+            }
+
+            waiting.RemoveAt(index);
+            bufferedBytes -= layer.Length;
+            pool.Return(picture.Join(layer, pool.Rent(picture.Length + layer.Length)));
+            Recycle(layer);
+        }
+    }
+
+    // What the descriptor says of the packet stands in place of what the payload says.
+    private void Describe(ref Slot slot, in RtpDependencyDescriptor descriptor)
+    {
+        slot.Described = true;
+        slot.StartsFrame = descriptor.StartOfFrame;
+        slot.EndsFrame = descriptor.EndOfFrame;
+        slot.StartsKeyFrame |= descriptor.AttachedStructure is not null;
+        slot.FrameId = descriptors.ExtendFrameNumber(descriptor.FrameNumber, slot.Sequence);
+        slot.SpatialId = (byte)descriptor.SpatialId;
+        slot.TemporalId = (byte)descriptor.TemporalId;
+        slot.References = descriptor.References;
+        slot.Width = descriptor.Width;
+        slot.Height = descriptor.Height;
+    }
+
+    // A structure arrived after packets that need it.
+    private void ReadWaitingDescriptors(long from)
+    {
+        for (long at = from + 1; at <= newest; at++)
+        {
+            int index = Find(at);
+            if (index < 0 || slots[index].UnreadDescriptor == 0 || slots[index].Buffer is not { } buffer)
+            {
+                continue;
+            }
+
+            ref Slot slot = ref slots[index];
+            if (descriptors.TryRead(buffer.AsSpan(slot.Length, slot.UnreadDescriptor), at, out RtpDependencyDescriptor read))
+            {
+                slot.UnreadDescriptor = 0;
+                Describe(ref slot, read);
+                TryComplete(at);
+            }
         }
     }
 
@@ -446,6 +600,7 @@ internal sealed class VideoFrameAssembler
 
         frame.Length = 0;
         frame.PrefixLength = 0;
+        frame.Separate();
         if (spare.Count < MaxWaitingFrames)
         {
             spare.Push(frame);
@@ -476,7 +631,7 @@ internal sealed class VideoFrameAssembler
             }
 
             int index = Find(at);
-            if (count > 0 && index >= 0 && slots[index].Marker)
+            if (count > 0 && index >= 0 && slots[index].EndsFrame)
             {
                 break;
             }
@@ -616,11 +771,11 @@ internal sealed class VideoFrameAssembler
         parameterSets!.Add(whole, sequence);
     }
 
-    // A packet can complete the frame it is in, and prove the start of the one after it: try the first markers reached from it.
+    // A packet can complete the frame it is in, and prove the start of the one after it: try the first ends reached from it.
     private void TryComplete(long sequence)
     {
-        int markers = 0;
-        for (long at = sequence; at <= newest && markers < 2; at++)
+        int ends = 0;
+        for (long at = sequence; at <= newest && ends < 2; at++)
         {
             int index = Find(at);
             if (index < 0)
@@ -628,9 +783,9 @@ internal sealed class VideoFrameAssembler
                 return;
             }
 
-            if (slots[index].Marker)
+            if (slots[index].EndsFrame)
             {
-                markers++;
+                ends++;
                 if (slots[index].State == SlotState.Media)
                 {
                     TryAssemble(at);
@@ -644,15 +799,15 @@ internal sealed class VideoFrameAssembler
         uint timestamp = slots[Find(last)].Timestamp;
         long first = last;
         bool afterGap = false;
-        bool vp8 = encoding == VideoEncoding.Vp8;
-        if (!vp8 || !slots[Find(last)].StartsFrame)
+        bool exact = encoding == VideoEncoding.Vp8 || slots[Find(last)].Described;
+        if (!exact || !slots[Find(last)].StartsFrame)
         {
             for (long at = last - 1; ; at--)
             {
                 int index = Find(at);
                 if (index < 0)
                 {
-                    if (vp8)
+                    if (exact)
                     {
                         return;
                     }
@@ -669,8 +824,8 @@ internal sealed class VideoFrameAssembler
 
                 if (slot.Timestamp != timestamp)
                 {
-                    // For VP8 the start is the S bit of partition 0, never a change of timestamp.
-                    if (vp8)
+                    // Where the start is marked, by the S bit of VP8's partition 0 or by a descriptor, a change of timestamp proves nothing.
+                    if (exact)
                     {
                         return;
                     }
@@ -678,7 +833,7 @@ internal sealed class VideoFrameAssembler
                     break;
                 }
 
-                if (slot.Marker)
+                if (slot.EndsFrame)
                 {
                     DropPackets(first, last);
                     Break(VideoKeyFrameNeeds.BrokenFrame, at);
@@ -691,7 +846,7 @@ internal sealed class VideoFrameAssembler
                 }
 
                 first = at;
-                if (vp8 && slot.StartsFrame)
+                if (exact && slot.StartsFrame)
                 {
                     break;
                 }
@@ -699,7 +854,7 @@ internal sealed class VideoFrameAssembler
         }
 
         // A sender never goes on under the timestamp of a frame it marked as finished.
-        for (long at = last + 1; at <= newest; at++)
+        for (long at = last + 1; slots[Find(last)].Marker && at <= newest; at++)
         {
             int index = Find(at);
             if (index >= 0 && slots[index].State != SlotState.Padding && slots[index].Timestamp == timestamp)
@@ -714,8 +869,16 @@ internal sealed class VideoFrameAssembler
     }
 
     // VP8 says its size in the first packet of a keyframe, and H.264 in the SPS in front of one.
-    private void ReadKeyFrameSize(in RtpVideoPacketInfo info)
+    private void ReadKeyFrameSize(in RtpVideoPacketInfo info, in RtpDependencyDescriptor descriptor)
     {
+        // The size of the largest layer that may come, which the structure says with the lowest one.
+        if (descriptor.AttachedStructure is { Resolutions: [.., var largest] })
+        {
+            NewestKeyFrameWidth = largest.Width;
+            NewestKeyFrameHeight = largest.Height;
+            return;
+        }
+
         if (info.Vp8 is not null)
         {
             if (info.IsKeyFrameStart)
@@ -817,13 +980,20 @@ internal sealed class VideoFrameAssembler
         frame.ExtendedPictureId = slots[Find(first)].PictureId;
         frame.ExtendedTl0PicIdx = slots[Find(first)].Tl0PicIdx;
         frame.Vp8 = head;
+        ref Slot start = ref slots[Find(first)];
+        frame.IsDescribed = start.Described;
+        frame.FrameId = start.FrameId;
+        frame.References = start.References;
+        frame.SpatialId = start.SpatialId;
+        frame.TemporalId = start.TemporalId;
+        frame.EndsPicture = slots[Find(last)].Marker;
         frame.PacketCount = packets;
         frame.Reordered = false;
         frame.FirstArrival = DateTimeOffset.MaxValue;
         frame.LastArrival = DateTimeOffset.MinValue;
-        frame.Width = 0;
-        frame.Height = 0;
-        frame.IsKeyFrame = false;
+        frame.Width = start.Width;
+        frame.Height = start.Height;
+        frame.IsKeyFrame = start.StartsKeyFrame;
         frame.Diagnosed = false;
         frame.HeldForSets = false;
         frame.PrefixLength = 0;
@@ -841,9 +1011,8 @@ internal sealed class VideoFrameAssembler
 
             depacketizer.TryParse(slot.Buffer.AsSpan(0, slot.Length), slot.Marker, out RtpVideoPacketInfo info);
             sound &= assembly.TryAdd(info);
-            if (at == first && info.Encoding == VideoEncoding.Vp8)
+            if (at == first && !frame.IsDescribed && info.IsKeyFrameStart)
             {
-                frame.IsKeyFrame = info.IsKeyFrameStart;
                 frame.Width = info.Width;
                 frame.Height = info.Height;
             }
@@ -867,10 +1036,13 @@ internal sealed class VideoFrameAssembler
             Release(ref slots[Find(at)]);
         }
 
-        finished[finishedCount++ % FinishedFrames] = (frame.Timestamp, last);
-        if (finishedCount == 2 * FinishedFrames)
+        if (frame.EndsPicture)
         {
-            finishedCount = FinishedFrames;
+            finished[finishedCount++ % FinishedFrames] = (frame.Timestamp, last);
+            if (finishedCount == 2 * FinishedFrames)
+            {
+                finishedCount = FinishedFrames;
+            }
         }
 
         int place = waiting.Count;
@@ -1113,11 +1285,11 @@ internal sealed class VideoFrameAssembler
             return;
         }
 
-        // A lost upper layer is normal: an SFU drops them (RFC 7741 section 4.2). Only the base layer must go on.
+        // A lost upper temporal layer is normal: a server on the way drops them (RFC 7741 section 4.2). Only the base layer must go on.
         VideoAssembledFrame? oldest = null;
         foreach (VideoAssembledFrame frame in waiting)
         {
-            if (frame.Vp8 is not { TemporalId: > 0 })
+            if (frame.TemporalId == 0)
             {
                 oldest = frame;
                 break;
@@ -1206,6 +1378,16 @@ internal sealed class VideoFrameAssembler
         public bool Marker;
         public bool Late;
         public bool StartsFrame;
+        public bool EndsFrame;
+        public bool StartsKeyFrame;
+        public bool Described;
+        public byte SpatialId;
+        public byte TemporalId;
+        public byte UnreadDescriptor;
+        public long FrameId;
+        public RtpFrameDistances References;
+        public int Width;
+        public int Height;
         public uint Timestamp;
         public int Length;
         public byte[]? Buffer;

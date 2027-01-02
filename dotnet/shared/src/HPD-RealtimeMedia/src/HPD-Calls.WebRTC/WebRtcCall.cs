@@ -837,7 +837,7 @@ public sealed class WebRtcCall : RtpCall
             {
                 Dtls = options.Dtls,
                 Srtp = SrtpProtectors.Instance,
-                Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options), Video = VideoCapabilities(options.Video) },
+                Codecs = new RtpCodecCapabilities { Audio = AudioCapabilities(options), Video = VideoCapabilities(options.Video, screen: false) },
                 FormatRules = AudioSdpFormatRules.WithRtx.With(VideoSdpFormatRules.Default),
 
                 // A browser keeps the lips in step only once it has sender reports of both streams: a call with video reports
@@ -1182,6 +1182,10 @@ public sealed class WebRtcCall : RtpCall
         {
             transceiver.Sender.UpdateEncodings(static encoding => encoding with { Priority = RtpPriority.Medium });
             transceiver.SetFormatParameters("audio/opus", screenSoundParameters);
+        }
+        else if (section.Role == SectionRole.Screen && VideoCapabilities(options.Video, screen: true) is { Count: > 0 } ordered)
+        {
+            transceiver.SetCodecPreferences(ordered);
         }
     }
 
@@ -1631,11 +1635,11 @@ public sealed class WebRtcCall : RtpCall
         return codecs;
     }
 
-    /// <summary>The video codecs the call offers and accepts: the factory's formats, H.264 in both packetization modes.</summary>
-    private static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions? video)
+    /// <summary>The video codecs a section offers and accepts, in its order: the factory's formats, H.264 in both packetization modes.</summary>
+    private static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions? video, bool screen)
     {
         var codecs = new List<RtpCodecCapability>();
-        foreach (VideoCodecCapability capability in video?.Codecs.Capabilities ?? [])
+        foreach (VideoCodecCapability capability in video?.CapabilitiesInOrder(screen) ?? [])
         {
             foreach (SdpMediaFormat format in VideoSdpCapabilities.CreateFormats([capability], 96))
             {

@@ -414,7 +414,14 @@ internal sealed partial class LiveKitRoomEngine
                     });
                 }
 
-                request.SimulcastCodecs.Add(new SimulcastCodec { Codec = CodecName(preferred![0]), Cid = cid });
+                var codec = new SimulcastCodec { Codec = CodecName(preferred![0]), Cid = cid };
+                if (HasLayeredDefault(preferred[0]))
+                {
+                    // The server takes these codecs to hold every size in one stream unless it is told that each size has its own.
+                    codec.VideoLayerMode = VideoLayer.Types.Mode.OneSpatialLayerPerStream;
+                }
+
+                request.SimulcastCodecs.Add(codec);
             }
 
             var init = new WebRtcTransceiverInit
@@ -451,16 +458,40 @@ internal sealed partial class LiveKitRoomEngine
         return await published.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // The formats of the first codec the track may use: the one it is declared with and sent with.
+    // The formats of the first codec the track may use and the room takes: the one it is declared with and sent with. When the room
+    // takes none of them the server is asked all the same, and says so.
     private RtpCodecCapability[] FirstVideoCodec(LiveKitVideoTrackOptions video)
     {
         IReadOnlyList<RtpCodecCapability> codecs = video.Codecs ?? options.PeerConnection.Codecs.Video ?? [];
-        string? first = codecs.FirstOrDefault(codec => codec.CanEncode && !IsRetransmission(codec))?.MimeType;
+        string? first = (codecs.FirstOrDefault(codec => IsSendable(codec) && IsTaken(codec)) ?? codecs.FirstOrDefault(IsSendable))?.MimeType;
         return first is null
             ? throw new ArgumentException("Publishing video needs video codecs in the peer connection's options.", nameof(video))
             : [.. codecs.Where(codec => string.Equals(codec.MimeType, first, StringComparison.OrdinalIgnoreCase) || IsRetransmission(codec))];
 
         static bool IsRetransmission(RtpCodecCapability codec) => codec.MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
+
+        static bool IsSendable(RtpCodecCapability codec) => codec.CanEncode && !IsRetransmission(codec);
+
+        bool IsTaken(RtpCodecCapability codec)
+        {
+            List<Codec> enabled = JoinResponse.EnabledPublishCodecs;
+            return (enabled.Count == 0 || enabled.Exists(one => string.Equals(one.Mime, codec.MimeType, StringComparison.OrdinalIgnoreCase))) &&
+                (!HasLayeredDefault(codec) || TakesSizesApart(JoinResponse.ServerInfo?.Version ?? JoinResponse.ServerVersion));
+        }
+    }
+
+    // VP9 and AV1, which can hold several sizes in one stream.
+    private static bool HasLayeredDefault(RtpCodecCapability codec) =>
+        codec.MimeType.Equals("video/VP9", StringComparison.OrdinalIgnoreCase) || codec.MimeType.Equals("video/AV1", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a server takes VP9 and AV1 in one stream for each size: one after 1.13.6 does. One that does not say its version is taken for
+    /// an older one.
+    /// </summary>
+    internal static bool TakesSizesApart(string? version)
+    {
+        int end = version?.IndexOfAny(['-', '+']) ?? -1;
+        return Version.TryParse(end < 0 ? version : version![..end], out Version? parsed) && parsed > new Version(1, 13, 6);
     }
 
     // A track of one size says it is high; of two, low and medium; of three, all of them: the server takes the qualities

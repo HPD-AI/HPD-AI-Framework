@@ -25,7 +25,15 @@ internal sealed class Feed
 
     public VideoKeyFrameNeeds Needs() => Assembler.TakeKeyFrameNeeds();
 
-    public void Packet(long sequence, uint timestamp, bool marker, byte[] payload, int at = 0, RtpVideoOrientation? orientation = null, RtpPlayoutDelay? delay = null) =>
+    public void Packet(
+        long sequence,
+        uint timestamp,
+        bool marker,
+        byte[] payload,
+        int at = 0,
+        RtpVideoOrientation? orientation = null,
+        RtpPlayoutDelay? delay = null,
+        byte[]? descriptor = null) =>
         Assembler.Insert(new VideoRtpPacket
         {
             SequenceNumber = sequence,
@@ -35,6 +43,7 @@ internal sealed class Feed
             Arrival = DateTimeOffset.UnixEpoch.AddMilliseconds(at),
             Orientation = orientation,
             PlayoutDelay = delay,
+            DependencyDescriptor = descriptor,
         });
 
     public void Padding(long sequence, uint timestamp = 0) => Packet(sequence, timestamp, false, []);
@@ -45,7 +54,7 @@ internal sealed class Feed
     public List<(long First, byte[] Data, bool KeyFrame, int Width)> TakeData()
     {
         var taken = new List<(long, byte[], bool, int)>();
-        while (Assembler.TryTakeDecodable(out VideoAssembledFrame frame))
+        while (Assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame))
         {
             byte[] data = new byte[frame.DataLength];
             Assert.True(frame.TryWriteData(data, out _));

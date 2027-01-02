@@ -206,6 +206,7 @@ internal sealed class PipelineKit : IDisposable
 {
     public const int OrientationId = 6;
     public const int PlayoutDelayId = 7;
+    public const int DescriptorId = 9;
 
     private readonly byte[] datagram = new byte[1600];
     private long due = long.MaxValue;
@@ -299,7 +300,9 @@ internal sealed class PipelineKit : IDisposable
             [
                 new RtpHeaderExtension { Id = OrientationId, Uri = RtpHeaderExtension.VideoOrientationUri },
                 new RtpHeaderExtension { Id = PlayoutDelayId, Uri = RtpHeaderExtension.PlayoutDelayUri },
+                new RtpHeaderExtension { Id = DescriptorId, Uri = RtpHeaderExtension.DependencyDescriptorUri },
             ],
+            AllowMixedHeaderExtensions = true,
         });
         var kit = new PipelineKit(transport, receiver, time) { RoundTrip = TimeSpan.FromMilliseconds(roundTrip) };
         configure?.Invoke(kit);
@@ -372,10 +375,11 @@ internal sealed class PipelineKit : IDisposable
         uint ssrc = Maps.Ssrc,
         byte payloadType = Maps.Vp8PayloadType,
         byte? orientation = null,
-        (int Min, int Max)? playoutDelay = null)
+        (int Min, int Max)? playoutDelay = null,
+        ReadOnlySpan<byte> descriptor = default)
     {
         RunUntil(at);
-        Arrive(sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay);
+        Arrive(sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay, descriptor);
         RunUntilTimestamp(Time.GetTimestamp());
     }
 
@@ -388,9 +392,10 @@ internal sealed class PipelineKit : IDisposable
         uint ssrc = Maps.Ssrc,
         byte payloadType = Maps.Vp8PayloadType,
         byte? orientation = null,
-        (int Min, int Max)? playoutDelay = null)
+        (int Min, int Max)? playoutDelay = null,
+        ReadOnlySpan<byte> descriptor = default)
     {
-        int length = Write(datagram, sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay);
+        int length = Write(datagram, sequence, timestamp, marker, payload, ssrc, payloadType, orientation, playoutDelay, descriptor);
         Transport.ProcessDatagram(datagram, length, null);
         DrainRtcp();
         ValueTask<RtpIncomingPacket?> read = Receiver.ReadAsync();
@@ -409,17 +414,30 @@ internal sealed class PipelineKit : IDisposable
         uint ssrc,
         byte payloadType,
         byte? orientation,
-        (int Min, int Max)? playoutDelay)
+        (int Min, int Max)? playoutDelay,
+        ReadOnlySpan<byte> descriptor = default)
     {
         Span<byte> packet = datagram;
-        bool extended = orientation is not null || playoutDelay is not null;
+        bool extended = orientation is not null || playoutDelay is not null || !descriptor.IsEmpty;
         packet[0] = (byte)(extended ? 0x90 : 0x80);
         packet[1] = (byte)(payloadType | (marker ? 0x80 : 0));
         BinaryPrimitives.WriteUInt16BigEndian(packet[2..], (ushort)sequence);
         BinaryPrimitives.WriteUInt32BigEndian(packet[4..], timestamp);
         BinaryPrimitives.WriteUInt32BigEndian(packet[8..], ssrc);
         int at = 12;
-        if (extended)
+        if (!descriptor.IsEmpty)
+        {
+            // RFC 8285 section 4.3, the two-byte form, which alone holds more than 16 bytes.
+            int words = (2 + descriptor.Length + 3) / 4;
+            BinaryPrimitives.WriteUInt16BigEndian(packet[at..], 0x1000);
+            BinaryPrimitives.WriteUInt16BigEndian(packet[(at + 2)..], (ushort)words);
+            packet.Slice(at + 4, words * 4).Clear();
+            packet[at + 4] = DescriptorId;
+            packet[at + 5] = (byte)descriptor.Length;
+            descriptor.CopyTo(packet[(at + 6)..]);
+            at += 4 + (words * 4);
+        }
+        else if (extended)
         {
             // RFC 8285 section 4.2, the one-byte form, padded to words.
             Span<byte> elements = stackalloc byte[8];

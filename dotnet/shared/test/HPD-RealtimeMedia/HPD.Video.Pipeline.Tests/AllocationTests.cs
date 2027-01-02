@@ -67,4 +67,44 @@ public sealed class AllocationTests
         Assert.True(windows.Contains(0), measured);
         Assert.True(windows.Sum() < 8 * 1024, measured);
     }
+
+    // Every packet has a descriptor, and every picture may have three sizes. A structure, which comes with a keyframe, is kept as an object:
+    // so there is one keyframe here, as in a call where nothing is lost.
+    [ReleaseOnlyTheory]
+    [InlineData(1, 3)]
+    [InlineData(3, 3)]
+    public void TheSteadyReceiveHalfAllocatesNothing_ForLayersWithDescriptors(int spatial, int temporal)
+    {
+        using PipelineKit kit = PipelineKit.Create(roundTrip: 40);
+        kit.Sink.Records = false;
+        var sender = new LayeredSender(spatial, temporal, keyOnly: false, new Random(1)) { PacketsPerFrame = 2 };
+        LayeredPacket[][] pictures = [.. Enumerable.Range(0, 2100).Select(_ => sender.Next().ToArray())];
+        int at = 0;
+
+        void Pictures(int count)
+        {
+            for (int end = at + count; at < end; at++)
+            {
+                foreach (LayeredPacket packet in pictures[at])
+                {
+                    kit.Deliver(at * 1000.0 / 30, packet.Sequence, packet.Timestamp, packet.Marker, packet.Payload, descriptor: packet.Descriptor);
+                }
+            }
+        }
+
+        Pictures(600);
+        Assert.Equal(600, kit.Sink.Count);
+        long[] windows = new long[5];
+        for (int window = 0; window < windows.Length; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Pictures(300);
+            windows[window] = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        Assert.Equal(2100, kit.Sink.Count);
+        string measured = $"Bytes allocated in windows of 300 pictures: {string.Join(", ", windows)}.";
+        Assert.True(windows.Contains(0), measured);
+        Assert.True(windows.Sum() < 8 * 1024, measured);
+    }
 }

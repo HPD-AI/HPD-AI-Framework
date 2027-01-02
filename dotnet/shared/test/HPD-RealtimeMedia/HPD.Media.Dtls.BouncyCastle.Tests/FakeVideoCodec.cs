@@ -43,7 +43,7 @@ internal sealed class FakeVideoCodecs : IVideoCodecFactory
 
     public int FramesReturned => Volatile.Read(ref framesReturned);
 
-    public IReadOnlyList<VideoCodecCapability> Capabilities { get; } =
+    public IReadOnlyList<VideoCodecCapability> Capabilities { get; init; } =
         [new VideoCodecCapability { Encoding = VideoEncoding.Vp8, CanEncode = true, CanDecode = true }];
 
     public bool TryCreateEncoder(

@@ -28,6 +28,9 @@ internal sealed record RigOptions
 
     public bool Orientation { get; init; } = true;
 
+    /// <summary>Whether the peer takes the dependency descriptor, which needs two-byte elements.</summary>
+    public bool Descriptor { get; init; }
+
     public string? PeerFmtp { get; init; }
 
     public int MaxPacketSize { get; init; } = 1200;
@@ -56,7 +59,7 @@ internal sealed record RigOptions
 }
 
 /// <summary>One packet on the wire.</summary>
-internal sealed record WirePacket(uint Ssrc, ushort Sequence, uint Timestamp, bool Marker, byte[] Payload, int? Rotation, byte[]? PlayoutDelay);
+internal sealed record WirePacket(uint Ssrc, ushort Sequence, uint Timestamp, bool Marker, byte[] Payload, int? Rotation, byte[]? PlayoutDelay, byte[]? Descriptor = null, int Length = 0);
 
 /// <summary>A frame as it left: the packets of one timestamp.</summary>
 internal sealed record WireFrame(uint Timestamp, List<WirePacket> Packets, TimeSpan At)
@@ -183,6 +186,11 @@ internal sealed class SendRig : IAsyncDisposable
             extensions.Add(new RtpHeaderExtension { Id = 6, Uri = RtpHeaderExtension.VideoOrientationUri });
         }
 
+        if (options.Descriptor)
+        {
+            extensions.Add(new RtpHeaderExtension { Id = 9, Uri = RtpHeaderExtension.DependencyDescriptorUri });
+        }
+
         List<RtpSenderParameters> senders =
         [
             new() { Sender = Sender, Codec = VideoCodec(options, null), Mid = mid, Rtx = rtx ? new RtpRtxParameters(97) : null },
@@ -192,7 +200,7 @@ internal sealed class SendRig : IAsyncDisposable
             senders.Add(new RtpSenderParameters { Sender = Audio, Codec = options.AudioCodec, Mid = "0" });
         }
 
-        Transport.Apply(new RtpTransportParameters { HeaderExtensions = extensions, Senders = senders });
+        Transport.Apply(new RtpTransportParameters { HeaderExtensions = extensions, AllowMixedHeaderExtensions = options.Descriptor, Senders = senders });
     }
 
     public void Encoding(Func<RtpEncodingParameters, RtpEncodingParameters> change)
@@ -453,8 +461,10 @@ internal sealed class SendRig : IAsyncDisposable
         int at = 12;
         int? rotation = null;
         byte[]? delay = null;
+        byte[]? descriptor = null;
         if ((datagram[0] & 0x10) != 0)
         {
+            bool twoByte = BinaryPrimitives.ReadUInt16BigEndian(datagram.AsSpan(at)) == 0x1000;
             int end = at + 4 + (BinaryPrimitives.ReadUInt16BigEndian(datagram.AsSpan(at + 2)) * 4);
             for (int i = at + 4; i < end;)
             {
@@ -464,18 +474,23 @@ internal sealed class SendRig : IAsyncDisposable
                     continue;
                 }
 
-                int id = datagram[i] >> 4;
-                int length = (datagram[i] & 0x0F) + 1;
+                int id = twoByte ? datagram[i] : datagram[i] >> 4;
+                int length = twoByte ? datagram[i + 1] : (datagram[i] & 0x0F) + 1;
+                i += twoByte ? 2 : 1;
                 if (id == 6)
                 {
-                    rotation = (datagram[i + 1] & 3) * 90;
+                    rotation = (datagram[i] & 3) * 90;
                 }
                 else if (id == 7)
                 {
-                    delay = datagram.AsSpan(i + 1, length).ToArray();
+                    delay = datagram.AsSpan(i, length).ToArray();
+                }
+                else if (id == 9)
+                {
+                    descriptor = datagram.AsSpan(i, length).ToArray();
                 }
 
-                i += 1 + length;
+                i += length;
             }
 
             at = end;
@@ -488,7 +503,9 @@ internal sealed class SendRig : IAsyncDisposable
             (datagram[1] & 0x80) != 0,
             datagram.AsSpan(at).ToArray(),
             rotation,
-            delay);
+            delay,
+            descriptor,
+            datagram.Length);
     }
 }
 
@@ -537,7 +554,7 @@ internal sealed class SendPeer(SendRig rig, VideoEncoding encoding, H264Packetiz
             Payload = packet.Payload,
             Arrival = DateTimeOffset.UnixEpoch + rig.Now,
         });
-        while (assembler.TryTakeDecodable(out VideoAssembledFrame frame))
+        while (assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame))
         {
             decoder.Decode(frame);
             assembler.Tracker.Decoded(frame);

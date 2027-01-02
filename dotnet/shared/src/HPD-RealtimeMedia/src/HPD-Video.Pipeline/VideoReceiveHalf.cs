@@ -111,6 +111,9 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     private long frameDurationCount;
     private TimeSpan? renderedAt;
 
+    // The picture that was delivered last: a larger layer of it that came too late for it is decoded, for what refers to it, and not shown.
+    private uint? shownTimestamp;
+
     public VideoReceiveHalf(VideoPipelineOptions options, IOwnedVideoFrameSink sink, ILogger logger, VideoPipelineMetrics metrics, Action wake)
     {
         receiver = options.Receiver!;
@@ -229,6 +232,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 Skipped = !media,
                 Orientation = packet.Extensions.VideoOrientation,
                 PlayoutDelay = packet.Extensions.PlayoutDelay,
+                DependencyDescriptor = packet.DependencyDescriptor.Span,
             });
 
             VideoKeyFrameNeeds needs = assembler.TakeKeyFrameNeeds();
@@ -624,7 +628,9 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
 
             if (pending is null)
             {
-                if (assembler.TryTakeDecodable(out VideoAssembledFrame taken))
+                // A picture waits for a larger layer of it as long as one waits for repair at all, and then goes on without.
+                TimeSpan repair = KeyFrameRequester.RepairWait(roundTrip);
+                if (assembler.TryTakeDecodable(time.GetUtcNow() - repair, out VideoAssembledFrame taken))
                 {
                     pending = taken;
                     pendingStream = current;
@@ -642,6 +648,10 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
                 else
                 {
                     behindSince = null;
+                    if (assembler.HeldForLayersSince is { } since)
+                    {
+                        playAt = since + repair - startTime;
+                    }
                 }
 
                 Absorb(assembler.TakeKeyFrameNeeds());
@@ -840,7 +850,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             Height = frame.Height,
             RtpTimestamp = frame.Timestamp,
             CaptureTime = captureTime,
-            Layers = new VideoLayerIds(0, vp8?.TemporalId ?? 0, vp8?.LayerSync ?? false),
+            Layers = new VideoLayerIds((byte)frame.SpatialId, (byte)frame.TemporalId, vp8?.LayerSync ?? false),
         };
 
         long before = time.GetTimestamp();
@@ -984,6 +994,7 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
     {
         bool sizeChanged;
         bool skip;
+        bool again;
         bool first;
         TimeSpan now = Now();
         VideoFrameFormat format = picture.Frame.Format;
@@ -998,7 +1009,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             skip = clock.IsSmoothed && renderedAt is { } last && now - last < MaxDeliveryGap &&
                 current.Assembler.WaitingFrames > 0 &&
                 clock.PlayoutTime(current.RtpTime(current.Assembler.WaitingFrame(0).Timestamp), now) <= now;
-            target = current.Forgotten || paused ? null : sink;
+            again = shownTimestamp == timestamp && !discontinuity;
+            target = current.Forgotten || paused || again ? null : sink;
 
             // The first picture after a gap is shown whatever its time.
             if (target is not null && !skip && maxFrameRate is { } rate)
@@ -1016,6 +1028,8 @@ internal sealed class VideoReceiveHalf : IVideoPipelineStep
             {
                 Drop(1);
             }
+
+            shownTimestamp = timestamp;
         }
 
         if (sizeChanged)

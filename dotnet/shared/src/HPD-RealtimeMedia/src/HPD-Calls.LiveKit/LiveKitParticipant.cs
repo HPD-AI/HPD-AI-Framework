@@ -173,11 +173,11 @@ internal static class LiveKitMedia
     public static CallMediaKinds KindsOf(LiveKitCallOptions options) =>
         VideoOf(options) is null ? CallMediaKinds.Audio : CallMediaKinds.Audio | CallMediaKinds.Video;
 
-    /// <summary>The video codecs the room's peer connection offers and accepts.</summary>
-    public static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions video)
+    /// <summary>The video codecs the room's peer connection offers and accepts, in the order that a camera or a screen tries them.</summary>
+    public static List<RtpCodecCapability> VideoCapabilities(RtpVideoOptions video, bool screen)
     {
         var codecs = new List<RtpCodecCapability>();
-        foreach (VideoCodecCapability capability in video.Codecs.Capabilities)
+        foreach (VideoCodecCapability capability in video.CapabilitiesInOrder(screen))
         {
             foreach (SdpMediaFormat format in VideoSdpCapabilities.CreateFormats([capability], 96))
             {

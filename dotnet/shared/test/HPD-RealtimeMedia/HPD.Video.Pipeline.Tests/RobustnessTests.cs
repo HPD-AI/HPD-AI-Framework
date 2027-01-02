@@ -56,7 +56,7 @@ public sealed class RobustnessTests
                     Arrival = DateTimeOffset.UnixEpoch,
                     Skipped = random.Next(30) == 0,
                 });
-                while (assembler.TryTakeDecodable(out VideoAssembledFrame frame))
+                while (assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame))
                 {
                     byte[] data = new byte[frame.DataLength];
                     Assert.True(frame.TryWriteData(data, out _));
@@ -124,7 +124,7 @@ public sealed class RobustnessTests
                     Payload = payload,
                     Arrival = DateTimeOffset.UnixEpoch,
                 });
-                while (assembler.TryTakeDecodable(out VideoAssembledFrame frame))
+                while (assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame))
                 {
                     assembler.Tracker.Decoded(frame);
                     assembler.Recycle(frame);
@@ -177,7 +177,7 @@ public sealed class RobustnessTests
             {
                 feed.Packet(sequence, (uint)sequence * 3000, true, bare);
                 sequence++;
-                Assert.True(feed.Assembler.TryTakeDecodable(out VideoAssembledFrame frame));
+                Assert.True(feed.Assembler.TryTakeDecodable(DateTimeOffset.MinValue, out VideoAssembledFrame frame));
                 Assert.True(frame.PrefixLength > 0);
                 frame.TryWriteData(destination, out _);
                 feed.Assembler.Tracker.Decoded(frame);

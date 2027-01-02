@@ -8,7 +8,7 @@ namespace HPD.Video.Pipeline;
 /// (<see cref="Decoded"/>). When a reference cannot be proven the frame is refused: an unneeded keyframe costs bandwidth, a wrong
 /// picture costs the guarantee.
 /// </summary>
-internal sealed class VideoReferenceTracker(VideoReferenceRules rules)
+internal sealed class VideoReferenceTracker(VideoReferenceRules rules, DescriptorReferenceRules described)
 {
     private bool hasDecoded;
     private bool hasKeyFrame;
@@ -34,6 +34,7 @@ internal sealed class VideoReferenceTracker(VideoReferenceRules rules)
         brokenFrom = long.MaxValue;
         brokenTo = long.MinValue;
         rules.Reset();
+        described.Reset();
     }
 
     /// <summary>
@@ -61,8 +62,17 @@ internal sealed class VideoReferenceTracker(VideoReferenceRules rules)
             return false;
         }
 
-        return frame.IsKeyFrame || (hasKeyFrame && frame.FirstSequenceNumber <= brokenFrom && rules.HasReferences(frame));
+        return frame.IsKeyFrame || (hasKeyFrame && frame.FirstSequenceNumber <= brokenFrom && RulesOf(frame).HasReferences(frame, null));
     }
+
+    /// <summary>
+    /// Whether a frame can go to the decoder right after the lower layers of its picture, which <see cref="CanDecode"/> allowed.
+    /// </summary>
+    public bool CanDecodeWith(VideoAssembledFrame frame, VideoAssembledFrame below) =>
+        frame.Epoch == Epoch && (below.IsKeyFrame || frame.FirstSequenceNumber <= brokenFrom) && RulesOf(frame).HasReferences(frame, below);
+
+    // A stream may say what it refers to in its own way and in descriptors: these win, since they say it of every layer.
+    private VideoReferenceRules RulesOf(VideoAssembledFrame frame) => frame.IsDescribed ? described : rules;
 
     /// <summary>Records that a frame was given to the decoder. It must be one <see cref="CanDecode"/> allows.</summary>
     public void Decoded(VideoAssembledFrame frame)
@@ -75,6 +85,7 @@ internal sealed class VideoReferenceTracker(VideoReferenceRules rules)
         hasDecoded = true;
         lastDecodedSequence = frame.LastSequenceNumber;
         rules.Decoded(frame);
+        described.Decoded(frame);
         if (!frame.IsKeyFrame)
         {
             return;

@@ -40,6 +40,8 @@ internal sealed class VideoSendLayer(int index, IRtpVideoPacketizer packetizer, 
 
     public IRtpVideoPacketizer Packetizer = packetizer;
 
+    public readonly RtpDependencyDescriptorWriter Descriptor = new();
+
     public IVideoEncoder? Encoder;
 
     public VideoEncoderSetting Setting;

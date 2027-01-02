@@ -19,7 +19,9 @@ internal class VideoReferenceRules(SequenceHistory history)
     /// <summary>
     /// Whether every frame that a delta frame can refer to was decoded. When it cannot be proven the answer is no.
     /// </summary>
-    public virtual bool HasReferences(VideoAssembledFrame frame) => Follows(frame);
+    /// <param name="frame">The frame.</param>
+    /// <param name="below">The lower layers of the same picture, which go to the decoder just before it, or null.</param>
+    public virtual bool HasReferences(VideoAssembledFrame frame, VideoAssembledFrame? below) => below is null && Follows(frame);
 
     /// <summary>Records that a frame was given to the decoder.</summary>
     public virtual void Decoded(VideoAssembledFrame frame)

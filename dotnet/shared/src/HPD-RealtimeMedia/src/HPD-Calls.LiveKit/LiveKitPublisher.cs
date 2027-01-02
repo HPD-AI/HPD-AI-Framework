@@ -2,6 +2,7 @@ using HPD.Audio.Primitives;
 using HPD.Audio.Rtp;
 using HPD.Calls;
 using HPD.Calls.Rtp;
+using HPD.Video.Codecs;
 using HPD.Media.LiveKit;
 using HPD.Media.Rtp.Audio;
 using HPD.Media.RtpTransport;
@@ -124,11 +125,14 @@ internal sealed class LiveKitPublisher(
 
                 // The server drops a size that goes quiet; it gives a screen longer, which the pipeline's own repeats meet.
                 keepSizesAlive: role == RtpVideoRole.Camera,
-                pictureEnded: pictureEnded),
+                pictureEnded: pictureEnded,
+
+                // The server leaves upper layers out for a viewer on a weak path, and for one that asked for fewer pictures.
+                scalabilityMode: VideoScalabilityMode.L1T3),
             wantedChanged,
             () => room.Membership.IsReceiveBandwidthLimited,
             room.TimeProvider);
-        publication = new LiveKitVideoPublication(this, cids, source, name, stream, created);
+        publication = new LiveKitVideoPublication(this, video, cids, source, name, stream, created);
         created.PictureEndedChanged = publication.FollowPictureEnded;
         videos.Add(publication);
         Cids = [.. Cids, cids.First, cids.Second];
@@ -574,6 +578,7 @@ internal sealed class LiveKitPublisher(
     /// <summary>The publication of one picture: none until its first frame, and a new track each time it is outgrown.</summary>
     private sealed class LiveKitVideoPublication(
         LiveKitPublisher publisher,
+        RtpVideoOptions options,
         (string First, string Second) cids,
         LiveKitTrackSource source,
         string name,
@@ -847,6 +852,7 @@ internal sealed class LiveKitPublisher(
                     Source = source,
                     StreamId = stream,
                     Muted = video.IsPictureEnded,
+                    Codecs = LiveKitMedia.VideoCapabilities(options, source == LiveKitTrackSource.ScreenShare),
                     Sizes = published
                 }, cancellationToken).ConfigureAwait(false);
                 LiveKitAudioLog.CallTrackPublished(publisher.Logger, host.Id, track.Cid, track.Sid, track.Mid);

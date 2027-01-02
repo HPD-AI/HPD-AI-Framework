@@ -827,8 +827,15 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
     {
         int maxPayload = sender.MaxPayloadSize;
         IRtpVideoPacketizer packetizer = layer.Packetizer;
-        if (maxPayload <= 0 ||
-            packetizer.Begin(frame, new RtpVideoPayloadLimits { MaxPayloadLength = maxPayload }) != VideoCodecStatus.Success)
+
+        // A server on the way needs it to leave upper layers out. Without layers it would only cost bytes.
+        RtpDependencyDescriptorWriter descriptor = layer.Descriptor;
+        bool describes = frame.Dependencies is { TemporalLayers: > 1 } && sender.SendsDependencyDescriptor && descriptor.TryBegin(frame);
+
+        // The payload size leaves room for a short descriptor. The first of a keyframe is longer, in steps of the block's padding.
+        int longer = describes ? (descriptor.LengthOf(first: true) - RtpDependencyDescriptor.ShortLength + 3) & ~3 : 0;
+        var limits = new RtpVideoPayloadLimits { MaxPayloadLength = maxPayload, FirstPacketReduction = longer, SinglePacketReduction = longer };
+        if (maxPayload <= 0 || packetizer.Begin(frame, limits) != VideoCodecStatus.Success)
         {
             return false;
         }
@@ -841,8 +848,12 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
         bool key = frame.IsKeyFrame;
         RtpPlayoutDelay? delay = key ? options.PlayoutDelay : null;
         bool orientation = writeRotation && (key || headerRotation != layer.SentRotation || headerRotation != VideoRotation.None);
+        bool first = true;
+        Span<byte> described = stackalloc byte[RtpDependencyDescriptorWriter.MaxLength];
         while (packetizer.TryNext(payload, out int length, out bool marker))
         {
+            int descriptorLength = describes ? descriptor.Write(first, marker, described) : 0;
+            first = false;
             var packet = new RtpOutgoingPayload
             {
                 Payload = payload.AsMemory(0, length),
@@ -854,6 +865,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
                 {
                     PlayoutDelay = delay,
                     VideoOrientation = marker && orientation ? new RtpVideoOrientation((int)headerRotation) : null,
+                    DependencyDescriptor = new RtpExtensionBytes(described[..descriptorLength]),
                 },
             };
             try

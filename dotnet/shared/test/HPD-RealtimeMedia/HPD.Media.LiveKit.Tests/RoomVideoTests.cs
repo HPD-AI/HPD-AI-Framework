@@ -369,6 +369,46 @@ public sealed class RoomVideoTests
         Assert.Equal(LiveKitTrackType.Video, (await publishing.WaitAsync(RoomHarness.Timeout)).Kind);
     }
 
+    // The first codec in the track's order that the room takes, and that the server can take in one stream for each size.
+    [Theory]
+    [InlineData("1.14.1", "", "av1", true)]
+    [InlineData("1.14.1", "video/VP8,video/vp9", "vp9", true)]
+    [InlineData("1.14.1", "video/VP8", "vp8", false)]
+    [InlineData("1.14.1", "video/H265", "av1", true)]
+    [InlineData("1.13.6", "", "vp8", false)]
+    [InlineData("", "", "vp8", false)]
+    public async Task PublishingVideo_TakesTheFirstCodecOfTheTrack_ThatTheRoomTakes(string version, string enabled, string expected, bool apart)
+    {
+        RtpCodecCapability vp8 = RoomHarness.Vp8AndH264[0];
+        RtpCodecCapability vp9 = vp8 with { MimeType = "video/VP9", SdpFmtpLine = "profile-id=0" };
+        RtpCodecCapability av1 = vp8 with { MimeType = "video/AV1" };
+        JoinResponse join = FakeRoom.Join();
+        join.ServerVersion = version;
+        join.ServerInfo!.Version = version;
+        join.EnabledPublishCodecs.AddRange(enabled.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(static mime => new Codec { Mime = mime }));
+        await using RoomHarness harness = await RoomHarness.StartAsync(
+            o => o with { PeerConnection = o.PeerConnection with { Codecs = o.PeerConnection.Codecs with { Video = [vp8, vp9, av1] } } }, join, video: true);
+
+        _ = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions
+        {
+            Cid = "pic", Name = "screen", Source = LiveKitTrackSource.ScreenShare, Codecs = [av1, vp9, vp8],
+            Sizes = [new LiveKitVideoSize { Width = 640, Height = 360 }]
+        });
+
+        SimulcastCodec codec = Assert.Single((await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!.SimulcastCodecs);
+        Assert.Equal((expected, apart ? VideoLayer.Types.Mode.OneSpatialLayerPerStream : VideoLayer.Types.Mode.Unused), (codec.Codec, codec.VideoLayerMode));
+    }
+
+    [Theory]
+    [InlineData("1.13.7", true)]
+    [InlineData("1.14.0-rc1", true)]
+    [InlineData("2.0.0+build", true)]
+    [InlineData("1.13.6", false)]
+    [InlineData("1.9.12", false)]
+    [InlineData("latest", false)]
+    [InlineData(null, false)]
+    public void OnlyANewServer_TakesSizesApart(string? version, bool expected) => Assert.Equal(expected, LiveKitRoomEngine.TakesSizesApart(version));
+
     [Fact]
     public async Task APublishedPicture_IsInThePermissionsWhenThePublishCompletes_AndInTheSyncStateOfAResume()
     {

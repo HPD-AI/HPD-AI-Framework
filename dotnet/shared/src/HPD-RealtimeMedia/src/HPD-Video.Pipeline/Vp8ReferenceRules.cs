@@ -17,12 +17,9 @@ internal sealed class Vp8ReferenceRules(SequenceHistory history) : VideoReferenc
     // TL0PICIDX has eight bits (RFC 7741 section 4.2).
     private const int Tl0Modulus = 256;
 
-    // Extended counters start here, so that reordering at the start of a stream never makes one negative.
-    private const long CounterBase = 1L << 32;
-
     private readonly Picture[] pictures = new Picture[PictureWindow];
-    private Counter pictureIds;
-    private Counter tl0Indexes;
+    private ExtendedCounter pictureIds;
+    private ExtendedCounter tl0Indexes;
 
     private bool lastHasPictureId;
     private long lastExtendedPictureId;
@@ -56,13 +53,13 @@ internal sealed class Vp8ReferenceRules(SequenceHistory history) : VideoReferenc
     /// </remarks>
     public (long PictureId, long Tl0PicIdx) Observe(in Vp8RtpDescriptor descriptor, long sequenceNumber)
     {
-        long tl0 = descriptor.Tl0PicIdx is { } index ? Extend(ref tl0Indexes, index, Tl0Modulus, sequenceNumber) : 0;
+        long tl0 = descriptor.Tl0PicIdx is { } index ? tl0Indexes.Extend(History, index, Tl0Modulus, sequenceNumber) : 0;
         if (descriptor.PictureId is not { } pictureId)
         {
             return (0, tl0);
         }
 
-        long extended = Extend(ref pictureIds, pictureId, Modulus(descriptor), sequenceNumber);
+        long extended = pictureIds.Extend(History, pictureId, Modulus(descriptor), sequenceNumber);
         ref Picture picture = ref pictures[extended & (PictureWindow - 1)];
         if (picture.Id != extended)
         {
@@ -77,7 +74,7 @@ internal sealed class Vp8ReferenceRules(SequenceHistory history) : VideoReferenc
         return (extended, tl0);
     }
 
-    public override bool HasReferences(VideoAssembledFrame frame)
+    public override bool HasReferences(VideoAssembledFrame frame, VideoAssembledFrame? below)
     {
         if (frame.Vp8 is not { } vp8)
         {
@@ -150,36 +147,6 @@ internal sealed class Vp8ReferenceRules(SequenceHistory history) : VideoReferenc
 
     private static int Modulus(in Vp8RtpDescriptor descriptor) => descriptor.HasLongPictureId ? 0x8000 : 0x80;
 
-    // Extends a counter of the packet's width against the newest packet that carried it. Pictures are numbered in the order
-    // their packets are sent, so the sequence number says which way to count.
-    private long Extend(ref Counter counter, int value, int modulus, long sequenceNumber)
-    {
-        if (!counter.Started)
-        {
-            counter = new Counter { Started = true, Value = CounterBase + value, Sequence = sequenceNumber };
-            return counter.Value;
-        }
-
-        if (sequenceNumber <= counter.Sequence)
-        {
-            return counter.Value - ((counter.Value - value) & (modulus - 1));
-        }
-
-        long extended = counter.Value + ((value - counter.Value) & (modulus - 1));
-
-        // Every missing frame had at least one packet. With as many of them as the counter has other values, it may have
-        // gone all the way round, and how often is not known: count it past a whole lap, so that it proves nothing and
-        // never takes the identity of a frame already known.
-        if (!History.FewerMissing(counter.Sequence, sequenceNumber, modulus - 1))
-        {
-            extended += modulus;
-        }
-
-        counter.Value = extended;
-        counter.Sequence = sequenceNumber;
-        return extended;
-    }
-
     // RFC 7741 section 4.2: without the Y bit a frame may refer to any earlier frame of its layer or below, also one older
     // than the base frame of its own TL0PICIDX. So the newest frame of each layer since the keyframe (which counts for every
     // layer) must have been decoded, and no PictureID may be missing on the way: it could be a newer one of those layers.
@@ -236,12 +203,5 @@ internal sealed class Vp8ReferenceRules(SequenceHistory history) : VideoReferenc
         public byte? TemporalId;
         public long Tl0;
         public bool Decoded;
-    }
-
-    private struct Counter
-    {
-        public bool Started;
-        public long Value;
-        public long Sequence;
     }
 }
