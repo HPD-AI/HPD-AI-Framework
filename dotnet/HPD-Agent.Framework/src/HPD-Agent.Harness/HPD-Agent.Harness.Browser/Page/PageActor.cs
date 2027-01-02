@@ -29,6 +29,9 @@ internal sealed record PagePoint(PagePlace Place, double X, double Y, double Top
 /// <param name="Looks">How many elements changed without that.</param>
 internal sealed record PageOutcome(int Words, int Looks, bool Moved, bool Focus, bool Document, bool Address, BrowserTab? Opened, PageDialog? Dialog, int Requests)
 {
+    /// <summary>Nothing at all did, as far as anybody can tell.</summary>
+    public bool Nothing => !Seen && Looks == 0 && Requests == 0;
+
     /// <summary>Something that can be seen came of it.</summary>
     public bool Seen => Words > 0 || Moved || Document || Address || Opened is not null || Dialog is not null;
 }
@@ -140,7 +143,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
     /// <param name="answers">How long what the page asks its server for is waited for.</param>
     public async Task SettleAsync(PageMark mark, CancellationToken cancellationToken, TimeSpan? answers = null)
     {
-        var patience = answers ?? Answers;
+        var (patience, began) = (answers ?? Answers, System.Environment.TickCount64);
         TimeSpan Since(long at) => TimeSpan.FromMilliseconds(System.Environment.TickCount64 - at);
         var (m, arrived) = (Tab.Moves, 0L);
         while (!Tab.Closed && !Tab.Dialog.IsCompletedSuccessfully)
@@ -166,7 +169,7 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
                 foreach (var place in mark.Places)
                     if (await QuietAsync(place, cancellationToken).ConfigureAwait(false) is var quiet && quiet < still) still = quiet;
                 var waits = Tab.Traffic.OpenSince(mark.Traffic) > 0 && Since(mark.At) < patience;
-                if (!waits && (still >= Still || Since(mark.At) > Restless)) return;
+                if (!waits && Since(began) >= Still && (still >= Still || Since(mark.At) > Restless)) return;
             }
 
             await Task.Delay(25, cancellationToken).ConfigureAwait(false);
@@ -196,11 +199,19 @@ internal sealed class PageActor(BrowserHub hub, BrowserConversation conversation
                     looks += said.GetProperty("looks").GetInt32();
                     moved |= said.GetProperty("moved").GetBoolean();
                     focus |= said.GetProperty("focus").GetBoolean();
-                    await SayAsync(place, "done", [], cancellationToken).ConfigureAwait(false);
                 }
                 catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { if (place.Depth > 0) words++; }            // the frame went with the step
         var opened = conversation.Tabs.Where(t => !mark.Tabs.Contains(t.Id) && (t.OpenedBy == Tab.Id || t.OpenedBy is null)).OrderBy(static t => t.Number).LastOrDefault();
         return new(words, looks, moved, focus, m.Documents != mark.Documents, m.Places != mark.Moves, opened, Tab.Dialog is { IsCompletedSuccessfully: true } asks ? asks.Result : null, Tab.Traffic.CountSince(mark.Traffic));
+    }
+
+    /// <summary>What changes from here on, the page does by itself.</summary>
+    public async Task DoneAsync(PageMark mark, CancellationToken cancellationToken)
+    {
+        if (Tab.Closed || Tab.Dialog.IsCompletedSuccessfully || Tab.Moves.Documents != mark.Documents) return;
+        foreach (var place in mark.Places)
+            try { await SayAsync(place, "done", [], cancellationToken).ConfigureAwait(false); }
+            catch (BrowserException e) when (e.Refusal is not Refusal.BrowserLost) { /* it is gone */ }
     }
 
     // ------------------------------------------------------------------ the pointer

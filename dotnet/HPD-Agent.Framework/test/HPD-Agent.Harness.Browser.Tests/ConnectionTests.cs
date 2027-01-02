@@ -196,7 +196,7 @@ public class ConnectionTests
         await using var conversation = await (await BrowserHub.ForAsync(browser)).OpenConversationAsync();
         await conversation.OpenTabAsync("https://example.com/");
         SentTo(browser, "S1").Should().Equal("Page.enable", "Page.setLifecycleEventsEnabled", "Page.setInterceptFileChooserDialog", "Emulation.setFocusEmulationEnabled",
-            "Target.setAutoAttach", "Network.enable", "Runtime.runIfWaitingForDebugger", "Page.navigate");
+            "Target.setAutoAttach", "Network.enable", "Runtime.runIfWaitingForDebugger", "Emulation.setDeviceMetricsOverride", "Page.navigate");
         browser.Methods.Should().Contain("Browser.setDownloadBehavior", "downloads are off until they are allowed");
     }
 
@@ -209,7 +209,7 @@ public class ConnectionTests
         var tab = await conversation.OpenTabAsync("https://example.com/");
         tab.Id.Should().Be("T2");
         conversation.Tabs.Should().Equal(tab);
-        SentTo(browser, "S1").Should().Equal("Page.enable");
+        SentTo(browser, "S1").Should().StartWith("Page.enable").And.NotContain("Page.navigate").And.NotContain("Emulation.setDeviceMetricsOverride");
         SentTo(browser, "S2").Should().EndWith("Page.navigate").And.ContainSingle(static m => m == "Page.navigate");
         lock (browser.Sent) browser.Sent.Single(static m => m.GetProperty("method").ValueEquals("Target.closeTarget")).GetProperty("params").GetProperty("targetId").GetString().Should().Be("T1");
     }

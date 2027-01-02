@@ -128,12 +128,20 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
     }
 
     /// <summary>Waits for what a step set off, and says what came of it. A tab that the page opened is gone to.</summary>
-    private async Task<PageOutcome> ComesAsync(PageActor actor, PageMark mark, PageFind? thing, CancellationToken cancellationToken, TimeSpan? answers = null)
+    private async Task<PageOutcome> ComesAsync(PageActor actor, PageMark mark, PageFind? thing, CancellationToken cancellationToken, TimeSpan? answers = null, bool look = true)
     {
         await actor.SettleAsync(mark, cancellationToken, answers).ConfigureAwait(false);
         var tab = conversation.Current!;
         for (var i = 0; i < 5 && await AlertAsync(tab, cancellationToken).ConfigureAwait(false); i++) await actor.SettleAsync(mark, cancellationToken).ConfigureAwait(false);
         var came = await actor.OutcomeAsync(mark, thing, cancellationToken).ConfigureAwait(false);
+        // Before it is said that nothing came of it, a page that takes its time has some more.
+        for (var i = 0; i < 3 && look && came.Nothing; i++)
+        {
+            await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+            await actor.SettleAsync(mark, cancellationToken, answers).ConfigureAwait(false);
+            came = await actor.OutcomeAsync(mark, thing, cancellationToken).ConfigureAwait(false);
+        }
+        await actor.DoneAsync(mark, cancellationToken).ConfigureAwait(false);
         if (came.Opened is { } opened)
         {
             conversation.Current = opened;
@@ -236,7 +244,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
         if (before.Kind == "file") throw new BrowserException(Refusal.ActionUnsupported, $"{before.Said} opens a window of the system, which nobody can use here.") { Hint = "Give it files with fill." };
         var mark = await actor.MarkAsync(thing.Place, cancellationToken).ConfigureAwait(false);
         await actor.ClickAsync(at, button, count, held, cancellationToken).ConfigureAwait(false);
-        var came = await ComesAsync(actor, mark, thing, cancellationToken).ConfigureAwait(false);
+        var came = await ComesAsync(actor, mark, thing, cancellationToken, look: before.Kind != "text").ConfigureAwait(false);
         var answer = new StepAnswer { On = before.On, Effect = Effects.Confirmed };
 
         // Its own state says most: a box that was ticked, a menu that opened.
@@ -381,7 +389,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
                 _ => new BrowserException(Refusal.OptionNotFound, $"{now.Said} has no \"{wanted}\". It has {options}{(count > 30 ? $" and {count - 30} more" : "")}."),
             };
         }
-        await ComesAsync(actor, mark, thing, cancellationToken, Field).ConfigureAwait(false);
+        await ComesAsync(actor, mark, thing, cancellationToken, Field, false).ConfigureAwait(false);
         var what = PageActor.ThingOf(said)!;
         return new() { On = what.On, Effect = Effects.Confirmed, Got = values.Count == 1 && what.Value is { } chosen && chosen != values[0] ? Json(chosen) : null };
     }
@@ -417,7 +425,7 @@ internal sealed class BrowserActor(BrowserConversation conversation, ActOptions 
         var (field, before) = await CursorAsync(actor, thing, true, cancellationToken).ConfigureAwait(false);
         if (before.Line && text.AsSpan().ContainsAny('\n', '\r')) throw new BrowserException(Refusal.TextDropped, $"{before.Said} takes one line, and the text has several.") { Hint = "A line break there would send the form." };
         if (text.Length > 0 || before.Value is not "" || before.Secret) await actor.WriteAsync(field.Place, text, cancellationToken).ConfigureAwait(false);
-        await ComesAsync(actor, mark, field, cancellationToken, Field).ConfigureAwait(false);
+        await ComesAsync(actor, mark, field, cancellationToken, Field, false).ConfigureAwait(false);
         return await WrittenAsync(actor, field, before, text, text, true, cancellationToken).ConfigureAwait(false);
     }
 

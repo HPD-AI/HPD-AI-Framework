@@ -30,7 +30,7 @@ public sealed class ActTests(ITestOutputHelper output)
         new("a dead button beside a clock", "<button>Go</button><p id=c>0</p><script>setInterval(()=>c.textContent=+c.textContent+1,400)</script>", """{"step":"click","on":{"name":"Go"}},{"step":"click","on":{"name":"Go"}}""", "suspected_noop|suspected_noop"),
         new("a dead button beside a slow clock", "<button>Go</button><p id=c>0</p><script>setInterval(()=>c.textContent=+c.textContent+1,1000)</script>", Click("""{"name":"Go"}"""), "suspected_noop"),
         new("a button that only looks pressed", "<style>.on{background:red}</style><button onclick=\"this.classList.toggle('on')\">Like</button>", Click("""{"name":"Like"}"""), "unverifiable"),
-        new("something late", "<button onclick=\"setTimeout(()=>{L('late');document.body.append('Here')},60)\">Go</button>", Click("""{"name":"Go"}"""), "confirmed", "late"),
+        new("something late", "<button onclick=\"setTimeout(()=>{L('late');document.body.append('Here')},250)\">Go</button>", Click("""{"name":"Go"}"""), "confirmed", "late"),
         new("a disabled one", "<button disabled>Pay</button>", Click("""{"name":"Pay"}"""), "refused element_disabled"),
         new("one in a disabled group", "<fieldset disabled><button>Pay</button></fieldset>", Click("""{"name":"Pay"}"""), "refused element_disabled"),
         new("a covered one", "<button onclick=\"L('no')\">Pay</button><div style='position:fixed;inset:0;background:#fff8'>Cookies <button>Accept</button></div>", Click("""{"name":"Pay"}"""), "refused element_covered", "", "Accept"),

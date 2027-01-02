@@ -85,6 +85,35 @@ public sealed class AgentTests(ITestOutputHelper output)
         Answer(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("Leave?");
     }
 
+    /// <summary>It opens a page, fills in a form and sends it, and is told what came of it.</summary>
+    [SkippableTheory]
+    [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
+    [InlineData("HPD_TEST_FIREFOX")]
+    public async Task An_agent_uses_pages(string variable)
+    {
+        var path = System.Environment.GetEnvironmentVariable(variable);
+        Skip.If(string.IsNullOrEmpty(path), $"{variable} names a browser.");
+        Skip.If(variable.EndsWith("FIREFOX") && OperatingSystem.IsWindows(), "Firefox does not run in a sandbox of Windows itself.");
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
+        environment.Services["browser"] = variable.EndsWith("FIREFOX") ? new FirefoxBrowser { Path = path } : new ChromeBrowser { Path = path };
+        var page = PageTests.Address("<title>Login</title><form onsubmit=\"document.title='In';this.outerHTML='<h1>Hello '+this.n.value+'</h1>';return false\"><label>Name <input name=n></label><label>Land <select><option>France<option>Ghana</select></label><button>Login</button></form>");
+        var model = new Script(
+            $$$"""{"steps":[{"step":"navigate","to":"{{{page}}}"},{"step":"fill","fields":[{"on":{"name":"Name"},"value":"Ada"},{"on":{"name":"Land"},"value":"Ghana"}]},{"step":"click","on":{"name":"Login"}}]}""",
+            """{"look":{"action":"text"}}""",
+            """{"steps":[{"step":"click","on":{"name":"Login"}},{"step":"closeTab"}]}""");
+        var agent = new AgentConfig { Name = "browser", MaxAgenticIterations = 12 }.WithToolHarness<BrowserToolHarness>().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass)
+            .AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+        foreach (var said in model.Results) output.WriteLine(said);
+        JsonElement Answer(int i) => JsonDocument.Parse(model.Results[i]).RootElement;
+        Answer(0).GetProperty("steps").EnumerateArray().Select(static s => s.GetProperty("effect").GetString()).Should().Equal("confirmed", "confirmed", "confirmed");
+        Answer(0).GetProperty("page").GetProperty("title").GetString().Should().Be("In");
+        Answer(1).GetProperty("got").GetString().Should().Be("# Hello Ada");
+        Answer(2).GetProperty("steps").EnumerateArray().Select(static s => s.GetProperty("effect").GetString()).Should().Equal("refused", "not_run");
+    }
+
     [Fact]
     public void Numbers_that_a_thread_shows_are_not_given_again()
     {
@@ -111,7 +140,7 @@ public sealed class AgentTests(ITestOutputHelper output)
             if (open && Before.Remove(Results.Count, out var before)) await before();
             yield return new()
             {
-                Contents = [open ? new FunctionCallContent($"call-{Results.Count}", "BrowserObserve", JsonSerializer.Deserialize<Dictionary<string, object?>>(calls[Results.Count])) : new FunctionCallContent("open", nameof(BrowserToolHarness), new Dictionary<string, object?>())],
+                Contents = [open ? new FunctionCallContent($"call-{Results.Count}", calls[Results.Count].StartsWith("{\"steps\"") ? "BrowserAct" : "BrowserObserve", JsonSerializer.Deserialize<Dictionary<string, object?>>(calls[Results.Count])) : new FunctionCallContent("open", nameof(BrowserToolHarness), new Dictionary<string, object?>())],
                 FinishReason = ChatFinishReason.ToolCalls,
             };
         }

@@ -85,10 +85,15 @@ internal class BrowserSteps(BrowserHub hub, BrowserConversation? conversation = 
             }
 
             conversation?.Add(opened);
+            // One size in every browser, so that a page is the same in each. Left alone, one without a window is as small as a tablet, and sites hide half of what they have.
+            var size = BrowserActions.For(BrowserAction.SetViewport).Routes[0].Steps(Protocol).OfType<SendStep>().Single();
+            await hub.Client.SendAsync(size.Method, StepTemplate.Fill(size.Params, new Dictionary<string, object?> { ["tab"] = opened.Id, ["width"] = PageWidth, ["height"] = PageHeight, ["scale"] = 1, ["mobile"] = false }), opened.Session, cancellationToken: cancellationToken).ConfigureAwait(false);
             Use(opened, values);
             values["frame"] = opened.Id;
         }
     }
+
+    private const int PageWidth = 1280, PageHeight = 800;
 
     /// <summary>How often another tab is opened in place of one that never answered.</summary>
     private const int NewTabs = 2;
