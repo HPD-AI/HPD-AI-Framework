@@ -39,13 +39,14 @@ public class RealLearnerTests
         TuningResult Search() => Tuning.FindBest(train, LinearOrTrees, ITransform.RegressionMetrics("Price"), "RMSE", new() { MaxTrials = 25, Seed = 1 });
         var result = Search();
 
-        Assert.Equal("trees", result.Best.Settings["Kind"]);
+        Assert.Equal("trees", result.BestOnSearchFolds.Settings["Kind"]);
         var plain = ILearner.LightGbmRegression("Price", options: new() { Seed = 1 }).Fit(train);
         Assert.InRange(Rmse(result.Model, test), 0, Rmse(plain, test));
         // An ordinary model, and the score is that of an ordinary cross-validation.
         Assert.Equal(Rmse(result.Learner.Fit(train), test), Rmse(result.Model, test));
-        var folds = CrossValidator.Evaluate(train, result.Learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1).Folds;
-        Assert.Equal(result.Best.FoldScores, folds.Select(f => Assert.Single(f.Metrics.ReadDoubles("RMSE"))));
+        var searched = train.Split(0.2, seed: 1).Train; // the rest is held back
+        var folds = CrossValidator.Evaluate(searched, result.Learner, ITransform.RegressionMetrics("Price"), folds: 5, seed: 1).Folds;
+        Assert.Equal(result.BestOnSearchFolds.FoldScores, folds.Select(f => Assert.Single(f.Metrics.ReadDoubles("RMSE"))));
 
         Assert.Equal(result.Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)), Search().Trials.Select(t => (t.Number, t.Settings.ToString(), t.Score)));
     }
@@ -55,7 +56,7 @@ public class RealLearnerTests
     public void RandomPrices_AreNotPredicted()
     {
         var result = Tuning.FindBest(Data.Prices(400, seed: 2, random: true), LinearOrTrees, ITransform.RegressionMetrics("Price"), "RSquared", new() { MaxTrials = 20, Seed = 1 });
-        Assert.InRange(result.Best.Score, -0.2, 0.05);
+        Assert.InRange(result.BestOnSearchFolds.Score, -0.2, 0.05);
     }
 
     /// <summary>The function that makes a network runs while it is trained, once for every fold.</summary>
@@ -71,7 +72,7 @@ public class RealLearnerTests
         }, options: new() { Epochs = 3, Seed = 1 }), ITransform.RegressionMetrics("Price"), "RMSE", new() { MaxTrials = 4, Folds = 2, Seed = 1 });
 
         Assert.All(result.Trials, t => Assert.Contains((int)t.Settings["Size"]!, sizes));
-        Assert.Equal(result.Best.Settings["Size"], sizes[^1]);
+        Assert.Equal(result.BestOnSearchFolds.Settings["Size"], sizes[^1]);
         Assert.True(sizes.Distinct().Count() > 1);
     }
 }

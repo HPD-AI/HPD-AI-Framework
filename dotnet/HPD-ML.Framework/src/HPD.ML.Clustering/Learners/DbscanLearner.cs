@@ -40,6 +40,8 @@ public sealed class DbscanLearner : ILearner, IRequiresColumns
     /// </summary>
     public IObservable<ProgressEvent> Progress => _progress;
 
+    public bool LearnsFromLabels => false;
+
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 

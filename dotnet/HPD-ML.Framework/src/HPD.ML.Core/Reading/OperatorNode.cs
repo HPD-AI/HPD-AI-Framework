@@ -63,17 +63,20 @@ public abstract class OperatorNode : PlanNode
 
     // Of the node and its inputs, not of the answer, whose own identity may not tell them apart. Asked only once
     // prepared: by then the inputs are read, and asking a source cannot block.
-    internal override (ulong Identity, ulong? Version) Stamp()
+    internal override ulong StampIdentity()
     {
         ulong identity = StreamNode.Hash(GetType().FullName!);
+        foreach (var input in _inputs)
+            identity = SeededRandom.Key(identity, input.StampIdentity());
+        return identity;
+    }
+
+    internal override ulong? StampVersion()
+    {
         ulong? version = 0;
         foreach (var input in _inputs)
-        {
-            var stamp = input.Stamp();
-            identity = SeededRandom.Key(identity, stamp.Identity);
-            version = version is { } all && stamp.Version is { } one ? (one == 0 ? all : SeededRandom.Key(all, one)) : null;
-        }
-        return (identity, version);
+            version = Versions(version, input.StampVersion());
+        return version;
     }
 }
 

@@ -44,7 +44,7 @@ public sealed class MutualInfoFeatureSelectionTransform : ITransform, IRequiresC
 /// Fits a MutualInfoFeatureSelectionTransform by computing mutual information
 /// between each feature column and the label, then selecting top-K.
 /// </summary>
-public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColumns
+public sealed class MutualInfoFeatureSelectionLearner : IFoldAware, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string[] _featureColumns;
@@ -64,6 +64,12 @@ public sealed class MutualInfoFeatureSelectionLearner : ILearner, IRequiresColum
     }
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
+
+    public bool LearnsFromLabels => true;
+
+    // Each fold would select other features, so its own columns are not cross-fitted. A predictor after it whose output a
+    // later learner reads is cross-fitted together with it.
+    bool IFoldAware.SameMeaningInEveryFold => false;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => _featureColumns.Append(_labelColumn).Select(name => new ColumnRequirement(name, ColumnKind.Number));

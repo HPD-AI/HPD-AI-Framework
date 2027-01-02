@@ -1,5 +1,7 @@
 namespace HPD.ML.NeuralNetworks;
 
+using HPD.ML.Core;
+
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 

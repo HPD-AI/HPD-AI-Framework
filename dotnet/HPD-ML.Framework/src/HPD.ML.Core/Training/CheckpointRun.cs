@@ -1,28 +1,37 @@
-namespace HPD.ML.NeuralNetworks;
+namespace HPD.ML.Core;
 
 using System.Diagnostics;
 using System.Text;
 
-/// <summary>Writes the checkpoints of one fit, and goes on from the one that is there.</summary>
+/// <summary>
+/// Writes the checkpoints of one fit, and goes on from the one that is there. A checkpoint holds the seed, what must be
+/// the same for it to belong to a fit (the learner's settings, and the fingerprints of the data and its pipeline), and
+/// the learner's state, which says where it is in the data.
+/// </summary>
 internal sealed class CheckpointRun
 {
     private readonly CheckpointFolder _folder;
     private readonly (string What, string Value)[] _run;
     private readonly int _seed;
-    private readonly TrainingData _data;
+    private readonly Func<(int, int, bool)> _place;
+    private readonly Action<BinaryWriter> _write;
+    private readonly Action<BinaryReader> _read;
+    private readonly Action _saved;
     private readonly TimeSpan _every;
-    private readonly Action<int> _saved;
     private readonly Stopwatch _since = Stopwatch.StartNew();
     private (int, int, bool) _written = (-1, -1, false);
 
     /// <param name="run">What must be the same for a checkpoint to belong to this fit.</param>
-    /// <param name="saved">Called after each checkpoint with the epoch it is in.</param>
+    /// <param name="place">Where the run is: a checkpoint of the same place is not written again.</param>
+    /// <param name="write">Writes the learner's state.</param>
+    /// <param name="read">Takes up what <paramref name="write"/> wrote.</param>
+    /// <param name="saved">Called after each checkpoint.</param>
     public CheckpointRun(
-        CheckpointFolder folder, Checkpoints options, (string What, string Value)[] run, int seed,
-        TrainingData data, Action<int> saved)
+        CheckpointFolder folder, double everyMinutes, (string What, string Value)[] run, int seed,
+        Func<(int, int, bool)> place, Action<BinaryWriter> write, Action<BinaryReader> read, Action saved)
     {
-        (_folder, _run, _seed, _data, _saved) = (folder, run, seed, data, saved);
-        _every = options.EveryMinutes < TimeSpan.MaxValue.TotalMinutes ? TimeSpan.FromMinutes(options.EveryMinutes) : TimeSpan.MaxValue;
+        (_folder, _run, _seed, _place, _write, _read, _saved) = (folder, run, seed, place, write, read, saved);
+        _every = everyMinutes < TimeSpan.MaxValue.TotalMinutes ? TimeSpan.FromMinutes(everyMinutes) : TimeSpan.MaxValue;
     }
 
     /// <summary>The seed of a checkpoint, for a fit that was given none.</summary>
@@ -54,8 +63,8 @@ internal sealed class CheckpointRun
                 $"The checkpoint in '{_folder.Folder}' is from another run: {string.Join("; ", differences)}. " +
                 "Change that back to go on, or delete the folder or name another one to train from the start.");
 
-        _data.Read(reader);
-        _written = Place;
+        _read(reader);
+        _written = _place();
     }
 
     public void SaveIfDue()
@@ -67,7 +76,7 @@ internal sealed class CheckpointRun
     /// <summary>Saves where the run is now, unless the last checkpoint already holds it.</summary>
     public void Save()
     {
-        if (_written == Place)
+        if (_written == _place())
             return;
         _folder.Write(writer =>
         {
@@ -78,19 +87,17 @@ internal sealed class CheckpointRun
                 writer.Write(what);
                 writer.Write(value);
             }
-            _data.Write(writer);
+            _write(writer);
         });
-        _written = Place;
+        _written = _place();
         _since.Restart();
-        _saved(_data.NextEpoch);
+        _saved();
     }
-
-    private (int, int, bool) Place => (_data.NextEpoch, _data.Done.Batches, _data.Stopped);
 
     // Long values, such as hashes, say nothing to a reader. The settings of an optimizer do, however long they are.
     private static string Differs(string what, string was, string now)
         => what != "the Optimizer" && was.Length + now.Length > 160 || what is "the settings of the network" or "the training rows" or "the validation rows"
-                or "the model given as 'from:'"
+                or "the model given as 'from:'" or "the data or its pipeline"
             ? $"{what} changed"
             : $"{what} changed from {was} to {now}";
 }

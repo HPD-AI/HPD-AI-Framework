@@ -1,4 +1,4 @@
-namespace HPD.ML.NeuralNetworks;
+namespace HPD.ML.Core;
 
 using System.Security.Cryptography;
 using System.Text;

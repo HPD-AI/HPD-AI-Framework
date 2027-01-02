@@ -1,4 +1,4 @@
-namespace HPD.ML.NeuralNetworks;
+namespace HPD.ML.Core;
 
 using System.Text;
 
@@ -7,7 +7,7 @@ using System.Text;
 /// </summary>
 internal sealed class CheckpointFolder : IDisposable
 {
-    private const string Format = "hpd-ml-checkpoint-4";
+    private const string Format = "hpd-ml-checkpoint-5";
 
     private readonly string _folder, _last, _before, _temporary;
     private readonly FileStream _lock;

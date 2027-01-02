@@ -14,6 +14,41 @@ public sealed class ProgressSubject : IObservable<ProgressEvent>, IDisposable
     private readonly IEventCoordinator? _coordinator;
     private readonly object _lock = new();
 
+    // Set on the threads that train a fold: what this subject is told there is handed over instead.
+    private static readonly AsyncLocal<(ProgressSubject Subject, Action<Action> Take)?> Held = new();
+
+    /// <summary>Until disposed, hands what this flow tells this subject to <paramref name="take"/>.</summary>
+    internal IDisposable Hold(Action<Action> take)
+    {
+        var before = Held.Value;
+        Held.Value = (this, take);
+        return new Unsubscriber(() => Held.Value = before);
+    }
+
+    /// <summary>Tells now, or later if this is held.</summary>
+    private void Send(Action tell)
+    {
+        if (Held.Value is not { } held || held.Subject != this)
+        {
+            tell();
+            return;
+        }
+        held.Take(() =>
+        {
+            // An observer may fit again, and what that tells is not of the fold.
+            var own = Held.Value;
+            Held.Value = null;
+            try
+            {
+                tell();
+            }
+            finally
+            {
+                Held.Value = own;
+            }
+        });
+    }
+
     public ProgressSubject(IEventCoordinator? coordinator = null)
         => _coordinator = coordinator;
 
@@ -24,25 +59,25 @@ public sealed class ProgressSubject : IObservable<ProgressEvent>, IDisposable
     }
 
     /// <summary>Emit a progress event to all observers and the event coordinator.</summary>
-    public void OnNext(ProgressEvent progress)
+    public void OnNext(ProgressEvent progress) => Send(() =>
     {
         _coordinator?.Emit(new TrainingProgressEvent(progress));
 
         foreach (var observer in Observers())
             observer.OnNext(progress);
-    }
+    });
 
-    public void OnCompleted()
+    public void OnCompleted() => Send(() =>
     {
         foreach (var observer in Observers())
             observer.OnCompleted();
-    }
+    });
 
-    public void OnError(Exception error)
+    public void OnError(Exception error) => Send(() =>
     {
         foreach (var observer in Observers())
             observer.OnError(error);
-    }
+    });
 
     /// <summary>A copy, because an observer may unsubscribe while it is told something.</summary>
     private IObserver<ProgressEvent>[] Observers()
