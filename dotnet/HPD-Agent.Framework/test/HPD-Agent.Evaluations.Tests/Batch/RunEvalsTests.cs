@@ -1313,6 +1313,25 @@ public sealed class RunEvalsTests
         report.Cases.Should().ContainSingle().Which.EvaluatorFailures.Should().ContainSingle().Which.ErrorMessage.Should().Be("disk full");
     }
 
+    private sealed class MixedEvaluator(params string[] names) : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => names;
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            new(new EvaluationResult(names.Select(static name => name == "ok" ? (EvaluationMetric)new BooleanMetric(name, true) : new NumericMetric(name, 1)).ToArray()));
+    }
+
+    [Theory]
+    [InlineData("seconds", "ok")]
+    [InlineData("ok", "seconds")]
+    public async Task Gate_AnEvaluatorThatMeasuresToo_JudgesInAnyOrder(string first, string second)
+    {
+        var report = await RunEvals.ExecuteAsync(await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new MixedEvaluator(first, second)]);
+
+        report.ThrowIfPolicyViolations();
+    }
+
     private sealed class ClaimOracle : TaskOracleEvaluator
     {
         protected override bool JudgesClaim => true;

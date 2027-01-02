@@ -255,8 +255,9 @@ Eval.Bleu("reference response");
 ### What passes
 
 A metric says itself whether it is good, and nobody guesses from a number. The
-built-in evaluators that score from 0 to 1 pass from a half on. Say what you
-want instead:
+built-in evaluators that score from 0 to 1 pass from a half on, except
+`HallucinationEvaluator`, which passes at 0, and a `TaskOracleEvaluator`, which
+passes at 1. Say what you want instead, for any but an oracle:
 
 ```csharp
 Eval.Bleu("reference response").AtLeast(0.7);

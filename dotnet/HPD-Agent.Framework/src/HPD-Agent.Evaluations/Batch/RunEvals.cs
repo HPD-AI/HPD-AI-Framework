@@ -787,6 +787,7 @@ public static class RunEvals
 
         private readonly ConcurrentQueue<(string Check, object Source)> _needed = new();
         private readonly ConcurrentQueue<Judgement> _judgements = new();
+        private readonly ConcurrentQueue<(string Check, object Source)> _heard = new();
 
         /// <summary>Says that the evaluator has to judge something, whether or not a run gets that far.</summary>
         internal void Need(CaseEvaluator needed)
@@ -802,6 +803,9 @@ public static class RunEvals
 
             if (result is null || !result.Metrics.ContainsKey(first))
                 Keep(first, passed: false, error);
+            // Any of its metrics is an answer, whichever comes first.
+            if (result is null || result.Metrics.Values.Any(static metric => metric.GetStatus() != CheckStatus.NotApplicable))
+                _heard.Enqueue((first, from.Source));
             if (result is null)
                 return;
 
@@ -825,8 +829,8 @@ public static class RunEvals
 
         internal void AddViolations(EvaluationReport report)
         {
-            var judged = _judgements.GroupBy(static judgement => judgement.Check)
-                .ToDictionary(static check => check.Key, static check => check.Select(static judgement => judgement.Source).ToHashSet(ReferenceEqualityComparer.Instance));
+            var judged = _heard.GroupBy(static answer => answer.Check)
+                .ToDictionary(static check => check.Key, static check => check.Select(static answer => answer.Source).ToHashSet(ReferenceEqualityComparer.Instance));
             foreach (var check in _needed.Where(need => judged.GetValueOrDefault(need.Check)?.Contains(need.Source) != true).Select(static need => need.Check).Distinct())
                 report.AddPolicyViolation(check, 0, "it judged no run");
 
