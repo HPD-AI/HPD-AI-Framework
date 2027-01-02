@@ -1,7 +1,6 @@
 namespace HPD.ML.Transforms;
 
 using System.Numerics;
-using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
@@ -125,54 +124,90 @@ public sealed class MissingValueReplaceLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
-        // The mean and the mode need totals only; the median needs every value.
-        using var room = new AllRows("The median, of ILearner.ReplaceMissing,");
-        var values = new List<float>();
-        var counts = new Dictionary<float, long>();
+        var (value, rows, passes) = _strategy switch
+        {
+            ReplacementStrategy.Median => Median(input.TrainData, ct),
+            ReplacementStrategy.Mode => Mode(input.TrainData, ct),
+            _ => Mean(input.TrainData, ct)
+        };
+        var parameters = new MissingValueParameters(value) { Rows = rows, Passes = passes };
+        var transform = new MissingValueReplaceTransform(_columnName, ReplacementValue.Constant(value));
+        return new Model(transform, parameters, input.TrainData.Schema);
+    }
+
+    private (float, long, int) Mean(IDataHandle data, CancellationToken ct)
+    {
         double sum = 0;
-        long count = 0;
-        foreach (var batch in input.TrainData.Batches(new() { Columns = [_columnName] }, ct))
+        long count = 0, rows = 0;
+        foreach (var batch in data.Batches(new() { Columns = [_columnName] }, ct))
             using (batch)
             {
-                if (_strategy == ReplacementStrategy.Median)
-                    room.Add(batch.Rows * 2L * sizeof(float)); // a list grows by doubling
+                rows += batch.Rows;
                 foreach (double value in batch.ReadDoubles(_columnName, MissingNumbers.NaN))
                     if (!double.IsNaN(value))
                     {
-                        float number = (float)value;
                         count++;
                         if (_strategy == ReplacementStrategy.Mean)
-                            sum += number;
-                        else if (_strategy == ReplacementStrategy.Median)
-                            values.Add(number);
-                        else if (_strategy == ReplacementStrategy.Mode)
-                            CollectionsMarshal.GetValueRefOrAddDefault(counts, number, out _)++;
+                            sum += (float)value;
                     }
             }
+        return (count == 0 || _strategy != ReplacementStrategy.Mean ? 0f : (float)(sum / count), rows, 1);
+    }
 
-        float replacement = count == 0 ? 0f : _strategy switch
+    private (float, long, int) Mode(IDataHandle data, CancellationToken ct)
+    {
+        using var counts = new ModeCounter();
+        long rows = 0;
+        foreach (var batch in data.Batches(new() { Columns = [_columnName] }, ct))
+            using (batch)
+            {
+                rows += batch.Rows;
+                foreach (double value in batch.ReadDoubles(_columnName, MissingNumbers.NaN))
+                    if (!double.IsNaN(value))
+                        counts.Add((float)value);
+            }
+        return (counts.Mode(ct), rows, 1);
+    }
+
+    private (float, long, int) Median(IDataHandle data, CancellationToken ct)
+    {
+        using var read = new Reread(data, [_columnName], ct);
+        long rows = 0;
+        bool first = true;
+        using var ranks = Ranks.Find("The median, of ILearner.ReplaceMissing,", sink =>
         {
-            ReplacementStrategy.Mean => (float)(sum / count),
-            ReplacementStrategy.Median => Median(values),
-            // Of values that occur equally often, the one that came first: nothing is removed, so the order is kept.
-            ReplacementStrategy.Mode => counts.MaxBy(c => c.Value).Key,
+            sink.Begin(1);
+            read.Each(batch =>
+            {
+                if (first)
+                    rows += batch.Rows;
+                var values = batch.ReadDoubles(_columnName, MissingNumbers.NaN);
+                var there = new float[values.Length];
+                int count = 0;
+                foreach (double value in values)
+                    if (!double.IsNaN(value))
+                        there[count++] = (float)value;
+                sink.Add(0, there.AsSpan(0, count));
+            });
+            first = false;
+        }, (_, count) => count == 0 ? [] : count % 2 == 0 ? [count / 2 - 1, count / 2] : [count / 2], ct: ct);
+
+        float median = ranks.Of(0) switch
+        {
+            [var low, var high] => (low + high) / 2f,
+            [var middle] => middle,
             _ => 0f
         };
-
-        var transform = new MissingValueReplaceTransform(_columnName, ReplacementValue.Constant(replacement));
-        return new Model(transform, new MissingValueParameters(replacement), input.TrainData.Schema);
+        return (median, rows, ranks.Passes);
     }
-
-    private static float Median(List<float> vals)
-    {
-        vals.Sort();
-        int mid = vals.Count / 2;
-        return vals.Count % 2 == 0
-            ? (vals[mid - 1] + vals[mid]) / 2f
-            : vals[mid];
-    }
-
 }
 
 public enum ReplacementStrategy { Mean, Median, Mode }
-public sealed record MissingValueParameters(float Replacement) : ILearnedParameters;
+public sealed record MissingValueParameters(float Replacement) : ILearnedParameters
+{
+    /// <summary>The training rows that the value was found in; 0 in a model that was loaded, as it is not saved.</summary>
+    public long Rows { get; init; }
+
+    /// <summary>How many times they were read; more than once where a median did not fit in memory.</summary>
+    public int Passes { get; init; }
+}

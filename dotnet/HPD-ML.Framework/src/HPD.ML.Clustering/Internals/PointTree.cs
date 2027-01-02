@@ -196,9 +196,15 @@ internal sealed class PointTree
     /// <summary>The squared distances to the nearest points, the least first. There must be at least as many points.</summary>
     public void NearestDistances(ReadOnlySpan<float> x, Span<double> least)
     {
-        var search = new Search(this, x, x, stackalloc Waiting[MostWaiting]);
         least.Fill(double.PositiveInfinity);
-        var limit = new DistanceLimit(double.PositiveInfinity, _features);
+        AddNearest(x, least);
+    }
+
+    /// <summary>Puts the squared distances to points of this tree that are less in the place of the greatest.</summary>
+    public void AddNearest(ReadOnlySpan<float> x, Span<double> least)
+    {
+        var search = new Search(this, x, x, stackalloc Waiting[MostWaiting]);
+        var limit = new DistanceLimit(least[^1], _features);
         while (search.Next(limit.Outside, out var leaf))
         {
             for (uint possible = Possible(x, leaf.First, limit, out _) & AllOf(leaf.First); possible != 0; possible &= possible - 1)

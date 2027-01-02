@@ -46,17 +46,19 @@ public sealed class LearnerStreamingTests : IDisposable
         ["fill-mode"] = (() => new MissingValueReplaceLearner("Keep", ReplacementStrategy.Mode), "Keep"),
         ["isolation-forest"] = (() => new IsolationForestLearner(options: new() { Seed = 3, NumberOfTrees = 20 }), "Score"),
         ["isolation-forest-share"] = (() => new IsolationForestLearner(options: new() { Seed = 3, ExpectedShare = 0.1 }), "Score"),
+        ["dbscan"] = (() => new DbscanLearner(0.5), "PredictedLabel"),
+        ["median"] = (() => new MissingValueReplaceLearner("Amount", ReplacementStrategy.Median), "Amount"),
+        ["bin"] = (() => new BinNormalizeLearner("Features"), "Features"),
+        ["mutual-information"] = (() => new MutualInfoFeatureSelectionLearner("Class", ["Amount", "Count"], 1), "Amount"),
         ["lightgbm"] = (() => new LightGbmLearner("Amount", options: new() { NumberOfThreads = 1, NumberOfIterations = 10 }), "Score"),
     };
 
     public static TheoryData<string> NeedingAllRows => [.. Everything.Keys];
 
+    // A DBSCAN model keeps every core point, so it is the one thing left that may not fit.
     private static readonly Dictionary<string, Func<ILearner>> Everything = new()
     {
         ["dbscan"] = () => new DbscanLearner(1),
-        ["median"] = () => new MissingValueReplaceLearner("Amount", ReplacementStrategy.Median),
-        ["bin"] = () => new BinNormalizeLearner("Features"),
-        ["mutual-information"] = () => new MutualInfoFeatureSelectionLearner("Class", ["Amount", "Count"], 1),
     };
 
     // Room for no rows. An ExpectedShare still needs room for a score of each.
@@ -138,7 +140,7 @@ public sealed class LearnerStreamingTests : IDisposable
     [MemberData(nameof(NeedingAllRows))]
     public void ALearnerThatNeedsAllRows_SaysSo_WhereTheyDoNotFit(string name)
     {
-        PassLimits.Current = new() { HeldBytes = 1_000 };
+        PassLimits.Current = new() { HeldBytes = 1_000, WorkBytes = 1_000 };
         var error = Assert.Throws<MemoryBudgetException>(() => Everything[name]().Fit(new LearnerInput(Data(65_536))));
         Assert.Contains("BatchPool.Shared.Budget", error.Message);
     }

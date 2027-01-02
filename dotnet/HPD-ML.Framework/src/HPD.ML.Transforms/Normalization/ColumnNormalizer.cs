@@ -56,6 +56,26 @@ internal static class ColumnNormalizer
     }
 
     /// <summary>
+    /// The column of a batch of training rows, as vectors of one length; NaN where a value is missing.
+    /// </summary>
+    /// <param name="width">The length in the batches before, null before the first row.</param>
+    /// <exception cref="InvalidOperationException">The lengths differ.</exception>
+    public static FeatureMatrix ReadTrainingBatch(ColumnBatch batch, string columnName, ref int? width)
+    {
+        var rows = batch.ReadFeatures(columnName, MissingNumbers.NaN);
+        if (rows.Rows == 0)
+            return rows;
+        width ??= rows.Width;
+        return rows.Width == width
+            ? rows
+            : throw new InvalidOperationException(
+                $"Column '{columnName}' has {rows.Width} values in one row and {width} in the first, so it cannot be normalized.");
+    }
+
+    public static InvalidOperationException NoRows(string columnName)
+        => new($"Column '{columnName}' cannot be normalized: the training data has no rows.");
+
+    /// <summary>
     /// The column of every training row, as vectors of one length; NaN where a value is missing. An array is only
     /// valid until the next one.
     /// </summary>
@@ -63,22 +83,20 @@ internal static class ColumnNormalizer
     public static IEnumerable<float[]> ReadTrainingRows(IDataHandle data, string columnName, CancellationToken ct)
     {
         float[]? values = null;
+        int? width = null;
         foreach (var batch in data.Batches(new() { Columns = [columnName] }, ct))
             using (batch)
             {
-                var rows = batch.ReadFeatures(columnName, MissingNumbers.NaN);
+                var rows = ReadTrainingBatch(batch, columnName, ref width);
                 for (int row = 0; row < rows.Rows; row++)
                 {
                     values ??= new float[rows.Width];
-                    if (rows.Width != values.Length)
-                        throw new InvalidOperationException(
-                            $"Column '{columnName}' has {rows.Width} values in one row and {values.Length} in the first, so it cannot be normalized.");
                     rows[row].CopyTo(values);
                     yield return values;
                 }
             }
 
         if (values is null)
-            throw new InvalidOperationException($"Column '{columnName}' cannot be normalized: the training data has no rows.");
+            throw NoRows(columnName);
     }
 }

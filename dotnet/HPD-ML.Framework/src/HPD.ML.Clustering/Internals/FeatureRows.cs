@@ -20,7 +20,8 @@ internal sealed class FeatureRows
     public static FeatureRows Read(IDataHandle data, string column, CancellationToken ct)
         => Check(data.ReadFeatures(column, ct: ct), column);
 
-    public static FeatureRows Check(FeatureMatrix x, string column)
+    /// <param name="first">The place of the first of these rows among all rows.</param>
+    public static FeatureRows Check(FeatureMatrix x, string column, int first = 0)
     {
         if (x.Rows == 0)
             throw new InvalidOperationException($"There are no rows to cluster: column '{column}' is empty.");
@@ -29,7 +30,7 @@ internal sealed class FeatureRows
         if (!TensorPrimitives.IsFiniteAll<float>(x.Values))
         {
             int bad = Array.FindIndex(x.Values, v => !float.IsFinite(v));
-            throw NotFinite(column, bad / x.Width, x.Values[bad]);
+            throw NotFinite(column, first + bad / x.Width, x.Values[bad]);
         }
         if (x.Values.Length > Array.MaxLength / 2)
             throw new InvalidOperationException($"Column '{column}' has {x.Rows} rows of {x.Width} values, which is more than fits in memory at once. Train on a part of the rows.");

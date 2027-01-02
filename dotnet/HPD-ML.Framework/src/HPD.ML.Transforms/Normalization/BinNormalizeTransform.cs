@@ -94,33 +94,56 @@ public sealed class BinNormalizeLearner : ILearner, IRequiresColumns
     {
         input.RefuseInitialModel(this);
 
-        using var room = new AllRows("Quantile binning (ILearner.BinNormalize)");
-        List<float>[]? sorted = null;
-        foreach (var values in ColumnNormalizer.ReadTrainingRows(input.TrainData, _columnName, ct))
+        using var read = new Reread(input.TrainData, [_columnName], ct);
+        int? width = null;
+        long rows = 0;
+        bool first = true;
+        using var ranks = Ranks.Find("Quantile binning (ILearner.BinNormalize)", sink =>
         {
-            sorted ??= [.. values.Select(_ => new List<float>())];
-            room.Add(values.Length * 2L * sizeof(float)); // a list grows by doubling
-            for (int i = 0; i < values.Length; i++)
-                if (!float.IsNaN(values[i])) sorted[i].Add(values[i]);
-        }
-
-        var edges = Array.ConvertAll(sorted!, values =>
-        {
-            ct.ThrowIfCancellationRequested();
-            values.Sort();
-            var quantiles = new float[_numBins - 1];
-            for (int i = 0; i < quantiles.Length && values.Count > 0; i++)
+            read.Each(batch =>
             {
-                int idx = (int)((i + 1.0) / _numBins * values.Count);
-                quantiles[i] = values[Math.Min(idx, values.Count - 1)];
-            }
-            return quantiles;
-        });
+                var matrix = ColumnNormalizer.ReadTrainingBatch(batch, _columnName, ref width);
+                if (matrix.Rows == 0)
+                    return;
+                if (first)
+                    rows += matrix.Rows;
+                sink.Begin(matrix.Width);
+                var there = new float[matrix.Rows];
+                for (int i = 0; i < matrix.Width; i++)
+                {
+                    int count = 0;
+                    for (int row = 0; row < matrix.Rows; row++)
+                        if (matrix.Values[row * matrix.Width + i] is var value && !float.IsNaN(value))
+                            there[count++] = value;
+                    sink.Add(i, there.AsSpan(0, count));
+                }
+            });
+            first = false;
+            if (width is null)
+                throw ColumnNormalizer.NoRows(_columnName);
+        }, (_, count) =>
+        {
+            var places = new long[count == 0 ? 0 : _numBins - 1];
+            for (int i = 0; i < places.Length; i++)
+                places[i] = Math.Min((long)((i + 1.0) / _numBins * count), count - 1);
+            return places;
+        }, ct: ct);
+
+        var edges = new float[width!.Value][];
+        for (int i = 0; i < edges.Length; i++)
+            edges[i] = ranks.Count(i) == 0 ? new float[_numBins - 1] : ranks.Of(i);
 
         var transform = new BinNormalizeTransform(_columnName, edges, _outputColumnName);
-        return new Model(transform, new BinParameters(edges), input.TrainData.Schema);
+        return new Model(transform, new BinParameters(edges) { Rows = rows, Passes = ranks.Passes }, input.TrainData.Schema);
     }
 }
 
 /// <summary>The bin edges of each element of the column; a scalar column has one list.</summary>
-public sealed record BinParameters(float[][] Edges) : ILearnedParameters;
+public sealed record BinParameters(float[][] Edges) : ILearnedParameters
+{
+    /// <summary>The training rows that the edges were found in; 0 in a model that was loaded, as it is not saved.</summary>
+    public long Rows { get; init; }
+
+    /// <summary>How many times they were read; more than once where they did not fit in memory.</summary>
+    public int Passes { get; init; }
+}

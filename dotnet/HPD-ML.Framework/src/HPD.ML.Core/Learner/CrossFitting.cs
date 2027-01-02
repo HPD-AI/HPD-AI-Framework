@@ -261,8 +261,13 @@ internal static class CrossFitting
         return rows * (8 * values + 64);
     }
 
+    /// <summary>What tests give as the free memory, so that what they prove does not depend on the machine's.</summary>
+    internal static readonly AsyncLocal<long?> FreeMemoryInTests = new();
+
     private static long FreeMemory()
     {
+        if (FreeMemoryInTests.Value is { } given)
+            return given;
         var memory = GC.GetGCMemoryInfo();
         if (memory.TotalAvailableMemoryBytes == 0) // nothing was collected yet
         {

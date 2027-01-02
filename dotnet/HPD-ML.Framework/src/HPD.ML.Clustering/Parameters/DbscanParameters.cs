@@ -52,6 +52,12 @@ public sealed class DbscanParameters : ILearnedParameters
     /// <summary>The rows that the model was fitted on.</summary>
     public int TrainingRowCount { get; }
 
+    /// <summary>
+    /// How many times the training data was read: more than once where it did not fit in memory. 0 in a model that was
+    /// loaded, as it is not saved.
+    /// </summary>
+    public int Passes { get; init; }
+
     /// <summary>The numbers in a row.</summary>
     public int FeatureCount { get; }
 

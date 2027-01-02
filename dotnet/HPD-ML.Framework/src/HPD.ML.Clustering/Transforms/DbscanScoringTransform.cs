@@ -10,8 +10,9 @@ using HPD.ML.Core;
 /// </summary>
 public sealed class DbscanScoringTransform : ITransform, IRequiresColumns
 {
-    private static readonly DataField[] Added =
-        [new("PredictedLabel", DataType.UInt32, AnnotationSet.Empty.With(ColumnRoles.NoiseLabel, 0))];
+    internal static readonly DataField Label =
+        new("PredictedLabel", DataType.UInt32, AnnotationSet.Empty.With(ColumnRoles.NoiseLabel, 0));
+    private static readonly DataField[] Added = [Label];
 
     public DbscanParameters Parameters { get; }
     public string FeatureColumn { get; }
