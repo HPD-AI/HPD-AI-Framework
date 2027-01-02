@@ -59,12 +59,19 @@ public sealed class WorkflowRun
     /// </summary>
     public Task<WorkflowRunResult> Completion { get; }
 
-    /// <summary>A run whose body says when it has started.</summary>
+    /// <summary>
+    /// A run whose body says when it has started. It keeps the limits of the run whose function starts it, also when that function does not wait.
+    /// </summary>
     internal static WorkflowRun Deferred(
         Func<TaskCompletionSource<WorkflowRunStart>, Task<WorkflowRunResult>> body)
     {
         var started = new TaskCompletionSource<WorkflowRunStart>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var completion = Task.Run(() => body(started), CancellationToken.None);
+        var limits = RunLimits.Current;
+        var completion = Task.Run(async () =>
+        {
+            using (RunLimits.Enter(limits))
+                return await body(started).ConfigureAwait(false);
+        }, CancellationToken.None);
         _ = completion.ContinueWith(
             task =>
             {

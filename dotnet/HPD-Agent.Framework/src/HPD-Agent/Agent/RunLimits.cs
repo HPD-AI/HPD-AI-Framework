@@ -39,7 +39,38 @@ internal sealed record RunLimits(AgentSecuritySettings? Security, EnvironmentSet
     /// Makes the limits of <paramref name="run"/> current until the result is disposed. After that they are gone also for whatever still runs
     /// from there: a loop that a function happened to start for the whole application must not keep the limits of that one run.
     /// </summary>
-    internal static IDisposable Enter(AgentRunConfig? run) => new Scope(Of(run));
+    internal static IDisposable Enter(AgentRunConfig? run) => Enter(Of(run));
+
+    /// <summary>Makes <paramref name="limits"/> current until the result is disposed, for work that goes on after the function that started it.</summary>
+    internal static IDisposable Enter(RunLimits? limits) => new Scope(limits);
+
+    /// <summary>What these limits and <paramref name="other"/> both allow. The place stays this one's, when it has one.</summary>
+    internal RunLimits And(RunLimits? other)
+    {
+        if (other is null)
+            return this;
+        var environment = new AgentRunConfig { Environment = Environment };
+        RunSections.Compose(environment, new AgentRunConfig { Environment = other.Environment });
+        return new RunLimits(
+            Both(Security, other.Security), environment.Environment, Place ?? other.Place, Continues && other.Continues, EvaluationOff || other.EvaluationOff);
+    }
+
+    // Only what is written counts: what neither says is left to the agent that gets the limits.
+    private static AgentSecuritySettings? Both(AgentSecuritySettings? one, AgentSecuritySettings? other)
+    {
+        if (one is null || other is null)
+            return one ?? other;
+        var result = one;
+        if (Settings.IsSet(other, "approval") && (other.Approval == AgentApprovalPolicy.ReviewProtectedActions || !Settings.IsSet(one, "approval")))
+            result = result with { Approval = other.Approval };
+        if (other.Sandbox.Escape > one.Sandbox.Escape)
+            result = result with { Sandbox = result.Sandbox with { Escape = other.Sandbox.Escape } };
+        if (!Settings.IsSet(one, "permissionOverrides"))
+            return Settings.IsSet(other, "permissionOverrides") ? result with { PermissionOverrides = other.PermissionOverrides } : result;
+        if (Settings.IsSet(other, "permissionOverrides") && Missing(one.PermissionOverrides, other.PermissionOverrides) is { Length: > 0 } missing)
+            result = result with { PermissionOverrides = [.. one.PermissionOverrides, .. missing] };
+        return result;
+    }
 
     /// <summary>
     /// Takes away from <paramref name="run"/> what these limits do not allow. What the run says itself still holds where it is stricter, and

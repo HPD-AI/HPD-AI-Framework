@@ -46,6 +46,7 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
         string workflowId,
         string input,
         WorkflowQueueOptions options,
+        RunLimits? limits,
         CancellationToken cancellationToken)
     {
         var context = _context ?? throw new InvalidOperationException("The runtime is not built.");
@@ -89,7 +90,7 @@ internal sealed partial class WorkflowFeature : IWorkflowJobRunner
                 {
                     WorkflowId = workflowId,
                     RunConfigs = data,
-                    EvaluationOff = RunLimits.Current?.EvaluationOff == true
+                    Limits = limits
                 },
                 cancellationToken).ConfigureAwait(false);
             var ticket = await queue.EnqueueAsync(

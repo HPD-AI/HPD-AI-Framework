@@ -141,6 +141,39 @@ public sealed class RunLimitsTests
         Assert.Null(RunLimits.Of([turn with { Security = run.Security }], "another run"));
     }
 
+    [Fact]
+    public void TwoLimits_TogetherAllowOnlyWhatBothDo_WhicheverComesFirst()
+    {
+        // Review and ask are what an agent has when it says nothing; here they are said, so they must not get lost.
+        var one = RunLimits.Of(new AgentRunConfig
+        {
+            Security = Security(Decide("Write", true), Decide("Send", false)) with { Approval = AgentApprovalPolicy.ReviewProtectedActions },
+            Environment = new() { Files = AgentFileAccess.ReadOnly }
+        })!;
+        var other = RunLimits.Of(new AgentRunConfig
+        {
+            Security = Security(Decide("Send", true)) with { Approval = AgentApprovalPolicy.AutoApprove, Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } },
+            Environment = new() { Commands = false },
+            Evaluations = new Evaluation(off: true)
+        })!;
+
+        foreach (var both in new[] { one.And(other), other.And(one) })
+        {
+            var run = new AgentRunConfig();
+            both.ApplyTo(run, new() { Approval = AgentApprovalPolicy.AutoApprove });
+            Assert.Equal((AgentApprovalPolicy.ReviewProtectedActions, AgentSandboxEscapePolicy.Deny), (run.Security!.Approval, run.Security.Sandbox.Escape));
+            Assert.True(Requires(run.Security, "Write"));
+            Assert.True(Requires(run.Security, "Send"));
+            Assert.Equal((AgentFileAccess.ReadOnly, false), (run.Environment!.Files, run.Environment.Commands));
+            Assert.True(run.EvaluationOff);
+        }
+
+        var empty = RunLimits.Of(new AgentRunConfig { Security = new() { Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } } })!;
+        Assert.Equal(one.Security!.PermissionOverrides.AsEnumerable(), empty.And(one).Security!.PermissionOverrides);
+        Assert.Equal(one.Security.PermissionOverrides.AsEnumerable(), one.And(empty).Security!.PermissionOverrides);
+        Assert.Same(one, one.And(null));
+    }
+
     private sealed class Evaluation(bool off) : IAgentRunEvaluationConfig
     {
         public bool IsOff => off;
