@@ -9,7 +9,7 @@ internal sealed class Side
     /// <param name="factorCount">The factors of each one.</param>
     /// <param name="ridge">How strongly the numbers of each one are kept small.</param>
     /// <param name="hasBias">True if each one also has a bias.</param>
-    public Side(Pairs pairs, int factorCount, double[] ridge, bool hasBias)
+    public Side(IPairRows pairs, int factorCount, double[] ridge, bool hasBias)
     {
         (Pairs, FactorCount, Ridge, _hasBias) = (pairs, factorCount, ridge, hasBias);
         Width = factorCount + (hasBias ? 1 : 0);
@@ -19,7 +19,7 @@ internal sealed class Side
         Numbers = new double[pairs.Count * Width];
     }
 
-    public Pairs Pairs { get; }
+    public IPairRows Pairs { get; }
     public int Count => Pairs.Count;
     public int FactorCount { get; }
     public double[] Ridge { get; }

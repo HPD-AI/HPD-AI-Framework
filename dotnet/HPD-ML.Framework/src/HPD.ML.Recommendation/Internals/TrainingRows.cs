@@ -21,34 +21,50 @@ internal static class TrainingRows
     }
 
     /// <summary>
-    /// The columns in memory. An error tells if one is missing or of a wrong type, or if there are no rows.
+    /// The batches of the columns, in their order. An error tells at once if one is missing or of a wrong type, and at the
+    /// end if there are no rows.
     /// </summary>
-    public static Table Read(
-        IDataHandle data, IEnumerable<ColumnRequirement> columns, string kind, CancellationToken ct)
+    /// <remarks>Each comes with the number of rows before it.</remarks>
+    public static IEnumerable<(ColumnBatch Batch, long Before)> Read(
+        IDataHandle data, IReadOnlyList<ColumnRequirement> columns, string kind, CancellationToken ct)
     {
         foreach (var column in columns)
             if (column.FindProblem(data.Schema) is { } problem)
                 throw new InvalidOperationException($"The {kind} data cannot be used: {problem}");
-        var rows = data.ToTable(new() { Columns = [.. columns.Select(c => c.Name)] }, ct);
-        return rows.RowCount > 0 ? rows : throw new InvalidOperationException($"The {kind} data has no rows.");
+        return Batches(data, columns, kind, ct);
+    }
+
+    private static IEnumerable<(ColumnBatch Batch, long Before)> Batches(
+        IDataHandle data, IReadOnlyList<ColumnRequirement> columns, string kind, CancellationToken ct)
+    {
+        long before = 0;
+        foreach (var batch in data.Batches(new() { Columns = [.. columns.Select(c => c.Name)] }, ct))
+            using (batch)
+            {
+                yield return (batch, before);
+                before += batch.Rows;
+            }
+        if (before == 0)
+            throw new InvalidOperationException($"The {kind} data has no rows.");
     }
 
     /// <summary>A column of finite numbers.</summary>
-    /// <param name="rows">The rows.</param>
+    /// <param name="batch">The rows.</param>
+    /// <param name="before">The number of rows before these.</param>
     /// <param name="column">The column.</param>
     /// <param name="advice">What to do if a number is missing.</param>
-    public static double[] Numbers(Table rows, string column, string advice)
+    public static double[] Numbers(ColumnBatch batch, long before, string column, string advice)
     {
         // A missing number is NaN here, and NaN itself is missing too: neither says anything.
-        var numbers = rows.ReadDoubles(column, MissingNumbers.NaN);
+        var numbers = batch.ReadDoubles(column, MissingNumbers.NaN);
         for (int i = 0; i < numbers.Length; i++)
         {
             if (double.IsNaN(numbers[i]))
-                throw new InvalidOperationException($"Row {i} of '{column}' is missing. {advice}");
+                throw new InvalidOperationException($"Row {before + i} of '{column}' is missing. {advice}");
             if (!double.IsFinite(numbers[i]))
-                throw new InvalidOperationException($"Row {i} of '{column}' is infinite. Drop such rows first.");
+                throw new InvalidOperationException($"Row {before + i} of '{column}' is infinite. Drop such rows first.");
             if (Math.Abs(numbers[i]) > float.MaxValue)
-                throw new InvalidOperationException($"Row {i} of '{column}' is {numbers[i]:G3}, which is too large for a score, which is a float. Divide the column first.");
+                throw new InvalidOperationException($"Row {before + i} of '{column}' is {numbers[i]:G3}, which is too large for a score, which is a float. Divide the column first.");
         }
         return numbers;
     }

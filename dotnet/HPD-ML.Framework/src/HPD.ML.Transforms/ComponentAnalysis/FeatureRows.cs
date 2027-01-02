@@ -4,8 +4,8 @@ using HPD.ML.Abstractions;
 using HPD.ML.Core;
 
 /// <summary>
-/// The values of a column. One number per row counts as a vector of length 1. They are in memory, or, for a learner that
-/// only needs them one after another, read again from its training data.
+/// The values of a column. One number per row counts as a vector of length 1. They are in memory, or read again from the
+/// training data for every pass over them.
 /// </summary>
 internal sealed class FeatureRows
 {
@@ -28,9 +28,27 @@ internal sealed class FeatureRows
     /// <summary>Only where they are held.</summary>
     public ReadOnlySpan<float> this[int row] => _values![row];
 
-    /// <summary>All values, for a way of solving that needs every row at once.</summary>
-    /// <exception cref="MemoryBudgetException">They do not fit the memory budget.</exception>
-    public void NeedAll() => _training?.All("PCA of rows that are not held");
+    /// <summary>The most rows that are kept together where they are read again.</summary>
+    public int RowsAtHand => (int)Math.Clamp(AllRows.Most(BatchPool.Shared) / 8 / (Length * (long)sizeof(float)), 1, int.MaxValue);
+
+    /// <summary>
+    /// All rows in their order, in parts of the asked sizes: <c>Values</c> holds the part from its row <c>At</c> on, which
+    /// is row <c>First</c> of all. A part lasts until the next one.
+    /// </summary>
+    public IEnumerable<(float[] Values, int At, int First, int Count)> Parts(Func<int, int> sizeAt)
+    {
+        if (!IsHeld)
+        {
+            foreach (var (values, first, count) in Chunks(sizeAt))
+                yield return (values, 0, first, count);
+            yield break;
+        }
+        for (int first = 0, count; first < Count; first += count)
+        {
+            count = sizeAt(first);
+            yield return (Values, first, first, count);
+        }
+    }
 
     /// <summary>
     /// The rows from <paramref name="from"/> on, one chunk after another. Where they are read again, they are asked for

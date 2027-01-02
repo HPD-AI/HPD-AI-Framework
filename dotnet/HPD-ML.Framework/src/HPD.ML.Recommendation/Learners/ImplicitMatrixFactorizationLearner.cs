@@ -84,65 +84,196 @@ public sealed class ImplicitMatrixFactorizationLearner : IFoldAware, IRequiresCo
         if (_amountColumn is not null)
             input.RefuseLabelNamedLikeOutput(this, _amountColumn);
 
-        var rows = TrainingRows.Read(input.TrainData, Columns, "training", ct);
-        var (amounts, none) = Amounts(rows);
-        var (userIds, userPlaces) = IdList.Collect(rows, _userColumn, none);
-        var (itemIds, itemPlaces) = IdList.Collect(rows, _itemColumn, none);
-        if (none is not null)
+        var batches = TrainingRows.Read(input.TrainData, Columns, "training", ct);
+        var userIds = IdList.For(input.TrainData.Schema, _userColumn);
+        var itemIds = IdList.For(input.TrainData.Schema, _itemColumn);
+        using var rows = new Interactions();
+        double most = 0;
+        foreach (var (batch, before) in batches)
         {
-            userPlaces = [.. userPlaces.Where(p => p >= 0)];
-            itemPlaces = [.. itemPlaces.Where(p => p >= 0)];
-            amounts = [.. amounts.Where(a => a > 0)];
+            var (amounts, none) = Amounts(batch, before);
+            int[] who = userIds.Add(batch, _userColumn, none), what = itemIds.Add(batch, _itemColumn, none);
+            if (none is not null)
+            {
+                who = [.. who.Where(p => p >= 0)];
+                what = [.. what.Where(p => p >= 0)];
+                amounts = [.. amounts.Where(a => a > 0)];
+            }
+            if (amounts.Length > 0)
+                most = Math.Max(most, amounts.Max());
+            rows.Add(new(who, what, amounts, amounts.Length));
         }
+        if (rows.Count == 0)
+            throw new InvalidOperationException($"Every row of '{_amountColumn}' is 0, so there is nothing to learn from.");
 
-        // The average is over pairs, so that it is the weight of a usual pair and not of a usual row.
-        double most = amounts.Max();
-        var pairs = Pairs.ByUser(userPlaces, userIds.Count, itemPlaces, itemIds.Count,
-            Array.ConvertAll(amounts, a => (float)(a / most))).AddUp();
-        double toWeight = _options.ConfidenceWeight / pairs.Values.Average(v => (double)v);
-        pairs = pairs with { Values = Array.ConvertAll(pairs.Values, v => (float)Math.Clamp(v * toWeight, 1e-9, 1e30)) };
-
-        Side Start(Pairs rows, int others) => new(rows, _options.Factors, Ridge(rows, others), hasBias: false);
-        Side users = Start(pairs, itemIds.Count), items = Start(pairs.Turn(itemIds.Count), userIds.Count);
+        using var training = rows.IsHeld
+            ? Held(rows, most, userIds.Count, itemIds.Count, ct)
+            : Sorted(rows, most, userIds.Count, itemIds.Count, ct);
+        var (users, items) = (training.Users, training.Items);
+        int count = training.SeenItems.Length;
         Factorization.Run(users, items, _options.Iterations, _options.ConvergenceTolerance,
             SeededRandom.Create(_options.Seed ?? input.Environment?.Seed), AlternatingLeastSquares.SolveChoices, ct,
             (round, loss, _) =>
             {
-                _progress.OnNext(new ProgressEvent { Epoch = round, MetricName = "Loss", MetricValue = loss / pairs.Others.Length });
+                _progress.OnNext(new ProgressEvent { Epoch = round, MetricName = "Loss", MetricValue = loss / count });
                 return true;
             });
 
         var parameters = new ImplicitMatrixFactorizationParameters(
-            userIds, itemIds, _options.Factors, users.Factors(1), items.Factors(1), pairs.Starts, pairs.Others);
+            userIds, itemIds, _options.Factors, users.Factors(1), items.Factors(1), training.SeenStarts, training.SeenItems);
         _progress.OnCompleted();
         return new Model(new RecommendationScoringTransform(parameters, _userColumn, _itemColumn), parameters, input.TrainData.Schema);
     }
 
+    private TrainingPairs Held(Interactions rows, double most, int userCount, int itemCount, CancellationToken ct)
+    {
+        var all = rows.Blocks(ct).Single();
+
+        // The average is over pairs, so that it is the weight of a usual pair and not of a usual row.
+        var pairs = Pairs.ByUser(all.Users, userCount, all.Items, itemCount,
+            Array.ConvertAll(all.Values, a => (float)(a / most))).AddUp();
+        double toWeight = _options.ConfidenceWeight / pairs.Values.Average(v => (double)v);
+        pairs = pairs with { Values = Array.ConvertAll(pairs.Values, v => Weight(v, toWeight)) };
+
+        Side Start(Pairs rows, int others) => new(rows, _options.Factors, Ridge(rows, others), hasBias: false);
+        return new(Start(pairs, itemCount), Start(pairs.Turn(itemCount), userCount), pairs.Starts, pairs.Others);
+    }
+
+    private static float Weight(double value, double toWeight) => (float)Math.Clamp(value * toWeight, 1e-9, 1e30);
+
+    /// <summary>The same from disk: the rows of one pair are added up in the sorted rows, and those are then read in every round.</summary>
+    private TrainingPairs Sorted(Interactions rows, double most, int userCount, int itemCount, CancellationToken ct)
+    {
+        var disposables = new List<IDisposable>();
+        try
+        {
+            var pairs = new SpillTable(new DataSchema(
+                [Interactions.Schema[0], Interactions.Schema[1], new DataField("Value", DataType.Float32)]));
+            disposables.Add(pairs);
+            var memory = BatchPool.Shared.Reserve();
+            disposables.Add(memory);
+            TrainingPairs.Room(memory, userCount, itemCount, _options.Factors);
+            var userStarts = new int[userCount + 1];
+            var itemStarts = new int[itemCount + 1];
+            double total = 0;
+            int count = 0;
+
+            var (users, items, values) = (new int[4096], new int[4096], new float[4096]);
+            int waiting = 0, user = -1, item = -1;
+            double sum = 0;
+            foreach (var batch in rows.Table.Sort("User", "Item").Batches(ct: ct))
+                using (batch)
+                {
+                    var who = batch.Column<int>("User").Values;
+                    var what = batch.Column<int>("Item").Values;
+                    var amounts = batch.Column<double>("Value").Values;
+                    for (int row = 0; row < batch.Rows; row++)
+                    {
+                        if (who[row] != user || what[row] != item)
+                        {
+                            Put();
+                            (user, item, sum) = (who[row], what[row], 0);
+                        }
+                        sum += (float)(amounts[row] / most);
+                    }
+                }
+            Put();
+            Write();
+
+            void Put()
+            {
+                if (user < 0)
+                    return;
+                float value = (float)sum;
+                (users[waiting], items[waiting], values[waiting]) = (user, item, value);
+                userStarts[user + 1]++;
+                itemStarts[item + 1]++;
+                total += value;
+                count++;
+                if (++waiting == users.Length)
+                    Write();
+            }
+
+            void Write()
+            {
+                if (waiting == 0)
+                    return;
+                pairs.Add(new(pairs.Schema,
+                [
+                    ColumnData.From<int>(users.AsSpan(0, waiting), pool: BatchPool.Shared),
+                    ColumnData.From<int>(items.AsSpan(0, waiting), pool: BatchPool.Shared),
+                    ColumnData.From<float>(values.AsSpan(0, waiting), pool: BatchPool.Shared)
+                ], waiting));
+                waiting = 0;
+            }
+
+            double toWeight = _options.ConfidenceWeight / (total / count);
+            // What the ridge grows with: each one's weights, in the order of its rows, on top of the count of all others.
+            var userWeights = new double[userCount];
+            var itemWeights = new double[itemCount];
+            userWeights.AsSpan().Fill(itemCount);
+            itemWeights.AsSpan().Fill(userCount);
+            memory.Grow(count * (long)sizeof(int));
+            var seen = new int[count];
+            int at = 0;
+            foreach (var batch in pairs.Batches(ct: ct))
+                using (batch)
+                {
+                    var who = batch.Column<int>("User").Values;
+                    var what = batch.Column<int>("Item").Values;
+                    var added = batch.Column<float>("Value").Values;
+                    for (int row = 0; row < batch.Rows; row++)
+                    {
+                        seen[at++] = what[row];
+                        double weight = Weight(added[row], toWeight);
+                        userWeights[who[row]] += weight;
+                        itemWeights[what[row]] += weight;
+                    }
+                }
+
+            Side Start(IDataHandle sorted, int[] starts, string other, double[] weights)
+            {
+                for (int one = 1; one < starts.Length; one++)
+                    starts[one] += starts[one - 1];
+                var byOne = new SortedPairs(sorted, starts, other, v => Weight(v, toWeight));
+                disposables.Add(byOne);
+                return new(byOne, _options.Factors,
+                    Array.ConvertAll(weights, w => _options.L2Regularization * Math.Sqrt(w)), hasBias: false);
+            }
+
+            return new(
+                Start(pairs, userStarts, "Item", userWeights), Start(pairs.Sort("Item"), itemStarts, "User", itemWeights),
+                userStarts, seen, disposables);
+        }
+        catch
+        {
+            foreach (var disposable in disposables)
+                disposable.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>
-    /// The amount of each row, and which rows are 0, or null if none is. Someone who did something 0 times did not do it,
-    /// so such a row is like one that is not there.
+    /// The amount of each row of a batch, and which rows are 0, or null if none is. Someone who did something 0 times did
+    /// not do it, so such a row is like one that is not there.
     /// </summary>
-    private (double[] Amounts, bool[]? None) Amounts(Table rows)
+    private (double[] Amounts, bool[]? None) Amounts(ColumnBatch batch, long before)
     {
         if (_amountColumn is null)
         {
-            var ones = new double[checked((int)rows.RowCount!.Value)];
+            var ones = new double[batch.Rows];
             Array.Fill(ones, 1);
             return (ones, null);
         }
 
-        var amounts = TrainingRows.Numbers(rows, _amountColumn,
+        var amounts = TrainingRows.Numbers(batch, before, _amountColumn,
             $"Drop such rows before Fit: ITransform.DropMissing(\"{_amountColumn}\").Apply(data).");
         int negative = Array.FindIndex(amounts, a => a < 0);
         if (negative >= 0)
             throw new InvalidOperationException(
-                $"Row {negative} of '{_amountColumn}' is {amounts[negative]}, but an amount says how often or how long, so it cannot be negative. " +
+                $"Row {before + negative} of '{_amountColumn}' is {amounts[negative]}, but an amount says how often or how long, so it cannot be negative. " +
                 "For ratings that can be bad, use ILearner.MatrixFactorization.");
-        if (!amounts.Contains(0))
-            return (amounts, null);
-        return amounts.Any(a => a > 0)
-            ? (amounts, Array.ConvertAll(amounts, a => a == 0))
-            : throw new InvalidOperationException($"Every row of '{_amountColumn}' is 0, so there is nothing to learn from.");
+        return (amounts, amounts.Contains(0) ? Array.ConvertAll(amounts, a => a == 0) : null);
     }
 
     /// <summary>
