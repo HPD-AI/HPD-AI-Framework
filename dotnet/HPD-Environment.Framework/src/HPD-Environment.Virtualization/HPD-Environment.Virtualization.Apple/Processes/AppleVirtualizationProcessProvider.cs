@@ -59,27 +59,29 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         IProcessOutputSink? output = null,
         CancellationToken cancellationToken = default)
     {
-        AppleVirtualizationProcessInvocationHandle handle = await StartUnlimitedAsync(spec, cancellationToken).ConfigureAwait(false);
+        // Output that nobody gets piece by piece is read from here on, for the result. The guest keeps only the end of what nobody asks for.
+        bool read = output is not null || !(spec.Io.StandardOutput.Stream || spec.Io.StandardError.Stream);
+        AppleVirtualizationProcessInvocationHandle handle = await StartUnlimitedAsync(spec, cancellationToken, read).ConfigureAwait(false);
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle.Handle);
         if (!_processes.TryGetValue(entry.Resource.Id.Value, out GuestProcess? process))
             return handle;
-        if (output is not null && !IsTerminal(entry.Status))
+        if (read && !IsTerminal(entry.Status))
             process.Delivery = DeliverAsync(entry, process, output);
         if (spec.Policy.Timeout is { } timeout)
             _ = EndAfterAsync(handle.Handle, process, timeout);
         return handle;
     }
 
-    /// <summary>Gives the output to the one who asked for it at the start. The process has to wait while that one does.</summary>
+    /// <summary>Gives the output to the one who asked for it at the start, or only notes it for the result. The process has to wait while that one does.</summary>
     private async Task DeliverAsync(
-        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, IProcessOutputSink output)
+        AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry, GuestProcess process, IProcessOutputSink? output)
     {
         await Task.Yield();
         try
         {
             await foreach (ProcessOutputChunk chunk in ReadAsync(entry, process, CancellationToken.None).ConfigureAwait(false))
             {
-                if (ShouldStream(process.Spec.Io, chunk.Stream))
+                if (output is not null && ShouldStream(process.Spec.Io, chunk.Stream))
                     await output.OnOutputAsync(chunk, CancellationToken.None).ConfigureAwait(false);
             }
         }
@@ -128,7 +130,7 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                     StandardError = new ProcessOutputSpec { Stream = true },
                 },
             },
-            cancellationToken, new ConnectToSandbox { Sandbox = lookup.Entry.Resource.Id.Value, Port = port }).ConfigureAwait(false);
+            cancellationToken, connection: new ConnectToSandbox { Sandbox = lookup.Entry.Resource.Id.Value, Port = port }).ConfigureAwait(false);
         AppleVirtualizationLedgerEntry<ProcessInvocation, ProcessInvocationStatus> entry = ResolveProcess(handle.Handle);
         if (entry.Status.ProcessPhase == ProcessInvocationPhase.Failed)
             throw SandboxPorts.NothingAnswers(port, reason: entry.Status.Diagnostics.LastOrDefault()?.Message);
@@ -198,9 +200,10 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
     }
 
     /// <summary>Starts a process without keeping it to its time.</summary>
+    /// <param name="read">Somebody reads its output from the start to the end. So the guest loses nothing of it, and the process waits for the reader.</param>
     /// <param name="connection">What the program that reaches into sandboxes is asked for instead of the command.</param>
     private async ValueTask<AppleVirtualizationProcessInvocationHandle> StartUnlimitedAsync(
-        ProcessInvocationSpec spec, CancellationToken cancellationToken, ConnectToSandbox? connection = null)
+        ProcessInvocationSpec spec, CancellationToken cancellationToken, bool read = false, ConnectToSandbox? connection = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
@@ -277,7 +280,13 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                         : new ProcessCommandSpec { FileName = SandboxPrograms.Run, Arguments = [socket!], WorkingDirectory = "/" },
                     Identity = spec.Identity,
                     Limits = spec.Limits,
-                    Io = sandbox is null ? spec.Io : spec.Io with { StandardInput = new ProcessInputSpec { Kind = ProcessInputKind.Stream } },
+                    Io = spec.Io with
+                    {
+                        StandardInput = sandbox is null ? spec.Io.StandardInput : new ProcessInputSpec { Kind = ProcessInputKind.Stream },
+                        // What the guest takes it for: somebody may read it, or may not.
+                        StandardOutput = spec.Io.StandardOutput with { Stream = !read },
+                        StandardError = spec.Io.StandardError with { Stream = !read },
+                    },
                     Policy = spec.Policy,
                     Isolation = sandbox is null ? spec.Isolation : ProcessIsolationPolicy.Default,
                     HoldOutput = true,
@@ -406,7 +415,7 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
         AppleVirtualizationProcessInvocationHandle? handle = null;
         try
         {
-            handle = await StartUnlimitedAsync(spec, cancellationToken).ConfigureAwait(false);
+            handle = await StartUnlimitedAsync(spec, cancellationToken, read: true).ConfigureAwait(false);
 
             if (TryGetStoredResult(handle.Handle, out ProcessInvocationResult? stored))
             {
@@ -456,6 +465,11 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
                 LastTransitionAt = DateTimeOffset.UtcNow,
             });
             return result;
+        }
+        finally
+        {
+            if (handle is not null)
+                await handle.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -595,6 +609,9 @@ public sealed class AppleVirtualizationProcessProvider : IProcessProvider, IReta
 
         if (guestProcess.Delivery is { } delivery)
         {
+            // It may pause, because nothing came for a while.
+            if (guestProcess.Wrote.CurrentCount == 0)
+                guestProcess.Wrote.Release();
             try { await delivery.WaitAsync(guestProcess.Spec.Policy.OutputDrainTimeout, cancellationToken).ConfigureAwait(false); }
             catch (TimeoutException)
             {

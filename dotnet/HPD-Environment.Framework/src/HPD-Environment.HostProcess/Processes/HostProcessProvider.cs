@@ -636,7 +636,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
             WindowsSandboxWorkspace.ResolveDirectory(root, Path.GetDirectoryName(candidate));
             string? resolved = FindExecutable(candidate);
             if (resolved is null)
-                throw new FileNotFoundException("The relative executable was not found.", candidate);
+                throw new FileNotFoundException($"'{name}' was not found.", candidate);
             if ((File.GetAttributes(resolved) & FileAttributes.ReparsePoint) != 0)
                 throw new UnauthorizedAccessException("Relative executables must not be reparse points.");
             return resolved;
@@ -652,7 +652,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 return executable;
         }
 
-        throw new FileNotFoundException("The executable was not found in the Windows system directory or sandbox PATH.", name);
+        throw new FileNotFoundException($"'{name}' was not found in the Windows system directory or the PATH of the sandbox.", name);
 
         static string? FindExecutable(string candidate)
         {

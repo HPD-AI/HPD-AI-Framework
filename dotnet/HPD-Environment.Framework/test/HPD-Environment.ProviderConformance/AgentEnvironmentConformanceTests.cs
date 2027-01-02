@@ -451,6 +451,8 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         string large = new('x', 5_000_000);
         await File.WriteAllTextAsync(Path.Combine(Project, "large.txt"), large);
         Assert.True(large == await environment.ReadTextAsync("large.txt"));
+        Assert.Equal(5_000_000, (await environment.Files!.Store.ReadBytesAsync(environment.ResolvePath("large.txt"), new() { MaxBytes = 6_000_000 }))!.Content.Length);
+        Assert.Equal(1, (await environment.Files.Store.ReadTextAsync(environment.ResolvePath("large.txt"), new()))!.TotalLines);
 
         // Somebody else was faster.
         await Assert.ThrowsAsync<IOException>(async () => await environment.EditTextAsync("code.txt", text =>
@@ -462,6 +464,11 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
 
         var list = await environment.ListAsync("new");
         Assert.Equal("new/deep", Assert.Single(list.Entries).Path.RelativePath);
+        var part = await environment.Files.Store.ReadBytesAsync(environment.ResolvePath("new/deep/text.txt"), new() { Offset = 5, MaxBytes = 4 });
+        Assert.Equal(("zwei", true), (Encoding.UTF8.GetString(part!.Content.Span), part.Truncated));
+        // Where it is root who makes a folder, the test could not delete it.
+        foreach (string made in (string[])["new/deep/text.txt", "new/deep", "new"])
+            Assert.Equal(EnvironmentMutationOutcome.Succeeded, (await environment.Files.Store.DeleteAsync(environment.ResolvePath(made), new())).Outcome);
         await environment.WriteTextAsync("find.txt", "a.b\naxb\n");
         Assert.Equal(1, Assert.Single((await environment.SearchAsync("a.b")).Results).Line);
 

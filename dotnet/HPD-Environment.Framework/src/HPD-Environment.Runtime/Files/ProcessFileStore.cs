@@ -133,7 +133,8 @@ internal sealed class ProcessFileStore
                 // Reading stdin works for GNU, busybox, and BSD base64; only GNU and busybox take a file operand.
                 $"base64 < {Quote(target)}",
                 standardInput: null,
-                cancellationToken)
+                cancellationToken,
+                info.Version.Size.Value)
             .ConfigureAwait(false);
         byte[] source = Convert.FromBase64String(
             Encoding.ASCII.GetString(output));
@@ -181,12 +182,14 @@ internal sealed class ProcessFileStore
             RejectSymlinkScript(target) +
             SizeShellFunction("length", target) +
             $"printf '%s\\n' \"$length\"; " +
-            $"dd if={Quote(target)} bs=1 skip={options.Offset.ToString(CultureInfo.InvariantCulture)} " +
-            $"count={options.MaxBytes.ToString(CultureInfo.InvariantCulture)} 2>/dev/null | base64";
+            // From the offset on, which both count from one, and no more than asked for.
+            $"tail -c +{(options.Offset + 1).ToString(CultureInfo.InvariantCulture)} {Quote(target)} 2>/dev/null | " +
+            $"head -c {options.MaxBytes.ToString(CultureInfo.InvariantCulture)} | base64";
         byte[] output = await CaptureAsync(
             script,
             standardInput: null,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            Math.Min(options.MaxBytes, info.Version.Size.Value)).ConfigureAwait(false);
         int newline = Array.IndexOf(output, (byte)'\n');
         if (newline < 0 ||
             !long.TryParse(
@@ -1391,15 +1394,18 @@ internal sealed class ProcessFileStore
                 Size: new ByteSize(size)));
     }
 
+    /// <param name="contentBytes">How much of a file it writes as base64, which takes a third more, and line ends.</param>
     private async ValueTask<byte[]> CaptureAsync(
         string script,
         ReadOnlyMemory<byte>? standardInput,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long contentBytes = 0)
     {
         ProcessRunResult result = await RunAsync(
             script,
             standardInput,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            maxOutputBytes: (int)Math.Clamp(contentBytes * 3 / 2 + 4096, MaxCapturedBytes, int.MaxValue)).ConfigureAwait(false);
         EnsureSuccess(result, "workspace operation");
         return result.Stdout;
     }
@@ -1408,7 +1414,8 @@ internal sealed class ProcessFileStore
         string script,
         ReadOnlyMemory<byte>? standardInput,
         CancellationToken cancellationToken,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        int maxOutputBytes = MaxCapturedBytes)
     {
         ProcessInvocationSpec spec = new()
         {
@@ -1432,7 +1439,7 @@ internal sealed class ProcessFileStore
                 {
                     Capture = true,
                     Stream = false,
-                    MaxCapturedBytes = MaxCapturedBytes,
+                    MaxCapturedBytes = maxOutputBytes,
                 },
                 StandardError = new ProcessOutputSpec
                 {
