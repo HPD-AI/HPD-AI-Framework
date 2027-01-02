@@ -36,6 +36,9 @@ internal sealed record PageLine(string Text, string Key, int Depth = 0)
     /// <summary>What lies over the page is in this, which is no thing of the page.</summary>
     public bool Front => Owner && !Area && Heading == 0 && Refs.Count == 0;
 
+    /// <summary>The same answer has its words elsewhere.</summary>
+    public bool Told { get; init; }
+
     /// <summary>How far it is from the middle of the screen.</summary>
     public int Far { get; init; }
 

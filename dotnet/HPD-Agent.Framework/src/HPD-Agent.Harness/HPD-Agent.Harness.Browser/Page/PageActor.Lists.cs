@@ -25,6 +25,9 @@ internal sealed partial class PageActor
         return new(place, Number("x"), Number("y"), Number("top"), Number("rest"), Number("high"), Number("row"), said.GetProperty("above").GetBoolean(), said.GetProperty("passed").GetBoolean(), said.GetProperty("behind").GetBoolean());
     }
 
+    public async Task RewindAsync(PagePlace place, string list, IEnumerable<string> rows, double top, CancellationToken cancellationToken) =>
+        await SayAsync(place, "rewind", new() { ["on"] = list, ["last"] = new JsonArray([.. rows.Select(static r => (JsonNode)r)]), ["top"] = top }, cancellationToken).ConfigureAwait(false);
+
     /// <summary>Brings the tab in front of the others.</summary>
     public Task ShowTabAsync(CancellationToken cancellationToken) => RunAsync(BrowserAction.SwitchTab, new() { ["frame"] = Tab.Id }, cancellationToken);
 

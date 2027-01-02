@@ -269,6 +269,8 @@ public sealed class SendingLiveTests(ITestOutputHelper output)
             var hold = await conversation.Sending.HoldAsync(tab, person.AskAsync, default);
             await stage.EvaluateAsync(tab, "cases.impatient()");
             await UntilAsync(async () => await stage.EvaluateAsync(tab, "document.title") == "failed", "it gives up");
+            // The page knows it before the browser tells us, and nobody answers in a millisecond.
+            await Task.Delay(300);
             person.Asked[0].Answer.SetResult(new(true));
             await hold.DisposeAsync();
             hold.Asked.Should().ContainSingle().Which.End.Should().Be(SendingEnd.GaveUp);

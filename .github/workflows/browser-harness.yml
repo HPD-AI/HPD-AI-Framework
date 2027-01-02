@@ -130,8 +130,17 @@ jobs:
           $dll.FullName; $dll.Length
           $bytes = [IO.File]::ReadAllBytes($dll.FullName)
           foreach ($how in [Text.Encoding]::Latin1, [Text.Encoding]::Unicode) {
-            [regex]::Matches($how.GetString($bytes), '[\x20-\x7e]*[Hh]ijack[\x20-\x7e]*') | ForEach-Object { if ($_.Value.Length -gt 200) { $_.Value.Substring(0, 200) } else { $_.Value } } | Sort-Object -Unique
+            [regex]::Matches($how.GetString($bytes), 'ms[A-Za-z0-9]*(Shortcut|DefaultApp|3P|DefaultBrowser|Taskbar|StartMenu|Pinned)[A-Za-z0-9]*') | ForEach-Object { if ($_.Value.Length -gt 200) { $_.Value.Substring(0, 200) } else { $_.Value } } | Sort-Object -Unique
           }
+      - name: Which switch keeps Edge alive
+        if: matrix.machine == 'windows-11-arm'
+        continue-on-error: true
+        env:
+          HPD_TRY_EDGE: 1
+          HPD_TEST_EDGE: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+        run: |
+          dotnet restore src/HPD-Agent.EventPrecompiler
+          dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter FullyQualifiedName~TryEdgeTests --logger "console;verbosity=detailed" < /dev/null
       - name: Live tests
         env:
           HPD_TEST_CHROME: C:\Program Files\Google\Chrome\Application\chrome.exe

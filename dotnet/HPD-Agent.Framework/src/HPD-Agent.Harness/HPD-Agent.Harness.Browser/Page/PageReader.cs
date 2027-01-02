@@ -102,6 +102,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
         """
         (k, rows, article, list) => ({
           reach: list.reach,
+          rewind: list.rewind,
           table({ from, on, columns, start, limit, links, follow, like }) {
             k.begin(from); const old = k.byRef(on), e = old || like && list.again(like.place), got = e && rows(e, { columns: columns ?? undefined, from: start, limit, links, follow, made: old ? undefined : like?.made });
             const same = got && follow ? JSON.stringify({ place: list.place(k.byRef(got.list)), made: got.made }) : undefined; if (got) delete got.made;
@@ -135,27 +136,28 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
 
     /// <summary>What is in sight in full, and the rest as far as there is room.</summary>
     /// <param name="max">How many characters it may have.</param>
-    public async Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => (await ReadWholeAsync(cancellationToken).ConfigureAwait(false)).View(max);
+    public async Task<PageView> ReadAsync(int max = PageTables.MaxCharacters, CancellationToken cancellationToken = default) => (await ReadWholeAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).View(max);
 
     /// <summary>All of the page, for who compares it with what it was.</summary>
-    public Task<PageReading> ReadWholeAsync(CancellationToken cancellationToken = default) => ReadWholeAsync(Whole, cancellationToken);
+    /// <param name="told">Things whose lines are marked, as the same answer has their words elsewhere.</param>
+    public Task<PageReading> ReadWholeAsync(IReadOnlyCollection<string>? told = null, CancellationToken cancellationToken = default) => ReadWholeAsync(Whole, told, cancellationToken);
 
-    private async Task<PageReading> ReadWholeAsync(PagePlace place, CancellationToken cancellationToken)
+    private async Task<PageReading> ReadWholeAsync(PagePlace place, IReadOnlyCollection<string>? told, CancellationToken cancellationToken)
     {
         for (var i = 1; ; i++)
-            try { return await ReadWholeOnceAsync(place, cancellationToken).ConfigureAwait(false); }
+            try { return await ReadWholeOnceAsync(place, told, cancellationToken).ConfigureAwait(false); }
             catch (PageReplacedException) when (i < Tries) { }
     }
 
-    private async Task<PageReading> ReadWholeOnceAsync(PagePlace place, CancellationToken cancellationToken)
+    private async Task<PageReading> ReadWholeOnceAsync(PagePlace place, IReadOnlyCollection<string>? told, CancellationToken cancellationToken)
     {
-        var (page, values) = await AskAsync(place, "snapshot", [], cancellationToken).ConfigureAwait(false);
+        var (page, values) = await AskAsync(place, "snapshot", told is { Count: > 0 } ? new() { ["told"] = new JsonArray([.. told.Select(static t => (JsonNode)t)]) } : [], cancellationToken).ConfigureAwait(false);
         var facts = page.TryGetProperty("facts", out var said) ? said : default;
         var lines = page.GetProperty("text").EnumerateArray().Select((text, i) =>
         {
             if (facts.ValueKind != JsonValueKind.Array) return PageLine.Of(text.GetString()!) with { At = i, Within = place.Within, Frames = place.Depth };
             int Fact(int which) => facts[i][which].GetInt32();
-            return PageLine.Of(text.GetString()!, Fact(0)) with { At = i, Within = place.Within, Frames = place.Depth, Sight = Fact(1) == 1, Controls = Fact(2), Heading = Fact(3), Area = Fact(4) == 1, Owner = Fact(3) > 0 || Fact(4) > 0, Far = Fact(5) };
+            return PageLine.Of(text.GetString()!, Fact(0)) with { At = i, Within = place.Within, Frames = place.Depth, Sight = Fact(1) == 1, Controls = Fact(2), Heading = Fact(3), Area = Fact(4) == 1, Owner = Fact(3) > 0 || Fact(4) > 0, Told = Fact(6) == 1, Far = Fact(5) };
         }).ToList();
         var keyboard = page.TryGetProperty("keyboard", out var has) ? has : default;
         var (where, held, unread) = (keyboard.ValueKind == JsonValueKind.Object ? Text(keyboard, "ref") : null, keyboard.ValueKind == JsonValueKind.Object ? Text(keyboard, "text") : null, new List<string>());
@@ -168,7 +170,7 @@ internal partial class PageReader(BrowserHub hub, BrowserConversation conversati
             else
                 try
                 {
-                    var view = await ReadWholeAsync(await EnterAsync(inner.Place, values, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                    var view = await ReadWholeAsync(await EnterAsync(inner.Place, values, cancellationToken).ConfigureAwait(false), told, cancellationToken).ConfigureAwait(false);
                     lines.InsertRange(inner.Line + 1, view.Lines.Select(l => l with { Depth = l.Depth + outer.Depth + 1, Far = outer.Far }));
                     unread.AddRange(view.Unread);
                     if (where == inner.Place.Within) held = view.Keyboard ?? held;

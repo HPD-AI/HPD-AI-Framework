@@ -80,5 +80,13 @@
     return answer({ ...point, top: top(), rest, high, row: rows.length ? begins - v.y0 : 0, above: rows.length > 0 && ends < v.y0, passed: !rows.length || ends <= v.y1 + 1 && !room, behind: document.visibilityState === 'hidden' });
   }
 
-  return { place, again, reach };
+  /** Goes back to where the list was, without the wheel: that may be what went too far. */
+  function rewind({ from, on, last, top }) {
+    kit.begin(from);
+    const list = byRef(on), rows = last.map(byRef).filter(Boolean);
+    if (list) Element.prototype.scrollTo.call(scrollerOf(rows.length ? up(rows[0]) : list), { top, behavior: 'instant' });
+    return { next: kit.next() };
+  }
+
+  return { place, again, reach, rewind };
 }

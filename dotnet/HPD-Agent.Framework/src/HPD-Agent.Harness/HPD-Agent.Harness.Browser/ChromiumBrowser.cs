@@ -17,6 +17,9 @@ public abstract record ChromiumBrowser : BrowserService
 
     private protected static bool IsShell(string path) => System.IO.Path.GetFileNameWithoutExtension(path) == "chrome-headless-shell";
 
+    /// <summary>For now: what may keep Edge alive.</summary>
+    internal static readonly AsyncLocal<(string Features, string? Public)> Trying = new();
+
     private protected override async ValueTask<StartedBrowser> StartAsync(IServiceStart start, Place place, string path, CancellationToken cancellationToken)
     {
         if (Window && IsShell(path)) throw new ArgumentException("chrome-headless-shell has no window. Use a full browser, or none.");
@@ -33,7 +36,7 @@ public abstract record ChromiumBrowser : BrowserService
             // No crash reporter, which wants names and folders of the system, and not the person's keychain on macOS.
             "--disable-breakpad", "--use-mock-keychain",
             // Each conversation has its tabs, and with a window only one can be in front. One that is covered would be slowed down and leave clicks unanswered.
-            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion",
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion" + Trying.Value.Features,
             // Only the end of what it prints is kept: the reason it stopped, and not the addresses after it.
             "--enable-logging=stderr", "--disable-in-process-stack-traces",
             .. OwnSandbox ? Array.Empty<string>() : ["--no-sandbox"],
@@ -51,7 +54,7 @@ public abstract record ChromiumBrowser : BrowserService
                 new()
                 {
                     Name = Process, Pipe = true, TemporaryHome = true, Restart = SandboxProcessRestart.Never,
-                    Environment = place == Place.Windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = path, ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags) } : new Dictionary<string, string>(),
+                    Environment = place == Place.Windows ? new Dictionary<string, string> { ["HPD_BROWSER"] = path, ["HPD_BROWSER_FLAGS"] = string.Join(' ', flags), ["PUBLIC"] = Trying.Value.Public ?? "" } : new Dictionary<string, string>(),
                     Command = place == Place.Windows ? PowerShell(PrepareOnWindows + (port ? ListenOnWindows + RelayOnWindows : PipeOnWindows)) : ["/bin/sh", "-c", Prepare + Start, "sh", .. Arguments(path), .. flags],
                 },
             ],

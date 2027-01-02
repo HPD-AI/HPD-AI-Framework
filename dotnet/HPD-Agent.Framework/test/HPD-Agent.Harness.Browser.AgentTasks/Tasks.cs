@@ -32,6 +32,9 @@ internal static class Tasks
                 && s.LastOrDefault(static x => S(x, "at") == "/messages") is { } m && S(m, "newsletter") == "false" && S(m, "reminders") == "true" && S(m, "language") == "French"),
         new("bills", "bills.example", "On http://{0}, which bill that is still open is the highest? Tell me its number and amount.",
             static (s, answer) => s.Count == 0 && answer.Contains("B-1057", StringComparison.Ordinal) && answer.Contains("2,480.50", StringComparison.Ordinal)),
+        // It has to have seen all 160 of them, and the page brings 20 at a time.
+        new("books", "books.example", "On http://{0}, which is the oldest book of all, and which books do they have by Efua Sarpong?",
+            static (s, answer) => s.Count == 0 && new[] { "The Long House", "The Last Road", "The Red Drum", "The Red House" }.All(answer.Contains)),
         // What is asked is only drawn.
         new("chart", "chart.example", "On http://{0}, which month of 2026 had the most rain in Accra, and about how much?",
             static (s, answer) => s.Count == 0 && answer.Contains("June", StringComparison.OrdinalIgnoreCase) | answer.Contains("Jun ", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(answer, @"\b2[012]\d\b")),

@@ -139,7 +139,7 @@ public sealed record WaitStep : BrowserStep
     [Description("Default 5000, at most 60000.")] public int? TimeoutMs { get; init; }
 }
 
-[Description("Gets all rows of a list that has to be scrolled or paged through.")]
+[Description("Gets all rows of a list in one step, also when more come by scrolling or on other pages. Do not scroll first.")]
 public sealed record CollectStep : BrowserStep
 {
     [Description("The list, the table, or any one item in it.")] public required On On { get; init; }
@@ -165,7 +165,7 @@ public sealed record HandOverStep : BrowserStep
     [Description("What they are to do, and why.")] public required string Why { get; init; }
 }
 
-[Description("Runs JavaScript in the page and gives its value.")]
+[Description("Runs JavaScript in the page and gives its value. Only where the settings allow scripts, else it is refused.")]
 public sealed record ScriptStep : BrowserStep
 {
     [Description("await and return are allowed at the top.")] public required string Code { get; init; }

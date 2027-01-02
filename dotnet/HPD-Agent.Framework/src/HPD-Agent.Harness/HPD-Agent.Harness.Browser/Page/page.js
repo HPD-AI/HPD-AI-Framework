@@ -322,7 +322,8 @@
   const line = s => /^\W*(b\d+ |row: |… \d|in front of the page|\(the rest)|^\s*[*+~-]/.test(s) ? `text ${quote(s)}` : s;
   const quote = s => '"' + (s.length > T.nameChars ? s.slice(0, T.nameChars).trimEnd() + '…' : s).replace(/"/g, "'") + '"';
 
-  function write(tree, modal) {
+  /** told: elements whose words the same answer has elsewhere. Their lines are marked. */
+  function write(tree, modal, told) {
     const lines = [];
     const controls = n => (n.e && n.role && n.control ? 1 : 0) + (n.kids || []).reduce((s, k) => s + controls(k), 0);
     const options = e => { const all = [...e.options].map(o => words(o.label)), text = all.join(' | '); return all.length > 1 && all.length <= 12 && text.length <= T.nameChars ? `(options: ${text})` : `(${all.length} options)`; };
@@ -396,6 +397,10 @@
 
     const front = [];
     function lay(n, depth) {
+      const at = lines.length; laid(n, depth);
+      if (n.e && told?.has(n.e)) for (let i = at; i < lines.length; i++) lines[i].told = true;
+    }
+    function laid(n, depth) {
       if (n.space) return;
       if (n.over && !front.includes(n)) { front.push(n); return; }
       if (n.text !== undefined) { const t = n.pre ? n.text.replace(/\s+$/, '').replace(/^\n+/, '') : words(n.text); if (t) add(depth, n.pre && t.includes('\n') ? 'text:\n' + plain(t).replace(/^/gm, '| ') : line(plain(t)), n); return; }
@@ -521,19 +526,19 @@
 
   /**
    * The whole page, each line with what one goes by who chooses among them or compares them with earlier ones:
-   * [depth, 1 in sight, how many things to use it has and no line in it, level of a heading, 1 an area or 2 something else that lines are said to be in, how far from the middle of the screen, in tenths of one].
+   * [depth, 1 in sight, how many things to use it has and no line in it, level of a heading, 1 an area or 2 something else that lines are said to be in, how far from the middle of the screen, in tenths of one, 1 when it is of what was told elsewhere].
    * unseen: the frame this is in is not in sight, so nothing in it is.
    */
-  function snapshot({ from, unseen }) {
+  function snapshot({ from, unseen, told }) {
     begin(from);
     const d = document, screen = screenOf(), info = { ...about(), document: born, drawn: 0 };
-    const tree = read(d.body || d.documentElement, screen, unseen), modal = openDialog(tree), lines = tree ? write(tree, modal) : [];
+    const tree = read(d.body || d.documentElement, screen, unseen), modal = openDialog(tree), lines = tree ? write(tree, modal, told && new Set(told.map(byRef))) : [];
     if (modal) info.behind = true;
     for (const c of d.querySelectorAll('canvas')) { const r = clip(boxOf(c), screen); if (!r.empty) info.drawn = Math.max(info.drawn, Math.round((r.x1 - r.x0) * (r.y1 - r.y0) / (screen.x1 * screen.y1) * 100)); }
     info.lines = lines.length;
     info.keyboard = keyboard();
     const far = l => Math.min(9999, Math.round(Math.abs((l.y0 + l.y1) / 2 - screen.y1 / 2) / screen.y1 * 10)) || 0;
-    info.facts = lines.map(l => [l.depth, l.sight ? 1 : 0, l.own, l.heading || 0, l.area ? 1 : l.first || l.frame ? 2 : 0, far(l)]);
+    info.facts = lines.map(l => [l.depth, l.sight ? 1 : 0, l.own, l.heading || 0, l.area ? 1 : l.first || l.frame ? 2 : 0, far(l), l.told ? 1 : 0]);
     info.frames = lines.flatMap((l, line) => l.frame ? [{ ref: l.frame, line, sight: l.sight }] : []);
     info.text = lines.map(l => l.text);
     info.next = next;

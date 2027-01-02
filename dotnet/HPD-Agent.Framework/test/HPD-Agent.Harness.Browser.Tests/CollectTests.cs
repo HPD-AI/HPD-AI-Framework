@@ -23,6 +23,8 @@ public sealed class CollectTests(ITestOutputHelper output)
 
     private const string Script = "<script>var log=[];const L=x=>log.push(x),by=x=>document.getElementById(x),li=(a,b)=>{let h='';for(let i=a;i<=b;i++)h+='<li><b>Row '+i+'</b> <span>costs '+i*3+' francs</span></li>';return h}</script>";
     private static string Collect(string rest, string on = """{"ref":"LIST"}""") => $$"""{"step":"collect","on":{{on}}{{(rest.Length > 0 ? "," + rest : "")}}}""";
+    /// <summary>CI's Macs take three times as long for everything.</summary>
+    private static readonly int Slow = OperatingSystem.IsMacOS() ? 3 : 1;
     private const string Next = "\"more\":{\"name\":\"Next\"}";
 
     /// <summary>Draws only the rows that are in sight, in a fixed number of elements that are used again.</summary>
@@ -42,11 +44,16 @@ public sealed class CollectTests(ITestOutputHelper output)
         new("all rows are there, far down the page", "<ul id=l></ul><script>by('l').innerHTML=li(1,500)</script>", Collect("\"limit\":1000"), "confirmed nothing_more 500: Row 1-500, 159 shown"),
         new("the page says that these are all", "<p>40 results</p><ul id=l></ul><script>by('l').innerHTML=li(1,40)</script>", Collect(""), "confirmed nothing_more 40/40: Row 1-40", Most: 2500),
         new("what was collected is no news after that", "<h1>Shop</h1><ul id=l></ul><p>The end</p><script>by('l').innerHTML=li(1,40)</script>", Collect("") + """¦{"step":"wait","on":{"text":"The end"}}""", "confirmed nothing_more 40: Row 1-40", "Nothing on the page is different."),
+        new("named by what all of its items are", "<ul id=l></ul><script>by('l').innerHTML=li(1,40)</script>", Collect("", """{"role":"listitem"}"""), "confirmed nothing_more 40: Row 1-40"),
+        new("items of two lists", "<ol><li>Home<li>Help</ol><p>Words</p><ul id=l></ul><script>by('l').innerHTML=li(1,40)</script>", Collect("", """{"role":"listitem"}"""), "refused ambiguous_target"),
         new("it says more than it shows", "<p>302 results</p><ul id=l></ul><script>by('l').innerHTML=li(1,40)</script>", Collect(""), "confirmed nothing_more 40/302: Row 1-40"),
         new("an advert between rows", "<style>li{height:60px}</style><ul id=l></ul><script>let n=0;const more=()=>{if(n<60){by('l').insertAdjacentHTML('beforeend',li(n+1,n+20)+'<li class=ad><iframe srcdoc=Buy></iframe></li>');n+=20}};more();onscroll=()=>{if(scrollY+innerHeight>document.body.scrollHeight-20)more()}</script>", Collect(""), "confirmed nothing_more 60: Row 1-60"),
         new("minutes that go on while it is scrolled", "<style>li{height:60px}</style><ul id=l></ul><script>let n=0,t=1;const more=()=>{if(n<60){let h='';for(let i=n+1;i<=n+20;i++)h+='<li><a href=\"/p'+i+'\">Row '+i+'</a> <i>'+t+' minutes ago</i></li>';by('l').insertAdjacentHTML('beforeend',h);n+=20;t++;for(const e of document.querySelectorAll('i'))e.textContent=t+' minutes ago'}};more();onscroll=()=>{if(scrollY+innerHeight>document.body.scrollHeight-20)more()}</script>", Collect(""), "confirmed nothing_more 60: Row 1-60"),
-        new("the wheel goes three times as far as it should", Virtual("height:400px;overflow:auto;width:500px", 150) + "<script>by('box').addEventListener('wheel',e=>{e.preventDefault();by('box').scrollTop+=e.deltaY*3},{passive:false})</script>", Collect(""), "confirmed nothing_more 150: *"),
+        new("the wheel goes three times as far as it should", Virtual("height:400px;overflow:auto;width:500px", 150) + "<script>by('box').addEventListener('wheel',e=>{e.preventDefault();by('box').scrollTop+=e.deltaY*3},{passive:false})</script>", Collect(""), "confirmed nothing_more 150: Row 1-150", "!may be missing"),
+        new("the wheel works late, and twice as far then", Virtual("height:400px;overflow:auto;width:500px", 180) + "<script>by('box').addEventListener('wheel',e=>{e.preventDefault();setTimeout(()=>{by('box').scrollTop+=e.deltaY},650)},{passive:false})</script>", Collect(""), "confirmed nothing_more 180: Row 1-180, 159 shown", "!may be missing", Most: 60_000),
+        new("it jumps further each time than can be made good", Virtual("height:400px;overflow:auto;width:500px", 180) + "<script>by('box').addEventListener('wheel',e=>{e.preventDefault();by('box').scrollTop+=e.deltaY>0?1200:-1200},{passive:false})</script>", Collect(""), "confirmed nothing_more *", "may be missing", Most: 60_000),
         new("an alert on the way", "<ul id=l></ul><script>let n=20;by('l').innerHTML=li(1,20);onscroll=()=>{if(n<40&&scrollY+innerHeight>document.body.scrollHeight-20){n=40;alert('Still there?');by('l').insertAdjacentHTML('beforeend',li(21,40))}}</script><p style='height:900px'></p>", Collect(""), "confirmed nothing_more 40: Row 1-40", "Still there?"),
+        new("an alert while the wheel turns", "<ul id=l></ul><script>let n=20;by('l').innerHTML=li(1,20);addEventListener('wheel',()=>{if(n<40){n+=10;by('l').insertAdjacentHTML('beforeend',li(n-9,n));alert('Still there?')}})</script>", Collect(""), "confirmed nothing_more 40: Row 1-40", "Still there?"),
         new("it closes its tab", "<script>if(!window.opener)0</script><ul id=l></ul><script>by('l').innerHTML=li(1,80);</script>", "CLOSES" + Collect(""), "partial tab_not_yours refused *"),
         new("in a frame", "<p>Ours</p><iframe id=f style='width:600px;height:300px'></iframe><script>by('f').srcdoc='<ul id=l></ul><script>const li=(a,b)=>{let h=\"\";for(let i=a;i<=b;i++)h+=\"<li><b>Row \"+i+\"</b> <span>costs \"+i*3+\" francs</span></li>\";return h};let n=20;l.innerHTML=li(1,20);onscroll=()=>{if(n<60&&scrollY+innerHeight>document.documentElement.scrollHeight-20){l.insertAdjacentHTML(\"beforeend\",li(n+1,n+20));n+=20}}<\\/script>'</script>", Collect(""), "confirmed nothing_more 60: Row 1-60"),
 
@@ -117,13 +124,14 @@ public sealed class CollectTests(ITestOutputHelper output)
                 {
                     var clock = Stopwatch.StartNew();
                     var acting = new BrowserActor(conversation, new()).RunAsync(ContractTests.Steps(call.Replace("NEXT", $"{next}").Replace("LIST", list)), stop);
-                    if (closes) { await Task.Delay(700, stop); await hub.Client.SendAsync(hub.Client.Protocol == BrowserProtocol.Cdp ? "Target.closeTarget" : "browsingContext.close", Encoding.UTF8.GetBytes(hub.Client.Protocol == BrowserProtocol.Cdp ? $$"""{"targetId":"{{tab.Id}}"}""" : $$"""{"context":"{{tab.Id}}"}"""), cancellationToken: stop); }
+                    if (closes) { await Task.Delay(700 * Slow, stop); await hub.Client.SendAsync(hub.Client.Protocol == BrowserProtocol.Cdp ? "Target.closeTarget" : "browsingContext.close", Encoding.UTF8.GetBytes(hub.Client.Protocol == BrowserProtocol.Cdp ? $$"""{"targetId":"{{tab.Id}}"}""" : $$"""{"context":"{{tab.Id}}"}"""), cancellationToken: stop); }
                     var result = await acting;
                     longest = Math.Max(longest, clock.ElapsedMilliseconds);
                     said += JsonSerializer.Serialize(result, new JsonSerializerOptions(BrowserJson.Default.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
                     foreach (var step in result.Steps.Where(static s => s.Step == "collect")) { rows.Add(Short(step)); (next, list) = (step.Next ?? next, step.On?.Ref ?? list); }
                     // What the answer has as rows, its view has not once more.
-                    var twice = result.Steps.SelectMany(static s => s.Told ?? []).Select(static r => r.On?.Ref).OfType<string>().Where(r => System.Text.RegularExpressions.Regex.IsMatch(result.View ?? "", $@"(?m)^[\s*+~-]*{r}\b")).ToList();
+                    var twice = result.Steps.SelectMany(static s => s.Told ?? []).Where(static r => r.On is not null && r.Cells[0].StartsWith("Row ", StringComparison.Ordinal)).Select(static r => string.Join(' ', r.Cells[0].Split(' ').Take(2)))
+                        .Where(r => System.Text.RegularExpressions.Regex.IsMatch(result.View ?? "", $@"\b{r}\b")).ToList();
                     if (twice.Count > 0) rows.Add($"the view has {string.Join(", ", twice)} again");
                 }
             }
@@ -134,7 +142,7 @@ public sealed class CollectTests(ITestOutputHelper output)
             var all = string.Join(" ¦ ", rows);
             told.Enqueue($"{c.Name}: {all} ({longest} ms)");
             var fits = c.Rows.Contains('*') ? all.StartsWith(c.Rows[..c.Rows.IndexOf('*')], StringComparison.Ordinal) : all == c.Rows;
-            if (!fits || longest > c.Most || c.Log is { } seen && log != seen || c.Says is { } words && (words[0] == '!' ? said.Contains(words[1..]) : !said.Contains(words)))
+            if (!fits || longest > c.Most * Slow || c.Log is { } seen && log != seen || c.Says is { } words && (words[0] == '!' ? said.Contains(words[1..]) : !said.Contains(words)))
                 wrong.Enqueue($"\n== {c.Name}: {all} in {longest} ms, log [{log}]\n   wanted {c.Rows} {c.Says} [{c.Log}]\n   {(said.Length > 5000 ? said[..5000] : said)}");
         }
     }
@@ -227,7 +235,7 @@ public sealed class CollectTests(ITestOutputHelper output)
             ("/broken", "," + Next, "partial not_found refused 20: Row 1-20", new()),
             ("/advert", "," + Next, "confirmed nothing_more 30: Row 1-30", new()),
             ("/slow", "", "confirmed nothing_more 40: Row 1-40", new()),
-            ("/asks", "", "confirmed nothing_more 40: Row 1-40", new() { Ask = says(true, 4000), Collects = TimeSpan.FromSeconds(9) }),
+            ("/asks", "", "confirmed nothing_more 40: Row 1-40", new() { Ask = says(true, 4000 * Slow), Collects = TimeSpan.FromSeconds(9 * Slow) }),
             ("/asks", "", "partial policy_denied refused 10: Row 1-10", new() { Ask = says(false, 200) }),
             ("/pages", "," + Next, "partial wait_timeout time *", new() { Collects = TimeSpan.Zero }),
             ("/leaves", ",\"limit\":100", "partial not_found|stale_element refused 30: Row 1-30", new()),

@@ -68,8 +68,8 @@ internal sealed class PageShower(PageReader reader, BrowserTab tab)
         try
         {
             var thing = part is null ? null : (await reader.WhichAsync(part, cancellationToken).ConfigureAwait(false)).Ref;
-            var page = await reader.ReadWholeAsync(cancellationToken).ConfigureAwait(false);
-            var text = PageTeller.Tell(keep ? memory : new() { Page = memory.Page, Dialog = memory.Dialog }, page, keep ? SiteFrames.Of(reader.Conversation) : null, thing, answer, stands, told);
+            var page = await reader.ReadWholeAsync(told, cancellationToken).ConfigureAwait(false);
+            var text = PageTeller.Tell(keep ? memory : new() { Page = memory.Page, Dialog = memory.Dialog }, page, keep ? SiteFrames.Of(reader.Conversation) : null, thing, answer, stands);
             return (page.View(PageTables.MaxCharacters), text);
         }
         finally { memory.Using.Release(); }
@@ -95,12 +95,19 @@ internal static class PageTeller
 
     /// <param name="part">The ref of the part that is asked for; null for the page.</param>
     /// <exception cref="BrowserException">The part has no line.</exception>
-    public static string Tell(PageMemory memory, PageReading page, SiteFrames? sites = null, string? part = null, string? answer = null, Func<string, bool>? stands = null, IReadOnlyCollection<string>? told = null)
+    public static string Tell(PageMemory memory, PageReading page, SiteFrames? sites = null, string? part = null, string? answer = null, Func<string, bool>? stands = null)
     {
-        if (told is { Count: > 0 } && Without(page.Lines, told) is { Length: > 0 } left && left.Length < page.Lines.Count)
+        if (page.Lines.Any(static l => l.Told))
         {
             // Both are compared without it. What is kept is the page with it, so that it is no news the next time.
-            PageMemory.Kept? Less(PageMemory.Kept? kept) => kept is null ? null : Without(kept.Lines, told) is var some && some.Length < kept.Lines.Count ? kept with { Lines = [.. some.Select(i => kept.Lines[i])], Shown = [.. some.Select(i => kept.Shown[i])] } : kept;
+            int[] left = [.. Enumerable.Range(0, page.Lines.Count).Where(i => !page.Lines[i].Told)];
+            PageMemory.Kept? Less(PageMemory.Kept? kept)
+            {
+                if (kept is null) return null;
+                var beside = new PageComparison(kept.Lines, page.Lines);
+                int[] some = [.. Enumerable.Range(0, kept.Lines.Count).Where(i => beside.After[i] < 0 || !page.Lines[beside.After[i]].Told)];
+                return kept with { Lines = [.. some.Select(i => kept.Lines[i])], Shown = [.. some.Select(i => kept.Shown[i])] };
+            }
             PageMemory less = new() { Page = Less(memory.Page), Dialog = Less(memory.Dialog) };
             var said = Tell(less, page with { Lines = [.. left.Select(i => page.Lines[i])] }, sites, part, answer, stands);
             PageMemory.Kept? All(PageMemory.Kept? kept)
@@ -112,7 +119,7 @@ internal static class PageTeller
             }
             if (page.Behind) memory.Dialog = All(less.Dialog);
             else (memory.Page, memory.Dialog) = (All(less.Page), less.Dialog);
-            return said + "\nThe rows of this answer are left out here.";
+            return (left.Length == 0 ? said[..(said.IndexOf('\n') + 1)] : said + "\n") + (left.Length == 0 ? "There is nothing on it but the rows of this answer." : "The rows of this answer are left out here.");
         }
 
         bool Stands(PageMemory.Kept? kept) => kept is not null && (kept.Answer is null || stands?.Invoke(kept.Answer) != false);
@@ -174,16 +181,6 @@ internal static class PageTeller
 
         static string New(double fresh) => fresh > 0 ? "; * is new" : "";
         static string Gone(int lines) => lines > 0 ? $"{lines} {(lines == 1 ? "line" : "lines")} went. " : "";
-    }
-
-    /// <summary>The places of the lines that are neither these things nor in them.</summary>
-    private static int[] Without(IReadOnlyList<PageLine> lines, IReadOnlyCollection<string> things)
-    {
-        List<int> rest = [];
-        for (var i = 0; i < lines.Count; i++)
-            if (lines[i].Refs is [var first, ..] && things.Contains(first)) i = End(lines, i) - 1;
-            else rest.Add(i);
-        return [.. rest];
     }
 
     private static PageMemory.Kept Kept(PageReading page, bool[] shown, string? answer) => new(page.Document, page.Url, page.Lines, shown, answer);

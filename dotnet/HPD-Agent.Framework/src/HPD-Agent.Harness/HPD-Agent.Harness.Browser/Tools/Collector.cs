@@ -183,8 +183,22 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
     private async Task BeginAsync(CollectStep step, CancellationToken cancellationToken)
     {
         Tab.Collected = null;
-        var on = await actor.ResolveAsync(step.On, null, cancellationToken).ConfigureAwait(false);
-        var read = await actor.FollowAsync(on.Place, on.Ref, "", cancellationToken).ConfigureAwait(false);
+        PageFind on;
+        PageRows read;
+        try
+        {
+            on = await actor.ResolveAsync(step.On, null, cancellationToken).ConfigureAwait(false);
+            read = await actor.FollowAsync(on.Place, on.Ref, "", cancellationToken).ConfigureAwait(false);
+        }
+        catch (BrowserException e) when (e.Refusal is Refusal.AmbiguousTarget)
+        {
+            // Any item means its list. They come in the order of the page, so when the first and the last are in the same one, all are.
+            var (found, total, _) = await actor.FindAsync(step.On, null, 2000, false, cancellationToken).ConfigureAwait(false);
+            if (found.Count < 2 || found.Count < total || found[0].Place != found[^1].Place) throw;
+            on = found[0];
+            read = await actor.FollowAsync(on.Place, on.Ref, "", cancellationToken).ConfigureAwait(false);
+            if ((await actor.FollowAsync(on.Place, found[^1].Ref, "", cancellationToken).ConfigureAwait(false)).List != read.List) throw;
+        }
         _all = new() { Asked = step.On, More = step.More };
         _all.Add(read, false, (await KnownAsync(on with { Ref = read.List }, cancellationToken).ConfigureAwait(false))?.On ?? new() { Ref = read.List });
         _all.Document = Tab.Moves.Documents;
@@ -247,7 +261,11 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
             return read;
         }
         catch (BrowserException e) when (e.Refusal is Refusal.StaleElement or Refusal.NotFound && !Tab.Closed) { _missing = e.Error; return null; }
+        // Who waits for rows answers it, and looks again.
+        catch (BrowserException e) when (Alerted(e)) { return null; }
     }
+
+    private bool Alerted(BrowserException e) => e.Refusal is Refusal.DialogOpen && Tab.Dialog is { IsCompletedSuccessfully: true, Result.Type: "alert" };
 
     private int Keep(PageRows read)
     {
@@ -260,33 +278,58 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
     private async Task<string> ScrollAsync(CancellationToken cancellationToken)
     {
         if (_all.Read.Next is { } next) notes.Add(new(NoteKinds.Warning, $"{next} seems to bring more rows. Scrolling does not press it: give it as more."));
-        // dry: the last turn of the wheel brought nothing. small: it once went past rows that were never drawn.
-        for (var (dry, small) = (false, false); ;)
+        // dry: the last turn of the wheel brought nothing. share: how much of what is seen it goes on by, once it went past rows that were never drawn. 0 is as far as is right.
+        for (var (dry, share, loose) = (false, 0.0, false); ;)
         {
             await LastsAsync(cancellationToken).ConfigureAwait(false);
             if (Done is { } done) return done;
-            var at = await WhereAsync(cancellationToken).ConfigureAwait(false);
-            // The last row that is there comes to the top, so that the next ones are drawn under it and none is passed by.
-            // When the end is in sight and nothing comes, the page's own end is what it may be waiting for.
-            var down = small ? at.High / 2 : dry && at.Passed ? at.Rest + at.High : at.Above && !dry ? at.Row : at.Row > at.High / 5 ? at.Row - 1 : at.High * 0.8;
-            var last = down >= at.Rest;
-            var sent = Tab.Traffic.Sequence;
-            // A tab that the page opened stands in front of it.
-            if (at.Behind) await actor.ShowTabAsync(cancellationToken).ConfigureAwait(false);
-            await actor.WheelAsync(at.Place, at.X, at.Y, down, cancellationToken).ConfigureAwait(false);
-            var came = await NewAsync(last ? Patience : OnTheWay, sent, last ? at : null, true, !small, cancellationToken).ConfigureAwait(false);
-            if (came is null)
+            try
             {
-                // None of the rows from before is there, so there may be some between. It goes back to where it was, and on in smaller steps.
-                small = true;
-                var now = await WhereAsync(cancellationToken).ConfigureAwait(false);
-                await actor.WheelAsync(now.Place, now.X, now.Y, at.Top - now.Top, cancellationToken).ConfigureAwait(false);
-                continue;
+                var at = await WhereAsync(cancellationToken).ConfigureAwait(false);
+                // The last row that is there comes to the top, so that the next ones are drawn under it and none is passed by.
+                // When the end is in sight and nothing comes, the page's own end is what it may be waiting for.
+                var down = share > 0 ? at.High * share : dry && at.Passed ? at.Rest + at.High : at.Above && !dry ? at.Row : at.Row > at.High / 5 ? at.Row - 1 : at.High * 0.8;
+                var last = down >= at.Rest;
+                var sent = Tab.Traffic.Sequence;
+                // A tab that the page opened stands in front of it.
+                if (at.Behind) await actor.ShowTabAsync(cancellationToken).ConfigureAwait(false);
+                await actor.WheelAsync(at.Place, at.X, at.Y, down, cancellationToken).ConfigureAwait(false);
+                var came = await NewAsync(last ? Patience : OnTheWay, sent, last ? at : null, true, !loose, cancellationToken).ConfigureAwait(false);
+                if (came is null)
+                {
+                    // None of the rows from before is there, so there may be some between. It goes back to where it was, and on in smaller steps.
+                    share = share == 0 ? 0.5 : share / 2;
+                    if (!await BackAsync(at.Top, cancellationToken).ConfigureAwait(false) || share < 0.1)
+                    {
+                        loose = true;
+                        notes.Add(new(NoteKinds.Warning, "The list jumps when it is scrolled, so some rows between these may be missing."));
+                    }
+                    continue;
+                }
+                if (came == 0 && _missing is not null) throw new BrowserException(Refusal.NotFound, "The page does not show the list any more.") { Hint = "Look at what it shows now." };
+                if (came == 0 && last) return Ends.NothingMore;
+                dry = came == 0;
             }
-            if (came == 0 && _missing is not null) throw new BrowserException(Refusal.NotFound, "The page does not show the list any more.") { Hint = "Look at what it shows now." };
-            if (came == 0 && last) return Ends.NothingMore;
-            dry = came == 0;
+            // An alert can come while the wheel turns. It is answered above, and then this goes on where it was.
+            catch (BrowserException e) when (Alerted(e)) { }
         }
+    }
+
+    /// <summary>Goes back to where the rows were that are known, and waits until they are there. A turn of the wheel that comes late can move it once more.</summary>
+    private async Task<bool> BackAsync(double top, CancellationToken cancellationToken)
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            await actor.RewindAsync(_all.Read.Place, _all.Read.List, Edges(_all.Read), top, cancellationToken).ConfigureAwait(false);
+            for (var until = System.Environment.TickCount64 + 800; System.Environment.TickCount64 < until; await Task.Delay(Look, cancellationToken).ConfigureAwait(false))
+            {
+                await LastsAsync(cancellationToken).ConfigureAwait(false);
+                if (await ReadAsync(cancellationToken).ConfigureAwait(false) is not { Rows.All.Count: > 0 } read || !_all.Joins(read)) continue;
+                Keep(read);
+                return true;
+            }
+        }
+        return false;
     }
 
     private async Task<PageReach> WhereAsync(CancellationToken cancellationToken)
