@@ -88,6 +88,9 @@ public sealed class TableView : ScanNode
         _identity = SeededRandom.Key([table.Identity, .. _rows.Select(r => (ulong)r)]);
     }
 
+    /// <summary>The rows of the table that it reads, in order.</summary>
+    internal IReadOnlyList<long> Rows => _rows;
+
     public override DataSchema Schema { get; }
     public override int BlockCount => (_rows.Length + BlockRows - 1) / BlockRows;
     public override long BlockStart(int block) => Math.Min((long)block * BlockRows, _rows.Length);

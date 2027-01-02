@@ -41,7 +41,7 @@ public sealed record ImplicitMatrixFactorizationOptions
 /// Matrix factorization of what people chose, without ratings (Hu, Koren and Volinsky, 2008). Every pair that is in the
 /// data should have the score 1 and any other the score 0, but the first weigh more.
 /// </summary>
-public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColumns
+public sealed class ImplicitMatrixFactorizationLearner : IPredictor, IRequiresColumns
 {
     private readonly string _userColumn, _itemColumn;
     private readonly string? _amountColumn;

@@ -88,7 +88,7 @@ public static class Tuning
             }
             try
             {
-                Measure(attempt, folds!, metrics, metricName, goal, best, environment, limit.Token);
+                Measure(attempt, folds!, options.SplitBy, metrics, metricName, goal, best, environment, limit.Token);
             }
             catch (OperationCanceledException) when (limit.IsCancellationRequested)
             {
@@ -108,7 +108,7 @@ public static class Tuning
         if (best is null)
             throw NothingFinished(tries, options);
 
-        var model = best.Learner!.Fit(new LearnerInput(rows, Environment: environment), ct).WithReference(rows, ct);
+        var model = CrossFitting.SplitAlike(best.Learner!, options.SplitBy).Fit(new LearnerInput(rows, Environment: environment), ct).WithReference(rows, ct);
         return new TuningResult(model, best.Learner, best.Result, [.. tries.OrderBy(t => t.Loss).Select(t => t.Result)]);
     }
 
@@ -172,7 +172,7 @@ public static class Tuning
     }
 
     private static void Measure(
-        Attempt attempt, IReadOnlyList<(TableView Train, TableView Test)> folds, ITransform metrics, string metricName,
+        Attempt attempt, IReadOnlyList<(TableView Train, TableView Test)> folds, SplitBy? by, ITransform metrics, string metricName,
         MetricGoal goal, Attempt? best, IExecutionEnvironment? environment, CancellationToken ct)
     {
         if (attempt.Error is not null)
@@ -187,7 +187,7 @@ public static class Tuning
             foreach (var (train, test) in folds)
             {
                 ct.ThrowIfCancellationRequested();
-                var model = attempt.Learner!.Fit(new LearnerInput(train, Environment: environment), ct);
+                var model = CrossFitting.SplitAlike(attempt.Learner!, by).Fit(new LearnerInput(train, Environment: environment), ct);
                 double score = MetricHelpers.Measure(metrics, model.Transform.Apply(test), metricName);
                 if (!double.IsFinite(score))
                     throw new InvalidOperationException(FormattableString.Invariant(

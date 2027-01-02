@@ -28,7 +28,7 @@ public sealed record SdcaRegressionOptions
 /// Each step maximizes D exactly over one αᵢ:
 /// Δαᵢ = (yᵢ - w·xᵢ - b - αᵢ) / (1 + ‖(xᵢ, 1)‖²/(λn)).
 /// </summary>
-public sealed class SdcaRegressionLearner : ILearner, IRequiresColumns
+public sealed class SdcaRegressionLearner : IPredictor, IRequiresColumns
 {
     private readonly string _labelColumn;
     private readonly string _featureColumn;

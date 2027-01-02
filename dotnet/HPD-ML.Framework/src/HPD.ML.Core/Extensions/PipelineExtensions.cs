@@ -18,7 +18,8 @@ using HPD.ML.Abstractions;
 /// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
 /// <para>Each learner is fitted on the output of the steps before it; transforms are only applied. A step whose output
 /// depends on the labels (<see cref="IFitTransform"/>) gives the output of its own training rows, and the steps after
-/// it learn from that, so that no row sees its own answer.
+/// it learn from that, so that no row sees its own answer. Likewise a predictor whose output a later learner reads
+/// is cross-fitted (<see cref="CrossFitExtensions"/>).
 /// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
 /// step is fitted on it. The execution environment and cancellation reach every learner.</para>
 /// <para>Before anything is trained, the steps' input columns are checked. An

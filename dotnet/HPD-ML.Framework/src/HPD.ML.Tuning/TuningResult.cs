@@ -7,9 +7,12 @@ using HPD.ML.Abstractions;
 /// <summary>What a search found.</summary>
 /// <param name="Model">The best try, trained on all rows.</param>
 /// <param name="Learner">The learner of the best try. Use it to train once more, for example with newer rows.</param>
-/// <param name="Best">How the best try did. Its score looks a little too good, because it is the best of many.</param>
+/// <param name="BestOnSearchFolds">
+/// How the chosen try did. Its score is optimistic, because it is the best of many on the same folds. To know how good
+/// the model is, measure it on rows that were not given to the search.
+/// </param>
 /// <param name="Trials">Every try that ended, the best first. One that the time limit cut off is not here.</param>
-public sealed record TuningResult(IModel Model, ILearner Learner, TrialResult Best, IReadOnlyList<TrialResult> Trials);
+public sealed record TuningResult(IModel Model, ILearner Learner, TrialResult BestOnSearchFolds, IReadOnlyList<TrialResult> Trials);
 
 public enum TrialOutcome
 {

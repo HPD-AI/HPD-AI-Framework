@@ -185,7 +185,7 @@ public class CrossValidatorTests
             new RegressionMetricsTransform(),
             folds: 3, seed: 42);
 
-        var best = result.BestModel("RSquared");
+        var best = result.ModelOfBestTestFold("RSquared");
         Assert.NotNull(best);
     }
 
@@ -204,26 +204,26 @@ public class CrossValidatorTests
     public void BestModel_KnowsWhichWayAMetricIsBetter(string metric, int expected)
     {
         var result = Folds(metric, 0.5, 0.2, 0.9, 0.2, 0.9);
-        Assert.Same(result.Folds[expected].Model, result.BestModel(metric));
+        Assert.Same(result.Folds[expected].Model, result.ModelOfBestTestFold(metric));
     }
 
     [Fact]
     public void BestModel_GoalCanBeSaid()
     {
         var result = Folds("Cost", 5, 2, 9);
-        Assert.Same(result.Folds[1].Model, result.BestModel("Cost", MetricGoal.Minimize));
-        Assert.Same(result.Folds[2].Model, result.BestModel("Cost", MetricGoal.Maximize));
-        Assert.Contains("MetricGoal.Minimize", Assert.Throws<ArgumentException>(() => result.BestModel("Cost")).Message);
+        Assert.Same(result.Folds[1].Model, result.ModelOfBestTestFold("Cost", MetricGoal.Minimize));
+        Assert.Same(result.Folds[2].Model, result.ModelOfBestTestFold("Cost", MetricGoal.Maximize));
+        Assert.Contains("MetricGoal.Minimize", Assert.Throws<ArgumentException>(() => result.ModelOfBestTestFold("Cost")).Message);
     }
 
     [Fact]
     public void BestModel_LeavesOutFoldsWithNaN()
     {
         var result = Folds("LogLoss", double.NaN, double.PositiveInfinity, 3, double.NaN);
-        Assert.Same(result.Folds[2].Model, result.BestModel("LogLoss"));
-        Assert.Same(result.Folds[1].Model, FirstTwo(result).BestModel("LogLoss"));
+        Assert.Same(result.Folds[2].Model, result.ModelOfBestTestFold("LogLoss"));
+        Assert.Same(result.Folds[1].Model, FirstTwo(result).ModelOfBestTestFold("LogLoss"));
         Assert.Contains("NaN in every fold", Assert.Throws<InvalidOperationException>(
-            () => Folds("LogLoss", double.NaN, double.NaN).BestModel("LogLoss")).Message);
+            () => Folds("LogLoss", double.NaN, double.NaN).ModelOfBestTestFold("LogLoss")).Message);
 
         static CrossValidationResult FirstTwo(CrossValidationResult all) => all with { Folds = [all.Folds[0], all.Folds[1]] };
     }
@@ -234,7 +234,7 @@ public class CrossValidatorTests
         var result = CrossValidator.Evaluate(
             MakeRegressionData(50), new MeanLearner(), new RegressionMetricsTransform(), folds: 3, seed: 42);
 
-        var error = Assert.Throws<ArgumentException>(() => result.BestModel("Accuracy"));
+        var error = Assert.Throws<ArgumentException>(() => result.ModelOfBestTestFold("Accuracy"));
         Assert.Contains("no metric 'Accuracy'", error.Message);
         Assert.Contains("RMSE", error.Message);
     }
