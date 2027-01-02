@@ -529,6 +529,34 @@ public sealed class HpdBaseSessionStoreTests
         }
     }
 
+    /// <summary>More than one page of the database, which gives no cursor as long as no key for cursors was set up.</summary>
+    [Fact]
+    public async Task SessionStore_ReadsALongThread_AndEverySession()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            ISessionStore store = provider.GetRequiredService<ISessionStore>();
+            ThreadKey thread = new("session-000", "main");
+            for (int i = 0; i < 300; i++)
+                await store.SaveSessionAsync(new Session($"session-{i:000}"));
+            await store.AppendThreadEventsAsync(thread, [Created(thread)]);
+            for (int i = 0; i < 300; i++)
+                await store.AppendThreadEventsAsync(thread, [Started(thread, $"message-{i:000}")]);
+
+            (await store.ListSessionIdsAsync()).Should().HaveCount(300).And.OnlyHaveUniqueItems();
+            (await ReadAllAsync(store.ReadThreadEventsAsync(thread, new ThreadEventReadRequest(ThreadJournalCursor.Start))))
+                .Select(static evt => evt.ThreadSequenceNumber).Should().Equal(Enumerable.Range(1, 301).Select(static i => (long)i));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await store.AppendThreadEventsAsync(thread, [Started(thread, "message-299")]));
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     private static ThreadCreatedEvent Created(ThreadKey thread) => new(
         "Main",
         "Session store test",

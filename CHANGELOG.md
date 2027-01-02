@@ -236,6 +236,7 @@ HPD-Agent 0.9.9 is a pre-1.0 release. It changes the public API, the run wire fo
 
 ### Fixed
 
+- **The stores on HPD-Base read more than 250 records.** Without a key for cursors, which their guide does not mention, they stopped after the first page: a thread with more blocks of events could not be read (`InvalidDataException: … journal ended at sequence 250`), lists of sessions, agents, workflows, channels, scores and runs were cut, and queued workflow runs behind the first 250 did not start. Nothing was lost; it is read now. That goes for the stores of sessions, channels, agents, workflows, evaluations and HPD-Graph.
 - HPD-TUI: after the terminal could not take a frame at once, the next key press or message could go unnoticed until something else came. The same in `TuiApplication`.
 - **On Windows `npm` is found as it is in a terminal**, also as `npm.cmd` and the other kinds of program, and a program without a window is ended after a second instead of ten.
 - **What a stopped program had started ends with it**, also on macOS, where it could go on.

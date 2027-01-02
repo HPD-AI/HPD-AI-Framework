@@ -37,6 +37,26 @@ public sealed class HpdBaseAgentStoreTests
         }
     }
 
+    /// <summary>More than one page of the database, which gives no cursor as long as no key for cursors was set up.</summary>
+    [Fact]
+    public async Task AgentStore_ListsEveryAgent()
+    {
+        string database = TemporaryDatabase();
+        try
+        {
+            await using ServiceProvider provider = await CreateProviderAsync(database);
+            IAgentStore store = provider.GetRequiredService<IAgentStore>();
+            for (int i = 0; i < 300; i++)
+                await store.SaveAsync(MakeAgent($"agent-{i:000}"));
+
+            (await store.ListIdsAsync()).Should().Equal(Enumerable.Range(0, 300).Select(static i => $"agent-{i:000}"));
+        }
+        finally
+        {
+            ClearDatabase(database);
+        }
+    }
+
     [Fact]
     public async Task AgentStore_SurvivesProviderRestart()
     {

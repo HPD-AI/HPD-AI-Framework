@@ -11,7 +11,6 @@ namespace HPD.Agent.Stores.HpdBase;
 /// <summary>Persists stored agent definitions through HPD Base collections.</summary>
 public sealed class HpdBaseAgentStore : IAgentStore
 {
-    private const int PageSize = 250;
     private static readonly PrincipalContext StorePrincipal = new()
     {
         AuthenticationState = PrincipalAuthenticationState.System,
@@ -177,19 +176,11 @@ public sealed class HpdBaseAgentStore : IAgentStore
         BaseQuery<HpdBaseAgentDefinition> query = _session
             .Collection(HpdBaseAgentDefinition.Collection)
             .Query()
-            .OrderBy(HpdBaseAgentDefinition.Fields.AgentId)
-            .Take(PageSize);
+            .OrderBy(HpdBaseAgentDefinition.Fields.AgentId);
 
-        while (true)
-        {
-            BasePage<BaseRecord<HpdBaseAgentDefinition>> page =
-                (await query.PageAsync(ct).ConfigureAwait(false)).RequireValue();
-            ids.AddRange(page.Items.Select(item => item.Value.AgentId));
-            if (!page.Page.HasMore || string.IsNullOrWhiteSpace(page.Page.NextCursor))
-                return ids;
-
-            query = query.ContinueFrom(page.Page.NextCursor);
-        }
+        await foreach (var item in query.StreamAsync(int.MaxValue, ct).ConfigureAwait(false))
+            ids.Add(item.Value.AgentId);
+        return ids;
     }
 
     private static StoredAgent Deserialize(string payload, string agentId)
