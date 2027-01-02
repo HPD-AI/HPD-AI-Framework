@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace HPD.Environment.Runtime;
 
 /// <summary>A program, what it started and what that started, to be ended together.</summary>
-internal static class ProcessFamily
+internal static partial class ProcessFamily
 {
     /// <summary>Ends a process and all below it at once.</summary>
     /// <remarks>
@@ -19,6 +19,10 @@ internal static class ProcessFamily
             process.Kill(entireProcessTree: true);
             return;
         }
+
+        // Nothing below one that has ended can be found by its number, which may be another program's by now.
+        if (process.HasExited)
+            return;
 
         var open = new Queue<Process>(Of(process.Id));
         HashSet<int> seen = [process.Id, .. open.Select(static one => one.Id)];
@@ -104,12 +108,14 @@ internal static class ProcessFamily
         return children;
     }
 
-    private static int[] MacChildren(int parent)
+    private static unsafe int[] MacChildren(int parent)
     {
         int[] found = new int[256];
         while (true)
         {
-            int count = proc_listchildpids(parent, found, found.Length * sizeof(int));
+            int count;
+            fixed (int* buffer = found)
+                count = proc_listchildpids(parent, buffer, found.Length * sizeof(int));
             if (count < found.Length)
                 return count <= 0 ? [] : found[..count];
             found = new int[found.Length * 2];
@@ -117,6 +123,6 @@ internal static class ProcessFamily
     }
 
     /// <returns>How many there are.</returns>
-    [DllImport("libproc")]
-    private static extern int proc_listchildpids(int parent, [Out] int[] buffer, int size);
+    [LibraryImport("libproc")]
+    private static unsafe partial int proc_listchildpids(int parent, int* buffer, int size);
 }
