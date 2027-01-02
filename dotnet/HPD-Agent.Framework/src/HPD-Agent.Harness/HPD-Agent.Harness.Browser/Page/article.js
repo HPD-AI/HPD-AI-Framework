@@ -516,6 +516,7 @@
 
   function read(e) {
     const top = doc('documentElement'), body = doc('body') || top;
+    if (!body) return { text: '' };    // it is being made
     const know = { nodes: new Map(), ends: new Map(), top, body, rtl: getComputedStyle(body).direction === 'rtl', math: !!Document.prototype.querySelector.call(document, 'math') };
     // A page that holds still under a dialog is often pushed up by as far as it was scrolled. What is above the screen then is not out of the page.
     const own = boxOf(body);

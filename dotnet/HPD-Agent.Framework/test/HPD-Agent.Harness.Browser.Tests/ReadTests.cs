@@ -136,6 +136,13 @@ public sealed class ReadTests(ITestOutputHelper output)
         all.Should().EndWith("Few.").And.NotContain("Imprint");
         (await reader.TextAsync(new() { Role = "heading", Name = "Ships" }, 0)).Text.Should().Be("## Ships\n\n- Old\n- New");
 
+        // For a moment a page that is being made has nothing in it at all.
+        var bare = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address("<title>Bare</title><p>Gone</p><script>document.documentElement.remove()</script>")));
+        (await PageTests.UntilAsync(bare, static v => !v.Loading && v.Lines.Count == 0)).Lines.Should().BeEmpty();
+        (await bare.TreeAsync(null)).Lines.Should().BeEmpty();
+        (await bare.TextAsync(null, 0)).Should().Be(("", 0, null));
+        (await bare.FindAsync(new() { Text = "Gone" }, null, 5, false)).Total.Should().Be(0);
+
         // A page that is only a frame around it.
         var framed = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address($"<title>Mail</title><p>Inbox</p><iframe srcdoc=\"{words}\"></iframe>")));
         await PageTests.UntilAsync(framed, static v => v.Text.Contains("Paragraph 1"));

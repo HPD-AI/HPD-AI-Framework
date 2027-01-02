@@ -190,6 +190,7 @@
   const OWN_LIMITS = /^(select|textarea|math|canvas|video|audio|img|input|object|embed|br)$/;
 
   function read(root, screen, unseen) {
+    if (!root) return null;            // a document that is being made has nothing in it for a moment
     const layers = [];
     // Under a dialog a page is often held still, pushed up by as far as it was scrolled. What is above the screen then is not out of the page.
     const held = document.body ? boxOf(document.body) : { x0: 0, y0: 0 }, base = { x: Math.min(-window.scrollX, held.x0), y: Math.min(-window.scrollY, held.y0) };
@@ -526,7 +527,7 @@
   function tree({ max, from, unseen, within, on, start, depth, interactive }) {
     begin(from);
     const info = about(), e = on ? byRef(on) : document.body || document.documentElement;
-    if (!e) return { ...info, error: 'gone', next };
+    if (!e) return on ? { ...info, error: 'gone', next } : finish({ ...info, characters: 0, lines: 0 }, []);
     const node = read(e, screenOf(), unseen);
     if (!node) return { ...info, error: 'hidden', next };
     const modal = !on && openDialog(node), lines = write(node, modal), only = on && lines.length <= 1 && !lines[0]?.frame;
