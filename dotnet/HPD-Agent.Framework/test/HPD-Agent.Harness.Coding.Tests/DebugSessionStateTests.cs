@@ -32,7 +32,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.State.Transition(DebugSessionStatus.Initializing);
@@ -70,7 +70,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(
             reservation.Ownership,
             "root",
@@ -106,7 +106,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.Capabilities = new Capabilities();
@@ -130,7 +130,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.Capabilities = new Capabilities();
@@ -168,7 +168,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.Capabilities = new Capabilities();
@@ -195,7 +195,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.Capabilities = new Capabilities { SupportsModulesRequest = true };
@@ -331,7 +331,7 @@ public sealed class DebugSessionStateTests
         await using var manager = new DebugSessionManager(
             new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
         await using var reservation = manager.ReserveTree(
-            "owner", "thread", "env", 1, "tree");
+            "owner", "thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         var session = Session("root", "root", transport);
         session.State.Transition(DebugSessionStatus.Initializing);
@@ -369,7 +369,7 @@ public sealed class DebugSessionStateTests
     {
         await using var transport = new InMemoryDebugProtocolTransport();
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env");
         await using var tree = Tree(ownership, "root", manager, Plan());
         var root = Session("root", "root", transport);
         root.State.Transition(DebugSessionStatus.Initializing);
@@ -476,7 +476,7 @@ public sealed class DebugSessionStateTests
     public async Task Manager_reservations_are_non_addressable_and_rollback_cleanly()
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        var reservation = manager.ReserveTree("owner-session", "owner-thread", "env", 1, "tree");
+        var reservation = manager.ReserveTree("owner-session", "owner-thread", "env", "tree");
         var scope = Scope(manager, "owner-session", "owner-thread");
 
         var reservedLookup = () => manager.ResolveTree(scope, "tree");
@@ -490,7 +490,7 @@ public sealed class DebugSessionStateTests
     public async Task Manager_commit_enforces_complete_ownership_and_runtime_disposal()
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        await using var reservation = manager.ReserveTree("owner-session", "owner-thread", "env", 1, "tree");
+        await using var reservation = manager.ReserveTree("owner-session", "owner-thread", "env", "tree");
         var tree = Tree(reservation.Ownership, "root", manager, Plan());
         reservation.Commit(tree);
 
@@ -508,7 +508,7 @@ public sealed class DebugSessionStateTests
         await using var rootTransport = new InMemoryDebugProtocolTransport();
         await using var childTransport = new InMemoryDebugProtocolTransport();
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env");
         var plan = Plan();
         await using var tree = Tree(ownership, "root", manager, plan);
         var root = Session("root", "root", rootTransport);
@@ -537,7 +537,7 @@ public sealed class DebugSessionStateTests
         await using var rootTransport = new InMemoryDebugProtocolTransport();
         await using var childTransport = new InMemoryDebugProtocolTransport();
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env");
         await using var tree = Tree(ownership, "root", manager, Plan());
         var root = Session("root", "root", rootTransport);
         var child = Session("child", "root", childTransport, "root");
@@ -565,7 +565,7 @@ public sealed class DebugSessionStateTests
     public async Task Tree_authorization_rejects_another_process_provider()
     {
         await using var manager = new DebugSessionManager(new DebugTerminalRecordStore(new DebugTerminalRecordStoreOptions()));
-        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env", 1);
+        var ownership = new DebugTreeOwnership(manager.RuntimeId, "owner", "thread", "tree", "env");
         var plan = Plan();
         await using var tree = Tree(ownership, "root", manager, plan);
         var changed = plan with
@@ -678,7 +678,6 @@ public sealed class DebugSessionStateTests
             Method = DebugAdapterStartMethod.Launch,
             AdapterId = "fixture",
             EnvironmentId = "env",
-            EnvironmentRevision = 1,
             PolicyRevision = 1,
             PackageProvenance = new() { PackageId = "fixture", PackageVersion = "1", AssemblyName = "fixture" },
             TrustDecision = new() { TrustLevel = DebugAdapterTrustLevel.Trusted, PolicyRevision = "1", ReasonCode = "TEST" },

@@ -84,8 +84,8 @@ public sealed class LanguageServerMiddlewareTests
 
             var state = context.GetMiddlewareState<LanguageServerState>();
             state.Should().NotBeNull();
-            state!.DocumentsByPath[path].Opened.Should().BeTrue();
-            state.DocumentsByPath[path].Version.Should().Be(0);
+            state!.DocumentsByPath["@project/A.cs"].Opened.Should().BeTrue();
+            state.DocumentsByPath["@project/A.cs"].Version.Should().Be(0);
         }
         finally
         {
@@ -283,9 +283,9 @@ public sealed class LanguageServerMiddlewareTests
         {
             DocumentsByPath = new Dictionary<string, LanguageServerDocumentSnapshot>(StringComparer.Ordinal)
             {
-                [path] = new()
+                ["@project/A.cs"] = new()
                 {
-                    Path = path,
+                    Path = "@project/A.cs",
                     Uri = uri,
                     LanguageId = "csharp",
                     Version = 3,
@@ -295,7 +295,7 @@ public sealed class LanguageServerMiddlewareTests
             },
             DiagnosticsByPath = new Dictionary<string, LanguageServerDiagnosticSet>(StringComparer.Ordinal)
             {
-                ["csharp\u001f" + path] = CreateDiagnosticSet(path, "csharp")
+                ["csharp\u001f@project/A.cs"] = CreateDiagnosticSet("@project/A.cs", "csharp")
             }
         });
 
@@ -311,8 +311,8 @@ public sealed class LanguageServerMiddlewareTests
 
             var state = context.GetMiddlewareState<LanguageServerState>();
             state.Should().NotBeNull();
-            state!.DocumentsByPath.Should().NotContainKey(path);
-            state.DiagnosticsByPath.Values.Should().NotContain(set => set.Path == path);
+            state!.DocumentsByPath.Should().NotContainKey("@project/A.cs");
+            state.DiagnosticsByPath.Values.Should().NotContain(set => set.Path == "@project/A.cs");
         }
         finally
         {
@@ -1365,7 +1365,7 @@ public sealed class LanguageServerMiddlewareTests
         };
 
         await using var workspaceRegistry = new LanguageServerWorkspaceRegistry();
-        await using var middleware = new CodingLanguageServerMiddleware(options, workspaceRegistry.Acquire(smokeRoot!, options));
+        await using var middleware = new CodingLanguageServerMiddleware(options, workspaceRegistry.Acquire(TestRuntimeWorkspace.Key(smokeRoot!), options));
         var context = CreateMutationAfterFunctionContext(
             CreateAgentContext(),
             new CodingFileMutationSnapshot
@@ -1556,6 +1556,7 @@ public sealed class LanguageServerMiddlewareTests
         var metadata = new ToolResultMetadata();
         if (snapshot != null)
             metadata.Set(CodingToolMetadataKeys.ReadFileSnapshot, snapshot);
+        GiveFolderOf(agentContext, snapshot?.Path);
 
         return agentContext.AsAfterFunction(
             function: null,
@@ -1567,12 +1568,19 @@ public sealed class LanguageServerMiddlewareTests
             resultMetadata: metadata);
     }
 
+    private static void GiveFolderOf(AgentContext agentContext, string? path)
+    {
+        if (path is not null && Path.IsPathRooted(path) && agentContext.RuntimeCapabilities.TryGet<GivenEnvironment>(out _) is false)
+            agentContext.RuntimeCapabilities.Give(TestRuntimeWorkspace.Create(Path.GetDirectoryName(path)!, rootId: "project", resolveLinks: false));
+    }
+
     private static AfterFunctionContext CreateMutationAfterFunctionContext(
         AgentContext agentContext,
         CodingFileMutationSnapshot mutation)
     {
         var metadata = new ToolResultMetadata();
         metadata.Set(CodingToolMetadataKeys.FileMutationSnapshot, mutation);
+        GiveFolderOf(agentContext, mutation.Path);
 
         return agentContext.AsAfterFunction(
             function: null,

@@ -13,7 +13,7 @@ internal static class DebugInitialConfigurationMapper
     public static DebugInitialConfiguration Map(
         DebugInitialConfigurationInput? input,
         bool stopOnEntry,
-        RuntimeWorkspaceBinding workspace)
+        EnvironmentFileAccess workspace)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         var configuration = new DebugInitialConfiguration
@@ -42,7 +42,7 @@ internal static class DebugInitialConfigurationMapper
     }
 
     /// <summary>The adapter is given the file's whole path, whatever the agent calls it.</summary>
-    public static DebugSourceBreakpoint Map(DebugSourceBreakpointInput input, RuntimeWorkspaceBinding workspace) => new(
+    public static DebugSourceBreakpoint Map(DebugSourceBreakpointInput input, EnvironmentFileAccess workspace) => new(
         DebugWorkspaceAccess.ToEffective(workspace, DebugWorkspaceAccess.Resolve(workspace, input.Path)),
         input.Line,
         input.Column,

@@ -22,7 +22,7 @@ public sealed class ProvisionedSandboxFactoryTests
         Assert.Equal(
             ProviderId,
             session.Target.Route.ProviderId);
-        Assert.Null(session.Workspace);
+        Assert.Null(session.Folders);
         Assert.Single(
             await ((InMemoryEnvironmentRuntime)factory.Runtime!)
                 .ListExecutionUnitsAsync());
@@ -38,12 +38,12 @@ public sealed class ProvisionedSandboxFactoryTests
     public async Task Unsupported_workspace_request_fails_before_resource_creation()
     {
         await using var factory = CreateFactory();
-        var rootId = new WorkspaceRootId("workspace");
+        var rootId = new EnvironmentFolderId("workspace");
         SandboxSessionRequest request = ProcessOnlyRequest() with
         {
-            Workspaces =
+            Folders =
             [
-                new SandboxWorkspaceRequest
+                new SandboxFolderRequest
                 {
                     Source = new ContentSelector
                     {
@@ -53,21 +53,21 @@ public sealed class ProvisionedSandboxFactoryTests
                             HostPathKind.Directory,
                             RequireExists: false),
                     },
-                    Root = new WorkspaceRootBinding
+                    Root = new EnvironmentFolder
                     {
                         Id = rootId,
                         DisplayName = "Workspace",
                         DefaultExecutionPath =
-                            new WorkspacePath(rootId, string.Empty),
+                            new EnvironmentPath(rootId, string.Empty),
                         Content =
-                            new WorkspaceContentIdentity("workspace-content"),
+                            new EnvironmentContentIdentity("workspace-content"),
                         PathSemantics =
-                            new WorkspacePathSemantics(
+                            new EnvironmentPathSemantics(
                                 true,
                                 SymlinkEvaluationPolicy.DenySymlinks),
                     },
                     ExecutionPath =
-                        new WorkspaceExecutionPath("/workspace"),
+                        new EnvironmentExecutionPath("/workspace"),
                 },
             ],
         };

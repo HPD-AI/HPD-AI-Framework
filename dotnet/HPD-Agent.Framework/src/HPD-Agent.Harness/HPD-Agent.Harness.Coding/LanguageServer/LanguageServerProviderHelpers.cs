@@ -34,24 +34,24 @@ public sealed class StaticCommandLanguageServerProvider(
         LanguageServerRootContext context,
         CancellationToken cancellationToken = default)
     {
-        WorkspacePath start =
+        EnvironmentPath start =
             await LanguageServerWorkspaceAccess.ResolveAsync(
                 context.Workspace,
                 context.Path,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(
                 "The language-server document is outside the session workspace.");
-        WorkspaceFileInfo info =
-            await context.Workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo info =
+            await context.Workspace.Store.GetInfoAsync(
                 start,
                 cancellationToken).ConfigureAwait(false) ??
             throw new InvalidOperationException(
                 "The language-server document disappeared.");
-        WorkspacePath? directory = info.Kind ==
-            WorkspaceEntryKind.Directory
+        EnvironmentPath? directory = info.Kind ==
+            EnvironmentEntryKind.Directory
                 ? start
                 : LanguageServerWorkspaceAccess.Parent(start);
-        WorkspacePath workspaceRoot =
+        EnvironmentPath workspaceRoot =
             HPD.Agent.ToolHarness.Coding.CodingWorkspacePathAccess.Resolve(
                 context.Workspace,
                 context.WorkspaceRoot);
@@ -140,8 +140,8 @@ public sealed class StaticCommandLanguageServerProvider(
 
 /// <summary>Finds what a language server is started with where the agent works: the project's own first, then on the <c>PATH</c>.</summary>
 public sealed class EnvironmentLanguageServerToolResolver(
-    RuntimeProcessExecutionBinding processExecution,
-    RuntimeWorkspaceBinding workspace) : ILanguageServerToolResolver
+    EnvironmentExecution processExecution,
+    EnvironmentFileAccess workspace) : ILanguageServerToolResolver
 {
     /// <inheritdoc />
     public async ValueTask<string?> FindExecutableAsync(
@@ -154,14 +154,14 @@ public sealed class EnvironmentLanguageServerToolResolver(
             name.Contains('/') ||
             name.Contains('\\'))
         {
-            WorkspacePath executable =
+            EnvironmentPath executable =
                 LanguageServerWorkspaceAccess.ResolvePath(
                     workspace,
                     name);
-            return await workspace.Files.GetInfoAsync(
+            return await workspace.Store.GetInfoAsync(
                     executable,
                     cancellationToken).ConfigureAwait(false) is
-                { Kind: WorkspaceEntryKind.File }
+                { Kind: EnvironmentEntryKind.File }
                     ? workspace.Paths.ToExecutionPath(executable).Value
                     : null;
         }
@@ -177,27 +177,27 @@ public sealed class EnvironmentLanguageServerToolResolver(
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
-        WorkspacePath start =
+        EnvironmentPath start =
             await LanguageServerWorkspaceAccess.ResolveDirectoryAsync(
                 workspace,
                 root,
                 cancellationToken).ConfigureAwait(false);
         while (true)
         {
-            WorkspacePath candidate =
+            EnvironmentPath candidate =
                 LanguageServerWorkspaceAccess
                     .ResolveRelative(
                         workspace,
                         start,
                         "node_modules/" +
                             modulePath.Replace('\\', '/'));
-            if (await workspace.Files.GetInfoAsync(
+            if (await workspace.Store.GetInfoAsync(
                     candidate,
                     cancellationToken).ConfigureAwait(false) is not null)
             {
                 return workspace.Paths.ToExecutionPath(candidate).Value;
             }
-            WorkspacePath? parent =
+            EnvironmentPath? parent =
                 LanguageServerWorkspaceAccess.Parent(start);
             if (parent is null)
             {

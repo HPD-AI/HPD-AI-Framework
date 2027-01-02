@@ -164,16 +164,13 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
         if (privateTemp is not null)
             environment["TMPDIR"] = SandboxPrivateTemp.Tmp(privateTemp) + "/";
 
-        // 7. Get shell
-        var shell = GetShellPath();
-
-        // 8. Build final command. Inline -p avoids temp profile lifecycle leaks.
+        // 7. Build final command, without a shell, whose own "echo" and "test" would win. Inline -p avoids temp profile lifecycle leaks.
         var wrappedCommand = new PreparedSandboxCommand(
             "sandbox-exec",
-            ["-p", profile, shell, "-c", shellCommand],
+            ["-p", profile, command.FileName, .. command.ArgumentList],
             environment);
 
-        // 9. Start violation monitoring if enabled
+        // 8. Start violation monitoring if enabled
         if (plan.Violations.Action is not ProcessViolationAction.ProviderDefault && _logStreamProcess == null)
         {
             StartViolationMonitoring();
@@ -359,15 +356,6 @@ internal sealed class MacOSProcessIsolationBackend : ISandboxBackend
     private static string GenerateSessionId()
     {
         return Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
-    }
-
-    private static string GetShellPath()
-    {
-        var shell = System.Environment.GetEnvironmentVariable("SHELL");
-        if (!string.IsNullOrEmpty(shell) && File.Exists(shell))
-            return shell;
-
-        return "/bin/zsh"; // macOS default
     }
 
     public async ValueTask DisposeAsync()

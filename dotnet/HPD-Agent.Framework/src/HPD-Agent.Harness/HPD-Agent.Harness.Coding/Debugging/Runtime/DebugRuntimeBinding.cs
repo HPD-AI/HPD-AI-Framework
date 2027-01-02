@@ -77,9 +77,9 @@ public sealed record DebugRuntimeBinding
     public required string SessionId { get; init; }
     public required string ThreadId { get; init; }
     public required IDebugSessionManager SessionManager { get; init; }
-    public RuntimeProcessExecutionBinding? ProcessExecution { get; init; }
+    public EnvironmentExecution? ProcessExecution { get; init; }
     /// <summary>Workspace shared by debug planning, adapters, and the debuggee.</summary>
-    public required RuntimeWorkspaceBinding Workspace { get; init; }
+    public required EnvironmentFileAccess Workspace { get; init; }
     /// <summary>Gets the invocation-wide process sandbox policy selected by the host.</summary>
     public ProcessIsolationPolicy ProcessSandbox { get; init; } = ProcessIsolationPolicy.Default;
 
@@ -106,9 +106,8 @@ public sealed record DebugRuntimeBinding
         if (!bindingState.IsAvailable || !manager.IsAvailable)
             throw new InvalidOperationException("The runtime debug session manager is unavailable.");
 
-        context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var processExecution);
-        if (!context.RuntimeCapabilities.TryGet<RuntimeWorkspaceBinding>(
-                out var workspace))
+        var processExecution = EnvironmentExecution.Of(context);
+        if (!CodingWorkspacePathAccess.TryGet(context, out var workspace))
         {
             throw new InvalidOperationException(
                 "The selected runtime does not expose a workspace binding for debug planning.");
@@ -117,12 +116,6 @@ public sealed record DebugRuntimeBinding
         {
             throw new InvalidOperationException(
                 "The selected runtime does not expose an authorized process execution binding for debug adapters.");
-        }
-        if (processExecution?.WorkspaceContent is { } processContent &&
-            processContent != workspace.Content)
-        {
-            throw new InvalidOperationException(
-                "Debug process and workspace bindings refer to different content instances.");
         }
 
         return new DebugRuntimeBinding
@@ -133,7 +126,7 @@ public sealed record DebugRuntimeBinding
             SessionManager = manager,
             ProcessExecution = processExecution,
             Workspace = workspace,
-            ProcessSandbox = Limits(processExecution?.Isolation ?? ProcessIsolationPolicy.Default),
+            ProcessSandbox = Limits(processExecution?.Commands.Isolation ?? ProcessIsolationPolicy.Default),
             EventScope = new DebugEventScope(
                 context.TraceId,
                 sessionId,

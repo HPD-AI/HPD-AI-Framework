@@ -1,3 +1,4 @@
+using HPD.Environment.Contracts;
 using HPD.Agent;
 using HPD.Agent.ToolHarness.Coding;
 using HPD.Agent.Middleware;
@@ -232,9 +233,9 @@ public sealed class EditFileTests : IDisposable
 
         (await EditFileTextAsync(CreateAgentContext(), toolharness, "dir", "x", "y")).Should().Contain("kind=\"path_is_directory\"");
         var unresolved = await EditFileTextAsync(CreateAgentContext(), toolharness, "/dev/zero", "x", "y");
-        unresolved.Should().Contain("Absolute execution paths are not model-facing workspace addresses.");
+        unresolved.Should().Contain("is in none of the agent's folders");
         unresolved.Should().Contain("path=\"/dev/zero\"");
-        (await EditFileTextAsync(CreateAgentContext(), toolharness, "//server/share/file.txt", "x", "y")).Should().Contain("UNC and network-style paths are not workspace addresses.");
+        (await EditFileTextAsync(CreateAgentContext(), toolharness, "//server/share/file.txt", "x", "y")).Should().Contain("is a path of the network");
         (await EditFileTextAsync(CreateAgentContext(), toolharness, "binary.bin", "x", "y")).Should().Contain("kind=\"binary_file\"");
         var notebook = await EditFileTextAsync(CreateAgentContext(), toolharness, "./notebook.ipynb", "x", "y");
         notebook.Should().Contain("kind=\"notebook_file\"");
@@ -341,7 +342,7 @@ public sealed class EditFileTests : IDisposable
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
         await ReadFileTextAsync(context, toolharness, "A.cs");
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeTextRead(
                 workspace,
                 readNumber: 2,
@@ -388,7 +389,7 @@ public sealed class EditFileTests : IDisposable
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
         await ReadFileTextAsync(context, toolharness, "A.cs");
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeTextRead(
                 workspace,
                 readNumber: 2,
@@ -413,7 +414,7 @@ public sealed class EditFileTests : IDisposable
             Directory.GetCurrentDirectory(),
             rootId: "default");
         var context = CreateAgentContext(workspace: workspace);
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.WithMutationBeforeInfo(
                 workspace,
                 readNumber: 2,
@@ -758,7 +759,7 @@ public sealed class EditFileTests : IDisposable
         var dollar = await EditFileTextAsync(dollarContext, toolharness, "dollar.cs", "var s = \"\\$1 \\$&\";", "var s = \"$& $1\";");
 
         bom.Should().Contain("kind=\"exact\"");
-        File.ReadAllBytes("bom.cs")[0..3].Should().NotEqual([0xEF, 0xBB, 0xBF]);
+        File.ReadAllBytes("bom.cs").Should().Equal([0xEF, 0xBB, 0xBF, .. "FIRST\nsecond\n"u8]);
         dollar.Should().NotContain("<error");
         File.ReadAllText("dollar.cs").Should().Be("var s = \"$& $1\";\n");
     }
@@ -1700,7 +1701,7 @@ public sealed class EditFileTests : IDisposable
 
     private static AgentContext CreateAgentContext(
         IEventCoordinator? eventCoordinator = null,
-        RuntimeWorkspaceBinding? workspace = null)
+        EnvironmentFileAccess? workspace = null)
     {
         var state = AgentLoopState.InitialSafe(
             [],
@@ -1719,7 +1720,7 @@ public sealed class EditFileTests : IDisposable
             {
                 EventComposition = CodingEventTestCodec.Composition
             });
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.FromRunConfig(
                 CreateWorkspaceRunConfig(workspace)));
         return context;
@@ -1728,8 +1729,8 @@ public sealed class EditFileTests : IDisposable
     private static BeforeFunctionContext CreateBeforeFunctionContext(AgentContext? agentContext = null)
     {
         agentContext ??= CreateAgentContext();
-        RuntimeWorkspaceBinding workspace =
-            agentContext.RuntimeCapabilities.GetRequired<RuntimeWorkspaceBinding>();
+        EnvironmentFileAccess workspace =
+            agentContext.RuntimeCapabilities.Files();
         return agentContext.AsBeforeFunction(
             function: null,
             callId: "call-1",
@@ -1738,7 +1739,7 @@ public sealed class EditFileTests : IDisposable
             toolharnessName: "CodingToolHarness");
     }
 
-    private static AgentRunConfig CreateWorkspaceRunConfig(RuntimeWorkspaceBinding? workspace = null)
+    private static AgentRunConfig CreateWorkspaceRunConfig(EnvironmentFileAccess? workspace = null)
     {
         return TestRuntimeWorkspace.RunConfig(
             workspace ?? TestRuntimeWorkspace.Create(

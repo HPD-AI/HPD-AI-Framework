@@ -245,6 +245,14 @@ public sealed class PermissionEvaluationContext : IConfigContext
     public required AgentRunConfig RunConfig { get; init; }
     /// <summary>Gets the capabilities resolved for the current turn.</summary>
     public Middleware.IRuntimeCapabilityRegistry? RuntimeCapabilities { get; init; }
+    /// <summary>What the agent was given of its environment; null when it has none.</summary>
+    public HPD.Environment.Contracts.IAgentEnvironmentAccess? Environment => Middleware.GivenEnvironment.Of(RuntimeCapabilities)?.Access;
+
+    /// <summary>The name of the environment in the runtime; null when the agent has none.</summary>
+    public string? EnvironmentName => Middleware.GivenEnvironment.Of(RuntimeCapabilities)?.Name;
+
+    /// <summary>The environment's open session, another one each time the environment is opened; null when the agent has none.</summary>
+    public string? EnvironmentId => Middleware.GivenEnvironment.Of(RuntimeCapabilities)?.Id;
     /// <summary>Gets settings for the harness owning the function.</summary>
     public ConfigBinding? ComponentConfig { get; init; }
 

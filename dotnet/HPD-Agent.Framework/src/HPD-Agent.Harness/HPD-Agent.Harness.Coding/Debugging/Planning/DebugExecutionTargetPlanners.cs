@@ -62,7 +62,6 @@ internal sealed class DebugExecutionPlannerServices(
         {
             WorkspaceRoot = context.CanonicalWorkspacePath,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             TargetPlatform = EnvironmentPrograms.OnWindows(process) ? "windows" : "unix",
             PolicyRevision = 0,
             AuthorizationScope = authorizationScope,
@@ -143,7 +142,6 @@ internal sealed class DirectSourceDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = context.CanonicalWorkspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -169,12 +167,12 @@ internal sealed class DirectExecutableDebugExecutionTargetPlanner(
         if (context.Target is not ExecutableDebugTarget target)
             return DebugExecutionPlanningResult.NotApplicable;
         DebugInputBounds.ValidateArguments(target.Arguments);
-        if (await context.RuntimeWorkspace.Files.GetInfoAsync(
+        if (await context.RuntimeWorkspace.Store.GetInfoAsync(
                 DebugWorkspaceAccess.FromEffective(
                     context.RuntimeWorkspace,
                     context.CanonicalTargetPath),
                 cancellationToken).ConfigureAwait(false) is not
-            { Kind: WorkspaceEntryKind.File })
+            { Kind: EnvironmentEntryKind.File })
             throw new DebugStartPlanningException(
                 "debug_artifact_not_found",
                 "The requested executable artifact does not exist.");
@@ -209,7 +207,6 @@ internal sealed class DirectExecutableDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = context.CanonicalWorkspacePath,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -310,7 +307,6 @@ internal sealed class DotNetApplicationDebugExecutionTargetPlanner(
             PlannerId = Id,
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 effectiveContext.Operation.InitialConfiguration,
@@ -417,7 +413,6 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             PlannerId = "dotnet-vstest",
             SemanticStartKind = DebugSemanticStartKind.HostedLaunchAttach,
             EnvironmentId = process.EnvironmentId,
-            EnvironmentRevision = process.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -429,7 +424,7 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
                 Role = "dotnet-test-runner",
                 Invocation = new ProcessInvocationSpec
                 {
-                    Target = process.ExecutionTarget,
+                    Target = process.Commands.Target,
                     Role = ProcessRole.Task,
                     Command = new ProcessCommandSpec
                     {
@@ -509,7 +504,6 @@ internal sealed class DotNetTestDebugExecutionTargetPlanner(
             PlannerId = "dotnet-mtp",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = adapter.EnvironmentId,
-            EnvironmentRevision = adapter.EnvironmentRevision,
             CanonicalWorkingDirectory = ExecutionPaths.Directory(project)!,
             InitialConfiguration = DebugInitialConfigurationMapper.Map(
                 context.Operation.InitialConfiguration,
@@ -572,12 +566,12 @@ internal static class DotNetProjectSelection
         string? explicitProjectPath,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
-        WorkspacePath target = DebugWorkspaceAccess.FromEffective(
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
+        EnvironmentPath target = DebugWorkspaceAccess.FromEffective(
             workspace,
             context.CanonicalTargetPath);
-        WorkspaceFileInfo targetInfo =
-            await workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo targetInfo =
+            await workspace.Store.GetInfoAsync(
                 target,
                 cancellationToken).ConfigureAwait(false) ??
             throw new DebugStartPlanningException(
@@ -585,12 +579,12 @@ internal static class DotNetProjectSelection
                 "No supported .NET project was selected.");
         if (!string.IsNullOrWhiteSpace(explicitProjectPath))
         {
-            WorkspacePath selectionRoot =
-                targetInfo.Kind == WorkspaceEntryKind.Directory
+            EnvironmentPath selectionRoot =
+                targetInfo.Kind == EnvironmentEntryKind.Directory
                     ? target
                     : DebugWorkspaceAccess.Parent(target) ??
                         DebugWorkspaceAccess.Root(target.RootId);
-            WorkspacePath candidatePath =
+            EnvironmentPath candidatePath =
                 DebugWorkspaceAccess.ResolveRelative(
                     workspace,
                     selectionRoot,
@@ -599,13 +593,13 @@ internal static class DotNetProjectSelection
                 DebugWorkspaceAccess.ToEffective(
                     workspace,
                     candidatePath));
-            WorkspaceFileInfo? candidateInfo =
-                await workspace.Files.GetInfoAsync(
+            EnvironmentFileInfo? candidateInfo =
+                await workspace.Store.GetInfoAsync(
                     candidatePath,
                     cancellationToken).ConfigureAwait(false);
             if (!DotNetDebugProjectEvaluator.IsProject(candidate) ||
                 candidateInfo is not
-                    { Kind: WorkspaceEntryKind.File })
+                    { Kind: EnvironmentEntryKind.File })
             {
                 throw new DebugStartPlanningException(
                     "debug_project_not_found",
@@ -614,7 +608,7 @@ internal static class DotNetProjectSelection
             return candidate;
         }
 
-        if (targetInfo.Kind == WorkspaceEntryKind.File &&
+        if (targetInfo.Kind == EnvironmentEntryKind.File &&
             DotNetDebugProjectEvaluator.IsProject(context.CanonicalTargetPath))
         {
             return context.CanonicalTargetPath;
@@ -665,10 +659,10 @@ internal static class DotNetProjectSelection
     }
 
     private static string CanonicalWorkspacePath(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string effectivePath)
     {
-        WorkspacePath? logical =
+        EnvironmentPath? logical =
             DebugWorkspaceAccess.TryFromEffective(
                 workspace,
                 effectivePath);
@@ -682,32 +676,32 @@ internal static class DotNetProjectSelection
         DebugExecutionPlanningContext context,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
-        WorkspacePath target = DebugWorkspaceAccess.FromEffective(
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
+        EnvironmentPath target = DebugWorkspaceAccess.FromEffective(
             workspace,
             context.CanonicalTargetPath);
-        WorkspaceFileInfo? targetInfo =
-            await workspace.Files.GetInfoAsync(
+        EnvironmentFileInfo? targetInfo =
+            await workspace.Store.GetInfoAsync(
                 target,
                 cancellationToken).ConfigureAwait(false);
         if (targetInfo is null)
         {
             return [];
         }
-        if (targetInfo.Kind == WorkspaceEntryKind.File &&
+        if (targetInfo.Kind == EnvironmentEntryKind.File &&
             DotNetDebugProjectEvaluator.IsProject(context.CanonicalTargetPath))
         {
             return [context.CanonicalTargetPath];
         }
-        WorkspacePath directory = targetInfo.Kind ==
-            WorkspaceEntryKind.Directory
+        EnvironmentPath directory = targetInfo.Kind ==
+            EnvironmentEntryKind.Directory
             ? target
             : DebugWorkspaceAccess.Parent(target) ??
                 DebugWorkspaceAccess.Root(target.RootId);
-        WorkspaceListResultSet listing =
-            await workspace.Files.ListAsync(
+        EnvironmentListResultSet listing =
+            await workspace.Store.ListAsync(
                 directory,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = false,
                     MaxEntries = 258,
@@ -715,7 +709,7 @@ internal static class DotNetProjectSelection
                 cancellationToken).ConfigureAwait(false);
         return listing.Entries
             .Where(entry =>
-                entry.Kind == WorkspaceEntryKind.File &&
+                entry.Kind == EnvironmentEntryKind.File &&
                 IsProjectLeaf(entry.Path.RelativePath))
             .Select(entry => DebugWorkspaceAccess.ToEffective(
                 workspace,
@@ -730,20 +724,20 @@ internal static class DotNetProjectSelection
         DebugExecutionPlanningContext context,
         CancellationToken cancellationToken)
     {
-        RuntimeWorkspaceBinding workspace = context.RuntimeWorkspace;
+        EnvironmentFileAccess workspace = context.RuntimeWorkspace;
         var projects = new List<string>();
         foreach (string solution in context.Evidence.MatchedPaths.Where(path =>
                      path.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) ||
                      path.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WorkspacePath solutionPath;
+            EnvironmentPath solutionPath;
             try
             {
                 solutionPath = DebugWorkspaceAccess.FromEffective(
                     workspace,
                     solution);
-                WorkspaceTextSnapshot solutionText =
+                EnvironmentTextSnapshot solutionText =
                     await DebugWorkspaceAccess.ReadTextAsync(
                         workspace,
                         solutionPath,
@@ -763,19 +757,19 @@ internal static class DotNetProjectSelection
                         solutionText.Content).ToArray();
                 }
 
-                WorkspacePath solutionDirectory =
+                EnvironmentPath solutionDirectory =
                     DebugWorkspaceAccess.Parent(solutionPath) ??
                     DebugWorkspaceAccess.Root(solutionPath.RootId);
                 foreach (string relative in relativeProjects)
                 {
                     string normalized = relative.Replace('\\', '/');
-                    WorkspacePath candidatePath =
+                    EnvironmentPath candidatePath =
                         DebugWorkspaceAccess.ResolveEffectiveRelative(
                             workspace,
                             solutionDirectory,
                             normalized);
-                    WorkspaceFileInfo? candidateInfo =
-                        await workspace.Files.GetInfoAsync(
+                    EnvironmentFileInfo? candidateInfo =
+                        await workspace.Store.GetInfoAsync(
                             candidatePath,
                             cancellationToken).ConfigureAwait(false);
                     string candidate =
@@ -784,7 +778,7 @@ internal static class DotNetProjectSelection
                                 workspace,
                                 candidatePath));
                     if (candidateInfo is
-                            { Kind: WorkspaceEntryKind.File } &&
+                            { Kind: EnvironmentEntryKind.File } &&
                         DotNetDebugProjectEvaluator.IsProject(candidate))
                     {
                         projects.Add(candidate);

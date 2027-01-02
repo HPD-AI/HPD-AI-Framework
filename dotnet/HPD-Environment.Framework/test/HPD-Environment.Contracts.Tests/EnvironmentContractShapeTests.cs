@@ -162,7 +162,7 @@ public sealed class ExecutionContractShapeTests
         {
             Source = new ContentSelector
             {
-                Kind = ContentSelectorKind.WorkspacePath,
+                Kind = ContentSelectorKind.EnvironmentPath,
                 Workspace = workspace,
                 WorkspaceRole = ContentProjectionRole.Workspace,
                 PathPrefix = "/",
@@ -599,7 +599,7 @@ public sealed class ExecutionContractShapeTests
         public void AddArtifactProvider(IArtifactProvider provider) => Calls.Add(nameof(AddArtifactProvider));
         public void AddRootFilesystemProvider(IRootFilesystemProvider provider) => Calls.Add(nameof(AddRootFilesystemProvider));
         public void AddWorkspaceStore(IWorkspaceStore provider) => Calls.Add(nameof(AddWorkspaceStore));
-        public void AddWorkspaceFileStoreProvider(IWorkspaceFileStoreProvider provider) => Calls.Add(nameof(AddWorkspaceFileStoreProvider));
+        public void AddFileStoreProvider(IEnvironmentFileStoreProvider provider) => Calls.Add(nameof(AddFileStoreProvider));
         public void AddContentProjectionProvider(IContentProjectionProvider provider) => Calls.Add(nameof(AddContentProjectionProvider));
         public void AddNetworkProvider(INetworkProvider provider) => Calls.Add(nameof(AddNetworkProvider));
         public void AddNetworkMembershipProvider(INetworkMembershipProvider provider) => Calls.Add(nameof(AddNetworkMembershipProvider));

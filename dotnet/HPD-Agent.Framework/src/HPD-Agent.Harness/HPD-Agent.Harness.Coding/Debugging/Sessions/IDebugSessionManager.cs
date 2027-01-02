@@ -127,14 +127,13 @@ internal sealed class DebugSessionManager : IDebugSessionManager
         string ownerSessionId,
         string ownerThreadId,
         string environmentId,
-        long environmentRevision,
         string? treeId = null)
     {
         ObjectDisposedException.ThrowIf(!IsAvailable, this);
         if (string.IsNullOrWhiteSpace(ownerSessionId) || string.IsNullOrWhiteSpace(ownerThreadId) || string.IsNullOrWhiteSpace(environmentId))
             throw new ArgumentException("Complete debug-tree ownership is required.");
         treeId ??= Guid.NewGuid().ToString("N");
-        var ownership = new DebugTreeOwnership(RuntimeId, ownerSessionId, ownerThreadId, treeId, environmentId, environmentRevision);
+        var ownership = new DebugTreeOwnership(RuntimeId, ownerSessionId, ownerThreadId, treeId, environmentId);
         if (_terminals.TryGet(
                 new(RuntimeId, ownerSessionId, ownerThreadId),
                 treeId,
@@ -274,9 +273,8 @@ internal sealed class DebugSessionManager : IDebugSessionManager
         => DisposeMatchingAsync(x => string.Equals(x.SessionId, ownerSessionId, StringComparison.Ordinal)
             && string.Equals(x.ThreadId, ownerThreadId, StringComparison.Ordinal));
 
-    internal Task InvalidateEnvironmentAsync(string environmentId, long? environmentRevision = null)
-        => DisposeMatchingAsync(x => string.Equals(x.EnvironmentId, environmentId, StringComparison.Ordinal)
-            && (environmentRevision is null || x.EnvironmentRevision == environmentRevision));
+    internal Task InvalidateEnvironmentAsync(string environmentId)
+        => DisposeMatchingAsync(x => string.Equals(x.EnvironmentId, environmentId, StringComparison.Ordinal));
 
     internal void Commit(DebugTreeReservation reservation, DebugSessionTree tree)
     {

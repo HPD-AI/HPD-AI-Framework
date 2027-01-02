@@ -344,7 +344,6 @@ public sealed class DebugModelFacingTests
             PlannerId = "fixture",
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             EnvironmentId = "environment",
-            EnvironmentRevision = 1,
             CanonicalWorkingDirectory = "/workspace",
             InitialConfiguration = new()
         };
@@ -505,7 +504,7 @@ public sealed class DebugModelFacingTests
             CancellationToken.None);
         agentContext.RuntimeCapabilities.Set(manager);
         agentContext.RuntimeCapabilities.Set(new DebugRuntimeBindingState());
-        agentContext.RuntimeCapabilities.Set(
+        agentContext.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.Create(Path.GetTempPath()));
         var before = agentContext.AsBeforeFunction(
             function, callId, new Dictionary<string, object?>(),
@@ -585,8 +584,7 @@ public sealed class DebugModelFacingTests
                 "session-1",
                 "thread-1",
                 treeId,
-                "environment",
-                1),
+                "environment"),
             SemanticStartKind = DebugSemanticStartKind.DirectLaunch,
             AdapterStartMethod = DebugAdapterStartMethod.Launch,
             AdapterId = "fixture",

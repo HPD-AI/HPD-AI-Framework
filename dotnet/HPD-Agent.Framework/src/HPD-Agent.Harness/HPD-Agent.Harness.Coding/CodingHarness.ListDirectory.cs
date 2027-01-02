@@ -16,7 +16,6 @@ public partial class CodingToolHarness
     private const int MaxEntryLimit = 1000;
     private const int DefaultMaxDepth = 1;
     private const int MaxDepth = 25;
-    private const int RecursiveTraversalTimeoutMilliseconds = 10_000;
     private const int MaxRecursiveTraversalEntries = 20_000;
 
     /// <summary>
@@ -80,7 +79,7 @@ public partial class CodingToolHarness
     }
 
     private static async Task<string> ListWorkspaceDirectoryAsync(
-        RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         int offset,
         int limit,
@@ -93,12 +92,12 @@ public partial class CodingToolHarness
         SortDirection sortDirection,
         bool includeMetadata)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceFileInfo? info =
-            await workspace.Files.GetInfoAsync(logical)
+        EnvironmentFileInfo? info =
+            await workspace.Store.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
         {
@@ -106,7 +105,7 @@ public partial class CodingToolHarness
                 displayPath,
                 BuildMissingDirectoryMessage(displayPath));
         }
-        if (info.Kind != WorkspaceEntryKind.Directory)
+        if (info.Kind != EnvironmentEntryKind.Directory)
         {
             return FormatListDirectoryError(
                 displayPath,
@@ -121,10 +120,10 @@ public partial class CodingToolHarness
         int effectiveDepth = recursive
             ? maxDepth ?? MaxDepth
             : DefaultMaxDepth;
-        WorkspaceListResultSet listing =
-            await workspace.Files.ListAsync(
+        EnvironmentListResultSet listing =
+            await workspace.Store.ListAsync(
                 logical,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = recursive,
                     MaxDepth = effectiveDepth,
@@ -132,7 +131,7 @@ public partial class CodingToolHarness
                     RespectIgnoreFiles = respectIgnoreFiles,
                     MaxEntries = maxEntries,
                 }).ConfigureAwait(false);
-        IEnumerable<WorkspaceDirectoryEntry> filtered = listing.Entries
+        IEnumerable<EnvironmentDirectoryEntry> filtered = listing.Entries
             .Where(entry =>
             {
                 string relative = EntryRelativePath(
@@ -152,9 +151,9 @@ public partial class CodingToolHarness
             .Where(entry => kind switch
             {
                 DirectoryEntryKindFilter.Files =>
-                    entry.Kind == WorkspaceEntryKind.File,
+                    entry.Kind == EnvironmentEntryKind.File,
                 DirectoryEntryKindFilter.Directories =>
-                    entry.Kind == WorkspaceEntryKind.Directory,
+                    entry.Kind == EnvironmentEntryKind.Directory,
                 _ => true,
             });
         DirectoryEntryInfo[] entries = filtered
@@ -163,7 +162,7 @@ public partial class CodingToolHarness
                 string relative =
                     EntryRelativePath(logical, entry.Path);
                 DirectoryEntryKind entryKind =
-                    entry.Kind == WorkspaceEntryKind.Directory
+                    entry.Kind == EnvironmentEntryKind.Directory
                         ? DirectoryEntryKind.Directory
                         : DirectoryEntryKind.File;
                 return new DirectoryEntryInfo
@@ -183,7 +182,7 @@ public partial class CodingToolHarness
                         ? entry.Version.ModifiedAt
                         : null,
                     IsSymlink =
-                        entry.Kind == WorkspaceEntryKind.Symlink,
+                        entry.Kind == EnvironmentEntryKind.Symlink,
                 };
             })
             .ToArray();
@@ -199,12 +198,12 @@ public partial class CodingToolHarness
         bool hasMore =
             offset - 1 + page.Length < sorted.Length;
         bool sourceTruncated =
-            listing.Status == WorkspaceListStatus.Truncated &&
+            listing.Status == EnvironmentListStatus.Truncated &&
             listing.Entries.Count >= maxEntries &&
             maxEntries < MaxRecursiveTraversalEntries ||
             listing.Entries.Count >= MaxRecursiveTraversalEntries ||
-            listing.Status is WorkspaceListStatus.TimedOut or
-                WorkspaceListStatus.Failed;
+            listing.Status is EnvironmentListStatus.TimedOut or
+                EnvironmentListStatus.Failed;
         var result = new ListDirectoryResult
         {
             Path = displayPath,
@@ -236,8 +235,8 @@ public partial class CodingToolHarness
     }
 
     private static string EntryRelativePath(
-        WorkspacePath directory,
-        WorkspacePath entry)
+        EnvironmentPath directory,
+        EnvironmentPath entry)
     {
         if (directory.RelativePath.Length == 0)
         {
@@ -281,282 +280,6 @@ public partial class CodingToolHarness
         return null;
     }
 
-    private static bool IsBlockedDirectoryPath(string fullPath)
-    {
-        var normalized = fullPath.Replace('\\', '/').TrimEnd('/');
-        if (normalized is "/dev" or "/proc")
-            return true;
-
-        return normalized.StartsWith("/dev/", StringComparison.Ordinal) ||
-               normalized.StartsWith("/proc/", StringComparison.Ordinal);
-    }
-
-    private static DirectoryListingRequest CreateDirectoryListingRequest(
-        string fullPath,
-        int offset,
-        int limit,
-        bool recursive,
-        int? maxDepth,
-        bool includeHidden,
-        bool respectIgnoreFiles,
-        DirectoryEntryKindFilter kind,
-        DirectorySortBy sortBy,
-        SortDirection sortDirection,
-        bool includeMetadata)
-        => new()
-        {
-            FullPath = fullPath,
-            Offset = offset,
-            Limit = limit,
-            Recursive = recursive,
-            MaxDepth = recursive ? maxDepth ?? MaxDepth : DefaultMaxDepth,
-            IncludeHidden = includeHidden,
-            RespectIgnoreFiles = respectIgnoreFiles,
-            Kind = kind,
-            SortBy = sortBy,
-            SortDirection = sortDirection,
-            IncludeMetadata = includeMetadata
-        };
-
-    private static async Task<ListDirectoryResult> ListLocalDirectoryAsync(
-        DirectoryListingRequest request,
-        CancellationToken cancellationToken)
-    {
-        var ignoreMatcher = request.RespectIgnoreFiles ? CreateIgnoreMatcher(request.FullPath) : null;
-        var state = new LocalListingState(ignoreMatcher);
-        var stopwatch = Stopwatch.StartNew();
-
-        IReadOnlyList<DirectoryEntryInfo> collected;
-        var truncated = false;
-        string? truncationReason = null;
-
-        if (request.Recursive)
-        {
-            collected = await EnumerateRecursiveAsync(request, state, stopwatch, cancellationToken).ConfigureAwait(false);
-            truncated = state.TraversalStopped;
-            truncationReason = state.TruncationReason;
-        }
-        else
-        {
-            collected = EnumerateNonRecursive(request, state);
-        }
-
-        var sorted = SortEntries(collected, request.SortBy, request.SortDirection);
-        var totalEntries = sorted.Count.ToString(CultureInfo.InvariantCulture);
-        var page = sorted.Skip(request.Offset - 1).Take(request.Limit).ToArray();
-        var hasMore = request.Offset - 1 + page.Length < sorted.Count;
-
-        if (hasMore)
-        {
-            truncated = true;
-            truncationReason ??= "limit";
-        }
-
-        return new ListDirectoryResult
-        {
-            Path = request.FullPath,
-            Entries = page,
-            Offset = request.Offset,
-            Limit = request.Limit,
-            Recursive = request.Recursive,
-            MaxDepth = request.MaxDepth,
-            IncludeHidden = request.IncludeHidden,
-            RespectIgnoreFiles = request.RespectIgnoreFiles,
-            Kind = request.Kind,
-            SortBy = request.SortBy,
-            SortDirection = request.SortDirection,
-            IncludeMetadata = request.IncludeMetadata,
-            TotalEntries = state.TraversalTimedOut ? "unknown" : totalEntries,
-            IgnoredCount = state.IgnoredCount,
-            Truncated = truncated,
-            TruncationReason = truncationReason,
-            NextOffset = hasMore ? request.Offset + page.Length : null
-        };
-    }
-
-    private static ListDirectoryResult CreateResultFromSource(
-        DirectoryListingRequest request,
-        DirectoryListingSourceResult sourceResult)
-    {
-        var sorted = SortEntries(FilterEntries(sourceResult.Entries, request), request.SortBy, request.SortDirection);
-        var page = sorted.Skip(request.Offset - 1).Take(request.Limit).ToArray();
-        var hasMore = request.Offset - 1 + page.Length < sorted.Count;
-
-        return new ListDirectoryResult
-        {
-            Path = sourceResult.FullPath,
-            Entries = page,
-            Offset = request.Offset,
-            Limit = request.Limit,
-            Recursive = request.Recursive,
-            MaxDepth = request.MaxDepth,
-            IncludeHidden = request.IncludeHidden,
-            RespectIgnoreFiles = request.RespectIgnoreFiles,
-            Kind = request.Kind,
-            SortBy = request.SortBy,
-            SortDirection = request.SortDirection,
-            IncludeMetadata = request.IncludeMetadata,
-            TotalEntries = sourceResult.TotalEntries,
-            IgnoredCount = sourceResult.IgnoredCount,
-            Truncated = sourceResult.Truncated || hasMore,
-            TruncationReason = sourceResult.TruncationReason ?? (hasMore ? "limit" : null),
-            NextOffset = hasMore ? request.Offset + page.Length : null
-        };
-    }
-
-    private static IReadOnlyList<DirectoryEntryInfo> FilterEntries(
-        IReadOnlyList<DirectoryEntryInfo> entries,
-        DirectoryListingRequest request)
-        => entries
-            .Where(entry => request.IncludeHidden || !IsHiddenPath(entry.RelativePath))
-            .Where(entry => EntryMatchesKind(entry, request.Kind))
-            .ToArray();
-
-    private static IReadOnlyList<DirectoryEntryInfo> EnumerateNonRecursive(
-        DirectoryListingRequest request,
-        LocalListingState state)
-    {
-        var entries = new List<DirectoryEntryInfo>();
-
-        foreach (var fullPath in EnumerateFileSystemEntries(request.FullPath, throwOnFailure: true))
-        {
-            if (TryCreateEntryInfo(fullPath, request.FullPath, out var entry) &&
-                ShouldIncludeEntry(entry, request, state, recursiveChild: false))
-            {
-                entries.Add(entry);
-            }
-        }
-
-        return entries;
-    }
-
-    private static async Task<IReadOnlyList<DirectoryEntryInfo>> EnumerateRecursiveAsync(
-        DirectoryListingRequest request,
-        LocalListingState state,
-        Stopwatch stopwatch,
-        CancellationToken cancellationToken)
-    {
-        var entries = new List<DirectoryEntryInfo>();
-        var queue = new Queue<(string Path, int Depth)>();
-        queue.Enqueue((request.FullPath, 1));
-
-        while (queue.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (stopwatch.ElapsedMilliseconds > RecursiveTraversalTimeoutMilliseconds)
-            {
-                state.Stop("timeout");
-                break;
-            }
-
-            var (directory, depth) = queue.Dequeue();
-            if (depth > request.MaxDepth)
-                continue;
-
-            foreach (var fullPath in EnumerateFileSystemEntries(directory, throwOnFailure: directory == request.FullPath))
-            {
-                if (entries.Count >= MaxRecursiveTraversalEntries)
-                {
-                    state.Stop("traversal_cap");
-                    return entries;
-                }
-
-                if (!TryCreateEntryInfo(fullPath, request.FullPath, out var entry))
-                    continue;
-
-                if (!ShouldIncludeEntry(entry, request, state, recursiveChild: true))
-                    continue;
-
-                entries.Add(entry);
-
-                if (entry.Kind == DirectoryEntryKind.Directory &&
-                    !entry.IsSymlink &&
-                    depth < request.MaxDepth)
-                {
-                    queue.Enqueue((fullPath, depth + 1));
-                }
-            }
-
-            await Task.Yield();
-        }
-
-        return entries;
-    }
-
-    private static bool TryCreateEntryInfo(string fullPath, string rootPath, out DirectoryEntryInfo entry)
-    {
-        entry = default!;
-
-        try
-        {
-            var attributes = File.GetAttributes(fullPath);
-            var isDirectory = attributes.HasFlag(FileAttributes.Directory);
-            var isSymlink = attributes.HasFlag(FileAttributes.ReparsePoint);
-            var kind = isDirectory ? DirectoryEntryKind.Directory : DirectoryEntryKind.File;
-            var relativePath = Path.GetRelativePath(rootPath, fullPath).Replace(Path.DirectorySeparatorChar, '/');
-            if (Path.AltDirectorySeparatorChar != Path.DirectorySeparatorChar)
-                relativePath = relativePath.Replace(Path.AltDirectorySeparatorChar, '/');
-
-            long? size = null;
-            if (!isDirectory)
-                size = new FileInfo(fullPath).Length;
-
-            entry = new DirectoryEntryInfo
-            {
-                RelativePath = EnsureDirectorySuffix(relativePath, kind),
-                Kind = kind,
-                Size = size,
-                LastWriteTimeUtc = File.GetLastWriteTimeUtc(fullPath),
-                IsSymlink = isSymlink
-            };
-
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool ShouldIncludeEntry(
-        DirectoryEntryInfo entry,
-        DirectoryListingRequest request,
-        LocalListingState state,
-        bool recursiveChild)
-    {
-        if (!request.IncludeHidden && IsHiddenPath(entry.RelativePath))
-        {
-            state.IgnoredCount++;
-            return false;
-        }
-
-        var normalizedName = entry.RelativePath.TrimEnd('/');
-        var leafName = Path.GetFileName(normalizedName);
-        if (recursiveChild && entry.Kind == DirectoryEntryKind.Directory && BuiltInRecursiveSkips.Contains(leafName))
-        {
-            state.IgnoredCount++;
-            return false;
-        }
-
-        if (request.RespectIgnoreFiles && state.IsIgnored(entry))
-        {
-            state.IgnoredCount++;
-            return false;
-        }
-
-        return EntryMatchesKind(entry, request.Kind);
-    }
-
-    private static bool EntryMatchesKind(DirectoryEntryInfo entry, DirectoryEntryKindFilter kind)
-        => kind switch
-        {
-            DirectoryEntryKindFilter.All => true,
-            DirectoryEntryKindFilter.Files => entry.Kind == DirectoryEntryKind.File,
-            DirectoryEntryKindFilter.Directories => entry.Kind == DirectoryEntryKind.Directory,
-            _ => false
-        };
-
     private static IReadOnlyList<DirectoryEntryInfo> SortEntries(
         IReadOnlyList<DirectoryEntryInfo> entries,
         DirectorySortBy sortBy,
@@ -592,11 +315,6 @@ public partial class CodingToolHarness
             DirectoryEntryKind.File => 1,
             _ => 2
         };
-
-    private static string EnsureDirectorySuffix(string relativePath, DirectoryEntryKind kind)
-        => kind == DirectoryEntryKind.Directory && !relativePath.EndsWith("/", StringComparison.Ordinal)
-            ? relativePath + "/"
-            : relativePath;
 
     private static string FormatDirectoryResult(ListDirectoryResult result)
     {
@@ -705,33 +423,6 @@ public partial class CodingToolHarness
         return builder.ToString();
     }
 
-    private sealed class LocalListingState(HpdIgnoreMatcher? ignoreMatcher)
-    {
-        private readonly HpdIgnoreMatcher? _ignoreMatcher = ignoreMatcher;
-
-        public int IgnoredCount { get; set; }
-
-        public bool TraversalStopped { get; private set; }
-
-        public bool TraversalTimedOut => TruncationReason == "timeout";
-
-        public string? TruncationReason { get; private set; }
-
-        public void Stop(string reason)
-        {
-            TraversalStopped = true;
-            TruncationReason = reason;
-        }
-
-        public bool IsIgnored(DirectoryEntryInfo entry)
-        {
-            if (_ignoreMatcher == null)
-                return false;
-
-            var relativePath = entry.RelativePath.TrimEnd('/');
-            return _ignoreMatcher.IsIgnored(relativePath, entry.Kind == DirectoryEntryKind.Directory);
-        }
-    }
 }
 
 namespace HPDOS.ToolHarnesses.Middleware
@@ -780,7 +471,6 @@ public sealed record DirectoryEntryInfo
 
     public bool IsSymlink { get; init; }
 }
-
 
 internal sealed record ListDirectoryResult
 {
