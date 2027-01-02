@@ -40,8 +40,8 @@ await CallBridge.RunAsync(browser, room, new CallBridgeOptions
 - A call is bridged by one bridge at a time.
 - **A page that loses its network comes back into the bridge.** Its call is `Disconnected`, and the
   other person stays connected and hears silence; the camera and screen of the one who is away end
-  there, and come back with them. A call waits `ReconnectTimeout`, 30 s, and then `ReturnTimeout`,
-  60 s, for the page. After that it ends, and the bridge hangs up the other call; a page that comes
+  there, and come back with them. A call waits `ReturnTimeout` for the page, 60 s from its last
+  answer. After that it ends, and the bridge hangs up the other call; a page that comes
   later, or was reloaded, has a new call, which is in no bridge. To join those, set `HangUpTogether`
   to false, keep the other call, and bridge it to the new one.
 - A call whose sound goes to `InboundAudioSink` cannot be bridged in that sound.
