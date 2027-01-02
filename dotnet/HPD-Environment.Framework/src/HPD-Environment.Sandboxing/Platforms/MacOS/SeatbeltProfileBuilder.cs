@@ -370,7 +370,10 @@ public sealed class SeatbeltProfileBuilder
     /// server and the graphics devices. Far less than <see cref="AllowGuiSession"/>, which is for a session that is not the user's.
     /// Starting other apps stays denied (<c>lsopen</c>), and the system itself guards the screen and the keys.
     /// </summary>
-    /// <param name="folder">The sandbox's own folder, the only place where they may have Unix sockets: others lead to what runs outside.</param>
+    /// <param name="folder">
+    /// The sandbox's own folder, the only place where they may have Unix sockets, at any depth (<see cref="AllowUnixSocketsIn"/>): others lead to what
+    /// runs outside. Folders elsewhere can then not be moved or deleted.
+    /// </param>
     public SeatbeltProfileBuilder AllowApps(SandboxApps apps, string? folder)
     {
         (_apps, _appFolder) = (apps, folder);
@@ -761,15 +764,20 @@ public sealed class SeatbeltProfileBuilder
     // there, alone or with its folder: one that arrives in a folder is not directly in this one, and cannot be moved up. And neither this folder nor
     // one above it may be exchanged for another. Nor may one of its own be moved out, where a program could take it for the one of somebody else.
     // A hard link to a socket is refused by macOS itself: these rules would let one in, as its name is inside.
+    // An app makes folders for its sockets in there, as Chromium does, and nobody can tell it not to. It may, and then no folder at all may leave its
+    // place elsewhere: one that arrived here could hold a socket.
     private void AddSocketFolderRules(string folder)
     {
-        string inside = $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";
+        bool apps = _apps != SandboxApps.None && _appFolder is not null;
+        string inside = apps ? $"(subpath {EscapePath(RealPath(_appFolder!))})" : $"(regex #\"^{System.Text.RegularExpressions.Regex.Escape(folder)}/[^/]+$\")";
         _profile.AppendLine();
         _profile.AppendLine("; Unix sockets of its own");
         _profile.AppendLine("(allow system-socket (socket-domain AF_UNIX))");
         _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket {inside}))");
         _profile.AppendLine($"(allow network-outbound (remote unix-socket {inside}))");
         _profile.AppendLine($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not {inside})))");
+        if (apps)
+            _profile.AppendLine($"(deny file-write-unlink (require-all (vnode-type DIRECTORY) (require-not {inside})))");
         _profile.AppendLine("(deny file-write-create file-write-unlink");
         for (string? place = folder; place is not null && place != "/"; place = Path.GetDirectoryName(place))
             _profile.AppendLine($"  (literal {EscapePath(place)})");
@@ -839,13 +847,6 @@ public sealed class SeatbeltProfileBuilder
         // How the machine is connected; asked again every second while it is refused. Changing it needs an administrator.
         _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.SystemConfiguration.configd\"))");
         _profile.AppendLine("(allow sysctl-read)");
-        if (_appFolder is not null)
-        {
-            string folder = EscapePath(PathNormalizer.Normalize(_appFolder));
-            _profile.AppendLine($"(allow network-bind network-inbound (local unix-socket (subpath {folder})))");
-            _profile.AppendLine($"(allow network-outbound (remote unix-socket (subpath {folder})))");
-        }
-
         if (_apps != SandboxApps.WithWindows)
             return;
         _profile.AppendLine("(allow mach-lookup (global-name \"com.apple.windowserver.active\"))");

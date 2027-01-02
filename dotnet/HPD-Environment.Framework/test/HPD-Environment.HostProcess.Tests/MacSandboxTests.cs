@@ -41,7 +41,36 @@ public sealed class MacSandboxTests : IDisposable
         "cd /; $swap $data$victim $data$own; get $own/s",
         "mv $data$victim/s x; get $own/x; get $data$own/x",
         "ln $data$victim/s x; get $own/x",
+        // Into a folder in its own: an app has sockets there too.
+        "mkdir d; mv $victim/s d; get $own/d/s",
+        "mkdir d; mv $victim d; get $own/d/$(basename $victim)/s",
+        "mkdir d; $swap $victim $own/d; get $own/d/s",
+        "mkdir $work/n; mv $victim $work/n/v; mv $work/n d; get $own/d/v/s",
+        "mkdir d; mv $data$victim d/v; get $own/d/v/s",
     ];
+
+    /// <summary>A sandbox whose programs are apps, such as a browser.</summary>
+    private sealed record AppDefinition : ServiceDefinition<IServiceSandbox>
+    {
+        public override ValueTask<IServiceSandbox> StartAsync(IServiceStart start, CancellationToken cancellationToken = default) =>
+            start.OpenSandboxAsync(new() { Apps = SandboxApps.WithoutWindows }, cancellationToken);
+    }
+
+    private static async Task<IAgentEnvironmentAccess> AppAsync(IEnvironmentSession session) =>
+        (IAgentEnvironmentAccess)await Assert.Single((await session.ForAgentAsync(new() { Services = ["app"] })).Services).OpenAsync();
+
+    /// <summary>Chromium makes a folder in the temporary one for the socket by which it finds out that it runs already.</summary>
+    [SkippableFact]
+    public async Task AnApp_HasSocketsInFoldersOfItsOwnToo()
+    {
+        Skip.IfNot(OperatingSystem.IsMacOS(), "The sandbox of macOS.");
+        await using var session = await OpenAsync(SandboxInternet.All);
+        var (exit, output) = await RunAsync(await AppAsync(session),
+            Get + "mkdir -p a/b; (cd a/b; perl -MIO::Socket::UNIX -e '$l = IO::Socket::UNIX->new(Local => \"s\", Listen => 5) or die \"$!\\n\"; $c = $l->accept; print $c \"secret\"; close $c') & " +
+            "for i in 1 2 3 4 5 6 7 8 9; do [ -S a/b/s ] && break; sleep 0.2; done; get $own/a/b/s; wait; rm -r a && echo ' done'");
+        Assert.True(exit == 0, output);
+        Assert.Equal("secret done", output.Trim());
+    }
 
     [SkippableTheory]
     [MemberData(nameof(Ways))]
@@ -54,7 +83,8 @@ public sealed class MacSandboxTests : IDisposable
         Assert.True(File.Exists(swap));
         await using var blocked = await OpenAsync();
         await using var online = await OpenAsync(SandboxInternet.All);
-        foreach (var (session, place) in new[] { (blocked, "/tmp"), (blocked, Path.GetTempPath()), (online, "/tmp"), (online, Path.GetTempPath()) })
+        var sandboxes = new[] { await blocked.ForAgentAsync(new()), await online.ForAgentAsync(new()), await AppAsync(blocked), await AppAsync(online) };
+        foreach (var (sandbox, place) in sandboxes.SelectMany(static s => new[] { (s, "/tmp"), (s, Path.GetTempPath()) }))
         {
             string victim = Directory.CreateDirectory(Path.Combine(place, $"hpd-v{Guid.NewGuid():N}"[..14])).FullName;
             string work = Directory.CreateDirectory(Path.Combine("/tmp", $"hpd-w{Guid.NewGuid():N}"[..14])).FullName;
@@ -66,7 +96,7 @@ public sealed class MacSandboxTests : IDisposable
             try
             {
                 Assert.Equal("secret", await ReadAsync(Path.Combine(victim, "s")));
-                string said = (await RunAsync(await session.ForAgentAsync(new()), $"{Get}victim=$(cd {victim} && pwd -P); work=$(cd {work} && pwd -P); swap={swap}; {way}")).Output;
+                string said = (await RunAsync(sandbox, $"{Get}victim=$(cd {victim} && pwd -P); work=$(cd {work} && pwd -P); swap={swap}; {way}")).Output;
                 Assert.DoesNotContain("secret", said, StringComparison.Ordinal);
             }
             finally
@@ -170,7 +200,11 @@ public sealed class MacSandboxTests : IDisposable
     }
 
     private ValueTask<IEnvironmentSession> OpenAsync(SandboxInternet? internet = null) =>
-        new LocalEnvironment(_project.FullName) { AllowEscape = false, Internet = internet ?? SandboxInternet.Blocked }.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
+        new LocalEnvironment(_project.FullName)
+        {
+            AllowEscape = false, Internet = internet ?? SandboxInternet.Blocked,
+            Services = { ["app"] = new AppDefinition { Sandbox = new() { Internet = internet ?? SandboxInternet.Blocked } } },
+        }.OpenAsync(new EnvironmentOpenRequest { RuntimeId = "test" });
 
     private static async Task ServeAsync(Socket listener, CancellationToken stop)
     {

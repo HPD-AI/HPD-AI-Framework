@@ -324,9 +324,12 @@ public class SeatbeltProfileBuilderTests
     public void AllowApps_OpensWhatAppsEndWithout_AndSocketsOnlyInTheirOwnFolder()
     {
         Skip.If(OperatingSystem.IsWindows(), "Its paths are those of macOS.");
-        string none = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.None, "/private/tmp/own").Build();
-        string app = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithoutWindows, "/private/tmp/own").Build();
-        string window = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithWindows, "/private/tmp/own").Build();
+        string made = Directory.CreateTempSubdirectory("hpd.apps-").FullName;
+        string own = OperatingSystem.IsMacOS() && Directory.Exists("/private" + made) ? "/private" + made : made;
+        Directory.CreateDirectory(Path.Combine(own, "tmp"));
+        string none = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.None, own).AllowUnixSocketsIn(Path.Combine(own, "tmp")).Build();
+        string app = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithoutWindows, own).AllowUnixSocketsIn(Path.Combine(own, "tmp")).Build();
+        string window = new SeatbeltProfileBuilder("test").WithNetwork(true, 3128).AllowApps(SandboxApps.WithWindows, own).AllowUnixSocketsIn(Path.Combine(own, "tmp")).Build();
 
         Assert.DoesNotContain("launchservicesd", none);
         Assert.Contains("com.apple.coreservices.launchservicesd", app);
@@ -335,10 +338,13 @@ public class SeatbeltProfileBuilderTests
         foreach (string profile in new[] { app, window })
         {
             // Any other socket leads out of the sandbox, such as that of a container engine.
-            Assert.All(profile.Split('\n').Where(line => line.Contains("unix-socket")), line => Assert.Contains("(subpath \"/private/tmp/own\")", line));
+            Assert.All(profile.Split('\n').Where(line => line.Contains("unix-socket")), line => Assert.Contains($"(subpath \"{own}\")", line));
+            Assert.Contains($"(deny file-write-create file-write-unlink (require-all (vnode-type SOCKET) (require-not (subpath \"{own}\"))))", profile);
+            Assert.Contains($"(deny file-write-unlink (require-all (vnode-type DIRECTORY) (require-not (subpath \"{own}\"))))", profile);
             Assert.DoesNotContain("(allow mach-lookup)", profile);
             Assert.DoesNotContain("lsopen", profile);
         }
+        Directory.Delete(own, recursive: true);
     }
 
     [Fact]

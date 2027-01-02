@@ -168,3 +168,10 @@ jobs:
           # The others are for what is not here.
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 22 ] || { echo "::error::not the 22 tests that run here"; exit 1; }
           exit "$exit_code"
+      # A browser has sockets in folders of its own. Nobody else's may get there.
+      - name: The sandbox around it
+        if: ${{ !cancelled() }}
+        working-directory: dotnet/HPD-Environment.Framework
+        run: |
+          dotnet run --file src/HPD-Environment.Search.Ripgrep/pack/prepare-ripgrep-binaries.cs -- --output-root src/HPD-Environment.Search.Ripgrep/obj/RipgrepPack
+          dotnet test test/HPD-Environment.HostProcess.Tests -f net11.0 --filter FullyQualifiedName~MacSandboxTests
