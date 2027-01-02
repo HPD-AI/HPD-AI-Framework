@@ -113,6 +113,19 @@ public sealed class SessionLauncherTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_signal_reaches_a_program_that_does_not_read_its_input()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var c = await Start(["/bin/sleep", "60"], stdin: true);
+        await c.WriteStdinAsync(new byte[1_000_000], CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        await c.SignalAsync(15, CancellationToken.None);
+
+        var (_, _, exit) = await Drain(c);
+
+        Assert.Equal(15, exit?.Signal);
+    }
+
+    [Fact]
     public async Task Without_standard_input_the_child_reads_end_of_file()
     {
         if (OperatingSystem.IsWindows()) return;

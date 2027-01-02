@@ -139,6 +139,9 @@ All notable changes to the HPD AI Framework are documented in this file.
 
 ### Fixes
 
+- **A file keeps its rights and its owner when an agent changes it.** On Linux and macOS, and in containers, a changed script could no longer be started, and a file that only its owner may read became one that every user of the machine can read.
+- **A command that was given no input has none.** On Linux and macOS without a container it had the application's own: it could wait for it, or take what the user typed into a terminal application.
+- A program need not read its input. One that ended early made the call fail, and in a container the time limit began only when the program had read everything.
 - **A WebRTC answer whose bundled sections list different RTCP feedback is accepted.** A LiveKit server lists `transport-cc` only on the video it receives, so a connection that sent and received video with one payload type refused its answer.
 - **Commands took a second each on Windows while eight or more programs ran and said nothing**, with .NET 10, and with later versions for programs in a sandbox. Each of them kept threads the whole application shares.
 - **Linux sandboxes shared System V shared memory with each other and with the machine.** Each process an agent starts now has its own, also apart from the agent's other commands. Desktops on Linux no longer offer the X extension MIT-SHM, because an app in a sandbox of its own could be shown the memory of another. Apps draw without it; `ffmpeg -f x11grab` cannot record such a desktop.

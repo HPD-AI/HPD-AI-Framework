@@ -116,6 +116,19 @@ public sealed class LocalEnvironmentTests : LinuxSandboxConformanceTests
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>It would wait for it, or take what the user types into the application.</summary>
+    [SkippableFact]
+    public async Task ACommandWithoutInput_DoesNotHaveTheApplications()
+    {
+        Skip.IfNot(OperatingSystem.IsLinux(), "It is seen in /proc.");
+        RequireProvider();
+        await using var session = await OpenAsync(Create(Project));
+
+        var (_, input) = await RunAsync(await session.ForAgentAsync(new AgentEnvironmentSettings()), "readlink /proc/self/fd/0; cat");
+
+        Assert.NotEqual(File.ResolveLinkTarget("/proc/self/fd/0", returnFinalTarget: false)!.Name, Path.GetFileName(input.Trim()));
+    }
+
     [SkippableTheory]
     [InlineData("hpd greet.cmd")]
     [InlineData("hpd-greet.bat")]

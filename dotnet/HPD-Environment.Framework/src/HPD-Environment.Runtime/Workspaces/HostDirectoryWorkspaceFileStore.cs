@@ -236,16 +236,29 @@ public sealed class HostDirectoryWorkspaceFileStore
                 await created.WriteAsync(content, cancellationToken)
                     .ConfigureAwait(false);
             }
+            else if (!OperatingSystem.IsWindows() && System.Environment.IsPrivilegedProcess && File.Exists(fullPath))
+            {
+                // A new file would be root's, and whose file it is could no longer read it when it is private. So root writes into the old one.
+                await using FileStream existing = new(fullPath, FileMode.Truncate, FileAccess.Write, FileShare.Read, bufferSize: 64 * 1024, useAsync: true);
+                await existing.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+            }
             else
             {
                 string temporaryPath =
                     fullPath + $".hpd-{Guid.NewGuid():N}.tmp";
                 try
                 {
-                    await File.WriteAllBytesAsync(
-                        temporaryPath,
-                        content.ToArray(),
-                        cancellationToken).ConfigureAwait(false);
+                    // The new file takes the old one's rights: a script can still be started, and what was private never is open to others.
+                    UnixFileMode? rights = !OperatingSystem.IsWindows() && File.Exists(fullPath)
+                        ? File.GetUnixFileMode(fullPath) & OrdinaryRights
+                        : null;
+                    var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
+                    if (!OperatingSystem.IsWindows() && rights is not null)
+                        options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                    await using (var created = new FileStream(temporaryPath, options))
+                        await created.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+                    if (!OperatingSystem.IsWindows() && rights is { } kept)
+                        File.SetUnixFileMode(temporaryPath, kept);
                     File.Move(temporaryPath, fullPath, overwrite: true);
                 }
                 finally
@@ -1160,6 +1173,9 @@ public sealed class HostDirectoryWorkspaceFileStore
                 ".gitignore_global");
         }
     }
+
+    // Without those that run a program as its owner.
+    private const UnixFileMode OrdinaryRights = (UnixFileMode)0b111_111_111;
 
     private sealed record WorkspaceSearchEnumeration(
         IReadOnlyList<string> Files,
