@@ -158,7 +158,8 @@ public sealed class InputSchemaTextTests
     [InlineData("""{"steps":[{"step":"press","text":"x"}]}""", "steps[0].text", "{ step: \"press\", find?: { name?: string /* The name. */, nth?: integer } | null /* A query. */ }")]
     [InlineData("""{"steps":[{"step":"press"},{"step":"type"}]}""", "steps[1].text", "{ step: \"type\", find?: { name?: string /* The name. */, nth?: integer } | null /* A query. */, text: string /* The text. */ }")]
     [InlineData("""{"steps":[{"step":"press","find":{"label":"x"}}]}""", "steps[0].find.label", "{ name?: string /* The name. */, nth?: integer }")]
-    [InlineData("""{"steps":[{"step":"jump"}]}""", "steps[0].step", null)] // no case was chosen
+    [InlineData("""{"steps":[{"step":"jump"}]}""", "steps[0].step", null)] // the refusal itself names the cases
+    [InlineData("""{"steps":[{"text":"x"}]}""", "steps[0].step", "{ step: \"press\" | \"type\", ... }")]
     [InlineData("""{"steps":[{"step":"press"}]}""", "elsewhere.deep.x", null)]
     [InlineData("""{"steps":[]}""", "steps[x].y", null)]
     [InlineData("""{"steps":[]}""", "", null)]

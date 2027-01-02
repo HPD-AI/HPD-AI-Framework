@@ -1,0 +1,118 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using HPD.Agent.Permissions;
+using HPD.Agent.Tests.Shared;
+using HPD.Agent.ToolHarness.Browser.Connection;
+using HPD.Environment.Contracts;
+using HPD.Environment.HostProcess;
+using Microsoft.Extensions.AI;
+using Xunit.Abstractions;
+
+namespace HPD.Agent.ToolHarness.Browser.Tests;
+
+/// <summary>A whole agent with the harness, its environment's browser, and a model that does what it is told.</summary>
+public sealed class AgentTests(ITestOutputHelper output)
+{
+    /// <summary>A browser the test can use too, as another user of the same one.</summary>
+    private sealed record Known(BrowserService Inner) : ServiceDefinition<IBrowser>
+    {
+        public TaskCompletionSource<IBrowser> Started { get; } = new();
+        public override string? Feature => Inner.Feature;
+        public override async ValueTask<IBrowser> StartAsync(IServiceStart start, CancellationToken cancellationToken = default)
+        {
+            var browser = await Inner.StartAsync(start, cancellationToken);
+            Started.TrySetResult(browser);
+            return browser;
+        }
+    }
+
+    [SkippableTheory]
+    [InlineData("HPD_TEST_CHROME_HEADLESS_SHELL")]
+    [InlineData("HPD_TEST_FIREFOX")]
+    public async Task An_agent_looks_at_pages(string variable)
+    {
+        var path = System.Environment.GetEnvironmentVariable(variable);
+        Skip.If(string.IsNullOrEmpty(path), $"{variable} names a browser.");
+        BrowserService service = variable.EndsWith("FIREFOX") ? new FirefoxBrowser { Path = path } : new ChromeBrowser { Path = path };
+        var browser = new Known(service) { Sandbox = service.Sandbox };
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
+        environment.Services["browser"] = browser;
+
+        var model = new Script(
+            """{"look":{"action":"tree"}}""",
+            """{"look":{"action":"tree"}}""",
+            """{"look":{"action":"find","on":{"role":"button"},"tab":"t1"}}""",
+            """{"look":{"action":"behind"}}""",
+            """{"look":{"action":"tree","tab":"t7"}}""",
+            """{"look":{"action":"find","on":{"role":"button"},"tab":"t2"}}""");
+        model.Before[1] = async () =>
+        {
+            var hub = await BrowserHub.ForAsync(await browser.Started.Task);
+            var conversation = hub.Conversations.Should().ContainSingle().Which;
+            conversation.Current = await conversation.OpenTabAsync(PageTests.Address("<title>One</title><h1>Hello</h1><button>Go</button><script>fetch('https://shop.example/orders?key=1').catch(()=>{});new Worker(URL.createObjectURL(new Blob([`fetch('https://shop.example/from-a-worker')`])))</script>"));
+            await Task.Delay(500);
+        };
+        // A page that asks something stands still. That is said, and not waited for.
+        model.Before[3] = async () =>
+        {
+            var conversation = (await BrowserHub.ForAsync(await browser.Started.Task)).Conversations[0];
+            await conversation.OpenTabAsync(PageTests.Address("<title>Two</title><script>setTimeout(()=>confirm('Leave?'),50)</script>"));
+            await Task.Delay(500);
+        };
+
+        var agent = new AgentConfig { Name = "browser", MaxAgenticIterations = 12 }.WithToolHarness<BrowserToolHarness>().WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass)
+            .AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, cancellationToken: timeout.Token);
+
+        foreach (var said in model.Results) output.WriteLine(said);
+        model.Results.Should().HaveCount(6);
+        JsonElement Answer(int i) => JsonDocument.Parse(model.Results[i]).RootElement;
+        Answer(0).GetProperty("error").GetProperty("message").GetString().Should().Be("No page is open.");
+        Answer(1).GetProperty("got").GetString().Should().MatchRegex("^b\\d+ heading \"Hello\" = \"1\"\nb\\d+ button \"Go\"$");
+        Answer(1).GetProperty("page").GetProperty("title").GetString().Should().Be("One");
+        Answer(2).GetProperty("got")[0].GetProperty("on").GetProperty("name").GetString().Should().Be("Go");
+        Answer(3).GetProperty("got").EnumerateArray().Select(static n => n.GetProperty("text").GetString()).Should().ContainSingle(static t => t!.StartsWith("GET https://shop.example/orders: "), "without what is after the question mark");
+        if (service is ChromeBrowser) model.Results[3].Should().Contain("GET https://shop.example/from-a-worker: ");
+        Answer(3).GetProperty("tabs").GetArrayLength().Should().Be(1);
+        Answer(4).GetProperty("error").GetProperty("message").GetString().Should().Be("There is no tab t7. Open are t1, t2.");
+        Answer(5).GetProperty("error").GetProperty("code").GetString().Should().Be("dialog_open");
+        Answer(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("Leave?");
+    }
+
+    [Fact]
+    public void Numbers_that_a_thread_shows_are_not_given_again()
+    {
+        var call = new FunctionCallContent("1", "BrowserAct", new Dictionary<string, object?> { ["steps"] = JsonDocument.Parse("""[{"on":{"ref":"b41"}}]""").RootElement });
+        var result = new FunctionResultContent("1", "{\"view\":\"b7 button\\nb52 link \\\"Vitamin B99, sub120, b12x\\\"\"}");
+        BrowserTabs.LastIn([new(ChatRole.Assistant, [call]), new(ChatRole.Tool, [result])]).Should().Be(52);
+        BrowserTabs.LastIn([new(ChatRole.User, "b9999999 is nobody's")]).Should().Be(0);
+    }
+
+    /// <summary>Makes its calls in order, opening the harness when it is closed, and ends.</summary>
+    private sealed class Script(params string[] calls) : IChatClient
+    {
+        public List<string> Results { get; } = [];
+        public Dictionary<int, Func<Task>> Before { get; } = [];
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            var results = messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().ToDictionary(static r => r.CallId);
+            for (var i = Results.Count; results.TryGetValue($"call-{i}", out var result); i++) Results.Add(result.Result?.ToString() ?? "");
+            if (Results.Count == calls.Length) { yield return new(ChatRole.Assistant, "done") { FinishReason = ChatFinishReason.Stop }; yield break; }
+            var open = options?.Tools?.Any(static t => t.Name == "BrowserObserve") == true;
+            if (open && Before.Remove(Results.Count, out var before)) await before();
+            yield return new()
+            {
+                Contents = [open ? new FunctionCallContent($"call-{Results.Count}", "BrowserObserve", JsonSerializer.Deserialize<Dictionary<string, object?>>(calls[Results.Count])) : new FunctionCallContent("open", nameof(BrowserToolHarness), new Dictionary<string, object?>())],
+                FinishReason = ChatFinishReason.ToolCalls,
+            };
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
+    }
+}

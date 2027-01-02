@@ -14,9 +14,9 @@ internal class BrowserException(Refusal refusal, string message) : Exception(mes
     public string? Hint { get; init; }
 
     /// <summary>What it is about: which ones it could have been, what is there now.</summary>
-    public IReadOnlyList<On>? On { get; init; }
+    public IReadOnlyList<On>? Things { get; init; }
 
-    public BrowserError Error => new(Refusal.Token(), Message, Hint, On);
+    public BrowserError Error => new(Refusal.Token(), Message, Hint, Things);
 }
 
 /// <summary>An event of the browser. On CDP <paramref name="Session"/> is the tab or frame it is from; null is the browser itself.</summary>

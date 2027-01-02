@@ -67,6 +67,8 @@ public sealed record BrowserLookResult
     public required bool Ok { get; init; }
     public BrowserError? Error { get; init; }
     public PageState? Page { get; init; }
+    /// <summary>The other open tabs.</summary>
+    public IReadOnlyList<PageState>? Tabs { get; init; }
     /// <summary>What was asked for: a text for <c>tree</c> and <c>text</c>, <see cref="Match"/>es for <c>find</c>, <see cref="Rows"/> for <c>table</c>, <see cref="Note"/>s for <c>behind</c>.</summary>
     [AIJsonValue] public JsonElement? Got { get; init; }
     /// <summary>How many there are, or how long it is.</summary>

@@ -189,7 +189,7 @@ internal static class InputSchemaText
             }
         }
         if (renderer.Choose(holder, value) is not { } chosen)
-            return null;
+            return renderer.Kinds(holder, value);
         var text = renderer.Render(chosen, "Input", describe: false, value: true);
         if (text.Length > MaxExpectedChars)
             text = renderer.Render(chosen, "Input", describe: false, value: true, comments: false);
@@ -764,6 +764,26 @@ internal static class InputSchemaText
         }
 
         /// <summary>The one object or list case of a schema the value belongs to; null when it is not decided.</summary>
+        /// <summary>For a value of which nobody can tell the kind: the member that says it, with the kinds there are. Null when none does, or when it is there: one that is wrong is answered with the right ones already.</summary>
+        public string? Kinds(JsonElement schema, JsonElement? value)
+        {
+            schema = Resolve(schema);
+            if (schema.ValueKind != JsonValueKind.Object || !(schema.TryGetProperty("oneOf", out var branches) || schema.TryGetProperty("anyOf", out branches)) || branches.ValueKind != JsonValueKind.Array)
+                return null;
+            string? member = null;
+            var names = new List<string>();
+            foreach (var branch in branches.EnumerateArray().Select(Resolve))
+            {
+                if (!branch.TryGetProperty("properties", out var properties)) return null;
+                var said = properties.EnumerateObject().FirstOrDefault(static p => p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("const", out _));
+                if (said.Value.ValueKind == JsonValueKind.Undefined || (member ??= said.Name) != said.Name) return null;
+                names.Add(said.Value.GetProperty("const").GetRawText());
+            }
+            if (member is null || value is { ValueKind: JsonValueKind.Object } given && given.TryGetProperty(member, out _)) return null;
+            var text = $"{{ {member}: {string.Join(" | ", names)}, ... }}";
+            return text.Length <= MaxExpectedChars ? text : null;
+        }
+
         public JsonElement? Choose(JsonElement schema, JsonElement? value, int depth = 0)
         {
             if (depth > 16)
@@ -777,6 +797,14 @@ internal static class InputSchemaText
                     continue;
                 var cases = branches.EnumerateArray().Select(branch => Choose(branch, value, depth + 1)).OfType<JsonElement>()
                     .Where(branch => Admits(branch, value)).ToList();
+                // A case known by which member it has: the one of whose members most were given.
+                if (cases.Count > 1 && value is { ValueKind: JsonValueKind.Object } given)
+                {
+                    var most = cases.Max(Given);
+                    if (most > 0) cases = [.. cases.Where(c => Given(c) == most)];
+                    int Given(JsonElement branch) => branch.TryGetProperty("required", out var required) && required.ValueKind == JsonValueKind.Array
+                        ? required.EnumerateArray().Count(name => given.TryGetProperty(name.GetString()!, out _)) : 0;
+                }
                 return cases.Count == 1 ? cases[0] : null;
             }
             return KindOf(schema) is "object" or "array" || schema.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.Array ? schema : null;

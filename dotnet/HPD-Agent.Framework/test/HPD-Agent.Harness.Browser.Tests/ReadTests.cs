@@ -22,7 +22,7 @@ public sealed class ReadTests(ITestOutputHelper output)
     private async Task<T> RefusedAsync<T>(Func<Task<T>> act, Refusal refusal, Action<BrowserException> and)
     {
         var said = (await FluentActions.Awaiting(act).Should().ThrowAsync<BrowserException>()).Which;
-        output.WriteLine($"{said.Refusal}: {said.Message} {said.Hint} {string.Join(" | ", said.On?.Select(static o => o.ToString()) ?? [])}");
+        output.WriteLine($"{said.Refusal}: {said.Message} {said.Hint} {string.Join(" | ", said.Things?.Select(static o => o.ToString()) ?? [])}");
         said.Refusal.Should().Be(refusal);
         and(said);
         return default!;
@@ -41,18 +41,18 @@ public sealed class ReadTests(ITestOutputHelper output)
         var reader = new PageReader(hub, conversation, await conversation.OpenTabAsync(PageTests.Address(Shop)));
         var view = await PageTests.UntilAsync(reader, static v => v.Text.Contains("Pay now"));
         output.WriteLine(view.Text);
-        string RefIn(string words) => System.Text.RegularExpressions.Regex.Match(view.Lines.First(l => l.Contains(words)), @"\be\d+\b").Value;
+        string RefIn(string words) => System.Text.RegularExpressions.Regex.Match(view.Lines.First(l => l.Contains(words)), @"\bb\d+\b").Value;
 
         // One of several, by what is beside it. A card without the button has none: the one of its neighbour is not meant.
         var add = await reader.WhichAsync(new() { Name = "Add", In = new() { Text = "Green mug" } });
         add.On.Should().BeEquivalentTo(new On { Ref = add.Ref, Role = "button", Name = "Add" });
         add.Under.Should().Be("Green mug");
-        await RefusedAsync(() => reader.WhichAsync(new() { Name = "Add", In = new() { Text = "Red mug" } }), Refusal.StaleElement, static e => e.Message.Should().Be("The page shows no thing 'Add' in what holds a thing with the words 'Red mug'."));
+        await RefusedAsync(() => reader.WhichAsync(new() { Name = "Add", In = new() { Text = "Red mug" } }), Refusal.NotFound, static e => e.Message.Should().Be("The page shows no thing 'Add' in what holds a thing with the words 'Red mug'."));
         (await reader.WhichAsync(new() { Role = "button", Name = "Delete", In = new() { Text = "Ada" } })).Text.Should().Be("Ada Delete");
 
         // Several are refused and named, and what names one can be given back.
         On second = null!;
-        await RefusedAsync(() => reader.WhichAsync(new() { Name = "delete" }), Refusal.AmbiguousTarget, e => { e.On.Should().HaveCount(2); second = e.On![1]; });
+        await RefusedAsync(() => reader.WhichAsync(new() { Name = "delete" }), Refusal.AmbiguousTarget, e => { e.Things.Should().HaveCount(2); second = e.Things![1]; });
         second.In!.Text.Should().Contain("Bob");
         (await reader.WhichAsync(second)).Ref.Should().Be(second.Ref);
         (await reader.WhichAsync(new() { Name = "Delete", Nth = 1 })).Ref.Should().Be(second.Ref);
@@ -64,8 +64,8 @@ public sealed class ReadTests(ITestOutputHelper output)
         (await reader.WhichAsync(new() { Ref = pay.Ref })).Place.Frame.Should().Be(pay.Place.Frame);
 
         // A ref and words: both have to fit.
-        await RefusedAsync(() => reader.WhichAsync(new() { Ref = pay.Ref, Name = "Cancel" }), Refusal.StaleElement, e => e.On.Should().ContainSingle().Which.Name.Should().Be("Pay now"));
-        await RefusedAsync(() => reader.WhichAsync(new() { Ref = "e9999" }), Refusal.StaleElement, static e => e.Message.Should().StartWith("e9999 is not on the page"));
+        await RefusedAsync(() => reader.WhichAsync(new() { Ref = pay.Ref, Name = "Cancel" }), Refusal.StaleElement, e => e.Things.Should().ContainSingle().Which.Name.Should().Be("Pay now"));
+        await RefusedAsync(() => reader.WhichAsync(new() { Ref = "b9999" }), Refusal.StaleElement, static e => e.Message.Should().StartWith("b9999 is not on the page"));
 
         // For who looks: all of them, frames too.
         var (found, total, unread) = await reader.FindAsync(new() { Role = "button" }, null, 3, false);

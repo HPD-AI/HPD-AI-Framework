@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using HPD.Agent.ToolHarness.Browser.Page;
 using HPD.Agent.ToolHarness.Browser.Vocabulary;
 
 namespace HPD.Agent.ToolHarness.Browser.Connection;
@@ -17,6 +18,8 @@ internal sealed class BrowserHub
     private readonly ConcurrentDictionary<string, BrowserTab> _tabs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, BrowserTab> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _documents = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _parents = new(StringComparer.Ordinal);      // BiDi: the frame or tab around a frame
+    private readonly OrderedDictionary<ConversationKey, (Task<BrowserConversation> Conversation, long UsedAt)> _kept = [];
     private bool _connected;
 
     private BrowserHub(IBrowser browser)
@@ -27,6 +30,9 @@ internal sealed class BrowserHub
 
     public IBrowser Browser { get; }
     public BrowserClient Client { get; }
+
+    /// <summary>Those that are open, for tests.</summary>
+    internal IReadOnlyList<BrowserConversation> Conversations => [.. _conversations.Values];
 
     /// <summary>The events this browser does not report. Waiting for one of them is refused; it is never an empty answer.</summary>
     public ConcurrentDictionary<string, string> Unheard { get; } = new(StringComparer.Ordinal);
@@ -70,6 +76,43 @@ internal sealed class BrowserHub
         }
     }
 
+    /// <summary>Conversations beyond this many are forgotten once they are idle, and beyond <see cref="Most"/> in any case: each has storage and tabs in the browser.</summary>
+    internal const int Kept = 64, Most = 1024;
+
+    internal static readonly TimeSpan Idle = TimeSpan.FromMinutes(30);
+
+    /// <summary>What an agent has of this browser in a thread, for as long as it is used. It stays between its turns.</summary>
+    /// <param name="from">The first number for an element: the thread may show lower ones, of a browser that is gone.</param>
+    public async Task<BrowserConversation> ConversationAsync(ConversationKey key, int from, CancellationToken cancellationToken = default)
+    {
+        Task<BrowserConversation> conversation;
+        List<Task<BrowserConversation>> forgotten = [];
+        lock (_kept)
+        {
+            // Not the caller's token: another call may be waiting for the same one.
+            conversation = _kept.Remove(key, out var kept) && kept.Conversation is not ({ IsFaulted: true } or { IsCanceled: true }) ? kept.Conversation : Task.Run(() => OpenConversationAsync());
+            _kept.Add(key, (conversation, System.Diagnostics.Stopwatch.GetTimestamp()));
+            while (_kept.Count > Kept)
+            {
+                var (oldest, usedAt) = _kept.GetAt(0).Value;
+                if (_kept.Count <= Most && System.Diagnostics.Stopwatch.GetElapsedTime(usedAt) < Idle) break;
+                _kept.RemoveAt(0);
+                forgotten.Add(oldest);
+            }
+        }
+
+        foreach (var old in forgotten) _ = CloseAsync(old);
+        var opened = await conversation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        opened.NextRef = Math.Max(opened.NextRef, from);
+        return opened;
+
+        static async Task CloseAsync(Task<BrowserConversation> old)
+        {
+            try { await (await old.ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false); }
+            catch (BrowserException) { /* it goes with the browser */ }
+        }
+    }
+
     /// <summary>
     /// Ends when a frame gets another document, or is gone. Firefox does not always answer a script whose document is replaced while it runs, so
     /// whoever waits for one waits for this too.
@@ -103,6 +146,15 @@ internal sealed class BrowserHub
         string? Text(string name) => m.Params.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         string? Frame() => Text("context") ?? Text("targetId") ?? (m.Params.TryGetProperty("frame", out var f) && f.TryGetProperty("id", out var id) ? id.GetString() : null);
 
+        // Who it is about: on CDP it comes by the session, on BiDi it names the frame.
+        BrowserTab? Whose()
+        {
+            if (m.Session is { } session) return _sessions.GetValueOrDefault(session);
+            for (var frame = Frame(); frame is not null; frame = _parents.GetValueOrDefault(frame))
+                if (Tab(frame) is { } tab) return tab;
+            return null;
+        }
+
         foreach (var kind in BrowserEvents.Kinds(Client.Protocol, m.Method))
         {
             if (kind is BrowserEvent.DocumentChanged or BrowserEvent.TabClosed && Frame() is { } changed && _documents.TryRemove(changed, out var document)) document.TrySetResult();
@@ -114,6 +166,22 @@ internal sealed class BrowserHub
                 case BrowserEvent.TabOpened when Client.Protocol == BrowserProtocol.Bidi && Text("parent") is null:
                     Added(new(Text("context")!, null), Text("userContext"));
                     break;
+                case BrowserEvent.TabOpened when Client.Protocol == BrowserProtocol.Bidi && Text("parent") is { } around:
+                    _parents[Text("context")!] = around;
+                    break;
+                case BrowserEvent.TabClosed when Client.Protocol == BrowserProtocol.Bidi && _parents.TryRemove(Text("context")!, out _): break;
+                case BrowserEvent.DialogOpened when Whose() is { } asks:
+                    asks.Asks(new(Text("type") ?? "alert", Text("message") ?? "", Text("defaultPrompt") ?? Text("defaultValue")));
+                    break;
+                case BrowserEvent.DialogClosed when Whose() is { } answered:
+                    answered.Asks(null);
+                    break;
+                case BrowserEvent.Request or BrowserEvent.Response or BrowserEvent.RequestFailed when Whose() is { } asked:
+                    Heard(asked.Traffic, kind, m.Params);
+                    break;
+                case BrowserEvent.DownloadStarted when (Whose() ?? Tab(Text("frameId") ?? "")) is { } loads:
+                    loads.Traffic.Add(new(NoteKinds.Download, $"The page began to download \"{Text("suggestedFilename")}\"."));
+                    break;
                 case BrowserEvent.TabClosed when (Text("targetId") ?? Text("context")) is { } id && Tab(id) is { } closed:
                     Remove(closed, "it was closed");
                     break;
@@ -124,6 +192,19 @@ internal sealed class BrowserHub
                     left.Frames.TryRemove(Text("sessionId")!, out _);
                     break;
             }
+        }
+    }
+
+    private static void Heard(PageTraffic traffic, BrowserEvent kind, JsonElement said)
+    {
+        // CDP has the id beside the request, BiDi in it.
+        said.TryGetProperty("request", out var request);
+        var id = (said.TryGetProperty("requestId", out var own) ? own : request.GetProperty("request")).GetString()!;
+        switch (kind)
+        {
+            case BrowserEvent.Request: traffic.Started(id, request.GetProperty("method").GetString()!, request.GetProperty("url").GetString()!); break;
+            case BrowserEvent.Response: traffic.Answered(id, (int)said.GetProperty("response").GetProperty("status").GetDouble()); break;
+            default: traffic.Failed(id, said.TryGetProperty("canceled", out var canceled) && canceled.ValueKind == JsonValueKind.True ? null : said.GetProperty("errorText").GetString()); break;
         }
     }
 
@@ -170,12 +251,31 @@ internal sealed class BrowserTab(string id, string? session)
     public string? Session => session;
 
     /// <summary>What an agent calls it, e.g. <c>t2</c>. A name is not given twice in a conversation.</summary>
-    public string Name { get; internal set; } = "";
+    public string Name => $"t{Number}";
+
+    internal int Number { get; set; }
 
     /// <summary>CDP: its frames that run in a process of their own, by session.</summary>
     public ConcurrentDictionary<string, string> Frames { get; } = new(StringComparer.Ordinal);
 
     public bool Closed => _gone is not null;
+
+    public PageTraffic Traffic { get; } = new();
+
+    /// <summary>Where it was when it was last read.</summary>
+    public PageState? Seen { get; set; }
+
+    private TaskCompletionSource<PageDialog> _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Ends when the page asks something that has to be answered first. When it does already, it has ended.</summary>
+    public Task<PageDialog> Dialog => _asks.Task;
+
+    internal void Asks(PageDialog? dialog)
+    {
+        // On the thread that reads, as all of this.
+        if (_asks.Task.IsCompleted) _asks = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (dialog is not null) _asks.TrySetResult(dialog);
+    }
 
     /// <summary>Returns when commands can be sent to it.</summary>
     /// <exception cref="BrowserException">It was closed, or its page crashed.</exception>
@@ -217,7 +317,10 @@ internal sealed class BrowserTab(string id, string? session)
 }
 
 /// <summary>The document a ref is of.</summary>
-internal sealed record RefPlace(string Tab, Page.PagePlace Place);
+internal sealed record RefPlace(string Tab, PagePlace Place);
+
+/// <summary>One agent's work in one thread: its cookies, storage and tabs are its alone.</summary>
+internal readonly record struct ConversationKey(string? SessionId, string? ThreadId, string? AgentId);
 
 /// <summary>What one conversation has of a browser: a context of its own, and the tabs in it. It can name no other.</summary>
 internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDisposable
@@ -265,8 +368,19 @@ internal sealed class BrowserConversation(BrowserHub hub, string id) : IAsyncDis
 
     internal void Add(BrowserTab tab)
     {
-        tab.Name = $"t{Interlocked.Increment(ref _named)}";
+        // It is told of by the event, and by whoever opened it.
+        lock (_tabs) if (tab.Number == 0) tab.Number = ++_named;
         _tabs[tab.Id] = tab;
+    }
+
+    /// <summary>The tab an agent calls so, or the one it last worked in, or else the newest.</summary>
+    /// <exception cref="BrowserException">There is none.</exception>
+    public BrowserTab TabNamed(string? name)
+    {
+        var open = Tabs.OrderBy(static t => t.Number).ToArray();
+        var tab = name is null ? Current ?? open.LastOrDefault() : Array.Find(open, t => t.Name == name);
+        return tab ?? throw new BrowserException(Refusal.TabNotYours, open.Length == 0 ? "No page is open." : $"There is no tab {name}. Open are {string.Join(", ", open.Select(static t => t.Name))}.")
+            { Hint = open.Length == 0 ? "{\"step\": \"navigate\", \"to\": \"https://...\"}" : null };
     }
 
     /// <summary>What an agent calls the tab with this id; null when it is closed.</summary>

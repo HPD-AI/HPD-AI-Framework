@@ -193,7 +193,7 @@ internal sealed class CommandCatalog
         static bool IsWhole(JsonElement v) => v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out _);
     }
 
-    private static string[] Nearest(string word, IEnumerable<string> names) =>
+    internal static string[] Nearest(string word, IEnumerable<string> names) =>
         [.. names.Select(n => (Name: n, Distance: Distance(word.ToLowerInvariant(), n.ToLowerInvariant())))
             .Where(n => n.Distance <= Math.Max(2, word.Length / 3)).OrderBy(n => n.Distance).ThenBy(n => n.Name, StringComparer.Ordinal).Take(3).Select(n => n.Name)];
 

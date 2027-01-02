@@ -77,7 +77,7 @@ internal static class AIBindingSourceEmitter
             builder.AppendLine($"                var depths = {DepthCountToken};");
         foreach (var parameter in parameters)
         {
-            var helperName = EmitNodeHelper(function.Name + "_" + parameter.Name, parameter.Contract!, helpers, emittedHelpers);
+            var helperName = EmitNodeHelper(function.Name + "/" + parameter.Name, parameter.Contract!, helpers, emittedHelpers);
             var jsonVariable = "json_" + Sanitize(parameter.Name);
             if (!parameter.HasDefaultValue)
             {

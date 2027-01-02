@@ -75,6 +75,12 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
 
     private PagePlace Whole => new(Tab.Id);
 
+    /// <summary>Where the tab was when it was last read.</summary>
+    public PageState? State { get; private set; }
+
+    /// <summary>Asks the page only where it is.</summary>
+    public Task WhereAsync(CancellationToken cancellationToken = default) => AskAsync(Whole, "where", [], cancellationToken);
+
     // ------------------------------------------------------------------ the page as lines
 
     /// <summary>What is in sight in full, and the rest as far as there is room.</summary>
@@ -163,7 +169,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             var (page, _) = await AskAsync(place.Place, "which", new() { ["on"] = asked, ["limit"] = Candidates }, cancellationToken).ConfigureAwait(false);
             if (page.TryGetProperty("gone", out var gone) && gone.GetBoolean()) throw Gone(name);
             if (page.TryGetProperty("now", out var now))
-                throw new BrowserException(Refusal.StaleElement, $"{name} does not fit the words that came with it.") { Hint = "What it is now is in on. To take it as it is, give only the ref.", On = [Found(now, place.Place).On] };
+                throw new BrowserException(Refusal.StaleElement, $"{name} does not fit the words that came with it.") { Hint = "What it is now is in things. To take it as it is, give only the ref.", Things = [Found(now, place.Place).On] };
             (found, total) = Founds(page, place.Place);
         }
         else
@@ -179,13 +185,13 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
         if (found.Any(static f => f.Exact) && found.RemoveAll(static f => !f.Exact) is > 0 and var partly) total -= partly;
         found.Sort(static (a, b) => Compare(a.Order, b.Order));
         if (on.Nth is { } nth)
-            return nth < found.Count ? found[nth] : throw new BrowserException(Refusal.StaleElement, found.Count == 0 ? Missing(on) : $"There are only {total} that fit, and nth counts from 0.");
+            return nth < found.Count ? found[nth] : throw new BrowserException(Refusal.NotFound, found.Count == 0 ? Missing(on) : $"There are only {total} that fit, and nth counts from 0.");
         return total switch
         {
-            0 => throw new BrowserException(Refusal.StaleElement, Missing(on)) { Hint = on.In is null ? "Look for it with fewer words, or see what is there." : "It may have none, or stand further away from that: look without in." },
+            0 => throw new BrowserException(Refusal.NotFound, Missing(on)) { Hint = on.In is null ? "Look for it with fewer words, or see what is there." : "It may have none, or stand further away from that: look without in." },
             1 => found[0],
             _ => throw new BrowserException(Refusal.AmbiguousTarget, $"{total} things fit{(total > Candidates ? $", of which the first {Candidates} are named" : "")}.")
-            { Hint = "Give the ref of one, more words, or nth.", On = [.. found.Take(Candidates).Select(static f => f.OneOfSeveral)] },
+            { Hint = "Give the ref of one, more words, or nth.", Things = [.. found.Take(Candidates).Select(static f => f.OneOfSeveral)] },
         };
     }
 
@@ -292,6 +298,7 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
     /// <summary>What a script of ours says of a document.</summary>
     private async Task<(JsonElement Page, StepValues Values)> AskAsync(PagePlace place, string script, JsonObject with, CancellationToken cancellationToken)
     {
+        if (Tab.Dialog is { IsCompletedSuccessfully: true } open) throw open.Result.Refused(Tab.Name);
         var (session, values) = (place.Session, new StepValues { ["frame"] = place.Frame });
         if (Protocol == BrowserProtocol.Cdp)
         {
@@ -310,6 +317,13 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
             if (answer.ValueKind != JsonValueKind.String) answer = await CallAsync(SessionWork.CallPage, Install, asked, values, cancellationToken).ConfigureAwait(false);
             using var parsed = JsonDocument.Parse(answer.GetString()!);
             var page = parsed.RootElement.Clone();
+            if (place.Depth == 0 && page.TryGetProperty("pageHeight", out var high))
+            {
+                double height = Math.Max(1, page.GetProperty("height").GetInt32());
+                var address = Text(page, "url")!;
+                Tab.Seen = State = new(Tab.Name, address.StartsWith("data:", StringComparison.Ordinal) && address.Length > 60 ? address[..60] + "…" : address, Text(page, "title")!,
+                    Math.Round(page.GetProperty("y").GetInt32() / height + 1, 1), Math.Round(high.GetInt32() / height, 1));
+            }
             conversation.Numbered(from, page.GetProperty("next").GetInt32(), new(Tab.Id, place with { Session = session }));
             return (page, values);
         }
@@ -358,12 +372,13 @@ internal sealed class PageReader(BrowserHub hub, BrowserConversation conversatio
     public override async Task SendAsync(SendStep step, ReadOnlyMemory<byte> parameters, StepValues values, CancellationToken cancellationToken)
     {
         var replaced = hub.Replaced((string)values["frame"]!);
+        var asks = Tab.Dialog;
         var answer = base.SendAsync(step, parameters, values, cancellationToken);
         // An answer that was on its way still counts.
-        if (await Task.WhenAny(answer, replaced).ConfigureAwait(false) == replaced && await Task.WhenAny(answer, Task.Delay(200, cancellationToken)).ConfigureAwait(false) != answer)
+        if (await Task.WhenAny(answer, replaced, asks).ConfigureAwait(false) != answer && await Task.WhenAny(answer, Task.Delay(200, cancellationToken)).ConfigureAwait(false) != answer)
         {
             _ = answer.ContinueWith(static t => t.Exception, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            throw new PageReplacedException();
+            throw asks.IsCompletedSuccessfully ? asks.Result.Refused(Tab.Name) : new PageReplacedException();
         }
 
         try { await answer.ConfigureAwait(false); }

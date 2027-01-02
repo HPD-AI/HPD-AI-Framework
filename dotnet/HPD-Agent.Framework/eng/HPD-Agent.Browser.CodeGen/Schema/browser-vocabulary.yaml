@@ -105,6 +105,7 @@ session:
         - { send: Page.setInterceptFileChooserDialog, if: tab_or_frame, params: { enabled: true } }
         - { send: Emulation.setFocusEmulationEnabled, if: tab, params: { enabled: true }, experimental: true }
         - { send: Target.setAutoAttach, if: tab_or_frame, params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, experimental: true }
+        - { send: Network.enable, params: { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }, experimental: true }
         - { send: Runtime.runIfWaitingForDebugger }
       note: "All of it is answered before anything else is sent to the tab: Chrome 159 crashed the page of one that was navigated while still held (tried). A frame of another site runs in another process and has a target of its own, told by target_attached. Workers are told the same way, and have no Page domain: they get the last step alone, or they never run. No filter: Chrome then holds them and tells nobody (tried). Focus emulation keeps a tab behind another one drawing."
     bidi:
@@ -647,18 +648,15 @@ events:
       bidi: [{ event: log.entryAdded, fields: [level, text, type] }]
       note: "BiDi: those of type javascript."
     request:
-      access: network
       cdp: [{ event: Network.requestWillBeSent, fields: [requestId, request, type] }]
       bidi: [{ event: network.beforeRequestSent, fields: [context, request] }]
     response:
-      access: network
       cdp: [{ event: Network.responseReceived, fields: [requestId, response] }]
       bidi: [{ event: network.responseCompleted, fields: [context, request, response] }]
     request_failed:
-      access: network
       cdp: [{ event: Network.loadingFailed, fields: [requestId, errorText, canceled] }]
       bidi: [{ event: network.fetchError, fields: [context, request, errorText] }]
-      note: "CDP needs Network.enable for these three. It is sent when the agent first asks for them."
+      note: "CDP needs Network.enable for these three, which prepare_tab sends, for workers too. The harness keeps the method, the address without its question part and the status, for look behind. What else a request has is of the class network."
 
 waits:   # every one has a deadline, and ends early for a dialog, a crash or the user's message
   loaded:   { events: [loaded], or: [place_changed, download_started, navigation_failed, navigation_aborted], timeout: load_ms, same: "The navigation this step started: loaderId on CDP, navigation on BiDi. A late event of the page before it does not count.", note: "Past the deadline the page is shown as it is, and that it is still loading. It is not an error." }
@@ -963,6 +961,9 @@ refusals:   # those of the computer harness that apply here
     wrong_protocol:    "A command of the other protocol. This browser speaks the one named."
     browser_error:     "The browser refused the command; its own words follow."
     invalid_step:      "It cannot be done as it is written. Nothing sent, also of the steps beside it."
+    not_found:         "Nothing on the page fits these words. Nothing sent."
+    secret_not_found:  "There is no secret with this name for this site. The names there are are listed."
+    capture_not_found: "There is no picture with this name any more. Take another."
     suggestions_open:  "The field shows suggestions and none was chosen; they are listed. Choose one."
     page_too_long:     "The page is too long for one picture; it says how long."
 

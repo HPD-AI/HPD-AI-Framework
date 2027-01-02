@@ -12,7 +12,7 @@ public class WordTests
         BrowserEvents.Sources(BrowserEvent.Loaded, BrowserProtocol.Cdp).Should().Equal(new NativeEvent("Page.lifecycleEvent", false, "name", "load"));
         BrowserEvents.Sources(BrowserEvent.TabCrashed, BrowserProtocol.Bidi).Should().BeEmpty();
         BrowserEvents.Kinds(BrowserProtocol.Bidi, "nothing.known").Should().BeEmpty();
-        BrowserEvents.Access(BrowserEvent.Request).Should().Be(AccessClass.Network);
+        BrowserEvents.Access(BrowserEvent.Request).Should().Be(AccessClass.Page);
         BrowserEvents.Access(BrowserEvent.DialogOpened).Should().Be(AccessClass.Page);
     }
 

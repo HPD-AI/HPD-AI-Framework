@@ -196,7 +196,7 @@ public class ConnectionTests
         await using var conversation = await (await BrowserHub.ForAsync(browser)).OpenConversationAsync();
         await conversation.OpenTabAsync("https://example.com/");
         SentTo(browser, "S1").Should().Equal("Page.enable", "Page.setLifecycleEventsEnabled", "Page.setInterceptFileChooserDialog", "Emulation.setFocusEmulationEnabled",
-            "Target.setAutoAttach", "Runtime.runIfWaitingForDebugger", "Page.navigate");
+            "Target.setAutoAttach", "Network.enable", "Runtime.runIfWaitingForDebugger", "Page.navigate");
         browser.Methods.Should().Contain("Browser.setDownloadBehavior", "downloads are off until they are allowed");
     }
 
@@ -222,8 +222,8 @@ public class ConnectionTests
         var tab = await conversation.OpenTabAsync();
         Attach(browser, "W", "SW", "worker", conversation.Id, tab.Session);
         Attach(browser, "F", "SF", "iframe", conversation.Id, tab.Session);
-        SpinWait.SpinUntil(() => SentTo(browser, "SW").Any() && SentTo(browser, "SF").Count() == 5, 5000);
-        SentTo(browser, "SW").Should().Equal("Runtime.runIfWaitingForDebugger");
+        SpinWait.SpinUntil(() => SentTo(browser, "SW").Any() && SentTo(browser, "SW").Count() == 2 && SentTo(browser, "SF").Count() == 6, 5000);
+        SentTo(browser, "SW").Should().Equal("Network.enable", "Runtime.runIfWaitingForDebugger");
         SentTo(browser, "SF").Should().Contain("Page.enable").And.NotContain("Emulation.setFocusEmulationEnabled").And.EndWith("Runtime.runIfWaitingForDebugger");
         tab.Frames.Should().ContainKey("SF");
     }
@@ -291,6 +291,6 @@ public class ConnectionTests
         var hub = await BrowserHub.ForAsync(browser);
         hub.Unheard.Keys.Should().Equal("browsingContext.navigationAborted");
         browser.Methods.Count(m => m == "session.subscribe").Should().BeGreaterThan(10);
-        browser.Sent.Should().NotContain(m => m.GetRawText().Contains("network."), "those wait until the agent asks for them");
+        browser.Sent.Should().Contain(m => m.GetRawText().Contains("network.fetchError"), "what fails behind a page is followed from the start").And.NotContain(m => m.GetRawText().Contains("getData"));
     }
 }

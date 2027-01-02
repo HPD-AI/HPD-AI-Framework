@@ -123,7 +123,7 @@
   const refOf = e => {
     let n = numbers.get(e);
     if (!n) { numbers.set(e, n = next++); elements.set(n, new WeakRef(e)); }
-    return 'e' + n;
+    return 'b' + n;
   };
   const byRef = ref => { const e = elements.get(+String(ref).slice(1))?.deref(); return e?.isConnected ? e : null; };
 
@@ -309,8 +309,8 @@
   // ------------------------------------------------------------------ writing: lines, each with its place
 
   // The page's own words must not look like a line or a ref of ours.
-  const plain = s => s.replace(/\[(?=[^\]\n]*\be\d+\b[^\]\n]*\])/g, '(');
-  const line = s => /^\W*(e\d+ |row: |… \d|in front of the page|\(the rest)/.test(s) ? `text ${quote(s)}` : s;
+  const plain = s => s.replace(/\[(?=[^\]\n]*\bb\d+\b[^\]\n]*\])/g, '(');
+  const line = s => /^\W*(b\d+ |row: |… \d|in front of the page|\(the rest)/.test(s) ? `text ${quote(s)}` : s;
   const quote = s => '"' + (s.length > T.nameChars ? s.slice(0, T.nameChars).trimEnd() + '…' : s).replace(/"/g, "'") + '"';
 
   function write(tree, modal) {
@@ -559,6 +559,8 @@
   const describe = e => { const r = hidden(e) ? 'hidden' : roleOf(e); return { role: r, name: r && r !== 'hidden' ? nameOf(e, r) : '', states: statesOf(e) }; };
   // For the other scripts of this folder, each a function of this: what an element is and says is found out in one place.
   const kit = { T, read, screenOf, begin, about, next: () => next, words, letters, plain, quote, tag, attr, has, is, prop, closest, styleOf, up, kids, childrenOf, nodesOf, parent, kind, shadow, inside, boxOf, clip, hidden, roleOf, nameOf, contentOf, statesOf, valueOf, refOf, byRef, clickable, CONTROL };
+  const where = ({ from }) => { begin(from); return { ...about(), next }; };
+
   /** Whether a thing is a frame: what is in it is another document's. */
   function frameOf({ on, from }) {
     begin(from);
@@ -566,5 +568,5 @@
     return { frames: e && is(e, 'iframe, frame') ? [{ ref: on, sight: !clip(boxOf(e), screenOf()).empty }] : [], next };
   }
 
-  return { describe, snapshot, tree, frameOf, byRef, kit };
+  return { describe, snapshot, tree, where, frameOf, byRef, kit };
 }

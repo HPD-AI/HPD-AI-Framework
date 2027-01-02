@@ -36,13 +36,22 @@ internal readonly record struct KeyChord(KeyModifiers Held, bool HoldsPrimary, s
         {
             // With a modifier "Z" and "z" are the same key: shift is written out.
             var with = held != KeyModifiers.None || primary;
-            if (BrowserKeys.Printing(with ? char.ToLowerInvariant(last[0]) : last[0]) is { } printing) return new(printing.Shift ? held | KeyModifiers.Shift : held, primary, last, printing.Key);
+            // With shift the key prints its other character: shift+/ is a question mark.
+            if (held.HasFlag(KeyModifiers.Shift) && BrowserKeys.Printing(last[0]) is { Shift: false } plain && Shifted(plain.Key) is { } other) return new(held, primary, other.Text!, other);
+            if (BrowserKeys.Printing(with && !held.HasFlag(KeyModifiers.Shift) ? char.ToLowerInvariant(last[0]) : last[0]) is { } printing) return new(printing.Shift ? held | KeyModifiers.Shift : held, primary, last, printing.Key);
         }
 
         // It means either of two keys, which do different things.
         if (last.Equals("delete", StringComparison.OrdinalIgnoreCase)) throw new BrowserException(Refusal.AmbiguousKey, "'delete' is two keys. backspace removes what is before the cursor, forward_delete what is after it.");
         if (BrowserKeys.Modifiers.Any(m => m.Name == last.ToLowerInvariant()) || last.Equals(Primary, StringComparison.OrdinalIgnoreCase)) throw new BrowserException(Refusal.UnsupportedKey, $"'{chord}' holds a key and presses none.");
         throw Unknown(last);
+    }
+
+    private static NativeKey? Shifted(NativeKey key)
+    {
+        for (var c = ' '; c <= '~'; c++)
+            if (BrowserKeys.Printing(c) is { Shift: true } printing && printing.Key.Code == key.Code) return printing.Key;
+        return null;
     }
 
     private static BrowserException Unknown(string key) => new(Refusal.UnsupportedKey, key.Length == 0 ? "No key is named." :

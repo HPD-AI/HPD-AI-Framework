@@ -10,12 +10,12 @@ namespace HPD.Agent.ToolHarness.Browser;
 [Description("Something on the page: by ref, by words, or a point of a picture. With a ref and words both have to fit.")]
 public sealed record On
 {
-    [Description("The ref the page's text gave it, e.g. \"e12\".")] public string? Ref { get; init; }
+    [Description("The ref the page's text gave it, e.g. \"b12\".")] public string? Ref { get; init; }
     [Description("What it is: button, link, textbox, checkbox, combobox, heading, row, ...")] public string? Role { get; init; }
     [Description("What it is called. An exact name beats a part of one.")] public string? Name { get; init; }
     [Description("Words in it.")] public string? Text { get; init; }
     [Description("How it is: checked, expanded, disabled, focused, ...")] public string? State { get; init; }
-    [Description("The row, card or item around it holds this too, e.g. {\"text\": \"Blue mug\"}.")] public On? In { get; init; }
+    [Description("What it is in, or what the row, card or item around it holds too, e.g. {\"text\": \"Blue mug\"}.")] public On? In { get; init; }
     [Description("Which of several, from 0. Without it several are refused, with what they are.")] public int? Nth { get; init; }
     [Description("A picture's name, e.g. \"cap-3\", with x and y in its pixels: for what has no ref.")] public string? Capture { get; init; }
     public double? X { get; init; }

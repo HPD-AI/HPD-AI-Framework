@@ -31,7 +31,7 @@ public abstract record BrowserStep
 [Description("Opens an address, or goes back, forward or loads anew. With tab \"new\" in a new tab.")]
 public sealed record NavigateStep : BrowserStep
 {
-    [Description("A whole address (https://...), or back, forward or reload.")] public required string To { get; init; }
+    [Description("A whole address (https://...), or back, forward or reload. Left out with size, the page stays as it is.")] public string? To { get; init; }
     [Description("The page's size from now on, e.g. a phone's.")] public PageSize? Size { get; init; }
     [Description("Which browser, for a new tab, when there are several.")] public string? Browser { get; init; }
 }
@@ -57,7 +57,7 @@ public sealed record ClickStep : BrowserStep
 public sealed record FillStep : BrowserStep
 {
     [Description("In the order to be filled in.")] public required IReadOnlyList<FormField> Fields { get; init; }
-    [Description("The form they are in, when the page has several alike.")] public On? In { get; init; }
+    [Description("The form or the part they are in, when the page has several alike.")] public On? In { get; init; }
 }
 
 /// <summary>A field and what it shall hold. Which member is there says what kind of field it is.</summary>
@@ -97,12 +97,13 @@ public sealed record SecretField : FormField
     [AIUnionKey, Description("The name of a secret, e.g. \"shop\". You never see its value.")] public required string Secret { get; init; }
 }
 
-[Description("Presses keys: text where the cursor is, keys, or both, the text first. To say what a field shall hold, use fill.")]
+[Description("Presses keys: text, keys, or both, the text first. With on, after what is there, or in its place with replace. To say what fields shall hold, use fill; to search or to write a message, this.")]
 public sealed record TypeStep : BrowserStep
 {
-    public string? Text { get; init; }
+    [Description("A new line in it presses Enter, which sends in some chats.")] public string? Text { get; init; }
     [Description("One chord, e.g. \"enter\", \"escape\", \"primary+a\" (primary is Command on a Mac, Ctrl elsewhere).")] public string? Keys { get; init; }
     [Description("Where; default what has the keyboard.")] public On? On { get; init; }
+    [Description("The text takes the place of what the field holds.")] public bool Replace { get; init; } = false;
 }
 
 [Description("Puts the pointer over something and leaves it there, e.g. to open a menu.")]
@@ -115,7 +116,8 @@ public sealed record HoverStep : BrowserStep
 public sealed record DragStep : BrowserStep
 {
     public required On On { get; init; }
-    public required On To { get; init; }
+    [Description("Where to. When on is a point of a picture, one of the same picture.")] public required On To { get; init; }
+    [Description("Keys held meanwhile, e.g. [\"alt\"].")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
 [Description("Scrolls to something, or by screens. Steps scroll to what they are for by themselves.")]
@@ -124,7 +126,8 @@ public sealed record ScrollStep : BrowserStep
     [Description("What to bring into sight.")] public On? To { get; init; }
     [Description("Screens down, e.g. 1 or -2.")] public double? Down { get; init; }
     [Description("Screens to the right.")] public double? Right { get; init; }
-    [Description("The box that scrolls; default the page.")] public On? On { get; init; }
+    [Description("The box that scrolls, or a point of a picture, e.g. of a map; default the page.")] public On? On { get; init; }
+    [Description("Keys held meanwhile: [\"ctrl\"] zooms a map.")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
 [Description("Waits for something to be there, or an address; with neither, until the page has changed and stands still. Seldom needed: every step waits for what it set off.")]
@@ -165,10 +168,11 @@ public sealed record HandOverStep : BrowserStep
 [Description("Runs JavaScript in the page and gives its value.")]
 public sealed record ScriptStep : BrowserStep
 {
-    public required string Code { get; init; }
+    [Description("await and return are allowed at the top.")] public required string Code { get; init; }
+    [Description("A thing the code gets as it, e.g. it.value. With a frame it runs in there.")] public On? On { get; init; }
 }
 
-[Description("Sends one command of the browser's own protocol (CDP for Chrome and Edge, WebDriver BiDi for Firefox), for what no step does. Nothing is checked on the page. \"$e7.x\" and \"$e7.y\" are the middle of e7, \"$e7.node\" its handle.")]
+[Description("Sends one command of the browser's own protocol (CDP for Chrome and Edge, WebDriver BiDi for Firefox), for what no step does. Nothing is checked on the page. \"$b7.x\" and \"$b7.y\" are the middle of b7, \"$b7.node\" its handle.")]
 public sealed record RawStep : BrowserStep
 {
     [Description("E.g. \"Emulation.setGeolocationOverride\".")] public required string Method { get; init; }
@@ -209,7 +213,7 @@ public static class Effects
     public const string SuspectedNoop = "suspected_noop";
     /// <summary>It was sent, and nothing can confirm it.</summary>
     public const string Unverifiable = "unverifiable";
-    /// <summary>Some of it was done; <c>got</c> says what.</summary>
+    /// <summary>Some of it was done: <c>got</c> says what, and <c>error</c> why not all of it.</summary>
     public const string Partial = "partial";
     /// <summary>Nothing was sent, so it can be tried again.</summary>
     public const string Refused = "refused";
@@ -236,8 +240,8 @@ public sealed record StepAnswer
 }
 
 /// <summary>Why something was not done. The code does not change; the rest is for reading.</summary>
-/// <param name="On">What it is about: what covers it, which ones it could have been, what is there now.</param>
-public sealed record BrowserError(string Code, string Message, string? Hint = null, IReadOnlyList<On>? On = null);
+/// <param name="Things">What it is about: what covers it, which ones it could have been, what is there now.</param>
+public sealed record BrowserError(string Code, string Message, string? Hint = null, IReadOnlyList<On>? Things = null);
 
 /// <summary>Where a tab is.</summary>
 /// <param name="Screen">Which screen of the page is in sight, and of how many.</param>
@@ -245,7 +249,8 @@ public sealed record PageState(string Tab, string Address, string Title, double?
 
 /// <summary>Something else that happened.</summary>
 /// <param name="Kind">One of <see cref="NoteKinds"/>.</param>
-public sealed record Note(string Kind, string Text);
+/// <param name="File">Where a file was saved, as the agent's other tools name it.</param>
+public sealed record Note(string Kind, string Text, string? File = null);
 
 /// <summary>What a <see cref="Note"/> can be about.</summary>
 public static class NoteKinds
@@ -255,4 +260,5 @@ public static class NoteKinds
 }
 
 /// <summary>A picture that came along: a step can point into it by its name.</summary>
-public sealed record Picture(string Capture, int Width, int Height, bool Quiescent, On? On = null);
+/// <param name="Labels">The things in it, each with the point that hits it, when they were asked for.</param>
+public sealed record Picture(string Capture, int Width, int Height, bool Quiescent, On? On = null, IReadOnlyList<On>? Labels = null);
