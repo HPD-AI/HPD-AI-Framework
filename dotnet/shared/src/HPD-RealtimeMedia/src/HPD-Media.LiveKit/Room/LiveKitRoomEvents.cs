@@ -256,6 +256,13 @@ public sealed record LiveKitTrackStreamStateChangedEvent(string? ParticipantIden
 /// <param name="IsWatched">Whether the server asks for any of it now.</param>
 public sealed record LiveKitLocalTrackWatchedChangedEvent(LiveKitLocalTrack Track, bool IsWatched) : LiveKitRoomEvent;
 
+/// <summary>
+/// The server asked for the backup codec of a track this side publishes, and its sender is there: the publisher sends the same pictures
+/// on <see cref="LiveKitLocalTrack.Backup"/> from now on, as long as the track lives.
+/// </summary>
+/// <param name="Track">The track.</param>
+public sealed record LiveKitLocalTrackBackupStartedEvent(LiveKitLocalTrack Track) : LiveKitRoomEvent;
+
 /// <summary>The server muted or unmuted one of this side's tracks.</summary>
 /// <param name="Track">The track.</param>
 /// <param name="Muted">Whether it is muted now.</param>

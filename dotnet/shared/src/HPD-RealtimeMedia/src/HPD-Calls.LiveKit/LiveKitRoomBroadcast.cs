@@ -181,6 +181,9 @@ public sealed class LiveKitRoomBroadcast : RtpCall, ILiveKitPublisherHost
     internal void OnTrackRepublished(LiveKitLocalTrack track) =>
         Post(cancellationToken => publisher.OnRepublishedAsync(track, cancellationToken));
 
+    internal void OnBackupStarted(LiveKitLocalTrack track) =>
+        Post(cancellationToken => publisher.OnBackupStartedAsync(track, cancellationToken));
+
     internal void OnTrackWatchedChanged(LiveKitLocalTrack track) => publisher.OnWatchedChanged(track);
 
     /// <summary>The server took back one of the broadcast's tracks: a picture or the screen's sound stops being sent, the voice ends the broadcast.</summary>

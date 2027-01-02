@@ -63,6 +63,7 @@ internal sealed partial class VideoSendHalf
     {
         long now = time.GetTimestamp();
         ApplyMap();
+        ShareWaiting();
         RtpSenderAllocation? allocation = sender.Allocation;
         bool pause = allocation is not { Paused: false } || !sender.CanSend;
         if (Several)

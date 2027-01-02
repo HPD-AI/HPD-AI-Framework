@@ -2,6 +2,8 @@ using HPD.Media.LiveKit;
 using HPD.Media.LiveKit.Protocol;
 using HPD.Media.LiveKit.Tests.Fakes;
 using HPD.Media.RtpTransport;
+using HPD.Media.Sdp;
+using HPD.Media.WebRTC;
 using Xunit;
 
 namespace HPD.Media.LiveKit.Tests;
@@ -124,6 +126,68 @@ public sealed class RoomVideoSizesTests
         Assert.Equal((true, "111"), (on.IsWatched, On(track)));
     }
 
+    // VP9 names VP8 as its backup. Asked for it, the connection publishes the same track once more, in the same sizes, and each
+    // codec sends what is asked of it alone.
+    [Fact]
+    public async Task ABackup_IsPublishedOnlyWhenTheServerAsksForIt_AndEachCodecSendsWhatIsAskedOfIt()
+    {
+        await using RoomHarness harness = await RoomHarness.StartAsync(video: true, codecs: Vp9AndVp8);
+        await harness.AnswerAsync(await harness.NextOfferAsync());
+        Task<LiveKitLocalTrack> publishing = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions { Cid = "pic", Sizes = Sizes(3), HasBackup = true });
+        AddTrackRequest first = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
+        Assert.Equal([("vp9", "pic"), ("vp8", "")], first.SimulcastCodecs.Select(static codec => (codec.Codec, codec.Cid)));
+        await harness.AnswerAsync(await harness.NextOfferAsync());
+        await PublishedAsync(harness.Session, "pic", "TR_pic");
+        LiveKitLocalTrack track = await publishing.WaitAsync(RoomHarness.Timeout);
+        await SendAsync(harness, Update("TR_pic", Codec("video/VP9", 0b011)));
+        Assert.Null(track.Backup);
+        Assert.Equal(("110", 1), (On(track), track.LargestWatchedEncoding));
+
+        await harness.Session.SendAsync(new SignalResponse { SubscribedQualityUpdate = Update("TR_pic", Codec("video/VP9", 0b001), Codec("video/VP8", 0b111)) });
+        AddTrackRequest second = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
+        Assert.Equal(("pic-backup", "TR_pic", TrackType.Video, 1280u), (second.Cid, second.Sid, second.Type, second.Width));
+        Assert.Equal([("vp8", "pic-backup")], second.SimulcastCodecs.Select(static codec => (codec.Codec, codec.Cid)));
+        Assert.Equal(first.Layers.Select(static layer => layer.Width), second.Layers.Select(static layer => layer.Width));
+        SessionDescription offer = await harness.NextOfferAsync();
+        string section = offer.Sdp[offer.Sdp.LastIndexOf("m=video", StringComparison.Ordinal)..];
+        Assert.Contains(" pic-backup\r\n", section, StringComparison.Ordinal);
+        Assert.Contains("VP8/90000", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("VP9", section, StringComparison.Ordinal);
+        Assert.Contains("a=simulcast:send q;h;f\r\n", section, StringComparison.Ordinal);
+        Assert.Null(track.Backup);
+        await harness.AnswerAsync(offer);
+        Assert.Same(track, (await harness.NextEventAsync<LiveKitLocalTrackBackupStartedEvent>()).Track);
+        Assert.Equal(("100", "111", 2), (On(track), On(track.Backup!.Sender), track.LargestWatchedEncoding));
+
+        // The server moved every viewer: the first codec is off, and the track is watched still.
+        await SendAsync(harness, Update("TR_pic", Codec("video/VP9", 0), Codec("video/VP8", 0b001)));
+        Assert.Equal(("000", "100", true, 0), (On(track), On(track.Backup.Sender), track.IsWatched, track.LargestWatchedEncoding));
+        await SendAsync(harness, Update("TR_pic", Codec("video/VP9", 0), Codec("video/VP8", 0)));
+        Assert.Equal(("000", "000", false), (On(track), On(track.Backup.Sender), track.IsWatched));
+
+        // Both sections end with the track.
+        await harness.Room.UnpublishTrackAsync(track);
+        Assert.Equal(2, (await harness.NextOfferAsync()).Sdp.Split("m=video 0 ").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(false, "", "vp9")]
+    [InlineData(true, "video/VP9", "vp9")]
+    [InlineData(true, "video/VP8", "vp8")]
+    public async Task WithoutTheOption_OrWhereTheRoomTakesOneOfThem_NoBackupIsNamed(bool asked, string enabled, string only)
+    {
+        JoinResponse join = FakeRoom.Join();
+        join.EnabledPublishCodecs.AddRange(enabled.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(static mime => new Codec { Mime = mime }));
+        await using RoomHarness harness = await RoomHarness.StartAsync(join: join, video: true, codecs: Vp9AndVp8);
+        _ = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions { Cid = "pic", Sizes = Sizes(1), HasBackup = asked });
+
+        AddTrackRequest add = (await harness.Session.NextAsync(SignalRequest.MessageOneofCase.AddTrack)).AddTrack!;
+        Assert.Equal(only, Assert.Single(add.SimulcastCodecs).Codec);
+    }
+
+    private static RtpCodecCapability[] Vp9AndVp8 { get; } =
+        [RoomHarness.Vp8AndH264[0] with { MimeType = "video/VP9", SdpFmtpLine = "profile-id=0" }, RoomHarness.Vp8AndH264[0]];
+
     [Fact]
     public async Task AnAnswerThatTakesNoSimulcast_SendsItsOneSize_WhileAnythingIsAskedFor()
     {
@@ -223,8 +287,10 @@ public sealed class RoomVideoSizesTests
         await harness.NextEventAsync<LiveKitRoomUpdatedEvent>(e => e.Room.Metadata == mark);
     }
 
-    private static string On(LiveKitLocalTrack track) =>
-        string.Concat(Enumerable.Range(0, track.Sender.EncodingCount).Select(i => track.Sender.IsSuspended(new(i)) ? '0' : '1'));
+    private static string On(LiveKitLocalTrack track) => On(track.Sender);
+
+    private static string On(RtpSender sender) =>
+        string.Concat(Enumerable.Range(0, sender.EncodingCount).Select(i => sender.IsSuspended(new(i)) ? '0' : '1'));
 
     private static SubscribedCodec Codec(string name, int mask)
     {

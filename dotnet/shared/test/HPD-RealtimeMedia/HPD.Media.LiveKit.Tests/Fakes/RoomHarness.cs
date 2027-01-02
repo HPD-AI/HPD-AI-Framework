@@ -52,12 +52,12 @@ internal sealed class RoomHarness : IAsyncDisposable
     private Task eventPump = Task.CompletedTask;
     private readonly List<Task> sfuPumps = [];
 
-    private RoomHarness(FakeLiveKitServer server, bool data, bool video)
+    private RoomHarness(FakeLiveKitServer server, bool data, bool video, RtpCodecCapability[]? codecs)
     {
         Server = server;
         Data = data;
         Video = video;
-        Sfu = WebRtcPeerConnection.Create(PeerOptions(data, video));
+        Sfu = WebRtcPeerConnection.Create(PeerOptions(data, video, codecs));
         OpenSfuChannels();
     }
 
@@ -85,12 +85,12 @@ internal sealed class RoomHarness : IAsyncDisposable
     /// <summary>Gets the events the test skipped while waiting for others.</summary>
     public List<LiveKitRoomEvent> Seen { get; } = [];
 
-    public static WebRtcPeerConnectionOptions PeerOptions(bool data = false, bool video = false) => new()
+    public static WebRtcPeerConnectionOptions PeerOptions(bool data = false, bool video = false, RtpCodecCapability[]? codecs = null) => new()
     {
         Dtls = BouncyCastleDtlsSrtpHandshake.ForCalls(),
         Srtp = new SrtpProvider(),
-        FormatRules = AudioSdpFormatRules.Default,
-        Codecs = video ? new RtpCodecCapabilities { Audio = Opus, Video = Vp8AndH264 } : new RtpCodecCapabilities { Audio = Opus },
+        FormatRules = AudioSdpFormatRules.WithRtx,
+        Codecs = video ? new RtpCodecCapabilities { Audio = Opus, Video = codecs ?? Vp8AndH264 } : new RtpCodecCapabilities { Audio = Opus },
         BindAddress = IPAddress.Loopback,
         EnableDataChannelSection = data
     };
@@ -115,15 +115,16 @@ internal sealed class RoomHarness : IAsyncDisposable
         JoinResponse? join = null,
         bool readEvents = true,
         bool data = false,
-        bool video = false)
+        bool video = false,
+        RtpCodecCapability[]? codecs = null)
     {
         var server = new FakeLiveKitServer();
-        var harness = new RoomHarness(server, data, video);
+        var harness = new RoomHarness(server, data, video, codecs);
         LiveKitRoomOptions options = new()
         {
             Url = server.Url,
             Token = "test.token.value",
-            PeerConnection = PeerOptions(video: video),
+            PeerConnection = PeerOptions(video: video, codecs: codecs),
             JoinTimeout = TimeSpan.FromSeconds(10),
             Data = data
         };

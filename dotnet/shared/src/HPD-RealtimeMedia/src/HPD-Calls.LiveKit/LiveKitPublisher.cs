@@ -162,6 +162,18 @@ internal sealed class LiveKitPublisher(
         }
     }
 
+    /// <summary>The backup codec of a published picture is asked for, and its sender is there.</summary>
+    public async Task OnBackupStartedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+    {
+        foreach (LiveKitVideoPublication video in videos)
+        {
+            if (video.Owns(track.Cid))
+            {
+                await video.OnBackupStartedAsync(track, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>Runs an action under the outbound gate, in order with what starts and pauses the sending.</summary>
     public async Task UnderGateAsync(Action action, CancellationToken cancellationToken)
     {
@@ -853,7 +865,8 @@ internal sealed class LiveKitPublisher(
                     StreamId = stream,
                     Muted = video.IsPictureEnded,
                     Codecs = LiveKitMedia.VideoCapabilities(options, source == LiveKitTrackSource.ScreenShare),
-                    Sizes = published
+                    Sizes = published,
+                    HasBackup = true
                 }, cancellationToken).ConfigureAwait(false);
                 LiveKitAudioLog.CallTrackPublished(publisher.Logger, host.Id, track.Cid, track.Sid, track.Mid);
                 lock (state)
@@ -925,6 +938,10 @@ internal sealed class LiveKitPublisher(
 
                 on = transceiver;
                 retired = video.SendOnAsync((map, transceiver.Sender));
+                if (track.Backup is not null)
+                {
+                    retired = SendBackup(track);
+                }
             }
             finally
             {
@@ -933,6 +950,32 @@ internal sealed class LiveKitPublisher(
 
             await retired.ConfigureAwait(false);
         }
+
+        public async Task OnBackupStartedAsync(LiveKitLocalTrack track, CancellationToken cancellationToken)
+        {
+            Task retired = Task.CompletedTask;
+            await publisher.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                // Before the track itself is sent on, that is where the backup starts too.
+                if (ReferenceEquals(on, track.Transceiver))
+                {
+                    retired = SendBackup(track);
+                }
+            }
+            finally
+            {
+                publisher.gate.Release();
+            }
+
+            await retired.ConfigureAwait(false);
+        }
+
+        // Under the publisher's gate. A backup without a usable codec leaves its viewers without a picture, as before it was asked for.
+        private Task SendBackup(LiveKitLocalTrack track) =>
+            track.Backup is { } backup && LiveKitMedia.CreateVideoMap(backup, previous: null) is { CanSend: true } map
+                ? video.Channel.SendBackupOnAsync(map, backup.Sender)
+                : Task.CompletedTask;
     }
 
     private LiveKitRoom Room => room;

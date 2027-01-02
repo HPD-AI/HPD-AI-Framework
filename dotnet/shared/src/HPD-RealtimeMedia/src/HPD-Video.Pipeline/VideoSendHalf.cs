@@ -52,7 +52,13 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     // Set before a disposal that takes the waiting frame: closing then holds it for the taker instead of releasing it.
     private bool handOver;
     private VideoHeldPicture? held;
-    private int allocationPaused;
+    private Action<OwnedVideoFrame>? sharedWith;
+
+    // What the allocator last made of the sender: sending, held for the bit rate, or wanted by nobody.
+    private int allocated;
+    private const int Sending = 0;
+    private const int HeldForBitrate = 1;
+    private const int Unwanted = 2;
     private long keptRtp;
     private TimeSpan keptPace;
     private bool fresh;
@@ -155,9 +161,10 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     /// last allocation heard, so that every change of what is read here is also told: worked out anew, it could be read while
     /// an encoding comes back and before its share does, and nobody would hear that it was over.
     /// </summary>
-    public bool IsSendPaused => Volatile.Read(ref allocationPaused) != 0;
+    public bool IsSendPaused => Volatile.Read(ref allocated) == HeldForBitrate;
 
-    private bool IsWanted
+    /// <summary>Gets a value indicating whether any size is active and not turned off.</summary>
+    public bool IsWanted
     {
         get
         {
@@ -225,10 +232,10 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             }
         }
 
-        OwnedVideoFrame copy;
+        OwnedVideoFrame owned;
         try
         {
-            copy = copies.Rent(frame.Format);
+            owned = Copy(frame);
         }
         catch (ObjectDisposedException)
         {
@@ -236,9 +243,21 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             return false;
         }
 
+        if (Accept(owned))
+        {
+            return true;
+        }
+
+        owned.Dispose();
+        return false;
+    }
+
+    private OwnedVideoFrame Copy(in VideoFrame frame)
+    {
+        OwnedVideoFrame copy = copies.Rent(frame.Format);
         VideoFrame destination = copy.Frame;
         VideoFrameTransform.Scale(new VideoFrameView(frame), destination);
-        var owned = new OwnedVideoFrame
+        return new OwnedVideoFrame
         {
             Frame = new VideoFrame
             {
@@ -251,13 +270,6 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
             },
             Lease = copy.Lease,
         };
-        if (Accept(owned))
-        {
-            return true;
-        }
-
-        owned.Dispose();
-        return false;
     }
 
     /// <summary>Takes a frame and its lease as the waiting frame, without a copy.</summary>
@@ -328,6 +340,42 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
         dropped?.Dispose();
     }
 
+    /// <summary>
+    /// Gives a copy of the source's picture, as soon as there is one, to another pipeline of the same source. It is called once, from the
+    /// stepping thread; the copy is the receiver's.
+    /// </summary>
+    public void SharePicture(Action<OwnedVideoFrame> receiver)
+    {
+        lock (gate)
+        {
+            sharedWith = receiver;
+        }
+
+        wake();
+    }
+
+    // While it is encoded the picture is out, and there is none to copy: the next step has it.
+    private void ShareWaiting()
+    {
+        Action<OwnedVideoFrame> receiver;
+        OwnedVideoFrame copy;
+        lock (gate)
+        {
+            if (sharedWith is null || kept is not { } waiting || closed)
+            {
+                return;
+            }
+
+            receiver = sharedWith;
+            sharedWith = null;
+
+            // Under the lock, since a newer frame releases this one.
+            copy = Copy(waiting.Frame);
+        }
+
+        receiver(copy);
+    }
+
     /// <summary>Says that <see cref="TakeHeld"/> will take the waiting frame once this is closed.</summary>
     public void HoldPicture()
     {
@@ -386,8 +434,8 @@ internal sealed partial class VideoSendHalf : IVideoFrameSink, IOwnedVideoFrameS
     void IRtpSenderObserver.BitrateAllocated(in RtpSenderAllocation allocation)
     {
         wake();
-        int now = allocation.Paused && IsWanted ? 1 : 0;
-        if (Interlocked.Exchange(ref allocationPaused, now) != now)
+        int now = !allocation.Paused ? Sending : IsWanted ? HeldForBitrate : Unwanted;
+        if (Interlocked.Exchange(ref allocated, now) != now)
         {
             pausedChanged?.Invoke();
         }

@@ -17,14 +17,22 @@ namespace HPD.Calls.Rtp;
 public sealed class RtpVideoBudget(long? maximum)
 {
     private readonly Lock gate = new();
-    private readonly List<(RtpVideoChannel Channel, RtpSender Sender, int Weight)> sending = [];
+    private readonly List<(RtpVideoChannel Channel, RtpSender? First, RtpSender? Second, int Weight)> sending = [];
 
-    internal void Start(RtpVideoChannel channel, RtpSender sender, int weight)
+    /// <summary>
+    /// Gives a video its share: that of one sender, or of two that send the same pictures in two codecs, which then have half of it each.
+    /// </summary>
+    internal void Start(RtpVideoChannel channel, RtpSender? first, RtpSender? second, int weight)
     {
         lock (gate)
         {
+            if (sending.Contains((channel, first, second, weight)))
+            {
+                return;
+            }
+
             sending.RemoveAll(entry => ReferenceEquals(entry.Channel, channel));
-            sending.Add((channel, sender, weight));
+            sending.Add((channel, first, second, weight));
             ShareLocked();
         }
     }
@@ -48,14 +56,23 @@ public sealed class RtpVideoBudget(long? maximum)
         }
 
         int weights = 0;
-        foreach ((_, _, int weight) in sending)
+        foreach ((_, _, _, int weight) in sending)
         {
             weights += weight;
         }
 
-        foreach ((_, RtpSender sender, int weight) in sending)
+        foreach ((_, RtpSender? first, RtpSender? second, int weight) in sending)
         {
-            sender.MaxTotalBitrate = Math.Max(total / weights * weight, 1);
+            long share = Math.Max(total / weights * weight / (first is not null && second is not null ? 2 : 1), 1);
+            if (first is not null)
+            {
+                first.MaxTotalBitrate = share;
+            }
+
+            if (second is not null)
+            {
+                second.MaxTotalBitrate = share;
+            }
         }
     }
 }

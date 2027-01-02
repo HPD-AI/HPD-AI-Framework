@@ -387,7 +387,7 @@ public sealed class RoomVideoTests
         join.ServerInfo!.Version = version;
         join.EnabledPublishCodecs.AddRange(enabled.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(static mime => new Codec { Mime = mime }));
         await using RoomHarness harness = await RoomHarness.StartAsync(
-            o => o with { PeerConnection = o.PeerConnection with { Codecs = o.PeerConnection.Codecs with { Video = [vp8, vp9, av1] } } }, join, video: true);
+            join: join, video: true, codecs: [vp8, vp9, av1]);
 
         _ = harness.Room.PublishTrackAsync(new LiveKitVideoTrackOptions
         {

@@ -749,6 +749,22 @@ public sealed class LiveKitRoom : IAsyncDisposable
                 }
 
                 break;
+            case LiveKitLocalTrackBackupStartedEvent backup:
+                foreach (LiveKitCall call in calls.Values)
+                {
+                    if (call.Cids.Contains(backup.Track.Cid, StringComparer.Ordinal))
+                    {
+                        call.OnBackupStarted(backup.Track);
+                        break;
+                    }
+                }
+
+                if (broadcast is { } seen && seen.Cids.Contains(backup.Track.Cid, StringComparer.Ordinal))
+                {
+                    seen.OnBackupStarted(backup.Track);
+                }
+
+                break;
             case LiveKitLocalTrackWatchedChangedEvent watched:
                 foreach (LiveKitCall call in calls.Values)
                 {

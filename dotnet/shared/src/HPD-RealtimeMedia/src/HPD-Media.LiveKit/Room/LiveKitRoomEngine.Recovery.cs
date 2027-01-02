@@ -628,6 +628,9 @@ internal sealed partial class LiveKitRoomEngine
 
             // The new sender has nothing turned off, and what the server turned off before is not assumed: it says again.
             track.Qualities = null;
+            track.BackupQualities = 0;
+            track.Backup = null;
+            track.Track.Backup = null;
             track.Track.Transceiver = replacement.AddTransceiver(track.Init);
             SetWatched(track.Track, watched: true);
             if (track.Codecs is { } codecs)

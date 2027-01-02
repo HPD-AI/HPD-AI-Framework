@@ -92,6 +92,14 @@ public sealed record LiveKitVideoTrackOptions : LiveKitTrackOptions
     /// </summary>
     public required IReadOnlyList<LiveKitVideoSize> Sizes { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether a track in VP9 or AV1 names VP8 as its backup, for viewers that cannot read the codec. When the
+    /// server asks for it, the track gets a second sender (<see cref="LiveKitLocalTrack.Backup"/>), which the publisher sends the same
+    /// pictures on from <see cref="LiveKitLocalTrackBackupStartedEvent"/>: set it only where that is done. The server then moves every
+    /// viewer to the backup and turns the first codec off, or, in a room of many, asks for both.
+    /// </summary>
+    public bool HasBackup { get; init; }
+
     internal override void Validate()
     {
         base.Validate();
@@ -266,6 +274,14 @@ public sealed class LiveKitLocalTrack
 
     /// <summary>Gets the sender of the track's current transceiver: a media pipeline sends on it.</summary>
     public RtpSender Sender => Transceiver.Sender;
+
+    /// <summary>
+    /// Gets the send-only transceiver of the track's backup codec (<see cref="LiveKitVideoTrackOptions.HasBackup"/>), once the server asked
+    /// for it and it is negotiated; otherwise null. A full rejoin takes it away, until the server asks again.
+    /// </summary>
+    public WebRtcTransceiver? Backup { get => Volatile.Read(ref backup); internal set => Volatile.Write(ref backup, value); }
+
+    private WebRtcTransceiver? backup;
 
     /// <summary>Gets the media identifier of the track's m-line.</summary>
     public string Mid => Transceiver.Mid;

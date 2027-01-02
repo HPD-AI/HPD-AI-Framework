@@ -146,8 +146,12 @@ internal static partial class LiveKitLog
     // ---- tracks: 5450-5466 ----
 
     [LoggerMessage(EventId = 5450, EventName = "LiveKitSubscribedQualities", Level = LogLevel.Debug,
-        Message = "LiveKit: the server asks for the qualities {Qualities} (bit 0 low, 1 medium, 2 high) of track {TrackSid}.")]
-    public static partial void SubscribedQualities(ILogger logger, string trackSid, int qualities);
+        Message = "LiveKit: the server asks for the qualities {Qualities} (bit 0 low, 1 medium, 2 high) of track {TrackSid}, and {BackupQualities} of its backup codec.")]
+    public static partial void SubscribedQualities(ILogger logger, string trackSid, int qualities, int backupQualities);
+
+    [LoggerMessage(EventId = 5452, EventName = "LiveKitBackupPublished", Level = LogLevel.Information,
+        Message = "LiveKit: a viewer cannot read the codec of track {TrackSid}: it is published in {Codec} as well.")]
+    public static partial void BackupPublished(ILogger logger, string trackSid, string codec);
 
     [LoggerMessage(EventId = 5451, EventName = "LiveKitSubscribedQualitiesIgnored", Level = LogLevel.Debug,
         Message = "LiveKit: qualities for track {TrackSid}, which this side no longer publishes, are ignored.")]

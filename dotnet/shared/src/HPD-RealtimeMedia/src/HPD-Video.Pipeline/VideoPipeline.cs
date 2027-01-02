@@ -97,6 +97,12 @@ public sealed class VideoPipeline : IAsyncDisposable
     /// </summary>
     public bool IsSendPaused => Send is { IsStopped: false, IsSendPaused: true };
 
+    /// <summary>
+    /// Gets a value indicating whether any size is to be sent: one that is active and that nothing has turned off. What
+    /// <see cref="VideoPipelineOptions.SendPausedChanged"/> tells is also told when this changes.
+    /// </summary>
+    public bool IsSendWanted => Send is { IsStopped: false, IsWanted: true };
+
     /// <summary>Gets the media map in force.</summary>
     public RtpVideoMediaMap MediaMap => Volatile.Read(ref map);
 
@@ -273,6 +279,24 @@ public sealed class VideoPipeline : IAsyncDisposable
         }
 
         return Send.TrySendAgain(picture);
+    }
+
+    /// <summary>
+    /// Gives a copy of the source's picture to another pipeline that sends the same source beside this one, for
+    /// <see cref="TrySendAgain"/>: a source that stands still would write it nothing. It is given once, from the encode thread, as soon as
+    /// the pipeline has a picture; never when it is disposed before.
+    /// </summary>
+    /// <param name="receiver">Takes the copy, which is its to dispose. It must not block.</param>
+    /// <exception cref="InvalidOperationException">The pipeline does not send.</exception>
+    public void SharePicture(Action<OwnedVideoFrame> receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        if (Send is null)
+        {
+            throw new InvalidOperationException("The pipeline does not send.");
+        }
+
+        Send.SharePicture(receiver);
     }
 
     /// <summary>

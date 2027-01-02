@@ -754,7 +754,7 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         public uint[] Ssrcs { get; set; } = [];
     }
 
-    private sealed class LocalTrackState(LiveKitLocalTrack track, AddTrackRequest request, WebRtcTransceiverInit init, IReadOnlyList<RtpCodecCapability>? codecs)
+    private sealed class LocalTrackState(LiveKitLocalTrack track, AddTrackRequest request, WebRtcTransceiverInit init, IReadOnlyList<RtpCodecCapability>? codecs, IReadOnlyList<RtpCodecCapability>? backupCodecs)
     {
         public LiveKitLocalTrack Track { get; } = track;
 
@@ -765,6 +765,12 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         public WebRtcTransceiverInit Init { get; } = init;
 
         public IReadOnlyList<RtpCodecCapability>? Codecs { get; } = codecs;
+
+        /// <summary>Gets the codec the server was told the track has as its backup, or null without one.</summary>
+        public IReadOnlyList<RtpCodecCapability>? BackupCodecs { get; } = backupCodecs;
+
+        /// <summary>Gets or sets the transceiver of the backup, from when the server first asks for it.</summary>
+        public WebRtcTransceiver? Backup { get; set; }
 
         /// <summary>Gets or sets the track as the server published it (a resume reports it in the sync state).</summary>
         public TrackInfo? Published { get; set; }
@@ -781,6 +787,9 @@ internal sealed partial class LiveKitRoomEngine : IAsyncDisposable
         /// has said nothing about the track as it is published now.
         /// </summary>
         public int? Qualities { get; set; }
+
+        /// <summary>Gets or sets the qualities the server last asked for of the backup codec.</summary>
+        public int BackupQualities { get; set; }
     }
 
     /// <summary>Participant ids that no longer belong to a live participant, so late updates of them are dropped. Bounded.</summary>

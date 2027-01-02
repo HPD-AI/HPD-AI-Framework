@@ -364,7 +364,13 @@ internal sealed partial class LiveKitRoomEngine
         ArgumentNullException.ThrowIfNull(trackOptions);
         trackOptions.Validate();
         var video = trackOptions as LiveKitVideoTrackOptions;
-        IReadOnlyList<RtpCodecCapability>? preferred = video is null ? trackOptions.Codecs : FirstVideoCodec(video);
+        IReadOnlyList<RtpCodecCapability>? preferred = trackOptions.Codecs;
+        RtpCodecCapability[]? backup = null;
+        if (video is not null)
+        {
+            (preferred, backup) = ChooseVideoCodecs(video);
+        }
+
         Task<LiveKitLocalTrack> published = await InvokeAsync(async () =>
         {
             string cid = trackOptions.Cid ?? "hpd-" + Guid.NewGuid().ToString("N");
@@ -422,6 +428,12 @@ internal sealed partial class LiveKitRoomEngine
                 }
 
                 request.SimulcastCodecs.Add(codec);
+                if (backup is not null)
+                {
+                    // Named without an id: it is published only when the server asks for it. The policy of the request stays the default:
+                    // the server moves every viewer to it where it can, and else asks for both.
+                    request.SimulcastCodecs.Add(new SimulcastCodec { Codec = CodecName(backup[0]) });
+                }
             }
 
             var init = new WebRtcTransceiverInit
@@ -440,7 +452,7 @@ internal sealed partial class LiveKitRoomEngine
 
             LiveKitTrackType kind = video is null ? LiveKitTrackType.Audio : LiveKitTrackType.Video;
             var track = new LiveKitLocalTrack(cid, trackOptions.Name, kind, trackOptions.Source, transceiver) { Muted = trackOptions.Muted };
-            var pending = new LocalTrackState(track, request, init, preferred) { Pending = new TaskCompletionSource<LiveKitLocalTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            var pending = new LocalTrackState(track, request, init, preferred, backup) { Pending = new TaskCompletionSource<LiveKitLocalTrack>(TaskCreationOptions.RunContinuationsAsynchronously) };
             localTracks[cid] = pending;
             pending.Timer = options.TimeProvider.CreateTimer(static state =>
             {
@@ -459,14 +471,28 @@ internal sealed partial class LiveKitRoomEngine
     }
 
     // The formats of the first codec the track may use and the room takes: the one it is declared with and sent with. When the room
-    // takes none of them the server is asked all the same, and says so.
-    private RtpCodecCapability[] FirstVideoCodec(LiveKitVideoTrackOptions video)
+    // takes none of them the server is asked all the same, and says so. Beside one that not every viewer reads, VP8 as the backup.
+    private (RtpCodecCapability[] First, RtpCodecCapability[]? Backup) ChooseVideoCodecs(LiveKitVideoTrackOptions video)
     {
         IReadOnlyList<RtpCodecCapability> codecs = video.Codecs ?? options.PeerConnection.Codecs.Video ?? [];
         string? first = (codecs.FirstOrDefault(codec => IsSendable(codec) && IsTaken(codec)) ?? codecs.FirstOrDefault(IsSendable))?.MimeType;
-        return first is null
-            ? throw new ArgumentException("Publishing video needs video codecs in the peer connection's options.", nameof(video))
-            : [.. codecs.Where(codec => string.Equals(codec.MimeType, first, StringComparison.OrdinalIgnoreCase) || IsRetransmission(codec))];
+        if (first is null)
+        {
+            throw new ArgumentException("Publishing video needs video codecs in the peer connection's options.", nameof(video));
+        }
+
+        RtpCodecCapability[] chosen = Only(first);
+        RtpCodecCapability? vp8 = video.HasBackup && HasLayeredDefault(chosen[0]) ? codecs.FirstOrDefault(codec => IsVp8(codec) && IsSendable(codec) && IsTaken(codec)) : null;
+        return (chosen, vp8 is null ? null : Only(vp8.MimeType));
+
+        // The codec first, then the retransmissions, whatever the order they were given in.
+        RtpCodecCapability[] Only(string mime) =>
+        [
+            .. codecs.Where(codec => string.Equals(codec.MimeType, mime, StringComparison.OrdinalIgnoreCase)),
+            .. codecs.Where(IsRetransmission)
+        ];
+
+        static bool IsVp8(RtpCodecCapability codec) => codec.MimeType.Equals("video/VP8", StringComparison.OrdinalIgnoreCase);
 
         static bool IsRetransmission(RtpCodecCapability codec) => codec.MimeType.EndsWith("/rtx", StringComparison.OrdinalIgnoreCase);
 
@@ -517,7 +543,7 @@ internal sealed partial class LiveKitRoomEngine
         return encodings;
     }
 
-    private void OnSubscribedQualities(SubscribedQualityUpdate update)
+    private async ValueTask OnSubscribedQualitiesAsync(SubscribedQualityUpdate update)
     {
         LocalTrackState? state = null;
         foreach (LocalTrackState candidate in localTracks.Values)
@@ -537,10 +563,19 @@ internal sealed partial class LiveKitRoomEngine
             return;
         }
 
+        // The server names the codec it takes the track in; any other than the backup is that one.
         int qualities = 0;
+        int backup = 0;
         foreach (SubscribedCodec codec in update.SubscribedCodecs)
         {
-            qualities |= Enabled(codec.Qualities);
+            if (state.BackupCodecs is { } codecs && codec.Codec[(codec.Codec.IndexOf('/') + 1)..].Equals(CodecName(codecs[0]), StringComparison.OrdinalIgnoreCase))
+            {
+                backup |= Enabled(codec.Qualities);
+            }
+            else
+            {
+                qualities |= Enabled(codec.Qualities);
+            }
         }
 
         if (update.SubscribedCodecs.Count == 0)
@@ -549,8 +584,13 @@ internal sealed partial class LiveKitRoomEngine
         }
 
         state.Qualities = qualities;
-        LiveKitLog.SubscribedQualities(logger, update.TrackSid, qualities);
+        state.BackupQualities = backup;
+        LiveKitLog.SubscribedQualities(logger, update.TrackSid, qualities, backup);
         ApplyQualities(state);
+        if (backup != 0 && state.Backup is null)
+        {
+            await PublishBackupAsync(state).ConfigureAwait(false);
+        }
 
         static int Enabled(IEnumerable<SubscribedQuality> qualities)
         {
@@ -564,6 +604,43 @@ internal sealed partial class LiveKitRoomEngine
             }
 
             return mask;
+        }
+    }
+
+    // Publishes the track's backup codec: a second m-line of the same track, in the same sizes, which the server knows by its id.
+    private async ValueTask PublishBackupAsync(LocalTrackState state)
+    {
+        AddTrackRequest first = state.Request;
+        string cid = first.Cid + "-backup";
+        WebRtcTransceiver transceiver = peer.AddTransceiver(state.Init with { TrackId = cid });
+        transceiver.SetCodecPreferences(state.BackupCodecs!);
+        state.Backup = transceiver;
+        var request = new AddTrackRequest
+        {
+            Cid = cid,
+            Sid = state.Track.Sid,
+            Name = first.Name,
+            Type = first.Type,
+            Source = first.Source,
+            Width = first.Width,
+            Height = first.Height,
+            Muted = state.Track.Muted,
+            Stream = first.Stream,
+            Encryption = first.Encryption
+        };
+        request.Layers.AddRange(first.Layers);
+        request.SimulcastCodecs.Add(new SimulcastCodec { Codec = CodecName(state.BackupCodecs![0]), Cid = cid });
+        LiveKitLog.BackupPublished(logger, state.Track.Sid, request.SimulcastCodecs[0].Codec);
+        await signal.SendAsync(new SignalRequest { AddTrack = request }).ConfigureAwait(false);
+    }
+
+    // Once an answer covers the backup's m-line, a media pipeline can start on its sender.
+    private void CompleteBackupWhenReady(LocalTrackState state)
+    {
+        if (state.Backup is { Negotiation: not null } backup && state.Track.Backup is null)
+        {
+            state.Track.Backup = backup;
+            Emit(new LiveKitLocalTrackBackupStartedEvent(state.Track));
         }
     }
 
@@ -593,21 +670,38 @@ internal sealed partial class LiveKitRoomEngine
             return;
         }
 
-        RtpSender sender = state.Track.Sender;
-        int count = sender.EncodingCount;
+        int count = Turn(state.Track.Transceiver, qualities);
+        if (state.Backup is { } backup)
+        {
+            Turn(backup, state.BackupQualities);
+        }
 
-        // A peer that took no simulcast gets one stream, the largest size: it is sent while anything is asked for.
-        bool lone = count > 1 && state.Track.Transceiver.Negotiation is { } negotiation &&
-            SdpMediaNegotiator.SimulcastReceiveRids(negotiation.RemoteSection.Attributes.Span).Count == 0;
+        // Of the two together: what the source has to give.
+        int either = qualities | state.BackupQualities;
         int largest = -1;
         for (int i = 0; i < count; i++)
         {
-            bool wanted = lone ? qualities != 0 : IsSizeWanted(qualities, i, count);
-            sender.SetSuspended(new(i), RtpSuspendReason.NotWatched, !wanted);
-            largest = wanted ? i : largest;
+            largest = IsSizeWanted(either, i, count) ? i : largest;
         }
 
-        SetWatched(state.Track, qualities != 0, largest);
+        SetWatched(state.Track, either != 0, largest);
+    }
+
+    // Turns each encoding of a transceiver on or off, and returns how many there are.
+    private static int Turn(WebRtcTransceiver transceiver, int qualities)
+    {
+        RtpSender sender = transceiver.Sender;
+        int count = sender.EncodingCount;
+
+        // A peer that took no simulcast gets one stream, the largest size: it is sent while anything is asked for.
+        bool lone = count > 1 && transceiver.Negotiation is { } negotiation &&
+            SdpMediaNegotiator.SimulcastReceiveRids(negotiation.RemoteSection.Attributes.Span).Count == 0;
+        for (int i = 0; i < count; i++)
+        {
+            sender.SetSuspended(new(i), RtpSuspendReason.NotWatched, !(lone ? qualities != 0 : IsSizeWanted(qualities, i, count)));
+        }
+
+        return count;
     }
 
     private void SetWatched(LiveKitLocalTrack track, bool watched, int largest = LiveKitLocalTrack.AllWatched)
@@ -841,6 +935,11 @@ internal sealed partial class LiveKitRoomEngine
         if (!state.Track.Transceiver.IsStopped)
         {
             state.Track.Transceiver.Stop();
+        }
+
+        if (state.Backup is { IsStopped: false } backup)
+        {
+            backup.Stop();
         }
 
         LiveKitLog.Unpublished(logger, state.Track.Sid, state.Track.Cid, byServer);

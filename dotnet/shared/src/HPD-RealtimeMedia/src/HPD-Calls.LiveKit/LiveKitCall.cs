@@ -692,6 +692,9 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     /// <summary>The room rejoined and published one of the call's tracks again on a new m-line: sending moves to it.</summary>
     internal void OnTrackRepublished(LiveKitLocalTrack track) => Post(new TrackRepublishedInput(track));
 
+    /// <summary>A viewer needs a picture of the call in its backup codec: it is sent in that as well.</summary>
+    internal void OnBackupStarted(LiveKitLocalTrack track) => Post(new BackupStartedInput(track));
+
     /// <summary>
     /// The room recovered its session. The call is connected again on its worker, after the inputs posted before this one:
     /// after a full rejoin the room reports the call's track published again first, so the call already sends on the new
@@ -1107,6 +1110,9 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
                     case TrackRepublishedInput republished:
                         await publisher.OnRepublishedAsync(republished.Track, cancellationToken).ConfigureAwait(false);
                         break;
+                    case BackupStartedInput started:
+                        await publisher.OnBackupStartedAsync(started.Track, cancellationToken).ConfigureAwait(false);
+                        break;
                     case RecoveredInput:
                         ConnectAfterRecovery();
                         break;
@@ -1317,6 +1323,8 @@ public sealed class LiveKitCall : RtpCall, ILiveKitPublisherHost
     private sealed record MediaChangedInput(bool Up) : CallInput;
 
     private sealed record TrackRepublishedInput(LiveKitLocalTrack Track) : CallInput;
+
+    private sealed record BackupStartedInput(LiveKitLocalTrack Track) : CallInput;
 
     private sealed record RecoveredInput : CallInput;
 

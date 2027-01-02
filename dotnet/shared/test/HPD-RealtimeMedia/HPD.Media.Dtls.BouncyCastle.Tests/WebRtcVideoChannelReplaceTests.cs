@@ -94,6 +94,76 @@ public sealed partial class WebRtcPeerConnectionTests
         await rig.CloseAsync();
     }
 
+    /// <summary>A second sender of the same pictures, for who cannot read the first one's codec (design V-S7 section 7).</summary>
+    [Fact]
+    public async Task ABackup_StartsWithTheStillPicture_GetsEveryFrame_AndEndsWithTheSenderItStandsBeside()
+    {
+        await using ReplaceRig rig = await ReplaceRig.CreateAsync();
+        await rig.SendOnAsync(0);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(5)));
+        await rig.SeenAsync(0, 5);
+
+        // The source stands still: nothing is written for the second one.
+        await rig.BackupOnAsync(1);
+        await rig.SeenAsync(1, 5);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(6)));
+        await rig.SeenAsync(0, 6);
+        await rig.SeenAsync(1, 6);
+
+        // Counted once, whatever number of senders it goes to.
+        Assert.Equal((2L, 0L), (rig.Call.Video.Statistics.Outbound.Source.Frames, rig.Call.Video.Statistics.Outbound.Source.SkippedFrames));
+
+        await rig.SendOnAsync(2);
+        await rig.SeenAsync(2, 6);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(7)));
+        await rig.SeenAsync(2, 7);
+        Assert.DoesNotContain((byte)7, rig.Marks(1));
+        await rig.CloseAsync();
+    }
+
+    [Fact]
+    public async Task ABackup_GivenBeforeTheFirstFrame_StartsWithIt_AndAFirstSenderThatIsGoneTakesNone()
+    {
+        await using ReplaceRig rig = await ReplaceRig.CreateAsync();
+        await rig.BackupOnAsync(1);
+        await rig.SendOnAsync(0);
+        await rig.BackupOnAsync(2);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(5)));
+        await rig.SeenAsync(0, 5);
+        await rig.SeenAsync(2, 5);
+        Assert.Empty(rig.Marks(1));
+        await rig.CloseAsync();
+    }
+
+    [Fact]
+    public async Task OfTwoCodecs_TheBitrateGoesToWhatIsSent_AndOnlyThatIsEncoded()
+    {
+        await using ReplaceRig rig = await ReplaceRig.CreateAsync(maxBitrate: 1_000_000);
+        RtpSender first = rig.Sender(0);
+        RtpSender second = rig.Sender(1);
+        await rig.SendOnAsync(0);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(5)));
+        await rig.SeenAsync(0, 5);
+        Assert.Equal(1_000_000, first.MaxTotalBitrate);
+
+        await rig.BackupOnAsync(1);
+        await rig.SeenAsync(1, 5);
+        Assert.Equal((500_000, 500_000), (first.MaxTotalBitrate, second.MaxTotalBitrate));
+
+        // As when the server moved every viewer to the second.
+        first.SetSuspended(new(0), RtpSuspendReason.NotWatched, true);
+        await UntilPictureAsync(() => second.MaxTotalBitrate == 1_000_000);
+        Assert.True(rig.Call.Video.Outbound.TryWrite(rig.Picture(6)));
+        await rig.SeenAsync(1, 6);
+        Assert.DoesNotContain((byte)6, rig.Marks(0));
+        Assert.Equal(VideoPause.None, rig.Call.Video.State.SendPause & VideoPause.Bandwidth);
+
+        first.SetSuspended(new(0), RtpSuspendReason.NotWatched, false);
+        await rig.SeenAsync(0, 6);
+        await UntilPictureAsync(() => (first.MaxTotalBitrate, second.MaxTotalBitrate) == (500_000, 500_000));
+        await rig.CloseAsync();
+    }
+
     [Theory]
     [InlineData("disposed")]
     [InlineData("ended")]
@@ -156,7 +226,7 @@ public sealed partial class WebRtcPeerConnectionTests
 
         public RtpVideoChannel Channel { get; private set; } = null!;
 
-        public static async Task<ReplaceRig> CreateAsync()
+        public static async Task<ReplaceRig> CreateAsync(long? maxBitrate = null)
         {
             var rig = new ReplaceRig
             {
@@ -189,7 +259,7 @@ public sealed partial class WebRtcPeerConnectionTests
                 rig.Call.Camera,
                 new RtpVideoOptions { Codecs = rig.codecs },
                 RtpVideoRole.Camera,
-                new RtpVideoBudget(null),
+                new RtpVideoBudget(maxBitrate),
                 new RtpCaptureTimeline(TimeProvider.System),
                 TimeProvider.System);
             rig.Channel.Start();
@@ -201,6 +271,10 @@ public sealed partial class WebRtcPeerConnectionTests
             WebRtcTransceiver transceiver = offerer.Transceivers[section];
             return Channel.UpdateAsync((Map(transceiver), transceiver.Sender), null);
         }
+
+        public RtpSender Sender(int section) => offerer.Transceivers[section].Sender;
+
+        public Task BackupOnAsync(int section) => Channel.SendBackupOnAsync(Map(offerer.Transceivers[section]), Sender(section));
 
         public Task SendOnAudioAsync() =>
             Channel.UpdateAsync((Map(offerer.Transceivers[0]), offerer.Transceivers[Sections].Sender), null);
