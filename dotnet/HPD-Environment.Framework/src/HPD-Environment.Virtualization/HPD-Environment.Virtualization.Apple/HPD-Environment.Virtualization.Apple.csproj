@@ -24,6 +24,15 @@
     <ProjectReference Include="../HPD-Environment.Virtualization.GuestAgent/HPD-Environment.Virtualization.GuestAgent.csproj" />
   </ItemGroup>
 
+  <!-- hpd-vz, which runs the virtual machine (eng/build-hpd-vz.sh): NuGet puts it beside the application. What is installed in the guest's image is in
+       the package only, because it is needed when that image is made. -->
+  <ItemGroup>
+    <None Include="programs/**/hpd-vz" Pack="true" PackagePath="runtimes/" Visible="false" />
+    <None Include="hpd-guest-agent/src/hpd_guest_agent.py" Pack="true" PackagePath="hpd-guest-agent/src/" Visible="false" />
+    <None Include="hpd-guest-agent/packaging/*" Pack="true" PackagePath="hpd-guest-agent/packaging/" Visible="false" />
+    <None Include="hpd-guest-agent/README.md" Pack="true" PackagePath="hpd-guest-agent/" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple.Tests" />
   </ItemGroup>

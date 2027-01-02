@@ -68,6 +68,7 @@ internal static partial class WindowsObjectAccess
 
     public static void Add(string path, SecurityIdentifier identity, int access)
     {
+        using var turn = WaitForTurn();
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
         if (security.DiscretionaryAcl is not { } entries)
@@ -83,10 +84,26 @@ internal static partial class WindowsObjectAccess
     /// <summary>Takes back what <see cref="Add"/> gave, and nothing else that the identity has.</summary>
     public static void Remove(string path, SecurityIdentifier identity, int access)
     {
+        using var turn = WaitForTurn();
         using var handle = Open(path, ReadControl | WriteDacl);
         var security = Read(handle);
         if (security.DiscretionaryAcl is { } entries && Purge(entries, identity, access))
             Write(handle, security);
+    }
+
+    /// <summary>
+    /// Windows takes all entries at once, so of two accounts that change a folder at the same time one would undo the other's. A file that every
+    /// account can read, and only one can have open, lets them take turns. Who cannot have it goes on: a program that keeps it stops nobody.
+    /// </summary>
+    private static FileStream? WaitForTurn()
+    {
+        string file = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData), "hpd-folder-access.lock");
+        for (long start = System.Diagnostics.Stopwatch.GetTimestamp(); ; Thread.Sleep(5))
+        {
+            try { return new FileStream(file, FileMode.OpenOrCreate, FileAccess.Read, FileShare.None); }
+            catch (IOException) when (System.Diagnostics.Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(5)) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        }
     }
 
     private static bool Is(GenericAce entry, SecurityIdentifier identity, int access) =>

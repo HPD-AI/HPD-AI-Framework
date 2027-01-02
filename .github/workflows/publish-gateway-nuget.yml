@@ -19,6 +19,15 @@ on:
         description: 'Already-published HPD-AI.Platform version.'
         required: true
         type: string
+  workflow_call:
+    inputs:
+      version: { description: 'Version to publish', required: true, type: string }
+      hpd_base_version: { description: 'Published HPD.Base version', required: true, type: string }
+      hpd_auth_version: { description: 'Published HPD-Auth version', required: true, type: string }
+      hpd_platform_version: { description: 'Published HPD-AI.Platform version', required: true, type: string }
+    secrets:
+      NUGET_API_KEY:
+        required: true
 
 jobs:
   determine-version:
@@ -48,9 +57,23 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-  publish:
+  check-published:
     runs-on: ubuntu-latest
     needs: determine-version
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check published packages
+        id: check
+        env:
+          PACKAGE_VERSION: ${{ needs.determine-version.outputs.version }}
+        run: python3 dotnet/eng/nuget/check-published-packages.py gateway "$PACKAGE_VERSION"
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [determine-version, check-published]
+    if: needs.check-published.outputs.complete != 'true'
     timeout-minutes: 50
     permissions:
       contents: read
@@ -64,6 +87,13 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build Studio frontend assets
+        run: bash dotnet/eng/build-studio-assets.sh
 
       - name: Verify HPD Gateway
         run: |
