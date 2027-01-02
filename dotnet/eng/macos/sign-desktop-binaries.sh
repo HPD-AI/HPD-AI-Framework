@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs the macOS desktop binaries: hpd-computer-helper and hpd-session-launcher (Native AOT builds).
+# Signs the macOS programs of our packages: hpd-computer-helper and hpd-session-launcher (Native AOT builds), and hpd-vz.
 #
 # macOS keys a permission grant (Accessibility, Screen Recording) to a program's designated requirement. Ad-hoc
 # signing (the default) makes that requirement the binary's hash, so every rebuild loses the grants; a signing
@@ -16,6 +16,7 @@
 # checks the ticket online.
 set -euo pipefail
 
+vz_entitlements="$(cd "$(dirname "$0")/../.." && pwd)/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/hpd-vz/packaging/hpd-vz.entitlements"
 identity="" keychain="" notarize=false binaries=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,6 +45,8 @@ case "$identity" in "Developer ID Application:"*) developer_id=true ;; esac
 for binary in "${binaries[@]}"; do
   [ -f "$binary" ] || { echo "not a file: $binary" >&2; exit 1; }
   args=(--force --sign "$identity" --identifier "$(identifier_for "$binary")" --options runtime)
+  # macOS lets only a program with this entitlement run a virtual machine.
+  [ "$(basename "$binary")" != hpd-vz ] || args+=(--entitlements "$vz_entitlements")
   [ -z "$keychain" ] || args+=(--keychain "$keychain")
   if $developer_id; then args+=(--timestamp); else args+=(--timestamp=none); fi
   codesign "${args[@]}" "$binary"
@@ -60,7 +63,8 @@ if $notarize; then
   $developer_id || { echo "notarization needs a Developer ID Application identity" >&2; exit 2; }
   : "${APPLE_NOTARY_KEY:?}" "${APPLE_NOTARY_KEY_ID:?}" "${APPLE_NOTARY_ISSUER:?}"
   zip="$(mktemp -d)/hpd-desktop-binaries.zip"
-  /usr/bin/zip -j "$zip" "${binaries[@]}"
+  # With their paths: the same program is there for two kinds of processor.
+  /usr/bin/zip "$zip" "${binaries[@]}"
   xcrun notarytool submit "$zip" --key "$APPLE_NOTARY_KEY" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER" --wait
   for binary in "${binaries[@]}"; do spctl --assess --type execute --verbose=2 "$binary" || true; done
 fi

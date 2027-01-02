@@ -6,6 +6,7 @@ export interface RemoteTracks {
   audio: MediaStreamTrack | null;
   video: MediaStreamTrack | null;
   screen: MediaStreamTrack | null;
+  screenAudio: MediaStreamTrack | null;
 }
 
 /** One element and the stream it plays, kept while the tracks in it change, so a change of picture never cuts the voice. */
@@ -54,6 +55,7 @@ class Output {
 export class Playback {
   private voice: Output | null = null;
   private screen: Output | null = null;
+  private screenSound: Output | null = null;
   private hidden: HTMLAudioElement | null = null;
   private readonly blocked = new Set<Output>();
   private state: PlaybackState | null = null;
@@ -92,20 +94,35 @@ export class Playback {
     if (tracks.screen && this.options.screenElement) {
       this.screen ??= this.prepare(this.options.screenElement, true);
     }
+    if (tracks.screenAudio) {
+      this.screenSound ??= this.createScreenSound();
+    }
     this.apply(this.voice, voiceTracks);
     this.apply(this.screen, tracks.screen ? [tracks.screen] : []);
+    this.apply(this.screenSound, tracks.screenAudio ? [tracks.screenAudio] : []);
+  }
+
+  /** The page's element this client plays a picture in, if there is one. */
+  elementFor(kind: 'video' | 'screen'): HTMLVideoElement | null {
+    if ((this.options.playback ?? true) === false) {
+      return null;
+    }
+    return (kind === 'video' ? this.options.videoElement : this.options.screenElement) ?? null;
   }
 
   /** Plays every element that has something to play; call it from a click when playback is `blocked`. */
   async start(): Promise<void> {
     // Every play() is called before the first wait, so each one is inside the click.
-    await Promise.all([this.voice, this.screen].filter((output): output is Output => !!output?.playing).map(output => this.play(output)));
+    const outputs = [this.voice, this.screen, this.screenSound];
+    await Promise.all(outputs.filter((output): output is Output => !!output?.playing).map(output => this.play(output)));
   }
 
   release(): void {
     this.voice?.set([]);
     this.screen?.set([]);
+    this.screenSound?.set([]);
     this.hidden?.remove();
+    this.screenSound?.element.remove();
   }
 
   private createVoice(): Output | null {
@@ -117,14 +134,28 @@ export class Playback {
     if (typeof playback === 'object') {
       return this.prepare(playback, silent);
     }
+    // Chrome feeds remote WebRTC audio into Web Audio only while a media element plays it.
+    this.hidden = this.createAudioElement();
+    return this.hidden && this.prepare(this.hidden, silent);
+  }
+
+  /**
+   * The screen's sound plays in an element of its own, so that a browser that blocks sound does not block the picture too.
+   * Whether the voice is received says nothing of it, so it is never muted here.
+   */
+  private createScreenSound(): Output | null {
+    const element = this.createAudioElement();
+    return element && this.prepare(element, false);
+  }
+
+  private createAudioElement(): HTMLAudioElement | null {
     if (typeof document === 'undefined') {
       return null;
     }
-    // Chrome feeds remote WebRTC audio into Web Audio only while a media element plays it.
-    this.hidden = document.createElement('audio');
-    this.hidden.style.display = 'none';
-    document.body.appendChild(this.hidden);
-    return this.prepare(this.hidden, silent);
+    const element = document.createElement('audio');
+    element.style.display = 'none';
+    document.body.appendChild(element);
+    return element;
   }
 
   private prepare(element: HTMLMediaElement, muted: boolean): Output {

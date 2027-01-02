@@ -30,6 +30,7 @@
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/call.test.mjs" LogicalName="SdkSource.test/call.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/media.test.mjs" LogicalName="SdkSource.test/media.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/control.test.mjs" LogicalName="SdkSource.test/control.test.mjs" />
+    <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/recovery.test.mjs" LogicalName="SdkSource.test/recovery.test.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/fake-webrtc.mjs" LogicalName="SdkSource.test/fake-webrtc.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium.mjs" LogicalName="SdkSource.test/chromium.mjs" />
     <EmbeddedResource Include="../../../../../../typescript/hpd-realtime-media-client/test/chromium-peer.js" LogicalName="SdkSource.test/chromium-peer.js" />

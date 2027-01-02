@@ -19,7 +19,11 @@ internal sealed record SharedSandboxContainerDefinition
 /// <param name="Source">The folder on this machine.</param>
 /// <param name="Path">Where it is in the container.</param>
 /// <param name="Copied">Whether the container has a copy, which is written back when the container closes.</param>
-internal sealed record SharedSandboxFolder(string Source, string Path, bool ReadOnly, bool Copied);
+internal sealed record SharedSandboxFolder(string Source, string Path, bool ReadOnly, bool Copied)
+{
+    /// <summary>Where the folder without a name is.</summary>
+    public const string Default = "/workspace";
+}
 
 /// <summary>
 /// The container in which all sandboxes of an environment run. It starts with the first of them, and a new one replaces it when it has ended.
@@ -91,6 +95,11 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             if (!internet || _connected)
                 return;
+            string engine = await DockerAsync(["version", "--format", "{{range .Server.Components}}{{.Name}} {{end}}"], Quick, CancellationToken.None).ConfigureAwait(false);
+            if (engine.Contains("Podman", StringComparison.OrdinalIgnoreCase))
+                throw new SandboxRequestException(
+                    SandboxErrorCodes.CapabilityUnsupported,
+                    "Podman cannot give a running container a network, so its sandboxes have no internet. Use Docker, or keep the sandbox without internet.");
             // The engine lets a container without a network have one only after it has left "none", which counts as one.
             try { await DockerAsync(["network", "disconnect", "none", container], Quick, CancellationToken.None).ConfigureAwait(false); }
             catch (InvalidOperationException error) when (error.Message.Contains("not connected", StringComparison.OrdinalIgnoreCase))
@@ -199,6 +208,11 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
     private async Task<string> CreateAsync(string image, ResourceQuotaPolicy resources, CancellationToken cancellationToken)
     {
+        string engine = await DockerAsync(["info", "--format", "{{.OSType}} {{json .SecurityOptions}}"], Quick, cancellationToken).ConfigureAwait(false);
+        if (engine.StartsWith("windows", StringComparison.OrdinalIgnoreCase))
+            throw new SandboxRequestException(
+                SandboxErrorCodes.CapabilityUnsupported,
+                "This container engine runs Windows containers, and sandboxes need Linux containers. Switch it to those (in Docker Desktop: 'Switch to Linux containers').");
         Architecture architecture;
         try { architecture = await ArchitectureAsync().ConfigureAwait(false); }
         catch (InvalidOperationException error) when (error.Message.Contains("No such image", StringComparison.OrdinalIgnoreCase))
@@ -220,7 +234,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
             "--volume", Volume(SandboxPrograms.Find(architecture), SandboxPrograms.Inside, readOnly: true),
             "--volume", Volume(DesktopScript.HostPath, DesktopScript.InContainer, readOnly: true),
         ];
-        if (await HasAppArmorAsync(cancellationToken).ConfigureAwait(false))
+        if (engine.Contains("name=apparmor", StringComparison.Ordinal))
             arguments.AddRange(["--security-opt", $"apparmor={state.Options.SandboxAppArmorProfile}"]);
         foreach (var folder in definition.Folders)
         {
@@ -235,6 +249,10 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
         arguments.AddRange(DockerContainersExecutionUnitProvider.ResourceArguments(resources));
         arguments.AddRange([image, SandboxPrograms.Helper, "serve", SandboxPrograms.Socket]);
+        // What commands make belongs to this folder's owner and not to root, who is the machine's root. A copy is written back by the application.
+        var mounted = definition.Folders.Where(static folder => folder is { Copied: false, ReadOnly: false }).ToArray();
+        if ((mounted.FirstOrDefault(static folder => folder.Path == SharedSandboxFolder.Default) ?? mounted.FirstOrDefault()) is { } project)
+            arguments.Add(project.Path);
         // The image's own first program would run in front of the helper.
         arguments.InsertRange(1, ["--entrypoint", ""]);
         return await DockerAsync(arguments, Slow, cancellationToken).ConfigureAwait(false);
@@ -258,10 +276,6 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         return $"{source}:{path}:{(readOnly ? "ro" : "rw")}";
     }
 
-    private async Task<bool> HasAppArmorAsync(CancellationToken cancellationToken) =>
-        (await DockerAsync(["info", "--format", "{{json .SecurityOptions}}"], Quick, cancellationToken).ConfigureAwait(false))
-        .Contains("name=apparmor", StringComparison.Ordinal);
-
     private async Task StartAsync(string container, CancellationToken cancellationToken)
     {
         try { await DockerAsync(["start", container], Quick, cancellationToken).ConfigureAwait(false); }
@@ -269,7 +283,7 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
         {
             throw new SandboxRequestException(
                 SandboxErrorCodes.CapabilityUnsupported,
-                $"This machine uses AppArmor, and its profile '{state.Options.SandboxAppArmorProfile}' for containers with sandboxes is not loaded. Load it once, as root: " +
+                $"The engine uses AppArmor, and its profile '{state.Options.SandboxAppArmorProfile}' for containers with sandboxes is not loaded. Load it once, as root{(OperatingSystem.IsLinux() ? "" : ", in the virtual machine the engine runs in")}: " +
                 $"install -m 644 '{SecurityProfiles.AppArmorPath}' /etc/apparmor.d/ && apparmor_parser -r /etc/apparmor.d/{SecurityProfiles.AppArmorName}. ({error.Message})");
         }
     }

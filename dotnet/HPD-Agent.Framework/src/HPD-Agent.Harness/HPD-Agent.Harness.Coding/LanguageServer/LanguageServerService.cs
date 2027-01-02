@@ -128,7 +128,7 @@ public sealed class LanguageServerService : ILanguageServerService
             return new LanguageServerDocumentResolution
             {
                 Path = normalizedPath,
-                Uri = new Uri(normalizedPath).AbsoluteUri
+                Uri = ExecutionPaths.ToUri(normalizedPath)
             };
         }
 
@@ -396,7 +396,8 @@ public sealed class LanguageServerService : ILanguageServerService
         try
         {
             var tools = new MissingToolNotes(_toolResolver ?? _environmentToolResolver ??
-                throw new InvalidOperationException("Language services require a process execution binding."));
+                throw new InvalidOperationException("Language services require a process execution binding."),
+                name => EnvironmentPrograms.HiddenFrom(_processExecution, [name]));
             var launch = await candidate.Definition.Provider.ResolveLaunchAsync(
                 new LanguageServerLaunchContext
                 {
@@ -417,9 +418,21 @@ public sealed class LanguageServerService : ILanguageServerService
                 return null;
             }
             if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } processes &&
-                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, cancellationToken).ConfigureAwait(false))
+                await EnvironmentPrograms.AreUnixSocketsForbiddenAsync(processes, candidate.Root, "/tmp", cancellationToken).ConfigureAwait(false))
             {
                 RecordUnavailable(candidate.Definition.Id, candidate.Root, "It needs Unix sockets, which programs may not use here.");
+                return null;
+            }
+            if (launch.Traits.HasFlag(LanguageServerTraits.NeedsUnixSockets) && _processExecution is { } isolated && EnvironmentPrograms.ArePipesForbidden(isolated))
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root, "It makes named pipes, which programs may not do in a sandbox on Windows. It needs a container.");
+                return null;
+            }
+            if (launch.Traits.HasFlag(LanguageServerTraits.StartsProgramsFromNode) && _processExecution is { } places &&
+                await EnvironmentPrograms.FindHangingNodeAsync(places, launch.WorkingDirectory ?? candidate.Root, launch.Environment, cancellationToken).ConfigureAwait(false) is { } node)
+            {
+                RecordUnavailable(candidate.Definition.Id, candidate.Root,
+                    $"It runs on Node, and Node {node} hangs in a sandbox on Windows when it starts a program. Node 27 does not, and in a container none does.");
                 return null;
             }
 
@@ -535,7 +548,7 @@ public sealed class LanguageServerService : ILanguageServerService
         CancellationToken cancellationToken)
     {
         var normalizedPath = NormalizePath(path);
-        var uri = new Uri(normalizedPath).AbsoluteUri;
+        var uri = ExecutionPaths.ToUri(normalizedPath);
         if (!_options.Enabled)
             return [];
 
@@ -572,7 +585,7 @@ public sealed class LanguageServerService : ILanguageServerService
             if (string.IsNullOrWhiteSpace(root) || !IsInsideWorkspace(root, workspaceRoot))
                 continue;
 
-            var normalizedRoot = Path.GetFullPath(root, Directory.GetCurrentDirectory());
+            var normalizedRoot = ExecutionPaths.Full(root);
             var key = CreateClientKey(definition.Id, normalizedRoot);
             if (!resolvedKeys.Add(key))
                 continue;
@@ -617,9 +630,9 @@ public sealed class LanguageServerService : ILanguageServerService
                 CodingWorkspacePathAccess.Resolve(
                     _workspace,
                     path);
-            return _workspace.Paths
+            return ExecutionPaths.Full(_workspace.Paths
                 .ToExecutionPath(logical)
-                .Value;
+                .Value);
         }
         throw new InvalidOperationException(
             "Language services require a configured workspace binding.");
@@ -690,7 +703,7 @@ public sealed class LanguageServerService : ILanguageServerService
 
     private static bool IsInsideWorkspace(string path, string workspaceRoot)
     {
-        var relative = Path.GetRelativePath(workspaceRoot, path);
+        var relative = ExecutionPaths.Relative(workspaceRoot, path);
         return relative == "." || (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative));
     }
 

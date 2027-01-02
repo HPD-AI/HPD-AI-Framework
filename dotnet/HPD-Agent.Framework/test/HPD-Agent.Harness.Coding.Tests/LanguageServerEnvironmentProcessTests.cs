@@ -66,7 +66,8 @@ public sealed class LanguageServerEnvironmentProcessTests
         var environment = servers.Started.Single().Spec.Command.Environment;
         environment.ContainsKey("XDG_CACHE_HOME").Should().Be(given);
         if (given)
-            environment.Should().Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build");
+            environment.Should().Contain("XDG_CACHE_HOME", "/tmp/hpd-cache").And.Contain("GOCACHE", "/tmp/hpd-cache/go-build")
+                .And.Contain("ANALYZER_STATE_LOCATION_OVERRIDE", "/tmp/hpd-cache/dart");
     }
 
     [Theory]
@@ -162,6 +163,26 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Fact]
+    public async Task ALongComplaint_KeepsItsBeginning_AndItsEnd()
+    {
+        var servers = new FakeLanguageServer(static (server, _, _) =>
+        {
+            server.Complain("cannot load such file -- racc");
+            for (int i = 0; i < 100; i++)
+                server.Complain($"\n\tfrom kernel_require.rb:{i}:in 'require'");
+            server.Complain("\nlast words");
+            server.End(1);
+        });
+        await using var service = await ServiceAsync(servers);
+
+        await OpenAsync(service).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        var message = (await service.GetStatusAsync()).Should().ContainSingle().Subject.Message;
+        message.Should().Contain("cannot load such file -- racc").And.Contain("[…]").And.EndWith("last words");
+        message!.Length.Should().BeLessThan(1300);
+    }
+
+    [Fact]
     public async Task AServer_ThatEndsAtItsStart_IsReportedWithWhatItSaid_AndNotLeftBehind()
     {
         var servers = new FakeLanguageServer(static (server, _, _) =>
@@ -254,6 +275,8 @@ public sealed class LanguageServerEnvironmentProcessTests
     [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/showMessage", 1, "Could not load the project.")]
     [InlineData(LanguageServerTraits.TellsWhenItCannotCheck, "window/logMessage", 2, null)]
     [InlineData(LanguageServerTraits.None, "window/logMessage", 1, null)]
+    [InlineData(LanguageServerTraits.ShowsTroubleAsWork, "window/showMessage", 1, "Could not load the project.")]
+    [InlineData(LanguageServerTraits.ShowsTroubleAsWork, "window/logMessage", 1, null)]
     public async Task AServer_ThatTellsWhenItCannotCheck_IsQuoted(LanguageServerTraits traits, string method, int type, string? trouble)
     {
         var servers = FakeLanguageServer.ThatStarts((server, asked, message) =>
@@ -267,6 +290,30 @@ public sealed class LanguageServerEnvironmentProcessTests
         await OpenAsync(service);
 
         (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Trouble.Should().Be(trouble);
+    }
+
+    [Theory]
+    [InlineData(""" "message":"go.mod:5: unknown directive", """, "go.mod:5: unknown directive")]
+    [InlineData("", "Error loading workspace")]
+    public async Task AServer_ThatShowsTroubleAsWork_IsQuotedUntilThatEnds_AndNotWaitedFor(string message, string trouble)
+    {
+        var servers = FakeLanguageServer.ThatStarts((server, method, _) =>
+        {
+            if (method == "textDocument/didOpen")
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"begin",""" + message + """ "title":"Error loading workspace"}}}""");
+            if (method == "textDocument/didChange")
+                server.Send("""{"jsonrpc":"2.0","method":"$/progress","params":{"token":"t","value":{"kind":"end"}}}""");
+            if (method is "textDocument/didOpen" or "textDocument/didChange")
+                Publish(server, version: method == "textDocument/didOpen" ? 0 : 1, "");
+        }, Pushes);
+        await using var service = await ServiceAsync(servers, traits: LanguageServerTraits.ShowsTroubleAsWork);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Should()
+            .Match<LanguageServerDiagnosticSet>(set => !set.Partial && set.Trouble == trouble);
+
+        await ChangeAsync(service, version: 1);
+        (await AskAsync(service, version: 1)).Should().ContainSingle().Which.Trouble.Should().BeNull();
     }
 
     [Fact]
@@ -291,6 +338,34 @@ public sealed class LanguageServerEnvironmentProcessTests
         var diagnostics = await AskAsync(service, version: 0);
 
         diagnostics.Should().ContainSingle().Which.Should().Match<LanguageServerDiagnosticSet>(static set => !set.Partial && set.Diagnostics.Count == 1);
+    }
+
+    [Fact]
+    public async Task AServer_ThatNeedsLongForItsFirstAnswer_IsWaitedFor_ButNotEveryTime()
+    {
+        DateTimeOffset? asked = null;
+        bool silent = false, answered = false;
+        var servers = FakeLanguageServer.ThatStarts((server, method, message) =>
+        {
+            if (method != "textDocument/diagnostic" || silent)
+                return;
+            asked ??= DateTimeOffset.UtcNow;
+            if (DateTimeOffset.UtcNow - asked <= TimeSpan.FromSeconds(6))
+                return;
+            server.Answer(message, """{"kind":"full","items":[]}""");
+            answered = true;
+        }, """{"textDocumentSync":{"openClose":true,"change":1},"diagnosticProvider":{}}""");
+        await using var service = await ServiceAsync(servers);
+        await OpenAsync(service);
+
+        (await AskAsync(service, version: 0)).Should().ContainSingle().Which.Partial.Should().BeFalse();
+        answered.Should().BeTrue();
+
+        silent = true;
+        await ChangeAsync(service, version: 1);
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        (await AskAsync(service, version: 1)).Should().Contain(static set => set.Partial);
+        wait.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
     }
 
     [Theory]
@@ -606,9 +681,15 @@ public sealed class LanguageServerEnvironmentProcessTests
     }
 
     [Theory]
-    [InlineData("csharp")]
-    [InlineData("biome")]
-    public async Task AServer_ThatNeedsSockets_DeclaresIt(string server)
+    [InlineData("csharp", LanguageServerTraits.NeedsUnixSockets)]
+    [InlineData("biome", LanguageServerTraits.NeedsUnixSockets)]
+    [InlineData("pyright", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("basedpyright", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("eslint", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("typescript", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("bash-language-server", LanguageServerTraits.StartsProgramsFromNode)]
+    [InlineData("vim-language-server", LanguageServerTraits.StartsProgramsFromNode)]
+    public async Task AServer_DeclaresWhatItNeeds_ThatASandboxMayNotAllow(string server, LanguageServerTraits needs)
     {
         var definition = new GeneratedLanguageServerRegistryProvider().GetAll().Single(definition => definition.Id == server);
 
@@ -618,7 +699,7 @@ public sealed class LanguageServerEnvironmentProcessTests
             Definition = definition, Options = new LanguageServerOptions(), ToolResolver = new EveryTool(),
         });
 
-        launch!.Traits.Should().Be(LanguageServerTraits.NeedsUnixSockets);
+        launch!.Traits.Should().Be(needs);
     }
 
     [Fact]
@@ -650,6 +731,27 @@ public sealed class LanguageServerEnvironmentProcessTests
         await notes.FindNodeModuleAsync("typescript/lib/tsserver.js", Root);
 
         notes.Explain().Should().Contain("'@vue/typescript-plugin'").And.Contain("'typescript'");
+    }
+
+    [Fact]
+    public async Task AProgramThatTheSandboxCannotSee_IsNamedWithItsPlace_AndWhatToDo()
+    {
+        var folder = Directory.CreateTempSubdirectory("hpd-hidden-");
+        try
+        {
+            string program = Path.Combine(folder.FullName, "ruff.exe");
+            await System.IO.File.WriteAllTextAsync(program, "");
+            var notes = new MissingToolNotes(new NoTools(), name => EnvironmentPrograms.OnPath([name + ".exe"], ["relative", folder.FullName]));
+
+            await notes.FindExecutableAsync("ruff", Root);
+            await notes.FindExecutableAsync("gopls", Root);
+
+            notes.Explain().Should().Contain($"'{program}' is there").And.Contain("the environment's Programs").And.Contain("'gopls' is neither in the project");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     private sealed class NoTools : ILanguageServerToolResolver

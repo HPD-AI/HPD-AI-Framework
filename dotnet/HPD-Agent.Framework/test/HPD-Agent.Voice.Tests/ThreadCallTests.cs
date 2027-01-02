@@ -216,7 +216,7 @@ public sealed class ThreadCallTests
 
         using var post = new HttpRequestMessage(HttpMethod.Post, $"/sessions/{session}/threads/{created.ThreadId}/voice?agentId={Other}")
         {
-            Content = JsonContent.Create(new { sdp = browser.LocalDescription, type = "offer" })
+            Content = JsonContent.Create(new { sdp = browser.LocalDescription.Sdp, type = "offer" })
         };
         post.Headers.Add("X-User", "alice");
         using var response = await http.SendAsync(post);
@@ -227,7 +227,7 @@ public sealed class ThreadCallTests
         var callId = answer.GetProperty("pc_id").GetString()!;
         Assert.StartsWith("v=0", answer.GetProperty("sdp").GetString(), StringComparison.Ordinal);
 
-        await browser.AcceptAnswerAsync(answer.GetProperty("sdp").GetString()!);
+        await browser.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = answer.GetProperty("sdp").GetString()! });
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", callId), out _), "the call joins the thread");
         var channel = runtime.Channels.Open.Single();
         Assert.Equal(new ChannelScope.Thread(created), channel.Scope);
@@ -257,7 +257,7 @@ public sealed class ThreadCallTests
         var session = created.SessionId;
         using var http = Client(app);
         await using var browser = await WebRtcCall.OfferAsync(BrowserOptions);
-        var offer = new { sdp = browser.LocalDescription, type = "offer" };
+        var offer = new { sdp = browser.LocalDescription.Sdp, type = "offer" };
 
         await AssertProblemAsync(await http.PostAsJsonAsync("/sessions/nope/threads/main/voice", offer), 404, "not_found");
         await AssertProblemAsync(await http.PostAsJsonAsync($"/sessions/{session}/threads/nope/voice", offer), 404, "not_found");
@@ -288,14 +288,14 @@ public sealed class ThreadCallTests
         var created = (await runtime.CreateSessionAsync()).Key;
         var session = created.SessionId;
         await using var browser = await WebRtcCall.OfferAsync(BrowserOptions);
-        var offer = new WebRtcOfferRequest { Sdp = browser.LocalDescription };
+        var offer = new WebRtcOfferRequest { Sdp = browser.LocalDescription.Sdp };
 
         var refused = await Assert.ThrowsAsync<CallException>(() =>
             runtime.AnswerWebRtcOfferAsync(offer, null, new ThreadKey(session, "missing")));
         Assert.Equal(CallFailure.NotFound, refused.Reason);
 
         var answer = await runtime.AnswerWebRtcOfferAsync(offer, null, created);
-        await browser.AcceptAnswerAsync(answer.Sdp);
+        await browser.AcceptAnswerAsync(new WebRtcCallDescription { Sdp = answer.Sdp, Sections = answer.Sections });
         await WaitUntilAsync(() => runtime.Channels.TryGet(new ChannelKey("call", answer.PcId), out _), "the call joins the thread");
         Assert.Equal(new ChannelScope.Thread(created), runtime.Channels.Open.Single().Scope);
         await runtime.WebRtcCalls.HandleHangUpAsync(new WebRtcHangUpRequest { PcId = answer.PcId });

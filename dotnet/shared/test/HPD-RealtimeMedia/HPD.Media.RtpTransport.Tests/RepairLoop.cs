@@ -71,6 +71,9 @@ internal sealed class RepairLoop : IAsyncDisposable
     /// <summary>Gets or sets whether every retransmission is lost (a peer that never answers).</summary>
     public bool Blackhole { get; set; }
 
+    /// <summary>Gets or sets whether the path is gone: nothing arrives, either way.</summary>
+    public bool Cut { get; set; }
+
     /// <summary>Gets or sets which original media packets are lost, in place of the random loss, or null.</summary>
     public Func<ushort, bool>? DropOriginal { get; set; }
 
@@ -220,7 +223,7 @@ internal sealed class RepairLoop : IAsyncDisposable
                 }
             }
 
-            if (!drop)
+            if (!drop && !Cut)
             {
                 inflight.Add((now + OneWay.Ticks, datagram, true));
             }
@@ -236,7 +239,7 @@ internal sealed class RepairLoop : IAsyncDisposable
                 nacksSeen = nacks;
             }
 
-            if (OtherLoss > 0 && random.NextDouble() < OtherLoss)
+            if (Cut || (OtherLoss > 0 && random.NextDouble() < OtherLoss))
             {
                 continue;
             }

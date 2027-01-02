@@ -146,29 +146,32 @@ test('when the server lost the call, restart starts over under the same id with 
   assert.equal(call.pcId, 'pc_lost');
 });
 
-test('a failed connection restarts automatically, and fails after the attempts run out', async () => {
+test('a failed connection restarts automatically, and fails when the time for trying is up', async () => {
   let restartsAllowed = 1;
   const server = fakeServer((request, index) => {
     if (request.method !== 'POST') return { status: 204 };
     if (index > 0 && restartsAllowed-- <= 0) {
-      return { status: 500, contentType: 'application/problem+json', body: { type: 'x', title: 'ice failed', status: 500, reason: 'ice_failed' } };
+      return { status: 502, body: 'bad gateway', contentType: 'text/html' };
     }
     return { body: { sdp: 'v=0\r\n', type: 'answer', pc_id: 'pc_auto' } };
   });
-  const call = await RealtimeCall.connect(options(server, { reconnect: { attempts: 2, delayMs: 1 } }));
+  const call = await RealtimeCall.connect(options(server, { reconnect: { limitMs: 40, delayMs: 5 } }));
   const errors = [];
   call.on('error', error => errors.push(error.reason));
   const states = [];
   call.on('state', state => states.push(state));
 
   pcs()[0].setConnectionState('failed');
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(pcs()[0].restarts, 1, 'the first drop restarts once and succeeds');
 
   pcs()[0].setConnectionState('connected');
+  await new Promise(resolve => setTimeout(resolve, 70));
+  assert.equal(pcs()[0].restarts, 1, 'connected: nothing more is tried');
   pcs()[0].setConnectionState('failed');
-  await new Promise(resolve => setTimeout(resolve, 60));
-  assert.deepEqual(errors, ['ice_failed', 'ice_failed']);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.ok(errors.length >= 2);
+  assert.ok(errors.every(error => error === 'unexpected_response'));
   assert.equal(call.state, 'failed');
   assert.equal(states.at(-1), 'failed');
 });

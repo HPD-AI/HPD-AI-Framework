@@ -1,0 +1,166 @@
+name: Native programs
+
+# Builds the programs that some packages carry, each on a system that can build it, and uploads them as the artifacts "programs-*". Their
+# paths are those of the repository, so a job that packs downloads them over its checkout:
+#
+#   hpd-computer-helper    HPD-Agent.ToolHarness.Computer          Linux, Windows, macOS
+#   hpd-session-launcher   HPD-Environment.HostProcess             Windows, macOS
+#   hpd-vz                 HPD-Environment.Virtualization.Apple    macOS
+#
+# macOS: signed with the Developer ID in the secrets and notarized. Without it they are signed as no one in particular and it says so: they
+# work, but what a user grants them is lost with an update, and Gatekeeper blocks a copy that came through a browser.
+#
+# Secrets (all optional; signing needs the first three, notarization the last three):
+#   MACOS_DEVELOPER_ID_P12           the "Developer ID Application" certificate and key, .p12, base64
+#   MACOS_DEVELOPER_ID_P12_PASSWORD  its password
+#   MACOS_DEVELOPER_ID_IDENTITY      the identity's name: "Developer ID Application: <name> (<team id>)"
+#   APPLE_NOTARY_KEY                 an App Store Connect API key, .p8, base64
+#   APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      MACOS_DEVELOPER_ID_P12: { required: false }
+      MACOS_DEVELOPER_ID_P12_PASSWORD: { required: false }
+      MACOS_DEVELOPER_ID_IDENTITY: { required: false }
+      APPLE_NOTARY_KEY: { required: false }
+      APPLE_NOTARY_KEY_ID: { required: false }
+      APPLE_NOTARY_ISSUER: { required: false }
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  HELPERS: dotnet/HPD-Agent.Framework/src/HPD-Agent.Harness/HPD-Agent.Harness.Computer/helpers
+  LAUNCHERS: dotnet/HPD-Environment.Framework/src/HPD-Environment.HostProcess/programs
+  MACHINES: dotnet/HPD-Environment.Framework/src/HPD-Environment.Virtualization/HPD-Environment.Virtualization.Apple/programs
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest system there is: a program runs with the C library it was built with, or a newer one.
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: ubuntu-22.04-arm, rid: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang zlib1g-dev
+          bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-${{ matrix.rid }}
+          # The common folder of what is uploaded would be cut off, so the file at the top keeps the paths whole.
+          path: |
+            README.md
+            ${{ env.HELPERS }}
+          if-no-files-found: error
+          # A release builds them once for each group of packages.
+          overwrite: true
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        run: |
+          for RID in win-x64 win-arm64; do
+            bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh $RID
+            bash dotnet/HPD-Environment.Framework/eng/build-session-launcher.sh $RID
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-win
+          path: |
+            README.md
+            ${{ env.HELPERS }}
+            ${{ env.LAUNCHERS }}
+          if-no-files-found: error
+          # A release builds them once for each group of packages.
+          overwrite: true
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build
+        run: |
+          for RID in osx-arm64 osx-x64; do
+            bash dotnet/HPD-Agent.Framework/eng/build-computer-helper.sh $RID
+            bash dotnet/HPD-Environment.Framework/eng/build-session-launcher.sh $RID
+          done
+          bash dotnet/HPD-Environment.Framework/eng/build-hpd-vz.sh
+      - name: Sign, and notarize when a key is configured
+        env:
+          P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_DEVELOPER_ID_IDENTITY }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          binaries=("$HELPERS"/osx-*/native/hpd-computer-helper "$LAUNCHERS"/osx-*/native/hpd-session-launcher "$MACHINES"/osx-*/native/hpd-vz)
+          if [ -z "$P12" ] || [ -z "$IDENTITY" ]; then
+            echo "::warning::No Developer ID in the secrets: signed as no one in particular. Grants will not survive updates and Gatekeeper blocks downloads."
+            bash dotnet/eng/macos/sign-desktop-binaries.sh --identity - "${binaries[@]}"
+          else
+            keychain="$RUNNER_TEMP/developer-id.keychain-db" password="$(openssl rand -hex 16)"
+            echo "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            security import "$RUNNER_TEMP/id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            rm -f "$RUNNER_TEMP/id.p12"
+            notarize=()
+            if [ -n "$NOTARY_KEY" ]; then
+              echo "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+              export APPLE_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+              notarize=(--notarize)
+            else
+              echo "::warning::No notarization key in the secrets: signed, not notarized; Gatekeeper blocks a downloaded copy."
+            fi
+            bash dotnet/eng/macos/sign-desktop-binaries.sh --identity "$IDENTITY" --keychain "$keychain" ${notarize[@]+"${notarize[@]}"} "${binaries[@]}"
+            rm -f "$RUNNER_TEMP/notary.p8"
+          fi
+          # Without this a virtual machine does not start.
+          for vz in "$MACHINES"/osx-*/native/hpd-vz; do codesign -d --entitlements :- "$vz" | grep -q com.apple.security.virtualization; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-osx
+          path: |
+            README.md
+            ${{ env.HELPERS }}
+            ${{ env.LAUNCHERS }}
+            ${{ env.MACHINES }}
+          if-no-files-found: error
+          # A release builds them once for each group of packages.
+          overwrite: true

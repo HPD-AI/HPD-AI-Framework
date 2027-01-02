@@ -233,6 +233,7 @@ public sealed class RtcpCircuitBreaker
     private long cutNeededAt;
 
     private bool armedLogPending;
+    private bool held;
     private long lastNow;
 
     // What the whole transport sends, for the tenfold-cut check. It does not depend on which streams have reports.
@@ -472,6 +473,58 @@ public sealed class RtcpCircuitBreaker
     }
 
     /// <summary>
+    /// The sender stops all sending on purpose, such as while the path is silent: until <see cref="OnSendingReleased"/> no
+    /// timeout runs, and reports and feedback are not judged.
+    /// </summary>
+    /// <param name="ticks">The time, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
+    public void OnSendingHeld(long ticks)
+    {
+        lock (gate)
+        {
+            Advance(scale.ToMicroseconds(ticks));
+            held = true;
+            tripStream = null;
+        }
+    }
+
+    /// <summary>
+    /// Sending goes on after <see cref="OnSendingHeld"/>. The RTCP timeout counts from the next media packet, and what was
+    /// gathered from reports before is dropped: a stream's next report block only starts its counts anew, since it would
+    /// report the whole silence as loss. A cut that holds stays, and a stopped breaker stays stopped.
+    /// </summary>
+    /// <param name="ticks">The time, as a <see cref="TimeProvider.GetTimestamp"/> value.</param>
+    public void OnSendingReleased(long ticks)
+    {
+        lock (gate)
+        {
+            if (!held)
+            {
+                return;
+            }
+
+            Advance(scale.ToMicroseconds(ticks));
+            held = false;
+            lastMedia = long.MinValue;
+            feedbackAt = long.MinValue / 2;
+            cutNeededAt = lastNow;
+            ClearRecords();
+            for (int i = 0; i < streamCount; i++)
+            {
+                Stream stream = streams[i];
+                stream.HasBaseline = false;
+                stream.PacketsSinceReport = 0;
+                stream.MaxGapSinceReport = 0;
+                stream.MediaConsecutive = 0;
+                stream.MediaLimit = 0;
+                stream.LastPacketTime = long.MinValue;
+                stream.LastFrameStart = long.MinValue;
+                Array.Clear(stream.IntervalBucketSecond);
+                Array.Clear(stream.IntervalBucketMax);
+            }
+        }
+    }
+
+    /// <summary>
     /// Records what the transport's congestion feedback says of the path now (design section 4.5). A report covers several seconds, so
     /// it can arrive after the path has recovered. While the feedback is no older than a second, a congestion trip therefore waits 2 s
     /// and holds only if the stream's rate then is still too high for this loss and round-trip time; and a cut ends once, for 2 s
@@ -492,6 +545,11 @@ public sealed class RtcpCircuitBreaker
         {
             long time = scale.ToMicroseconds(ticks);
             Advance(time);
+            if (held)
+            {
+                return;
+            }
+
             feedbackAt = time;
             feedbackLoss = lossFraction;
             feedbackRoundTripSeconds = roundTripTime.TotalSeconds;
@@ -535,7 +593,7 @@ public sealed class RtcpCircuitBreaker
         {
             long now = scale.ToMicroseconds(nowTicks);
             Advance(now);
-            if (armed && state != CircuitBreakerState.Stopped && lastMedia != long.MinValue)
+            if (armed && !held && state != CircuitBreakerState.Stopped && lastMedia != long.MinValue)
             {
                 double td = DeterministicInterval(weSent: true, initial: false);
                 long timeout = TimeoutMicroseconds(td);
@@ -600,7 +658,7 @@ public sealed class RtcpCircuitBreaker
     private CircuitBreakerVerdict ProcessBlock(in ReportBlockObservation block, long time)
     {
         Stream? stream = FindStream(block.Ssrc);
-        if (stream is null || state == CircuitBreakerState.Stopped)
+        if (stream is null || held || state == CircuitBreakerState.Stopped)
         {
             return default;
         }

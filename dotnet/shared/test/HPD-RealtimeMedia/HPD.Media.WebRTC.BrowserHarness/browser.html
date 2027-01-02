@@ -7,12 +7,14 @@
 </head>
 <body>
   <p>A call with HPD through the TypeScript client with this browser's own camera and microphone, for any browser.
-  <code>ci/browser-call.mjs</code> drives it through WebDriver.</p>
+  <code>ci/browser-video.mjs</code> drives it through WebDriver.</p>
   <button id="start">Call</button>
   <video id="remote" autoplay playsinline></video>
   <script type="module">
     import { RealtimeCall } from '/client/index.js';
-    import { fit } from '/video/source.js';
+    import { explainConnections, fit } from '/video/source.js';
+
+    explainConnections();
 
     // Only what every browser has: the picture is read by drawing the element, the sound through an analyser.
     const remote = document.getElementById('remote');
@@ -110,6 +112,7 @@
 
     window.page = {
       started: () => started,
+      starting: () => events.concat(errors),
       camera: on => call.setCamera(on),
       receiveVideo: on => call.setReceiveVideo(on),
       wish: request => call.setVideoRequest('camera', request),

@@ -148,6 +148,42 @@ public sealed class RtcpReportTests
         Assert.InRange(time.GetElapsedTime(0, clock.LastAsked).TotalSeconds, 2.0, 2.1);
     }
 
+    /// <summary>A timeline that moved asks for a report: it goes at once, at most four times a second, and the regular ones keep their times.</summary>
+    [Fact]
+    public async Task ARequestedReport_GoesAtOnce_AndNoMoreThanFourASecond()
+    {
+        await using TransportKit kit = TransportKit.Create();
+        await kit.SendAsync(0);
+        await SendPathTests.WaitUntilAsync(() => kit.Transport.Statistics.SentRtpPackets == 1);
+
+        // The regular one is due after 2.05 s.
+        kit.Time.Advance(TimeSpan.FromSeconds(0.1));
+        kit.Sender.RequestSenderReport();
+        kit.Sender.RequestSenderReport();
+        kit.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(200, Parse(await NextReportAsync(kit, 0))[0].Type);
+
+        kit.Sender.RequestSenderReport();
+        await AdvanceAsync(kit, TimeSpan.FromSeconds(0.2));
+        await FakePath.SettleAsync();
+        Assert.Single(Reports(kit));
+        await AdvanceAsync(kit, TimeSpan.FromSeconds(0.1));
+        await NextReportAsync(kit, 1);
+
+        // Nothing more until 1.9 s. Of the two requests then, the first goes at once and the regular report answers the second.
+        await AdvanceAsync(kit, TimeSpan.FromSeconds(1.5));
+        Assert.Equal(2, Reports(kit).Count);
+        kit.Sender.RequestSenderReport();
+        kit.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await NextReportAsync(kit, 2);
+        kit.Sender.RequestSenderReport();
+        await AdvanceAsync(kit, TimeSpan.FromSeconds(0.2));
+        await NextReportAsync(kit, 3);
+        await AdvanceAsync(kit, TimeSpan.FromSeconds(1.5));
+        await FakePath.SettleAsync();
+        Assert.Equal(4, Reports(kit).Count);
+    }
+
     private sealed class FixedClock(uint timestamp) : IRtpSenderClock
     {
         public long LastAsked { get; private set; }

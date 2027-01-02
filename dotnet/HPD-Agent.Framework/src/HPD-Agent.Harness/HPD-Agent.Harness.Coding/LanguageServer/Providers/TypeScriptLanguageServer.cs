@@ -53,6 +53,7 @@ public sealed partial class TypeScriptLanguageServer : ILanguageServerProvider
         return new LanguageServerLaunchDescriptor
         {
             FileName = executable,
+            Traits = LanguageServerTraits.StartsProgramsFromNode,
             Arguments = ["--stdio"],
             WorkingDirectory = context.Root,
             InitializationOptions = new Dictionary<string, object?>(StringComparer.Ordinal)

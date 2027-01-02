@@ -11,6 +11,7 @@ using System.Runtime.Loader;
 using HPD.Calls;
 using HPD.Audio.Rtp;
 using HPD.Calls.WebRTC;
+using HPD.Media.WebRTC;
 using HPD.Media.Transport;
 using HPD.RealtimeMedia;
 using Xunit;
@@ -51,8 +52,8 @@ public sealed class WebRtcCallLibraryGapTests
         await using WebRtcCall second = await WebRtcCall.OfferAsync(ranged);
         var refused = await Assert.ThrowsAsync<CallException>(() => WebRtcCall.OfferAsync(ranged));
 
-        Assert.Contains($" {range.First} typ host", first.LocalDescription, StringComparison.Ordinal);
-        Assert.Contains($" {range.Last} typ host", second.LocalDescription, StringComparison.Ordinal);
+        Assert.Contains($" {range.First} typ host", first.LocalDescription.Sdp, StringComparison.Ordinal);
+        Assert.Contains($" {range.Last} typ host", second.LocalDescription.Sdp, StringComparison.Ordinal);
         Assert.Equal(CallFailure.IceFailed, refused.Reason);
         Assert.Contains(range.ToString(), refused.Message, StringComparison.Ordinal);
     }
@@ -79,7 +80,7 @@ public sealed class WebRtcCallLibraryGapTests
     }
 
     [Fact]
-    public async Task RenegotiateAsync_ThrowsInvalidStateWithinASecond_WhenTheCallIsDisposedDuringARestart()
+    public async Task RenegotiateAsync_AnswersANewerRestartWithinASecond_AndTheCallDisposesWithinASecondOfIt()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
         WebRtcCall answerer = await WebRtcCall.AnswerAsync(offerer.LocalDescription, Options);
@@ -88,22 +89,42 @@ public sealed class WebRtcCallLibraryGapTests
             await offerer.AcceptAnswerAsync(answerer.LocalDescription);
             await Task.WhenAll(offerer.WaitForConnectedAsync(), answerer.WaitForConnectedAsync()).WaitAsync(Timeout);
 
-            // The first restart's checks go unanswered (the offerer never learns the new credentials),
-            // so it holds the session's path change while a second restart waits behind it.
-            _ = await answerer.RenegotiateAsync(WithIceCredentials(offerer.LocalDescription, "rst1")).WaitAsync(Timeout);
-            Task<string> second = answerer.RenegotiateAsync(WithIceCredentials(offerer.LocalDescription, "rst2"));
-            await Task.Delay(300);
-            Assert.False(second.IsCompleted);
+            // The first restart's checks go unanswered (the offerer never learns the new credentials): the second replaces it.
+            _ = await answerer.RenegotiateAsync(offerer.LocalDescription with { Sdp = WithIceCredentials(offerer.LocalDescription.Sdp, "rst1") }).WaitAsync(Timeout);
+            _ = await answerer.RenegotiateAsync(offerer.LocalDescription with { Sdp = WithIceCredentials(offerer.LocalDescription.Sdp, "rst2") }).WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.Equal(CallState.Connected, answerer.State);
 
-            ValueTask disposing = answerer.DisposeAsync();
-            var failure = await Assert.ThrowsAsync<CallException>(() => second.WaitAsync(TimeSpan.FromSeconds(1)));
-            Assert.Equal(CallFailure.InvalidState, failure.Reason);
-            await disposing;
+            await answerer.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
         }
         finally
         {
             await answerer.DisposeAsync();
         }
+    }
+
+    /// <summary>A peer connection that replaces no restart, as a LiveKit room's: a second restart waits for the first.</summary>
+    [Fact]
+    public async Task ASecondRestartThatWaits_ThrowsObjectDisposedWithinASecond_WhenTheConnectionIsDisposed()
+    {
+        await using var offerer = new BrowserPeer();
+        await using var answerer = new BrowserPeer();
+        offerer.AddAudio();
+        await offerer.Connection.WaitForGatheringCompleteAsync().WaitAsync(Timeout);
+        WebRtcLocalOffer offer = await offerer.Connection.CreateOfferAsync();
+        Assert.Equal(WebRtcSessionStatus.Success, (await answerer.Connection.SetRemoteOfferAsync(offer.Description.Sdp)).Status);
+        WebRtcSessionDescription answer = await answerer.Connection.CreateAnswerAsync();
+        Assert.Equal(WebRtcSessionStatus.Success, await offerer.Connection.SetRemoteAnswerAsync(answer.Sdp, offer.OfferId));
+        await Task.WhenAll(offerer.Connection.WaitForConnectedAsync(), answerer.Connection.WaitForConnectedAsync()).WaitAsync(Timeout);
+
+        Assert.Equal(WebRtcSessionStatus.Success, (await answerer.Connection.SetRemoteOfferAsync(WithIceCredentials(offer.Description.Sdp, "rst1"))).Status);
+        await answerer.Connection.CreateAnswerAsync();
+        Task<WebRtcRemoteOfferResult> second = answerer.Connection.SetRemoteOfferAsync(WithIceCredentials(offer.Description.Sdp, "rst2"));
+        await Task.Delay(300);
+        Assert.False(second.IsCompleted);
+
+        ValueTask disposing = answerer.Connection.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => second.WaitAsync(TimeSpan.FromSeconds(1)));
+        await disposing;
     }
 
     // The isolated copy of IsolatedOpusScenario can only be reached by name; this test assembly is never trimmed.
@@ -167,11 +188,11 @@ public sealed class WebRtcCallEndOfCandidatesTests
     public async Task EndOfCandidatesInTheOffer_FailsACallWhoseOnlyCandidateIsUnreachable()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        string offer = PointCandidateAt(offerer.LocalDescription, UnreachablePort());
+        string offer = PointCandidateAt(offerer.LocalDescription.Sdp, UnreachablePort());
         Assert.Contains("a=end-of-candidates", offer, StringComparison.Ordinal);
 
         var clock = Stopwatch.StartNew();
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offer, Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options);
         var failure = await Assert.ThrowsAsync<CallException>(() => answerer.WaitForConnectedAsync().WaitAsync(TimeSpan.FromSeconds(30)));
 
         Assert.Equal(CallFailure.IceFailed, failure.Reason);
@@ -182,15 +203,15 @@ public sealed class WebRtcCallEndOfCandidatesTests
     public async Task TrickledEmptyCandidate_FailsACallWhoseOnlyCandidateIsUnreachable()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        string candidate = CandidateLine(offerer.LocalDescription).Replace(
-            " " + CandidatePort(offerer.LocalDescription) + " typ",
+        string candidate = CandidateLine(offerer.LocalDescription.Sdp).Replace(
+            " " + CandidatePort(offerer.LocalDescription.Sdp) + " typ",
             " " + UnreachablePort() + " typ",
             StringComparison.Ordinal);
-        string offer = string.Join("\r\n", offerer.LocalDescription.Split("\r\n")
+        string offer = string.Join("\r\n", offerer.LocalDescription.Sdp.Split("\r\n")
             .Where(line => !line.StartsWith("a=candidate:", StringComparison.Ordinal) && line != "a=end-of-candidates"));
 
         var clock = Stopwatch.StartNew();
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(offer, Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = offer }, Options);
         await answerer.AddRemoteCandidateAsync(candidate["a=".Length..], "0");
         await answerer.AddRemoteCandidateAsync(string.Empty, "0");
         var failure = await Assert.ThrowsAsync<CallException>(() => answerer.WaitForConnectedAsync().WaitAsync(TimeSpan.FromSeconds(30)));

@@ -8,18 +8,22 @@ using HPD.ML.Abstractions;
 /// <param name="Model">The best try, trained on all rows.</param>
 /// <param name="Learner">The learner of the best try. Use it to train once more, for example with newer rows.</param>
 /// <param name="BestOnSearchFolds">
-/// How the chosen try did. Its score is optimistic, because it is the best of many on the same folds. To know how good
-/// the model is, set <see cref="TuningOptions.HeldBack"/>, or measure it on rows that were not given to the search.
+/// How the chosen try did. Its score is optimistic, because it is the best of many on the same folds. To say how good
+/// the model is, report <see cref="HeldBackScore"/>.
 /// </param>
 /// <param name="Trials">Every try that ended, the best first. One that the time limit cut off is not here.</param>
 public sealed record TuningResult(IModel Model, ILearner Learner, TrialResult BestOnSearchFolds, IReadOnlyList<TrialResult> Trials)
 {
     /// <summary>
     /// The metric of the best try on the rows that <see cref="TuningOptions.HeldBack"/> kept from the search, trained on
-    /// the other rows; or NaN without that option. Those rows had no part in the choice, so this is what to report. It is
-    /// as unsure as a measurement on that few rows is.
+    /// the other rows. Those rows had no part in the choice, so this is what to report. <see cref="Model"/> is trained
+    /// on them too, and so is likely a little better. It is as unsure as a measurement on that few rows is. Null if
+    /// there is none, and <see cref="NoHeldBackScoreReason"/> says why.
     /// </summary>
-    public double HeldBackScore { get; init; } = double.NaN;
+    public double? HeldBackScore { get; init; }
+
+    /// <summary>Why <see cref="HeldBackScore"/> is null, or null if it is not.</summary>
+    public string? NoHeldBackScoreReason { get; init; }
 }
 
 public enum TrialOutcome

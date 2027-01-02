@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using HPD.Media.Sip.Tests.Transport;
 
 namespace HPD.Media.Sip.Tests.Dns;
 
@@ -199,6 +200,41 @@ public sealed class SipDnsClientTests
 
         Assert.Equal(SipDnsQueryStatus.Timeout, result.Status);
         Assert.Equal(1, client.ResponsesIgnored);
+    }
+
+    [Fact]
+    public async Task PointerLoopInAnswer_IsRejected_AndTheNextServerAnswers()
+    {
+        await using FakeDnsServer bad = FakeDnsServer.Start();
+        await using FakeDnsServer good = FakeDnsServer.Start();
+        good.Add(new FakeAddress("example.com", 300, IPAddress.Parse("192.0.2.1")));
+        bad.Behavior = q =>
+        {
+            byte[] reply = FakeDnsWire.Response(q, answers: [new FakeAddress("example.com", 300, IPAddress.Parse("198.51.100.1"))], compress: false);
+
+            // Replace the answer's owner name with a pointer to itself.
+            int answerOffset = 12 + FakeDnsWire.EncodeName(q.Name).Length + 4;
+            byte[] looped = [.. reply[..answerOffset], (byte)(0xC0 | (answerOffset >> 8)), (byte)answerOffset, .. reply[(answerOffset + FakeDnsWire.EncodeName("example.com").Length)..]];
+            return new FakeDnsAction(looped);
+        };
+
+        // The time of the first server is over once its answer was rejected, and not before: a slow host changes nothing.
+        var time = new ConcurrentManualTime();
+        var timeout = TimeSpan.FromSeconds(1);
+        var client = new SipDnsClient(new SipNameServers([bad.EndPoint, good.EndPoint], time), timeout, attemptsPerServer: 1, time);
+        Task<SipDnsQueryResult> query = client.QueryAsync("example.com", SipDnsRecordType.A, CancellationToken.None);
+        while (client.ResponsesIgnored == 0)
+        {
+            Assert.False(query.IsCompleted);
+            await Task.Delay(1);
+        }
+
+        time.Advance(timeout);
+        SipDnsQueryResult result = await query;
+
+        Assert.Equal(good.EndPoint, result.Server);
+        Assert.Equal(IPAddress.Parse("192.0.2.1"), Assert.IsType<SipDnsAddressRecord>(Assert.Single(result.Response!.Answers)).Address);
+        Assert.Equal((1, 1), (client.ResponsesIgnored, client.Timeouts));
     }
 
     [Fact]

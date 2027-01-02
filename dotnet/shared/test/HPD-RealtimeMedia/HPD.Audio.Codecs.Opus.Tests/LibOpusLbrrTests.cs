@@ -152,7 +152,6 @@ public sealed class LibOpusLbrrTests
     private static LibOpusOptions Options(bool fec) => new()
     {
         LibraryPath = LibOpusLocator.Path,
-        Bitrate = 24_000,
         ExpectedPacketLossPercent = fec ? 20 : 0
     };
 
@@ -185,7 +184,7 @@ public sealed class LibOpusLbrrTests
     private static List<byte[]> Encode(LibOpusCodecProviderFactory factory, EncodedAudioFormat format, int frames)
     {
         var input = new AudioFormat { SampleFormat = AudioSampleFormat.Pcm16, SampleRate = format.SampleRate, ChannelCount = format.ChannelCount };
-        Assert.True(factory.TryCreateEncoderProvider(input, format, new OpusCodecOptions(), out IOpusEncoderProvider encoder));
+        Assert.True(factory.TryCreateEncoderProvider(input, format, new OpusCodecOptions(), new AudioEncodingOptions { Bitrate = 24_000 }, out IOpusEncoderProvider encoder));
         using (encoder)
         {
             int samples = format.SampleRate * FrameMilliseconds / 1000;

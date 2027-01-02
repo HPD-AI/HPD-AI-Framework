@@ -2850,13 +2850,20 @@ public sealed class IceDatagramPathOptions
     public TimeSpan KeepAliveInterval { get; init; } = TimeSpan.FromSeconds(3);
 
     /// <summary>Gets the liveness timeout before degraded state.</summary>
-    public TimeSpan DegradedTimeout { get; init; } = TimeSpan.FromSeconds(8);
+    public TimeSpan DegradedTimeout { get; init; } = IceDatagramPathOptionsValidator.DefaultDegradedTimeout;
 
     /// <summary>
     /// Gets how long connecting may take before it fails, and the liveness timeout before failed state.
     /// Connecting fails sooner once the remote side has ended its candidates and every candidate pair has failed.
     /// </summary>
     public TimeSpan FailedTimeout { get; init; } = TimeSpan.FromSeconds(16);
+
+    /// <summary>
+    /// Gets how long the selected pair may go without consent before it fails, or null for <see cref="FailedTimeout"/>, which then
+    /// stays the limit of connecting and restarting only. More than <see cref="DegradedTimeout"/>, and at most 30 seconds: past
+    /// that nothing may be sent without fresh consent (RFC 7675 section 5.1).
+    /// </summary>
+    public TimeSpan? ReconnectTimeout { get; init; }
 
     /// <summary>
     /// Gets how long a full ICE factory may spend gathering server-reflexive and relay candidates. Every STUN and TURN
@@ -2879,6 +2886,11 @@ public sealed class IceDatagramPathOptions
 
 internal static class IceDatagramPathOptionsValidator
 {
+    /// <summary>RFC 7675 section 5.1: consent expires 30 seconds after the last response, and nothing is sent past that.</summary>
+    internal static readonly TimeSpan MaxConsentTimeout = TimeSpan.FromSeconds(30);
+
+    internal static readonly TimeSpan DefaultDegradedTimeout = TimeSpan.FromSeconds(8);
+
     public static void Validate(IceDatagramPathOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -2928,6 +2940,11 @@ internal static class IceDatagramPathOptionsValidator
         if (options.FailedTimeout <= options.DegradedTimeout)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "ICE failed timeout must be greater than degraded timeout.");
+        }
+
+        if (options.ReconnectTimeout is { } reconnect && (reconnect <= options.DegradedTimeout || reconnect > MaxConsentTimeout))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "ICE reconnect timeout must be greater than degraded timeout and at most 30 seconds.");
         }
 
         ValidateIceServers(options.IceServers.Span);
@@ -4067,7 +4084,8 @@ public sealed class PublicHostFullIceDatagramPathFactory : IIceDatagramPathFacto
                 SendChecks = options.Mode != IceMode.IceLite,
                 KeepAliveInterval = options.KeepAliveInterval,
                 DegradedTimeout = options.DegradedTimeout,
-                FailedTimeout = options.FailedTimeout
+                FailedTimeout = options.ReconnectTimeout ?? options.FailedTimeout,
+                LateCheckInterval = options.ReconnectTimeout is null ? null : TimeSpan.FromMilliseconds(500)
             },
             (pathState, reason) => EnqueuePathEvent(
                 pathState switch

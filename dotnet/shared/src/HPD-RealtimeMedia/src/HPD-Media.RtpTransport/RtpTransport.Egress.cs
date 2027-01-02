@@ -71,7 +71,7 @@ public sealed partial class RtpTransport
     /// <summary>Queues a packet in its class of the pacer and wakes the egress loop.</summary>
     internal void Enqueue(in PacerItem item)
     {
-        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref rtpStopped) != 0)
+        if (Volatile.Read(ref disposed) != 0 || Volatile.Read(ref rtpStopped) != 0 || MediaHeld)
         {
             if (item.KeyFrame is { } tally)
             {
@@ -366,6 +366,13 @@ public sealed partial class RtpTransport
         try
         {
             long sendTicks = time.GetTimestamp();
+            if (MediaHeld)
+            {
+                // Held while the send loop had it: dropped before it takes a number, so the peer sees no gap for it.
+                Interlocked.Increment(ref sendDropped);
+                return;
+            }
+
             if (item.Stream is { } owner && !owner.TryRelease(ref item, sendTicks))
             {
                 // Its stream ended while the send loop held it.

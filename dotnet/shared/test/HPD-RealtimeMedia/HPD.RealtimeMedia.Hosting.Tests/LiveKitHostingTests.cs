@@ -532,6 +532,8 @@ public sealed class LiveKitHostingTests
 
         public Task SetTrackSettingsAsync(string trackSid, LiveKitTrackSettings settings, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task SetTrackMutedAsync(LiveKitLocalTrack track, bool muted, CancellationToken cancellationToken) => Task.CompletedTask;
+
         public Task UnpublishTrackAsync(LiveKitLocalTrack track, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task SetSubscriptionPermissionsAsync(LiveKitSubscriptionPermissions? permissions, CancellationToken cancellationToken) => Task.CompletedTask;

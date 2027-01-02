@@ -349,8 +349,6 @@ public sealed class WebRtcCallVideoReceiveTests
 
         public override CallStatistics Statistics => default;
 
-        protected override AudioStatistics ReadAudioStatistics() => new();
-
         protected override ValueTask OnClosingAsync() => ValueTask.CompletedTask;
     }
 }

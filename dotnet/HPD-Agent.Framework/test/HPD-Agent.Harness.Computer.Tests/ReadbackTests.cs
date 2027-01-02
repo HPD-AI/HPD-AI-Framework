@@ -146,4 +146,29 @@ public class ReadbackTests
         Readback.AlreadyDone(req, "r", Snap([State.Maximized])).Should().BeNull();
         Readback.AlreadyDone(req, "r", Snap([], [State.Maximized])).Should().BeNull("unknown is not absent");
     }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(int.MaxValue, false)]
+    public async Task What_comes_late_is_looked_for_a_few_times_on_a_computer_that_stalls(int after, bool found)
+    {
+        // Each look takes longer than the whole time to wait.
+        var looks = 0;
+        Task<bool> Look()
+        {
+            System.Threading.Thread.Sleep(30);
+            return Task.FromResult(++looks > after);
+        }
+
+        (await Readback.UntilAsync(Look, TimeSpan.FromMilliseconds(10), Deadline.After(TimeSpan.FromSeconds(10)), default)).Should().Be(found);
+        looks.Should().BeInRange(4, 5);
+    }
+
+    [Fact]
+    public async Task The_end_of_the_whole_step_ends_the_looking()
+    {
+        var looks = 0;
+        (await Readback.UntilAsync(() => Task.FromResult(++looks < 0), TimeSpan.FromSeconds(10), Deadline.After(TimeSpan.Zero), default)).Should().BeFalse();
+        looks.Should().Be(1);
+    }
 }

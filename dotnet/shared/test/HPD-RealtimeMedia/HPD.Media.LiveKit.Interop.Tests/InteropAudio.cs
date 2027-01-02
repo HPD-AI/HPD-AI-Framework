@@ -25,7 +25,8 @@ internal static class InteropAudio
     public static readonly IAudioCodecFactory Codecs = RtpAudioCodec.Combine(RealtimeMediaDefaults.Codecs);
 
     /// <summary>Starts an audio pipeline on a negotiated transceiver: sending for a published track, receiving into <paramref name="sink"/> for a subscribed one.</summary>
-    public static AudioPipeline StartPipeline(WebRtcTransceiver transceiver, IAudioFrameViewSink? sink)
+    public static AudioPipeline StartPipeline(
+        WebRtcTransceiver transceiver, IAudioFrameViewSink? sink, HPD.Media.RtpTransport.RtpCaptureTimeline? timeline = null)
     {
         WebRtcTransceiverNegotiation negotiated = transceiver.Negotiation ?? throw new InvalidOperationException($"m-line {transceiver.Mid} is not negotiated.");
         Assert.Equal(RtpAudioMediaMapStatus.Success, RtpAudioMediaMap.TryCreate(
@@ -44,6 +45,7 @@ internal static class InteropAudio
             MediaMap = map!,
             Codecs = Codecs,
             InboundAudioSink = sink,
+            CaptureTimeline = timeline,
             JitterBuffer = new RtpJitterBufferOptions()
         });
     }

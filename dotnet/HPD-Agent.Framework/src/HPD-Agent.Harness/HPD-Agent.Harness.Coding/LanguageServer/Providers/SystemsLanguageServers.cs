@@ -25,6 +25,7 @@ public sealed class RustAnalyzerLanguageServer;
 [LanguageServerRootMarkers("go.work", "go.mod", "go.sum")]
 [LanguageServerExecutable("gopls")]
 [LanguageServerArguments("serve")]
+[LanguageServerTraits(LanguageServerTraits.ShowsTroubleAsWork)]
 public sealed class GoplsLanguageServer;
 
 /// <summary>Provides C-family language intelligence through clangd.</summary>

@@ -179,7 +179,8 @@ public enum LanguageServerTraits
     RepeatsOldDiagnostics = 1,
 
     /// <summary>
-    /// Its parts talk to each other over Unix sockets, except on Windows. Without them it waits long, or finds nothing in a file with errors.
+    /// Its parts talk to each other over Unix sockets in /tmp, whatever the folder for temporary files is, or in the user's folders, and on
+    /// Windows over named pipes. Without them it waits long, or finds nothing in a file with errors.
     /// </summary>
     NeedsUnixSockets = 2,
 
@@ -215,6 +216,15 @@ public enum LanguageServerTraits
     /// do without writing there, and not without them.
     /// </summary>
     KeepsPartsInCache = 128,
+
+    /// <summary>
+    /// While it cannot load the project it reports no errors in the files, and shows that as work called "Error loading workspace", which ends when
+    /// the project loads again. When it could not even begin, for example without a compiler that runs, it says so in an error message to the user.
+    /// </summary>
+    ShowsTroubleAsWork = 256,
+
+    /// <summary>It runs on Node, and starts programs whose output it reads. Most versions of Node hang at that in a sandbox on Windows.</summary>
+    StartsProgramsFromNode = 512,
 }
 
 public sealed record LanguageServerLaunchDescriptor
@@ -222,6 +232,7 @@ public sealed record LanguageServerLaunchDescriptor
     public LanguageServerTraits Traits { get; init; }
 
     public required string FileName { get; init; }
+    /// <summary><c>{temporary}</c> in one of them becomes the folder for temporary files where the server runs.</summary>
     public IReadOnlyList<string> Arguments { get; init; } = [];
     public IReadOnlyDictionary<string, string> Environment { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);

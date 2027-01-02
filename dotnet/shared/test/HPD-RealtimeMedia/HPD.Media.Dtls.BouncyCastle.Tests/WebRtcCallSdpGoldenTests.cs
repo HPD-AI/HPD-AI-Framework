@@ -65,12 +65,12 @@ a=msid:- chromeTrack
     public async Task CallOfferAndAnswer_AreByteIdenticalToTheBaseline()
     {
         await using WebRtcCall offerer = await WebRtcCall.OfferAsync(Options);
-        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(ChromeOffer, Options);
+        await using WebRtcCall answerer = await WebRtcCall.AnswerAsync(new WebRtcCallDescription { Sdp = ChromeOffer }, Options);
 
-        GoldenAssert.Dump("CallOffer", Normalize(offerer.LocalDescription));
-        GoldenAssert.Dump("CallAnswer", Normalize(answerer.LocalDescription));
-        Assert.Equal(Expected.CallOffer, Normalize(offerer.LocalDescription));
-        Assert.Equal(Expected.CallAnswer, Normalize(answerer.LocalDescription));
+        GoldenAssert.Dump("CallOffer", Normalize(offerer.LocalDescription.Sdp));
+        GoldenAssert.Dump("CallAnswer", Normalize(answerer.LocalDescription.Sdp));
+        Assert.Equal(Expected.CallOffer, Normalize(offerer.LocalDescription.Sdp));
+        Assert.Equal(Expected.CallAnswer, Normalize(answerer.LocalDescription.Sdp));
     }
 
     private static string Normalize(string sdp)

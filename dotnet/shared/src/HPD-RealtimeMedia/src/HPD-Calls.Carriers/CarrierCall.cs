@@ -119,6 +119,7 @@ public sealed partial class CarrierCall : Call
     private readonly DtmfDeduplicator? dtmfDeduplicator;
     private readonly Action<DtmfEvent> deliverDtmf;
     private readonly Action<DtmfEvent> inBandDetected;
+    private readonly CallAudioRoute voice;
     private readonly object releaseGate = new();
     private ITimer? releaseTimer;
     private ResamplingFrameViewSink? resampler;
@@ -155,6 +156,8 @@ public sealed partial class CarrierCall : Call
             playout = new CarrierPlayoutBuffer(paced, carrierRate, frameSamples);
         }
 
+        voice = SupportAudio(Audio);
+        voice.SetStatisticsSource(ReadAudioStatistics);
         deliverDtmf = DeliverDtmf;
         inBandDetected = OnInBandDetected;
         toneBuffer = [];
@@ -211,11 +214,9 @@ public sealed partial class CarrierCall : Call
     /// <summary>Gets the call counters: a carrier reports no round-trip time.</summary>
     public override CallStatistics Statistics => default;
 
-    /// <summary>
-    /// Gets the audio counters: media messages received, messages dropped, and no lost packets, because the media travels
-    /// over a reliable connection.
-    /// </summary>
-    protected override AudioStatistics ReadAudioStatistics() =>
+    // The audio counters: media messages received, messages dropped, and no lost packets, because the media travels over a
+    // reliable connection.
+    private AudioStatistics ReadAudioStatistics() =>
         new()
         {
             ReceivedPackets = Interlocked.Read(ref mediaMessagesReceived),
@@ -572,8 +573,8 @@ public sealed partial class CarrierCall : Call
     private void CreateEndpoints()
     {
         int appRate = options.SampleRate ?? carrierRate;
-        CreateAudioEndpoints(carrierFormat with { SampleRate = appRate }, canReceive: true, canSend: true);
-        if (appRate != carrierRate && InboundFrameSink is { } inbound)
+        voice.CreateEndpoints(carrierFormat with { SampleRate = appRate }, canReceive: true, canSend: true);
+        if (appRate != carrierRate && voice.InboundSink is { } inbound)
         {
             resampler = new ResamplingFrameViewSink(inbound, appRate, options.ResamplerQuality);
         }
@@ -595,12 +596,12 @@ public sealed partial class CarrierCall : Call
         Volatile.Write(ref outbound, sink);
         int appRate = options.SampleRate ?? carrierRate;
         // The carrier sink tracks playback, also behind the resampler.
-        AttachOutbound(
+        voice.AttachOutbound(
             appRate == carrierRate
                 ? sink
                 : new ResamplingAudioSink(sink, carrierFormat with { SampleRate = appRate }, options.ResamplerQuality, options.FrameDuration, reuseOutputBuffer: true),
             sink);
-        OpenOutbound();
+        voice.OpenOutbound();
         receiveLoop = Task.Run(ReceiveLoopAsync);
         if (playout is not null)
         {
@@ -826,7 +827,7 @@ public sealed partial class CarrierCall : Call
         }
         else
         {
-            InboundFrameSink?.TryWrite(frame);
+            voice.InboundSink?.TryWrite(frame);
         }
     }
 

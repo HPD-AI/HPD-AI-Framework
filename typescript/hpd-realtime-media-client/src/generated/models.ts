@@ -91,10 +91,15 @@ export interface WebRtcHangUpRequest {
   pc_id: string;
 }
 
-/** An offer posted by a client: `{"sdp", "type", "pc_id"}`, as pipecat's SmallWebRTC sends it. */
+/** An offer posted by a client: `{"sdp", "type", "pc_id"}`, as pipecat's SmallWebRTC sends it, and `sections`. */
 export interface WebRtcOfferRequest {
   /** Gets the offer SDP. */
   sdp: string;
+  /**
+   * Gets what the offer's sections are, by mid, or null to name none (WebRtcCallDescription): a page that
+   * shares a screen or its sound names them.
+   */
+  sections?: Record<string, WebRtcSectionKind> | null;
   /** Gets the description type; `offer`. */
   type?: string;
   /** Gets the call this offer renegotiates, or null for a new call. */
@@ -107,8 +112,25 @@ export interface WebRtcOfferRequest {
 export interface WebRtcOfferResponse {
   /** Gets the answer SDP. */
   sdp: string;
+  /** Gets what the answer's sections are, by mid. */
+  sections: Record<string, WebRtcSectionKind>;
   /** Gets the description type; `answer`. */
   type?: string;
   /** Gets the call id to send with later offers and candidates. */
   pc_id: string;
 }
+
+/** What a media section of a browser call is for, said by whoever offers it. */
+export type WebRtcSectionKind =
+  | 'voice'
+  | 'camera'
+  | 'screen'
+  | 'screenAudio';
+
+/** Every `WebRtcSectionKind` value, in contract order. */
+export const WebRtcSectionKindValues = [
+  'voice',
+  'camera',
+  'screen',
+  'screenAudio',
+] as const;

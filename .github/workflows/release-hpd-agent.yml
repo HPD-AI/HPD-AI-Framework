@@ -7,7 +7,7 @@ on:
         description: 'Version for every package in the HPD Agent release train'
         required: true
         type: string
-        default: '0.9.8'
+        default: '0.9.9'
       publish_agent:
         description: 'Publish Agent after dependencies; leave disabled to review NuGet descriptions and documentation links first'
         required: true
@@ -154,4 +154,23 @@ jobs:
       hpd_serialization_version: ${{ needs.validate.outputs.version }}
       hpd_openapi_core_version: ${{ needs.validate.outputs.version }}
       hpd_base_version: ${{ needs.validate.outputs.version }}
+    secrets: inherit
+
+  # After Agent, whose packages one of its modules shows.
+  publish-studio:
+    needs: [validate, publish-agent]
+    uses: ./.github/workflows/publish-studio-nuget.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+    secrets: inherit
+
+  # Its control plane is a module of Studio.
+  publish-gateway:
+    needs: [validate, publish-base, publish-auth, publish-studio]
+    uses: ./.github/workflows/publish-gateway-nuget.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+      hpd_base_version: ${{ needs.validate.outputs.version }}
+      hpd_auth_version: ${{ needs.validate.outputs.version }}
+      hpd_platform_version: ${{ needs.validate.outputs.version }}
     secrets: inherit

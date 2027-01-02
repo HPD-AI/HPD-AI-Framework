@@ -772,7 +772,7 @@ internal sealed partial class VideoSendHalf : IEncodedVideoFrameSink
                 layer.Statistics.HugeFramesSent += huge ? 1 : 0;
 
                 // A queued keyframe answers every request that came while it was encoded.
-                if (key)
+                if (key && encodingPicture == picture)
                 {
                     layer.Broken = layer.Requested = layer.Forced = false;
                 }

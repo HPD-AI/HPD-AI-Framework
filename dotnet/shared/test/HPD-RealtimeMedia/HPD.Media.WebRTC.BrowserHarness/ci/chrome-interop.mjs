@@ -1,22 +1,21 @@
 #!/usr/bin/env node
-// Automated Chrome interop for HPD-RealtimeMedia (design 12.4): starts the BrowserHarness, drives its page with Playwright and
+// Automated Chrome interop for HPD-RealtimeMedia (design 12.4): starts the BrowserHarness, drives its page over WebDriver and
 // asserts the checks below, each reported pass or fail with the numbers it measured. Exits 1 if any check fails.
 //
-//   node chrome-interop.mjs [--channel chrome] [--port N] [--libopus PATH] [--out DIR] [--loss 0.05] [--address 127.0.0.1]
+//   node chrome-interop.mjs [--driver PATH] [--binary PATH] [--port N] [--libopus PATH] [--out DIR] [--loss 0.05] [--address 127.0.0.1]
 //
-// Environment (each overrides nothing given on the command line): HPD_LIBOPUS_PATH, CHROME_CHANNEL (e.g. "chrome"; unset runs
-// Playwright's own Chromium), PLAYWRIGHT_DIR (a directory whose node_modules holds playwright; default: the working directory, then
-// the normal module resolution), HARNESS_DLL (the built harness; default: bin/Release/net10.0 beside the project),
+// Environment (each overrides nothing given on the command line): HPD_LIBOPUS_PATH, BROWSER_BINARY (the Chrome to run; unset
+// runs the one chromedriver finds), CHROMEWEBDRIVER (the directory of chromedriver), HARNESS_DLL (the built harness; default: bin/Release/net10.0 beside the project),
 // INTEROP_OUT (summary directory), STRICT_DTMF_NOLOSS=1 (gate on the page's own DTMF no-loss verdict), GITHUB_STEP_SUMMARY (the Markdown summary is appended there as well).
 // The harness serves the TypeScript client from typescript/hpd-realtime-media-client/dist, which must be built.
 
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { launch } from './webdriver.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(here, '..');
@@ -27,21 +26,14 @@ function option(name, env, fallback) {
   return (env && process.env[env]) || fallback;
 }
 
-const channel = option('channel', 'CHROME_CHANNEL', undefined);
+const driver = option('driver', undefined, undefined);
+const binary = option('binary', 'BROWSER_BINARY', undefined);
 const libopus = option('libopus', 'HPD_LIBOPUS_PATH', undefined);
 const outDir = resolve(option('out', 'INTEROP_OUT', join(here, 'out')));
 const address = option('address', undefined, '127.0.0.1');
 const lossRate = Number(option('loss', undefined, '0.05'));
 const lossSeed = Number(option('loss-seed', undefined, '7'));
 const harnessDll = option('harness-dll', 'HARNESS_DLL', join(projectDir, 'bin', 'Release', 'net10.0', 'HPD.Media.WebRTC.BrowserHarness.dll'));
-
-function loadPlaywright() {
-  const roots = [process.env.PLAYWRIGHT_DIR, process.cwd(), here].filter(Boolean);
-  for (const root of roots) {
-    try { return createRequire(join(resolve(root), 'noop.js'))('playwright'); } catch { /* try the next root */ }
-  }
-  throw new Error('playwright is not installed: npm install playwright in a temp directory and set PLAYWRIGHT_DIR to it');
-}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const round = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v)) ? Math.round(v * 10 ** d) / 10 ** d : v;
@@ -167,28 +159,25 @@ async function waitConnected(page, port) {
 }
 
 async function main() {
-  const { chromium } = loadPlaywright();
   const port = await freePort();
   await startHarness(port);
   const base = `http://localhost:${port}/`;
-  const browser = await chromium.launch({
-    channel,
-    headless: true,
-    args: [
-      '--use-fake-ui-for-media-stream',
-      '--use-fake-device-for-media-stream',
-      '--autoplay-policy=no-user-gesture-required',
-      '--disable-features=WebRtcHideLocalIpsWithMdns'
-    ]
-  });
-  info.browser = `${channel ?? 'chromium'} ${browser.version()}`;
+  const browser = await launch('chrome', { driver, binary, args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  info.browser = browser.version;
+  // A tab of its own for each part; what throws in its page is printed when it is closed.
+  const openPage = async () => {
+    const page = await browser.newPage();
+    await page.goto(base);
+    return page;
+  };
+  const pageErrors = async page => {
+    for (const error of await page.evaluate(() => window.__errors)) console.log('page error:', error.slice(0, 200));
+  };
   try {
-    const context = await browser.newContext({ permissions: ['microphone'] });
 
     // e. Chrome's live offer against the fixture shape.
     {
-      const page = await context.newPage();
-      await page.goto(base);
+      const page = await openPage();
       const sdp = await page.evaluate(async () => {
         const pc = new RTCPeerConnection();
         pc.addTransceiver('audio', { direction: 'sendrecv' });
@@ -205,9 +194,7 @@ async function main() {
     }
 
     // The call: Chrome offers through the TypeScript client, which hangs up on pagehide by itself (closeOnPageHide).
-    const page = await context.newPage();
-    page.on('pageerror', e => console.log('page error:', String(e).slice(0, 200)));
-    await page.goto(base);
+    const page = await openPage();
     await page.click('#start');
     const connected = await waitConnected(page, port);
     const first = await status(port);
@@ -271,8 +258,9 @@ async function main() {
     // d. closing the tab ends the call within 1 s as a remote hang-up: the TypeScript client's own pagehide handler hangs up and closes.
     await sleep(300);
     const before = await status(port);
+    await pageErrors(page);
     const t0 = performance.now();
-    const closing = page.close({ runBeforeUnload: false });
+    const closing = page.close();
     const ended = await until(async () => { const s = await status(port); return s.state === 'Closed' || s.state === 'Failed' ? s : null; }, 8000, 10);
     const elapsed = performance.now() - t0;
     await closing;
@@ -280,9 +268,7 @@ async function main() {
       { stateBefore: before.state, stateAfter: ended?.state, end: ended?.end, failure: ended?.failure, elapsedMs: round(elapsed) });
 
     // c. SNR >= 30 dB with 5% random loss, both ways. The lossy path wraps the call before ICE selects it, which only an HPD-offered call allows.
-    const pageB = await context.newPage();
-    pageB.on('pageerror', e => console.log('page error:', String(e).slice(0, 200)));
-    await pageB.goto(base);
+    const pageB = await openPage();
     await pageB.click('#start-hpd');
     await waitConnected(pageB, port);
     await sleep(1500);
@@ -304,13 +290,14 @@ async function main() {
     // Informational: a page with its own RTCPeerConnection (not the client) and no pagehide handler. Chromium destroys the renderer without
     // closing the peer connection, so no DTLS close reaches HPD and the call ends by ICE consent instead.
     await sleep(300);
+    await pageErrors(pageB);
     const t1 = performance.now();
-    await pageB.close({ runBeforeUnload: false });
+    await pageB.close();
     const bare = await until(async () => { const s = await status(port); return s.state !== 'Connected' ? s : null; }, 15000, 50);
     info.bareTabClose = { stateAfter: bare?.state, end: bare?.end, elapsedMs: round(performance.now() - t1) };
     console.log('INFO  bare tab close (raw RTCPeerConnection, no pagehide handler):', JSON.stringify(info.bareTabClose));
   } finally {
-    await browser.close().catch(() => {});
+    await browser.quit().catch(() => {});
   }
 }
 
