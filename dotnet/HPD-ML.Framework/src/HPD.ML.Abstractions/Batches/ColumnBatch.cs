@@ -31,6 +31,9 @@ public sealed class RowPositions
         }
     }
 
+    /// <summary>These positions, without a copy: do not change the array afterwards.</summary>
+    internal static RowPositions Own(SourceRow[] rows) => new(rows, default, rows.Length);
+
     internal RowPositions Slice(int start, int count)
         => _rows is null ? Range(_first.Source, _first.Row + start, count) : From(_rows.AsSpan(start, count));
 }
@@ -207,6 +210,53 @@ public sealed class ColumnBatch : IDisposable
             sources[i] = picks[i].Row < 0 ? new(-1, -1) : batches[picks[i].Source].Sources[picks[i].Row];
         return new(schema, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(columns), picks.Length, sequence,
             RowPositions.From(sources));
+    }
+
+    /// <summary>
+    /// Rows of many batches of one schema, for one who gathers from them again and again: what does not depend on the
+    /// rows is made once, and each row says its batch. It does not hold the batches.
+    /// </summary>
+    internal sealed class Gatherer
+    {
+        private readonly DataSchema _schema;
+        private readonly ColumnData[][] _columns;
+        private readonly RowPositions[] _sources;
+
+        public Gatherer(IReadOnlyList<ColumnBatch> batches)
+        {
+            _schema = batches[0].Schema;
+            _columns = new ColumnData[_schema.Count][];
+            for (int c = 0; c < _columns.Length; c++)
+            {
+                _columns[c] = new ColumnData[batches.Count];
+                for (int b = 0; b < batches.Count; b++)
+                    _columns[c][b] = batches[b][c];
+            }
+            _sources = new RowPositions[batches.Count];
+            for (int b = 0; b < batches.Count; b++)
+                _sources[b] = batches[b].Sources;
+        }
+
+        /// <summary>A batch of these rows. Several threads may ask at once.</summary>
+        public ColumnBatch Gather(ReadOnlySpan<Pick> picks, long sequence, BatchPool pool)
+        {
+            var columns = new ColumnData[_columns.Length];
+            try
+            {
+                for (int c = 0; c < columns.Length; c++)
+                    columns[c] = ColumnData.Gather(_columns[c], picks, pool);
+            }
+            catch
+            {
+                foreach (var column in columns)
+                    column?.Dispose();
+                throw;
+            }
+            var sources = new SourceRow[picks.Length];
+            for (int i = 0; i < picks.Length; i++)
+                sources[i] = picks[i].Row < 0 ? new(-1, -1) : _sources[picks[i].Source][picks[i].Row];
+            return new(_schema, columns, picks.Length, sequence, RowPositions.Own(sources));
+        }
     }
 
     /// <summary>A batch of the rows for which the condition is true; not those for which it is false or missing.</summary>

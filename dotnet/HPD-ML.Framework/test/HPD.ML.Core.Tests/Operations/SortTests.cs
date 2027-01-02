@@ -53,7 +53,8 @@ public class SortTests
     [InlineData(5_000, 0, 1L << 30)]
     [InlineData(100_000, 0, 1L << 30)]
     [InlineData(100_000, 0, 1L << 22)]      // a few runs
-    [InlineData(100_000, 150, 1L << 22)]    // many runs, merged in two passes
+    [InlineData(100_000, 150, 1L << 22)]    // many runs
+    [InlineData(100_000, 150, 9L << 18)]     // more runs than one merge takes
     public void Rows_come_sorted_and_equal_ones_keep_their_order_whatever_the_memory(int count, int wide, long budget)
     {
         var (rows, data) = Make(count, 3, wide);
@@ -81,6 +82,87 @@ public class SortTests
 
         Assert.Equal(Expected(rows).Take(wanted).Select(r => r.Place), places);
         Assert.Equal(Math.Min(wanted, 100_000), data.Top(wanted, By).RowCount ?? Math.Min(wanted, 100_000));
+    }
+
+    // One column of each shape that a key is made from in its own way: few and many different values, the whole range of
+    // a type, every kind of float, texts that are short, long, begin alike or hold a zero, and 128-bit numbers.
+    private static ColumnData Random_(string kind, int rows, Random random)
+    {
+        T?[] Some<T>(Func<T> make) where T : struct => [.. Enumerable.Range(0, rows).Select(_ => random.Next(12) == 0 ? (T?)null : make())];
+        T[] All<T>(Func<T> make) => [.. Enumerable.Range(0, rows).Select(_ => make())];
+        string Word(int letters) => new([.. Enumerable.Range(0, random.Next(letters)).Select(_ => (char)('a' + random.Next(3)))]);
+        double Real() => random.Next(12) switch
+        {
+            0 => double.NaN, 1 => -0.0, 2 => 0.0, 3 => double.PositiveInfinity, 4 => double.NegativeInfinity, 5 => double.Epsilon,
+            6 => -double.Epsilon, 7 => -double.NaN, _ => random.Next(-3, 3) * random.NextDouble()
+        };
+        decimal Wide() => random.Next(-4, 4) * (random.Next(3) == 0 ? 0.25m : 1_000_000_000_000_000_000_000m);
+        return kind switch
+        {
+            "bool" => ColumnData.FromArray(Some(() => random.Next(2) == 0)),
+            "sbyte" => ColumnData.FromArray(Some(() => (sbyte)random.Next(-128, 128))),
+            "few" => ColumnData.FromArray(All(() => (long)random.Next(-3, 3))),
+            "long" => ColumnData.FromArray(Some(() => random.Next(5) switch { 0 => long.MinValue, 1 => long.MaxValue, _ => random.NextInt64(-5, 5) << random.Next(60) })),
+            "ulong" => ColumnData.FromArray(Some(() => random.Next(4) == 0 ? ulong.MaxValue : (ulong)random.Next(3) << random.Next(62))),
+            "half" => ColumnData.FromArray(Some(() => (Half)Real())),
+            "float" => ColumnData.FromArray(Some(() => (float)Real())),
+            "double" => ColumnData.FromArray(Some(Real)),
+            "decimal" => ColumnData.FromArray(Enumerable.Range(0, rows).Select(_ => random.Next(9) == 0 ? null : (object?)Wide()).ToArray(), DataType.Decimal(38, 2)),
+            "uuid" => ColumnData.FromArray(Some(() => random.Next(3) == 0 ? random.Next(2) == 0 ? Guid.Empty : Guid.AllBitsSet : new Guid(random.Next(3), 0, (short)random.Next(2), 0, 0, 0, 0, 0, 0, 0, (byte)random.Next(3)))),
+            "word" => ColumnData.FromArray(All(() => random.Next(10) == 0 ? null : Word(4))),
+            "prefixed" => ColumnData.FromArray(All(() => "https://example.org/items/" + Word(6))),
+            "long text" => ColumnData.FromArray(All(() => random.Next(10) == 0 ? null : new string('x', random.Next(3) * 40) + Word(5))),
+            "zeros" => ColumnData.FromArray(All(() => Word(3) + (random.Next(3) == 0 ? "\0" : "") + Word(2))),
+            "absent" => ColumnData.FromArray(new long?[rows]),
+            _ => throw new ArgumentException(kind)
+        };
+    }
+
+    [Theory]
+    [InlineData("bool,sbyte,few")]
+    [InlineData("long,double")]
+    [InlineData("ulong,float,half")]
+    [InlineData("decimal,uuid")]
+    [InlineData("uuid,few,decimal")]
+    [InlineData("double")]
+    [InlineData("word,double,few")]
+    [InlineData("few,word,long")]
+    [InlineData("prefixed,few")]
+    [InlineData("long text,double")]
+    [InlineData("zeros,few")]
+    [InlineData("absent,long,absent,word")]
+    [InlineData("long,long,long,long,long,few")]    // a key longer than the words
+    public void Every_kind_of_key_sorts_as_its_bytes_do_whatever_the_batches_and_memory(string kinds)
+    {
+        var random = new Random(11);
+        var names = kinds.Split(',').Select((kind, i) => (Kind: kind, Name: $"k{i}", Descending: random.Next(2) == 0)).ToList();
+        const int rows = 60_000;
+        var columns = names.Select(n => Random_(n.Kind, rows, random)).ToList();
+        var schema = new DataSchema([.. names.Select((n, i) => new DataField(n.Name, columns[i].Type)),
+            new DataField("place", DataType.Int32)]);
+        var keys = Keys.SortKeys([.. names.Select((n, i) => (columns[i], n.Descending))]);
+        var bytes = Enumerable.Range(0, rows).Select(r => keys.Text()[r].ToArray()).ToArray();
+        var expected = Enumerable.Range(0, rows).ToList();
+        expected.Sort((x, y) => bytes[x].AsSpan().SequenceCompareTo(bytes[y]) is var order and not 0 ? order : x - y);
+        var all = new ColumnBatch(schema, [.. columns, ColumnData.FromArray(Enumerable.Range(0, rows).ToArray())]);
+        var by = names.Select(n => new SortColumn(n.Name, n.Descending)).ToArray();
+
+        foreach (var (batchRows, budget) in new[] { (rows, 1L << 30), (1_000, 1L << 30), (137, 1L << 23), (4_096, 1L << 22) })
+        {
+            var batches = Enumerable.Range(0, (rows + batchRows - 1) / batchRows)
+                .Select(b => all.Slice(b * batchRows, Math.Min(batchRows, rows - b * batchRows)));
+            var data = Table.From(schema, batches, batchRows);
+
+            foreach (int wanted in new[] { 1, 100, 25_000, rows })
+            {
+                var pool = new BatchPool(budget, fillReturned: true);
+                var sorted = wanted == rows ? data.Sort(by) : data.Top(wanted, by);
+
+                var (places, _) = Read(sorted, pool);
+
+                Assert.Equal(expected.Take(wanted), places);
+            }
+        }
     }
 
     [Fact]

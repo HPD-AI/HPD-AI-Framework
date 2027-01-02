@@ -1,6 +1,6 @@
 namespace HPD.ML.Core;
 
-using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HPD.ML.Abstractions;
 
@@ -98,57 +98,16 @@ internal sealed class SortNode : OperatorNode
         }
     }
 
-    /// <summary>The keys of a batch, one after another.</summary>
-    private readonly struct BatchKeys
-    {
-        private readonly byte[] _bytes;
-        private readonly int[] _starts;
-
-        public BatchKeys(ColumnBatch batch, SortColumn[] by, BatchPool pool)
-        {
-            using var keys = Keys.SortKeys([.. by.Select(c => (batch[c.Name], c.Descending))], pool);
-            _starts = new int[keys.Length + 1];
-            for (int row = 0; row < keys.Length; row++)
-                _starts[row + 1] = checked(_starts[row] + keys.Utf8(row).Length);
-            _bytes = new byte[_starts[^1]];
-            for (int row = 0; row < keys.Length; row++)
-                keys.Utf8(row).CopyTo(_bytes.AsSpan(_starts[row]));
-        }
-
-        public ReadOnlySpan<byte> this[int row] => _bytes.AsSpan(_starts[row].._starts[row + 1]);
-        public long Size => _bytes.Length + _starts.Length * 4L;
-    }
-
-    /// <summary>A row of a run, with the first bytes of its key, which settle most comparisons.</summary>
-    private readonly record struct Entry(ulong First, ulong Second, int Batch, int Row);
-
-    // No two entries are equal: rows with one key come in the order in which they arrived. So the order does not depend
-    // on how the work is cut.
-    private readonly struct ByKey(BatchKeys[] keys) : IComparer<Entry>
-    {
-        public int Compare(Entry x, Entry y)
-        {
-            int order = x.First.CompareTo(y.First);
-            if (order != 0)
-                return order;
-            order = x.Second.CompareTo(y.Second);
-            if (order != 0)
-                return order;
-            order = keys[x.Batch][x.Row].SequenceCompareTo(keys[y.Batch][y.Row]);
-            if (order != 0)
-                return order;
-            order = x.Batch.CompareTo(y.Batch);
-            return order != 0 ? order : x.Row.CompareTo(y.Row);
-        }
-    }
-
     /// <summary>
     /// Gathers rows until they fill their share of the budget, then writes them sorted to a file, and at the end merges
-    /// the files. Of a limit, only that many rows of each part are kept.
+    /// the files. Of a limit, only that many rows of each part are kept, and rows that come after the last of them are let
+    /// go of as they arrive.
     /// </summary>
     private sealed class Sorter : IDisposable
     {
         private const int MostRows = 1 << 24;
+        private const int Stretch = 1 << 14;            // rows that one thread makes keys of at once
+        private const int MakeAgain = 1 << 11;          // rows of equal words that get new ones
 
         private readonly DataSchema _schema;
         private readonly SortColumn[] _by;
@@ -156,18 +115,25 @@ internal sealed class SortNode : OperatorNode
         private readonly BatchPool _pool;
         private readonly long _share;                   // the most bytes of rows that are sorted at once
         private readonly List<ColumnBatch> _batches = [];
-        private readonly List<BatchKeys> _keys = [];
         private readonly MemoryReservation _memory;
         private readonly List<SpillTable> _runs = [];
+        private readonly KeyStats[] _stats;             // of the rows that are held
+        private readonly KeyStats[] _written;           // of the rows that are written, by which the runs are merged
+        private ColumnBatch? _last;                     // the last wanted row of those sorted so far
+        private long _rowBytes = 1;                     // about what a row of the runs takes
         private int _rows;
-        private long _bytes;
+        private long _bytes, _records;
 
         public Sorter(DataSchema schema, SortColumn[] by, long limit, BatchPool pool)
         {
             (_schema, _by, _limit, _pool) = (schema, by, limit, pool);
-            _share = Math.Max(pool.Budget / 4, 1);
+            _share = Math.Max(pool.Budget / 2, 1);
             _memory = pool.Reserve();
+            _stats = NewStats();
+            _written = NewStats();
         }
+
+        private KeyStats[] NewStats() => [.. _by.Select(c => new KeyStats(_schema[_schema.IndexOf(c.Name)].Type))];
 
         /// <summary>Takes a batch: do not use it afterwards.</summary>
         public void Add(ColumnBatch batch, CancellationToken ct)
@@ -177,28 +143,73 @@ internal sealed class SortNode : OperatorNode
                 batch.Dispose();
                 return;
             }
+            if (_last is not null && Before(batch) is var kept && kept != batch)
+            {
+                batch.Dispose();
+                if (kept is null)
+                    return;
+                batch = kept;
+            }
             _batches.Add(batch);
-            var keys = new BatchKeys(batch, _by, _pool);
-            _keys.Add(keys);
+            for (int c = 0; c < _by.Length; c++)
+                _stats[c].Add(batch[_by[c].Name]);
             _rows += batch.Rows;
 
-            // What is not the pool's, such as a table's memory, the keys and the entries to sort are reserved.
+            // What is not the pool's, such as a table's memory, and the records to sort are reserved.
             var blocks = new HashSet<Block>();
             for (int c = 0; c < batch.Schema.Count; c++)
                 batch[c].PoolMemory(blocks);
-            long other = JoinNode.Unpooled(batch) + keys.Size + batch.Rows * 48L;
+            long records = SortBytes() * _rows;
+            long other = JoinNode.Unpooled(batch) + Math.Max(records - _records, 0);
+            _records = Math.Max(records, _records);
             _bytes += blocks.Sum(b => (long)b.Size) + other;
             bool short_ = !_memory.TryGrow(other);
 
             if (short_ || _bytes >= _share || _pool.Budget - _pool.Used < _share / 2 || _rows >= MostRows)
                 Cut(ct);
             // Of a few wanted rows, the rest is let go early.
-            else if (_limit < _rows / 4 && _rows >= 1 << 16)
+            else if (_limit <= _rows / 2 && _rows >= 1 << 13)
                 Compact(Sorted(ct));
         }
 
+        // What sorting takes for each row: its record, the room to move it, and where it came out.
+        private long SortBytes() => 2L * 8 * (new KeyLayout(_by, _stats).Words + 1) + 8;
+
+        // The rows of a batch that come before the last wanted one: one that is equal to it came later, so does not.
+        private ColumnBatch? Before(ColumnBatch batch)
+        {
+            var last = _last!;
+            var kept = new int[batch.Rows];
+            int count = 0;
+            ColumnData[] here = Columns(batch), there = Columns(last);
+            ColumnData first = here[0], bound = there[0];
+            // Most rows are told apart by their first column, which for numbers is quick to look at.
+            if (first.Type.Kind is DataKind.Float64 && !bound.IsMissing(0) && !double.IsNaN(bound.Fixed<double>()[0]))
+            {
+                var values = first.Fixed<double>();
+                var valid = first.Validity;
+                double than = bound.Fixed<double>()[0];
+                bool descending = _by[0].Descending;
+                for (int row = 0; row < values.Length; row++)
+                    if (valid[row] && (descending ? values[row] >= than : values[row] <= than)
+                        && KeyLayout.Compare(_by, 0, here, row, there, 0) < 0)
+                        kept[count++] = row;
+            }
+            else
+            {
+                for (int row = 0; row < batch.Rows; row++)
+                    if (KeyLayout.Compare(_by, 0, here, row, there, 0) < 0)
+                        kept[count++] = row;
+            }
+            return count == batch.Rows ? batch : count == 0 ? null : batch.Gather(kept.AsSpan(0, count), _pool);
+        }
+
+        private ColumnData[] Columns(ColumnBatch batch) => Array.ConvertAll(_by, c => batch[c.Name]);
+
         public async ValueTask FinishAsync(SpillTable result, CancellationToken ct)
         {
+            _last?.Dispose();
+            _last = null;
             if (_runs.Count == 0)
             {
                 if (_rows > 0)
@@ -221,62 +232,148 @@ internal sealed class SortNode : OperatorNode
                 Write(order, ct);
         }
 
-        /// <summary>The rows in order, as many of them as are wanted.</summary>
-        private Entry[] Sorted(CancellationToken ct)
+        /// <summary>Where the rows are, in order, as many of them as are wanted.</summary>
+        private Pick[] Sorted(CancellationToken ct)
         {
-            var entries = new Entry[_rows];
+            var layout = new KeyLayout(_by, _stats);
+            return layout.Words switch
+            {
+                1 => Sorted<Record1>(layout, ct),
+                2 => Sorted<Record2>(layout, ct),
+                3 => Sorted<Record3>(layout, ct),
+                _ => Sorted<Record4>(layout, ct)
+            };
+        }
+
+        private Pick[] Sorted<T>(KeyLayout layout, CancellationToken ct) where T : unmanaged, ISortRecord
+        {
+            var records = GC.AllocateUninitializedArray<T>(_rows);
+            // Keys are made by several threads, each for some rows of a batch.
+            var stretches = new List<(int Batch, int First, int Rows, int At)>();
             int at = 0;
-            Span<byte> first = stackalloc byte[16];
-            for (int b = 0; b < _keys.Count; b++)
-            {
-                var keys = _keys[b];
-                for (int row = 0; row < _batches[b].Rows; row++)
+            for (int b = 0; b < _batches.Count; b++)
+                for (int first = 0; first < _batches[b].Rows; first += Stretch)
                 {
-                    var key = keys[row];
-                    first.Clear();
-                    key[..Math.Min(key.Length, 16)].CopyTo(first);
-                    entries[at++] = new(
-                        BinaryPrimitives.ReadUInt64BigEndian(first), BinaryPrimitives.ReadUInt64BigEndian(first[8..]), b, row);
+                    int some = Math.Min(Stretch, _batches[b].Rows - first);
+                    stretches.Add((b, first, some, at));
+                    at += some;
                 }
-            }
-
-            var compare = new ByKey([.. _keys]);
-            int parts = Math.Clamp(entries.Length / 16_384, 1, Environment.ProcessorCount);
-            var starts = new int[parts + 1];
-            for (int p = 0; p <= parts; p++)
-                starts[p] = (int)((long)entries.Length * p / parts);
             var options = new ParallelOptions { CancellationToken = ct };
-            Parallel.For(0, parts, options, p => entries.AsSpan(starts[p]..starts[p + 1]).Sort(compare));
-
-            var from = entries;
-            var to = parts > 1 ? new Entry[entries.Length] : entries;
-            for (int width = 1; width < parts; width *= 2)
+            Parallel.For(0, stretches.Count, options, s =>
             {
-                Parallel.For(0, (parts + 2 * width - 1) / (2 * width), options, pair =>
-                {
-                    int low = starts[pair * 2 * width], middle = starts[Math.Min(parts, pair * 2 * width + width)],
-                        high = starts[Math.Min(parts, pair * 2 * width + 2 * width)];
-                    int left = low, right = middle;
-                    for (int i = low; i < high; i++)
-                        to[i] = right >= high || left < middle && compare.Compare(from[left], from[right]) < 0
-                            ? from[left++] : from[right++];
-                });
-                (from, to) = (to, from);
+                var (batch, first, rows, place) = stretches[s];
+                Encode(layout, _batches[batch], first, rows, records.AsSpan(place, rows), batch);
+            });
+
+            var other = GC.AllocateUninitializedArray<T>(_rows);
+            Order(records, other, 0, _rows, layout, [.. _batches.Select(Columns)], _limit, 0, ct);
+            var order = new Pick[(int)Math.Min(_rows, _limit)];
+            Places<T>(records, order);
+            return order;
+        }
+
+        private void Encode<T>(KeyLayout layout, ColumnBatch batch, int first, int rows, Span<T> records, int number)
+            where T : unmanaged, ISortRecord
+        {
+            int stride = T.Words + 1;
+            records.Clear();
+            var words = MemoryMarshal.Cast<T, ulong>(records);
+            layout.Encode(Columns(batch), first, rows, words, stride);
+            for (int row = 0; row < rows; row++)
+                words[row * stride + T.Words] = (ulong)number << 32 | (uint)(first + row);
+        }
+
+        private static void Places<T>(ReadOnlySpan<T> records, Span<Pick> into) where T : unmanaged, ISortRecord
+        {
+            var words = MemoryMarshal.Cast<T, ulong>(records);
+            for (int i = 0; i < into.Length; i++)
+            {
+                ulong place = words[i * (T.Words + 1) + T.Words];
+                into[i] = new((int)(place >> 32), (int)(uint)place);
             }
-            return from.Length > _limit ? from[..(int)_limit] : from;
+        }
+
+        // Sorts records by their words. Where the words do not hold the whole keys, rows of equal words are sorted on:
+        // a large number of them by new words made from what these rows alone hold, such as the part of a text past what
+        // they all begin with, and a few by comparing them.
+        private void Order<T>(T[] records, T[] other, int low, int count, KeyLayout layout, List<ColumnData[]> columns,
+            long limit, int depth, CancellationToken ct) where T : unmanaged, ISortRecord
+        {
+            RecordSort<T>.Sort(records, other, low, count, limit, ct);
+            if (layout.Exact)
+                return;
+            var equal = new List<(int Low, int Count)>();
+            for (int first = low, i = low + 1; i <= low + count && first < limit; i++)
+                if (i == low + count || RecordSort<T>.Compare(records[first], records[i], null) != 0)
+                {
+                    if (i - first > 1)
+                        equal.Add((first, i - first));
+                    first = i;
+                }
+            TieBreak tie = (left, right) => KeyLayout.Compare(_by, layout.From,
+                columns[(int)(left >> 32)], (int)(uint)left, columns[(int)(right >> 32)], (int)(uint)right);
+            // New words are made a few times at most: rows that they do not part are compared.
+            bool Again((int Low, int Count) range) => range.Count >= MakeAgain && depth < 6;
+            Parallel.ForEach(equal.Where(range => !Again(range)), new ParallelOptions { CancellationToken = ct },
+                range => RecordSort<T>.Settle(records, other, range.Low, range.Count, tie, ct));
+            foreach (var (first, some) in equal.Where(Again))
+            {
+                var next = Rekey(records, first, some, layout.From, columns, ct);
+                Order(records, other, first, some, next, columns, limit, depth + 1, ct);
+            }
+        }
+
+        // Makes the words of some records again, from the stats of their own rows.
+        private KeyLayout Rekey<T>(T[] records, int low, int count, int from, List<ColumnData[]> columns,
+            CancellationToken ct) where T : unmanaged, ISortRecord
+        {
+            const int Stride = 1 << 14;
+            int stride = T.Words + 1, parts = (count + Stride - 1) / Stride;
+            var options = new ParallelOptions { CancellationToken = ct };
+            var seen = new KeyStats[parts][];
+            Parallel.For(0, parts, options, p =>
+            {
+                var stats = NewStats();
+                var words = MemoryMarshal.Cast<T, ulong>(records.AsSpan(low + p * Stride, Math.Min(Stride, count - p * Stride)));
+                for (int at = T.Words; at < words.Length; at += stride)
+                    for (int c = from; c < _by.Length; c++)
+                        stats[c].Add(columns[(int)(words[at] >> 32)][c], (int)(uint)words[at], 1);
+                seen[p] = stats;
+            });
+            var all = NewStats();
+            foreach (var stats in seen)
+                for (int c = from; c < _by.Length; c++)
+                    all[c].Add(stats[c]);
+            var layout = new KeyLayout(_by, all, from, T.Words);
+            Parallel.For(0, parts, options, p =>
+            {
+                var words = MemoryMarshal.Cast<T, ulong>(records.AsSpan(low + p * Stride, Math.Min(Stride, count - p * Stride)));
+                for (int at = 0; at < words.Length; at += stride)
+                {
+                    ulong place = words[at + T.Words];
+                    var key = words.Slice(at, T.Words);
+                    key.Clear();
+                    layout.Encode(columns[(int)(place >> 32)], (int)(uint)place, 1, key, stride);
+                }
+            });
+            return layout;
         }
 
         /// <summary>Puts the rows of an order into blocks of a table.</summary>
-        private void Emit(Entry[] order, SpillTable into, int blockRows, CancellationToken ct, bool spill = false)
+        private void Emit(Pick[] order, SpillTable into, int blockRows, CancellationToken ct, bool spill = false)
         {
-            var starts = new long[_batches.Count];
-            for (int b = 1; b < starts.Length; b++)
-                starts[b] = starts[b - 1] + _batches[b - 1].Rows;
-            // Several blocks are gathered at once where there is room for them, and added in their order.
-            long blockBytes = (long)((double)_bytes / Math.Max(_rows, 1) * blockRows) + 1;
-            int atOnce = (int)Math.Clamp((_pool.Budget - _pool.Used) / 4 / blockBytes, 1, Environment.ProcessorCount);
-            var made = new ColumnBatch?[atOnce];
+            var rows = new ColumnBatch.Gatherer(_batches);
             int blocks = (int)((order.Length + (long)blockRows - 1) / blockRows);
+            long blockBytes = (long)((double)_bytes / Math.Max(_rows, 1) * blockRows) + 1;
+            Gather(rows, order, 0, blocks, blockRows, blockBytes, 0, into, spill, ct);
+        }
+
+        // Several blocks are gathered at once where there is room for them, and added in their order.
+        private void Gather(ColumnBatch.Gatherer rows, Pick[] order, int start, int blocks, int blockRows, long blockBytes,
+            long sequence, SpillTable into, bool spill, CancellationToken ct)
+        {
+            int atOnce = (int)Math.Clamp((_pool.Budget - _pool.Used) / 4 / blockBytes, 1, 16 * Environment.ProcessorCount);
+            var made = new ColumnBatch?[atOnce];
             try
             {
                 for (int first = 0; first < blocks; first += atOnce)
@@ -286,7 +383,7 @@ internal sealed class SortNode : OperatorNode
                     if (some == 1)
                         Make(0);
                     else
-                        Parallel.For(0, some, Make);
+                        Parallelism.InBlocks(some, Make);
                     for (int i = 0; i < some; i++)
                     {
                         var block = made[i]!;
@@ -298,11 +395,9 @@ internal sealed class SortNode : OperatorNode
 
                     void Make(int i)
                     {
-                        int from = (first + i) * blockRows;
-                        var places = new long[Math.Min(blockRows, order.Length - from)];
-                        for (int row = 0; row < places.Length; row++)
-                            places[row] = starts[order[from + row].Batch] + order[from + row].Row;
-                        made[i] = ColumnBatch.Gather(_batches, places, first + i, _pool);
+                        int from = start + (first + i) * blockRows;
+                        made[i] = rows.Gather(order.AsSpan(from, Math.Min(blockRows, order.Length - from)),
+                            sequence + first + i, _pool);
                     }
                 }
             }
@@ -313,38 +408,45 @@ internal sealed class SortNode : OperatorNode
             }
         }
 
-        private void Compact(Entry[] order)
+        private void Compact(Pick[] order)
         {
-            var starts = new long[_batches.Count];
-            for (int b = 1; b < starts.Length; b++)
-                starts[b] = starts[b - 1] + _batches[b - 1].Rows;
-            var places = new long[order.Length];
-            for (int i = 0; i < places.Length; i++)
-                places[i] = starts[order[i].Batch] + order[i].Row;
-            var kept = ColumnBatch.Gather(_batches, places, pool: _pool);
+            var kept = new ColumnBatch.Gatherer(_batches).Gather(order, 0, _pool);
             Clear();
             _batches.Add(kept);
-            var keys = new BatchKeys(kept, _by, _pool);
-            _keys.Add(keys);
             _rows = kept.Rows;
+            // No later row can be wanted that does not come before this one.
+            if (kept.Rows == _limit)
+                Last(kept, kept.Rows - 1);
 
             var blocks = new HashSet<Block>();
             for (int c = 0; c < kept.Schema.Count; c++)
                 kept[c].PoolMemory(blocks);
-            long other = keys.Size + _rows * 48L;
-            _bytes = blocks.Sum(b => (long)b.Size) + other;
-            _memory.TryGrow(other);
+            _records = SortBytes() * _rows;
+            _bytes = blocks.Sum(b => (long)b.Size) + _records;
+            _memory.TryGrow(_records);
         }
 
-        // Blocks of a run are small where rows are wide, because a merge holds one of each run.
-        private long BlockBytes => Math.Clamp(_share / 64, 1 << 14, 1 << 21);
+        private void Last(ColumnBatch batch, int row)
+        {
+            var last = batch.Gather([row], _pool);
+            _last?.Dispose();
+            _last = last;
+        }
 
-        private void Write(Entry[] order, CancellationToken ct)
+        // Blocks of a run are small where rows are wide, because a merge holds some of each run.
+        private long BlockBytes => Math.Clamp(_share / 128, 1 << 14, 1 << 21);
+
+        private void Write(Pick[] order, CancellationToken ct)
         {
             var run = new SpillTable(_schema, pool: _pool);
             _runs.Add(run);
             int blockRows = (int)Math.Clamp(BlockBytes * _rows / Math.Max(_bytes, 1), 1, BlockRows);
+            _rowBytes = Math.Max(_rowBytes, _bytes / Math.Max(_rows, 1));
             Emit(order, run, blockRows, ct, spill: true);
+            if (order.Length == _limit)
+                Last(_batches[order[^1].Source], order[^1].Row);
+            for (int c = 0; c < _by.Length; c++)
+                _written[c].Add(_stats[c]);
             Clear();
         }
 
@@ -353,15 +455,14 @@ internal sealed class SortNode : OperatorNode
             foreach (var batch in _batches)
                 batch.Dispose();
             _batches.Clear();
-            _keys.Clear();
             _memory.Dispose();
-            (_rows, _bytes) = (0, 0);
+            (_rows, _bytes, _records) = (0, 0, 0);
         }
 
         /// <summary>Merges neighbouring runs until few enough are left to be merged into the result.</summary>
         private async ValueTask MergeAsync(SpillTable result, CancellationToken ct)
         {
-            // A block of each run and its keys, and as much again for those that wait to be gathered.
+            // Blocks of each run and their keys, and as much again for those that wait to be gathered.
             int most = (int)Math.Clamp(_share / (4 * BlockBytes), 2, 128);
             while (_runs.Count > most)
             {
@@ -388,149 +489,244 @@ internal sealed class SortNode : OperatorNode
             await MergeAsync(_runs, result, final: true, ct).ConfigureAwait(false);
         }
 
-        private sealed class Cursor(SpillTable run, int number)
+        private ValueTask MergeAsync(List<SpillTable> runs, SpillTable into, bool final, CancellationToken ct)
+        {
+            var layout = new KeyLayout(_by, _written);
+            return layout.Words switch
+            {
+                1 => MergeAsync<Record1>(layout, runs, into, final, ct),
+                2 => MergeAsync<Record2>(layout, runs, into, final, ct),
+                3 => MergeAsync<Record3>(layout, runs, into, final, ct),
+                _ => MergeAsync<Record4>(layout, runs, into, final, ct)
+            };
+        }
+
+        /// <summary>A block of a run that is in memory, with its keys.</summary>
+        private sealed class Loaded<T>
+        {
+            public required ColumnBatch Batch;
+            public required T[] Records;
+            public int Next;                            // the first row that is not given yet
+        }
+
+        private sealed class Cursor<T>(SpillTable run)
         {
             public SpillTable Run => run;
-            public int Number => number;
-            public int Block = -1, Row, Slot;
-            public ColumnBatch? Batch;
-            public ColumnData? Keys;
+            public int Block;                           // the next one to load
+            public readonly List<Loaded<T>> Held = [];
         }
 
-        // Of equal keys, the earlier run comes first, whose rows arrived first.
-        private sealed class ByHead : IComparer<Cursor>
-        {
-            public int Compare(Cursor? x, Cursor? y)
-            {
-                int order = x!.Keys!.Utf8(x.Row).SequenceCompareTo(y!.Keys!.Utf8(y.Row));
-                return order != 0 ? order : x.Number.CompareTo(y.Number);
-            }
-        }
-
-        private async ValueTask MergeAsync(List<SpillTable> runs, SpillTable into, bool final, CancellationToken ct)
+        // The runs are merged many rows at a time. The rows that can go out are those that come no later than the last
+        // loaded row of any run that has more on disk: no row that is still to be loaded comes before them. They are put
+        // together in the order of their runs and sorted as rows in memory are, which leaves equal ones in that order.
+        private async ValueTask MergeAsync<T>(KeyLayout layout, List<SpillTable> runs, SpillTable into, bool final,
+            CancellationToken ct) where T : unmanaged, ISortRecord
         {
             int[] columns = [.. Enumerable.Range(0, _schema.Count)];
-            var held = new List<ColumnBatch>();         // the batches that the rows of the next block are in
-            var starts = new List<long>();
-            var done = new List<ColumnBatch>();         // of these, those that are read through
+            var cursors = runs.Select(run => new Cursor<T>(run)).ToArray();
+            var held = new List<ColumnBatch>();         // the batches that the rows of this step are in
             var pieces = new List<ColumnBatch>();       // rows of the next block that are gathered already
+            var work = Array.Empty<T>();
+            var other = Array.Empty<T>();
             int gathered = 0;
-            var places = new List<long>(BlockRows);
-            var cursors = runs.Select((run, i) => new Cursor(run, i)).ToArray();
-            var heap = new PriorityQueue<Cursor, Cursor>(new ByHead());
-            long wanted = _limit;
-            int block = 0;
+            long wanted = _limit, sequence = 0;
             // Runs that are merged on the way keep small blocks; the result has blocks of one size.
             int blockRows = BlockRows;
             if (!final)
                 blockRows = Math.Max(1, cursors.Max(c => c.Run.BlockCount > 1 ? (int)c.Run.BlockStart(1) : BlockRows));
+            // How many blocks of each run are held, so that a step has rows for several threads where there is room.
+            int ahead = (int)Math.Clamp(_share / (4 * BlockBytes * runs.Count), 1, 8);
+            using var keys = _pool.Reserve();
+            keys.TryGrow((long)ahead * runs.Count * cursors.Max(c => c.Run.BlockCount > 1 ? (int)c.Run.BlockStart(1) : BlockRows)
+                * 3 * Unsafe.SizeOf<T>());
+            var heldColumns = new List<ColumnData[]>();
 
             try
             {
-                foreach (var cursor in cursors)
-                    if (await Load(cursor).ConfigureAwait(false))
-                        heap.Enqueue(cursor, cursor);
-
-                while (wanted > 0 && heap.Count > 0)
+                while (wanted > 0)
                 {
-                    var cursor = heap.Peek();
-                    places.Add(starts[cursor.Slot] + cursor.Row);
-                    wanted--;
-                    // Taken out and put back, since its place in the heap is what it stands on now.
-                    heap.Dequeue();
-                    if (++cursor.Row < cursor.Batch!.Rows || await Load(cursor).ConfigureAwait(false))
-                        heap.Enqueue(cursor, cursor);
-                    if (gathered + places.Count == blockRows)
-                        Flush();
-                    // Batches that are read through are let go of, however small they are next to the next block.
-                    else if (done.Count >= cursors.Length)
-                        Piece();
+                    ct.ThrowIfCancellationRequested();
+                    await LoadAsync().ConfigureAwait(false);
+
+                    // The earliest of the last loaded rows of the runs that go on.
+                    Loaded<T>? bound = null;
+                    int boundRun = 0;
+                    for (int r = 0; r < cursors.Length; r++)
+                        if (cursors[r].Block < cursors[r].Run.BlockCount)
+                        {
+                            var end = cursors[r].Held[^1];
+                            if (bound is null || Compare(end, end.Records.Length - 1, bound) < 0)
+                                (bound, boundRun) = (end, r);
+                        }
+
+                    held.Clear();
+                    heldColumns.Clear();
+                    int count = 0;
+                    for (int r = 0; r < cursors.Length; r++)
+                        foreach (var block in cursors[r].Held)
+                        {
+                            // Rows equal to the bound go out for the runs up to its own, whose rows arrived earlier.
+                            int low = block.Next, high = block.Records.Length;
+                            if (bound is not null)
+                                while (low < high)
+                                {
+                                    int middle = (low + high) >>> 1;
+                                    int order = Compare(block, middle, bound);
+                                    if (order < 0 || order == 0 && r <= boundRun)
+                                        low = middle + 1;
+                                    else
+                                        high = middle;
+                                }
+                            else
+                                low = high;
+                            int some = low - block.Next;
+                            if (some > 0)
+                            {
+                                if (count + some > work.Length)
+                                    Array.Resize(ref work, Math.Max(count + some, work.Length * 2));
+                                block.Records.AsSpan(block.Next, some).CopyTo(work.AsSpan(count));
+                                var words = MemoryMarshal.Cast<T, ulong>(work.AsSpan(count, some));
+                                for (int i = 0; i < some; i++)
+                                    words[i * (T.Words + 1) + T.Words] = (ulong)held.Count << 32 | (uint)(block.Next + i);
+                                held.Add(block.Batch);
+                                heldColumns.Add(Columns(block.Batch));
+                                count += some;
+                                block.Next = low;
+                            }
+                            if (low < block.Records.Length)
+                                break;
+                        }
+                    if (count == 0)
+                        break;
+
+                    if (other.Length < work.Length)
+                        other = new T[work.Length];
+                    Order(work, other, 0, count, layout, heldColumns, wanted, 0, ct);
+                    var step = new Pick[(int)Math.Min(count, wanted)];
+                    Places<T>(work, step);
+                    wanted -= step.Length;
+                    Give(step);
+
+                    foreach (var cursor in cursors)
+                        while (cursor.Held.Count > 0 && cursor.Held[0].Next == cursor.Held[0].Records.Length)
+                        {
+                            cursor.Held[0].Batch.Dispose();
+                            cursor.Held.RemoveAt(0);
+                        }
                 }
                 Flush();
             }
             finally
             {
-                foreach (var batch in done.Concat(pieces))
+                foreach (var batch in pieces)
                     batch.Dispose();
                 foreach (var cursor in cursors)
-                {
-                    cursor.Batch?.Dispose();
-                    cursor.Keys?.Dispose();
-                }
+                    foreach (var block in cursor.Held)
+                        block.Batch.Dispose();
             }
 
-            // The next block of a run, or false at its end.
-            async ValueTask<bool> Load(Cursor cursor)
+            int Compare(Loaded<T> block, int row, Loaded<T> bound)
             {
-                ct.ThrowIfCancellationRequested();
-                if (cursor.Batch is { } old)
-                {
-                    done.Add(old);
-                    cursor.Batch = null;
-                    cursor.Keys!.Dispose();
-                    cursor.Keys = null;
-                }
-                if (++cursor.Block >= cursor.Run.BlockCount)
-                    return false;
-                cursor.Batch = await cursor.Run.ReadBlockAsync(cursor.Block, columns, [], _pool, ct).ConfigureAwait(false);
-                cursor.Keys = Keys.SortKeys([.. _by.Select(c => (cursor.Batch[c.Name], c.Descending))], _pool);
-                cursor.Row = 0;
-                Hold(cursor);
-                return true;
+                int order = RecordSort<T>.Compare(block.Records[row], bound.Records[^1], null);
+                return order != 0 || layout.Exact ? order
+                    : KeyLayout.Compare(_by, layout.From, Columns(block.Batch), row, Columns(bound.Batch), bound.Records.Length - 1);
             }
 
-            void Hold(Cursor cursor)
+            // Fills up the runs that are half read or more, several blocks at once.
+            async ValueTask LoadAsync()
             {
-                cursor.Slot = held.Count;
-                starts.Add(held.Count == 0 ? 0 : starts[^1] + held[^1].Rows);
-                held.Add(cursor.Batch!);
+                var loads = new List<(Cursor<T> Cursor, int Block)>();
+                foreach (var cursor in cursors)
+                    if (cursor.Held.Count <= ahead / 2)
+                        for (int i = cursor.Held.Count; i < ahead && cursor.Block < cursor.Run.BlockCount; i++)
+                            loads.Add((cursor, cursor.Block++));
+                if (loads.Count == 0)
+                    return;
+                var made = new Loaded<T>?[loads.Count];
+                try
+                {
+                    if (loads.Count == 1)
+                        made[0] = await OneAsync(loads[0]).ConfigureAwait(false);
+                    else
+                        await Parallel.ForAsync(0, loads.Count, ct,
+                            async (i, _) => made[i] = await OneAsync(loads[i]).ConfigureAwait(false)).ConfigureAwait(false);
+                }
+                catch
+                {
+                    foreach (var block in made)
+                        block?.Batch.Dispose();
+                    throw;
+                }
+                for (int i = 0; i < made.Length; i++)
+                    loads[i].Cursor.Held.Add(made[i]!);
+            }
+
+            async ValueTask<Loaded<T>> OneAsync((Cursor<T> Cursor, int Block) load)
+            {
+                var batch = await load.Cursor.Run.ReadBlockAsync(load.Block, columns, [], _pool, ct).ConfigureAwait(false);
+                var records = GC.AllocateUninitializedArray<T>(batch.Rows);
+                Encode<T>(layout, batch, 0, batch.Rows, records, 0);
+                return new() { Batch = batch, Records = records };
+            }
+
+            // The rows of a step go into blocks; what does not fill one is gathered now, since its batches are let go of.
+            void Give(Pick[] step)
+            {
+                var rows = new ColumnBatch.Gatherer(held);
+                int at = 0;
+                if (gathered > 0)
+                {
+                    at = Math.Min(blockRows - gathered, step.Length);
+                    Piece(rows, step.AsSpan(0, at));
+                    if (gathered == blockRows)
+                        Flush();
+                }
+                int whole = (step.Length - at) / blockRows;
+                if (whole > 0)
+                {
+                    Gather(rows, step, at, whole, blockRows, _rowBytes * blockRows, sequence, into, true, ct);
+                    sequence += whole;
+                    at += whole * blockRows;
+                }
+                if (at < step.Length)
+                    Piece(rows, step.AsSpan(at));
+            }
+
+            void Piece(ColumnBatch.Gatherer rows, ReadOnlySpan<Pick> picks)
+            {
+                pieces.Add(rows.Gather(picks, sequence, _pool));
+                gathered += picks.Length;
             }
 
             void Flush()
             {
-                Piece();
                 if (pieces.Count == 0)
                     return;
-                ColumnBatch whole;
+                ColumnBatch block;
                 if (pieces.Count == 1)
-                    whole = pieces[0];
+                    block = pieces[0];
                 else
                 {
-                    var all = new long[gathered];
-                    for (int i = 0; i < all.Length; i++)
-                        all[i] = i;
-                    whole = ColumnBatch.Gather(pieces, all, block, _pool);
+                    var all = new Pick[gathered];
+                    int at = 0;
+                    for (int p = 0; p < pieces.Count; p++)
+                        for (int row = 0; row < pieces[p].Rows; row++)
+                            all[at++] = new(p, row);
+                    block = new ColumnBatch.Gatherer(pieces).Gather(all, sequence, _pool);
                     foreach (var piece in pieces)
                         piece.Dispose();
                 }
                 pieces.Clear();
                 gathered = 0;
-                block++;
-                into.Add(whole);
+                sequence++;
+                into.Add(block);
                 into.Spill();
-            }
-
-            void Piece()
-            {
-                if (places.Count > 0)
-                {
-                    pieces.Add(ColumnBatch.Gather(held, CollectionsMarshal.AsSpan(places), block, _pool));
-                    gathered += places.Count;
-                    places.Clear();
-                }
-                foreach (var batch in done)
-                    batch.Dispose();
-                done.Clear();
-                held.Clear();
-                starts.Clear();
-                foreach (var cursor in cursors)
-                    if (cursor.Batch is not null)
-                        Hold(cursor);
             }
         }
 
         public void Dispose()
         {
+            _last?.Dispose();
             Clear();
             foreach (var run in _runs)
                 run.Dispose();

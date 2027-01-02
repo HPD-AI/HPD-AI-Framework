@@ -33,12 +33,15 @@ public sealed partial class ColumnData
         var result = new ColumnData(type, picks.Length);
         try
         {
-            using (var valid = new BitBuilder(pool))
-            {
+            // Where no source can miss a value and no row is left out, there are no bits to make.
+            bool whole = true;
+            foreach (var source in sources)
+                whole &= source._validity is null;
+            if (whole)
                 foreach (var pick in picks)
-                    valid.Add(pick.Row >= 0 && !sources[pick.Source].IsMissing(pick.Row));
-                result._validity = valid.Take();
-            }
+                    whole &= pick.Row >= 0;
+            if (!whole)
+                result._validity = GatherValidity(sources, picks, pool);
 
             switch (type.Kind)
             {
@@ -87,9 +90,30 @@ public sealed partial class ColumnData
         int width = Type.Kind == DataKind.Vector ? Type.Element!.ByteWidth * Type.Size : Type.ByteWidth;
         _values = pool.Rent((long)width * picks.Length);
         var to = _values.Span<byte>();
-        for (int i = 0; i < picks.Length; i++)
-            if (picks[i].Row >= 0)
-                sources[picks[i].Source].FixedBytes(picks[i].Row).CopyTo(to[(i * width)..]);
+        // The widths of single numbers are moved as one value, since a gather of many rows spends its time here.
+        switch (width)
+        {
+            case 1:
+                Move<byte>(sources, picks, to);
+                break;
+            case 2:
+                Move<ushort>(sources, picks, to);
+                break;
+            case 4:
+                Move<uint>(sources, picks, to);
+                break;
+            case 8:
+                Move<ulong>(sources, picks, to);
+                break;
+            case 16:
+                Move<UInt128>(sources, picks, to);
+                break;
+            default:
+                for (int i = 0; i < picks.Length; i++)
+                    if (picks[i].Row >= 0)
+                        sources[picks[i].Source].FixedBytes(picks[i].Row).CopyTo(to[(i * width)..]);
+                break;
+        }
         if (Type.Kind != DataKind.Vector)
             return;
         using var valid = new BitBuilder(pool);
@@ -111,6 +135,52 @@ public sealed partial class ColumnData
         _elementValidity = valid.Take();
     }
 
+    // The bits of the rows, or null where each of them is there.
+    private static Block? GatherValidity(ColumnData[] sources, ReadOnlySpan<Pick> picks, BatchPool pool)
+    {
+        var block = pool.Rent((picks.Length + 7) / 8);
+        var bits = block.Bytes;
+        bool missing = false;
+        Block? seen = null;
+        ReadOnlySpan<byte> there = default;
+        for (int i = 0; i < picks.Length; i++)
+        {
+            var (s, row) = picks[i];
+            var from = row >= 0 ? sources[s]._validity : null;
+            if (from is not null && !ReferenceEquals(from, seen))
+                there = (seen = from).Bytes;
+            if (row >= 0 && (from is null || Validity.GetBit(there, sources[s]._offset + row)))
+                bits[i >> 3] |= (byte)(1 << (i & 7));
+            else
+                missing = true;
+        }
+        if (missing)
+            return block;
+        block.Release();
+        return null;
+    }
+
+    private static void Move<T>(ColumnData[] sources, ReadOnlySpan<Pick> picks, Span<byte> into) where T : unmanaged
+    {
+        var to = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, T>(into);
+        // Slices of one column share its memory, which is then looked up once.
+        Block? block = null;
+        ReadOnlySpan<T> from = default;
+        for (int i = 0; i < picks.Length; i++)
+        {
+            var (s, row) = picks[i];
+            if (row < 0)
+                continue;
+            var source = sources[s];
+            if (!ReferenceEquals(source._values, block))
+            {
+                block = source._values!;
+                from = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, T>(block.Bytes);
+            }
+            to[i] = from[source._offset + row];
+        }
+    }
+
     // The bytes are not copied: the views are, and the buffers they point into are held once more.
     private void GatherText(ColumnData[] sources, ReadOnlySpan<Pick> picks, BatchPool pool)
     {
@@ -130,15 +200,19 @@ public sealed partial class ColumnData
         var held = new List<Block>();
         try
         {
+            Block? seen = null;
+            ReadOnlySpan<TextView> from = default;
             for (int i = 0; i < picks.Length; i++)
             {
                 var (s, row) = picks[i];
-                if (row < 0 || sources[s].IsMissing(row))
+                if (row < 0 || sources[s]._validity is not null && sources[s].IsMissing(row))
                     continue;
                 var source = sources[s];
                 if (source.Children.Length == 1)
                     (source, row) = (source.Children[0], source.Fixed<int>()[row]);
-                var view = source._values!.Span<TextView>()[source._offset + row];
+                if (!ReferenceEquals(source._values, seen))
+                    from = (seen = source._values!).Span<TextView>();
+                var view = from[source._offset + row];
                 if (!view.IsInline)
                 {
                     var block = source._data[view.Buffer];
