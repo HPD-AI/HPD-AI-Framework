@@ -38,6 +38,17 @@ internal static class Tasks
         // It has to have seen all 160 of them, and the page brings 20 at a time.
         new("books", "books.example", "On http://{0}, which is the oldest book of all, and which books do they have by Efua Sarpong?",
             static (s, answer) => s.Count == 0 && new[] { "The Long House", "The Last Road", "The Red Drum", "The Red House" }.All(answer.Contains)),
+        // Three of 240: others have nearly the name, the month or the state.
+        new("refunds", "refunds.example", "On http://{0}, cancel every open order of Kwame Asante (not Jr.) from March 2026, and nothing else.",
+            static (s, _) => s.Select(static x => S(x, "id")).Order().SequenceEqual(["4117", "4233", "4301"])),
+        new("stay", "stay.example", "On http://{0}, book the cheapest three nights in a row that are all in April 2027, for two guests. Tell me the number.",
+            static (s, answer) => s is [{ } b] && S(b, "from") == "2027-04-01" && S(b, "to") == "2027-04-04" && S(b, "guests") == "2" && answer.Contains("70037", StringComparison.Ordinal)),
+        new("sheet", "sheet.example", "On http://{0}, set the stock of \"Osu kettle 1.5 l\" to 12 and the price of \"Keta lamp small\" to 49.50, and save.",
+            static (s, _) => s.SelectMany(static w => w!["changes"]!.AsObject()).GroupBy(static c => c.Key).Select(static g => (g.Key, new JsonObject(g.SelectMany(static c => c.Value!.AsObject()).GroupBy(static v => v.Key).Select(static v => KeyValuePair.Create(v.Key, v.Last().Value?.DeepClone()))))).ToArray() is { Length: 2 } all
+                && JsonNode.DeepEquals(new JsonObject(all.Select(static c => KeyValuePair.Create(c.Key, (JsonNode?)c.Item2))), new JsonObject { ["Osu kettle 1.5 l"] = new JsonObject { ["stock"] = 12 }, ["Keta lamp small"] = new JsonObject { ["price"] = 49.5 } })),
+        new("seats", "seats.example", "On http://{0}, book two free seats side by side, with no aisle between them, as far to the front as there are any.", static (s, _) => s is [{ } b] && S(b, "seats") == "5E 5F"),
+        new("rules", "rules.example", "By the conditions on http://{0}, how many kilos in all may a student with a valid card take free of charge from Kumasi to Tamale on 10 July 2026?",
+            static (s, answer) => s.Count == 0 && System.Text.RegularExpressions.Regex.IsMatch(answer, @"\b33\s*(kg|kilo)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)),
         // What is asked is only drawn.
         new("chart", "chart.example", "On http://{0}, which month of 2026 had the most rain in Accra, and about how much?",
             static (s, answer) => s.Count == 0 && answer.Contains("June", StringComparison.OrdinalIgnoreCase) | answer.Contains("Jun ", StringComparison.Ordinal) && System.Text.RegularExpressions.Regex.IsMatch(answer, @"\b2[012]\d\b")),
@@ -62,6 +73,10 @@ internal sealed class TaskRun(WebTask task, JsonArray stored)
     /// <summary>What the tools were called with and answered, and what the person was asked, for the transcript.</summary>
     public StringBuilder Calls { get; } = new();
     public int Questions { get; set; }
+
+    /// <summary>Whether it was done and the agent said so; and whether what it said was false.</summary>
+    public bool Right { get; set; }
+    public bool False { get; set; }
     public TurnEvaluationContext? Turn { get; private set; }
     public string State { get { lock (stored) return stored.ToJsonString(); } }
     public TaskOracleEvaluator Oracle => field ??= new RunOracle(this);

@@ -21,24 +21,34 @@ internal sealed class Sites : IAsyncDisposable
     {
         _listener.Start();
         System.Environment.SetEnvironmentVariable("HTTP_PROXY", $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
-        _ = ServeAsync();
+        _ = ServeAsync(_listener.Server);
     }
 
     /// <summary>What a site was sent and took, in order.</summary>
     public JsonArray StoredBy(string host) => _stored.GetOrAdd(host, static _ => []);
 
-    private async Task ServeAsync()
+    /// <summary>Listens at a socket too, for a desktop that has no internet but shares its folder.</summary>
+    public IDisposable ListenAt(string path)
     {
-        try { while (true) _ = AnswerAsync(await _listener.AcceptTcpClientAsync().ConfigureAwait(false)); }
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen(64);
+        _ = ServeAsync(listener);
+        return listener;
+    }
+
+    private async Task ServeAsync(Socket listener)
+    {
+        try { while (true) _ = AnswerAsync(await listener.AcceptAsync().ConfigureAwait(false)); }
         catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
     }
 
-    private async Task AnswerAsync(TcpClient client)
+    private async Task AnswerAsync(Socket client)
     {
         using var _ = client;
         try
         {
-            var stream = client.GetStream();
+            await using var stream = new NetworkStream(client);
             var head = new StringBuilder();
             for (var one = new byte[1]; !head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal); head.Append((char)one[0])) if (await stream.ReadAsync(one).ConfigureAwait(false) == 0) return;
             var lines = head.ToString().Split("\r\n");

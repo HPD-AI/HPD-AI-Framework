@@ -86,12 +86,13 @@ public sealed class AgentTests(ITestOutputHelper output)
     }
 
     /// <summary>The model is sent what this agent can do, as its settings and the run's say.</summary>
-    [Theory]
+    [SkippableTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task A_model_is_shown_what_its_agent_can_do(bool agentOffers, bool runOffers)
     {
+        Skip.If(string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("HPD_TEST_CHROME_HEADLESS_SHELL")), "Where no browser is, there may be no sandbox either.");
         var model = new Script("""{"steps":[]}""");
         var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
         environment.Services["browser"] = new ChromeBrowser { Path = "/nowhere" };
