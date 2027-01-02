@@ -157,7 +157,7 @@ internal sealed class LinuxHomeLayer
                 ? (string[])["--overlay-src", home, "--overlay", ChangesIn(folder), WorkIn(folder), LayerIn(folder), "--", init, "--hold-home", LayerIn(folder)]
                 : ["--cap-add", "CAP_SYS_ADMIN", "--cap-add", "CAP_DAC_OVERRIDE", "--",
                     init, "--hold-home", home, ChangesIn(folder), WorkIn(folder), LayerIn(folder)],
-        ]);
+        ], forOwner: false);
         return new ProcessStartInfo(start.FileName, start.ArgumentList)
         {
             RedirectStandardInput = true,

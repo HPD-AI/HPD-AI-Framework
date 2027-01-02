@@ -396,7 +396,8 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         {
             FileName = _spec.Command.FileName,
             UseShellExecute = false,
-            RedirectStandardInput = _spec.Io.StandardInput.Kind is not ProcessInputKind.None,
+            // Also for one that gets none: it would have the application's own, and take what the user types there.
+            RedirectStandardInput = true,
             RedirectStandardOutput = _spec.Io.StandardOutput.Capture || _spec.Io.StandardOutput.Stream,
             RedirectStandardError = !_spec.Io.MergeStandardError && (_spec.Io.StandardError.Capture || _spec.Io.StandardError.Stream),
         };
@@ -665,7 +666,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         ? child.StandardInput
         : process.StartInfo.RedirectStandardInput ? process.StandardInput.BaseStream : null;
 
-    private async ValueTask StartPumpsAsync(Process process, CancellationToken cancellationToken)
+    private ValueTask StartPumpsAsync(Process process, CancellationToken cancellationToken)
     {
         _pump = Task.Run(async () =>
         {
@@ -681,14 +682,26 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
         }, CancellationToken.None);
         if (_spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
         {
-            Stream input = Stdin(process)!;
-            await input.WriteAsync(_spec.Io.StandardInput.InlineBytes, cancellationToken).ConfigureAwait(false);
-            input.Close();
+            _ = GiveInputAsync(Stdin(process)!, _spec.Io.StandardInput.InlineBytes);
         }
-        else if (OperatingSystem.IsWindows() && _restricted is { } child &&
-            _spec.Io.StandardInput.Kind == ProcessInputKind.None)
+        else if (_spec.Io.StandardInput.Kind == ProcessInputKind.None)
         {
-            child.StandardInput.Close();
+            Stdin(process)!.Close();
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Beside the wait for the program, which may end, or be ended by its time limit, before it has read all of it.</summary>
+    private static async Task GiveInputAsync(Stream input, ReadOnlyMemory<byte> bytes)
+    {
+        await Task.Yield(); // some pipes of Windows write on the thread that asks
+        try
+        {
+            await using (input.ConfigureAwait(false))
+                await input.WriteAsync(bytes).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException)
+        {
         }
     }
 
@@ -860,15 +873,7 @@ internal sealed class HostProcessInvocationHandle : IProcessInvocationHandle
                 TryKill(process);
         }
 
-        var outputDrainTimedOut = false;
-        try
-        {
-            await Task.WhenAll(stdout, stderr).WaitAsync(_spec.Policy.OutputDrainTimeout).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            outputDrainTimedOut = true;
-        }
+        bool outputDrainTimedOut = !await OutputDrain.WaitAsync(Task.WhenAll(stdout, stderr), _spec.Policy.OutputDrainTimeout).ConfigureAwait(false);
 
         var exitedAt = DateTimeOffset.UtcNow;
         _output.Writer.TryComplete();

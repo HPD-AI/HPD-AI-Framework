@@ -255,6 +255,19 @@ public sealed class MockPermissionHandler : IDisposable
         }
     }
 
+    /// <summary>
+    /// Waits until an event of this kind was captured. What is published during a run reaches its subscribers by itself, each kind in its own
+    /// time, and so perhaps only after the run has ended.
+    /// </summary>
+    public async Task WaitForEventAsync<TEvent>(Func<TEvent, bool>? which = null) where TEvent : AgentEvent
+    {
+        for (var waited = System.Diagnostics.Stopwatch.StartNew(); !CapturedEvents.OfType<TEvent>().Any(which ?? (static _ => true)); await Task.Delay(5))
+        {
+            if (waited.Elapsed > TimeSpan.FromSeconds(30))
+                throw new TimeoutException($"No {typeof(TEvent).Name} was captured.");
+        }
+    }
+
     public void Dispose()
     {
         _cts.Cancel();

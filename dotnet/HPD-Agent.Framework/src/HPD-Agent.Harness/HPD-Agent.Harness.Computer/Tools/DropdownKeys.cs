@@ -81,12 +81,6 @@ internal static class DropdownKeys
         return read.Values.Any(v => v.IsKnown && v.Value == option);
     }
 
-    private static async Task<bool> UntilAsync(Func<Task<bool>> done, Deadline deadline, CancellationToken ct)
-    {
-        for (var until = DateTime.UtcNow + Settle; ; await Task.Delay(30, ct).ConfigureAwait(false))
-        {
-            if (await done().ConfigureAwait(false)) return true;
-            if (DateTime.UtcNow > until || deadline.Expired) return false;
-        }
-    }
+    private static Task<bool> UntilAsync(Func<Task<bool>> done, Deadline deadline, CancellationToken ct) =>
+        Readback.UntilAsync(done, Settle, deadline, ct);
 }

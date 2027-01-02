@@ -898,17 +898,27 @@ internal sealed class DockerContainersProcessOperation :
         }
         if (Spec.Io.StandardInput.Kind == ProcessInputKind.InlineBytes)
         {
-            await process.StandardInput.BaseStream.WriteAsync(
-                    Spec.Io.StandardInput.InlineBytes,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            process.StandardInput.Close();
+            _ = GiveInputAsync(process.StandardInput.BaseStream, Spec.Io.StandardInput.InlineBytes);
         }
         else if (Spec.Io.StandardInput.Kind == ProcessInputKind.None)
         {
             process.StandardInput.Close();
         }
         _ = CompleteAsync(process, stdout, stderr);
+    }
+
+    /// <summary>Beside the wait for the program, which may end, or be ended by its time limit, before it has read all of it.</summary>
+    private static async Task GiveInputAsync(Stream input, ReadOnlyMemory<byte> bytes)
+    {
+        await Task.Yield();
+        try
+        {
+            await using (input.ConfigureAwait(false))
+                await input.WriteAsync(bytes).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException)
+        {
+        }
     }
 
     public async ValueTask WriteStdinAsync(

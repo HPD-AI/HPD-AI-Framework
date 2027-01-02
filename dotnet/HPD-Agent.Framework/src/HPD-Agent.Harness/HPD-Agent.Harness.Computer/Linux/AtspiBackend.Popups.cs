@@ -124,14 +124,8 @@ internal sealed partial class AtspiBackend
             : new Outcome(Delivery.DeliveredUnverified, ActionEffect.SuspectedNoop, Route, [], Hint: "The option does not read as selected; observe before retrying.");
     }
 
-    private static async Task<bool> UntilAsync(Func<Task<bool>> done, Deadline d, CancellationToken ct)
-    {
-        for (var until = DateTime.UtcNow + PopupSettle; ; await Task.Delay(30, ct).ConfigureAwait(false))
-        {
-            if (await done().ConfigureAwait(false)) return true;
-            if (DateTime.UtcNow > until || d.Expired) return false;
-        }
-    }
+    private static Task<bool> UntilAsync(Func<Task<bool>> done, Deadline d, CancellationToken ct) =>
+        Readback.UntilAsync(done, PopupSettle, d, ct);
 
     // AtspiScrollType (at-spi2-core atspi-constants.h).
     private const uint TopEdge = 2, BottomEdge = 3, LeftEdge = 4, RightEdge = 5;

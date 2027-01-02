@@ -19,7 +19,11 @@ internal sealed record SharedSandboxContainerDefinition
 /// <param name="Source">The folder on this machine.</param>
 /// <param name="Path">Where it is in the container.</param>
 /// <param name="Copied">Whether the container has a copy, which is written back when the container closes.</param>
-internal sealed record SharedSandboxFolder(string Source, string Path, bool ReadOnly, bool Copied);
+internal sealed record SharedSandboxFolder(string Source, string Path, bool ReadOnly, bool Copied)
+{
+    /// <summary>Where the folder without a name is.</summary>
+    public const string Default = "/workspace";
+}
 
 /// <summary>
 /// The container in which all sandboxes of an environment run. It starts with the first of them, and a new one replaces it when it has ended.
@@ -245,6 +249,10 @@ internal sealed class SharedSandboxContainer(DockerContainersProviderState state
 
         arguments.AddRange(DockerContainersExecutionUnitProvider.ResourceArguments(resources));
         arguments.AddRange([image, SandboxPrograms.Helper, "serve", SandboxPrograms.Socket]);
+        // What commands make belongs to this folder's owner and not to root, who is the machine's root. A copy is written back by the application.
+        var mounted = definition.Folders.Where(static folder => folder is { Copied: false, ReadOnly: false }).ToArray();
+        if ((mounted.FirstOrDefault(static folder => folder.Path == SharedSandboxFolder.Default) ?? mounted.FirstOrDefault()) is { } project)
+            arguments.Add(project.Path);
         // The image's own first program would run in front of the helper.
         arguments.InsertRange(1, ["--entrypoint", ""]);
         return await DockerAsync(arguments, Slow, cancellationToken).ConfigureAwait(false);

@@ -137,11 +137,11 @@ internal static class WindowOperations
         });
         var until = DateTimeOffset.UtcNow + (budget < deadline.Remaining ? budget : deadline.Remaining);
         WindowState? state = null;
-        while (true)
+        for (var tries = 0; ; tries++)
         {
             state = await windows.ReadAsync(window, deadline, ct).ConfigureAwait(false);
             if (Holds(system, request.Operation, request, state) is { } proven) return (proven, state);
-            if (DateTimeOffset.UtcNow >= until) return (null, state);
+            if (Readback.Over(until, tries) || deadline.Expired) return (null, state);
             await Task.Delay(Poll, ct).ConfigureAwait(false);
         }
     }
