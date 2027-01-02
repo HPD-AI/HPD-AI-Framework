@@ -72,6 +72,9 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
     /// </summary>
     protected abstract double AggregateScore(IReadOnlyList<ClaimVerdict> verdicts);
 
+    /// <summary>The score if every claim the judge gave no verdict on went the bad way; null when it gave one on each.</summary>
+    private protected virtual double? WorstCase(IReadOnlyList<ClaimVerdict> verdicts) => null;
+
     // ── Step 4: Reason generation (optional) ──────────────────────────────────
 
     /// <summary>
@@ -103,6 +106,9 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
         var metric = CreateMetric();
         var result = new EvaluationResult(metric);
 
+        if (HasNothingToJudge(result, additionalContext))
+            return result;
+
         if (chatConfiguration is null)
         {
             metric.AddDiagnostics(EvaluationDiagnostic.Error(
@@ -130,21 +136,30 @@ public abstract class HpdDecomposeVerifyEvaluatorBase : HpdEvaluatorBase
             metric.AddDiagnostics(EvaluationDiagnostic.Warning(
                 "ExtractClaims returned an empty list. Score set to 0."));
             metric.MarkAsHpdBuiltIn();
-            return result;
+            return Interpreted(result);
         }
 
         // Step 2 — verify each claim
         IReadOnlyList<ClaimVerdict> verdicts = await VerifyClaimsAsync(
             claims, additionalContext, judgeClient, cancellationToken).ConfigureAwait(false);
 
+        if (verdicts.Count == 0)
+        {
+            metric.MarkNotApplicable("There is nothing to check.");
+            return result;
+        }
+
         // Step 3 — deterministic aggregation
-        double score = verdicts.Count > 0 ? AggregateScore(verdicts) : 0.0;
-        metric.Value = Math.Round(score, 2, MidpointRounding.AwayFromZero);
+        double score = AggregateScore(verdicts);
+        // As it is: rounded, one contradiction among many claims would be none.
+        metric.Value = score;
+        if (WorstCase(verdicts) is { } worst)
+            metric.SetWorstCase(worst);
 
         // Step 4 — reason
         metric.Reason = BuildReason(verdicts, metric.Value ?? 0.0);
 
         metric.MarkAsHpdBuiltIn();
-        return result;
+        return Interpreted(result);
     }
 }

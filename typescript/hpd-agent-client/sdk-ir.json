@@ -1,8 +1,8 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:bf9587c8efc308c731991a2d7f34420b2df515805b29bbaf5ba9f61876551ab9",
-  "eventDigest": "fceb8842866e4b3b0361c699b9d230b01f7723e96cb1d9ac3db902e5e5f96184",
+  "sourceOpenApiSha256": "sha256:a132a98d6c66494701e429c979c1804ba5fea1fad2ea16cc599ead93ae55b0fa",
+  "eventDigest": "5d325545c740c63cf2107491c359a0bec9094aedab14f590d752eb11e9be2e5e",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
     "title": "HPD Agent API",
@@ -23494,6 +23494,15 @@
             }
           },
           {
+            "name": "evaluationOff",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
             "name": "eventId",
             "required": false,
             "type": {
@@ -23671,7 +23680,7 @@
         ],
         "objectModel": true,
         "annotations": {
-          "x-hpd-event-contract-digest": "62167ece8edcc92ab57fb9a362a672734011314aa9df9260989b355095f6c602",
+          "x-hpd-event-contract-digest": "4805bf1a43a69d888f8f458cb1bb60b042485adb5efb116c054e3f6cbcb292f4",
           "x-hpd-event-discriminator": "MESSAGE_TURN_STARTED",
           "x-hpd-event-durability": "Durable",
           "x-hpd-event-family": "turn",
@@ -181335,6 +181344,15 @@
               "kind": "reference",
               "nullable": true,
               "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__inputs_post_Response_202_application_json_result_anyOf_0_turnResult_started_place"
+            }
+          },
+          {
+            "name": "evaluationOff",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
             }
           },
           {

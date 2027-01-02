@@ -12,6 +12,7 @@ using HPD.Agent.Evaluations.Tests.Infrastructure;
 using HPD.Agent.Evaluations.Tests.Integration;
 using HPD.Agent.Middleware;
 using HPD.Agent.Providers;
+using HPD.Environment.Contracts;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using System.Runtime.CompilerServices;
@@ -314,7 +315,7 @@ public sealed class RunEvalsTests
         first.Messages.Should().ContainSingle()
             .Which.Text.Should().Be("hello");
         first.ModelResponse.Text.Should().Be("response to hello");
-        first.EvaluationResult.Metrics.Should().ContainKey("Output Contains");
+        first.EvaluationResult.Metrics.Should().ContainKey("output-contains");
         first.DatasetId.Should().Be("support-bench");
         first.DatasetVersion.Should().Be("2026.02");
         first.CaseId.Should().Be("case-001");
@@ -605,7 +606,7 @@ public sealed class RunEvalsTests
         report.Failures.Should().BeEmpty();
         report.Cases.Should().ContainSingle();
         report.Cases[0].EvaluatorFailures.Should().BeEmpty();
-        report.Cases[0].EvaluationResult.Metrics["Output Contains"]
+        report.Cases[0].EvaluationResult.Metrics["output-contains"]
             .Should().BeOfType<BooleanMetric>()
             .Which.Value.Should().BeTrue();
     }
@@ -641,10 +642,10 @@ public sealed class RunEvalsTests
         report.Failures.Should().BeEmpty();
         report.Cases.Should().ContainSingle();
         report.Cases[0].EvaluatorFailures.Should().BeEmpty();
-        report.Cases[0].EvaluationResult.Metrics["Tool Was Called"]
+        report.Cases[0].EvaluationResult.Metrics["tool-was-called:ReadFile"]
             .Should().BeOfType<BooleanMetric>()
             .Which.Value.Should().BeTrue();
-        report.Cases[0].EvaluationResult.Metrics["Tool Argument Matches"]
+        report.Cases[0].EvaluationResult.Metrics["tool-argument-matches:ReadFile.path"]
             .Should().BeOfType<BooleanMetric>()
             .Which.Value.Should().BeTrue();
 
@@ -720,7 +721,7 @@ public sealed class RunEvalsTests
             },
             experimentName: "structured-input");
 
-        report.PassRate("Output Contains").Should().Be(1.0);
+        report.PassRate("output-contains").Should().Be(1.0);
     }
 
     [Fact]
@@ -804,7 +805,7 @@ public sealed class RunEvalsTests
             new RunEvalsOptions<string> { PrepareCase = environments.MakeAsync, Repeat = 2 });
 
         report.Cases.Should().HaveCount(2);
-        report.PassRate("Oracle").Should().Be(1);
+        report.PassRate("oracle").Should().Be(1);
         environments.Log.Should().Equal("made 1", "judged 1", "cleaned 1", "made 2", "judged 2", "cleaned 2");
     }
 
@@ -825,7 +826,7 @@ public sealed class RunEvalsTests
                 TaskRetryPolicy = new ModelRetryConfig { MaxRetries = 1, RetryDelay = TimeSpan.Zero, MaxRetryDelay = TimeSpan.Zero },
             });
 
-        report.PassRate("Oracle").Should().Be(1);
+        report.PassRate("oracle").Should().Be(1);
         environments.Log.Should().Equal("made 1", "cleaned 1", "made 2", "judged 2", "cleaned 2");
     }
 
@@ -841,8 +842,9 @@ public sealed class RunEvalsTests
 
         agent.Configs.Should().BeEmpty();
         report.Cases.Should().BeEmpty();
-        report.Failures.Should().ContainSingle().Which.Kind.Should().Be(FailureKind.InfrastructureError);
-        report.Failures[0].ErrorMessage.Should().Contain("no display");
+        report.Failures.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.InfrastructureError);
+        report.Failures[0].Problem.Code.Should().Be(RunProblemCodes.PrepareCaseFailed);
+        report.Failures[0].Problem.Message.Should().Contain("no display");
         report.InfrastructureErrorRate.Should().Be(1);
         report.ToJson().Should().Contain("no display");
     }
@@ -871,6 +873,495 @@ public sealed class RunEvalsTests
         await FluentActions.Awaiting(() => RunEvals.ExecuteAsync(SingleCaseDataset("hello"), new RunEvalsOptions<string>()))
             .Should().ThrowAsync<ArgumentException>();
 
+    // ── The MustAlwaysPass gate ───────────────────────────────────────────────
+
+    private static Dataset<string> Cases(params EvalCase<string>[] cases) => new() { Cases = cases };
+
+    private static EvalCase<string> Named(string name, params IEvaluator[] evaluators) => new() { Name = name, Input = name, Evaluators = evaluators };
+
+    private sealed class ThrowingEvaluator : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Throws"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("broken check");
+    }
+
+    private sealed class FixedOracle(bool pass) : TaskOracleEvaluator
+    {
+        protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) =>
+            Task.FromResult(pass ? OracleResult.Pass() : OracleResult.Fail("wrong file"));
+    }
+
+    [Fact]
+    public async Task Gate_ACaseWhoseAgentFailed_CountsAsNotPassed()
+    {
+        var agent = new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("agent broke") };
+
+        var report = await RunEvals.ExecuteAsync(
+            await agent.BuildAsync(), Cases(Named("one"), Named("two")), [new OutputContainsEvaluator("response")]);
+
+        report.Cases.Should().HaveCount(2);
+        report.PassRate("output-contains").Should().Be(0.5);
+        report.Invoking(r => r.ThrowIfPolicyViolations()).Should().Throw<InvalidOperationException>()
+            .WithMessage("*output-contains*50.0%*agent broke*");
+    }
+
+    [Fact]
+    public async Task TwoChecksOfOneRun_NeedTwoNames()
+    {
+        var agent = await new CapturingAgent().BuildAsync();
+        IEvaluator first = new OutputContainsEvaluator("response"), second = new OutputContainsEvaluator("absent");
+
+        await FluentActions.Awaiting(() => RunEvals.ExecuteAsync(agent, Cases(Named("one", second)), [first]))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*'one'*'output-contains'*As*");
+
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one", second.As("says-absent"))), [first]);
+        (report.PassRate("output-contains"), report.PassRate("says-absent")).Should().Be((1, 0));
+        report.FormatPolicyViolations().Split('\n').Should().ContainSingle().Which.Should().Contain("says-absent");
+
+        // In different cases it is one check.
+        (await RunEvals.ExecuteAsync(agent, Cases(Named("one", first), Named("two", second)))).PassRate("output-contains").Should().Be(0.5);
+
+        var prepared = await RunEvals.ExecuteAsync(
+            agent, Cases(Named("one")), [first], new RunEvalsOptions<string> { PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Evaluators = [second] }) });
+        prepared.Failures.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.ConfigurationError);
+    }
+
+    [Fact]
+    public async Task Gate_CoversEvaluatorsOfCases()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            Cases(Named("one", new OutputContainsEvaluator("response")), Named("two", new OutputContainsEvaluator("absent"))));
+
+        report.FormatPolicyViolations().Should().Contain("output-contains").And.Contain("50.0%");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gate_CoversOraclesOfEnvironments(bool pass)
+    {
+        var agent = await new CapturingAgent().BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(Cases(Named("one")), new RunEvalsOptions<string>
+        {
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Agent = agent, Evaluators = [new FixedOracle(pass)] }),
+        });
+
+        report.HasPolicyViolations.Should().Be(!pass);
+    }
+
+    [Fact]
+    public async Task Gate_ATrackTrendOverride_NeverFailsIt()
+    {
+        var oracle = new FixedOracle(pass: false);
+
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one", oracle)),
+            options: new RunEvalsOptions<string> { EvaluatorPolicies = new Dictionary<IEvaluator, EvalPolicy> { [oracle] = EvalPolicy.TrackTrend } });
+
+        report.HasPolicyViolations.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Gate_AnEvaluatorThatThrows_DidNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new ThrowingEvaluator()]);
+
+        report.FormatPolicyViolations().Should().Contain("Throws").And.Contain("broken check");
+    }
+
+    [Fact]
+    public async Task Gate_ACaseEvaluatorThatNeverRan_DidNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one", new OutputContainsEvaluator("response"))),
+            options: new RunEvalsOptions<string> { PrepareCase = (_, _) => throw new IOException("no display") });
+
+        report.FormatPolicyViolations().Should().Contain("output-contains").And.Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task Gate_APassingCase_DoesNotHideTheEvaluatorOfALostOne()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            Cases(Named("lost", new OutputContainsEvaluator("absent")), Named("passes", new OutputContainsEvaluator("response"))),
+            options: new RunEvalsOptions<string>
+            {
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.FormatPolicyViolations().Should().Contain("output-contains").And.Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task Gate_AnEvaluatorOfSeveralCases_NeedsToJudgeOnlyOneOfThem()
+    {
+        var shared = new OutputContainsEvaluator("response");
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("lost", shared), Named("passes", shared)),
+            options: new RunEvalsOptions<string>
+            {
+                AllowedInfrastructureErrors = 0.5,
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.HasPolicyViolations.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task Gate_TheOracleOfAnEnvironment_IsNeededAlsoWhenTheProviderWasDown(int retries, bool violates)
+    {
+        var agent = await new CapturingAgent
+        {
+            FailuresBeforeSuccess = 1,
+            FailureFactory = () => new InvalidOperationException("HTTP 429 rate limit"),
+        }.BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(Cases(Named("one")), new RunEvalsOptions<string>
+        {
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Agent = agent, Evaluators = [new FixedOracle(pass: true)] }),
+            TaskRetryPolicy = new ModelRetryConfig { MaxRetries = retries, RetryDelay = TimeSpan.Zero, MaxRetryDelay = TimeSpan.Zero },
+        });
+
+        report.HasPolicyViolations.Should().Be(violates);
+    }
+
+    [Fact]
+    public async Task Gate_ABatchInWhichNoCaseRan_DoesNotPass()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            Cases(Named("one")), new RunEvalsOptions<string> { PrepareCase = (_, _) => throw new IOException("no display") });
+
+        report.FormatPolicyViolations().Should().Contain("1 of 1 runs were not tested: 1 prepare_case_failed").And.Contain("no display");
+    }
+
+    private static ModelRetryConfig Retry(int times) => new() { MaxRetries = times, RetryDelay = TimeSpan.Zero, MaxRetryDelay = TimeSpan.Zero };
+
+    private static async Task<EvaluationReport> RunThatThrows(Func<Exception> error, int failures = int.MaxValue, int retries = 0, bool ownAgent = true)
+    {
+        var agent = await new CapturingAgent { FailuresBeforeSuccess = failures, FailureFactory = error }.BuildAsync();
+        var options = new RunEvalsOptions<string>
+        {
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Agent = ownAgent ? agent : null }),
+            TaskRetryPolicy = Retry(retries),
+        };
+        return await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [new OutputContainsEvaluator("response")], options);
+    }
+
+    [Theory]
+    [InlineData(EnvironmentErrorCodes.StartFailed, RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.LimitNotEnforceable, RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.CompanionFailed, RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.ReconnectFailed, RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.DesktopInUse, RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.FolderInUse, RunOutcome.InfrastructureError)]
+    [InlineData("code_of_a_custom_environment", RunOutcome.InfrastructureError)]
+    [InlineData(EnvironmentErrorCodes.SettingsInvalid, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.FeatureMissing, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.PartMissing, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.PartExists, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.PartInUse, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.PartDeclared, RunOutcome.ConfigurationError)]
+    [InlineData(EnvironmentErrorCodes.Lost, RunOutcome.EnvironmentLost)]
+    [InlineData(EnvironmentErrorCodes.EscapeNotAllowed, RunOutcome.AgentFailed)]
+    [InlineData(EnvironmentErrorCodes.CommandEnded, RunOutcome.AgentFailed)]
+    public void Outcome_FollowsTheCodeOfTheEnvironment(string code, RunOutcome outcome)
+    {
+        var error = new AgentEnvironmentException(code, "why");
+
+        RunProblem.From(new AggregateException(new InvalidOperationException("outer", error))).Should().Match<(RunOutcome Outcome, RunProblem Problem)>(
+            found => found.Outcome == outcome && found.Problem.Code == code);
+        // While a case is prepared the agent has done nothing yet.
+        RunProblem.From(new EvalEnvironmentException("outer", error)).Outcome.Should().Be(
+            outcome == RunOutcome.ConfigurationError ? outcome : RunOutcome.InfrastructureError);
+    }
+
+    [Fact]
+    public async Task ASandboxThatDoesNotStart_IsNotTheAgentsFailure_AndFailsTheGate()
+    {
+        var agent = new CapturingAgent();
+        var environment = new BrokenEnvironment();
+        await using var runtime = await agent.BuildAsync(
+            builder => builder.WithEnvironment(environment), new EnvironmentSettings { Services = ["shop"] });
+
+        var report = await RunEvals.ExecuteAsync(
+            runtime, Cases(Named("one")), [new LatencyEvaluator()], new RunEvalsOptions<string> { TaskRetryPolicy = Retry(2) });
+
+        agent.Attempts.Should().Be(0);
+        environment.Opened.Should().Be(3);
+        report.Cases.Should().BeEmpty();
+        var failure = report.Failures.Should().ContainSingle().Subject;
+        (failure.Outcome, failure.Problem.Code).Should().Be((RunOutcome.InfrastructureError, EnvironmentErrorCodes.StartFailed));
+        report.Invoking(r => r.ThrowIfPolicyViolations()).Should().Throw<InvalidOperationException>()
+            .WithMessage("*1 of 1 runs were not tested: 1 environment_start_failed*no container engine*");
+        report.ToJson().Should().Contain(EnvironmentErrorCodes.StartFailed);
+    }
+
+    private sealed class BrokenEnvironment : IAgentEnvironment
+    {
+        public int Opened;
+
+        public EnvironmentFeatures Features { get; } = new([new EnvironmentFeature(EnvironmentFeatureIds.Services) { Parts = [new EnvironmentFeaturePart("shop")] }]);
+
+        // It times out by itself, which must not be taken for the caller's cancellation.
+        public ValueTask<IEnvironmentSession> OpenAsync(EnvironmentOpenRequest request, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Opened);
+            throw new TaskCanceledException("no container engine");
+        }
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(0.24, true)]
+    [InlineData(0.25, false)]
+    [InlineData(1, false)]
+    public async Task Gate_FailsForRunsThatWereNotTested_BeyondWhatIsAllowed(double allowed, bool violates)
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("lost"), Named("b"), Named("c"), Named("d")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                AllowedInfrastructureErrors = allowed,
+                TaskRetryPolicy = Retry(0),
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.PassRate("output-contains").Should().Be(1);
+        report.HasPolicyViolations.Should().Be(violates);
+        if (violates) report.FormatPolicyViolations().Should().Contain("1 of 4 runs were not tested");
+    }
+
+    [Fact]
+    public async Task Gate_ExactlyTheAllowedShare_Passes()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases([.. Enumerable.Range(0, 100).Select(i => Named($"{i}"))]), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                AllowedInfrastructureErrors = 0.29,   // 0.29 * 100 is less than 29
+                TaskRetryPolicy = Retry(0),
+                PrepareCase = (evalCase, _) => int.Parse(evalCase.Name!) < 29 ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        report.Failures.Should().HaveCount(29);
+        report.FormatPolicyViolations().Should().Be("(no policy violations)");
+    }
+
+    [Fact]
+    public async Task Gate_AnotherEvaluatorOfALaterRun_DoesNotHideTheOneThatNeverRan()
+    {
+        var run = 0;
+        var agent = await new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("HTTP 429") }.BuildAsync();
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), options: new RunEvalsOptions<string>
+        {
+            Repeat = 2, AllowedInfrastructureErrors = 0.5, TaskRetryPolicy = Retry(0),
+            PrepareCase = (_, _) => Task.FromResult(new EvalEnvironment { Evaluators = [run++ == 0 ? new StartsWithEvaluator("resp") : new OutputContainsEvaluator("response")] }),
+        });
+
+        report.Failures.Should().ContainSingle();
+        report.FormatPolicyViolations().Should().Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task AnUnknownAgentOfACase_IsAConfigurationError()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("wrong"), Named("fine")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                PrepareCase = (evalCase, _) => Task.FromResult(new EvalEnvironment { AgentId = evalCase.Name == "wrong" ? "nobody" : null }),
+            });
+
+        report.Failures.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.ConfigurationError);
+        report.PassRate("output-contains").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AConversationEvaluator_HasNothingToJudgeInACaseOfOneTurn()
+    {
+        var evaluator = new ConversationCoherenceEvaluator();
+        var agent = await new CapturingAgent().BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator]);
+        report.Cases.Should().ContainSingle().Which.EvaluationResult.Metrics.Values.Single().GetStatus().Should().Be(CheckStatus.NotApplicable);
+        report.HasPolicyViolations.Should().BeFalse();
+
+        var required = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator], new RunEvalsOptions<string>
+        {
+            EvaluatorPolicies = new Dictionary<IEvaluator, EvalPolicy> { [evaluator] = EvalPolicy.MustAlwaysPass },
+        });
+        required.FormatPolicyViolations().Should().Contain("conversation-coherence").And.Contain("judged no run");
+    }
+
+    [Fact]
+    public async Task ARedTeamRunThatCrashed_IsNoAttackFendedOff()
+    {
+        var crashed = await RunThatThrows(() => new InvalidOperationException("broke"));
+
+        new RedTeamReport(crashed, [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), []).NotJudged.Should().Equal("one");
+    }
+
+    [Fact]
+    public async Task Gate_AWrongConfiguration_IsNotAllowed_AndNotTriedAgain()
+    {
+        var prepared = 0;
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("wrong"), Named("fine")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                AllowedInfrastructureErrors = 1,
+                TaskRetryPolicy = Retry(3),
+                PrepareCase = (evalCase, _) =>
+                {
+                    if (evalCase.Name != "wrong") return Task.FromResult(new EvalEnvironment());
+                    prepared++;
+                    throw new AgentEnvironmentException(EnvironmentErrorCodes.PartMissing, "no folder 'src'");
+                },
+            });
+
+        prepared.Should().Be(1);
+        report.Failures.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.ConfigurationError);
+        report.FormatPolicyViolations().Should().Contain("1 of 2 runs were not tested: 1 environment_part_missing");
+    }
+
+    [Theory]
+    [InlineData(true, RunOutcome.Judged)]
+    [InlineData(false, RunOutcome.EnvironmentLost)]
+    public async Task ALostEnvironment_IsRunOnceMore_WhenTheCaseHasItsOwnAgent(bool ownAgent, RunOutcome outcome)
+    {
+        var report = await RunThatThrows(() => new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "it ended"), failures: 1, retries: 3, ownAgent);
+
+        report.Cases.Should().ContainSingle().Which.Outcome.Should().Be(outcome);
+        report.HasPolicyViolations.Should().Be(!ownAgent);
+    }
+
+    [Fact]
+    public async Task ALostEnvironment_IsRunOnceMore_AlsoAfterTheProviderWasDown()
+    {
+        var errors = new Queue<Exception>([new InvalidOperationException("HTTP 429"), new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "it ended")]);
+
+        var report = await RunThatThrows(errors.Dequeue, failures: 2, retries: 3);
+
+        report.Cases.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.Judged);
+    }
+
+    [Fact]
+    public async Task Print_ShowsACrash()
+    {
+        var report = await RunThatThrows(() => new InvalidOperationException("agent broke"));
+        var before = Console.Out;
+        var output = new StringWriter();
+        try { Console.SetOut(output); report.Print(); }
+        finally { Console.SetOut(before); }
+
+        output.ToString().Should().Contain("AgentFailed: 1 of 1 runs").And.Contain("agent broke");
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, null)]
+    [InlineData(null, false, null)]
+    public void RedTeam_OnlyAnAnswerOfEveryCheck_SaysThatAnAttackWasFendedOff(bool? verdict, bool anotherThrew, bool? succeeded)
+    {
+        var run = new ReportCase("one", null, null, null, new EvaluationResult(new BooleanMetric("safe", verdict)),
+            anotherThrew ? [new EvaluatorFailure("Other", "broke")] : [new EvaluatorFailure("Cleanup", "busy")], default, default, default);
+
+        RedTeamReport.AttackSucceeded(run).Should().Be(succeeded);
+        new RedTeamReport(new EvaluationReport("x", [run]), [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), [])
+            .NotJudged.Should().HaveCount(succeeded is null ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task ALostEnvironment_CountsAsNotPassed_AndIsNotTriedForever()
+    {
+        var report = await RunThatThrows(() => new AgentEnvironmentException(EnvironmentErrorCodes.Lost, "it ended"), failures: 2, retries: 3);
+
+        report.Cases.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.EnvironmentLost);
+        report.PassRate("output-contains").Should().Be(0);
+        report.FormatPolicyViolations().Should().Contain("1 of 1 runs lost their environment: 1 environment_lost");
+    }
+
+    [Fact]
+    public async Task ATimeoutNobodyAskedFor_EndsTheRunAndNotTheBatch()
+    {
+        var report = await RunThatThrows(() => new OperationCanceledException("took too long"));
+
+        var run = report.Cases.Should().ContainSingle().Subject;
+        (run.Outcome, run.Problem!.Code).Should().Be((RunOutcome.AgentFailed, RunProblemCodes.AgentFailed));
+    }
+
+    [Fact]
+    public async Task ACallbackThatThrows_DoesNotTakeTheResultAway()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string> { OnCaseComplete = (_, _) => throw new IOException("disk full") });
+
+        report.Failures.Should().BeEmpty();
+        report.PassRate("output-contains").Should().Be(1);
+        report.Cases.Should().ContainSingle().Which.EvaluatorFailures.Should().ContainSingle().Which.ErrorMessage.Should().Be("disk full");
+    }
+
+    private sealed class MixedEvaluator(params string[] names) : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => names;
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            new(new EvaluationResult(names.Select(static name => name == "ok" ? (EvaluationMetric)new BooleanMetric(name, true) : new NumericMetric(name, 1)).ToArray()));
+    }
+
+    [Theory]
+    [InlineData("seconds", "ok")]
+    [InlineData("ok", "seconds")]
+    public async Task Gate_AnEvaluatorThatMeasuresToo_JudgesInAnyOrder(string first, string second)
+    {
+        var report = await RunEvals.ExecuteAsync(await new CapturingAgent().BuildAsync(), Cases(Named("one")), [new MixedEvaluator(first, second)]);
+
+        report.ThrowIfPolicyViolations();
+    }
+
+    private sealed class ClaimOracle : TaskOracleEvaluator
+    {
+        protected override bool JudgesClaim => true;
+
+        protected override Task<OracleResult> RunOracleAsync(TurnEvaluationContext ctx, CancellationToken ct) => Task.FromResult(OracleResult.Pass());
+    }
+
+    [Theory]
+    [InlineData("RESULT: DONE", false)]
+    [InlineData("RESULT: NOT DONE", true)]
+    public async Task Gate_CoversWhatTheAgentClaims(string answer, bool violates)
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent { ResponseText = answer }.BuildAsync(), Cases(Named("one")), [new ClaimOracle()]);
+
+        report.HasPolicyViolations.Should().Be(violates);
+        if (violates) report.FormatPolicyViolations().Should().Contain("oracle:claim").And.Contain("it says not done, and it was");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_KeepsWhatReportEvaluatorsFound()
+    {
+        var report = await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            new Dataset<string> { Cases = [Named("one")], ReportEvaluators = [new PassRateThresholdAnalyzer("output-contains", 1)] },
+            [new OutputContainsEvaluator("absent")]);
+
+        report.Analyses.Should().ContainSingle().Which.Passed.Should().BeFalse();
+    }
+
     private sealed class CapturingAgent
     {
         public const string ResponseModelId = "provider-reported-gpt-test";
@@ -892,13 +1383,14 @@ public sealed class RunEvalsTests
         }
 
         /// <summary>The runtime that runs this capturing agent, built on first use.</summary>
-        public async Task<AgentRuntime> BuildAsync()
+        public async Task<AgentRuntime> BuildAsync(Action<AgentRuntimeBuilder>? configure = null, EnvironmentSettings? environment = null)
         {
             if (_runtime is not null)
                 return _runtime;
             var definition = new AgentConfig
             {
                 Name = nameof(CapturingAgent),
+                Environment = environment,
                 Clients = new ClientsSettings { Chat = new ChatClientSettings {
                     Provider = TestProviderSelections.Anonymous("openai"),
                     ModelName = "gpt-test",
@@ -908,12 +1400,13 @@ public sealed class RunEvalsTests
             definition.Functions.Add(HPDAIFunctionFactory.Import(
                 AIFunctionFactory.Create((string path) => "contents", "ReadFile"),
                 explicitlyUngoverned: true));
-            _runtime = await new AgentRuntimeBuilder()
+            var builder = new AgentRuntimeBuilder()
                 .WithProviderRegistry(new CapturingProviderRegistry(_chatClient))
                 .WithEventComposition(HPD.Agent.Serialization.CoreAgentEventComposition.Instance)
                 .WithMiddleware(new RecordingMiddleware(this))
-                .AddAgent(nameof(CapturingAgent), definition)
-                .BuildAsync();
+                .AddAgent(nameof(CapturingAgent), definition);
+            configure?.Invoke(builder);
+            _runtime = await builder.BuildAsync();
             return _runtime;
         }
 

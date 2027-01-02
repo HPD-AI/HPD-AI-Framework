@@ -5,8 +5,10 @@ using HPD.Agent.Serialization;
 using FluentAssertions;
 using System.Reflection;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.AI.Evaluation;
 using HPD.Agent;
 using HPD.Agent.Evaluations.Integration;
+using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Evaluators.Deterministic;
 using HPD.Agent.Evaluations.Evaluators.LlmJudge;
 using HPD.Agent.Evaluations.Storage;
@@ -396,6 +398,57 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    // ── The MustAlwaysPass gate means the same as in a batch ─────────────────
+
+    /// <summary>Gives the score, and after it a metric that always fails, so that a test knows when the score was dealt with.</summary>
+    private sealed class FixedScoreEvaluator(double score) : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["Fixed Score", "End"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new EvaluationResult(new NumericMetric("Fixed Score", score), new BooleanMetric("End", false)));
+    }
+
+    [Theory]
+    [InlineData(0.3, true)]
+    [InlineData(0.5, false)]
+    public async Task OnlineScoring_ANumberPassesAsItsMarkSays(double score, bool violates)
+    {
+        var violated = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await JudgeAsync(new FixedScoreEvaluator(score).AtLeast(0.5), violation =>
+        {
+            violated.Enqueue(violation.MetricName);
+            if (violation.MetricName == "End") ended.TrySetResult();
+        }, () => ended.Task);
+
+        violated.Should().Equal(violates ? ["Fixed Score", "End"] : ["End"]);
+    }
+
+    [Fact]
+    public async Task OnlineScoring_AnEvaluatorOfTheRunThatOnlyMeasures_IsNoGate() =>
+        (await JudgeAsync(new LatencyEvaluator(), _ => { }, () => Task.CompletedTask)).Should().Be(EvalPolicy.TrackTrend);
+
+    /// <summary>The policy of an evaluator that was added for one run.</summary>
+    private static async Task<EvalPolicy> JudgeAsync(IEvaluator evaluator, Action<EvalPolicyViolationEvent> onViolation, Func<Task> judged)
+    {
+        var client = new StubChatClient();
+        client.EnqueueText("Done.");
+        var store = new InMemoryScoreStore();
+        var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
+            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]))
+            .UseScoreStore(store);
+        var agent = await builder.BuildAsync(CancellationToken.None);
+        using var subscription = agent.Subscribe(onViolation);
+
+        await RunAgentAsync(agent, "Hello", new AgentRunConfig { Evaluations = new EvaluationRunConfig { AdditionalEvaluators = [evaluator] } });
+
+        await judged().WaitAsync(TimeSpan.FromSeconds(10));
+        return (await WaitForScoresAsync(store, EvaluationExecutionHelpers.NameOf(evaluator))).Should().ContainSingle().Subject.Policy;
+    }
 
     private static IReadOnlyList<EvaluatorRegistration> GetRegistrations(LiveEvaluationMiddleware middleware)
     {

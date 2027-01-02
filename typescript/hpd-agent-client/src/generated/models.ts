@@ -2528,6 +2528,7 @@ export interface HPDAgentMessageTurnStartedEvent {
   security?: InlineHPDAgentMessageTurnStartedEventSecurity | null;
   environment?: InlineHPDAgentMessageTurnStartedEventEnvironment | null;
   place?: InlineHPDAgentMessageTurnStartedEventPlace | null;
+  evaluationOff?: boolean | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;
@@ -20865,6 +20866,7 @@ export interface InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202Appl
   security?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedSecurity | null;
   environment?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedEnvironment | null;
   place?: InlineSessionsSessionIdThreadsThreadIdInputsPostResponse202ApplicationJsonResultAnyOf0TurnResultStartedPlace | null;
+  evaluationOff?: boolean | null;
   eventId?: string | null;
   threadSequenceNumber?: number | null;
   sessionId?: string | null;

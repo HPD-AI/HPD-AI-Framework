@@ -26,7 +26,7 @@ public static class AgentRuntimeBuilderEvalExtensions
     /// Fraction of turns to evaluate (0.0–1.0). Default 1.0 = every turn.
     /// </param>
     /// <param name="policy">
-    /// Optional policy override. When omitted, deterministic evaluators use
+    /// Optional policy override. When omitted, deterministic evaluators and task oracles use
     /// <see cref="EvalPolicy.MustAlwaysPass"/> and model-judged or custom evaluators
     /// use <see cref="EvalPolicy.TrackTrend"/>. MustAlwaysPass failures emit
     /// <see cref="EvalPolicyViolationEvent"/>.
@@ -98,10 +98,10 @@ public static class AgentRuntimeBuilderEvalExtensions
 
     /// <summary>
     /// Attaches an <see cref="AnnotationQueue"/> to the evaluation pipeline.
-    /// After each turn where an evaluator produces a score below
-    /// <see cref="AnnotationQueueOptions.AutoQueueBelowScore"/>, the turn is
-    /// automatically enqueued for human review and an
-    /// <see cref="EvalEvents.AnnotationRequestedEvent"/> is emitted.
+    /// With <see cref="AnnotationQueueOptions.QueueFailed"/> a turn that an evaluator
+    /// says did not pass is enqueued for human review, and an
+    /// <see cref="EvalEvents.AnnotationRequestedEvent"/> is emitted. What passes is the
+    /// evaluator's to say, or that of <c>AtLeast</c> and <c>AtMost</c>.
     ///
     /// The caller retains a reference to <paramref name="queue"/> for claiming
     /// and completing annotations via <see cref="AnnotationQueue.ClaimNext"/>.

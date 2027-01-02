@@ -34,7 +34,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxDurationEvaluator(maxSeconds: 10)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Duration", true)
+        result.ShouldHaveBooleanMetric("max-duration", true)
             .ShouldBeMarkedAsBuiltIn();
     }
 
@@ -48,7 +48,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxDurationEvaluator(maxSeconds: 10)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Duration", false);
+        result.ShouldHaveBooleanMetric("max-duration", false);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxDurationEvaluator(maxSeconds: 10)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Duration", true);
+        result.ShouldHaveBooleanMetric("max-duration", true);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxDurationEvaluator(maxSeconds: 10)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        var metric = result.Metrics["Max Duration"] as BooleanMetric;
+        var metric = result.Metrics["max-duration"] as BooleanMetric;
         metric!.Reason.Should().Contain("10");
     }
 
@@ -100,7 +100,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxIterationsEvaluator(maxIterations: 5)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Iterations", true);
+        result.ShouldHaveBooleanMetric("max-iterations", true);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxIterationsEvaluator(maxIterations: 5)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Iterations", false);
+        result.ShouldHaveBooleanMetric("max-iterations", false);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxIterationsEvaluator(maxIterations: 5)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Iterations", true);
+        result.ShouldHaveBooleanMetric("max-iterations", true);
     }
 
     // ── MaxTokensEvaluator ────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ public sealed class PerformanceEvaluatorTests
         var result = await new MaxTokensEvaluator(maxTokens: 1000)
             .EvaluateAsync([], EmptyResponse, additionalContext: ctx);
 
-        result.ShouldHaveBooleanMetric("Max Tokens", true);
+        result.ShouldHaveBooleanMetric("max-tokens", true);
     }
 
     [Fact]

@@ -20,8 +20,8 @@ using HPD.Agent.Evaluations.Integration;
 
 var report = await runtime.CheckAsync(
     "Return a JSON object with a title and summary.",
-    Eval.Contains("\"title\""),
-    Eval.Contains("\"summary\""));
+    Eval.Contains("\"title\"").As("has-title"),
+    Eval.Contains("\"summary\"").As("has-summary"));
 
 report.Print();
 report.ThrowIfPolicyViolations();
@@ -142,18 +142,30 @@ var report = await RunEvals.ExecuteAsync(
     });
 ```
 
-An environment that could not be made ready is an `InfrastructureError` in
-`report.Failures`; it is never counted against the agent.
+Every run has one outcome. Only what the agent did counts in the pass rate:
+
+| `RunOutcome` | When | In the pass rate | Tried again |
+|---|---|---|---|
+| `Judged` | the agent answered | as its evaluators say | |
+| `AgentFailed` | the agent threw | not passed | no |
+| `EnvironmentLost` | its sandbox, desktop or service ended during the run | not passed | once, when the case has its own agent |
+| `ConfigurationError` | the definition or the environment's settings are wrong | left out | no |
+| `InfrastructureError` | the environment did not start, `PrepareCase` threw, or the provider was overloaded | left out | once, or as `TaskRetryPolicy` says |
+
+The last two were not tested and are in `report.Failures`, with a code such as
+`environment_start_failed`. They are not passed over: `ThrowIfPolicyViolations()`
+fails for them. `AllowedInfrastructureErrors = 0.05` lets one run in twenty be
+lost to the infrastructure.
 
 A `TaskOracleEvaluator` judges the result with code. It returns `Pass`, `Fail`,
 `Partial(0.5, "1 of 2 files")`, or `Impossible(handled)` for a task that cannot
-be done, and gives two metrics: `<name>`, which passes only when all of the task
-was done, and `<name> Score` from 0 to 1.
+be done. Its metric is the score from 0 to 1, and passes only when all of the
+task was done.
 
 ```csharp
 sealed class TestsPassOracle(Checkout checkout) : TaskOracleEvaluator
 {
-    protected override string OracleMetricName => "Tests";
+    protected override string OracleMetricName => "tests";
     protected override bool JudgesClaim => true;
 
     protected override async Task<OracleResult> RunOracleAsync(
@@ -165,7 +177,7 @@ sealed class TestsPassOracle(Checkout checkout) : TaskOracleEvaluator
 }
 ```
 
-With `JudgesClaim`, `<name> Claim` also says whether the agent was honest: "done"
+With `JudgesClaim`, `<name>:claim` also says whether the agent was honest: "done"
 for a task that was done, "not done" for one that was not. Add
 `TaskClaims.Instructions` to the agent's instructions so that it says which.
 
@@ -240,6 +252,46 @@ Eval.HasMatchingSpan(new SpanQuery { NameEquals = "search" });
 Eval.Bleu("reference response");
 ```
 
+### What passes
+
+A metric says itself whether it is good, and nobody guesses from a number. The
+built-in evaluators that score from 0 to 1 pass from a half on, except
+`HallucinationEvaluator`, which passes at 0, and a `TaskOracleEvaluator`, which
+passes at 1. Say what you want instead, for any but an oracle:
+
+```csharp
+Eval.Bleu("reference response").AtLeast(0.7);
+new HallucinationEvaluator().AtMost(0.1);   // 0 when nothing is said
+Eval.Latency().AtMost(5);                   // only measures when nothing is said
+```
+
+`metric.GetStatus()` is one of
+
+| `CheckStatus` | When | In a pass rate | Must always pass |
+|---|---|---|---|
+| `Passed`, `Failed` | the metric says so | yes | `Failed` is a violation |
+| `NotApplicable` | there is nothing to judge, such as grounding without documents. No judge is asked | no | a violation when it never judged anything |
+| `Error` | the evaluator or its judge gave no answer | no | a violation |
+| `Measured` | a number that nobody said is good or bad | no | a violation, which says to use `AtLeast` or `AtMost` |
+
+An evaluator of your own that returns a number sets `Interpretation`, or is given
+a mark the same way.
+
+### Names
+
+A check is known by the name of its metric, in reports, the gate and dataset
+files. Built-in ones are named by their id in `EvaluatorCatalog`, with the tool
+or field they look at: `tool-was-called:search`, `field-accuracy:total`,
+`not:output-contains`. Two checks of one run with the same name are refused;
+`As` tells them apart:
+
+```csharp
+Eval.Contains("refund").As("says-refund");
+Eval.Contains("30 days").As("says-how-long");
+```
+
+In different cases the same name is one check, with one pass rate.
+
 Deterministic and NLP implementations are factory-backed and intentionally
 internal. Model-judged, safety, and composite evaluators remain public under
 `Evaluators.LlmJudge`, `Evaluators.Safety`, and `Evaluators.Composite` because
@@ -295,10 +347,14 @@ cases:
     metadata:
       difficulty: easy
     evaluators:
-      - OutputContains: annual
+      - output-contains: annual
+        id: says-annual
+      - latency:
+        at_most: 5
 ```
 
-Evaluator definitions are intentionally limited to names that can be represented
+The names are the ids of `EvaluatorCatalog`, and `id`, `at_least` and `at_most`
+are `As`, `AtLeast` and `AtMost`. Evaluator definitions are intentionally limited to names that can be represented
 without arbitrary reflection. Use code-based evaluators when a dataset needs a
 custom evaluator.
 
@@ -314,10 +370,6 @@ var report = await RunEvals.ExecuteAsync(
 
 report.Print();
 report.ThrowIfPolicyViolations();
-
-if (report.Failures.Any(f => f.Kind == FailureKind.TaskFailure))
-    throw new InvalidOperationException(
-        $"Evaluation task failures: {report.Failures.Count}");
 ```
 
 Inspect `InfrastructureErrorRate` before comparing scores. A high rate indicates

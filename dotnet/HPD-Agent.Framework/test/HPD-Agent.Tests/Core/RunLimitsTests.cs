@@ -22,8 +22,8 @@ public sealed class RunLimitsTests
         return RunSections.Security.Resolve(definition, config);
     }
 
-    private static bool? Requires(AgentSecuritySettings security, string function, string? action = null) =>
-        PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, action));
+    private static bool? Requires(AgentSecuritySettings security, string function, string? action = null, string? authority = null) =>
+        PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, action, authority));
 
     [Fact]
     public void AnotherAgent_KeepsItsOwnDecisions_AndGetsTheRuns()
@@ -42,6 +42,38 @@ public sealed class RunLimitsTests
 
         Assert.True(Requires(security, "Files"));
         Assert.True(Requires(security, "Files", "delete"));
+    }
+
+    [Fact]
+    public void ACheckOnAFunction_HoldsAlsoWhereTheOtherAgentWaivesAnAuthority()
+    {
+        PermissionOverride waiver = new(new(Authority: "files/write"), false);
+        var security = Effective(Security(Decide("Write", true)), Security(waiver));
+        bool? Of(string function) => PermissionOverrideRegistry.Resolve(security.PermissionOverrides, new(function, null, "files/write"));
+
+        Assert.True(Of("Write"));
+        // The waiver stays for what the run said nothing of.
+        Assert.False(Of("Append"));
+
+        // An action that both waive stays waived, and the others of the function do not.
+        var files = Effective(Security(Decide("Files", true), Decide("Files", false, "list")), Security(new PermissionOverride(new(Authority: "files/read"), false)));
+        Assert.False(Requires(files, "Files", "list", "files/read"));
+        Assert.True(Requires(files, "Files", "read", "files/read"));
+
+        // The other way round, and where the run itself waives a part of what it checks.
+        Assert.True(Requires(Effective(Security(new PermissionOverride(new(Authority: "files/write"), true)), Security(Decide("Write", false))), "Write", null, "files/write"));
+        Assert.False(Requires(Effective(Security(Decide("Files", true), Decide("Files", false, "list")), Security(Decide("Files", false, "list"))), "Files", "list"));
+    }
+
+    [Fact]
+    public void ALayer_CannotWaiveAnAuthority_WhereTheOneBeneathChecksTheFunction()
+    {
+        PermissionOverride check = Decide("Write", true), waiver = new(new(Authority: "files/write"), false);
+        AgentSecuritySettings Layer(params PermissionOverride[] run) =>
+            RunSections.Security.Resolve(Security(check), new AgentRunConfig { Security = Security(run) });
+
+        Assert.Contains("switch off", Assert.ThrowsAny<Exception>(() => Layer(check, waiver)).Message, StringComparison.Ordinal);
+        Assert.Equal(3, Layer(check, waiver, new(new("Write", null, "files/write"), true)).PermissionOverrides.Length);
     }
 
     [Fact]
@@ -139,5 +171,69 @@ public sealed class RunLimitsTests
         Assert.Null(ReadBack(turn, out var json));
         Assert.DoesNotContain("security", json, StringComparison.OrdinalIgnoreCase);
         Assert.Null(RunLimits.Of([turn with { Security = run.Security }], "another run"));
+    }
+
+    [Fact]
+    public void TwoLimits_TogetherAllowOnlyWhatBothDo_WhicheverComesFirst()
+    {
+        // Review and ask are what an agent has when it says nothing; here they are said, so they must not get lost.
+        var one = RunLimits.Of(new AgentRunConfig
+        {
+            Security = Security(Decide("Write", true), Decide("Send", false)) with { Approval = AgentApprovalPolicy.ReviewProtectedActions },
+            Environment = new() { Files = AgentFileAccess.ReadOnly }
+        })!;
+        var other = RunLimits.Of(new AgentRunConfig
+        {
+            Security = Security(Decide("Send", true)) with { Approval = AgentApprovalPolicy.AutoApprove, Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } },
+            Environment = new() { Commands = false },
+            Evaluations = new Evaluation(off: true)
+        })!;
+
+        foreach (var both in new[] { one.And(other), other.And(one) })
+        {
+            var run = new AgentRunConfig();
+            both.ApplyTo(run, new() { Approval = AgentApprovalPolicy.AutoApprove });
+            Assert.Equal((AgentApprovalPolicy.ReviewProtectedActions, AgentSandboxEscapePolicy.Deny), (run.Security!.Approval, run.Security.Sandbox.Escape));
+            Assert.True(Requires(run.Security, "Write"));
+            Assert.True(Requires(run.Security, "Send"));
+            Assert.Equal((AgentFileAccess.ReadOnly, false), (run.Environment!.Files, run.Environment.Commands));
+            Assert.True(run.EvaluationOff);
+        }
+
+        var empty = RunLimits.Of(new AgentRunConfig { Security = new() { Sandbox = new() { Escape = AgentSandboxEscapePolicy.Deny } } })!;
+        Assert.Equal(one.Security!.PermissionOverrides.AsEnumerable(), empty.And(one).Security!.PermissionOverrides);
+        Assert.Equal(one.Security.PermissionOverrides.AsEnumerable(), one.And(empty).Security!.PermissionOverrides);
+        Assert.Same(one, one.And(null));
+    }
+
+    private sealed class Evaluation(bool off) : IAgentRunEvaluationConfig
+    {
+        public bool IsOff => off;
+        public IAgentRunEvaluationConfig Snapshot() => this;
+    }
+
+    [Fact]
+    public void ARunThatIsNotEvaluated_CausesNoneThatIs()
+    {
+        Assert.Null(RunLimits.Of(new AgentRunConfig { Evaluations = new Evaluation(off: false) }));
+        var limits = RunLimits.Of(new AgentRunConfig { Evaluations = new Evaluation(off: true) })!;
+
+        var caused = new AgentRunConfig { Evaluations = new Evaluation(off: false) };
+        limits.ToContinue().ApplyTo(caused, definition: null);
+        Assert.True(caused.EvaluationOff);
+
+        // What that run causes is off too, also after its configuration was copied or layered.
+        var copy = AgentRunConfigSnapshot.Capture(caused, composition: null);
+        Assert.True(RunLimits.Of(copy)!.EvaluationOff);
+        Assert.True(AgentRunConfig.Layer(new AgentRunConfig(), caused, new AgentRunConfig { Evaluations = new Evaluation(off: false) }).EvaluationOff);
+    }
+
+    [Fact]
+    public void ThatARunIsNotEvaluated_IsKeptWithItsTurn()
+    {
+        var turn = new MessageTurnStartedEvent("turn", "agent", "Agent") { ThreadExecutionId = "run" };
+
+        Assert.True(RunLimits.Of([turn with { EvaluationOff = true }], "run")!.EvaluationOff);
+        Assert.Null(RunLimits.Of([turn], "run"));
     }
 }

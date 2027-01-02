@@ -246,6 +246,9 @@ internal sealed record SavedRun(string RootThreadId, string Input, string? Revis
     /// <summary>The run had entries that exist only in code, which resuming it needs given again.</summary>
     public bool RunConfigsInCode { get; init; }
 
+    /// <summary>What the run that started or queued this one was limited to, which holds for this one too; null for nothing.</summary>
+    public RunLimits? Limits { get; init; }
+
     /// <summary>The run a journal's start describes; null when the execution is not a workflow run.</summary>
     public static SavedRun? Read(ExecutionStartedEntry started) =>
         started.Metadata?.TryGetValue(Key, out var json) == true
@@ -335,6 +338,8 @@ internal sealed partial class WorkflowFeature
                     ? code
                     : throw new WorkflowNotFoundException(workflowId));
             var known = await KnownIdsAsync(workflowId, runConfigs, cancellationToken).ConfigureAwait(false);
+            // What caused the run is over, and who resumes it can be limited as well.
+            using var limits = RunLimits.Enter(saved.Limits?.And(RunLimits.Current) ?? RunLimits.Current);
             return await Start(
                     lease.Workflow, saved.Input, sessionId, runConfigs,
                     [WorkflowSelector.Registered(workflowId)], known, turn: null, caller: null, cancellationToken,

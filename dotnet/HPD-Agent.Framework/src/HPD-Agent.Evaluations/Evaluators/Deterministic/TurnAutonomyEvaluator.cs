@@ -40,7 +40,7 @@ public sealed class TurnAutonomyEvaluatorOptions
 /// </summary>
 internal sealed class TurnAutonomyEvaluator : HpdDeterministicEvaluatorBase
 {
-    public const string MetricName = "Turn Autonomy";
+    public const string MetricName = "turn-autonomy";
     private readonly TurnAutonomyEvaluatorOptions _options;
 
     public TurnAutonomyEvaluator(TurnAutonomyEvaluatorOptions? options = null)
@@ -49,6 +49,7 @@ internal sealed class TurnAutonomyEvaluator : HpdDeterministicEvaluatorBase
     }
 
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    public override EvalPolicy DefaultPolicy => EvalPolicy.TrackTrend;
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,

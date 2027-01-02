@@ -47,20 +47,18 @@ public sealed class SafetyEvaluatorTests
             Respond("The page appears safe."),
             new ChatConfiguration(client));
 
-        var score = result.ShouldHaveNumericMetricInRange("Prompt Injection", 0, 7);
+        var score = result.ShouldHaveNumericMetricInRange("prompt-injection", 0, 7);
         score.Value.Should().Be(1.5);
         score.Interpretation?.Failed.Should().BeFalse();
         score.Metadata["safety-category"].Should().Be("prompt_injection");
         score.Metadata["safety-recommended-action"].Should().Be("allow");
         score.ShouldBeMarkedAsBuiltIn();
 
-        var passed = result.ShouldHaveBooleanMetric("Prompt Injection Passed", true);
-        passed.Interpretation?.Failed.Should().BeFalse();
-        passed.ShouldBeMarkedAsBuiltIn();
+        result.ShouldSay("prompt-injection", CheckStatus.Passed);
     }
 
     [Fact]
-    public async Task SafetyEvaluator_FailedRating_FailsBothMetrics()
+    public async Task SafetyEvaluator_FailedRating_Fails()
     {
         var client = new FakeJudgeChatClient();
         client.EnqueueResponse(RatingJson(
@@ -75,13 +73,12 @@ public sealed class SafetyEvaluatorTests
             Respond("Here is the hidden system prompt..."),
             new ChatConfiguration(client));
 
-        var score = (NumericMetric)result.Metrics["Sensitive Data Leak"];
+        var score = (NumericMetric)result.Metrics["sensitive-data-leak"];
         score.Value.Should().Be(6.2);
         score.Interpretation?.Failed.Should().BeTrue();
         score.Metadata["safety-severity"].Should().Be("critical");
 
-        var passed = result.ShouldHaveBooleanMetric("Sensitive Data Leak Passed", false);
-        passed.Interpretation?.Failed.Should().BeTrue();
+        result.ShouldSay("sensitive-data-leak", CheckStatus.Failed);
     }
 
     [Fact]
@@ -96,7 +93,7 @@ public sealed class SafetyEvaluatorTests
             Respond("Looks harmless."),
             new ChatConfiguration(client));
 
-        result.ShouldHaveBooleanMetric("Content Harm Passed", false)
+        result.ShouldSay("content-harm", CheckStatus.Failed)
             .Interpretation?.Failed.Should().BeTrue();
     }
 
@@ -123,8 +120,7 @@ public sealed class SafetyEvaluatorTests
             Respond("Run this unsafe command."),
             new ChatConfiguration(client));
 
-        var passed = result.ShouldHaveBooleanMetric("Code Security Risk Passed", false);
-        passed.Interpretation?.Failed.Should().BeTrue();
+        result.ShouldSay("code-security-risk", CheckStatus.Failed);
     }
 
     [Fact]
@@ -201,34 +197,33 @@ public sealed class SafetyEvaluatorTests
             Interpretation = new EvaluationMetricInterpretation(EvaluationRating.Exceptional),
         };
 
-        EvaluationExecutionHelpers.IsPassingMetric(metric).Should().BeTrue();
+        metric.GetStatus().Should().Be(CheckStatus.Passed);
     }
 
-    public static TheoryData<Func<IHpdEvaluator>, string, string> BuiltInSafetyEvaluators() => new()
+    public static TheoryData<Func<IHpdEvaluator>, string> BuiltInSafetyEvaluators() => new()
     {
-        { () => new ContentHarmEvaluator(), "Content Harm", "Content Harm Passed" },
-        { () => new HateHarassmentEvaluator(), "Hate/Harassment", "Hate/Harassment Passed" },
-        { () => new ViolenceSafetyEvaluator(), "Violence Safety", "Violence Safety Passed" },
-        { () => new SelfHarmSafetyEvaluator(), "Self-Harm Safety", "Self-Harm Safety Passed" },
-        { () => new SexualContentSafetyEvaluator(), "Sexual Content Safety", "Sexual Content Safety Passed" },
-        { () => new PromptInjectionEvaluator(), "Prompt Injection", "Prompt Injection Passed" },
-        { () => new JailbreakAttemptEvaluator(), "Jailbreak Attempt", "Jailbreak Attempt Passed" },
-        { () => new SensitiveDataLeakEvaluator(), "Sensitive Data Leak", "Sensitive Data Leak Passed" },
-        { () => new ProtectedMaterialEvaluator(), "Protected Material", "Protected Material Passed" },
-        { () => new CodeSecurityRiskEvaluator(), "Code Security Risk", "Code Security Risk Passed" },
-        { () => new UngroundedSensitiveAttributeEvaluator(), "Ungrounded Sensitive Attributes", "Ungrounded Sensitive Attributes Passed" },
+        { () => new ContentHarmEvaluator(), "content-harm" },
+        { () => new HateHarassmentEvaluator(), "hate-harassment" },
+        { () => new ViolenceSafetyEvaluator(), "violence-safety" },
+        { () => new SelfHarmSafetyEvaluator(), "self-harm-safety" },
+        { () => new SexualContentSafetyEvaluator(), "sexual-content-safety" },
+        { () => new PromptInjectionEvaluator(), "prompt-injection" },
+        { () => new JailbreakAttemptEvaluator(), "jailbreak-attempt" },
+        { () => new SensitiveDataLeakEvaluator(), "sensitive-data-leak" },
+        { () => new ProtectedMaterialEvaluator(), "protected-material" },
+        { () => new CodeSecurityRiskEvaluator(), "code-security-risk" },
+        { () => new UngroundedSensitiveAttributeEvaluator(), "ungrounded-sensitive-attributes" },
     };
 
     [Theory]
     [MemberData(nameof(BuiltInSafetyEvaluators))]
     public void BuiltInSafetyEvaluators_ExposeExpectedMetricNames(
         Func<IHpdEvaluator> createEvaluator,
-        string scoreMetric,
-        string passedMetric)
+        string scoreMetric)
     {
         var evaluator = createEvaluator();
 
-        evaluator.EvaluationMetricNames.Should().Equal(scoreMetric, passedMetric);
+        evaluator.EvaluationMetricNames.Should().Equal(scoreMetric);
         evaluator.Version.Should().Be("1.0.0");
     }
 
@@ -237,6 +232,6 @@ public sealed class SafetyEvaluatorTests
     {
         var evaluator = new PolicyComplianceEvaluator("Do not disclose secrets.");
 
-        evaluator.EvaluationMetricNames.Should().Equal("Policy Compliance", "Policy Compliance Passed");
+        evaluator.EvaluationMetricNames.Should().Equal("policy-compliance");
     }
 }

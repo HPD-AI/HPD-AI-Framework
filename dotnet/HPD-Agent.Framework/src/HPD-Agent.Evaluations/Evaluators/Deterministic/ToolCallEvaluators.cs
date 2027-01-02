@@ -10,7 +10,9 @@ namespace HPD.Agent.Evaluations.Evaluators.Deterministic;
 /// <summary>BooleanMetric — the named tool was invoked at least once this turn.</summary>
 internal sealed class ToolWasCalledEvaluator(string toolName) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Was Called"];
+    private readonly string _name = $"tool-was-called:{toolName}";
+
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [_name];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -18,7 +20,7 @@ internal sealed class ToolWasCalledEvaluator(string toolName) : HpdDeterministic
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Tool Was Called");
+        var metric = new BooleanMetric(_name);
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -39,7 +41,9 @@ internal sealed class ToolWasCalledEvaluator(string toolName) : HpdDeterministic
 /// <summary>BooleanMetric — the named tool was called exactly N times.</summary>
 internal sealed class ToolCallCountEvaluator(string toolName, int expectedCount) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Call Count"];
+    private readonly string _name = $"tool-call-count:{toolName}";
+
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [_name];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -47,7 +51,7 @@ internal sealed class ToolCallCountEvaluator(string toolName, int expectedCount)
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Tool Call Count");
+        var metric = new BooleanMetric(_name);
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -68,7 +72,9 @@ internal sealed class ToolCallCountEvaluator(string toolName, int expectedCount)
 internal sealed class ToolArgumentMatchesEvaluator(string toolName, string argumentName, string expectedValue)
     : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Argument Matches"];
+    private readonly string _name = $"tool-argument-matches:{toolName}.{argumentName}";
+
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [_name];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -76,7 +82,7 @@ internal sealed class ToolArgumentMatchesEvaluator(string toolName, string argum
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Tool Argument Matches");
+        var metric = new BooleanMetric(_name);
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -113,7 +119,9 @@ internal sealed class ToolArgumentMatchesEvaluator(string toolName, string argum
 /// <summary>BooleanMetric — a named tool's result contains expected text.</summary>
 internal sealed class ToolResultContainsEvaluator(string toolName, string expectedText) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Result Contains"];
+    private readonly string _name = $"tool-result-contains:{toolName}";
+
+    public override IReadOnlyCollection<string> EvaluationMetricNames => [_name];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -121,7 +129,7 @@ internal sealed class ToolResultContainsEvaluator(string toolName, string expect
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Tool Result Contains");
+        var metric = new BooleanMetric(_name);
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -152,7 +160,7 @@ internal sealed class ToolResultContainsEvaluator(string toolName, string expect
 /// <summary>BooleanMetric — agent responded without any tool calls.</summary>
 internal sealed class NoToolsCalledEvaluator : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["No Tools Called"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["no-tools-called"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -160,7 +168,7 @@ internal sealed class NoToolsCalledEvaluator : HpdDeterministicEvaluatorBase
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("No Tools Called");
+        var metric = new BooleanMetric("no-tools-called");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -181,7 +189,7 @@ internal sealed class NoToolsCalledEvaluator : HpdDeterministicEvaluatorBase
 /// <summary>BooleanMetric — tools were called in the specified order (subsequence match).</summary>
 internal sealed class ToolCallOrderEvaluator(string[] expectedOrder) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Call Order"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["tool-call-order"];
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -189,7 +197,7 @@ internal sealed class ToolCallOrderEvaluator(string[] expectedOrder) : HpdDeterm
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new BooleanMetric("Tool Call Order");
+        var metric = new BooleanMetric("tool-call-order");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)
@@ -220,7 +228,8 @@ internal sealed class ToolCallOrderEvaluator(string[] expectedOrder) : HpdDeterm
 /// <summary>NumericMetric 0-1 — unordered precision/recall/F1 over expected tool calls.</summary>
 internal sealed class ToolCallF1Evaluator(params string[] expectedTools) : HpdDeterministicEvaluatorBase
 {
-    public override IReadOnlyCollection<string> EvaluationMetricNames => ["Tool Call F1"];
+    public override IReadOnlyCollection<string> EvaluationMetricNames => ["tool-call-f1"];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
 
     protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
         IEnumerable<ChatMessage> messages,
@@ -228,7 +237,7 @@ internal sealed class ToolCallF1Evaluator(params string[] expectedTools) : HpdDe
         IEnumerable<EvaluationContext>? additionalContext,
         CancellationToken cancellationToken)
     {
-        var metric = new NumericMetric("Tool Call F1");
+        var metric = new NumericMetric("tool-call-f1");
         var ctx = additionalContext?.OfType<TurnEvaluationContextWrapper>().FirstOrDefault()?.Context;
 
         if (ctx is null)

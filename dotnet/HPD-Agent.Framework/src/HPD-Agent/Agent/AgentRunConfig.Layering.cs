@@ -56,6 +56,7 @@ public partial class AgentRunConfig
         if (layer.RuntimeTools is { Count: > 0 } tools)
             result.RuntimeTools = [.. result.RuntimeTools ?? [], .. tools];
         result.RuntimeToolMode = layer.RuntimeToolMode ?? result.RuntimeToolMode;
+        result.EvaluationOff |= layer.EvaluationOff;
         result.Evaluations = layer.Evaluations ?? result.Evaluations;
     }
 }

@@ -83,9 +83,11 @@ public static class WorkflowRuntimeExtensions
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowId);
         ArgumentNullException.ThrowIfNull(input);
+        // Read before the first wait: the function that queues this run may not wait for it.
+        var limits = RunLimits.Current;
         var feature = await runtime.GetOrAddFeatureAsync(() => new WorkflowFeature(), cancellationToken)
             .ConfigureAwait(false);
-        return await feature.EnqueueAsync(workflowId, input, options ?? new(), cancellationToken).ConfigureAwait(false);
+        return await feature.EnqueueAsync(workflowId, input, options ?? new(), limits, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Registers a code step that workflow nodes name by its handler name.</summary>

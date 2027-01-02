@@ -128,7 +128,7 @@ public interface IScoreStore : IEvaluationResultStore
     /// <summary>
     /// Returns paired risk and autonomy scores per turn, enabling the risk/autonomy
     /// scatter plot described in Anthropic's "Measuring AI Agent Autonomy in Practice" (2026).
-    /// Only returns data points where both a "Turn Risk" score and a "Turn Autonomy" score
+    /// Only returns data points where both a "turn-risk" score and a "turn-autonomy" score
     /// exist for the same (sessionId, threadId, turnIndex) triple.
     /// </summary>
     ValueTask<IReadOnlyList<RiskAutonomyDataPoint>> GetRiskAutonomyDistributionAsync(

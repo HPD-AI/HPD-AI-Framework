@@ -144,7 +144,7 @@ public sealed class RuntimeEnvironment
         finally { _gate.Release(); }
 
         // Starting a sandbox can take long, and other agents' runs must not wait for it.
-        var access = await session.ForAgentAsync(settings, cancellationToken).ConfigureAwait(false);
+        var access = await StartingAsync(() => session.ForAgentAsync(settings, cancellationToken), cancellationToken).ConfigureAwait(false);
         capabilities.Set(new GivenEnvironment(access, Name, session.Id));
 
         if (thread is not { } key || !GrantsSomething(access))
@@ -199,7 +199,7 @@ public sealed class RuntimeEnvironment
         if (session is not IAgentCompanionHost host)
             throw new AgentEnvironmentException(
                 EnvironmentErrorCodes.FeatureMissing, $"Environment '{Name}' cannot run programs beside an agent, which '{request.Name}' would be.");
-        return await host.StartCompanionAsync(settings, request, cancellationToken).ConfigureAwait(false);
+        return await StartingAsync(() => host.StartCompanionAsync(settings, request, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Forgets what a deleted thread had.</summary>
@@ -248,7 +248,16 @@ public sealed class RuntimeEnvironment
                 if (Equals(now.Commands?.Target, used.Commands?.Target) && Equals(now.Files?.Content, used.Files?.Content))
                     return;
             }
-            catch (Exception error) when (!cancellationToken.IsCancellationRequested) { reason = error; }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                // One that was deleted is missing, and one that ended is listed as failed, also when no other could be started. Otherwise nobody
+                // knows whether it still is there.
+                if (session.Health is { State: not EnvironmentHealthState.Closed } health && error is not AgentEnvironmentException { Code: EnvironmentErrorCodes.Lost or EnvironmentErrorCodes.PartMissing } &&
+                    !health.Failed.Any(failed => failed.Part == new EnvironmentPartRef(EnvironmentPartKinds.Sandbox, used.Sandbox)))
+                    throw new AgentEnvironmentException(EnvironmentErrorCodes.StartFailed,
+                        $"Sandbox '{used.Sandbox}' does not answer any more: {error.Message}", error);
+                reason = error;
+            }
         }
 
         throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
@@ -276,7 +285,8 @@ public sealed class RuntimeEnvironment
         if (_session is { } open && open.Health.State != EnvironmentHealthState.Closed)
             return open;
         await EndLockedAsync().ConfigureAwait(false);
-        var session = await _environment.OpenAsync(new EnvironmentOpenRequest { RuntimeId = _runtimeId }, cancellationToken).ConfigureAwait(false);
+        var session = await StartingAsync(
+            () => _environment.OpenAsync(new EnvironmentOpenRequest { RuntimeId = _runtimeId }, cancellationToken), cancellationToken).ConfigureAwait(false);
         try
         {
             foreach (var (part, definition) in _created)
@@ -290,6 +300,17 @@ public sealed class RuntimeEnvironment
 
         Volatile.Write(ref _session, session);
         return session;
+    }
+
+    /// <summary>Gives what an environment throws while it starts a code, so that nobody takes it for a failure of the agent. What has one keeps it.</summary>
+    private async ValueTask<T> StartingAsync<T>(Func<ValueTask<T>> start, CancellationToken cancellationToken)
+    {
+        try { return await start().ConfigureAwait(false); }
+        // Who only starts has lost nothing yet: that is for the run that worked in it.
+        catch (Exception error) when (error is not AgentEnvironmentException { Code: not EnvironmentErrorCodes.Lost } && !cancellationToken.IsCancellationRequested)
+        {
+            throw new AgentEnvironmentException(EnvironmentErrorCodes.StartFailed, $"Environment '{Name}' did not start: {error.Message}", error);
+        }
     }
 
     private async ValueTask EndLockedAsync()

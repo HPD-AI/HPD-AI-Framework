@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 
@@ -18,8 +19,10 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// </summary>
 public sealed class ReasoningCoherenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Reasoning Coherence";
+    public const string MetricName = "reasoning-coherence";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -68,8 +71,10 @@ public sealed class ReasoningCoherenceEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class ReasoningGroundednessEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Reasoning Groundedness";
+    public const string MetricName = "reasoning-groundedness";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -122,8 +127,10 @@ public sealed class ReasoningGroundednessEvaluator : HpdLlmJudgeEvaluatorBase
 /// </summary>
 public sealed class ReasoningEfficiencyEvaluator : HpdLlmJudgeEvaluatorBase
 {
-    public const string MetricName = "Reasoning Efficiency";
+    public const string MetricName = "reasoning-efficiency";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override PassMark? Mark => PassMark.AtLeast(0.5);
+    internal override string? NothingToJudge(IEnumerable<EvaluationContext>? additionalContext) => EvaluationExecutionHelpers.WithoutReasoning(additionalContext);
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

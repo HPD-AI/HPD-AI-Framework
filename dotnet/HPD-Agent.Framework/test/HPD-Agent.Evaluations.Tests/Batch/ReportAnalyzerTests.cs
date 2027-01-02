@@ -149,7 +149,7 @@ public sealed class ReportAnalyzerTests
     [Fact]
     public void PassRate_ExplicitInterpretation_OverridesNumericFallback()
     {
-        var risk = new NumericMetric("Content Harm")
+        var risk = new NumericMetric("content-harm")
         {
             Value = 1.0,
             Interpretation = new EvaluationMetricInterpretation(
@@ -162,7 +162,7 @@ public sealed class ReportAnalyzerTests
             failed: false);
         var report = new EvaluationReport("safety", [Case(risk, passed)]);
 
-        report.PassRate("Content Harm").Should().Be(1.0);
+        report.PassRate("content-harm").Should().Be(1.0);
         report.PassRate("Content Harm Passed").Should().Be(1.0);
     }
 
@@ -178,7 +178,7 @@ public sealed class ReportAnalyzerTests
 
         var act = report.ThrowIfPolicyViolations;
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*Output Contains*pass rate = 50.0% (expected 100%)*");
+            .WithMessage("*output-contains*pass rate = 50.0% (expected 100%)*");
     }
 
     private static ReportCase Case(params EvaluationMetric[] metrics)
