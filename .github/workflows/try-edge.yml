@@ -35,7 +35,24 @@ jobs:
           for ($i = 0; $i -lt 300 -and -not $edge; $i++) { Start-Sleep -Milliseconds 200; $edge = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'remote-debugging-port' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1 }
           "edge: $($edge.ProcessId)"
           Start-Sleep 15
-          Set-Content do.txt '.symopt+ 0x10','.echo ATTACHED','sxi *','sxn eh','sxe -c ".echo FIRST; kn 45; gn" -c2 ".echo SECOND; .lastevent; kn 80; q" eh','g'
-          & $cdb -p $edge.ProcessId -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -cf do.txt -lines 2>&1 | Select-Object -Last 400
+          @'
+          .echo SECOND
+          .exr -1
+          .echo TYPE
+          r $t0 = @$exr_param3; r $t1 = @$t0 + dwo(@$exr_param2 + 0xc); r $t2 = @$t0 + dwo(@$t1 + 4); r $t3 = @$t0 + dwo(@$t2 + 4)
+          da @$t3+0x10
+          .echo WHAT
+          dps @$exr_param1 L8
+          da poi(@$exr_param1+8)
+          kn 20
+          .echo WORDS
+          dpa @sp L600
+          .echo WIDE
+          dpu @sp L600
+          .echo MODULE
+          lmvm msedge
+          q
+          '@ | Set-Content second.txt
+          Set-Content do.txt '.echo ATTACHED','sxi *','sxn eh','sxe -c "gn" -c2 "$$<second.txt" eh','g'
+          & $cdb -p $edge.ProcessId -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -cf do.txt -lines 2>&1 | Select-String -NotMatch 'ModLoad|natvis|^ *$' | Select-Object -Last 1600
           $test.WaitForExit(60000) | Out-Null
-          Get-Content test.txt | Select-String TRIED
