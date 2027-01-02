@@ -43,7 +43,6 @@ dotnet add package HPD-Extract.Images -v 0.2.0
 dotnet add package HPD-Extract -v 0.2.0
 
 # ToolHarness packages
-dotnet add package HPD-Agent.ToolHarness.FileSystem -v 0.2.0
 dotnet add package HPD-Agent.ToolHarness.WebSearch -v 0.2.0
 
 # Provider packages
@@ -99,7 +98,6 @@ The following packages will be packed (same as the publish workflow):
 - HPD-Extract
 
 **ToolHarnesses:**
-- HPD-Agent.ToolHarness.FileSystem
 - HPD-Agent.ToolHarness.WebSearch
 
 **Providers:**

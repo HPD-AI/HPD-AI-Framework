@@ -33,12 +33,18 @@ public abstract class PlanNode : IDataHandle
         return new OperatorReader(this, operation, options);
     }
 
+    /// <summary>Stands for where the rows come from, which decides their shuffled order: the source's identity.</summary>
+    internal virtual ulong StampIdentity() => Input!.StampIdentity();
+
     /// <summary>
-    /// Stands for where the rows come from, for the identity of an operator over this: the data's identity, and what a
-    /// position must match too (see <see cref="ScanNode.Version"/>). The conditions and computations of the steps are not
-    /// in it; a fingerprint of the whole plan belongs here.
+    /// What a saved position must match too: the source's content (see <see cref="ScanNode.Version"/>) and the steps
+    /// over it. Null where the source cannot tell.
     /// </summary>
-    internal virtual (ulong Identity, ulong? Version) Stamp() => Input!.Stamp();
+    internal virtual ulong? StampVersion() => Input!.StampVersion();
+
+    /// <summary>One version of several, 0 where none has anything beside its identity.</summary>
+    internal static ulong? Versions(ulong? all, ulong? one)
+        => all is { } a && one is { } b ? b == 0 ? a : SeededRandom.Key(a, b) : null;
 
     /// <summary>A handle as a node; one of another kind is read as a stream.</summary>
     internal static PlanNode Of(IDataHandle handle) => handle as PlanNode ?? new HandleStream(handle);
@@ -62,7 +68,7 @@ public abstract class ScanNode : PlanNode
     /// <summary>
     /// For a source whose <see cref="Identity"/> does not tell every change of its content: something that does, which a
     /// position must match too but which does not decide the order. Null where the source cannot tell, and then no saved
-    /// position is taken up. Zero where there is nothing beside the identity.
+    /// position is taken up. Zero where there is nothing beside the identity. It is asked only when a position is.
     /// </summary>
     public virtual ulong? Version => 0;
 
@@ -74,7 +80,30 @@ public abstract class ScanNode : PlanNode
 
     public virtual FilterUse Uses(Expr<bool> condition) => FilterUse.Ignored;
 
-    internal override (ulong Identity, ulong? Version) Stamp() => (Identity, Version);
+    internal override ulong StampIdentity() => Identity;
+    internal override ulong? StampVersion() => Version;
+
+    /// <summary>
+    /// As <see cref="ReadBlockAsync"/>, and says which rows of the block the batch holds, null for all.
+    /// </summary>
+    internal virtual async ValueTask<(ColumnBatch Batch, int[]? Kept)> ReadKeptAsync(int block, IReadOnlyList<int> columns,
+        IReadOnlyList<Expr<bool>> filters, BatchPool pool, CancellationToken ct)
+    {
+        var batch = await ReadBlockAsync(block, columns, filters, pool, ct).ConfigureAwait(false);
+        int length = checked((int)(BlockStart(block + 1) - BlockStart(block)));
+        if (batch.Rows == length)
+            return (batch, null);
+        if (filters.Count == 0)
+        {
+            int given = batch.Rows;
+            batch.Dispose();
+            throw new InvalidOperationException($"The source gave {given} rows for block {block}, which has {length}.");
+        }
+        var rows = new int[batch.Rows];
+        for (int i = 0; i < rows.Length; i++)
+            rows[i] = checked((int)(batch.Sources[i].Row - BlockStart(block)));
+        return (batch, rows);
+    }
 
     /// <summary>Some columns of one block, which the caller disposes.</summary>
     /// <param name="columns">Positions in <see cref="PlanNode.Schema"/>.</param>
@@ -96,7 +125,15 @@ public abstract class StreamNode : PlanNode
     /// <summary>Positions are only used on equal ones. By default the columns stand for the data.</summary>
     public virtual ulong Identity => SeededRandom.Key([.. Schema.Fields.Select(f => Hash(f.Name)), .. Schema.Fields.Select(f => (ulong)f.Type.Kind)]);
 
-    internal override (ulong Identity, ulong? Version) Stamp() => (Identity, 0);
+    /// <summary>
+    /// What a saved position must match beside <see cref="Identity"/>, as <see cref="ScanNode.Version"/>. A stream of
+    /// your own should say what stands for its content: by default a position is taken up on any stream of the same
+    /// identity. A training checkpoint does not rely on this, and checks the values itself.
+    /// </summary>
+    public virtual ulong? Version => 0;
+
+    internal override ulong StampIdentity() => Identity;
+    internal override ulong? StampVersion() => Version;
 
     internal static ulong Hash(string text)
     {
@@ -135,6 +172,8 @@ public abstract class StepNode : PlanNode
     public override PlanNode Input { get; }
     public override IReadOnlyList<PlanNode> Inputs => [Input];
     public override long? RowCount => Input.RowCount;
+
+    internal override ulong? StampVersion() => Versions(Input.StampVersion(), StreamNode.Hash(PlanText.Step(this)));
 
     /// <summary>The input's columns that are needed to give these of its own.</summary>
     internal abstract IEnumerable<int> Needs(IReadOnlyList<int> columns);

@@ -2702,7 +2702,7 @@ public sealed class InMemoryEnvironmentRuntimeTests
         {
             Source = new ContentSelector
             {
-                Kind = ContentSelectorKind.WorkspacePath,
+                Kind = ContentSelectorKind.EnvironmentPath,
                 Workspace = Ref<Workspace>("workspace-1", "workspace"),
                 WorkspaceRole = ContentProjectionRole.Workspace,
                 PathPrefix = "/",

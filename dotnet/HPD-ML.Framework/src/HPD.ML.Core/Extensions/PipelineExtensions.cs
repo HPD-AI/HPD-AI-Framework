@@ -18,7 +18,8 @@ using HPD.ML.Abstractions;
 /// learners, a transform goes along with its neighbor: <c>transform | learner</c> is a learner.</para>
 /// <para>Each learner is fitted on the output of the steps before it; transforms are only applied. A step whose output
 /// depends on the labels (<see cref="IFitTransform"/>) gives the output of its own training rows, and the steps after
-/// it learn from that, so that no row sees its own answer.
+/// it learn from that, so that no row sees its own answer. Likewise a predictor whose output a later learner reads
+/// is cross-fitted (<see cref="CrossFitExtensions"/>).
 /// Validation data goes through the fitted steps and reaches every learner as ValidationData. No other
 /// step is fitted on it. The execution environment and cancellation reach every learner.</para>
 /// <para>Before anything is trained, the steps' input columns are checked. An
@@ -67,7 +68,11 @@ public static class PipelineExtensions
     {
         /// <summary>Fits on training data.</summary>
         /// <param name="data">The training data.</param>
-        /// <param name="validation">Rows that are not trained on. A learner may use them to decide when to stop or to calibrate.</param>
+        /// <param name="validation">
+        /// Rows that are not trained on. A learner may use them to decide when to stop or to calibrate. What is then measured
+        /// on these rows, in progress events too, is better than on new rows, by more the fewer they are: measure the
+        /// model on rows that the fit never got.
+        /// </param>
         /// <param name="from">
         /// A model of the same learner to train further, on new data. A learner that cannot do this throws a
         /// <see cref="NotSupportedException"/>. <see cref="PipelineExtensions"/> says what a pipeline does.
@@ -81,7 +86,7 @@ public static class PipelineExtensions
             bool keepReference = true)
         {
             var model = learner.Fit(new LearnerInput(data, validation, from), ct);
-            return keepReference ? model.WithReference(data, ct) : model;
+            return keepReference ? model.WithReference(data, ct, validation) : model;
         }
 
         /// <summary>Fits in the background, on the thread pool.</summary>

@@ -1,3 +1,4 @@
+using HPD.Agent.ToolHarness.Coding.Tests;
 using HPDOS.ToolHarnesses.Middleware;
 using HPD.Agent;
 using HPD.Agent.Middleware;
@@ -17,8 +18,8 @@ public sealed class LanguageServerWorkspaceRegistryTests
         });
         var options = new LanguageServerOptions();
 
-        await using var first = registry.Acquire("/workspace", options);
-        await using var second = registry.Acquire("/workspace", options);
+        await using var first = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), options);
+        await using var second = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), options);
 
         Assert.Same(first.Service, second.Service);
         Assert.Equal(1, created);
@@ -35,8 +36,8 @@ public sealed class LanguageServerWorkspaceRegistryTests
             return service;
         });
 
-        await using var first = registry.Acquire("/workspace/one", new LanguageServerOptions());
-        await using var second = registry.Acquire("/workspace/two", new LanguageServerOptions());
+        await using var first = registry.Acquire(TestRuntimeWorkspace.Key("/workspace/one"), new LanguageServerOptions());
+        await using var second = registry.Acquire(TestRuntimeWorkspace.Key("/workspace/two"), new LanguageServerOptions());
         Assert.NotSame(first.Service, second.Service);
 
         await registry.DisposeAsync();
@@ -57,7 +58,7 @@ public sealed class LanguageServerWorkspaceRegistryTests
             return service;
         });
 
-        var acquire = Task.Run(() => registry.Acquire("/workspace", new LanguageServerOptions()));
+        var acquire = Task.Run(() => registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions()));
         Assert.True(factoryEntered.Wait(TimeSpan.FromSeconds(5)));
         var shutdown = Task.Run(async () => await registry.DisposeAsync());
         await Task.Yield();
@@ -67,7 +68,7 @@ public sealed class LanguageServerWorkspaceRegistryTests
         await using var lease = await acquire;
         await shutdown;
         Assert.True(service.Disposed);
-        Assert.Throws<ObjectDisposedException>(() => registry.Acquire("/workspace", new LanguageServerOptions()));
+        Assert.Throws<ObjectDisposedException>(() => registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions()));
     }
 
     [Fact]
@@ -75,8 +76,8 @@ public sealed class LanguageServerWorkspaceRegistryTests
     {
         var service = new ProbeService();
         var registry = new LanguageServerWorkspaceRegistry(_ => service);
-        var first = registry.Acquire("/workspace", new LanguageServerOptions());
-        var second = registry.Acquire("/workspace", new LanguageServerOptions());
+        var first = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions());
+        var second = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions());
 
         await first.DisposeAsync();
         await second.DisposeAsync();
@@ -92,8 +93,8 @@ public sealed class LanguageServerWorkspaceRegistryTests
         await using var firstRegistry = new LanguageServerWorkspaceRegistry(_ => new ProbeService());
         await using var secondRegistry = new LanguageServerWorkspaceRegistry(_ => new ProbeService());
 
-        await using var first = firstRegistry.Acquire("/workspace", new LanguageServerOptions());
-        await using var second = secondRegistry.Acquire("/workspace", new LanguageServerOptions());
+        await using var first = firstRegistry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions());
+        await using var second = secondRegistry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions());
 
         Assert.NotSame(first.Service, second.Service);
     }
@@ -102,8 +103,8 @@ public sealed class LanguageServerWorkspaceRegistryTests
     public async Task SameWorkspaceDifferentConfiguration_DoesNotShareServices()
     {
         await using var registry = new LanguageServerWorkspaceRegistry(_ => new ProbeService());
-        await using var first = registry.Acquire("/workspace", new LanguageServerOptions());
-        await using var second = registry.Acquire("/workspace", new LanguageServerOptions { Enabled = false });
+        await using var first = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions());
+        await using var second = registry.Acquire(TestRuntimeWorkspace.Key("/workspace"), new LanguageServerOptions { Enabled = false });
 
         Assert.NotSame(first.Service, second.Service);
     }
@@ -202,7 +203,7 @@ public sealed class LanguageServerWorkspaceRegistryTests
                     Factory = _ => ToolHarnessMiddlewareActivation.ExecutionOwned(
                         new CodingLanguageServerMiddleware(
                             new LanguageServerOptions(),
-                            workspaces.Acquire("test-workspace", new LanguageServerOptions())))
+                            workspaces.Acquire(TestRuntimeWorkspace.Key("test-workspace"), new LanguageServerOptions())))
                 },
                 .. additional
             ]);
@@ -219,7 +220,7 @@ public sealed class LanguageServerWorkspaceRegistryTests
         internal int ReleaseCount => Volatile.Read(ref _released);
 
         public ILanguageServerWorkspaceLease Acquire(
-            string canonicalWorkspaceIdentity,
+            LanguageServerWorkspaceKey workspace,
             LanguageServerOptions options)
         {
             Interlocked.Increment(ref _acquired);

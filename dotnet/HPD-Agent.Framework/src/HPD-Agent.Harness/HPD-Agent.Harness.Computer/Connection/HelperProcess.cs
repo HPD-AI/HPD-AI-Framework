@@ -30,12 +30,26 @@ internal static class HelperProcess
         {
             return await RemoteDesktop.ConnectAsync(stdout, stdin, Deadline.After(options.StartTimeout), ct, owner).ConfigureAwait(false);
         }
+        catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // That it is missing is more use than that it gave no answer.
+            ProcessInvocationResult? result = null;
+            try { result = await process.WaitAsync(CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception e) when (e is TimeoutException or InvalidOperationException) { }
+            await owner.DisposeAsync().ConfigureAwait(false);
+            if (result?.CompletionKind is ProcessCompletionKind.FailedToStart)
+                throw new InvalidOperationException(WhyNotStarted(result), error);
+            throw;
+        }
         catch
         {
             await owner.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
+
+    internal static string WhyNotStarted(ProcessInvocationResult result) =>
+        result.Diagnostics.Select(static one => one.Message).FirstOrDefault(static one => one is not null) ?? "The program could not be started.";
 
     /// <summary>Closes the helper's stdin (it exits), then stops the process if it lingers.</summary>
     private sealed class Owner(IProcessInvocationHandle process, Stream stdin, Stream stdout) : IAsyncDisposable

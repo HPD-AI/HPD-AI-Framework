@@ -35,6 +35,7 @@ public sealed class CachedTable : ScanNode
     public override int BlockCount => Loaded.BlockCount;
     public override long BlockStart(int block) => Loaded.BlockStart(block);
     public override ulong Identity => Loaded.Identity;
+    public override ulong? Version => Loaded.Version;
     public override int DefaultWindow => 0;
     protected internal override bool IsImmediate => true;
 
@@ -72,11 +73,13 @@ public sealed class TableView : ScanNode
     private readonly ColumnBatch[] _batches;
     private readonly long[] _rows;
     private readonly ulong _identity;
+    private readonly Table _table;
 
     /// <param name="rows">Which rows of the table, in the order to read them.</param>
     public TableView(Table table, IEnumerable<long> rows)
     {
         Schema = table.Schema;
+        _table = table;
         _rows = [.. rows];
         foreach (long row in _rows)
             if (row < 0 || row >= table.RowCount)
@@ -85,10 +88,14 @@ public sealed class TableView : ScanNode
         _identity = SeededRandom.Key([table.Identity, .. _rows.Select(r => (ulong)r)]);
     }
 
+    /// <summary>The rows of the table that it reads, in order.</summary>
+    internal IReadOnlyList<long> Rows => _rows;
+
     public override DataSchema Schema { get; }
     public override int BlockCount => (_rows.Length + BlockRows - 1) / BlockRows;
     public override long BlockStart(int block) => Math.Min((long)block * BlockRows, _rows.Length);
     public override ulong Identity => _identity;
+    public override ulong? Version => _table.Version;
     public override int DefaultWindow => 0;
     protected internal override bool IsImmediate => true;
 
@@ -125,6 +132,8 @@ public sealed class ConcatNode : StreamNode
     }
 
     internal IReadOnlyList<IDataHandle> Sources => _sources;
+    public override ulong Identity => _sources.Aggregate(Hash(nameof(ConcatNode)), (all, s) => SeededRandom.Key(all, Of(s).StampIdentity()));
+    public override ulong? Version => _sources.Aggregate((ulong?)0, (all, s) => Versions(all, Of(s).StampVersion()));
     public override DataSchema Schema => _sources[0].Schema;
     public override long? RowCount => _sources.All(s => s.RowCount is not null) ? _sources.Sum(s => s.RowCount) : null;
 
@@ -159,6 +168,8 @@ public sealed class StatefulNode : StreamNode
     }
 
     internal IDataHandle Source => _input;
+    public override ulong Identity => SeededRandom.Key(Of(_input).StampIdentity(), Hash(_step.GetType().FullName!));
+    public override ulong? Version => Of(_input).StampVersion();
     public override DataSchema Schema { get; }
     public override long? RowCount => _input.RowCount;
 

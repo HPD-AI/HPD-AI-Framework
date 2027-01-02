@@ -3,7 +3,7 @@ namespace HPD.Environment.Containers.Docker;
 using System.Security.Cryptography;
 using HPD.Environment.Contracts;
 using HPD.Environment.Runtime;
-using HPD.Environment.Runtime.Workspaces;
+using HPD.Environment.Runtime.Files;
 
 /// <summary>
 /// Verifies bind or provider-owned directory projections against the retained
@@ -95,24 +95,24 @@ internal sealed class DockerContainersContentProjectionProvider(
                     "DockerContainers.ProjectionViewUnsupported",
                     "Docker Containers sandbox projections require a filesystem-tree destination.");
             }
-            var rootId = new WorkspaceRootId(
+            var rootId = new EnvironmentFolderId(
                 "projection-" + metadata.Id.Value);
-            await using var store = new ProcessWorkspaceFileStore(
+            await using var store = new ProcessFileStore(
                 rootId,
                 providerDestination.Value,
                 spec.AccessMode,
-                new WorkspacePathSemantics(
+                new EnvironmentPathSemantics(
                     true,
                     SymlinkEvaluationPolicy.DenySymlinks),
                 processProvider,
                 unit.Value,
                 "DockerContainers");
-            WorkspaceFileInfo? sourceInfo =
+            EnvironmentFileInfo? sourceInfo =
                 await store.GetInfoAsync(
-                    new WorkspacePath(rootId, string.Empty),
+                    new EnvironmentPath(rootId, string.Empty),
                     cancellationToken).ConfigureAwait(false);
             if (sourceInfo is not
-                { Kind: WorkspaceEntryKind.Directory })
+                { Kind: EnvironmentEntryKind.Directory })
             {
                 return Failed(
                     metadata,
@@ -411,23 +411,23 @@ internal sealed class DockerContainersContentProjectionProvider(
                 "DockerContainers.ProjectionUnitMissing: the projection lost its retained execution unit.");
         string destination =
             entry.Spec.View.GuestPath!.Value.Value;
-        var rootId = new WorkspaceRootId(
+        var rootId = new EnvironmentFolderId(
             "projection-" + projectionId);
-        await using var store = new ProcessWorkspaceFileStore(
+        await using var store = new ProcessFileStore(
             rootId,
             destination,
             entry.Spec.AccessMode,
-            new WorkspacePathSemantics(
+            new EnvironmentPathSemantics(
                 true,
                 SymlinkEvaluationPolicy.DenySymlinks),
             processProvider,
             unit,
             "DockerContainers");
-        var root = new WorkspacePath(rootId, string.Empty);
-        WorkspaceListResultSet listing =
+        var root = new EnvironmentPath(rootId, string.Empty);
+        EnvironmentListResultSet listing =
             await store.ListAsync(
                 root,
-                new WorkspaceListOptions
+                new EnvironmentListOptions
                 {
                     Recursive = true,
                     MaxEntries = 100_000,
@@ -436,15 +436,15 @@ internal sealed class DockerContainersContentProjectionProvider(
                 },
                 cancellationToken).ConfigureAwait(false);
         if (listing.Status is
-            WorkspaceListStatus.Failed or
-            WorkspaceListStatus.TimedOut or
-            WorkspaceListStatus.Cancelled)
+            EnvironmentListStatus.Failed or
+            EnvironmentListStatus.TimedOut or
+            EnvironmentListStatus.Cancelled)
         {
             throw new IOException(
                 listing.Message ??
                 "Provider-owned projection enumeration did not complete.");
         }
-        foreach (WorkspaceDirectoryEntry item in listing.Entries)
+        foreach (EnvironmentDirectoryEntry item in listing.Entries)
         {
             string guest = item.Path.RelativePath.Length == 0
                 ? destination
@@ -452,11 +452,11 @@ internal sealed class DockerContainersContentProjectionProvider(
                     item.Path.RelativePath;
             await sink.OnEntryAsync(
                 new ContentProjectionEntry(
-                    item.Kind == WorkspaceEntryKind.Directory
+                    item.Kind == EnvironmentEntryKind.Directory
                         ? ContentProjectionEntryKind.Directory
                         : ContentProjectionEntryKind.File,
                     new GuestPath(guest),
-                    item.Kind == WorkspaceEntryKind.Directory
+                    item.Kind == EnvironmentEntryKind.Directory
                         ? default
                         : item.Version.Size,
                     item.Version.ContentDigest,

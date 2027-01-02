@@ -181,6 +181,15 @@ public abstract class HookContext : IConfigContext
     /// </summary>
     public IRuntimeCapabilityRegistry RuntimeCapabilities => Base.RuntimeCapabilities;
 
+    /// <summary>What the agent was given of its environment; null when it has none.</summary>
+    public HPD.Environment.Contracts.IAgentEnvironmentAccess? Environment => GivenEnvironment.Of(RuntimeCapabilities)?.Access;
+
+    /// <summary>The name of the environment in the runtime; null when the agent has none.</summary>
+    public string? EnvironmentName => GivenEnvironment.Of(RuntimeCapabilities)?.Name;
+
+    /// <summary>The environment's open session, another one each time the environment is opened; null when the agent has none.</summary>
+    public string? EnvironmentId => GivenEnvironment.Of(RuntimeCapabilities)?.Id;
+
     /// <summary>
     /// Current agent loop state. Reflects any updates from earlier middlewares.
     /// Internal access only - use <see cref="Analyze{T}"/> or read inside <see cref="UpdateState"/> for safe state access.

@@ -1,5 +1,6 @@
 namespace HPD.ML.NeuralNetworks.Tests;
 
+using HPD.ML.Core;
 using static HPD.ML.NeuralNetworks.Tensor;
 
 /// <summary>A word table, a state, dropout and two matrices.</summary>

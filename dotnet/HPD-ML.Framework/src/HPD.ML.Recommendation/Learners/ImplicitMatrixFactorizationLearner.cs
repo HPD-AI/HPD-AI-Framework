@@ -41,7 +41,7 @@ public sealed record ImplicitMatrixFactorizationOptions
 /// Matrix factorization of what people chose, without ratings (Hu, Koren and Volinsky, 2008). Every pair that is in the
 /// data should have the score 1 and any other the score 0, but the first weigh more.
 /// </summary>
-public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColumns
+public sealed class ImplicitMatrixFactorizationLearner : IFoldAware, IRequiresColumns
 {
     private readonly string _userColumn, _itemColumn;
     private readonly string? _amountColumn;
@@ -61,6 +61,10 @@ public sealed class ImplicitMatrixFactorizationLearner : ILearner, IRequiresColu
 
     /// <summary>MetricValue is the loss that training lowers, per pair in the data.</summary>
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     private ColumnRequirement[] Columns
         => [new(_userColumn, ColumnKind.Id), new(_itemColumn, ColumnKind.Id),

@@ -155,7 +155,6 @@ public class TestSubAgentTools
             });
     }
 
-#pragma warning disable CS0618 // Keep cross-assembly registration coverage during the deprecation window.
     [SubAgent]
     public SubAgent SubAgentWithToolss()
     {
@@ -170,7 +169,6 @@ public class TestSubAgentTools
                 Clients = new ClientsSettings { Chat = new ChatClientSettings { Provider = new HPD.Agent.Providers.ProviderReference { Key = "openrouter" }, ModelName = "test" } }
             },
             contextPolicy: SubAgentContextPolicy.Handoff,
-            toolharnessTypes: [typeof(HPD.Agent.ToolHarness.FileSystem.FileSystemTools)]);
+            toolharnessTypes: [typeof(HPD.Agent.ToolHarness.WebSearch.WebSearchTools)]);
     }
-#pragma warning restore CS0618
 }

@@ -179,7 +179,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
     private SandboxSessionRequest Asking() => new()
     {
         Isolation = ProcessIsolationPolicy.Default with { Mode = ProcessIsolationMode.Isolated },
-        Workspaces = [SandboxWorkspaceRequest.HostDirectory(Project, executionPath: "/workspace")],
+        Folders = [SandboxFolderRequest.HostDirectory(Project, executionPath: "/workspace")],
     };
 
     [SkippableFact]
@@ -396,7 +396,7 @@ public sealed class DockerEnvironmentTests : LinuxSandboxConformanceTests
 
             Assert.Equal("made\n", (await RunAsync(reader, $"cat '{PathOf(reader, "project", "made.txt")}'")).Output);
             Assert.NotEqual(0, (await RunAsync(reader, $"echo more >> '{PathOf(reader, "project", "made.txt")}'")).Exit);
-            Assert.Equal("made\n", (await reader.Files!.Store.ReadTextAsync(new WorkspacePath(new WorkspaceRootId("project"), "made.txt"), new WorkspaceTextReadOptions())).Content);
+            Assert.Equal("made\n", (await reader.Files!.Store.ReadTextAsync(new EnvironmentPath(new EnvironmentFolderId("project"), "made.txt"), new EnvironmentTextReadOptions())).Content);
             Assert.False(File.Exists(Path.Combine(Project, "made.txt")));
 
             var error = await Assert.ThrowsAsync<AggregateException>(async () => await session.DisposeAsync());

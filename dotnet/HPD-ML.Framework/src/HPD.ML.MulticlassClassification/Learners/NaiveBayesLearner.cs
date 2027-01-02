@@ -10,8 +10,10 @@ using HPD.ML.Core;
 /// Gaussian naive Bayes. It learns the mean and the variance of each feature in each class, in one pass over the rows,
 /// and takes the features as normally distributed and independent of each other.
 /// </summary>
-public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
+public sealed class NaiveBayesLearner : IFoldAware, IRequiresColumns
 {
+    string? IFoldAware.ClassColumn(DataSchema inputSchema) => _labelColumn;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly NaiveBayesOptions _options;
@@ -33,6 +35,10 @@ public sealed class NaiveBayesLearner : ILearner, IRequiresColumns
 
     /// <summary>Tells only when training is complete, because there is just one pass.</summary>
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];

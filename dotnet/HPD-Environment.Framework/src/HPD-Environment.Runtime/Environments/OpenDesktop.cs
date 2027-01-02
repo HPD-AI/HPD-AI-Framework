@@ -25,8 +25,8 @@ internal sealed class OpenDesktop(
     public bool ClientsConfined => clientsConfined;
 
     // The unit can have more, such as an app's own files; those are not places to work in.
-    public IReadOnlyList<string> Folders { get; } = unit.Sandbox.Workspace is { } workspace
-        ? workspace.Roots.Where(root => folders.Contains(root.Id.Value)).Select(root => workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, "")).Value).ToArray()
+    public IReadOnlyList<string> Folders { get; } = unit.Sandbox.Folders is { } workspace
+        ? workspace.Roots.Where(root => folders.Contains(root.Id.Value)).Select(root => workspace.Paths.ToExecutionPath(new EnvironmentPath(root.Id, "")).Value).ToArray()
         : [];
 
     internal ProvisionedSandbox Sandbox => unit.Sandbox;

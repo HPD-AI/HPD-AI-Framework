@@ -27,11 +27,11 @@ public partial class OnlyFlip : Module
 public sealed class TrainingTests : IDisposable
 {
     private readonly PhotoFolder _folder = new();
-    private readonly long _kept = RowTable.MostKept;
+    private readonly long _kept = NetworkRows.MostKept;
 
     public void Dispose()
     {
-        RowTable.MostKept = _kept;
+        NetworkRows.MostKept = _kept;
         _folder.Dispose();
     }
 
@@ -98,21 +98,24 @@ public sealed class TrainingTests : IDisposable
         var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "train"), out var classes);
         float[] Train(long kept)
         {
-            RowTable.MostKept = kept;
+            NetworkRows.MostKept = kept;
             return [.. Answers(Pipeline(classes, epochs: 3).Fit(photos, validation: photos), photos).SelectMany(a => a.Score)];
         }
         Assert.Equal(Train(long.MaxValue), Train(0));
     }
 
     [Fact]
-    public void PhotosAreReadPerBatch_AndNotKeptWhenThereIsNoRoom()
+    public void PhotosAreReadPerBatch_AndKeptOnlyAsFarAsThereIsRoom()
     {
         var reads = new int[6];
         var data = LargePhotos([1, 2, 2], [.. reads.Select((_, i) => new Counted(reads, i))]);
 
-        foreach (var (room, perRow) in new[] { (0L, 3), (6 * 4 * sizeof(float), 1), (6 * 4 * sizeof(float) - 1, 3) })
+        // With room for all but one photo, five are read once and one in every epoch.
+        const int Photo = 4 * sizeof(float);
+        foreach (var (room, perRow) in new (long, int[])[]
+            { (0, [3, 3, 3, 3, 3, 3]), (6 * Photo, [1, 1, 1, 1, 1, 1]), (6 * Photo - 1, [1, 1, 1, 1, 1, 3]) })
         {
-            RowTable.MostKept = room;
+            NetworkRows.MostKept = room;
             Array.Clear(reads);
             ILearner.NeuralNetwork("Price", () => new FlatNet(), features: ["Photo"], train: (net, table) =>
             {
@@ -124,12 +127,13 @@ public sealed class TrainingTests : IDisposable
                     foreach (var batch in each.Batches(2))
                     {
                         seen += batch.Rows;
-                        Assert.Equal(epoch > 0 && perRow == 1 ? before : before + seen, reads.Sum());
+                        if (room % (6 * Photo) == 0)
+                            Assert.Equal(epoch > 0 && room > 0 ? before : before + seen, reads.Sum());
                     }
                 }
                 new Step(x => [Mean(x[0] | net)]).Run(new Values(new float[4], 1, 1, 2, 2)); // gives the network its weights
             }).Fit(data);
-            Assert.All(reads, r => Assert.Equal(perRow, r));
+            Assert.Equal(perRow, reads.Order());
         }
     }
 
@@ -147,7 +151,7 @@ public sealed class TrainingTests : IDisposable
     [InlineData(0L)]
     public void Checkpoints_KnowTheNumbersOfThePhotos_NotOnlyTheirNames(long kept)
     {
-        RowTable.MostKept = kept;
+        NetworkRows.MostKept = kept;
         SaveLines("a", 6, seed: 1);
         var photos = IDataHandle.LoadImageFolder(Path.Combine(_folder.Path, "a"), out var classes);
         var checkpoints = new Checkpoints(Path.Combine(_folder.Path, "run")) { EveryMinutes = 0 };
