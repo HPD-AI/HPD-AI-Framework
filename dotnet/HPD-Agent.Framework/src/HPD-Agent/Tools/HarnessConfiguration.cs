@@ -49,6 +49,17 @@ public sealed class ConfigBinding
 /// <summary>Reads declared middleware configuration from a harness execution context.</summary>
 public static class ConfigContextExtensions
 {
+    /// <summary>
+    /// Gets a harness's settings as they are for this run, for middleware that goes with the harness and is not bound to it. Null when the agent does not have the harness, or its settings are of another type.
+    /// </summary>
+    /// <param name="context">The hook's context.</param>
+    /// <param name="harness">The harness's identity, <c>assembly:namespace:type</c>.</param>
+    public static T? GetHarnessConfig<T>(this IConfigContext context, string harness) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.ComponentConfig?.Execution.ForOwner(harness).GetOwnerConfig<T>();
+    }
+
     /// <summary>Gets the effective configuration of a middleware declared by the owning harness.</summary>
     public static T GetMiddlewareConfig<T>(this IConfigContext context, string identity) where T : class
     {

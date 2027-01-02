@@ -64,9 +64,8 @@ public sealed partial record BrowserHarnessConfig
         return (open.Contains, null);
     }
 
-    /// <summary>The harness's settings in an agent's definition; null when it does not have the harness.</summary>
-    internal static BrowserHarnessConfig? In(AgentConfig? config) =>
-        config?.ToolHarnesses.FirstOrDefault(static r => r.Name == Identity) is not { } reference ? null : reference.Config is { } json ? Settings.FromJson<BrowserHarnessConfig>(json, "browser") : new();
+    /// <summary>The harness's settings in a hook, as they are for the run; null when the agent does not have it.</summary>
+    internal static BrowserHarnessConfig? In(IConfigContext context) => context.GetHarnessConfig<BrowserHarnessConfig>(Identity);
 
     private static readonly string Identity = $"{typeof(BrowserToolHarness).Assembly.GetName().Name}:{typeof(BrowserToolHarness).Namespace}:{nameof(BrowserToolHarness)}";
 }

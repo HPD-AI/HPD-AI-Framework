@@ -94,7 +94,7 @@ jobs:
           dotnet test test/HPD-Agent.Harness.Browser.Tests -f net10.0 --filter 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~Tests.ActTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests|FullyQualifiedName~CollectTests|FullyQualifiedName~FilesTests|FullyQualifiedName~SecretsTests|FullyQualifiedName~LoginTests|FullyQualifiedName~HandOverTests|FullyQualifiedName~RemoteTests' --logger "console;verbosity=detailed" -- xUnit.MaxParallelThreads=2 < /dev/null | tee "$RUNNER_TEMP/log"
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
-          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 144 ] || { echo "::error::not the 144 tests that run here"; exit 1; }
+          [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = 147 ] || { echo "::error::not the 147 tests that run here"; exit 1; }
           exit "$exit_code"
 
   windows:
@@ -134,7 +134,7 @@ jobs:
           exit_code=${PIPESTATUS[0]}
           # The others are for what is not here.
           # With containers Firefox starts, headless and with a window, in place of saying why it does not.
-          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 125 || echo 105)
+          expected=$([ "$HPD_TEST_WINDOWS_CONTAINERS" = 1 ] && echo 128 || echo 108)
           [ "$(grep -c '^ *Passed HPD' "$RUNNER_TEMP/log")" = "$expected" ] || { echo "::error::not the $expected tests that run here"; exit 1; }
           exit "$exit_code"
 
@@ -145,7 +145,7 @@ jobs:
       matrix:
         include:
           - { part: steps, tests: 'FullyQualifiedName~Tests.ActTests|FullyQualifiedName~CollectTests', expected: 12 }
-          - { part: pages, tests: 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests|FullyQualifiedName~FilesTests|FullyQualifiedName~SecretsTests|FullyQualifiedName~LoginTests|FullyQualifiedName~HandOverTests|FullyQualifiedName~RemoteTests', expected: 127 }
+          - { part: pages, tests: 'FullyQualifiedName~LiveTests|FullyQualifiedName~PageTests|FullyQualifiedName~ReadTests|FullyQualifiedName~AgentTests|FullyQualifiedName~ShowTests|FullyQualifiedName~PictureTests|FullyQualifiedName~FilesTests|FullyQualifiedName~SecretsTests|FullyQualifiedName~LoginTests|FullyQualifiedName~HandOverTests|FullyQualifiedName~RemoteTests', expected: 130 }
     name: macos (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 30

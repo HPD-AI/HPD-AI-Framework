@@ -208,6 +208,7 @@ public sealed partial class BrowserToolHarness
 [JsonSerializable(typeof(On))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonArray))]
 [JsonSerializable(typeof(BrowserRefState))]
 [JsonSerializable(typeof(BrowserSending))]

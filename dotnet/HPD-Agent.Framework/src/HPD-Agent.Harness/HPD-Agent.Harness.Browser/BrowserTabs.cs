@@ -34,12 +34,21 @@ internal sealed partial class BrowserTabs : IAgentMiddleware
     public async Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Options?.Tools is { } tools && BrowserHarnessConfig.In(context.AgentConfig) is { } settings)
+        if (context.Options?.Tools is { } tools && BrowserHarnessConfig.In(context) is { } settings)
         {
             var model = await context.GetModelAsync(HPD.Agent.Providers.ProviderClientFamily.Chat, cancellationToken: cancellationToken).ConfigureAwait(false);
-            var pictures = settings.OfferCapture && settings.Opened().Allowed(Vocabulary.AccessClass.Capture) && !Blind(model?.Capabilities?.InputModalities);
+            var allowed = settings.Opened().Allowed;
+            var sees = allowed(Vocabulary.AccessClass.Capture) && !Blind(model?.Capabilities?.InputModalities);
+            var browsers = context.Environment?.Services.Where(static s => s.Type.IsAssignableTo(typeof(IBrowser))).Select(static s => s.Name).ToArray() ?? [];
+            var offered = new OfferedInput(allowed(Vocabulary.AccessClass.Scripts), settings.OfferHandOver, allowed(Vocabulary.AccessClass.Files) && context.Environment?.Files is not null, sees,
+                settings.Secrets.IsDefaultOrEmpty ? [] : [.. settings.Secrets.Select(static s => s.Name)], browsers.Length > 1 ? browsers : []);
             for (var i = tools.Count - 1; i >= 0; i--)
-                if (tools[i] is { } tool && (tool.Name == "BrowserObserve" && !settings.OfferObserve || tool.Name == "BrowserCapture" && !pictures) && tool.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner) && owner is nameof(BrowserToolHarness)) tools.RemoveAt(i);
+            {
+                if (tools[i] is not HPDAIFunctionFactory.HPDAIFunction tool || !tool.AdditionalProperties.TryGetValue("ToolHarnessName", out var owner) || owner is not nameof(BrowserToolHarness)) continue;
+                if (tool.Name == "BrowserObserve" && !settings.OfferObserve || tool.Name == "BrowserCapture" && !(settings.OfferCapture && sees)) tools.RemoveAt(i);
+                // What would only be refused is not shown: a model that sees it tries it.
+                else tools[i] = offered.Of(tool);
+            }
         }
 
         var saved = context.GetMiddlewareState<BrowserRefState>()?.Last ?? 0;

@@ -53,7 +53,7 @@ public sealed record ClickStep : BrowserStep
     [Description("Keys held meanwhile, e.g. [\"shift\"].")] public IReadOnlyList<string>? Modifiers { get; init; }
 }
 
-[Description("Says what the fields of a form shall hold: text, a choice, a tick, a date, a file, a secret. It does not send the form.")]
+[Description("Says what the fields of a form shall hold, whatever they are: a text, a choice, a tick, a date. It does not send the form.")]
 public sealed record FillStep : BrowserStep
 {
     [Description("In the order to be filled in.")] public required IReadOnlyList<FormField> Fields { get; init; }
@@ -165,7 +165,7 @@ public sealed record HandOverStep : BrowserStep
     [Description("What they are to do, and why.")] public required string Why { get; init; }
 }
 
-[Description("Runs JavaScript in the page and gives its value. Only where the settings allow scripts, else it is refused.")]
+[Description("Runs JavaScript in the page and gives its value.")]
 public sealed record ScriptStep : BrowserStep
 {
     [Description("await and return are allowed at the top.")] public required string Code { get; init; }

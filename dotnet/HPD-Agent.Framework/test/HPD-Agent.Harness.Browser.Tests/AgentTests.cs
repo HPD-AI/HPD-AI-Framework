@@ -85,6 +85,27 @@ public sealed class AgentTests(ITestOutputHelper output)
         Answer(5).GetProperty("error").GetProperty("message").GetString().Should().Contain("Leave?");
     }
 
+    /// <summary>The model is sent what this agent can do, as its settings and the run's say.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_model_is_shown_what_its_agent_can_do(bool agentOffers, bool runOffers)
+    {
+        var model = new Script("""{"steps":[]}""");
+        var environment = new LocalEnvironment { Internet = SandboxInternet.Blocked };
+        environment.Services["browser"] = new ChromeBrowser { Path = "/nowhere" };
+        var agent = new AgentConfig { Name = "browser" }.WithToolHarness<BrowserToolHarness>(o => o.Configure(new BrowserHarnessConfig { OfferHandOver = agentOffers, Secrets = [new("shop", "k", ["shop.example"])] })).WithProvider(ScriptedProvider.Key, "scripted-model", "sk-test");
+        await using var runtime = await new AgentRuntimeBuilder(ScriptedProvider.Composition(model)).WithRuntimeId("runtime-1").WithPermissions(AuthorizationMode.Bypass).AddAgent("browser", agent, isDefault: true).WithEnvironment(environment).BuildAsync();
+        var run = new AgentRunConfig();
+        if (runOffers) run.Harnesses.For<BrowserToolHarness>().Override(new BrowserHarnessConfig { OfferHandOver = true });
+        await runtime.RunAsync("Go.", (await runtime.CreateSessionAsync()).SessionId, runConfig: run);
+        var shown = model.Shown.Last(static s => s.ContainsKey("BrowserAct"))["BrowserAct"];
+        output.WriteLine(shown);
+        shown.Contains("handOver").Should().Be(agentOffers || runOffers);
+        shown.Should().Contain("shop").And.NotContain("\\\"script\\\"").And.NotContain("files");
+    }
+
     /// <summary>It works in two browsers, and each name it is told is of one thing only.</summary>
     [SkippableFact]
     public async Task An_agent_has_two_browsers()
@@ -226,6 +247,9 @@ public sealed class AgentTests(ITestOutputHelper output)
     {
         public List<string> Results { get; } = [];
 
+        /// <summary>The input schema of each tool, as each request had it.</summary>
+        public List<Dictionary<string, string>> Shown { get; } = [];
+
         /// <summary>The picture that came with each result.</summary>
         public List<string> Images { get; } = [];
         public Dictionary<int, Func<Task>> Before { get; } = [];
@@ -234,6 +258,7 @@ public sealed class AgentTests(ITestOutputHelper output)
 
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            Shown.Add((options?.Tools ?? []).OfType<AIFunctionDeclaration>().ToDictionary(static f => f.Name, static f => f.JsonSchema.GetRawText()));
             var results = messages.SelectMany(static m => m.Contents).OfType<FunctionResultContent>().ToDictionary(static r => r.CallId);
             for (var i = Results.Count; results.TryGetValue($"call-{i}", out var result); i++)
             {

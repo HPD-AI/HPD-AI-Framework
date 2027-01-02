@@ -31,6 +31,28 @@ public sealed class InputSchemaModeTests
         return InputSchemaMode.Full;
     }
 
+    /// <summary>Middleware can leave out what would be refused. The mode still decides how much is sent, and the function itself stays as it is.</summary>
+    [Theory]
+    [InlineData("SaysFull")]
+    [InlineData("SaysCompact")]
+    public void AFunction_CanBeShownWithASmallerSchema(string name)
+    {
+        var tool = Assert.IsType<HPDAIFunctionFactory.HPDAIFunction>(Tools[name]);
+        var smaller = System.Text.Json.Nodes.JsonNode.Parse(tool.JsonSchema.GetRawText())!;
+        var gone = smaller["properties"]!.AsObject().First().Key;
+        smaller["properties"]!.AsObject().Remove(gone);
+        smaller.AsObject().Remove("required");
+        var shown = tool.ShownAs(JsonSerializer.SerializeToElement(smaller));
+
+        var sent = Assert.IsAssignableFrom<AIFunctionDeclaration>(Assert.Single(new ModelFacingTools().Apply(new ChatOptions { Tools = [shown] }, new AgentConfig(), null).Tools!));
+        Assert.False(sent.JsonSchema.GetProperty("properties").TryGetProperty(gone, out _));
+        Assert.Equal(tool.JsonSchema.GetRawText(), shown.JsonSchema.GetRawText());
+        Assert.Same(tool.ContractDescriptor, shown.ContractDescriptor);
+        Assert.Throws<ArgumentException>(() => tool.ShownAs(JsonSerializer.SerializeToElement("x")));
+        // The one it was made from is shown as before.
+        Assert.True(Shown(name).GetProperty("properties").TryGetProperty(gone, out _));
+    }
+
     // ── Who decides ──────────────────────────────────────────────────────────
 
     [Theory]

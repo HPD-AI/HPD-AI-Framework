@@ -31,7 +31,7 @@ public class ContractTests(Xunit.Abstractions.ITestOutputHelper output)
         return [.. build._selectedToolHarnessFactories.Single(static f => f.Name == nameof(BrowserToolHarness)).CreateFunctions(new BrowserToolHarness(Settled), null, null).Cast<HPDAIFunctionFactory.HPDAIFunction>()];
     }
 
-    private static HPDAIFunctionFactory.HPDAIFunction Function(string name) => Functions.Single(f => f.Name == name);
+    internal static HPDAIFunctionFactory.HPDAIFunction Function(string name) => Functions.Single(f => f.Name == name);
 
     /// <summary>Steps as a model writes them.</summary>
     internal static IReadOnlyList<BrowserStep> Steps(string json)

@@ -180,6 +180,23 @@ public static class HPDAIFunctionFactory
                         : options.PreserveImportedMetadata ? EnsureStrictObjectSchemas(JsonSchema) : JsonSchema));
         }
 
+        /// <summary>The input schema the model is to be shown in place of <see cref="JsonSchema"/>; null when it is that.</summary>
+        internal JsonElement? ShownSchema { get; private set; }
+
+        /// <summary>
+        /// The same function, shown to the model with a smaller input schema: for middleware that leaves out what this agent or run would be refused, such as an action its settings turn off.
+        /// Put it into the request's tools in the function's place (<see cref="HPD.Agent.Middleware.BeforeIterationContext.Options"/>). What the function accepts, how a call is checked and its
+        /// permissions do not change, and <see cref="HPD.Agent.AgentConfig.ToolInputs"/> still decides how much of it is sent.
+        /// </summary>
+        /// <param name="schema">A JSON Schema whose calls this function accepts too.</param>
+        public HPDAIFunction ShownAs(JsonElement schema)
+        {
+            if (schema.ValueKind != JsonValueKind.Object) throw new ArgumentException("An input schema is an object.", nameof(schema));
+            var shown = (HPDAIFunction)MemberwiseClone();
+            shown.ShownSchema = schema.Clone();
+            return shown;
+        }
+
         private static JsonElement EnsureStrictObjectSchemas(JsonElement schema)
         {
             if (schema.ValueKind == JsonValueKind.Undefined)

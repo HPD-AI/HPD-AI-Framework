@@ -7,7 +7,7 @@ namespace HPD.Agent;
 
 /// <summary>
 /// The tools of a model-turn request as the model is to see them: a <c>Returns:</c> line on the description when result shapes are on (058),
-/// and the input schema in the tool's <see cref="InputSchemaMode"/> (065). A function that is shown differently from how it is declared is
+/// the input schema middleware shows in place of the whole one (<see cref="HPDAIFunctionFactory.HPDAIFunction.ShownAs"/>), and that in the tool's <see cref="InputSchemaMode"/> (065). A function that is shown differently from how it is declared is
 /// replaced, for that request only, by a wrapper; the function keeps its own schema, binding and invocation. Wrappers are cached per
 /// function, so repeated requests and reply speculation send the same tools.
 /// </summary>
@@ -44,7 +44,9 @@ internal sealed class ModelFacingTools
         _shown.GetValue(declaration, static _ => new()).GetOrAdd((returns, mode), static (key, declaration) =>
             {
                 var whole = key.Mode == InputSchemaMode.Full;
-                var schema = whole ? InputSchemaText.DescribedOnce(declaration.JsonSchema) : InputSchemaText.Shown(declaration.JsonSchema, key.Mode);
+                var smaller = (declaration as HPDAIFunctionFactory.HPDAIFunction)?.ShownSchema;
+                var own = smaller ?? declaration.JsonSchema;
+                var schema = (whole ? InputSchemaText.DescribedOnce(own) : InputSchemaText.Shown(own, key.Mode)) ?? smaller;
                 if (!key.Returns && schema is null)
                     return declaration;
                 var face = new Face(
