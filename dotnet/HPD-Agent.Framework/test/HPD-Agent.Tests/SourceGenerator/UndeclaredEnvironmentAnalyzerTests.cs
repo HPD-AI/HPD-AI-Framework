@@ -10,34 +10,12 @@ using DiagnosticSeverity = Microsoft.CodeAnalysis.DiagnosticSeverity;
 
 namespace HPD.Agent.Tests.SourceGenerator;
 
-public class HarnessEnvironmentAnalyzerTests
+public class UndeclaredEnvironmentAnalyzerTests
 {
     private const string Uses = "[UsesEnvironment(EnvironmentFeatureIds.Files)] ";
 
-    [Theory]
-    [InlineData("""return File.ReadAllText("a");""", "File.ReadAllText")]
-    [InlineData("""return string.Join(",", Directory.GetFiles("a"));""", "Directory.GetFiles")]
-    [InlineData("""return string.Join(",", new[] { "a" }.Select(File.ReadAllText));""", "File.ReadAllText")]
-    [InlineData("""return new StreamReader("a").ReadToEnd();""", "new StreamReader")]
-    [InlineData("""return new FileInfo("a").Name;""", "new FileInfo")]
-    [InlineData("""System.Diagnostics.Process.Start("git"); return "";""", "Process.Start")]
-    [InlineData("""new System.Diagnostics.Process().Start(); return "";""", "Process.Start")]
-    public async Task AHarnessThatWorksPastTheEnvironment_IsWarned(string body, string named)
-    {
-        var warning = Assert.Single(await AnalyzeAsync(Harness(Uses, body)));
-        Assert.Equal(("HPDENV001", DiagnosticSeverity.Warning), (warning.Id, warning.Severity));
-        Assert.Contains($"'{named}'", warning.GetMessage());
-
-        // Without the attribute it can be what the harness is for, so the build says nothing.
-        var hint = Assert.Single(await AnalyzeAsync(Harness("", body)));
-        Assert.Equal(("HPDENV001", DiagnosticSeverity.Info), (hint.Id, hint.Severity));
-    }
-
-    [Theory]
-    [InlineData("""return new StreamReader(new MemoryStream()).ReadToEnd();""")]
-    [InlineData("""return Path.Combine("a", "b");""")]
-    [InlineData("""return context.Environment.Sandbox;""")]
-    public async Task AHarnessThatKeepsToItsEnvironment_IsNot(string body) => Assert.Empty(await AnalyzeAsync(Harness(Uses, body)));
+    [Fact]
+    public async Task AHarnessThatSaysSo_IsNotWarned() => Assert.Empty(await AnalyzeAsync(Harness(Uses, "return context.Environment.Sandbox;")));
 
     [Theory]
     [InlineData("""return context.Environment.Sandbox;""")]
@@ -63,18 +41,17 @@ public class HarnessEnvironmentAnalyzerTests
         """));
 
     [Fact]
-    public async Task AClassInsideAHarness_IsPartOfIt_AndOneBesideItIsNot()
+    public async Task AClassInsideAHarness_IsPartOfIt_AndOneThatIsHandedTheContextIsNot()
     {
         var found = await AnalyzeAsync("""
-            [UsesEnvironment(EnvironmentFeatureIds.Files)]
             public class Tools
             {
-                [AIFunction] public string Run() => Inside.Read();
-                private static class Inside { internal static string Read() => File.ReadAllText("a"); }
+                [AIFunction] public string Run(FunctionExecutionContext context) => Inside.Where(context) + Beside.Where(context);
+                private static class Inside { internal static string Where(FunctionExecutionContext inside) => inside.Environment.Sandbox; }
             }
-            public static class Beside { public static string Read() => File.ReadAllText("b"); }
+            public static class Beside { public static string Where(FunctionExecutionContext beside) => beside.Environment.Sandbox; }
             """);
-        Assert.Contains("\"a\"", Assert.Single(found).Location.SourceTree!.GetText().ToString(found[0].Location.SourceSpan));
+        Assert.Contains("inside.", Assert.Single(found).Location.SourceTree!.GetText().ToString(found[0].Location.SourceSpan));
     }
 
     private static string Harness(string attribute, string body) =>
@@ -88,7 +65,7 @@ public class HarnessEnvironmentAnalyzerTests
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         // So that they are among the loaded ones.
-        _ = (typeof(FunctionExecutionContext), typeof(IAgentEnvironmentAccess), typeof(System.Diagnostics.Process), typeof(FileInfo));
+        _ = (typeof(FunctionExecutionContext), typeof(IAgentEnvironmentAccess));
         var compilation = CSharpCompilation.Create(
             "TestAssembly",
             [CSharpSyntaxTree.ParseText("""
@@ -104,6 +81,6 @@ public class HarnessEnvironmentAnalyzerTests
                 .Select(static assembly => MetadataReference.CreateFromFile(assembly.Location)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.DoesNotContain(compilation.GetDiagnostics(), static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        return await compilation.WithAnalyzers([new global::HarnessEnvironmentAnalyzer()]).GetAnalyzerDiagnosticsAsync();
+        return await compilation.WithAnalyzers([new global::UndeclaredEnvironmentAnalyzer()]).GetAnalyzerDiagnosticsAsync();
     }
 }
