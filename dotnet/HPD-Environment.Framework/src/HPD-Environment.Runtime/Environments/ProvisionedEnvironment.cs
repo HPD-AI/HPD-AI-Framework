@@ -345,7 +345,7 @@ public abstract partial class ProvisionedEnvironment : IAgentEnvironment
                 RequireProxyMediation = internet.Mode != NetworkEgressMode.Unrestricted,
             },
         },
-        Workspaces = granted.Select(folder => SandboxWorkspaceRequest.HostDirectory(
+        Folders = granted.Select(folder => SandboxFolderRequest.HostDirectory(
             folder.Definition.Path,
             folder.Access == FolderAccess.ReadWrite ? AccessMode.ReadWrite : AccessMode.ReadOnly,
             folder.Name,

@@ -17,30 +17,34 @@ internal static class LanguageServerTestFactory
             options ?? new LanguageServerOptions(),
             providers,
             resolver);
-        RuntimeWorkspaceBinding workspace =
+        EnvironmentFileAccess workspace =
             TestRuntimeWorkspace.Create(
                 root ??
                     options?.WorkspaceFolders.FirstOrDefault() ??
                     Directory.GetCurrentDirectory(),
                 resolveLinks: false);
         service.ConfigureRuntimeAsync(
-                new RuntimeProcessExecutionBinding
+                new EnvironmentExecution
                 {
                     EnvironmentId = "test-language-environment",
-                    EnvironmentRevision = 1,
-                    ProcessProvider = NeverProcessProvider.Instance,
-                    ExecutionTarget =
-                        new TargetHandle<ExecutionUnit>(
-                            new TargetRoute
-                            {
-                                Kind = new TargetKind(
-                                    "test.language.execution"),
-                                Scope = new ResourceScope(
-                                    "test.language"),
-                            },
-                            TargetHandleLifetime.LiveCapability,
-                            TargetHandleAuthority.Control |
-                                TargetHandleAuthority.Observe),
+                    Commands = new EnvironmentCommandAccess
+                    {
+                        Processes = NeverProcessProvider.Instance,
+                        Target =
+                            new TargetHandle<ExecutionUnit>(
+                                new TargetRoute
+                                {
+                                    Kind = new TargetKind(
+                                        "test.language.execution"),
+                                    Scope = new ResourceScope(
+                                        "test.language"),
+                                },
+                                TargetHandleLifetime.LiveCapability,
+                                TargetHandleAuthority.Control |
+                                    TargetHandleAuthority.Observe),
+                        Isolation = ProcessIsolationPolicy.Default,
+                        EnforcementLocation = SandboxEnforcementLocation.Host,
+                    },
                 },
                 workspace)
             .AsTask()

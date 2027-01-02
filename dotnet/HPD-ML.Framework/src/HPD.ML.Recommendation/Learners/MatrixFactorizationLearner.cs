@@ -35,7 +35,7 @@ public sealed record MatrixFactorizationOptions
 /// Matrix factorization of ratings with alternating least squares. A rating is the average, plus a bias of the user and
 /// one of the item, plus the product of their factors.
 /// </summary>
-public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
+public sealed class MatrixFactorizationLearner : IFoldAware, IRequiresColumns
 {
     private const int PatientRounds = 3;
 
@@ -58,6 +58,10 @@ public sealed class MatrixFactorizationLearner : ILearner, IRequiresColumns
     /// data, and otherwise "RMSE" of the training data.
     /// </summary>
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     private ColumnRequirement[] Columns
         => [new(_userColumn, ColumnKind.Id), new(_itemColumn, ColumnKind.Id), new(_ratingColumn, ColumnKind.Number)];

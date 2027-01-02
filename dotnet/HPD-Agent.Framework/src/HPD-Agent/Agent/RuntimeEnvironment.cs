@@ -12,7 +12,6 @@ public sealed class RuntimeEnvironment
     private readonly IAgentEnvironment _environment;
     private readonly string _runtimeId;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<AgentEnvironmentSettings, Bound> _bound = [];
     private readonly ConcurrentDictionary<(ThreadKey Thread, AgentEnvironmentSettings), LastUsed> _lastUsed = [];
     private readonly TimeProvider _time;
     private long _forgotAt;
@@ -136,21 +135,17 @@ public sealed class RuntimeEnvironment
     private async ValueTask<IReadOnlyList<EnvironmentPartReplacedEvent>> BindAsync(
         IRuntimeCapabilityRegistry capabilities, ThreadKey? thread, AgentEnvironmentSettings settings, CancellationToken cancellationToken)
     {
-        Bound bound;
+        IEnvironmentSession session;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var session = await OpenLockedAsync(cancellationToken).ConfigureAwait(false);
-            if (!_bound.TryGetValue(settings, out bound!))
-                _bound.Add(settings, bound = new Bound(Name, session));
+            session = await OpenLockedAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
 
         // Starting a sandbox can take long, and other agents' runs must not wait for it.
-        var (access, workspace, process) = await StartingAsync(() => bound.GetAsync(settings, cancellationToken), cancellationToken).ConfigureAwait(false);
-        capabilities.Set(access);
-        if (workspace is not null) capabilities.Set(workspace);
-        if (process is not null) capabilities.Set(process);
+        var access = await StartingAsync(() => session.ForAgentAsync(settings, cancellationToken), cancellationToken).ConfigureAwait(false);
+        capabilities.Set(new GivenEnvironment(access, Name, session.Id));
 
         if (thread is not { } key || !GrantsSomething(access))
             return [];
@@ -189,7 +184,7 @@ public sealed class RuntimeEnvironment
         return replaced;
 
         void Replaced(string kind, string name) =>
-            replaced.Add(new() { EnvironmentId = bound.SessionId, EnvironmentName = Name, PartKind = kind, PartName = name });
+            replaced.Add(new() { EnvironmentId = session.Id, EnvironmentName = Name, PartKind = kind, PartName = name });
     }
 
     /// <summary>Starts a program that works for an agent with these settings, in a sandbox of its own.</summary>
@@ -233,7 +228,7 @@ public sealed class RuntimeEnvironment
     internal async ValueTask ThrowIfLostAsync(
         IRuntimeCapabilityRegistry capabilities, AgentConfig? agent, IReadOnlyList<string> needs, AgentRunConfig? run, CancellationToken cancellationToken)
     {
-        if (!capabilities.TryGet<IAgentEnvironmentAccess>(out var used) || !GrantsSomething(used))
+        if (GivenEnvironment.Of(capabilities)?.Access is not { } used || !GrantsSomething(used))
             return;
         if (used.Desktop?.Opened is { } desktop && !await desktop.IsRunningAsync(cancellationToken).ConfigureAwait(false))
             throw new AgentEnvironmentException(EnvironmentErrorCodes.Lost,
@@ -320,7 +315,6 @@ public sealed class RuntimeEnvironment
 
     private async ValueTask EndLockedAsync()
     {
-        _bound.Clear();
         if (Interlocked.Exchange(ref _session, null) is { } session)
             await session.DisposeAsync().ConfigureAwait(false);
     }
@@ -439,57 +433,5 @@ public sealed class RuntimeEnvironment
     {
         lock (_uses)
             _uses.Remove(use);
-    }
-
-    /// <summary>
-    /// The access of every agent with the same settings. The bindings are kept while the sandbox behind them is the same, because language
-    /// servers and debuggers are kept by binding.
-    /// </summary>
-    private sealed class Bound(string name, IEnvironmentSession session)
-    {
-        internal string SessionId => session.Id;
-
-        private readonly object _lock = new();
-        private RuntimeWorkspaceBinding? _workspace;
-        private RuntimeProcessExecutionBinding? _process;
-
-        internal async ValueTask<(IAgentEnvironmentAccess, RuntimeWorkspaceBinding?, RuntimeProcessExecutionBinding?)> GetAsync(
-            AgentEnvironmentSettings settings, CancellationToken cancellationToken)
-        {
-            var access = await session.ForAgentAsync(settings, cancellationToken).ConfigureAwait(false);
-            lock (_lock)
-            {
-                if (access.Files is not { } files)
-                    _workspace = null;
-                else if (_workspace is null || !_workspace.Content.Equals(files.Content))
-                    _workspace = new RuntimeWorkspaceBinding
-                    {
-                        Files = files.Store,
-                        Paths = files.Paths,
-                        WorkingDirectory = files.WorkingDirectory,
-                        Roots = files.Folders,
-                        Content = files.Content,
-                    };
-
-                if (access.Commands is not { } commands)
-                    _process = null;
-                else if (_process is null || !_process.ExecutionTarget.Equals(commands.Target))
-                    _process = new RuntimeProcessExecutionBinding
-                    {
-                        EnvironmentId = session.Id,
-                        EnvironmentName = name,
-                        SandboxName = access.Sandbox,
-                        EnvironmentRevision = 1,
-                        Platform = commands.Platform,
-                        Programs = commands.Programs,
-                        EnforcementLocation = commands.EnforcementLocation,
-                        ProcessProvider = commands.Processes,
-                        ExecutionTarget = commands.Target,
-                        WorkspaceContent = access.Files?.Content,
-                        Isolation = commands.Isolation,
-                    };
-                return (access, _workspace, _process);
-            }
-        }
     }
 }

@@ -21,22 +21,6 @@ using HPDOS.ToolHarnesses.Middleware;
     ])]
 public partial class CodingToolHarness
 {
-    private static readonly HashSet<string> BuiltInRecursiveSkips = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".git",
-        ".hg",
-        ".svn",
-        "node_modules",
-        "bin",
-        "obj",
-        ".vs",
-        ".vscode",
-        ".idea",
-        "dist",
-        "build",
-        "coverage",
-        "target"
-    };
 
     private readonly IConfig<CodingHarnessConfig> _config;
     static CodingToolHarness()
@@ -52,111 +36,14 @@ public partial class CodingToolHarness
         _config = config ?? throw new ArgumentNullException(nameof(config));
     }
 
-    private static IEnumerable<string> EnumerateFileSystemEntries(string fullPath, bool throwOnFailure)
-    {
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(fullPath);
-        }
-        catch when (!throwOnFailure)
-        {
-            return [];
-        }
-    }
-
     private static StringComparer GetPathComparer()
         => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-
-    private static bool IsHiddenPath(string relativePath)
-        => relativePath
-            .Split('/', StringSplitOptions.RemoveEmptyEntries)
-            .Any(part => part.StartsWith(".", StringComparison.Ordinal));
 
     private static string NormalizePatternSeparators(string pattern)
         => pattern.Replace('\\', '/');
 
     private static string BuildMissingDirectoryMessage(string fullPath)
         => "Directory does not exist.";
-
-    private static string NormalizeSuggestionName(string value)
-    {
-        var builder = new StringBuilder(value.Length);
-        foreach (var ch in value)
-        {
-            if (char.IsLetterOrDigit(ch))
-                builder.Append(char.ToLowerInvariant(ch));
-        }
-
-        return builder.ToString();
-    }
-
-    private static bool HasSmallEditDistance(string left, string right)
-    {
-        if (Math.Abs(left.Length - right.Length) > 1)
-            return false;
-
-        var i = 0;
-        var j = 0;
-        var edits = 0;
-
-        while (i < left.Length && j < right.Length)
-        {
-            if (left[i] == right[j])
-            {
-                i++;
-                j++;
-                continue;
-            }
-
-            edits++;
-            if (edits > 1)
-                return false;
-
-            if (left.Length > right.Length)
-                i++;
-            else if (right.Length > left.Length)
-                j++;
-            else
-            {
-                i++;
-                j++;
-            }
-        }
-
-        return edits + (left.Length - i) + (right.Length - j) <= 1;
-    }
-
-    private static HpdIgnoreMatcher CreateIgnoreMatcher(string rootPath)
-    {
-        var orderedRules = new List<HpdIgnoreRule>();
-        var gitignorePath = Path.Combine(rootPath, ".gitignore");
-
-        if (File.Exists(gitignorePath))
-        {
-            try
-            {
-                foreach (var rawRule in File.ReadLines(gitignorePath))
-                {
-                    var rule = rawRule.Trim();
-                    if (string.IsNullOrWhiteSpace(rule) || rule.StartsWith("#", StringComparison.Ordinal))
-                        continue;
-
-                    var isNegation = rule.StartsWith("!", StringComparison.Ordinal);
-                    var matchRule = isNegation ? rule[1..] : rule;
-                    if (string.IsNullOrWhiteSpace(matchRule))
-                        continue;
-
-                    orderedRules.Add(new HpdIgnoreRule(matchRule, isNegation));
-                }
-            }
-            catch
-            {
-                // Ignore parse/read failures; listing/search should still work.
-            }
-        }
-
-        return new HpdIgnoreMatcher(orderedRules);
-    }
 
     private static XmlWriter CreateCodingToolHarnessXmlWriter(StringBuilder builder)
     {
@@ -177,98 +64,4 @@ public partial class CodingToolHarness
         where TEnum : struct, Enum
         => string.Concat(value.ToString().Select((ch, index) =>
             index > 0 && char.IsUpper(ch) ? "_" + char.ToLowerInvariant(ch) : char.ToLowerInvariant(ch).ToString()));
-
-    private sealed record HpdIgnoreMatcher(IReadOnlyList<HpdIgnoreRule> OrderedRules)
-    {
-        public bool IsIgnored(string relativePath, bool pathIsDirectory)
-        {
-            var ignored = false;
-            foreach (var rule in OrderedRules)
-            {
-                if (rule.Matches(relativePath, pathIsDirectory))
-                    ignored = !rule.IsNegation;
-            }
-
-            return ignored;
-        }
-    }
-
-    private sealed record HpdIgnoreRule(string Pattern, bool IsNegation)
-    {
-        public bool Matches(string relativePath, bool pathIsDirectory)
-        {
-            var normalizedRelativePath = NormalizePatternSeparators(relativePath.TrimEnd('/'));
-            var comparer = GetPathComparer();
-
-            foreach (var pattern in ExpandGitIgnorePattern(Pattern, pathIsDirectory))
-            {
-                if (comparer.Equals(normalizedRelativePath, pattern.TrimEnd('/')))
-                    return true;
-
-                if (MatchesIgnorePattern(normalizedRelativePath, pattern))
-                    return true;
-            }
-
-            return false;
-        }
-
-        private IEnumerable<string> ExpandGitIgnorePattern(string pattern, bool pathIsDirectory)
-        {
-            var normalized = NormalizePatternSeparators(pattern.Trim());
-            var directoryOnly = normalized.EndsWith("/", StringComparison.Ordinal);
-            normalized = normalized.Trim('/');
-            if (string.IsNullOrEmpty(normalized))
-                yield break;
-
-            if (!normalized.Contains('/', StringComparison.Ordinal))
-            {
-                yield return normalized;
-                yield return "**/" + normalized;
-            }
-            else
-            {
-                yield return normalized;
-            }
-
-            var shouldMatchSubtree = pathIsDirectory || (directoryOnly && !IsNegation);
-            if (shouldMatchSubtree)
-            {
-                yield return normalized;
-                yield return normalized + "/**";
-                if (!normalized.Contains('/', StringComparison.Ordinal))
-                    yield return "**/" + normalized + "/**";
-            }
-        }
-
-        private static bool MatchesIgnorePattern(string path, string pattern)
-        {
-            var regexPattern = new StringBuilder("^");
-            var normalizedPattern = NormalizePatternSeparators(pattern.Trim('/'));
-
-            for (var i = 0; i < normalizedPattern.Length; i++)
-            {
-                var ch = normalizedPattern[i];
-                if (ch == '*')
-                {
-                    if (i + 1 < normalizedPattern.Length && normalizedPattern[i + 1] == '*')
-                    {
-                        regexPattern.Append(".*");
-                        i++;
-                    }
-                    else
-                    {
-                        regexPattern.Append("[^/]*");
-                    }
-
-                    continue;
-                }
-
-                regexPattern.Append(ch == '?' ? "[^/]" : Regex.Escape(ch.ToString()));
-            }
-
-            regexPattern.Append('$');
-            var options = OperatingSystem.IsWindows() ? RegexOptions.IgnoreCase : RegexOptions.None;
-            return Regex.IsMatch(path, regexPattern.ToString(), options, TimeSpan.FromMilliseconds(100));
-        }
-    }
 }

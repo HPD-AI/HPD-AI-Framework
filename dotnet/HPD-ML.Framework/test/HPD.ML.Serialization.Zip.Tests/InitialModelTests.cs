@@ -16,6 +16,7 @@ public class InitialModelTests
         ["OnlineGradientDescentLearner"] = "continues from it",
         ["NeuralNetworkLearner"] = "continues from it; tested in its own tests",
         ["PipelineLearner"] = "continues from it; tested in Core",
+        ["CrossFitLearner"] = "does what the learner it holds does; tested in Core",
     };
 
     private static ILearner[] Learners

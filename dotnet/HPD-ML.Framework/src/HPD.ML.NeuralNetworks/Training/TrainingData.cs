@@ -1,6 +1,7 @@
 namespace HPD.ML.NeuralNetworks;
 
 using HPD.ML.Abstractions;
+using HPD.ML.Core;
 using System.Diagnostics;
 
 /// <summary>The rows of a fit, for your own training loop.</summary>
@@ -12,8 +13,9 @@ public sealed class TrainingData
 {
     private static readonly AsyncLocal<TrainingData?> Ambient = new();
 
-    private readonly RowTable _rows;
-    private readonly RowTable? _validation;
+    private readonly NetworkRows _rows;
+    private readonly NetworkRows? _validation;
+    private ReadPosition? _place; // where the last batch of the training rows left its pass
     private readonly int _patience;
     private readonly int _seed;
     private readonly Action<ProgressEvent> _report;
@@ -42,7 +44,7 @@ public sealed class TrainingData
     private long _handedOut; // rows to train on, since the last report
 
     internal TrainingData(
-        RowTable rows, RowTable? validation, Module network, int patience, int seed,
+        NetworkRows rows, NetworkRows? validation, Module network, int patience, int seed,
         Action<ProgressEvent> report, Action throwIfCancelled, int reportEvery)
     {
         _reportEvery = reportEvery;
@@ -90,7 +92,7 @@ public sealed class TrainingData
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
         var validation = NeedValidation(nameof(Validation));
-        return Batches(validation, [.. Enumerable.Range(0, validation.Count)], size, reuse, 0);
+        return Batches(validation, size, reuse, seed: null, from: null);
     }
 
     // ── Where the run is ─────────────────────────────
@@ -118,6 +120,9 @@ public sealed class TrainingData
     internal bool Stopped { get; private set; }
 
     internal bool Checkpointing => _checkpoints is not null;
+
+    /// <summary>Where the run is, as far as a checkpoint tells places apart.</summary>
+    internal (int, int, bool) Place => (NextEpoch, Done.Batches, Stopped);
 
     internal Epoch Begin(int number)
     {
@@ -211,11 +216,8 @@ public sealed class TrainingData
     }
 
     internal IEnumerable<Batch> Shuffled(int epoch, int pass, int size, bool reuse, int skip)
-    {
-        int[] order = [.. Enumerable.Range(0, _rows.Count)];
-        SeededRandom.Shuffle(order, SeededRandom.Draw(_seed, (ulong)epoch, (ulong)pass));
-        return Batches(_rows, order, size, reuse, skip);
-    }
+        // A pass that goes on from a checkpoint starts where the batch before the first one left off.
+        => Batches(_rows, size, reuse, unchecked((int)SeededRandom.Draw(_seed, (ulong)epoch, (ulong)pass)), skip > 0 ? _place : null);
 
     internal bool KeepBest(double loss)
     {
@@ -329,6 +331,7 @@ public sealed class TrainingData
         writer.Write(Done.Batches);
         writer.Write(Done.Sum);
         writer.Write(Done.Rows);
+        writer.Write(Done.Batches > 0 ? _place!.Value.ToString() : "");
         writer.Write(Stopped);
         writer.Write(_steps);
         writer.Write(_skippedInARow);
@@ -378,6 +381,7 @@ public sealed class TrainingData
     {
         NextEpoch = reader.ReadInt32();
         Done = (reader.ReadInt32(), reader.ReadDouble(), reader.ReadInt32());
+        _place = reader.ReadString() is { Length: > 0 } place ? ReadPosition.Parse(place) : null;
         Stopped = reader.ReadBoolean();
         _steps = reader.ReadInt64();
         _skippedInARow = reader.ReadInt32();
@@ -451,19 +455,33 @@ public sealed class TrainingData
                 $"{started}, or delete the folder of the checkpoints to train again.");
     }
 
-    private IEnumerable<Batch> Batches(RowTable rows, int[] order, int size, bool reuse, int skip)
+    private IEnumerable<Batch> Batches(NetworkRows rows, int size, bool reuse, int? seed, ReadPosition? from)
     {
-        for (int at = skip * size; at < order.Length; at += size)
+        var pass = seed is { } random ? rows.Shuffled(random, size, from) : rows.Stored(size);
+        try
         {
-            _throwIfCancelled();
-            if (rows == _rows)
-                _handedOut += Math.Min(size, order.Length - at);
-            yield return rows.Batch(new(order, at, Math.Min(size, order.Length - at)), reuse);
+            while (true)
+            {
+                _throwIfCancelled();
+                if (rows.Next(pass) is not { } placed)
+                    break;
+                var batch = rows.Batch(placed, reuse);
+                if (rows == _rows)
+                {
+                    _handedOut += placed.Count;
+                    _place = pass.Position;
+                }
+                yield return batch;
+            }
+        }
+        finally
+        {
+            pass.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         _throwIfCancelled();
     }
 
-    private RowTable NeedValidation(string what)
+    private NetworkRows NeedValidation(string what)
         => _validation ?? throw new InvalidOperationException(
             $"{what} needs validation data, and this fit has none. Give it to Fit, or ask HasValidation first.");
 }

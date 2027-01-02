@@ -140,7 +140,7 @@ public sealed class ReadFileTests : IDisposable
         XElement.Parse(inside).Attribute("path")!.Value.Should()
             .Be("lines.txt");
         outside.Should().Contain(
-            "Absolute execution paths are not model-facing workspace addresses.");
+            "is in none of the agent's folders");
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class ReadFileTests : IDisposable
             CreateContext(),
             "../outside.txt");
 
-        result.Should().Contain("Workspace path traversal is denied.");
+        result.Should().Contain("has '..' in it");
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public sealed class ReadFileTests : IDisposable
             new Session("session"),
             new Thread("session"),
             CancellationToken.None);
-        context.RuntimeCapabilities.Set(
+        context.RuntimeCapabilities.Give(
             TestRuntimeWorkspace.FromRunConfig(
                 runConfig ?? CreateRunConfig()));
         return context;
@@ -300,10 +300,10 @@ public sealed class ReadFileTests : IDisposable
         string? docsRoot = null)
     {
         string cwd = defaultRoot ?? Directory.GetCurrentDirectory();
-        var primary = SandboxWorkspaceRequest.HostDirectory(cwd, rootId: "default");
+        var primary = SandboxFolderRequest.HostDirectory(cwd, rootId: "default");
         var workspace = docsRoot is null
             ? TestRuntimeWorkspace.Create(primary)
-            : TestRuntimeWorkspace.Create(primary, SandboxWorkspaceRequest.HostDirectory(docsRoot, rootId: "docs"));
+            : TestRuntimeWorkspace.Create(primary, SandboxFolderRequest.HostDirectory(docsRoot, rootId: "docs"));
         return TestRuntimeWorkspace.RunConfig(workspace);
     }
 }

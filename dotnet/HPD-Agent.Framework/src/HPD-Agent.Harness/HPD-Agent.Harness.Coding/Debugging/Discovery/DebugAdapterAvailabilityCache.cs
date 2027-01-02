@@ -7,7 +7,6 @@ public sealed record DebugAdapterAvailabilityCacheKey(
     string AdapterId,
     string PackageId,
     string EnvironmentId,
-    long EnvironmentRevision,
     string TargetPlatform,
     string CanonicalWorkspaceRoot,
     string ProjectMarkerFingerprint,

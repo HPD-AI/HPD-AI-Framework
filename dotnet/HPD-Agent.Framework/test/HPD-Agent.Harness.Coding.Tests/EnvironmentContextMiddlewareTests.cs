@@ -238,7 +238,7 @@ public sealed class EnvironmentContextMiddlewareTests
             var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
             var messages = new List<ChatMessage> { new(ChatRole.User, "hello") };
             var agentContext = CreateAgentContext();
-            agentContext.RuntimeCapabilities.Set(TestRuntimeWorkspace.Create(selectedWorkspace, rootId: "default"));
+            agentContext.RuntimeCapabilities.Give(TestRuntimeWorkspace.Create(selectedWorkspace, rootId: "default"));
             var context = CreateBeforeIterationContext(agentContext, messages);
 
             await middleware.BeforeIterationAsync(context, CancellationToken.None);
@@ -300,12 +300,12 @@ public sealed class EnvironmentContextMiddlewareTests
             var middleware = new EnvironmentContextMiddleware(FixedConfig.Of(new EnvironmentContextConfig()));
             var agentContext = CreateAgentContext();
 
-            agentContext.RuntimeCapabilities.Set(TestRuntimeWorkspace.Create(firstDirectory, rootId: "first"));
+            agentContext.RuntimeCapabilities.Give(TestRuntimeWorkspace.Create(firstDirectory, rootId: "first"));
             var firstMessages = new List<ChatMessage> { new(ChatRole.User, "first") };
             var firstContext = CreateBeforeIterationContext(agentContext, firstMessages);
             await middleware.BeforeIterationAsync(firstContext, CancellationToken.None);
 
-            agentContext.RuntimeCapabilities.Set(TestRuntimeWorkspace.Create(secondDirectory, rootId: "second"));
+            agentContext.RuntimeCapabilities.Give(TestRuntimeWorkspace.Create(secondDirectory, rootId: "second"));
             var secondMessages = new List<ChatMessage> { new(ChatRole.User, "second") };
             var secondContext = CreateBeforeIterationContext(agentContext, secondMessages);
             await middleware.BeforeIterationAsync(secondContext, CancellationToken.None);
@@ -335,6 +335,16 @@ public sealed class EnvironmentContextMiddlewareTests
         state.Should().NotBeNull();
         state!.LastContext.Should().NotBeNull();
         state.LastContext!.Cwd.Should().Be(Directory.GetCurrentDirectory());
+    }
+
+    /// <summary>The system of the application would be a wrong answer: the files may be in a container.</summary>
+    [Fact]
+    public void WithoutCommands_NothingIsSaidAboutASystem()
+    {
+        var text = EnvironmentContext.ForExecution(null).SerializeToXml(TestRuntimeWorkspace.Create(Directory.GetCurrentDirectory(), rootId: "project"));
+
+        text.Should().Contain("@project").And.Contain("current_date");
+        text.Should().NotContain("shell").And.NotContain("operating_system").And.NotContain("separator").And.NotContain("is_windows");
     }
 
     private static BeforeIterationContext CreateBeforeIterationContext(List<ChatMessage> messages)
@@ -370,6 +380,7 @@ public sealed class EnvironmentContextMiddlewareTests
             session,
             thread,
             CancellationToken.None);
+        agentContext.RuntimeCapabilities.Give(GivenEnvironments.OnThisMachine());
 
         return agentContext;
     }

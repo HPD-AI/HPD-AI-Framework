@@ -39,7 +39,6 @@ PACKAGES=(
     "HPD-Agent.FFI"
     "HPD-Agent.MCP"
     "HPD-Agent.Memory"
-    "HPD-Agent.ToolHarness.FileSystem"
     "HPD-Agent.ToolHarness.WebSearch"
     "HPD-Agent.Providers.Anthropic"
     "HPD-Agent.Providers.OpenAI"

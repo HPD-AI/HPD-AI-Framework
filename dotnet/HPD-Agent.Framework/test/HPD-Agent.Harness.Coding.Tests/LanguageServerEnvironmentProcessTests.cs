@@ -29,9 +29,9 @@ public sealed class LanguageServerEnvironmentProcessTests
 
         client.IsRunning.Should().BeTrue();
         var process = servers.Started.Should().ContainSingle().Subject;
-        process.Spec.Target.Should().Be(binding.ExecutionTarget);
+        process.Spec.Target.Should().Be(binding.Commands.Target);
         process.Spec.Command.FileName.Should().Be("/guest/bin/test-lsp");
-        process.Spec.Isolation.Should().Be(binding.Isolation);
+        process.Spec.Isolation.Should().Be(binding.Commands.Isolation);
     }
 
     [Fact]
@@ -895,7 +895,7 @@ public sealed class LanguageServerEnvironmentProcessTests
         StartedAt = DateTimeOffset.UtcNow, Timeout = TimeSpan.FromSeconds(2),
     };
 
-    private static LanguageServerProtocolClient Client(RuntimeProcessExecutionBinding binding, LanguageServerTraits traits = default) => new(
+    private static LanguageServerProtocolClient Client(EnvironmentExecution binding, LanguageServerTraits traits = default) => new(
         "test-lsp",
         "/workspace",
         new LanguageServerLaunchDescriptor { FileName = "/guest/bin/test-lsp", Arguments = ["--stdio"], Traits = traits },
@@ -920,15 +920,19 @@ public sealed class LanguageServerEnvironmentProcessTests
         return service;
     }
 
-    private static RuntimeProcessExecutionBinding Binding(IProcessProvider processes) => new()
+    private static EnvironmentExecution Binding(IProcessProvider processes) => new()
     {
         EnvironmentId = "test-environment",
-        EnvironmentRevision = 7,
-        ProcessProvider = processes,
-        ExecutionTarget = new TargetHandle<ExecutionUnit>(
-            new TargetRoute { Kind = new TargetKind("execution-unit"), Scope = new ResourceScope("test"), ProviderId = processes.ProviderId },
-            TargetHandleLifetime.Lease,
-            TargetHandleAuthority.Observe | TargetHandleAuthority.Control | TargetHandleAuthority.Invoke),
+        Commands = new EnvironmentCommandAccess
+        {
+            Processes = processes,
+            Target = new TargetHandle<ExecutionUnit>(
+                new TargetRoute { Kind = new TargetKind("execution-unit"), Scope = new ResourceScope("test"), ProviderId = processes.ProviderId },
+                TargetHandleLifetime.Lease,
+                TargetHandleAuthority.Observe | TargetHandleAuthority.Control | TargetHandleAuthority.Invoke),
+            Isolation = ProcessIsolationPolicy.Default,
+            EnforcementLocation = SandboxEnforcementLocation.Host,
+        },
     };
 
     private sealed class FakeProvider(LanguageServerTraits traits = default) : ILanguageServerProvider

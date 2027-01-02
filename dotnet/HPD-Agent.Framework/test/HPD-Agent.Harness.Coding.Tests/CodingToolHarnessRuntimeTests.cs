@@ -471,7 +471,7 @@ public class CodingToolHarnessRuntimeTests
         var cwd = Directory.GetCurrentDirectory();
         var workspace = TestRuntimeWorkspace.Create(cwd);
         var runConfig = agent.CaptureRunConfig(TestRuntimeWorkspace.RunConfig(workspace));
-        agentContext.RuntimeCapabilities.Set(workspace);
+        agentContext.RuntimeCapabilities.Give(workspace);
         var beforeContext = agentContext.AsBeforeFunction(
             function,
             "call-1",

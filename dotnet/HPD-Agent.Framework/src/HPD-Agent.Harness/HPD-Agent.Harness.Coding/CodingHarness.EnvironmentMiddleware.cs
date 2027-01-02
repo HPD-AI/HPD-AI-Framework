@@ -42,9 +42,9 @@ public sealed class EnvironmentContextMiddleware : IToolHarnessMiddleware
 
     public Task BeforeIterationAsync(BeforeIterationContext context, CancellationToken cancellationToken)
     {
-        context.RuntimeCapabilities.TryGet<RuntimeWorkspaceBinding>(out var workspace);
-        context.RuntimeCapabilities.TryGet<RuntimeProcessExecutionBinding>(out var process);
-        var environmentContext = EnvironmentContext.ForExecution(process, _config.For(context)) with { Programs = process?.Programs ?? [] };
+        var workspace = context.Environment?.Files;
+        var commands = context.Environment?.Commands;
+        var environmentContext = EnvironmentContext.ForExecution(commands, _config.For(context)) with { Programs = commands?.Programs ?? [] };
         var environmentInstructions = environmentContext.SerializeToXml(workspace);
         var state = context.GetMiddlewareState<EnvironmentContextState>();
 
@@ -261,12 +261,18 @@ public sealed record EnvironmentContext
     }
 
     internal static EnvironmentContext ForExecution(
-        RuntimeProcessExecutionBinding? execution,
+        EnvironmentCommandAccess? execution,
         EnvironmentContextConfig? config = null)
     {
-        if (execution?.Platform is not { } platform ||
-            execution.EnforcementLocation == SandboxEnforcementLocation.Host)
+        if (execution?.EnforcementLocation == SandboxEnforcementLocation.Host)
             return CreateCurrent(config);
+        // Without commands nobody knows the system the files are on. That of the application would be wrong.
+        if (execution?.Platform is not { } platform)
+            return new EnvironmentContext
+            {
+                Cwd = "", WorkspaceRoot = "", TempDirectory = "", IsGitRepository = false, OperatingSystem = "", OsVersion = "", IsWindows = false, DirectorySeparator = "/",
+                AltDirectorySeparator = "/", PathSeparator = "", Shell = "", ShellKind = "", ShellExecutable = "", ShellCommandArgumentsPrefix = [], AvailableShells = [],
+            };
 
         bool windows = string.Equals(platform.OperatingSystem, "windows", StringComparison.OrdinalIgnoreCase);
         string executable = config?.ShellExecutableOverride ?? (windows ? "cmd.exe" : "/bin/sh");
@@ -294,45 +300,51 @@ public sealed record EnvironmentContext
         };
     }
 
-    public string SerializeToXml(RuntimeWorkspaceBinding? workspace = null)
+    public string SerializeToXml(EnvironmentFileAccess? workspace = null)
     {
         var builder = new StringBuilder();
 
 
         builder.AppendLine("  <environment_context>");
-        builder.AppendLine($"    <shell>{EscapeXml(Shell)}</shell>");
-        builder.AppendLine($"    <shell_executable>{EscapeXml(ShellExecutable)}</shell_executable>");
-        builder.AppendLine($"    <shell_kind>{EscapeXml(ShellKind)}</shell_kind>");
-        if (IsWindows && ShellKind == "powershell" &&
-            Path.GetFileName(ShellExecutable).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase))
+        if (Shell.Length > 0)
         {
-            builder.AppendLine("    <shell_syntax>Use Windows PowerShell syntax. Use PowerShell cmdlets and semicolon-separated statements. Bash commands and the &amp;&amp; operator are unavailable.</shell_syntax>");
+            builder.AppendLine($"    <shell>{EscapeXml(Shell)}</shell>");
+            builder.AppendLine($"    <shell_executable>{EscapeXml(ShellExecutable)}</shell_executable>");
+            builder.AppendLine($"    <shell_kind>{EscapeXml(ShellKind)}</shell_kind>");
+            if (IsWindows && ShellKind == "powershell" &&
+                Path.GetFileName(ShellExecutable).Equals("powershell.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                builder.AppendLine("    <shell_syntax>Use Windows PowerShell syntax. Use PowerShell cmdlets and semicolon-separated statements. Bash commands and the &amp;&amp; operator are unavailable.</shell_syntax>");
+            }
+            builder.AppendLine("    <shell_command_arguments>");
+            foreach (var argument in ShellCommandArgumentsPrefix)
+                builder.AppendLine($"      <arg>{EscapeXml(argument)}</arg>");
+            builder.AppendLine("    </shell_command_arguments>");
         }
-        builder.AppendLine("    <shell_command_arguments>");
-        foreach (var argument in ShellCommandArgumentsPrefix)
-            builder.AppendLine($"      <arg>{EscapeXml(argument)}</arg>");
-        builder.AppendLine("    </shell_command_arguments>");
         builder.AppendLine($"    <current_date>{EscapeXml(CurrentDate)}</current_date>");
         builder.AppendLine($"    <timezone>{EscapeXml(Timezone)}</timezone>");
-        builder.AppendLine($"    <operating_system>{EscapeXml(OperatingSystem)}</operating_system>");
-        builder.AppendLine($"    <os_version>{EscapeXml(OsVersion)}</os_version>");
-        builder.AppendLine($"    <is_windows>{IsWindows.ToString().ToLowerInvariant()}</is_windows>");
-        builder.AppendLine($"    <directory_separator>{EscapeXml(DirectorySeparator)}</directory_separator>");
-        builder.AppendLine($"    <alt_directory_separator>{EscapeXml(AltDirectorySeparator)}</alt_directory_separator>");
-        builder.AppendLine($"    <path_separator>{EscapeXml(PathSeparator)}</path_separator>");
-        if (workspace is { Roots.Count: > 0 })
+        if (OperatingSystem.Length > 0)
+        {
+            builder.AppendLine($"    <operating_system>{EscapeXml(OperatingSystem)}</operating_system>");
+            builder.AppendLine($"    <os_version>{EscapeXml(OsVersion)}</os_version>");
+            builder.AppendLine($"    <is_windows>{IsWindows.ToString().ToLowerInvariant()}</is_windows>");
+            builder.AppendLine($"    <directory_separator>{EscapeXml(DirectorySeparator)}</directory_separator>");
+            builder.AppendLine($"    <alt_directory_separator>{EscapeXml(AltDirectorySeparator)}</alt_directory_separator>");
+            builder.AppendLine($"    <path_separator>{EscapeXml(PathSeparator)}</path_separator>");
+        }
+        if (workspace is { Folders.Count: > 0 })
         {
             var rootId = workspace.WorkingDirectory.RootId;
-            var workspaceRoot = new WorkspacePath(rootId, string.Empty);
+            var workspaceRoot = new EnvironmentPath(rootId, string.Empty);
             var workingDirectory = CodingWorkspacePathAccess.Display(workspace, workspace.WorkingDirectory);
             builder.AppendLine($"    <workspace_root>{EscapeXml(workspaceRoot.ToString())}</workspace_root>");
             builder.AppendLine("    <selected_workspace>");
             builder.AppendLine($"      <default_root_id>{EscapeXml(rootId.Value)}</default_root_id>");
             builder.AppendLine($"      <working_directory>{EscapeXml(workingDirectory)}</working_directory>");
             builder.AppendLine("      <roots>");
-            foreach (var root in workspace.Roots)
+            foreach (var root in workspace.Folders)
             {
-                var address = new WorkspacePath(root.Id, string.Empty);
+                var address = new EnvironmentPath(root.Id, string.Empty);
                 builder.AppendLine(
                     $"        <root id=\"{EscapeXml(root.Id.Value)}\" label=\"{EscapeXml(root.DisplayName)}\" path=\"{EscapeXml(address.ToString())}\" access=\"{root.Access}\" />");
             }
@@ -341,13 +353,16 @@ public sealed record EnvironmentContext
         }
         if (Programs.Count > 0)
             builder.AppendLine($"    <provided_commands>{EscapeXml(string.Join(' ', Programs))}</provided_commands>");
-        builder.AppendLine("    <available_shells>");
-        foreach (var shell in AvailableShells)
+        if (Shell.Length > 0)
         {
-            builder.AppendLine(
-                $"      <shell name=\"{EscapeXml(shell.Name)}\" executable=\"{EscapeXml(shell.Executable)}\" kind=\"{EscapeXml(shell.Kind)}\" source=\"{EscapeXml(shell.Source)}\" available=\"{shell.Available.ToString().ToLowerInvariant()}\" selected=\"{shell.Selected.ToString().ToLowerInvariant()}\" />");
+            builder.AppendLine("    <available_shells>");
+            foreach (var shell in AvailableShells)
+            {
+                builder.AppendLine(
+                    $"      <shell name=\"{EscapeXml(shell.Name)}\" executable=\"{EscapeXml(shell.Executable)}\" kind=\"{EscapeXml(shell.Kind)}\" source=\"{EscapeXml(shell.Source)}\" available=\"{shell.Available.ToString().ToLowerInvariant()}\" selected=\"{shell.Selected.ToString().ToLowerInvariant()}\" />");
+            }
+            builder.AppendLine("    </available_shells>");
         }
-        builder.AppendLine("    </available_shells>");
         builder.Append("  </environment_context>");
 
         return builder.ToString();

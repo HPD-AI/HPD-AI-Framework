@@ -376,6 +376,27 @@ class ProcessExecutionTests(unittest.TestCase):
         self.assertLess(largest, 65536)
         self.assertLess(len(json.dumps(self.wait("long"))), 65536)
 
+    def test_output_that_is_read_from_the_start_is_complete_though_the_command_is_faster(self):
+        streams = {"Capture": True, "Stream": False}
+        self.start("fast", "head -c 3000000 /dev/zero | tr '\\0' x", HoldOutput=True,
+                   Io={"StandardInput": {"Kind": 0}, "StandardOutput": streams, "StandardError": streams})
+        time.sleep(1)
+
+        total, after = 0, 0
+        while True:
+            response = self.read("fast", after)
+            event = response.get("ProcessOutputEvent")
+            if event is None:
+                if response["ProcessStatusResponse"]["ProcessPhase"] == 6:
+                    break
+                time.sleep(0.001)
+                continue
+            self.assertFalse(event["Flags"] & 2, "output was lost")
+            after = event["Sequence"]
+            total += len(base64.b64decode(event["Bytes"]))
+
+        self.assertEqual(3000000, total)
+
     def test_input_that_nobody_reads_does_not_block(self):
         self.start("deaf", "exec sleep 30")
 

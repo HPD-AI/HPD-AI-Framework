@@ -1138,7 +1138,8 @@ int main(int argc, char *argv[]) {
         if (asks && questions >= 0)
             hand_over(way[1], questions);
         execvp(command_line[0], command_line);
-        fprintf(stderr, "hpd-sandbox-init: %s: %s\n", command_line[0], strerror(errno));
+        /* StartFailure.cs reads it. */
+        fprintf(stderr, "hpd-sandbox-init: could not start '%s': %s\n", command_line[0], strerror(errno));
         _exit(errno == ENOENT ? 127 : FAILED);
     }
 

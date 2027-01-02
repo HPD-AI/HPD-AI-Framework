@@ -41,6 +41,8 @@ public sealed class KMeansLearner : ILearner, IRequiresColumns
 
     public IObservable<ProgressEvent> Progress => _progress;
 
+    public bool LearnsFromLabels => false;
+
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 

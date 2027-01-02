@@ -8,7 +8,7 @@ namespace HPDOS.ToolHarnesses.Middleware;
 public sealed class LanguageServerWorkspaceRegistry : ILanguageServerWorkspaceRegistry
 {
     private readonly object _gate = new();
-    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(LanguageServerWorkspaceKey Workspace, string Configuration), Entry> _entries = new();
     private readonly Func<LanguageServerOptions, ILanguageServerService> _createService;
     private int _disposed;
 
@@ -18,11 +18,11 @@ public sealed class LanguageServerWorkspaceRegistry : ILanguageServerWorkspaceRe
     internal LanguageServerWorkspaceRegistry(Func<LanguageServerOptions, ILanguageServerService> createService) =>
         _createService = createService ?? throw new ArgumentNullException(nameof(createService));
 
-    public ILanguageServerWorkspaceLease Acquire(string canonicalWorkspaceIdentity, LanguageServerOptions options)
+    public ILanguageServerWorkspaceLease Acquire(LanguageServerWorkspaceKey workspace, LanguageServerOptions options)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(canonicalWorkspaceIdentity);
+        ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(options);
-        var key = $"{canonicalWorkspaceIdentity}\n{GetConfigurationIdentity(options)}";
+        var key = (workspace, GetConfigurationIdentity(options));
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed != 0, this);

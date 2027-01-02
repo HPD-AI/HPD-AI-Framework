@@ -66,8 +66,8 @@ public sealed partial class DockerContainersProviderModule : ISandboxProvisionin
             new DockerContainersContentProjectionProvider(
                 _state,
                 processProvider));
-        builder.AddWorkspaceFileStoreProvider(
-            new DockerContainersWorkspaceFileStoreProvider(
+        builder.AddFileStoreProvider(
+            new DockerContainersFileStoreProvider(
                 _state,
                 processProvider));
         builder.AddEngineControlPlaneProvider(
@@ -462,7 +462,7 @@ internal sealed class DockerContainersCapabilityReporter(
     private static CapabilityFact[] WorkspaceFacts(
         CapabilityState state,
         string detail) =>
-        StandardWorkspaceEnvironmentCapabilities
+        StandardFileEnvironmentCapabilities
             .RequiredFor(AccessMode.ReadWrite)
             .Select(id => new CapabilityFact
             {

@@ -97,7 +97,7 @@ public sealed class CodingAgentShutdownTests
         internal bool Disposed { get; private set; }
 
         public ILanguageServerWorkspaceLease Acquire(
-            string canonicalWorkspaceIdentity,
+            LanguageServerWorkspaceKey workspace,
             LanguageServerOptions options)
         {
             Interlocked.Increment(ref _acquired);

@@ -14,7 +14,14 @@ public static class ReferenceExtensions
         /// so it holds facts about the data: the bounds of ranges of numbers, and the values of columns that hold few.
         /// A model that is not a <see cref="Model"/>, or has no contract, is given back as it is.
         /// </summary>
-        public IModel WithReference(IDataHandle data, CancellationToken ct = default)
+        /// <param name="data">The training rows.</param>
+        /// <param name="ct">Stops the reading of the rows.</param>
+        /// <param name="unseen">
+        /// Rows that the model was not trained on, such as validation rows. The answers are then summarized from these:
+        /// a model answers its own training rows more surely than new ones, and against those, new rows that are like
+        /// the old ones can seem to have drifted. Without them, or if they lack an input, the training rows are used.
+        /// </param>
+        public IModel WithReference(IDataHandle data, CancellationToken ct = default, IDataHandle? unseen = null)
         {
             if (model is not Model { Contract: { } contract } plain || contract.Find(ModelContract.Predict) is not { } predict)
                 return model;
@@ -33,7 +40,13 @@ public static class ReferenceExtensions
 
             // A stateful model's answer to a row depends on the rows before it, which a sample does not keep.
             if (!predict.Stateful && columns.Count == predict.Inputs.Count && sample.Count > 0)
-                summaries.AddRange(Answers(plain.Transform, data.Schema, columns, [.. sample.Take(MostAnswered)], predict, ct));
+            {
+                var (schema, asked) = (data.Schema, sample);
+                if (unseen is not null && columns.All(c => unseen.Schema.Find(c.Name) is not null)
+                    && Sample(unseen, columns, ct) is { Count: > 0 } others)
+                    (schema, asked) = (unseen.Schema, others);
+                summaries.AddRange(Answers(plain.Transform, schema, columns, [.. asked.Take(MostAnswered)], predict, ct));
+            }
 
             return plain with { Contract = contract with { Reference = summaries } };
         }

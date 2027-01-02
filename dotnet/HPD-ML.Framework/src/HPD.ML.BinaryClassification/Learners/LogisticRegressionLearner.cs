@@ -10,8 +10,10 @@ using HPD.ML.Core;
 ///
 /// L-BFGS uses analytic gradients and gradient history to approximate the inverse Hessian.
 /// </summary>
-public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
+public sealed class LogisticRegressionLearner : IFoldAware, IRequiresColumns
 {
+    string? IFoldAware.ClassColumn(DataSchema inputSchema) => _labelColumn;
+
     private readonly string _labelColumn;
     private readonly string _featureColumn;
     private readonly LogisticRegressionOptions _options;
@@ -28,6 +30,10 @@ public sealed class LogisticRegressionLearner : ILearner, IRequiresColumns
     }
 
     public IObservable<ProgressEvent> Progress => _progress;
+
+    public bool LearnsFromLabels => true;
+
+    int IFoldAware.MostFoldsAtOnce => int.MaxValue;
 
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features), new(_labelColumn, ColumnKind.Number)];

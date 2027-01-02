@@ -34,7 +34,7 @@ public static class CrossValidator
         for (int f = 0; f < folds; f++)
         {
             ct.ThrowIfCancellationRequested();
-            var model = learner.Fit(new LearnerInput(splits[f].Train), ct);
+            var model = CrossFitting.SplitAlike(learner, by).Fit(new LearnerInput(splits[f].Train), ct);
             var predictions = model.Transform.Apply(splits[f].Test);
             var metrics = metricsTransform.Apply(predictions);
 
@@ -105,6 +105,10 @@ public static class CrossValidator
 
 public sealed record CrossValidationFold(int FoldIndex, IModel Model, Table Metrics);
 
+/// <summary>
+/// The metrics of each fold and their averages. The averages estimate how good the learner is on new rows; the best
+/// single fold does not.
+/// </summary>
 public sealed record CrossValidationResult(
     IReadOnlyList<CrossValidationFold> Folds,
     Table AggregateMetrics)
@@ -113,12 +117,14 @@ public sealed record CrossValidationResult(
     /// The model of the fold with the best value of a metric: the lowest for an error such as "RMSE" or "LogLoss", and
     /// the highest for one such as "Accuracy". Folds where the metric is NaN are left out, and of equal ones the first
     /// wins. The model has seen only the training rows of its fold.
+    /// <para>It is chosen by looking at the test rows, so the metric of its fold is optimistic: part of it is the luck
+    /// of that fold. Report <see cref="AggregateMetrics"/>, or measure the model on rows that no fold has seen.</para>
     /// </summary>
     /// <param name="metricName">A column of the metrics.</param>
     /// <param name="goal">Which way is better. Only needed for a metric that is not from this library.</param>
     /// <exception cref="ArgumentException">There is no such metric, or it is not known which way it is better.</exception>
     /// <exception cref="InvalidOperationException">The metric is NaN in every fold.</exception>
-    public IModel BestModel(string metricName, MetricGoal? goal = null)
+    public IModel ModelOfBestTestFold(string metricName, MetricGoal? goal = null)
     {
         IModel? best = null;
         double bestValue = double.NaN;

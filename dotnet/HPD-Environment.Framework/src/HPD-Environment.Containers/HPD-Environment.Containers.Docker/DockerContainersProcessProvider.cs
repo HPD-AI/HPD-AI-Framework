@@ -93,7 +93,15 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
             spec,
             command,
             output,
-            status => StoreStatus(entry.Resource, spec, status));
+            status => StoreStatus(entry.Resource, spec, status),
+            () =>
+            {
+                _processes.TryRemove(id, out _);
+                state.Ledger.Remove<
+                    ProcessInvocation,
+                    ProcessInvocationSpec,
+                    ProcessInvocationStatus>(entry.Resource);
+            });
         if (!_processes.TryAdd(id, operation))
             throw new InvalidOperationException(
                 "The Local process identity was already allocated.");
@@ -109,14 +117,7 @@ internal sealed class DockerContainersProcessProvider(DockerContainersProviderSt
                 await operation.CleanupFailedStartAsync()
                     .ConfigureAwait(false);
             if (cleaned)
-            {
-                _processes.TryRemove(id, out _);
-                state.Ledger.Remove<
-                    ProcessInvocation,
-                    ProcessInvocationSpec,
-                    ProcessInvocationStatus>(entry.Resource);
                 await operation.DisposeAsync().ConfigureAwait(false);
-            }
             throw;
         }
         return operation;
@@ -772,6 +773,7 @@ internal sealed class DockerContainersProcessOperation :
     private readonly DockerContainersProcessProvider.DockerContainersResolvedCommand _command;
     private readonly IProcessOutputSink? _sink;
     private readonly Action<ProcessInvocationStatus> _statusChanged;
+    private readonly Action _released;
     private readonly object _outputGate = new();
     private readonly List<ProcessOutputChunk> _chunks = [];
     // Live readers: a stdio protocol (a language server, the computer helper) reads while the process runs.
@@ -779,10 +781,12 @@ internal sealed class DockerContainersProcessOperation :
     private bool _outputEnded;
     private readonly MemoryStream _stdout = new();
     private readonly MemoryStream _stderr = new();
+    private readonly StartFailure _startFailure = new();
     private readonly TaskCompletionSource<ProcessInvocationResult>
         _completion = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
     private Process? _process;
+    private Task? _completed;
     private long _sequence;
     private long _stdoutObserved;
     private long _stderrObserved;
@@ -798,7 +802,8 @@ internal sealed class DockerContainersProcessOperation :
         ProcessInvocationSpec spec,
         DockerContainersProcessProvider.DockerContainersResolvedCommand command,
         IProcessOutputSink? sink,
-        Action<ProcessInvocationStatus> statusChanged)
+        Action<ProcessInvocationStatus> statusChanged,
+        Action released)
     {
         _state = state;
         Resource = resource;
@@ -807,6 +812,7 @@ internal sealed class DockerContainersProcessOperation :
         _command = command;
         _sink = sink;
         _statusChanged = statusChanged;
+        _released = released;
         Status = new ProcessInvocationStatus
         {
             Phase = ResourcePhase.Reconciling,
@@ -904,7 +910,7 @@ internal sealed class DockerContainersProcessOperation :
         {
             process.StandardInput.Close();
         }
-        _ = CompleteAsync(process, stdout, stderr);
+        _completed = CompleteAsync(process, stdout, stderr);
     }
 
     /// <summary>Beside the wait for the program, which may end, or be ended by its time limit, before it has read all of it.</summary>
@@ -1099,10 +1105,14 @@ internal sealed class DockerContainersProcessOperation :
                     CancellationToken.None)
                 .ConfigureAwait(false);
         }
+        // What completes it still reads from the process.
+        if (_completed is { } completed)
+            await completed.ConfigureAwait(false);
         _process?.Dispose();
         _process = null;
         _stdout.Dispose();
         _stderr.Dispose();
+        _released();
     }
 
     internal async ValueTask<bool> CleanupFailedStartAsync()
@@ -1156,7 +1166,10 @@ internal sealed class DockerContainersProcessOperation :
             if (stream == ProcessOutputStream.Stdout)
                 Interlocked.Add(ref _stdoutObserved, read);
             else
+            {
                 Interlocked.Add(ref _stderrObserved, read);
+                _startFailure.Add(buffer.AsSpan(0, read));
+            }
             int retained = Math.Min(
                 read,
                 Math.Max(0, maximum - checked((int)captured.Length)));
@@ -1248,7 +1261,7 @@ internal sealed class DockerContainersProcessOperation :
             Phase = completion == ProcessCompletionKind.Faulted
                 ? ResourcePhase.Failed
                 : ResourcePhase.Ready,
-            ProcessPhase = completion switch
+            ProcessPhase = result.CompletionKind switch
             {
                 ProcessCompletionKind.Completed or
                 ProcessCompletionKind.Exited =>
@@ -1274,7 +1287,7 @@ internal sealed class DockerContainersProcessOperation :
     {
         byte[] stdout = _stdout.ToArray();
         byte[] stderr = _stderr.ToArray();
-        return new ProcessInvocationResult
+        return _startFailure.Apply(new ProcessInvocationResult
         {
             ProcessId = Resource!.Value.Id,
             SystemProcessId = _process?.Id,
@@ -1299,7 +1312,7 @@ internal sealed class DockerContainersProcessOperation :
                 OutputDrainTimeout =
                     Spec.Policy.OutputDrainTimeout,
             },
-        };
+        });
     }
 
     private static ProcessStreamOutput StreamResult(

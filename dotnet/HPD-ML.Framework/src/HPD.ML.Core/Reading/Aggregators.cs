@@ -169,6 +169,157 @@ public sealed class NumberStatistics(string column) : IAggregator<NumberSummary>
 }
 
 /// <summary>
+/// As <see cref="NumberStatistics"/> for each element of a vector column of <paramref name="width"/> numbers, such as a
+/// label of several numbers. A column of single numbers is a vector of one. Missing elements are left out, and where an
+/// element has no value, its mean, variance, minimum and maximum are NaN.
+/// </summary>
+public sealed class VectorStatistics(string column, int width) : IAggregator<NumberSummary[]>
+{
+    private const string Saved = "VectorStatistics/1";
+    private readonly List<NumberSummary[]> _groups = []; // Variance holds the sum of squares while gathering
+
+    public IReadOnlyList<string> Columns => [column];
+
+    public IReadOnlyList<DataField> Outputs =>
+    [
+        new("Count", DataType.Vector(DataType.Int64, width)), new("Missing", DataType.Vector(DataType.Int64, width)),
+        new("Mean", DataType.Vector(DataType.Float64, width)), new("Variance", DataType.Vector(DataType.Float64, width)),
+        new("Min", DataType.Vector(DataType.Float64, width)), new("Max", DataType.Vector(DataType.Float64, width))
+    ];
+
+    public int Groups => _groups.Count;
+
+    public long Bytes => _groups.Count * (width * 48L + 24);
+
+    public void Update(ColumnBatch batch, ReadOnlySpan<int> groups = default)
+    {
+        var type = batch.Schema[column].Type;
+        if (type.Kind == DataKind.Vector)
+        {
+            if (type.Size != width)
+                throw new InvalidOperationException($"Column '{column}' holds {type}, not {width} numbers.");
+            var matrix = batch.ReadFeatures(column, MissingNumbers.NaN);
+            for (int row = 0; row < batch.Rows; row++)
+                for (int i = 0; i < width; i++)
+                    Add(groups.IsEmpty ? 0 : groups[row], i, matrix.Values[row * width + i]);
+        }
+        else
+        {
+            if (width != 1)
+                throw new InvalidOperationException($"Column '{column}' holds {type}, not {width} numbers.");
+            var values = batch.ReadDoubles(column, MissingNumbers.NaN);
+            for (int row = 0; row < values.Length; row++)
+                Add(groups.IsEmpty ? 0 : groups[row], 0, values[row]);
+        }
+    }
+
+    // NaN stands for missing here.
+    private void Add(int group, int element, double value)
+    {
+        ref var state = ref Group(group)[element];
+        if (double.IsNaN(value))
+        {
+            state = state with { Missing = state.Missing + 1 };
+            return;
+        }
+        long count = state.Count + 1;
+        double difference = value - state.Mean, mean = state.Mean + difference / count;
+        state = new(count, state.Missing, mean, state.Variance + difference * (value - mean),
+            Math.Min(state.Min, value), Math.Max(state.Max, value));
+    }
+
+    private NumberSummary[] Group(int group)
+    {
+        while (_groups.Count <= group)
+        {
+            var empty = new NumberSummary[width];
+            empty.AsSpan().Fill(new(0, 0, 0, 0, double.PositiveInfinity, double.NegativeInfinity));
+            _groups.Add(empty);
+        }
+        return _groups[group];
+    }
+
+    public void Merge(IAggregator other, ReadOnlySpan<int> groups = default)
+    {
+        var from = ((VectorStatistics)other)._groups;
+        for (int g = 0; g < from.Count; g++)
+        {
+            var into = Group(groups.IsEmpty ? g : groups[g]);
+            for (int i = 0; i < width; i++)
+            {
+                NumberSummary a = into[i], b = from[g][i];
+                long count = a.Count + b.Count;
+                double mean = a.Mean, squares = a.Variance;
+                if (count > 0)
+                {
+                    double difference = b.Mean - a.Mean;
+                    squares += b.Variance + difference * difference * a.Count * b.Count / count;
+                    mean += difference * b.Count / count;
+                }
+                into[i] = new(count, a.Missing + b.Missing, mean, squares, Math.Min(a.Min, b.Min), Math.Max(a.Max, b.Max));
+            }
+        }
+    }
+
+    public NumberSummary[] Result(int group = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(group);
+        var held = group < _groups.Count ? _groups[group] : null;
+        return [.. Enumerable.Range(0, width).Select(i => held?[i] is { Count: > 0 } s
+            ? s with { Variance = s.Variance / s.Count }
+            : new(0, held?[i].Missing ?? 0, double.NaN, double.NaN, double.NaN, double.NaN))];
+    }
+
+    public ColumnData[] Finish(int groups, BatchPool? pool = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(groups, Groups);
+        var all = Enumerable.Range(0, groups).SelectMany(g => Result(g)).ToArray();
+        ColumnData Numbers<T>(Func<NumberSummary, T> of, DataType element) where T : unmanaged
+            => ColumnData.From<T>([.. all.Select(of)], DataType.Vector(element, width), pool);
+        return
+        [
+            Numbers(s => s.Count, DataType.Int64), Numbers(s => s.Missing, DataType.Int64),
+            Numbers(s => s.Mean, DataType.Float64), Numbers(s => s.Variance, DataType.Float64),
+            Numbers(s => s.Min, DataType.Float64), Numbers(s => s.Max, DataType.Float64)
+        ];
+    }
+
+    public void Save(BinaryWriter to)
+    {
+        to.Write(Saved);
+        to.Write(width);
+        to.Write(_groups.Count);
+        foreach (var s in _groups.SelectMany(g => g))
+        {
+            to.Write(s.Count);
+            to.Write(s.Missing);
+            to.Write(s.Mean);
+            to.Write(s.Variance);
+            to.Write(s.Min);
+            to.Write(s.Max);
+        }
+    }
+
+    public void Load(BinaryReader from)
+    {
+        AggregatorFiles.Check(from, Saved);
+        if (from.ReadInt32() != width)
+            throw new InvalidDataException($"The statistics saved are of another width than {width}.");
+        int count = AggregatorFiles.Count(from);
+        var loaded = new List<NumberSummary[]>();
+        for (int g = 0; g < count; g++)
+        {
+            var group = new NumberSummary[width];
+            for (int i = 0; i < width; i++)
+                group[i] = new(from.ReadInt64(), from.ReadInt64(), from.ReadDouble(), from.ReadDouble(), from.ReadDouble(), from.ReadDouble());
+            loaded.Add(group);
+        }
+        _groups.Clear();
+        _groups.AddRange(loaded);
+    }
+}
+
+/// <summary>
 /// The different texts of a column, in the order in which they first appear. As a column, a list of texts for each
 /// group; as a .NET value, categories.
 /// </summary>

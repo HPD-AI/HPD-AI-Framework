@@ -19,8 +19,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private readonly LanguageServerOptions _options;
     private readonly IReadOnlyDictionary<string, object?> _workspaceConfiguration;
     private readonly IReadOnlyDictionary<string, object?> _clientCapabilityOverrides;
-    private readonly RuntimeProcessExecutionBinding? _processExecution;
-    private readonly RuntimeWorkspaceBinding? _workspace;
+    private readonly EnvironmentExecution? _processExecution;
+    private readonly EnvironmentFileAccess? _workspace;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonNode?>> _pendingRequests = new();
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _pushDiagnostics = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, LanguageServerDiagnosticSet> _pullDiagnostics = new(StringComparer.Ordinal);
@@ -53,8 +53,8 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
         LanguageServerLaunchDescriptor launchDescriptor,
         LanguageServerOptions options,
         LanguageServerInitialization? initialization = null,
-        RuntimeProcessExecutionBinding? processExecution = null,
-        RuntimeWorkspaceBinding? workspace = null)
+        EnvironmentExecution? processExecution = null,
+        EnvironmentFileAccess? workspace = null)
     {
         _serverId = serverId;
         _root = root;
@@ -161,13 +161,13 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
     private async ValueTask StartEnvironmentProcessAsync(
         CancellationToken cancellationToken)
     {
-        RuntimeProcessExecutionBinding execution =
+        EnvironmentExecution execution =
             _processExecution!;
         string workingDirectory =
             _launchDescriptor.WorkingDirectory ?? _root;
         if (_workspace is not null &&
             _workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(
+                new EnvironmentExecutionPath(
                     workingDirectory)) is { } logical)
         {
             workingDirectory = _workspace.Paths
@@ -189,10 +189,10 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                 .Select(argument => argument.Replace("{temporary}", folder, StringComparison.Ordinal))];
         }
         IProcessInvocationHandle process =
-            await execution.ProcessProvider.StartAsync(
+            await execution.Commands.Processes.StartAsync(
                 new ProcessInvocationSpec
                 {
-                    Target = execution.ExecutionTarget,
+                    Target = execution.Commands.Target,
                     Role = ProcessRole.Sidecar,
                     Command = new ProcessCommandSpec
                     {
@@ -226,7 +226,7 @@ internal sealed class LanguageServerProtocolClient : IAsyncDisposable
                         StopProcessTree = true,
                         StopOnRunCancellation = false,
                     },
-                    Isolation = execution.Isolation,
+                    Isolation = execution.Commands.Isolation,
                     PersistResource = false,
                     ObservationRetention =
                         ObservationRetentionPolicy.None,

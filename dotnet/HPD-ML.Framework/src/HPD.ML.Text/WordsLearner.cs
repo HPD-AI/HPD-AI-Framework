@@ -21,6 +21,8 @@ public sealed class WordsLearner : ILearner, IRequiresColumns
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
+    public bool LearnsFromLabels => false;
+
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns => [new(_column, ColumnKind.Text)];
 
     public DataSchema GetOutputSchema(DataSchema inputSchema) => TextSteps.OutputSchema(inputSchema, _output);

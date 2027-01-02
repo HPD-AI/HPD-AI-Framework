@@ -52,15 +52,15 @@ public interface IAgentEnvironmentAccess
 /// <summary>The folders an agent may use.</summary>
 public sealed record EnvironmentFileAccess
 {
-    public required IWorkspaceFileStore Store { get; init; }
-    public required IWorkspacePathMapper Paths { get; init; }
+    public required IEnvironmentFileStore Store { get; init; }
+    public required IEnvironmentPathMapper Paths { get; init; }
 
     /// <summary>Where relative paths and commands start.</summary>
-    public required WorkspacePath WorkingDirectory { get; init; }
-    public required IReadOnlyList<WorkspaceRootBinding> Folders { get; init; }
+    public required EnvironmentPath WorkingDirectory { get; init; }
+    public required IReadOnlyList<EnvironmentFolder> Folders { get; init; }
 
     /// <summary>The content that file operations and commands share.</summary>
-    public required WorkspaceContentIdentity Content { get; init; }
+    public required EnvironmentContentIdentity Content { get; init; }
 }
 
 /// <summary>How an agent starts processes. The provider refuses what the agent was not granted.</summary>
@@ -246,6 +246,9 @@ public interface IEnvironmentManager
 
 public static class EnvironmentErrorCodes
 {
+    /// <summary>The agent has no environment.</summary>
+    public const string Missing = "environment_missing";
+
     /// <summary>The environment does not offer what the settings ask for.</summary>
     public const string FeatureMissing = "environment_feature_missing";
 
@@ -275,6 +278,9 @@ public static class EnvironmentErrorCodes
 
     /// <summary>The environment or a sandbox in it did not start, or does not answer any more.</summary>
     public const string StartFailed = "environment_start_failed";
+
+    /// <summary>A command ended while something was still expected of it.</summary>
+    public const string CommandEnded = "environment_command_ended";
 
     /// <summary>A program that works for an agent did not start.</summary>
     public const string CompanionFailed = "environment_companion_failed";

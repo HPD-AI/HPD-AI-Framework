@@ -69,6 +69,8 @@ public sealed class IsolationForestLearner : ILearner, IRequiresColumns
     /// <summary>MetricValue is the number of trees that are done.</summary>
     public IObservable<ProgressEvent> Progress => _progress;
 
+    public bool LearnsFromLabels => false;
+
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_featureColumn, ColumnKind.Features)];
 

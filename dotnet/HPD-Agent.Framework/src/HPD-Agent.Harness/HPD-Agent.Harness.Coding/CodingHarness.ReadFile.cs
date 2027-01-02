@@ -66,28 +66,28 @@ public partial class CodingToolHarness
     }
 
     private async Task<object> ReadWorkspaceFileAsync(
-        HPD.Agent.Middleware.RuntimeWorkspaceBinding workspace,
+        EnvironmentFileAccess workspace,
         string path,
         FunctionExecutionContext context,
         int offset,
         int limit)
     {
-        WorkspacePath logical =
+        EnvironmentPath logical =
             CodingWorkspacePathAccess.Resolve(workspace, path);
         string displayPath =
             CodingWorkspacePathAccess.Display(workspace, logical);
-        WorkspaceFileInfo? info =
-            await workspace.Files.GetInfoAsync(logical)
+        EnvironmentFileInfo? info =
+            await workspace.Store.GetInfoAsync(logical)
                 .ConfigureAwait(false);
         if (info is null)
             return FormatError(displayPath, BuildMissingFileMessage(displayPath));
-        if (info.Kind == WorkspaceEntryKind.Directory)
+        if (info.Kind == EnvironmentEntryKind.Directory)
             return FormatError(displayPath, "Path is a directory. Use ListDirectory instead.");
 
-        WorkspaceBinarySnapshot sample =
-            (await workspace.Files.ReadBytesAsync(
+        EnvironmentBinarySnapshot sample =
+            (await workspace.Store.ReadBytesAsync(
                 logical,
-                new WorkspaceByteReadOptions
+                new EnvironmentByteReadOptions
                 {
                     MaxBytes = 4096,
                 }).ConfigureAwait(false))!;
@@ -98,10 +98,10 @@ public partial class CodingToolHarness
             return FormatError(displayPath, "Cannot read binary file.");
         }
 
-        WorkspaceTextSnapshot snapshot =
-            (await workspace.Files.ReadTextAsync(
+        EnvironmentTextSnapshot snapshot =
+            (await workspace.Store.ReadTextAsync(
                 logical,
-                new WorkspaceTextReadOptions
+                new EnvironmentTextReadOptions
                 {
                     StartLine = offset,
                     MaxLines = limit,

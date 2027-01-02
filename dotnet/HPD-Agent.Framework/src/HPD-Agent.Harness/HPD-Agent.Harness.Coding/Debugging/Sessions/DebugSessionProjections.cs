@@ -29,7 +29,7 @@ internal sealed class DebugSessionProjections
     private const int MaximumSources = 4096;
     private const int MaximumMemoryRanges = 1024;
     private readonly object _gate = new();
-    private readonly RuntimeWorkspaceBinding _workspace;
+    private readonly EnvironmentFileAccess _workspace;
     private readonly Dictionary<string, DebugModuleSnapshot> _modules = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DebugLoadedSourceSnapshot> _sources = new(StringComparer.Ordinal);
     private readonly Dictionary<long, MemoryRange> _memoryRanges = [];
@@ -52,7 +52,7 @@ internal sealed class DebugSessionProjections
     private const int MaximumTokens = 4096;
     private long _followUpFailures;
 
-    public DebugSessionProjections(RuntimeWorkspaceBinding workspace)
+    public DebugSessionProjections(EnvironmentFileAccess workspace)
     {
         _workspace = workspace ??
             throw new ArgumentNullException(nameof(workspace));
@@ -464,7 +464,7 @@ internal sealed class DebugSessionProjections
             return null;
         }
         if (_workspace.Paths.TryFromExecutionPath(
-                new WorkspaceExecutionPath(effectivePath)) is { } logical)
+                new EnvironmentExecutionPath(effectivePath)) is { } logical)
         {
             return logical.ToString();
         }

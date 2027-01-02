@@ -364,6 +364,25 @@ public sealed partial class FunctionExecutionContext : IConfigContext
 
     public IRuntimeCapabilityRegistry RuntimeCapabilities { get; }
 
+    /// <summary>
+    /// What the agent was given of its environment: files, commands, a desktop and services. A part it was not given is null, and a harness that
+    /// cannot work without one says so with <see cref="UsesEnvironmentAttribute"/>.
+    /// </summary>
+    /// <exception cref="HPD.Environment.Contracts.AgentEnvironmentException">The agent has no environment.</exception>
+    public HPD.Environment.Contracts.IAgentEnvironmentAccess Environment => GivenEnvironment.Of(RuntimeCapabilities)?.Access
+        ?? throw new HPD.Environment.Contracts.AgentEnvironmentException(HPD.Environment.Contracts.EnvironmentErrorCodes.Missing,
+            "This agent has no environment. The host gives the runtime one with WithEnvironment(...), and a harness says what it needs of it with [UsesEnvironment(...)].");
+
+    /// <summary>Gets what the agent was given of its environment, for a function that also works without one, or says itself that there is none.</summary>
+    public bool TryGetEnvironment([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out HPD.Environment.Contracts.IAgentEnvironmentAccess? environment) =>
+        (environment = GivenEnvironment.Of(RuntimeCapabilities)?.Access) is not null;
+
+    /// <summary>The name of the environment in the runtime; null when the agent has none.</summary>
+    public string? EnvironmentName => GivenEnvironment.Of(RuntimeCapabilities)?.Name;
+
+    /// <summary>The environment's open session, another one each time the environment is opened; null when the agent has none.</summary>
+    public string? EnvironmentId => GivenEnvironment.Of(RuntimeCapabilities)?.Id;
+
     public IContentStore? ContentStore => _contentStore;
 
     internal AgentClientSet? ClientSet => _clientSet;
@@ -427,26 +446,6 @@ public sealed partial class FunctionExecutionContext : IConfigContext
         cancellationToken.ThrowIfCancellationRequested();
         (_saidOutput ?? ExecutionSaidOutput.CreateClosed()).Stage(text);
         return ValueTask.CompletedTask;
-    }
-
-    /// <summary>
-    /// Gets a service of the environment the agent was given, such as a database, started when it was not. Every agent given it gets the same
-    /// object. An agent is given what its harness needs (<see cref="UsesEnvironmentAttribute"/>), and what its definition names.
-    /// </summary>
-    /// <typeparam name="T">What the service's definition starts (<see cref="HPD.Environment.Contracts.ServiceDefinition{T}"/>), or a type it has.</typeparam>
-    /// <param name="name">Its name; null when the agent was given only one of this type.</param>
-    /// <param name="cancellationToken">A token that stops the start.</param>
-    /// <exception cref="HPD.Environment.Contracts.AgentEnvironmentException">The agent was given no such service, or several and none was named.</exception>
-    public async ValueTask<T> OpenServiceAsync<T>(string? name = null, CancellationToken cancellationToken = default) where T : class
-    {
-        var given = RuntimeCapabilities.TryGet<HPD.Environment.Contracts.IAgentEnvironmentAccess>(out var access) ? access.Services : [];
-        var found = given.Where(service => service.Type.IsAssignableTo(typeof(T)) && (name is null || service.Name == name)).ToArray();
-        return found.Length == 1
-            ? (T)await found[0].OpenAsync(cancellationToken).ConfigureAwait(false)
-            : throw new HPD.Environment.Contracts.AgentEnvironmentException(HPD.Environment.Contracts.EnvironmentErrorCodes.PartMissing,
-                found.Length > 1
-                    ? $"The agent was given several services of type '{typeof(T).Name}'. Name one of them: {string.Join(", ", found.Select(static service => service.Name))}."
-                    : $"The agent was given no service of type '{typeof(T).Name}'{(name is null ? "" : $" named '{name}'")}. Its definition gives it one with UseEnvironment(e => e.Services(...)).");
     }
 
     /// <summary>Gets the capture surface owned by this function invocation.</summary>

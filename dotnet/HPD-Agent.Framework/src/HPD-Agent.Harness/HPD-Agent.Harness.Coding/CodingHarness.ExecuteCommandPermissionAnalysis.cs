@@ -18,8 +18,8 @@ internal static class ExecuteCommandPermissionAnalyzer
     {
         public static ExecuteCommandPermissionPlan Analyze(
             IReadOnlyDictionary<string, object?> arguments,
-            RuntimeWorkspaceBinding? runtimeWorkspace,
-            RuntimeProcessExecutionBinding? processExecution,
+            EnvironmentFileAccess? runtimeWorkspace,
+            EnvironmentExecution? processExecution,
             ExecuteCommandOptions options,
             EnvironmentContextConfig? environmentOptions = null)
         {
@@ -57,7 +57,7 @@ internal static class ExecuteCommandPermissionAnalyzer
                 options,
                 runtimeWorkspace,
                 processExecution);
-            var shellEnvironment = EnvironmentContext.ForExecution(processExecution, environmentOptions);
+            var shellEnvironment = EnvironmentContext.ForExecution(processExecution?.Commands, environmentOptions);
             var shell = GetShellScope(shellEnvironment);
 
             if (normalized.Error is { } error)
@@ -73,7 +73,7 @@ internal static class ExecuteCommandPermissionAnalyzer
                     Shell = shell,
                     WorkingDirectory = error.WorkingDirectory ?? string.Empty,
                     Workspace = ExecuteCommandPermissionWorkspaceScope.From(null, null),
-                    RequestedSandboxFingerprint = (processExecution?.Isolation ?? ProcessIsolationPolicy.Default).Fingerprint(),
+                    RequestedSandboxFingerprint = (processExecution?.Commands.Isolation ?? ProcessIsolationPolicy.Default).Fingerprint(),
                     FilesystemEffects = [],
                     NetworkEffects = [],
                     StartsInBackground = startsInBackground,
@@ -466,8 +466,8 @@ internal static class ExecuteCommandPermissionRuleValidator
     public static ExecuteCommandPermissionRuleValidationResult ValidatePersistedRule(
         ExecuteCommandPermissionRule rule,
         ExecuteCommandPermissionPlan current,
-        RuntimeWorkspaceBinding? workspace,
-        RuntimeProcessExecutionBinding? process,
+        EnvironmentFileAccess? workspace,
+        EnvironmentExecution? process,
         CodingHarnessConfig config,
         EnvironmentContextConfig environment)
     {
@@ -556,7 +556,6 @@ public readonly record struct RawCommandText(string Value);
 public readonly record struct NormalizedCommandText(string Value);
 public readonly record struct SafeCommandPrefix(string Value);
 public readonly record struct PermissionFingerprint(string Value);
-public readonly record struct WorkspaceRootId(string Value);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "planKind")]
 [JsonDerivedType(typeof(SimpleCommandPermissionPlan), "simple")]
@@ -1031,24 +1030,24 @@ public sealed record ExecuteCommandPermissionWorkspaceScope
     public string? Sandbox { get; init; }
 
     internal static ExecuteCommandPermissionWorkspaceScope From(
-        RuntimeWorkspaceBinding? workspace, WorkspacePath? workingDirectory, RuntimeProcessExecutionBinding? process = null)
+        EnvironmentFileAccess? workspace, EnvironmentPath? workingDirectory, EnvironmentExecution? process = null)
     {
         if (workspace is null || workingDirectory is not { } logical)
         {
             return new ExecuteCommandPermissionWorkspaceScope { RootId = string.Empty, RootPath = string.Empty };
         }
 
-        var root = workspace.Roots.Single(candidate => candidate.Id == logical.RootId);
+        var root = workspace.Folders.Single(candidate => candidate.Id == logical.RootId);
         return new ExecuteCommandPermissionWorkspaceScope
         {
             RootId = root.Id.Value,
-            RootPath = workspace.Paths.ToExecutionPath(new WorkspacePath(root.Id, string.Empty)).Value,
+            RootPath = workspace.Paths.ToExecutionPath(new EnvironmentPath(root.Id, string.Empty)).Value,
             RelativeWorkingDirectory = logical.RelativePath,
             ContentId = root.Content.Value,
             // A saved rule must match after a restart. The environment's id is new each time it opens, so a rule given in one without a name
             // is never used again.
             Environment = process?.EnvironmentName ?? process?.EnvironmentId,
-            Sandbox = process?.SandboxName
+            Sandbox = process?.Sandbox
         };
     }
 }

@@ -78,6 +78,8 @@ public sealed class OneHotEncodeLearner : ILearner, IRequiresColumns
 
     public IObservable<ProgressEvent> Progress => new ProgressSubject();
 
+    public bool LearnsFromLabels => false;
+
     IEnumerable<ColumnRequirement> IRequiresColumns.RequiredColumns
         => [new(_columnName)];
 

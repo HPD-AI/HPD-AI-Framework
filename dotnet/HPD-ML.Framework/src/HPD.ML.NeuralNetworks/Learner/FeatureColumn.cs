@@ -78,6 +78,9 @@ internal sealed class FeatureColumn
         _read[row] = numbers;
     }
 
+    /// <summary>Puts back what <see cref="Load"/> gave for a row before.</summary>
+    public void Put(int row, float[] numbers) => _read![row] = numbers;
+
     public void Unload(int row)
     {
         if (IsLarge)

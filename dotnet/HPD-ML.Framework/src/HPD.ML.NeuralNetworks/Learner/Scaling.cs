@@ -1,5 +1,7 @@
 namespace HPD.ML.NeuralNetworks;
 
+using HPD.ML.Core;
+
 /// <summary>
 /// The average and the spread of each number of a label. A network learns numbers near 1 much better than prices, so
 /// it works in label minus average, divided by spread.
@@ -11,27 +13,16 @@ internal sealed record Scaling(float[] Mean, float[] Spread)
 
     public bool IsNone => Mean.All(m => m == 0) && Spread.All(s => s == 1);
 
-    /// <param name="labels">One row after another.</param>
-    public static Scaling Of(ReadOnlySpan<float> labels, int outputs)
+    /// <param name="labels">What was found of each number of the labels.</param>
+    public static Scaling Of(IReadOnlyList<NumberSummary> labels)
     {
-        var scaling = None(outputs);
-        int rows = labels.Length / outputs;
-        for (int i = 0; i < outputs; i++)
+        var scaling = None(labels.Count);
+        for (int i = 0; i < labels.Count; i++)
         {
-            double sum = 0, squares = 0;
-            bool differ = false;
-            for (int at = i; at < labels.Length; at += outputs)
-                sum += labels[at];
-            double mean = sum / rows;
-            for (int at = i; at < labels.Length; at += outputs)
-            {
-                squares += (labels[at] - mean) * (labels[at] - mean);
-                differ |= labels[at] != labels[i];
-            }
-            scaling.Mean[i] = (float)mean;
-            float spread = (float)Math.Sqrt(squares / rows);
+            scaling.Mean[i] = (float)labels[i].Mean;
+            float spread = (float)Math.Sqrt(labels[i].Variance);
             // The average of equal numbers may be a little off, which is not a spread.
-            if (spread > 0 && differ)
+            if (spread > 0 && (float)labels[i].Min != (float)labels[i].Max)
                 scaling.Spread[i] = spread;
         }
         return scaling;
