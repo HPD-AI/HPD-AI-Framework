@@ -53,7 +53,16 @@ internal sealed class Collection
     public string? Address { get; set; }
 
     /// <summary>Whether the last reading had a row in it that the one before had too.</summary>
-    public bool Joins(PageRows read) => _last.Count == 0 || read.Rows.All.Count == 0 || read.Rows.All.Select(Key).Intersect(_last.Select(static l => l.Key)).Any();
+    public bool Joins(PageRows read)
+    {
+        var rows = read.Rows.All;
+        if (_last.Count == 0 || rows.Count == 0 || rows.Select(Key).Intersect(_last.Select(static l => l.Key)).Any()) return true;
+        var before = _last.ToDictionary(static l => l.Ref, StringComparer.Ordinal);
+        return Enumerable.Range(0, rows.Count).Any(i => before.TryGetValue(rows[i].On!.Ref!, out var was) && Stands(was, rows[i], read.Places[i]));
+    }
+
+    /// <summary>"2 minutes ago" became "3 minutes ago": the element stands where it stood, and says nearly the same.</summary>
+    private bool Stands((string Ref, string Key, int Row, int At) was, Row now, int at) => Math.Abs(was.At - at) <= 2 && Same(_rows[was.Row], now);
 
     private static string Key(Row row) => $"{string.Join('\u001f', row.Cells)}\u001e{row.Address}";
 
@@ -80,7 +89,7 @@ internal sealed class Collection
             var same = _places.TryGetValue(key, out var places) ? places : _places[key] = [];
             int place;
             if (nth <= same.Count) place = same[nth - 1];
-            else if (still && before.TryGetValue(name, out var was) && was.Key != key && Math.Abs(was.At - read.Places[i]) <= 2 && Same(_rows[was.Row], row))
+            else if (still && before.TryGetValue(name, out var was) && was.Key != key && Stands(was, row, read.Places[i]))
             {
                 place = was.Row;
                 if (_places.TryGetValue(was.Key, out var old)) old.Remove(place);
@@ -141,6 +150,9 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
 
     /// <summary>On the way rows are not waited for long: there is more to scroll. What a button brings comes in pieces at times, and what is about to come back is looked for a little.</summary>
     private static readonly TimeSpan OnTheWay = TimeSpan.FromMilliseconds(400), InPieces = TimeSpan.FromMilliseconds(1500), Back = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>A turn of the wheel can take this long on a machine with much to do. Once it did, the next one waits for it.</summary>
+    private static readonly TimeSpan Late = TimeSpan.FromMilliseconds(1500);
 
     private const int Look = 80;
 
@@ -294,7 +306,7 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
                 // A tab that the page opened stands in front of it.
                 if (at.Behind) await actor.ShowTabAsync(cancellationToken).ConfigureAwait(false);
                 await actor.WheelAsync(at.Place, at.X, at.Y, down, cancellationToken).ConfigureAwait(false);
-                var came = await NewAsync(last ? Patience : OnTheWay, sent, last ? at : null, true, !loose, cancellationToken).ConfigureAwait(false);
+                var came = await NewAsync(last ? Patience : share > 0 ? Late : OnTheWay, sent, last ? at : null, true, !loose, cancellationToken).ConfigureAwait(false);
                 if (came is null)
                 {
                     // None of the rows from before is there, so there may be some between. It goes back to where it was, and on in smaller steps.
@@ -321,10 +333,18 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
         for (var i = 0; i < 4; i++)
         {
             await actor.RewindAsync(_all.Read.Place, _all.Read.List, Edges(_all.Read), top, cancellationToken).ConfigureAwait(false);
-            for (var until = System.Environment.TickCount64 + 800; System.Environment.TickCount64 < until; await Task.Delay(Look, cancellationToken).ConfigureAwait(false))
+            for (var (until, since) = (System.Environment.TickCount64 + 2 * (long)Late.TotalMilliseconds, 0L); System.Environment.TickCount64 < until; await Task.Delay(Look, cancellationToken).ConfigureAwait(false))
             {
                 await LastsAsync(cancellationToken).ConfigureAwait(false);
-                if (await ReadAsync(cancellationToken).ConfigureAwait(false) is not { Rows.All.Count: > 0 } read || !_all.Joins(read)) continue;
+                if (await ReadAsync(cancellationToken).ConfigureAwait(false) is not { Rows.All.Count: > 0 } read) continue;
+                if (!_all.Joins(read))
+                {
+                    // It was there, and something moved it on.
+                    if (since != 0) break;
+                    continue;
+                }
+                if (since == 0) since = System.Environment.TickCount64;
+                if (System.Environment.TickCount64 - since < Late.TotalMilliseconds / 2) continue;
                 Keep(read);
                 return true;
             }
@@ -356,6 +376,8 @@ internal sealed class Collector(BrowserConversation conversation, PageActor acto
             if (read is not null)
             {
                 if (wheel && join && !_all.Joins(read)) return null;
+                // Between two drawings it can be empty. What was there last stays what the next ones have to join.
+                if (wheel && read.Rows.All.Count == 0 && System.Environment.TickCount64 - began <= patience.TotalMilliseconds) continue;
                 if (Keep(read) is > 0 and var came) return wheel ? came : came + await RestAsync(sent, cancellationToken).ConfigureAwait(false);
                 if (Done == Ends.NothingMore) return 0;
             }
