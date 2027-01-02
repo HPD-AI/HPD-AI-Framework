@@ -29,8 +29,12 @@ public sealed class PackagedProgramTests : IDisposable
 
     [Theory]
     [InlineData(@"C:\app\tool.exe", true, @"C:\app\tool.exe")]
-    [InlineData(@"C:\Program Files\app\tool.exe", true, "& \"C:\\Program Files\\app\\tool.exe\"")]
-    [InlineData("/Applications/My App/tool", false, "\"/Applications/My App/tool\"")]
+    [InlineData(@"C:\Program Files\app\tool.exe", true, @"& 'C:\Program Files\app\tool.exe'")]
+    [InlineData(@"C:\O'Brien\tool.exe", true, @"& 'C:\O''Brien\tool.exe'")]
+    [InlineData(@"C:\$edition\tool.exe", true, @"& 'C:\$edition\tool.exe'")]
+    [InlineData("/opt/app/tool", false, "/opt/app/tool")]
+    [InlineData("/Applications/My App/tool", false, "'/Applications/My App/tool'")]
+    [InlineData("/Applications/O'Brien $x/tool", false, @"'/Applications/O'\''Brien $x/tool'")]
     public void WhatToType_RunsInTheSystemsShell(string path, bool powerShell, string typed) =>
         Assert.Equal(typed, PackagedProgram.Quote(path, powerShell));
 

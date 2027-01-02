@@ -21,7 +21,12 @@ public abstract class AgentEnvironmentConformanceTests : IDisposable
         {
             using var chown = System.Diagnostics.Process.Start("chown", ["-R", owner, Root]);
             chown.WaitForExit();
-            Assert.True(chown.ExitCode == 0, $"The tests' folders could not be given to {owner}.");
+            if (chown.ExitCode != 0)
+            {
+                // Nobody disposes what could not be made.
+                Directory.Delete(Root, recursive: true);
+                Assert.Fail($"The tests' folders could not be given to {owner}.");
+            }
         }
     }
 

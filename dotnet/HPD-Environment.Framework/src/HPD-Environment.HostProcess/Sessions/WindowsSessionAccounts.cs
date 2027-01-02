@@ -25,7 +25,7 @@ public static class WindowsSessionAccounts
         bool connect = true, Action<string>? log = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(account);
-        var fix = $"run: {Sandboxing.PackagedProgram.Command("hpd-session-launcher")} setup --account {account}";
+        var fix = $"run in PowerShell: {Sandboxing.PackagedProgram.Command("hpd-session-launcher")} setup --account {account}";
         var checks = new List<SessionAccountCheck>();
         var server = IsServer();
         checks.Add(server
