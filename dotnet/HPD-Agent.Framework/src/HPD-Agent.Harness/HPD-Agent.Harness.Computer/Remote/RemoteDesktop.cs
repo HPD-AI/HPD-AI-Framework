@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using HPD.Agent.ToolHarness.Computer.Vocabulary;
+using HPD.Environment.Runtime;
 
 namespace HPD.Agent.ToolHarness.Computer.Remote;
 
@@ -171,7 +172,7 @@ internal sealed class RemoteDesktop : IAsyncDisposable
         try { _write.Dispose(); } catch (IOException) { }
         if (_process is not null)
         {
-            try { if (!_process.WaitForExit(2000)) _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try { if (!_process.WaitForExit(2000)) _process.KillTree(); } catch (InvalidOperationException) { }
             _process.Dispose();
         }
         try { await _reader.ConfigureAwait(false); } catch (OperationCanceledException) { }

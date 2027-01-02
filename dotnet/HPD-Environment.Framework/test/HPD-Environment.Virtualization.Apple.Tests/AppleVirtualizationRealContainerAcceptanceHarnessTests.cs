@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using HPD.Environment.Runtime;
 using HPD.Environment.Virtualization.Apple.Authority;
 using HPD.Environment.Virtualization.Apple.Engines;
 using HPD.Environment.Virtualization.Apple.Networks;
@@ -2611,7 +2612,7 @@ public sealed class AppleVirtualizationRealContainerAcceptanceToolHarnessTests
             {
                 if (!_process.HasExited)
                 {
-                    _process.Kill(entireProcessTree: true);
+                    _process.KillTree();
                 }
             }
             finally

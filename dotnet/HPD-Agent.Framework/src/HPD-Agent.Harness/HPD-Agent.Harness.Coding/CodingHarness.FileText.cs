@@ -7,26 +7,6 @@ public partial class CodingToolHarness
     private const float MinDetectedEncodingConfidence = 0.20f;
     private static readonly UTF8Encoding StrictUtf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static async Task<byte[]> ReadByteSampleAsync(string fullPath)
-    {
-        await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, BinarySniffBytes, useAsync: true);
-        var buffer = new byte[Math.Min(BinarySniffBytes, Math.Max(0, (int)Math.Min(stream.Length, BinarySniffBytes)))];
-        var totalRead = 0;
-        while (totalRead < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead)).ConfigureAwait(false);
-            if (read == 0)
-                break;
-            totalRead += read;
-        }
-
-        if (totalRead == buffer.Length)
-            return buffer;
-
-        Array.Resize(ref buffer, totalRead);
-        return buffer;
-    }
-
     internal static bool LooksBinary(byte[] sample, bool hasTextBom)
     {
         if (sample.Length == 0 || hasTextBom)

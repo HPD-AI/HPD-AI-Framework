@@ -45,6 +45,7 @@
     <Compile Include="../HPD-Agent.Tests/Operations/AgentOperationTests.cs" Link="Operations/AgentOperationTests.cs" />
     <Compile Include="../HPD-Agent.Tests/Notifications/NotificationReader.cs" Link="Notifications/NotificationReader.cs" />
     <Compile Include="../HPD-Agent.Tests/SourceGenerator/HPDToolSourceGeneratorTests.cs" Link="SourceGenerator/HPDToolSourceGeneratorTests.cs" />
+    <Compile Include="../HPD-Agent.Tests/SourceGenerator/SharedReference.cs" Link="SourceGenerator/SharedReference.cs" />
   </ItemGroup>
 
 </Project>

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using System.Runtime.CompilerServices;
+using HPD.Environment.Runtime;
 using HPD.Environment.Virtualization.Apple.Protocol;
 using HPD.Environment.Virtualization.Apple.State;
 using HPD.Environment.Contracts;
@@ -463,7 +464,7 @@ internal sealed class AppleVirtualizationHelperActivator :
                 {
                     if (force || !process.HasExited)
                     {
-                        process.Kill(entireProcessTree: true);
+                        process.KillTree();
                         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
                     }
                 }
@@ -478,7 +479,7 @@ internal sealed class AppleVirtualizationHelperActivator :
         {
             if (!process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             }
         }
         finally

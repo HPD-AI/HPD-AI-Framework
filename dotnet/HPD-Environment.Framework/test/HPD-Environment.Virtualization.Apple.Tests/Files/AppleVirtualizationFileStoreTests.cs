@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using FluentAssertions;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 using HPD.Environment.Runtime.Files;
 using HPD.Environment.Virtualization.Apple.Files;
 using Xunit;
@@ -449,7 +450,7 @@ public sealed class AppleVirtualizationWorkspaceFileStoreTests
         {
             if (!_process.HasExited)
             {
-                _process.Kill(entireProcessTree: true);
+                _process.KillTree();
             }
             return ValueTask.CompletedTask;
         }

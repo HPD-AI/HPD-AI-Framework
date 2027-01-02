@@ -729,7 +729,7 @@ internal sealed class MacSparseBundleDurableVolumeBackend :
         {
             try
             {
-                process.Kill(entireProcessTree: true);
+                process.KillTree();
             }
             catch
             {

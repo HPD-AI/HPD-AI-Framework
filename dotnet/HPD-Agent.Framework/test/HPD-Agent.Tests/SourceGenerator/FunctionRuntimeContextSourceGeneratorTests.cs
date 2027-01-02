@@ -14,7 +14,7 @@ public sealed class FunctionRuntimeContextSourceGeneratorTests
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
-            .Select(a => MetadataReference.CreateFromFile(a.Location))
+            .Select(a => SharedReference.To(a.Location))
             .ToArray();
 
         var compilation = CSharpCompilation.Create(

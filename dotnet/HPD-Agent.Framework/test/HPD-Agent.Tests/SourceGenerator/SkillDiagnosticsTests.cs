@@ -97,7 +97,7 @@ public sealed class SkillDiagnosticsTests
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(assembly => MetadataReference.CreateFromFile(assembly.Location));
+            .Select(assembly => SharedReference.To(assembly.Location));
         var compilation = CSharpCompilation.Create(
             "SkillDiagnosticFixture",
             [CSharpSyntaxTree.ParseText(source, parseOptions)],
