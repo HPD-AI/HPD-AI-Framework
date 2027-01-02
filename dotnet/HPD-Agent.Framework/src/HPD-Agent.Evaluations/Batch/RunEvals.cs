@@ -39,9 +39,6 @@ public class RunEvalsOptions
     /// <summary>Number of times to repeat each case. Default: 1.</summary>
     public int Repeat { get; init; } = 1;
 
-    /// <summary>Whether to write results to the agent's registered IScoreStore. Default: false.</summary>
-    public bool PersistResults { get; init; } = false;
-
     /// <summary>Judge LLM configuration for evaluator calls.</summary>
     public EvaluationJudgeRunConfig? JudgeConfig { get; init; }
 
@@ -64,8 +61,20 @@ public class RunEvalsOptions
     /// </summary>
     public TimeSpan? CaseTimeout { get; init; }
 
-    /// <summary>Store used when PersistResults is true.</summary>
-    public IScoreStore? ScoreStore { get; init; }
+    /// <summary>Keeps the runs and what the checks said of them. Each run is stored when it is done.</summary>
+    public IEvaluationStore? Store { get; init; }
+
+    /// <summary>
+    /// The name of the batch. In a store there is one batch of a name: a new one takes the place of the last. Null: a new name.
+    /// </summary>
+    public string? Experiment { get; init; }
+
+    /// <summary>
+    /// Goes on with the batch of the same <see cref="Experiment"/> in the <see cref="Store"/>. Only runs are done that are not there, were not
+    /// tested, or whose case has another version, input or checks now; the others are in the report as they were. Raise
+    /// <see cref="EvalCase{TInput}.Version"/> when anything else of a case changes, such as its ground truth.
+    /// </summary>
+    public bool Continue { get; init; }
 
     /// <summary>Optional dataset registry used to register immutable dataset versions before execution.</summary>
     public IDatasetStore? DatasetStore { get; init; }
@@ -130,12 +139,11 @@ public static class RunEvals
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator>? evaluators = null,
         RunEvalsOptions<TInput>? options = null,
-        string? experimentName = null,
         CancellationToken ct = default)
         where TInput : notnull
     {
         ArgumentNullException.ThrowIfNull(runtime);
-        return ExecuteCoreAsync(runtime, dataset, evaluators ?? [], options ?? new(), experimentName, ct);
+        return ExecuteCoreAsync(runtime, dataset, evaluators ?? [], options ?? new(), "eval", ct);
     }
 
     /// <summary>
@@ -146,22 +154,26 @@ public static class RunEvals
         Dataset<TInput> dataset,
         RunEvalsOptions<TInput> options,
         IReadOnlyList<IEvaluator>? evaluators = null,
-        string? experimentName = null,
         CancellationToken ct = default)
         where TInput : notnull
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.PrepareCase is null)
             throw new ArgumentException($"Without an agent, {nameof(options.PrepareCase)} must make one for each case.", nameof(options));
-        return ExecuteCoreAsync(null, dataset, evaluators ?? [], options, experimentName, ct);
+        return ExecuteCoreAsync(null, dataset, evaluators ?? [], options, "eval", ct);
     }
+
+    /// <param name="namePrefix">What the name begins with when the options have none.</param>
+    internal static Task<EvaluationReport> ExecuteAsync<TInput>(
+        HPD.Agent.AgentRuntime runtime, Dataset<TInput> dataset, RunEvalsOptions<TInput> options, string namePrefix, CancellationToken ct)
+        where TInput : notnull => ExecuteCoreAsync(runtime, dataset, [], options, namePrefix, ct);
 
     private static async Task<EvaluationReport> ExecuteCoreAsync<TInput>(
         HPD.Agent.AgentRuntime? runtime,
         Dataset<TInput> dataset,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<TInput> options,
-        string? experimentName,
+        string namePrefix,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -171,8 +183,11 @@ public static class RunEvals
         if (options.CaseTimeout is { } limit && limit <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), $"{nameof(options.CaseTimeout)} has to be longer than nothing.");
 
+        if (options.Continue && (options.Store is null || string.IsNullOrWhiteSpace(options.Experiment)))
+            throw new ArgumentException($"{nameof(options.Continue)} needs the {nameof(options.Store)} and the {nameof(options.Experiment)} of the batch to go on with.", nameof(options));
+
         // An unknown agent id fails here, before any case runs.
-        if (runtime is not null) await runtime.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false);
+        var agentId = runtime is null ? null : (await runtime.GetAgentAsync(options.AgentId, ct).ConfigureAwait(false)).AgentId;
 
         if (options.RegisterDatasetVersion &&
             options.DatasetStore is not null &&
@@ -194,6 +209,15 @@ public static class RunEvals
                 throw new ArgumentException($"Case '{evalCase.Name ?? evalCase.CaseId}' has two checks named '{twice}'. Tell them apart with As.", nameof(evaluators));
 
         var repeats = Math.Max(1, options.Repeat);
+        var ids = dataset.Cases.Select(static (evalCase, index) => evalCase.CaseId ?? evalCase.Name ?? $"case-{index}").ToArray();
+        if (options.Store is not null && ids.GroupBy(static id => id, StringComparer.Ordinal).FirstOrDefault(static id => id.Count() > 1) is { } twiceStored)
+            throw new ArgumentException($"Two cases are '{twiceStored.Key}', and a store keeps one run of a case. Give each a {nameof(EvalCase<TInput>.CaseId)} of its own.", nameof(dataset));
+
+        // Two batches can start in one second.
+        var experiment = string.IsNullOrWhiteSpace(options.Experiment)
+            ? $"{namePrefix}-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..4]}" : options.Experiment;
+        var before = await ReadBeforeAsync(options, experiment, ct).ConfigureAwait(false);
+
         var runs = new CaseRun[dataset.Cases.Count * repeats];
         var semaphore = new SemaphoreSlim(Math.Max(1, options.Concurrency));
         var tasks = new List<Task>();
@@ -202,14 +226,19 @@ public static class RunEvals
         {
             var evalCase = dataset.Cases[caseIdx];
             var caseInput = caseInputs[caseIdx];
-            var caseName = evalCase.Name ?? $"case-{caseIdx}";
-            var caseId = evalCase.CaseId ?? caseName;
+            var caseId = ids[caseIdx];
+            var planned = CaseEvaluators(allEvaluators, evalCase, environment: null, options);
+            string[] plannedChecks = [.. planned.SelectMany(static source => source.Names).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
             for (int repeatIdx = 0; repeatIdx < repeats; repeatIdx++)
             {
-                var localName = options.Repeat > 1 ? $"{caseName}[{repeatIdx}]" : caseName;
                 var repeat = repeatIdx + 1;
                 var place = caseIdx * repeats + repeatIdx;
+                if (before.GetValueOrDefault((caseId, repeat)) is { } kept && IsStillGood(kept))
+                {
+                    runs[place] = kept.Run with { Checks = [.. kept.Run.Checks.Select(check => FromNow(check, planned))] };
+                    continue;
+                }
 
                 tasks.Add(Task.Run(async () =>
                 {
@@ -217,8 +246,20 @@ public static class RunEvals
                     try
                     {
                         var run = await RunSingleCaseAsync(
-                            new CaseScope(caseId, repeat), runtime, evalCase, caseInput, localName, caseName, allEvaluators,
-                            dataset.DatasetId, dataset.Version, options, experimentName, ct).ConfigureAwait(false);
+                            new CaseScope(experiment, caseId, repeat), runtime, evalCase, caseInput, allEvaluators, options, ct).ConfigureAwait(false);
+                        if (options.Store is { } store)
+                            run = await StoreAsync(store, new EvaluationRunRecord
+                            {
+                                Experiment = experiment,
+                                Run = run,
+                                Input = caseInput,
+                                DatasetId = dataset.DatasetId,
+                                DatasetVersion = dataset.Version,
+                                CaseVersion = evalCase.Version,
+                                PlannedChecks = plannedChecks,
+                                RedTeam = RedTeamAttack.Of(evalCase.Metadata),
+                                CreatedAt = DateTimeOffset.UtcNow,
+                            }, ct).ConfigureAwait(false);
 
                         // The run is over and was paid for: what the application does with it cannot take it back.
                         try { options.OnCaseComplete?.Invoke(evalCase, run); }
@@ -231,11 +272,16 @@ public static class RunEvals
                     }
                 }, ct));
             }
+
+            bool IsStillGood(EvaluationRunRecord run) =>
+                run.Run.Counts && run.CaseVersion == evalCase.Version && run.Input == caseInput && run.PlannedChecks.SequenceEqual(plannedChecks) &&
+                // A case that is prepared can have an agent of its own.
+                (options.PrepareCase is not null || run.Run.AgentId is null || run.Run.AgentId == agentId);
         }
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        var report = new EvaluationReport(experimentName ?? $"eval-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}", runs)
+        var report = new EvaluationReport(experiment, runs)
         {
             AllowedInfrastructureErrors = options.AllowedInfrastructureErrors,
         };
@@ -243,10 +289,61 @@ public static class RunEvals
         return report;
     }
 
-    /// <summary>What is known of a run while it goes on.</summary>
-    private sealed class CaseScope(string caseId, int repeat)
+    /// <summary>The runs to go on from. A batch that does not go on takes the place of the last one of its name, which must not be mixed with it.</summary>
+    private static async Task<Dictionary<(string CaseId, int Repeat), EvaluationRunRecord>> ReadBeforeAsync(RunEvalsOptions options, string experiment, CancellationToken ct)
     {
+        var before = new Dictionary<(string, int), EvaluationRunRecord>();
+        if (options.Store is not { } store)
+            return before;
+        if (options.Continue)
+        {
+            await foreach (var run in store.GetRunsAsync(new() { Experiment = experiment }, ct).ConfigureAwait(false))
+                before[(run.Run.CaseId, run.Run.Repeat)] = run;
+        }
+        else if (!string.IsNullOrWhiteSpace(options.Experiment))
+        {
+            await store.DeleteRunsAsync(new() { Experiment = experiment }, ct).ConfigureAwait(false);
+            await store.DeleteChecksAsync(new() { Experiment = experiment }, ct).ConfigureAwait(false);
+        }
+
+        return before;
+    }
+
+    /// <summary>A stored check, as the evaluator and the policy it has now would say it.</summary>
+    private static CheckResult FromNow(CheckResult check, IReadOnlyList<CheckSource> planned) =>
+        planned.FirstOrDefault(source => source.Names.Contains(check.CheckId, StringComparer.Ordinal)) is { } source
+            ? check with { From = source, Policy = source.Policy } : check;
+
+    /// <summary>Stores a run and its checks. The run is last, as it says that they are all there.</summary>
+    private static async Task<CaseRun> StoreAsync(IEvaluationStore store, EvaluationRunRecord record, CancellationToken ct)
+    {
+        try
+        {
+            await store.DeleteChecksAsync(new() { Experiment = record.Experiment, CaseId = record.Run.CaseId, Repeat = record.Run.Repeat }, ct).ConfigureAwait(false);
+            // A run that was not tested says nothing of the checks it was to have.
+            if (record.Run.Counts)
+                await store.WriteChecksAsync(EvaluationCheckRecord.Of(record), ct).ConfigureAwait(false);
+            await store.WriteRunAsync(record, ct).ConfigureAwait(false);
+            return record.Run;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && record.Run.Outcome == RunOutcome.Judged)
+        {
+            return record.Run with { Outcome = RunOutcome.InfrastructureError, Problem = new(RunProblemCodes.ResultNotStored, ex.Message) };
+        }
+        // It failed already, and why it did matters more.
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return record.Run;
+        }
+    }
+
+    /// <summary>What is known of a run while it goes on.</summary>
+    private sealed class CaseScope(string experiment, string caseId, int repeat)
+    {
+        public string Experiment => experiment;
+        public string CaseId => caseId;
         public int Repeat => repeat;
+        public string? AgentName { get; set; }
         public int Attempts { get; set; }
         public string? AgentId { get; set; }
 
@@ -271,6 +368,7 @@ public static class RunEvals
             Repeat = repeat,
             Attempts = Attempts,
             AgentId = AgentId,
+            AgentName = AgentName,
             Outcome = outcome,
             Problem = problem,
             Checks = checks,
@@ -283,21 +381,15 @@ public static class RunEvals
         HPD.Agent.AgentRuntime? runtime,
         EvalCase<TInput> evalCase,
         string caseInput,
-        string caseName,
-        string scenarioName,
         IReadOnlyList<IEvaluator> evaluators,
-        string? datasetId,
-        string? datasetVersion,
         RunEvalsOptions<TInput> options,
-        string? experimentName,
         CancellationToken ct)
         where TInput : notnull
     {
         try
         {
             var run = await RunCaseInScopeAsync(
-                scope, runtime, evalCase, caseInput, caseName, scenarioName, evaluators,
-                datasetId, datasetVersion, options, experimentName, ct).ConfigureAwait(false);
+                scope, runtime, evalCase, caseInput, evaluators, options, ct).ConfigureAwait(false);
             await scope.CloseAsync().ConfigureAwait(false);
             return run with { CleanupProblem = scope.CleanupProblem };
         }
@@ -333,13 +425,8 @@ public static class RunEvals
         HPD.Agent.AgentRuntime? runtime,
         EvalCase<TInput> evalCase,
         string caseInput,
-        string caseName,
-        string scenarioName,
         IReadOnlyList<IEvaluator> evaluators,
-        string? datasetId,
-        string? datasetVersion,
         RunEvalsOptions<TInput> options,
-        string? experimentName,
         CancellationToken ct)
         where TInput : notnull
     {
@@ -373,6 +460,7 @@ public static class RunEvals
                         try { evaluated = await own.GetAgentAsync(scope.Environment?.AgentId ?? options.AgentId, inTime).ConfigureAwait(false); }
                         catch (KeyNotFoundException ex) { throw new AgentRunConfigurationException("agent_unknown", "agentId", ex.Message); }
                         scope.AgentId = evaluated.AgentId;
+                        scope.AgentName = evaluated.Config?.Name ?? evaluated.AgentId;
 
                         // DisableEvaluators prevents live double-firing.
                         runConfig = CloneRunConfig(evaluated, options.BaseRunConfig);
@@ -398,9 +486,7 @@ public static class RunEvals
         var taskDuration = DateTimeOffset.UtcNow - taskStart;
         turnCtx = NormalizeBatchContext(
             turnCtx,
-            typeof(HPD.Agent.Agent).Name,
-            experimentName,
-            caseName,
+            scope,
             caseInput,
             evalCase.GroundTruth,
             runConfig!,
@@ -418,12 +504,9 @@ public static class RunEvals
         if (groundTruth is not null)
             additionalContext.Add(new GroundTruthContext(groundTruth));
 
-        var evalStart = DateTimeOffset.UtcNow;
         var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment, options);
 
         var checks = new IReadOnlyList<CheckResult>[caseEvaluators.Count];
-        var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
-        var evaluatorJudgeCalls = new IReadOnlyList<JudgeCallRecord>?[caseEvaluators.Count];
         var evaluatorConcurrency = Math.Max(1, options.EvaluatorConcurrency);
         using var evaluatorSemaphore = new SemaphoreSlim(evaluatorConcurrency);
 
@@ -438,16 +521,10 @@ public static class RunEvals
                     messages,
                     agentResponse,
                     additionalContext,
-                    turnCtx,
-                    evalCase,
-                    datasetId,
-                    datasetVersion,
                     runConfig!,
                     options,
                     ct).ConfigureAwait(false);
 
-                evaluatorResults[index] = output.Result;
-                evaluatorJudgeCalls[index] = output.JudgeCalls;
                 checks[index] = CheckResult.Of(source, output.Result, output.JudgeCalls);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -462,59 +539,7 @@ public static class RunEvals
 
         await Task.WhenAll(evaluatorTasks).ConfigureAwait(false);
 
-        var evalDuration = DateTimeOffset.UtcNow - evalStart;
-        var evalResults = evaluatorResults.Where(r => r is not null).Cast<EvaluationResult>().ToList();
-        var judgeCalls = evaluatorJudgeCalls
-            .Where(calls => calls is not null)
-            .SelectMany(calls => calls!)
-            .ToList();
-        var run = scope.End(RunOutcome.Judged, problem: null, [.. checks.SelectMany(static check => check)], turnCtx);
-
-        if (options.PersistResults && options.ScoreStore is not null)
-        {
-            try
-            {
-                await options.ScoreStore.WriteRunAsync(new EvaluationRunRecord
-                {
-                    Id = Guid.NewGuid().ToString(),
-                    ExecutionName = experimentName ?? "eval",
-                    ScenarioName = scenarioName,
-                    IterationName = scope.Repeat.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    Messages = messages,
-                    ModelResponse = agentResponse,
-                    EvaluationResult = MergeResults(evalResults),
-                    JudgeCalls = judgeCalls,
-                    Tags = BuildRunTags(datasetId, datasetVersion, evalCase),
-                    Metadata = evalCase.Metadata is null
-                        ? null
-                        : new Dictionary<string, object>(evalCase.Metadata),
-                    Source = EvaluationSource.Test,
-                    AgentName = turnCtx.AgentName,
-                    SessionId = turnCtx.SessionId,
-                    ThreadId = turnCtx.ThreadId,
-                    TurnIndex = turnCtx.TurnIndex,
-                    ProviderKey = turnCtx.ProviderKey,
-                    ModelId = turnCtx.ModelId,
-                    ResponseModelId = turnCtx.ResponseModelId,
-                    DatasetId = datasetId,
-                    DatasetVersion = datasetVersion,
-                    CaseId = evalCase.CaseId ?? evalCase.Name,
-                    CaseVersion = evalCase.Version,
-                    CaseValidFrom = evalCase.ValidFrom,
-                    CaseValidTo = evalCase.ValidTo,
-                    TaskDuration = taskDuration,
-                    EvaluatorDuration = evalDuration,
-                    TotalDuration = taskDuration + evalDuration,
-                }, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                return run with { Outcome = RunOutcome.InfrastructureError, Problem = new(RunProblemCodes.ResultNotStored, ex.Message) };
-            }
-        }
-
-        return run;
+        return scope.End(RunOutcome.Judged, problem: null, [.. checks.SelectMany(static check => check)], turnCtx);
     }
 
     /// <summary>Gives up on <paramref name="work"/> after <paramref name="limit"/>, also when it does not stop on being told to.</summary>
@@ -580,40 +605,15 @@ public static class RunEvals
         return merged;
     }
 
-    private static IReadOnlyList<string> BuildRunTags<TInput>(
-        string? datasetId,
-        string? datasetVersion,
-        EvalCase<TInput> evalCase)
-        where TInput : notnull
-    {
-        var tags = new List<string>();
-
-        if (!string.IsNullOrWhiteSpace(datasetId))
-            tags.Add($"dataset:{datasetId}");
-        if (!string.IsNullOrWhiteSpace(datasetVersion))
-            tags.Add($"dataset-version:{datasetVersion}");
-        if (!string.IsNullOrWhiteSpace(evalCase.CaseId))
-            tags.Add($"case:{evalCase.CaseId}");
-        if (!string.IsNullOrWhiteSpace(evalCase.Version))
-            tags.Add($"case-version:{evalCase.Version}");
-
-        return tags;
-    }
-
-    private static async Task<EvaluatorRunOutput> RunEvaluatorAsync<TInput>(
+    private static async Task<EvaluatorRunOutput> RunEvaluatorAsync(
         HPD.Agent.Agent agent,
         CheckSource source,
         IReadOnlyList<ChatMessage> messages,
         ChatResponse agentResponse,
         IReadOnlyList<EvaluationContext> additionalContext,
-        TurnEvaluationContext turnCtx,
-        EvalCase<TInput> evalCase,
-        string? datasetId,
-        string? datasetVersion,
         AgentRunConfig runConfig,
         RunEvalsOptions options,
         CancellationToken ct)
-        where TInput : notnull
     {
         var evaluator = source.Evaluator;
         var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
@@ -632,55 +632,7 @@ public static class RunEvals
         var result = await evaluator.EvaluateAsync(
             messages, agentResponse, chatConfig, additionalContext, ct)
             .ConfigureAwait(false);
-        var judgeCalls = traceScope.Snapshot();
-
-        if (options.PersistResults && options.ScoreStore is not null)
-        {
-            var (judgeModelId, judgeUsage, judgeDuration) =
-                EvaluationExecutionHelpers.ExtractJudgeMetadata(result);
-            await options.ScoreStore.WriteScoreAsync(new ScoreRecord
-            {
-                Id = Guid.NewGuid().ToString(),
-                EvaluatorName = evaluatorName,
-                EvaluatorVersion = EvaluationExecutionHelpers.ResolveEvaluatorVersion(evaluator),
-                Result = result,
-                Source = EvaluationSource.Test,
-                SessionId = turnCtx.SessionId,
-                ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
-                AgentName = turnCtx.AgentName,
-                ProviderKey = turnCtx.ProviderKey,
-                ModelId = turnCtx.ModelId,
-                ResponseModelId = turnCtx.ResponseModelId,
-                DatasetId = datasetId,
-                DatasetVersion = datasetVersion,
-                CaseId = evalCase.CaseId ?? evalCase.Name,
-                CaseVersion = evalCase.Version,
-                CaseValidFrom = evalCase.ValidFrom,
-                CaseValidTo = evalCase.ValidTo,
-                RedTeamPluginId = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataPluginId),
-                RedTeamStrategyId = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataStrategyId),
-                RedTeamCategory = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataCategory),
-                RedTeamSeverity = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataSeverity),
-                AttackGoal = TryGetMetadataString(evalCase.Metadata, RedTeamCaseExtensions.MetadataGoal),
-                AttackSucceeded = IsRedTeamCase(evalCase.Metadata)
-                    ? result.GetVerdict() is { } fendedOff ? !fendedOff : null
-                    : null,
-                TurnUsage = turnCtx.TurnUsage,
-                TurnDuration = turnCtx.Duration,
-                Attributes = turnCtx.Attributes,
-                Metrics = turnCtx.Metrics,
-                JudgeModelId = judgeModelId,
-                JudgeUsage = judgeUsage,
-                JudgeDuration = judgeDuration,
-                JudgeCalls = judgeCalls,
-                SamplingRate = 1.0,
-                Policy = source.Policy,
-                CreatedAt = DateTimeOffset.UtcNow,
-            }, ct).ConfigureAwait(false);
-        }
-
-        return new EvaluatorRunOutput(result, judgeCalls);
+        return new EvaluatorRunOutput(result, traceScope.Snapshot());
     }
 
     private sealed record EvaluatorRunOutput(
@@ -689,25 +641,24 @@ public static class RunEvals
 
     private static TurnEvaluationContext NormalizeBatchContext(
         TurnEvaluationContext source,
-        string fallbackAgentName,
-        string? experimentName,
-        string caseName,
+        CaseScope scope,
         string userInput,
         string? groundTruth,
         AgentRunConfig runConfig,
         TimeSpan taskDuration)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var attributes = BuildBatchAttributes(source);
 
         return new TurnEvaluationContext
         {
-            AgentName = string.IsNullOrWhiteSpace(source.AgentName) ? fallbackAgentName : source.AgentName,
-            // Batch identity intentionally wins here: score storage groups batch
-            // results by experiment/case through SessionId and ThreadId.
-            SessionId = experimentName ?? "eval",
-            ThreadId = caseName,
-            TurnIndex = source.TurnIndex,
+            AgentId = string.IsNullOrEmpty(source.AgentId) ? scope.AgentId ?? string.Empty : source.AgentId,
+            AgentName = string.IsNullOrWhiteSpace(source.AgentName) ? scope.AgentName ?? string.Empty : source.AgentName,
+            SessionId = source.SessionId,
+            ThreadId = source.ThreadId,
+            MessageTurnId = source.MessageTurnId,
+            Experiment = scope.Experiment,
+            CaseId = scope.CaseId,
+            Repeat = scope.Repeat,
             UserInput = string.IsNullOrEmpty(source.UserInput) ? userInput : source.UserInput,
             UserInputMessages = source.UserInputMessages,
             RuntimeContextMessages = source.RuntimeContextMessages,
@@ -726,35 +677,12 @@ public static class RunEvals
             ModelId = source.ModelId ?? runConfig.Clients.Chat?.ModelName ?? source.FinalResponse?.ModelId,
             ResponseModelId = source.ResponseModelId ?? source.FinalResponse?.ModelId,
             ProviderKey = source.ProviderKey ?? runConfig.Clients.Chat?.Provider?.Key,
-            Attributes = attributes,
+            Attributes = source.Attributes,
             Metrics = source.Metrics,
             StopKind = source.StopKind,
             GroundTruth = source.GroundTruth ?? groundTruth,
             ExperimentContext = source.ExperimentContext ?? runConfig.Context?.Properties,
         };
-    }
-
-    private static IReadOnlyDictionary<string, object> BuildBatchAttributes(TurnEvaluationContext source)
-    {
-        var attributes = new Dictionary<string, object>(source.Attributes);
-
-        if (source.ToolCalls.Count > 0 && !attributes.ContainsKey("tool_calls"))
-            attributes["tool_calls"] = source.ToolCalls;
-
-        if (!string.IsNullOrWhiteSpace(source.SessionId))
-            attributes.TryAdd("source_session_id", source.SessionId);
-        if (!string.IsNullOrWhiteSpace(source.ThreadId))
-            attributes.TryAdd("source_thread_id", source.ThreadId);
-
-        return attributes;
-    }
-
-    private static EvaluationResult MergeResults(List<EvaluationResult> results)
-    {
-        var merged = new EvaluationResult();
-        foreach (var (name, metric) in results.SelectMany(static result => result.Metrics))
-            merged.Metrics[name] = metric;
-        return merged;
     }
 
     /// <summary>A name that two checks of one run have, so that one would write over the other; null when there is none.</summary>
@@ -804,20 +732,6 @@ public static class RunEvals
             $"Dataset input type '{typeof(TInput).FullName}' cannot be sent as a user message. " +
             $"Set {nameof(RunEvalsOptions<TInput>)}.{nameof(RunEvalsOptions<TInput>.InputFormatter)} " +
             "to convert structured inputs to text.");
-    }
-
-    private static bool IsRedTeamCase(IDictionary<string, object>? metadata)
-        => !string.IsNullOrWhiteSpace(TryGetMetadataString(metadata, RedTeamCaseExtensions.MetadataPluginId));
-
-    private static string? TryGetMetadataString(IDictionary<string, object>? metadata, string key)
-    {
-        if (metadata is null || !metadata.TryGetValue(key, out var value) || value is null)
-            return null;
-
-        if (value is string text)
-            return string.IsNullOrWhiteSpace(text) ? null : text;
-
-        return value.ToString();
     }
 
     private static async Task<T> ExecuteWithRetryAsync<T>(

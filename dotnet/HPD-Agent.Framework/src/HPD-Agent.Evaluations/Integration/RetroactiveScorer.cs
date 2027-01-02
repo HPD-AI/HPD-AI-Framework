@@ -42,7 +42,7 @@ public static class RetroactiveScorer
         ChatConfiguration? chatConfiguration = null,
         EvaluationJudgeRunConfig? judgeConfig = null,
         RetroactiveScorerOptions? options = null,
-        IScoreStore? scoreStore = null,
+        IEvaluationStore? store = null,
         CancellationToken ct = default)
     {
         options ??= new();
@@ -54,7 +54,7 @@ public static class RetroactiveScorer
             ?? throw new ArgumentException($"Thread '{threadId}' in session '{sessionId}' not found.", nameof(threadId));
 
         var runs = await ScoreThreadInternalAsync(
-            sessionId, thread, evaluators, chatConfiguration, options, scoreStore, ct)
+            sessionStore, sessionId, thread, evaluators, chatConfiguration, options, store, ct)
             .ConfigureAwait(false);
 
         return new EvaluationReport($"retroactive:{sessionId}/{threadId}", runs);
@@ -85,8 +85,8 @@ public static class RetroactiveScorer
             ?? throw new ArgumentException($"Thread '{threadId2}' not found.");
 
         var reports = await Task.WhenAll(
-            ScoreThreadInternalAsync(sessionId, thread1, evaluators, chatConfiguration, options, null, ct),
-            ScoreThreadInternalAsync(sessionId, thread2, evaluators, chatConfiguration, options, null, ct)
+            ScoreThreadInternalAsync(sessionStore, sessionId, thread1, evaluators, chatConfiguration, options, null, ct),
+            ScoreThreadInternalAsync(sessionStore, sessionId, thread2, evaluators, chatConfiguration, options, null, ct)
         ).ConfigureAwait(false);
 
         return new ThreadComparisonReport(
@@ -114,7 +114,7 @@ public static class RetroactiveScorer
             if (thread is null) return (threadId, 0.0, 0);
 
             var runs = await ScoreThreadInternalAsync(
-                sessionId, thread, [evaluator], chatConfiguration, options, null, ct)
+                sessionStore, sessionId, thread, [evaluator], chatConfiguration, options, null, ct)
                 .ConfigureAwait(false);
 
             var report = new EvaluationReport($"thread:{threadId}", runs);
@@ -132,23 +132,42 @@ public static class RetroactiveScorer
     // ── Private ───────────────────────────────────────────────────────────────
 
     private static async Task<List<CaseRun>> ScoreThreadInternalAsync(
+        ISessionStore sessionStore,
         string sessionId,
         Thread thread,
         IReadOnlyList<IEvaluator> evaluators,
         ChatConfiguration? chatConfiguration,
         RetroactiveScorerOptions options,
-        IScoreStore? scoreStore,
+        IEvaluationStore? store,
         CancellationToken ct)
     {
-        var agentName = thread.Session?.Metadata.TryGetValue("agentName", out var n) == true
-            ? n?.ToString() ?? string.Empty
-            : string.Empty;
+        // A turn says itself who answered it.
+        var agents = new Dictionary<string, (string Id, string Name)>(StringComparer.Ordinal);
+        foreach (var started in (await sessionStore.CollectThreadEventsAsync(sessionId, thread.Id, ct).ConfigureAwait(false) ?? []).OfType<MessageTurnStartedEvent>())
+            agents[started.MessageTurnId] = (started.AgentId, started.AgentName);
 
-        var turnContexts = TurnEvaluationContextBuilder.FromThread(thread, agentName);
+        var turnContexts = TurnEvaluationContextBuilder.FromThread(thread, agents);
         var runs = new List<CaseRun>();
 
         foreach (var turnCtx in turnContexts)
         {
+            if (turnCtx.AgentId.Length == 0)
+            {
+                // Its scores would be nobody's.
+                runs.Add(new CaseRun
+                {
+                    CaseId = turnCtx.MessageTurnId is { Length: > 0 } turn ? turn : $"turn-{runs.Count}",
+                    Repeat = 1,
+                    Attempts = 0,
+                    Outcome = RunOutcome.ConfigurationError,
+                    Problem = new(RunProblemCodes.AgentUnknown, "The thread does not say which agent answered this turn, so it was not scored."),
+                    Checks = [.. evaluators.SelectMany(static evaluator =>
+                        CheckResult.NotRun(new CheckSource(evaluator, evaluator, EvaluatorCatalog.GetDefaultPolicy(evaluator))))],
+                    Turn = turnCtx,
+                });
+                continue;
+            }
+
             var additionalContext = EvaluationExecutionHelpers.ContextOf(turnCtx, turnCtx.ConversationHistory);
 
             var messages = turnCtx.ConversationHistory
@@ -163,58 +182,32 @@ public static class RetroactiveScorer
                 var evaluatorName = EvaluationExecutionHelpers.NameOf(evaluator);
                 var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(evaluator);
 
-                // Deduplication: skip turns already scored by the same evaluator+version
-                // unless ForceRescore is set. Checks IScoreStore for an existing record
-                // with matching (evaluatorName, evaluatorVersion, sessionId, threadId, turnIndex).
-                if (!options.ForceRescore && scoreStore is not null)
+                // A turn this version has judged already is not judged again. One that it gave no answer for is.
+                if (!options.ForceRescore && store is not null && source.Main is { } main)
                 {
-                    bool alreadyScored = false;
-                    await foreach (var existing in scoreStore.GetScoresByVersionAsync(
-                        evaluatorName, version, ct).ConfigureAwait(false))
-                    {
-                        if (existing.SessionId == turnCtx.SessionId &&
-                            existing.ThreadId == turnCtx.ThreadId &&
-                            existing.TurnIndex == turnCtx.TurnIndex)
-                        {
-                            alreadyScored = true;
-                            break;
-                        }
-                    }
-
-                    if (alreadyScored)
+                    var known = false;
+                    await foreach (var existing in store.GetChecksAsync(new()
+                                   {
+                                       CheckId = main, Version = version, SessionId = turnCtx.SessionId, ThreadId = turnCtx.ThreadId, MessageTurnId = turnCtx.MessageTurnId,
+                                   }, ct).ConfigureAwait(false))
+                        known |= existing.Source != EvaluationSource.Human && existing.Check.Status != CheckStatus.Error;
+                    if (known)
                         continue;
                 }
 
                 try
                 {
+                    var started = DateTimeOffset.UtcNow;
                     using var traceScope = EvalTraceContext.Activate(evaluatorName);
                     var evalResult = await evaluator.EvaluateAsync(
                         messages, turnCtx.FinalResponse, chatConfiguration,
                         additionalContext, ct).ConfigureAwait(false);
                     var judgeCalls = traceScope.Snapshot();
 
-                    if (scoreStore is not null)
-                    {
-                        await scoreStore.WriteScoreAsync(new ScoreRecord
-                        {
-                            Id = Guid.NewGuid().ToString(),
-                            EvaluatorName = evaluatorName,
-                            EvaluatorVersion = version,
-                            Result = evalResult,
-                            Source = EvaluationSource.Retroactive,
-                            SessionId = turnCtx.SessionId,
-                            ThreadId = turnCtx.ThreadId,
-                            TurnIndex = turnCtx.TurnIndex,
-                            AgentName = turnCtx.AgentName,
-                            ProviderKey = turnCtx.ProviderKey,
-                            ModelId = turnCtx.ModelId,
-                            ResponseModelId = turnCtx.ResponseModelId,
-                            JudgeCalls = judgeCalls,
-                            CreatedAt = DateTimeOffset.UtcNow,
-                        }, ct).ConfigureAwait(false);
-                    }
-
-                    checks.AddRange(CheckResult.Of(source, evalResult, judgeCalls));
+                    var said = CheckResult.Of(source, evalResult, judgeCalls);
+                    if (store is not null)
+                        await store.WriteChecksAsync(EvaluationCheckRecord.Of(turnCtx, said, EvaluationSource.Retroactive, duration: DateTimeOffset.UtcNow - started), ct).ConfigureAwait(false);
+                    checks.AddRange(said);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -224,9 +217,11 @@ public static class RetroactiveScorer
 
             runs.Add(new CaseRun
             {
-                CaseId = $"turn-{turnCtx.TurnIndex}",
+                CaseId = turnCtx.MessageTurnId,
                 Repeat = 1,
                 Attempts = 1,
+                AgentId = turnCtx.AgentId,
+                AgentName = turnCtx.AgentName,
                 Outcome = RunOutcome.Judged,
                 Checks = checks,
                 Turn = turnCtx,

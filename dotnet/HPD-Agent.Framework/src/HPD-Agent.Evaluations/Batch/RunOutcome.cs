@@ -8,6 +8,7 @@ using HPD.Environment.Contracts;
 namespace HPD.Agent.Evaluations.Batch;
 
 /// <summary>What became of one run of a case. Every run has exactly one outcome, and the agent is blamed only for what it did.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<RunOutcome>))]
 public enum RunOutcome
 {
     /// <summary>The agent answered, and the evaluators judged it.</summary>
@@ -99,6 +100,9 @@ public static class RunProblemCodes
 
     /// <summary>The model provider refused for its load or did not answer.</summary>
     public const string ProviderUnavailable = "provider_unavailable";
+
+    /// <summary>A stored turn does not say which agent answered it.</summary>
+    public const string AgentUnknown = "agent_unknown";
 
     /// <summary>The run was judged, but its result could not be kept.</summary>
     public const string ResultNotStored = "result_not_stored";

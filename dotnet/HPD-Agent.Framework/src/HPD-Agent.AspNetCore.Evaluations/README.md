@@ -1,6 +1,6 @@
 # HPD-Agent.AspNetCore.Evaluations
 
-Optional ASP.NET Core endpoints for querying HPD evaluation scores, analytics,
+Optional ASP.NET Core endpoints for querying HPD evaluation checks, analytics,
 runs, datasets, and red-team findings.
 
 The package targets `net10.0` and `net11.0`.
@@ -17,7 +17,7 @@ dotnet add package HPD-Agent.AspNetCore.Evaluations
 using HPD.Agent.AspNetCore.Evaluations;
 using HPD.Agent.Evaluations.Storage;
 
-builder.Services.AddSingleton<IScoreStore, MyDurableScoreStore>();
+builder.Services.AddSingleton<IEvaluationStore, MyDurableEvaluationStore>();
 builder.Services.AddSingleton<IDatasetStore, MyDurableDatasetStore>();
 builder.Services.AddHPDAgentEvaluations();
 
@@ -43,11 +43,11 @@ The catalog and red-team metadata routes work without persistence:
 - `GET /evals/red-team/plugins`
 - `GET /evals/red-team/strategies`
 
-Score, analytics, run, and red-team result routes return `503` when no
-`IScoreStore` is registered. Dataset registry routes return `503` when no
+Check, analytics, run, and red-team result routes return `503` when no
+`IEvaluationStore` is registered. Dataset registry routes return `503` when no
 `IDatasetStore` is registered.
 
-`InMemoryScoreStore` and `InMemoryDatasetStore` are available for development,
+`InMemoryEvaluationStore` and `InMemoryDatasetStore` are available for development,
 but both lose data when the process exits.
 
 ## Route Groups
@@ -56,13 +56,13 @@ but both lose data when the process exits.
 
 | Area | Routes |
 | --- | --- |
-| Scores | `/scores`, `/scores/by-thread`, `/scores/by-version` |
-| Analytics | `/analytics/evaluators`, `/analytics/trend/{evaluatorName}`, `/analytics/pass-rate/{evaluatorName}`, `/analytics/failure-rate/{evaluatorName}` |
-| Comparisons | `/analytics/agent-comparison/{evaluatorName}`, `/analytics/thread-comparison` |
-| Runtime quality | `/analytics/tool-usage`, `/analytics/risk-autonomy`, `/analytics/cost`, `/analytics/safety` |
-| Runs | `/runs`, `/runs/executions`, `/runs/scenarios`, `/runs/iterations` |
+| Checks | `/checks`, filtered by `checkId`, `version`, `source`, `agentId`, `sessionId`, `threadId`, `messageTurnId`, `experiment`, `caseId`, `repeat`, `from`, `to` |
+| Analytics | `/analytics/checks`, `/analytics/trend?checkId=`, `/analytics/pass-rate?checkId=` |
+| Comparisons | `/analytics/agent-comparison?checkId=&agentIds=`, `/analytics/thread-comparison` |
+| Runtime quality | `/analytics/tool-usage`, `/analytics/risk-autonomy`, `/analytics/judge-usage`, `/analytics/safety` |
+| Runs | `/runs`, filtered by `experiment`, `caseId`, `repeat`, `agentId`, `outcome`, `from`, `to`; `/runs/experiments` |
 | Datasets | `/datasets`, `/datasets/{datasetId}/versions`, `/datasets/{datasetId}/active-cases`, `/datasets/{datasetId}/cases/{caseId}/history`, `/datasets/{datasetId}/diff` |
-| Red team | `/red-team/plugins`, `/red-team/strategies`, `/analytics/red-team`, `/analytics/red-team/by-plugin`, `/analytics/red-team/by-strategy`, `/analytics/red-team/findings` |
+| Red team | `/red-team/plugins`, `/red-team/strategies`, `/analytics/red-team` |
 
 `GET /evals/evaluators/catalog` is backed by the core evaluator registry and
 includes stable IDs, default policy, judge requirements, metric names, and

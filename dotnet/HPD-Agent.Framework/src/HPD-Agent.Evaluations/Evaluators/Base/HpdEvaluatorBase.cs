@@ -8,7 +8,7 @@ namespace HPD.Agent.Evaluations.Evaluators;
 
 /// <summary>
 /// HPD's extension of the MS IEvaluator interface. Adds versioning so that evaluator
-/// prompt changes can be tracked independently in IScoreStore without invalidating
+/// prompt changes can be tracked independently in an IEvaluationStore without invalidating
 /// existing score history.
 /// </summary>
 public interface IHpdEvaluator : IEvaluator

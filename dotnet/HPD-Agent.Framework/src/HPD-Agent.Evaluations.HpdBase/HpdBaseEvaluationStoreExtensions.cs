@@ -11,12 +11,12 @@ namespace HPD.Agent.Evaluations.HpdBase;
 /// <summary>Registration helpers for HPD Base-backed evaluation storage.</summary>
 public static class HpdBaseEvaluationStoreExtensions
 {
-    /// <summary>Adds evaluation score and run collections to the HPD Base graph.</summary>
+    /// <summary>Adds the collections for checks, runs and datasets to the HPD Base graph.</summary>
     public static HPDBaseBuilder AddHpdEvaluationStores(this HPDBaseBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder
-            .AddCollection(HpdBaseEvaluationScore.Collection)
+            .AddCollection(HpdBaseEvaluationCheck.Collection)
             .AddCollection(HpdBaseEvaluationRun.Collection)
             .AddCollection(HpdBaseDatasetVersion.Collection)
             .AddCollection(HpdBaseDatasetHead.Collection);
@@ -26,7 +26,7 @@ public static class HpdBaseEvaluationStoreExtensions
     public static IServiceCollection AddHpdBaseEvaluationStore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.TryAddSingleton<IScoreStore, HpdBaseScoreStore>();
+        services.TryAddSingleton<IEvaluationStore, HpdBaseEvaluationStore>();
         return services;
     }
 

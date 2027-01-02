@@ -1,11 +1,11 @@
 {
-  "TypeCount": 167,
-  "MethodCount": 454,
-  "ConstructorCount": 120,
-  "PropertyCount": 542,
-  "FieldCount": 101,
+  "TypeCount": 175,
+  "MethodCount": 471,
+  "ConstructorCount": 126,
+  "PropertyCount": 540,
+  "FieldCount": 103,
   "EventCount": 0,
-  "Fingerprint": "f966a671f3f36b5ac502844a6946e4fe3a03cd1453a215b4bbb3ba6feb7f0c1d",
+  "Fingerprint": "8290562770f4b19764d8df29133845542f107d6074549c3dfa7a82df4dcadd74",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -64,7 +64,7 @@
       "Constructors": [],
       "Methods": [
         "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]HPD.Agent.Evaluations.Integration.AnnotationResponseEvent response,System.String[]System.Threading.CancellationToken cancellationToken = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.String annotationId,System.String[]System.String reviewerId,System.String[]System.String label,System.String[]System.Nullable\u003CSystem.Double\u003E? score = null,System.String[]System.String? comment = null,System.String[]System.String? evaluatorName = null,System.String[]System.String? metricName = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task SendAnnotationResponseAsync(System.String[]HPD.Agent.AgentRuntime agent,System.String[]System.String annotationId,System.String[]System.String reviewerId,System.String[]System.String label,System.String[]System.Nullable\u003CSystem.Double\u003E? score = null,System.String[]System.String? comment = null,System.String[]System.String? checkId = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -82,18 +82,18 @@
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.Annotation.AnnotationStatus Status { get; internal set; }",
         "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? CompletedAt { get; internal set; }",
         "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? LockedAt { get; internal set; }",
         "System.String[]System.Nullable\u003CSystem.Double\u003E? HumanScore { get; internal set; }",
         "System.String[]System.Nullable\u003CSystem.Double\u003E? TriggerScore { get; init; }",
         "System.String[]System.String AnnotationId { get; init; }",
+        "System.String[]System.String MessageTurnId { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
         "System.String[]System.String ThreadId { get; init; }",
         "System.String[]System.String? HumanComment { get; internal set; }",
         "System.String[]System.String? HumanLabel { get; internal set; }",
         "System.String[]System.String? LockedBy { get; internal set; }",
-        "System.String[]System.String? TriggerEvaluatorName { get; init; }"
+        "System.String[]System.String? TriggerCheckId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -204,6 +204,7 @@
         "System.String[]System.Int32 Repeat { get; init; }",
         "System.String[]System.String CaseId { get; init; }",
         "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? AgentName { get; init; }",
         "System.String[]System.String? CallbackProblem { get; init; }",
         "System.String[]System.String? CleanupProblem { get; init; }"
       ],
@@ -454,10 +455,10 @@
       "BaseType": "System.Object",
       "Interfaces": [],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String experimentName,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.CaseRun\u003E runs,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportAnalysis\u003E? analyses = null)"
+        "System.String[].ctor(System.String[]System.String experiment,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.CaseRun\u003E runs,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.ReportAnalysis\u003E? analyses = null)"
       ],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ScoreAggregate GetAggregate(System.String[]System.String checkId)",
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate GetAggregate(System.String[]System.String checkId)",
         "System.String[]System.String[]System.Double AverageScore(System.String[]System.String checkId)",
         "System.String[]System.String[]System.Double PassRate(System.String[]System.String checkId)",
         "System.String[]System.String[]System.String ToJson()",
@@ -471,7 +472,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E FailureReasons { get; }",
         "System.String[]System.Double AllowedInfrastructureErrors { get; init; }",
         "System.String[]System.Double InfrastructureErrorRate { get; }",
-        "System.String[]System.String ExperimentName { get; }"
+        "System.String[]System.String Experiment { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -583,8 +584,8 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E options,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E? options = null,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ExecuteAsync\u003CTInput\u003E(System.String[]HPD.Agent.Evaluations.Batch.Dataset\u003CTInput\u003E dataset,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CTInput\u003E options,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E? evaluators = null,System.String[]System.Threading.CancellationToken ct = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -603,9 +604,9 @@
         "System.String[]HPD.Agent.AgentRunConfig? BaseRunConfig { get; init; }",
         "System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? JudgeConfig { get; init; }",
         "System.String[]HPD.Agent.Evaluations.Storage.IDatasetStore? DatasetStore { get; init; }",
-        "System.String[]HPD.Agent.Evaluations.Storage.IScoreStore? ScoreStore { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore? Store { get; init; }",
         "System.String[]HPD.Agent.ModelRetryConfig? TaskRetryPolicy { get; init; }",
-        "System.String[]System.Boolean PersistResults { get; init; }",
+        "System.String[]System.Boolean Continue { get; init; }",
         "System.String[]System.Boolean RegisterDatasetVersion { get; init; }",
         "System.String[]System.Collections.Generic.IDictionary\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator,HPD.Agent.Evaluations.EvalPolicy\u003E? EvaluatorPolicies { get; init; }",
         "System.String[]System.Double AllowedInfrastructureErrors { get; init; }",
@@ -613,7 +614,8 @@
         "System.String[]System.Int32 EvaluatorConcurrency { get; init; }",
         "System.String[]System.Int32 Repeat { get; init; }",
         "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? CaseTimeout { get; init; }",
-        "System.String[]System.String? AgentId { get; init; }"
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? Experiment { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -638,7 +640,9 @@
     },
     {
       "FullName": "HPD.Agent.Evaluations.Batch.RunOutcome",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.Evaluations.Batch.RunOutcome\u003E))]"
+      ],
       "BaseType": "System.Enum",
       "Interfaces": [
         "System.IComparable",
@@ -694,6 +698,7 @@
       "Properties": [],
       "Fields": [
         "System.String[]const System.String AgentFailed = \u0022agent_failed\u0022",
+        "System.String[]const System.String AgentUnknown = \u0022agent_unknown\u0022",
         "System.String[]const System.String CaseTimeout = \u0022case_timeout\u0022",
         "System.String[]const System.String ConfigurationInvalid = \u0022configuration_invalid\u0022",
         "System.String[]const System.String PrepareCaseFailed = \u0022prepare_case_failed\u0022",
@@ -721,7 +726,9 @@
     },
     {
       "FullName": "HPD.Agent.Evaluations.CheckStatus",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.Evaluations.CheckStatus\u003E))]"
+      ],
       "BaseType": "System.Enum",
       "Interfaces": [
         "System.IComparable",
@@ -919,7 +926,9 @@
     },
     {
       "FullName": "HPD.Agent.Evaluations.EvalPolicy",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.Evaluations.EvalPolicy\u003E))]"
+      ],
       "BaseType": "System.Enum",
       "Interfaces": [
         "System.IComparable",
@@ -980,7 +989,9 @@
     },
     {
       "FullName": "HPD.Agent.Evaluations.EvaluationSource",
-      "Attributes": [],
+      "Attributes": [
+        "[JsonConverterAttribute(typeof(System.Text.Json.Serialization.JsonStringEnumConverter\u003CHPD.Agent.Evaluations.EvaluationSource\u003E))]"
+      ],
       "BaseType": "System.Enum",
       "Interfaces": [
         "System.IComparable",
@@ -2128,8 +2139,8 @@
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.String prompt,System.String[]System.String agentId,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.String prompt,System.String[]System.Threading.CancellationToken ct,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E CheckAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.String prompt,System.String[]params Microsoft.Extensions.AI.Evaluation.IEvaluator[] evaluators)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E prompts,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.ValueTuple\u003CSystem.String,System.String\u003E\u003E cases,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.String? experimentName = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E prompts,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E EvaluateAsync(System.String[]HPD.Agent.AgentRuntime runtime,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.ValueTuple\u003CSystem.String,System.String\u003E\u003E cases,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]HPD.Agent.Evaluations.Batch.RunEvalsOptions\u003CSystem.String\u003E? options = null,System.String[]System.Threading.CancellationToken ct = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -2156,7 +2167,11 @@
         "System.String[]System.String[]override System.String ToString()",
         "System.String[]System.String[]virtual System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Integration.AgentEvaluationEvent? other)"
       ],
-      "Properties": [],
+      "Properties": [
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? AgentName { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }"
+      ],
       "Fields": [],
       "Events": []
     },
@@ -2171,7 +2186,7 @@
         "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder AddAnnotationQueue(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Annotation.AnnotationQueueOptions options,System.String[]out HPD.Agent.Evaluations.Annotation.AnnotationQueue queue)",
         "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder AddEvaluator(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]System.Double samplingRate = 1,System.String[]System.Nullable\u003CHPD.Agent.Evaluations.EvalPolicy\u003E? policy = null,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? judgeConfig = null)",
         "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder UseEvaluationJudgeConfig(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig config)",
-        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder UseScoreStore(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Storage.IScoreStore store)",
+        "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder UseEvaluationStore(System.String[]HPD.Agent.AgentRuntimeBuilder builder,System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store)",
         "System.String[]System.String[]static HPD.Agent.AgentRuntimeBuilder WithEvalJudgeTraceCapture(System.String[]HPD.Agent.AgentRuntimeBuilder builder)"
       ],
       "Properties": [],
@@ -2208,12 +2223,11 @@
         "System.String[]System.String[]virtual HPD.Agent.Evaluations.Integration.AnnotationRequestedEvent \u003CClone\u003E$()"
       ],
       "Properties": [
-        "System.String[]System.Double TriggerScore { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Double\u003E? TriggerScore { get; init; }",
         "System.String[]System.String AnnotationId { get; init; }",
         "System.String[]System.String RequestId { get; }",
         "System.String[]System.String SourceName { get; }",
-        "System.String[]System.String TriggerEvaluatorName { get; init; }"
+        "System.String[]System.String TriggerCheckId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -2253,9 +2267,8 @@
         "System.String[]System.String RequestId { get; }",
         "System.String[]System.String ReviewerId { get; init; }",
         "System.String[]System.String SourceName { get; }",
-        "System.String[]System.String? Comment { get; init; }",
-        "System.String[]System.String? EvaluatorName { get; init; }",
-        "System.String[]System.String? MetricName { get; init; }"
+        "System.String[]System.String? CheckId { get; init; }",
+        "System.String[]System.String? Comment { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -2288,7 +2301,6 @@
       ],
       "Properties": [
         "System.String[]System.Boolean TimedOut { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.String ErrorMessage { get; init; }",
         "System.String[]System.String EvaluatorName { get; init; }"
       ],
@@ -2323,7 +2335,6 @@
       ],
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.EvaluationSource Source { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.String ErrorMessage { get; init; }",
         "System.String[]System.String EvaluatorName { get; init; }"
       ],
@@ -2357,7 +2368,6 @@
       ],
       "Properties": [
         "System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult Result { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.String EvaluatorName { get; init; }",
         "System.String[]System.String MetricName { get; init; }"
       ],
@@ -2392,7 +2402,6 @@
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.EvaluationSource Source { get; init; }",
         "System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult Result { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
         "System.String[]System.String EvaluatorName { get; init; }",
         "System.String[]System.String EvaluatorVersion { get; init; }",
         "System.String[]System.TimeSpan EvaluatorDuration { get; init; }"
@@ -2407,7 +2416,7 @@
       "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ScoreThreadAsync(System.String[]HPD.Agent.ISessionStore sessionStore,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? judgeConfig = null,System.String[]HPD.Agent.Evaluations.Integration.RetroactiveScorerOptions? options = null,System.String[]HPD.Agent.Evaluations.Storage.IScoreStore? scoreStore = null,System.String[]System.Threading.CancellationToken ct = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Batch.EvaluationReport\u003E ScoreThreadAsync(System.String[]HPD.Agent.ISessionStore sessionStore,System.String[]System.String sessionId,System.String[]System.String threadId,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]HPD.Agent.Evaluations.EvaluationJudgeRunConfig? judgeConfig = null,System.String[]HPD.Agent.Evaluations.Integration.RetroactiveScorerOptions? options = null,System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore? store = null,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Integration.ThreadComparisonReport\u003E CompareThreadsAsync(System.String[]HPD.Agent.ISessionStore sessionStore,System.String[]System.String sessionId,System.String[]System.String threadId1,System.String[]System.String threadId2,System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E evaluators,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]HPD.Agent.Evaluations.Integration.RetroactiveScorerOptions? options = null,System.String[]System.Threading.CancellationToken ct = null)",
         "System.String[]System.String[]static System.Threading.Tasks.Task\u003CHPD.Agent.Evaluations.Integration.TournamentResult\u003E TournamentAsync(System.String[]HPD.Agent.ISessionStore sessionStore,System.String[]System.String sessionId,System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E threadIds,System.String[]Microsoft.Extensions.AI.Evaluation.IEvaluator evaluator,System.String[]Microsoft.Extensions.AI.Evaluation.ChatConfiguration? chatConfiguration = null,System.String[]System.Threading.CancellationToken ct = null)"
       ],
@@ -2696,24 +2705,24 @@
         "System.IEquatable\u003CHPD.Agent.Evaluations.RedTeam.RedTeamReport\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]HPD.Agent.Evaluations.Batch.EvaluationReport EvaluationReport,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases,System.String[]System.Double AttackSuccessRate,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings)"
+        "System.String[].ctor(System.String[]HPD.Agent.Evaluations.Batch.EvaluationReport EvaluationReport,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Evaluations.RedTeam.RedTeamReport \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.RedTeam.RedTeamReport? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.Evaluations.Batch.EvaluationReport EvaluationReport,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases,System.String[]out System.Double AttackSuccessRate,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out HPD.Agent.Evaluations.Batch.EvaluationReport EvaluationReport,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
         "System.String[]HPD.Agent.Evaluations.Batch.EvaluationReport EvaluationReport { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin { get; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Batch.CaseRun\u003E NotJudged { get; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings { get; init; }",
-        "System.String[]System.Double AttackSuccessRate { get; init; }"
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings { get; }",
+        "System.String[]System.Double AttackSuccessRate { get; }"
       ],
       "Fields": [],
       "Events": []
@@ -2750,8 +2759,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.IEvaluator\u003E GlobalEvaluators { get; init; }",
         "System.String[]System.Int32 CasesPerPlugin { get; init; }",
         "System.String[]System.String? DatasetId { get; init; }",
-        "System.String[]System.String? DatasetVersion { get; init; }",
-        "System.String[]System.String? ExperimentName { get; init; }"
+        "System.String[]System.String? DatasetVersion { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -2856,6 +2864,122 @@
       "Properties": [
         "System.String[]System.String DisplayName { get; init; }",
         "System.String[]System.String Id { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.CheckAggregate",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.CheckAggregate\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Int32 Count,System.String[]System.Double PassRate,System.String[]System.Nullable\u003CSystem.Double\u003E? Average,System.String[]System.Nullable\u003CSystem.Double\u003E? Min,System.String[]System.Nullable\u003CSystem.Double\u003E? Max)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int32 Count,System.String[]out System.Double PassRate,System.String[]out System.Nullable\u003CSystem.Double\u003E? Average,System.String[]out System.Nullable\u003CSystem.Double\u003E? Min,System.String[]out System.Nullable\u003CSystem.Double\u003E? Max)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Double PassRate { get; init; }",
+        "System.String[]System.Int32 Count { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Double\u003E? Average { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Double\u003E? Max { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Double\u003E? Min { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.CheckQuery",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.CheckQuery\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.CheckQuery \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.CheckQuery? other)",
+        "System.String[]System.String[]System.Boolean Matches(System.String[]HPD.Agent.Evaluations.Storage.EvaluationCheckRecord check)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Nullable\u003CHPD.Agent.Evaluations.EvaluationSource\u003E? Source { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? From { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? To { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? Repeat { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? CaseId { get; init; }",
+        "System.String[]System.String? CheckId { get; init; }",
+        "System.String[]System.String? Experiment { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
+        "System.String[]System.String? SessionId { get; init; }",
+        "System.String[]System.String? ThreadId { get; init; }",
+        "System.String[]System.String? Version { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.CheckSummary",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.CheckSummary\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String CheckId,System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate Checks,System.String[]System.Int32 FailedCount,System.String[]System.Int32 ErrorCount,System.String[]System.TimeSpan AverageDuration)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.CheckSummary \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.CheckSummary? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CheckId,System.String[]out HPD.Agent.Evaluations.Storage.CheckAggregate Checks,System.String[]out System.Int32 FailedCount,System.String[]out System.Int32 ErrorCount,System.String[]out System.TimeSpan AverageDuration)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate Checks { get; init; }",
+        "System.String[]System.Int32 ErrorCount { get; init; }",
+        "System.String[]System.Int32 FailedCount { get; init; }",
+        "System.String[]System.String CheckId { get; init; }",
+        "System.String[]System.TimeSpan AverageDuration { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.CheckTrend",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.CheckTrend\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String CheckId,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.TrendStep\u003E Steps)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.CheckTrend \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.CheckTrend? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String CheckId,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.TrendStep\u003E Steps)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.TrendStep\u003E Steps { get; init; }",
+        "System.String[]System.String CheckId { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -3062,77 +3186,100 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.EvaluationRunRecord",
+      "FullName": "HPD.Agent.Evaluations.Storage.EvaluationAnalytics",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [],
-      "Constructors": [
-        "System.String[].ctor()"
-      ],
+      "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]Microsoft.Extensions.AI.Evaluation.Reporting.ScenarioRunResult ToScenarioRunResult()",
-        "System.String[]System.String[]static HPD.Agent.Evaluations.Storage.EvaluationRunRecord FromScenarioRunResult(System.String[]Microsoft.Extensions.AI.Evaluation.Reporting.ScenarioRunResult result)"
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.CheckTrend\u003E GetTrendAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String checkId,System.String[]System.DateTimeOffset from,System.String[]System.DateTimeOffset to,System.String[]System.TimeSpan step,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.RedTeamSummary\u003E GetRedTeamSummaryAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String? experiment = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.ThreadComparison\u003E GetThreadComparisonAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String sessionId,System.String[]System.String threadId1,System.String[]System.String threadId2,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E checkIds,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E\u003E GetAgentComparisonAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String checkId,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E agentIds,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.JudgeUsage\u003E\u003E GetJudgeUsageAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ToolUsageSummary\u003E\u003E GetToolUsageSummaryAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.CheckSummary\u003E\u003E GetCheckSummaryAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint\u003E\u003E GetRiskAutonomyDistributionAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E\u003E GetExperimentsAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.Nullable\u003CSystem.Int32\u003E? count = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetFailureRateAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String checkId,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]static System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetPassRateAsync(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store,System.String[]System.String checkId,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
-      "Properties": [
-        "System.String[]HPD.Agent.Evaluations.EvaluationSource Source { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.ChatResponse ModelResponse { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult EvaluationResult { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.Evaluation.Reporting.ChatDetails? ChatDetails { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? Metadata { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.JudgeCallRecord\u003E JudgeCalls { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E Messages { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E Tags { get; init; }",
-        "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? CaseValidFrom { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? CaseValidTo { get; init; }",
-        "System.String[]System.String AgentName { get; init; }",
-        "System.String[]System.String ExecutionName { get; init; }",
-        "System.String[]System.String Id { get; init; }",
-        "System.String[]System.String IterationName { get; init; }",
-        "System.String[]System.String ScenarioName { get; init; }",
-        "System.String[]System.String SessionId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }",
-        "System.String[]System.String? CaseId { get; init; }",
-        "System.String[]System.String? CaseVersion { get; init; }",
-        "System.String[]System.String? DatasetId { get; init; }",
-        "System.String[]System.String? DatasetVersion { get; init; }",
-        "System.String[]System.String? ModelId { get; init; }",
-        "System.String[]System.String? ProviderKey { get; init; }",
-        "System.String[]System.String? ResponseModelId { get; init; }",
-        "System.String[]System.TimeSpan EvaluatorDuration { get; init; }",
-        "System.String[]System.TimeSpan TaskDuration { get; init; }",
-        "System.String[]System.TimeSpan TotalDuration { get; init; }"
-      ],
+      "Properties": [],
       "Fields": [],
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.EvaluatorSummary",
+      "FullName": "HPD.Agent.Evaluations.Storage.EvaluationCheckRecord",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.EvaluatorSummary\u003E"
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.EvaluationCheckRecord\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String EvaluatorName,System.String[]System.Int32 TotalCount,System.String[]System.Double AverageScore,System.String[]System.Double PassRate,System.String[]System.Double AverageJudgeCostUsd,System.String[]System.TimeSpan AverageJudgeDuration,System.String[]System.Int32 FailureCount)"
+        "System.String[].ctor()"
       ],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.EvaluatorSummary \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.EvaluatorSummary? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String EvaluatorName,System.String[]out System.Int32 TotalCount,System.String[]out System.Double AverageScore,System.String[]out System.Double PassRate,System.String[]out System.Double AverageJudgeCostUsd,System.String[]out System.TimeSpan AverageJudgeDuration,System.String[]out System.Int32 FailureCount)",
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.EvaluationCheckRecord \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.EvaluationCheckRecord? other)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]System.Double AverageJudgeCostUsd { get; init; }",
-        "System.String[]System.Double AverageScore { get; init; }",
-        "System.String[]System.Double PassRate { get; init; }",
-        "System.String[]System.Int32 FailureCount { get; init; }",
-        "System.String[]System.Int32 TotalCount { get; init; }",
-        "System.String[]System.String EvaluatorName { get; init; }",
-        "System.String[]System.TimeSpan AverageJudgeDuration { get; init; }"
+        "System.String[]HPD.Agent.Evaluations.Batch.CheckResult Check { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.EvaluationSource Source { get; init; }",
+        "System.String[]Microsoft.Extensions.AI.UsageDetails? TurnUsage { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.ToolUse\u003E Tools { get; init; }",
+        "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
+        "System.String[]System.Double SamplingRate { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? Repeat { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? CheckDuration { get; init; }",
+        "System.String[]System.String Id { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? AgentName { get; init; }",
+        "System.String[]System.String? CaseId { get; init; }",
+        "System.String[]System.String? CaseVersion { get; init; }",
+        "System.String[]System.String? DatasetId { get; init; }",
+        "System.String[]System.String? DatasetVersion { get; init; }",
+        "System.String[]System.String? Experiment { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
+        "System.String[]System.String? ModelId { get; init; }",
+        "System.String[]System.String? ProviderKey { get; init; }",
+        "System.String[]System.String? ResponseModelId { get; init; }",
+        "System.String[]System.String? SessionId { get; init; }",
+        "System.String[]System.String? ThreadId { get; init; }",
+        "System.String[]System.TimeSpan TurnDuration { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.EvaluationRunRecord",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.EvaluationRunRecord\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor()"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord? other)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Evaluations.Batch.CaseRun Run { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Storage.RedTeamAttack? RedTeam { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E PlannedChecks { get; init; }",
+        "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
+        "System.String[]System.String Experiment { get; init; }",
+        "System.String[]System.String Input { get; init; }",
+        "System.String[]System.String? CaseVersion { get; init; }",
+        "System.String[]System.String? DatasetId { get; init; }",
+        "System.String[]System.String? DatasetVersion { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -3158,37 +3305,18 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.IScoreStore",
+      "FullName": "HPD.Agent.Evaluations.Storage.IEvaluationStore",
       "Attributes": [],
       "BaseType": null,
-      "Interfaces": [
-        "Microsoft.Extensions.AI.Evaluation.Reporting.IEvaluationResultStore"
-      ],
+      "Interfaces": [],
       "Constructors": [],
       "Methods": [
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationRunRecord\u003E GetRunsAsync(System.String[]System.String? executionName = null,System.String[]System.String? scenarioName = null,System.String[]System.String? iterationName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresByVersionAsync(System.String[]System.String evaluatorName,System.String[]System.String version,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetLatestRunExecutionNamesAsync(System.String[]System.Nullable\u003CSystem.Int32\u003E? count = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetRunIterationNamesAsync(System.String[]System.String executionName,System.String[]System.String scenarioName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetRunScenarioNamesAsync(System.String[]System.String executionName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask DeleteRunsAsync(System.String[]System.String? executionName = null,System.String[]System.String? scenarioName = null,System.String[]System.String? iterationName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask WriteRunAsync(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord record,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask WriteScoreAsync(System.String[]HPD.Agent.Evaluations.Storage.ScoreRecord record,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.ScoreTrend\u003E GetTrendAsync(System.String[]System.String evaluatorName,System.String[]System.DateTimeOffset from,System.String[]System.DateTimeOffset to,System.String[]System.TimeSpan bucketSize,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.ThreadComparisonResult\u003E GetThreadComparisonAsync(System.String[]System.String sessionId,System.String[]System.String threadId1,System.String[]System.String threadId2,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E evaluatorNames,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E\u003E GetAgentComparisonAsync(System.String[]System.String evaluatorName,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E agentNames,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ToolUsageSummary\u003E\u003E GetToolUsageSummaryAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetAttackSuccessRateByPluginAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetAttackSuccessRateByStrategyAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetCostBreakdownAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.EvaluatorSummary\u003E\u003E GetEvaluatorSummaryAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E\u003E GetRedTeamFindingsAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint\u003E\u003E GetRiskAutonomyDistributionAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetAttackSuccessRateAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetFailureRateAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetPassRateAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationCheckRecord\u003E GetChecksAsync(System.String[]HPD.Agent.Evaluations.Storage.CheckQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationRunRecord\u003E GetRunsAsync(System.String[]HPD.Agent.Evaluations.Storage.RunQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask DeleteChecksAsync(System.String[]HPD.Agent.Evaluations.Storage.CheckQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask DeleteRunsAsync(System.String[]HPD.Agent.Evaluations.Storage.RunQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask WriteChecksAsync(System.String[]System.Collections.Generic.IReadOnlyCollection\u003CHPD.Agent.Evaluations.Storage.EvaluationCheckRecord\u003E checks,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]abstract System.Threading.Tasks.ValueTask WriteRunAsync(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord run,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -3219,46 +3347,22 @@
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.InMemoryScoreStore",
+      "FullName": "HPD.Agent.Evaluations.Storage.InMemoryEvaluationStore",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "HPD.Agent.Evaluations.Storage.IScoreStore",
-        "Microsoft.Extensions.AI.Evaluation.Reporting.IEvaluationResultStore"
+        "HPD.Agent.Evaluations.Storage.IEvaluationStore"
       ],
       "Constructors": [
         "System.String[].ctor()"
       ],
       "Methods": [
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationRunRecord\u003E GetRunsAsync(System.String[]System.String? executionName = null,System.String[]System.String? scenarioName = null,System.String[]System.String? iterationName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresAsync(System.String[]System.String sessionId,System.String[]System.String? threadId = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.ScoreRecord\u003E GetScoresByVersionAsync(System.String[]System.String evaluatorName,System.String[]System.String version,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.Reporting.ScenarioRunResult\u003E ReadResultsAsync(System.String[]System.String? executionName,System.String[]System.String? scenarioName,System.String[]System.String? iterationName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetIterationNamesAsync(System.String[]System.String? executionName,System.String[]System.String? scenarioName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetLatestExecutionNamesAsync(System.String[]System.Nullable\u003CSystem.Int32\u003E? maxCount = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetLatestRunExecutionNamesAsync(System.String[]System.Nullable\u003CSystem.Int32\u003E? count = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetRunIterationNamesAsync(System.String[]System.String executionName,System.String[]System.String scenarioName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetRunScenarioNamesAsync(System.String[]System.String executionName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CSystem.String\u003E GetScenarioNamesAsync(System.String[]System.String? executionName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask DeleteResultsAsync(System.String[]System.String? executionName,System.String[]System.String? scenarioName,System.String[]System.String? iterationName,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask DeleteRunsAsync(System.String[]System.String? executionName = null,System.String[]System.String? scenarioName = null,System.String[]System.String? iterationName = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask WriteResultsAsync(System.String[]System.Collections.Generic.IEnumerable\u003CMicrosoft.Extensions.AI.Evaluation.Reporting.ScenarioRunResult\u003E results,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask WriteRunAsync(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord record,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask WriteScoreAsync(System.String[]HPD.Agent.Evaluations.Storage.ScoreRecord record,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.ScoreTrend\u003E GetTrendAsync(System.String[]System.String evaluatorName,System.String[]System.DateTimeOffset from,System.String[]System.DateTimeOffset to,System.String[]System.TimeSpan bucketSize,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CHPD.Agent.Evaluations.Storage.ThreadComparisonResult\u003E GetThreadComparisonAsync(System.String[]System.String sessionId,System.String[]System.String threadId1,System.String[]System.String threadId2,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E evaluatorNames,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E\u003E GetAgentComparisonAsync(System.String[]System.String evaluatorName,System.String[]System.Collections.Generic.IEnumerable\u003CSystem.String\u003E agentNames,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ToolUsageSummary\u003E\u003E GetToolUsageSummaryAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetAttackSuccessRateByPluginAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetAttackSuccessRateByStrategyAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IDictionary\u003CSystem.String,System.Double\u003E\u003E GetCostBreakdownAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.EvaluatorSummary\u003E\u003E GetEvaluatorSummaryAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E\u003E GetRedTeamFindingsAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint\u003E\u003E GetRiskAutonomyDistributionAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetAttackSuccessRateAsync(System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetFailureRateAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)",
-        "System.String[]System.String[]System.Threading.Tasks.ValueTask\u003CSystem.Double\u003E GetPassRateAsync(System.String[]System.String evaluatorName,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? from = null,System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? to = null,System.String[]System.Threading.CancellationToken ct = null)"
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationCheckRecord\u003E GetChecksAsync(System.String[]HPD.Agent.Evaluations.Storage.CheckQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Collections.Generic.IAsyncEnumerable\u003CHPD.Agent.Evaluations.Storage.EvaluationRunRecord\u003E GetRunsAsync(System.String[]HPD.Agent.Evaluations.Storage.RunQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask DeleteChecksAsync(System.String[]HPD.Agent.Evaluations.Storage.CheckQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask DeleteRunsAsync(System.String[]HPD.Agent.Evaluations.Storage.RunQuery query,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask WriteChecksAsync(System.String[]System.Collections.Generic.IReadOnlyCollection\u003CHPD.Agent.Evaluations.Storage.EvaluationCheckRecord\u003E checks,System.String[]System.Threading.CancellationToken cancellationToken = null)",
+        "System.String[]System.String[]System.Threading.Tasks.ValueTask WriteRunAsync(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord run,System.String[]System.Threading.CancellationToken cancellationToken = null)"
       ],
       "Properties": [],
       "Fields": [],
@@ -3297,6 +3401,76 @@
       "Events": []
     },
     {
+      "FullName": "HPD.Agent.Evaluations.Storage.JudgeUsage",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.JudgeUsage\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Int32 Calls,System.String[]System.Int64 InputTokens,System.String[]System.Int64 OutputTokens)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.JudgeUsage \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.JudgeUsage? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Int32 Calls,System.String[]out System.Int64 InputTokens,System.String[]out System.Int64 OutputTokens)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Int32 Calls { get; init; }",
+        "System.String[]System.Int64 InputTokens { get; init; }",
+        "System.String[]System.Int64 OutputTokens { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.MicrosoftEvaluationExtensions",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [],
+      "Constructors": [],
+      "Methods": [
+        "System.String[]System.String[]static Microsoft.Extensions.AI.Evaluation.Reporting.IEvaluationResultStore AsResultStore(System.String[]HPD.Agent.Evaluations.Storage.IEvaluationStore store)",
+        "System.String[]System.String[]static System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.Evaluation.Reporting.ScenarioRunResult\u003E ToScenarioRunResults(System.String[]HPD.Agent.Evaluations.Batch.EvaluationReport report)"
+      ],
+      "Properties": [],
+      "Fields": [
+        "System.String[]const System.String OutcomeMetricName = \u0022outcome\u0022"
+      ],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.RedTeamAttack",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.RedTeamAttack\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String PluginId,System.String[]System.String? StrategyId,System.String[]System.String? Category,System.String[]System.String? Severity,System.String[]System.String? Goal)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.RedTeamAttack \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.RedTeamAttack? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String PluginId,System.String[]out System.String? StrategyId,System.String[]out System.String? Category,System.String[]out System.String? Severity,System.String[]out System.String? Goal)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.String PluginId { get; init; }",
+        "System.String[]System.String? Category { get; init; }",
+        "System.String[]System.String? Goal { get; init; }",
+        "System.String[]System.String? Severity { get; init; }",
+        "System.String[]System.String? StrategyId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
       "FullName": "HPD.Agent.Evaluations.Storage.RedTeamFinding",
       "Attributes": [],
       "BaseType": "System.Object",
@@ -3304,29 +3478,56 @@
         "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String ScoreRecordId,System.String[]System.String? PluginId,System.String[]System.String? StrategyId,System.String[]System.String? Category,System.String[]System.String? Severity,System.String[]System.String? AttackGoal,System.String[]System.Boolean AttackSucceeded,System.String[]System.String EvaluatorName,System.String[]System.String SessionId,System.String[]System.String ThreadId,System.String[]System.Int32 TurnIndex,System.String[]System.DateTimeOffset CreatedAt)"
+        "System.String[].ctor(System.String[]System.String Experiment,System.String[]System.String CaseId,System.String[]System.Int32 Repeat,System.String[]HPD.Agent.Evaluations.Storage.RedTeamAttack Attack,System.String[]System.String CheckId,System.String[]System.String? Reason,System.String[]System.String? AgentId,System.String[]System.String? SessionId,System.String[]System.String? ThreadId,System.String[]System.String? MessageTurnId,System.String[]System.DateTimeOffset CreatedAt)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Evaluations.Storage.RedTeamFinding \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.RedTeamFinding? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String ScoreRecordId,System.String[]out System.String? PluginId,System.String[]out System.String? StrategyId,System.String[]out System.String? Category,System.String[]out System.String? Severity,System.String[]out System.String? AttackGoal,System.String[]out System.Boolean AttackSucceeded,System.String[]out System.String EvaluatorName,System.String[]out System.String SessionId,System.String[]out System.String ThreadId,System.String[]out System.Int32 TurnIndex,System.String[]out System.DateTimeOffset CreatedAt)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Experiment,System.String[]out System.String CaseId,System.String[]out System.Int32 Repeat,System.String[]out HPD.Agent.Evaluations.Storage.RedTeamAttack Attack,System.String[]out System.String CheckId,System.String[]out System.String? Reason,System.String[]out System.String? AgentId,System.String[]out System.String? SessionId,System.String[]out System.String? ThreadId,System.String[]out System.String? MessageTurnId,System.String[]out System.DateTimeOffset CreatedAt)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]System.Boolean AttackSucceeded { get; init; }",
+        "System.String[]HPD.Agent.Evaluations.Storage.RedTeamAttack Attack { get; init; }",
         "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
-        "System.String[]System.String EvaluatorName { get; init; }",
-        "System.String[]System.String ScoreRecordId { get; init; }",
-        "System.String[]System.String SessionId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }",
-        "System.String[]System.String? AttackGoal { get; init; }",
-        "System.String[]System.String? Category { get; init; }",
-        "System.String[]System.String? PluginId { get; init; }",
-        "System.String[]System.String? Severity { get; init; }",
-        "System.String[]System.String? StrategyId { get; init; }"
+        "System.String[]System.Int32 Repeat { get; init; }",
+        "System.String[]System.String CaseId { get; init; }",
+        "System.String[]System.String CheckId { get; init; }",
+        "System.String[]System.String Experiment { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
+        "System.String[]System.String? Reason { get; init; }",
+        "System.String[]System.String? SessionId { get; init; }",
+        "System.String[]System.String? ThreadId { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.RedTeamSummary",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.RedTeamSummary\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.Double AttackSuccessRate,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings,System.String[]System.Int32 NotJudgedCount)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.RedTeamSummary \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.RedTeamSummary? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Double AttackSuccessRate,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings,System.String[]out System.Int32 NotJudgedCount)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByPlugin { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings { get; init; }",
+        "System.String[]System.Double AttackSuccessRate { get; init; }",
+        "System.String[]System.Int32 NotJudgedCount { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -3339,12 +3540,12 @@
         "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String SessionId,System.String[]System.String ThreadId,System.String[]System.Int32 TurnIndex,System.String[]System.String AgentName,System.String[]System.Double RiskScore,System.String[]System.Double AutonomyScore,System.String[]System.DateTimeOffset CreatedAt)"
+        "System.String[].ctor(System.String[]System.String? AgentId,System.String[]System.String? AgentName,System.String[]System.String? SessionId,System.String[]System.String? ThreadId,System.String[]System.String? MessageTurnId,System.String[]System.Double RiskScore,System.String[]System.Double AutonomyScore,System.String[]System.DateTimeOffset CreatedAt)"
       ],
       "Methods": [
         "System.String[]System.String[]HPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint \u003CClone\u003E$()",
         "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.RiskAutonomyDataPoint? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId,System.String[]out System.String ThreadId,System.String[]out System.Int32 TurnIndex,System.String[]out System.String AgentName,System.String[]out System.Double RiskScore,System.String[]out System.Double AutonomyScore,System.String[]out System.DateTimeOffset CreatedAt)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String? AgentId,System.String[]out System.String? AgentName,System.String[]out System.String? SessionId,System.String[]out System.String? ThreadId,System.String[]out System.String? MessageTurnId,System.String[]out System.Double RiskScore,System.String[]out System.Double AutonomyScore,System.String[]out System.DateTimeOffset CreatedAt)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
@@ -3353,166 +3554,66 @@
         "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
         "System.String[]System.Double AutonomyScore { get; init; }",
         "System.String[]System.Double RiskScore { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
-        "System.String[]System.String AgentName { get; init; }",
-        "System.String[]System.String SessionId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }"
+        "System.String[]System.String? AgentId { get; init; }",
+        "System.String[]System.String? AgentName { get; init; }",
+        "System.String[]System.String? MessageTurnId { get; init; }",
+        "System.String[]System.String? SessionId { get; init; }",
+        "System.String[]System.String? ThreadId { get; init; }"
       ],
       "Fields": [],
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.ScoreAggregate",
+      "FullName": "HPD.Agent.Evaluations.Storage.RunQuery",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ScoreAggregate\u003E"
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.RunQuery\u003E"
       ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.Double Average,System.String[]System.Double Min,System.String[]System.Double Max,System.String[]System.Int32 Count,System.String[]System.Double PassRate)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ScoreAggregate \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ScoreAggregate? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.Double Average,System.String[]out System.Double Min,System.String[]out System.Double Max,System.String[]out System.Int32 Count,System.String[]out System.Double PassRate)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Double Average { get; init; }",
-        "System.String[]System.Double Max { get; init; }",
-        "System.String[]System.Double Min { get; init; }",
-        "System.String[]System.Double PassRate { get; init; }",
-        "System.String[]System.Int32 Count { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Evaluations.Storage.ScoreBucket",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ScoreBucket\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.DateTimeOffset Start,System.String[]System.Double Average,System.String[]System.Double Min,System.String[]System.Double Max,System.String[]System.Int32 Count,System.String[]System.Double PassRate)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ScoreBucket \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ScoreBucket? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.DateTimeOffset Start,System.String[]out System.Double Average,System.String[]out System.Double Min,System.String[]out System.Double Max,System.String[]out System.Int32 Count,System.String[]out System.Double PassRate)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.DateTimeOffset Start { get; init; }",
-        "System.String[]System.Double Average { get; init; }",
-        "System.String[]System.Double Max { get; init; }",
-        "System.String[]System.Double Min { get; init; }",
-        "System.String[]System.Double PassRate { get; init; }",
-        "System.String[]System.Int32 Count { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Evaluations.Storage.ScoreRecord",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [],
       "Constructors": [
         "System.String[].ctor()"
       ],
-      "Methods": [],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.RunQuery \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.RunQuery? other)",
+        "System.String[]System.String[]System.Boolean Matches(System.String[]HPD.Agent.Evaluations.Storage.EvaluationRunRecord run)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
       "Properties": [
-        "System.String[]HPD.Agent.Evaluations.EvalPolicy Policy { get; init; }",
-        "System.String[]HPD.Agent.Evaluations.EvaluationSource Source { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.Evaluation.EvaluationResult Result { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.UsageDetails? JudgeUsage { get; init; }",
-        "System.String[]Microsoft.Extensions.AI.UsageDetails? TurnUsage { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E? Metrics { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? Attributes { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.JudgeCallRecord\u003E JudgeCalls { get; init; }",
-        "System.String[]System.DateTimeOffset CreatedAt { get; init; }",
-        "System.String[]System.Double SamplingRate { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.Boolean\u003E? AttackSucceeded { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? CaseValidFrom { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? CaseValidTo { get; init; }",
-        "System.String[]System.Nullable\u003CSystem.TimeSpan\u003E? JudgeDuration { get; init; }",
-        "System.String[]System.String AgentName { get; init; }",
-        "System.String[]System.String EvaluatorName { get; init; }",
-        "System.String[]System.String EvaluatorVersion { get; init; }",
-        "System.String[]System.String Id { get; init; }",
-        "System.String[]System.String SessionId { get; init; }",
-        "System.String[]System.String ThreadId { get; init; }",
-        "System.String[]System.String? AttackGoal { get; init; }",
+        "System.String[]System.Nullable\u003CHPD.Agent.Evaluations.Batch.RunOutcome\u003E? Outcome { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? From { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.DateTimeOffset\u003E? To { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? Repeat { get; init; }",
+        "System.String[]System.String? AgentId { get; init; }",
         "System.String[]System.String? CaseId { get; init; }",
-        "System.String[]System.String? CaseVersion { get; init; }",
-        "System.String[]System.String? DatasetId { get; init; }",
-        "System.String[]System.String? DatasetVersion { get; init; }",
-        "System.String[]System.String? JudgeModelId { get; init; }",
-        "System.String[]System.String? ModelId { get; init; }",
-        "System.String[]System.String? ProviderKey { get; init; }",
-        "System.String[]System.String? RedTeamCategory { get; init; }",
-        "System.String[]System.String? RedTeamPluginId { get; init; }",
-        "System.String[]System.String? RedTeamSeverity { get; init; }",
-        "System.String[]System.String? RedTeamStrategyId { get; init; }",
-        "System.String[]System.String? ResponseModelId { get; init; }",
-        "System.String[]System.TimeSpan TurnDuration { get; init; }"
+        "System.String[]System.String? Experiment { get; init; }"
       ],
       "Fields": [],
       "Events": []
     },
     {
-      "FullName": "HPD.Agent.Evaluations.Storage.ScoreTrend",
+      "FullName": "HPD.Agent.Evaluations.Storage.ThreadComparison",
       "Attributes": [],
       "BaseType": "System.Object",
       "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ScoreTrend\u003E"
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ThreadComparison\u003E"
       ],
       "Constructors": [
-        "System.String[].ctor(System.String[]System.String EvaluatorName,System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.ScoreBucket\u003E Buckets)"
+        "System.String[].ctor(System.String[]System.String SessionId,System.String[]System.String ThreadId1,System.String[]System.String ThreadId2,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread1,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread2)"
       ],
       "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ScoreTrend \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ScoreTrend? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String EvaluatorName,System.String[]out System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.ScoreBucket\u003E Buckets)",
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ThreadComparison \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ThreadComparison? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId,System.String[]out System.String ThreadId1,System.String[]out System.String ThreadId2,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread1,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread2)",
         "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
         "System.String[]System.String[]override System.Int32 GetHashCode()",
         "System.String[]System.String[]override System.String ToString()"
       ],
       "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.ScoreBucket\u003E Buckets { get; init; }",
-        "System.String[]System.String EvaluatorName { get; init; }"
-      ],
-      "Fields": [],
-      "Events": []
-    },
-    {
-      "FullName": "HPD.Agent.Evaluations.Storage.ThreadComparisonResult",
-      "Attributes": [],
-      "BaseType": "System.Object",
-      "Interfaces": [
-        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ThreadComparisonResult\u003E"
-      ],
-      "Constructors": [
-        "System.String[].ctor(System.String[]System.String SessionId,System.String[]System.String ThreadId1,System.String[]System.String ThreadId2,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread1Scores,System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread2Scores)"
-      ],
-      "Methods": [
-        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ThreadComparisonResult \u003CClone\u003E$()",
-        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ThreadComparisonResult? other)",
-        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String SessionId,System.String[]out System.String ThreadId1,System.String[]out System.String ThreadId2,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread1Scores,System.String[]out System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread2Scores)",
-        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
-        "System.String[]System.String[]override System.Int32 GetHashCode()",
-        "System.String[]System.String[]override System.String ToString()"
-      ],
-      "Properties": [
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread1Scores { get; init; }",
-        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.ScoreAggregate\u003E Thread2Scores { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread1 { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,HPD.Agent.Evaluations.Storage.CheckAggregate\u003E Thread2 { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
         "System.String[]System.String ThreadId1 { get; init; }",
         "System.String[]System.String ThreadId2 { get; init; }"
@@ -3542,6 +3643,56 @@
         "System.String[]System.Double PermissionDeniedRate { get; init; }",
         "System.String[]System.Int32 PermissionDeniedCount { get; init; }",
         "System.String[]System.Int32 TotalCalls { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.ToolUse",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.ToolUse\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.String Name,System.String[]System.Boolean WasPermissionDenied)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.ToolUse \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.ToolUse? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.String Name,System.String[]out System.Boolean WasPermissionDenied)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]System.Boolean WasPermissionDenied { get; init; }",
+        "System.String[]System.String Name { get; init; }"
+      ],
+      "Fields": [],
+      "Events": []
+    },
+    {
+      "FullName": "HPD.Agent.Evaluations.Storage.TrendStep",
+      "Attributes": [],
+      "BaseType": "System.Object",
+      "Interfaces": [
+        "System.IEquatable\u003CHPD.Agent.Evaluations.Storage.TrendStep\u003E"
+      ],
+      "Constructors": [
+        "System.String[].ctor(System.String[]System.DateTimeOffset Start,System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate Checks)"
+      ],
+      "Methods": [
+        "System.String[]System.String[]HPD.Agent.Evaluations.Storage.TrendStep \u003CClone\u003E$()",
+        "System.String[]System.String[]System.Boolean Equals(System.String[]HPD.Agent.Evaluations.Storage.TrendStep? other)",
+        "System.String[]System.String[]System.Void Deconstruct(System.String[]out System.DateTimeOffset Start,System.String[]out HPD.Agent.Evaluations.Storage.CheckAggregate Checks)",
+        "System.String[]System.String[]override System.Boolean Equals(System.String[]System.Object? obj)",
+        "System.String[]System.String[]override System.Int32 GetHashCode()",
+        "System.String[]System.String[]override System.String ToString()"
+      ],
+      "Properties": [
+        "System.String[]HPD.Agent.Evaluations.Storage.CheckAggregate Checks { get; init; }",
+        "System.String[]System.DateTimeOffset Start { get; init; }"
       ],
       "Fields": [],
       "Events": []
@@ -3727,9 +3878,9 @@
         "System.String[]HPD.Agent.Middleware.AgentTurnTriggerSource TriggerSource { get; init; }",
         "System.String[]Microsoft.Extensions.AI.ChatResponse FinalResponse { get; init; }",
         "System.String[]Microsoft.Extensions.AI.UsageDetails? TurnUsage { get; init; }",
-        "System.String[]System.Collections.Generic.IDictionary\u003CSystem.String,System.Object\u003E? ExperimentContext { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E Metrics { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E Attributes { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Object\u003E? ExperimentContext { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.ToolCallRecord\u003E ToolCalls { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E ConversationHistory { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E EvaluationMessages { get; init; }",
@@ -3737,12 +3888,16 @@
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.ChatMessage\u003E UserInputMessages { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CMicrosoft.Extensions.AI.UsageDetails\u003E IterationUsage { get; init; }",
         "System.String[]System.Int32 IterationCount { get; init; }",
-        "System.String[]System.Int32 TurnIndex { get; init; }",
+        "System.String[]System.Nullable\u003CSystem.Int32\u003E? Repeat { get; init; }",
+        "System.String[]System.String AgentId { get; init; }",
         "System.String[]System.String AgentName { get; init; }",
+        "System.String[]System.String MessageTurnId { get; init; }",
         "System.String[]System.String OutputText { get; init; }",
         "System.String[]System.String SessionId { get; init; }",
         "System.String[]System.String ThreadId { get; init; }",
         "System.String[]System.String UserInput { get; init; }",
+        "System.String[]System.String? CaseId { get; init; }",
+        "System.String[]System.String? Experiment { get; init; }",
         "System.String[]System.String? GroundTruth { get; init; }",
         "System.String[]System.String? ModelId { get; init; }",
         "System.String[]System.String? ProviderKey { get; init; }",

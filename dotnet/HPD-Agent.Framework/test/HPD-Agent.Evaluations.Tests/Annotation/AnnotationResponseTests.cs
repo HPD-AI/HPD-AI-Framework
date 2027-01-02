@@ -26,8 +26,8 @@ public sealed class AnnotationResponseTests
                 AnnotationId = "annotation-123",
                 SessionId = "session-1",
                 ThreadId = "thread-1",
-                TurnIndex = 1,
-                TriggerEvaluatorName = "test",
+                MessageTurnId = "turn-1",
+                TriggerCheckId = "test",
                 TriggerScore = 0.5,
             },
             TimeSpan.FromSeconds(1),
@@ -50,9 +50,8 @@ public sealed class AnnotationResponseTests
     }
 
     [Fact]
-    public async Task HumanAnnotationResult_CanBeStoredAsHumanSource()
+    public void HumanAnnotation_HasTheScoreAndWhoGaveIt()
     {
-        var store = new InMemoryScoreStore();
         var response = new AnnotationResponseEvent
         {
             AnnotationId = "annotation-123",
@@ -61,48 +60,19 @@ public sealed class AnnotationResponseTests
             Score = 1.0,
             Comment = "Human verified.",
         };
-        var result = LiveEvaluationMiddleware.BuildHumanAnnotationResult(
+        var metric = LiveEvaluationMiddleware.BuildHumanAnnotation(
             response.AnnotationId,
             "task-success",
             response);
 
-        await store.WriteScoreAsync(new ScoreRecord
-        {
-            Id = Guid.NewGuid().ToString(),
-            EvaluatorName = "task-success",
-            EvaluatorVersion = "human",
-            Result = result,
-            Source = EvaluationSource.Human,
-            SessionId = "session",
-            ThreadId = "thread",
-            TurnIndex = 0,
-            AgentName = "agent",
-            SamplingRate = 1.0,
-            Policy = EvalPolicy.TrackTrend,
-            CreatedAt = DateTimeOffset.UtcNow,
-        });
-
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(
-                           "task-success",
-                           from: null,
-                           to: null,
-                           ct: CancellationToken.None))
-        {
-            records.Add(record);
-        }
-
-        records.Should().ContainSingle()
-            .Which.Source.Should().Be(EvaluationSource.Human);
-        records.Single().Result.Metrics["task-success"]
-            .Should().BeOfType<NumericMetric>()
-            .Which.Value.Should().Be(1.0);
+        metric.Should().BeOfType<NumericMetric>().Which.Value.Should().Be(1.0);
+        metric.Metadata.Should().Contain("reviewer-id", "reviewer-1");
     }
 
     [Fact]
     public void HumanAnnotationResult_UsesBooleanMetricWhenLabelIsBoolean()
     {
-        var result = LiveEvaluationMiddleware.BuildHumanAnnotationResult(
+        var metric = LiveEvaluationMiddleware.BuildHumanAnnotation(
             "annotation-123",
             "Approved",
             new AnnotationResponseEvent
@@ -112,7 +82,7 @@ public sealed class AnnotationResponseTests
                 Label = "true",
             });
 
-        result.Metrics["Approved"].Should().BeOfType<BooleanMetric>()
+        metric.Should().BeOfType<BooleanMetric>()
             .Which.Value.Should().BeTrue();
     }
 

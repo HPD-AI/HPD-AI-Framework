@@ -5,6 +5,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using HPD.Agent.Middleware;
 using HPD.Agent.Evaluations.Annotation;
+using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Evaluators.LlmJudge;
@@ -91,7 +92,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
     private readonly Random _rng = new();
     private readonly EvalTurnCapture _capture = new();
 
-    internal IScoreStore? ScoreStore { get; set; }
+    internal IEvaluationStore? Store { get; set; }
     internal EvaluationJudgeRunConfig? GlobalJudgeConfig { get; set; }
 
     /// <summary>
@@ -270,6 +271,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         double effectiveSamplingRate,
         CancellationToken ct)
     {
+        var source = new CheckSource(registration.Evaluator, registration.Evaluator, registration.Policy);
         var evaluatorName = EvaluationExecutionHelpers.NameOf(registration.Evaluator);
         var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(registration.Evaluator);
 
@@ -312,128 +314,73 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
                 additionalContext: additionalContext,
                 cancellationToken: cts.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        {
-            var errorMessage = $"Evaluator '{evaluatorName}' timed out after {timeout}.";
-
-            await runtime.PublishAsync(new EvalFailedEvent
-            {
-                EvaluatorName = evaluatorName,
-                SessionId = turnCtx.SessionId,
-                ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
-                ErrorMessage = errorMessage,
-                TimedOut = true,
-            }, ct).ConfigureAwait(false);
-            return;
-        }
         catch (Exception ex)
         {
-            var errorMessage = ex.Message;
+            var timedOut = ex is OperationCanceledException && cts.IsCancellationRequested;
+            var why = timedOut ? new TimeoutException($"Evaluator '{evaluatorName}' timed out after {timeout}.") : ex;
+            await StoreAsync(runtime, evaluatorName, turnCtx, EvaluationCheckRecord.Of(
+                turnCtx, CheckResult.Of(source, why), EvaluationSource.Live, effectiveSamplingRate, DateTimeOffset.UtcNow - evaluatorStart)).ConfigureAwait(false);
             await runtime.PublishAsync(new EvalFailedEvent
             {
                 EvaluatorName = evaluatorName,
+                AgentId = turnCtx.AgentId,
+                AgentName = turnCtx.AgentName,
                 SessionId = turnCtx.SessionId,
                 ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
-                ErrorMessage = errorMessage,
-                TimedOut = false,
-                Exception = ex,
+                MessageTurnId = turnCtx.MessageTurnId,
+                ErrorMessage = why.Message,
+                TimedOut = timedOut,
+                Exception = timedOut ? null : ex,
             }, ct).ConfigureAwait(false);
             return;
         }
 
         var evaluatorDuration = DateTimeOffset.UtcNow - evaluatorStart;
-        var judgeCalls = traceScope.Snapshot();
-        var (judgeModelId, judgeUsage, judgeDuration) =
-            EvaluationExecutionHelpers.ExtractJudgeMetadata(result);
+        var checks = CheckResult.Of(source, result, traceScope.Snapshot());
+        await StoreAsync(runtime, evaluatorName, turnCtx, EvaluationCheckRecord.Of(
+            turnCtx, checks, EvaluationSource.Live, effectiveSamplingRate, evaluatorDuration)).ConfigureAwait(false);
 
-        // Persist to IScoreStore
-        if (ScoreStore is not null)
-        {
-            var record = new ScoreRecord
-            {
-                Id = Guid.NewGuid().ToString(),
-                EvaluatorName = evaluatorName,
-                EvaluatorVersion = version,
-                Result = result,
-                Source = EvaluationSource.Live,
-                SessionId = turnCtx.SessionId,
-                ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
-                AgentName = turnCtx.AgentName,
-                ProviderKey = turnCtx.ProviderKey,
-                ModelId = turnCtx.ModelId,
-                ResponseModelId = turnCtx.ResponseModelId,
-                TurnUsage = turnCtx.TurnUsage,
-                TurnDuration = turnCtx.Duration,
-                Attributes = turnCtx.Attributes,
-                Metrics = turnCtx.Metrics,
-                JudgeModelId = judgeModelId,
-                JudgeUsage = judgeUsage,
-                JudgeDuration = judgeDuration ?? evaluatorDuration,
-                JudgeCalls = judgeCalls,
-                SamplingRate = effectiveSamplingRate,
-                Policy = registration.Policy,
-                CreatedAt = DateTimeOffset.UtcNow,
-            };
-
-            try
-            {
-                await ScoreStore.WriteScoreAsync(record, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                await PublishPersistenceFailureAsync(
-                    runtime,
-                    evaluatorName,
-                    EvaluationSource.Live,
-                    turnCtx,
-                    ex).ConfigureAwait(false);
-            }
-        }
-
-        // Emit EvalScoreEvent
         await runtime.PublishAsync(new EvalScoreEvent
         {
             EvaluatorName = evaluatorName,
             EvaluatorVersion = version,
             Result = result,
             Source = EvaluationSource.Live,
+            AgentId = turnCtx.AgentId,
+            AgentName = turnCtx.AgentName,
             SessionId = turnCtx.SessionId,
             ThreadId = turnCtx.ThreadId,
-            TurnIndex = turnCtx.TurnIndex,
+            MessageTurnId = turnCtx.MessageTurnId,
             EvaluatorDuration = evaluatorDuration,
         }, ct).ConfigureAwait(false);
 
         // A person looks at what did not pass, when the queue asks for it.
-        if (AnnotationQueue is not null && result.GetVerdict() == false)
+        if (AnnotationQueue is not null && checks.FirstOrDefault(static check => check.Status == CheckStatus.Failed) is { } failed)
         {
-            if (GetPrimaryScore(result) is { } primaryScore)
+            double? score = failed.Metric switch
             {
-                var annotationId = AnnotationQueue.TryEnqueueFailed(
-                    turnCtx.SessionId, turnCtx.ThreadId, turnCtx.TurnIndex,
-                    evaluatorName, primaryScore);
-
-                if (annotationId is not null)
-                {
-                    _ = WaitForAnnotationResponseAsync(
-                        annotationId,
-                        evaluatorName,
-                        version,
-                        turnCtx,
-                        new AnnotationRequestedEvent
-                        {
-                            AnnotationId = annotationId,
-                            SessionId = turnCtx.SessionId,
-                            ThreadId = turnCtx.ThreadId,
-                            TurnIndex = turnCtx.TurnIndex,
-                            TriggerEvaluatorName = evaluatorName,
-                            TriggerScore = primaryScore,
-                        },
-                        runtime,
-                        CancellationToken.None);
-                }
+                NumericMetric { Value: { } number } => number,
+                BooleanMetric { Value: { } yes } => yes ? 1 : 0,
+                _ => null,
+            };
+            if (AnnotationQueue.TryEnqueueFailed(turnCtx.SessionId, turnCtx.ThreadId, turnCtx.MessageTurnId, failed.CheckId, score) is { } annotationId)
+            {
+                _ = WaitForAnnotationResponseAsync(
+                    annotationId,
+                    failed,
+                    turnCtx,
+                    new AnnotationRequestedEvent
+                    {
+                        AnnotationId = annotationId,
+                        AgentId = turnCtx.AgentId,
+                        AgentName = turnCtx.AgentName,
+                        SessionId = turnCtx.SessionId,
+                        ThreadId = turnCtx.ThreadId,
+                        MessageTurnId = turnCtx.MessageTurnId,
+                        TriggerCheckId = failed.CheckId,
+                        TriggerScore = score,
+                    },
+                    runtime);
             }
         }
 
@@ -446,24 +393,25 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
                 {
                     EvaluatorName = evaluatorName,
                     MetricName = metricName,
+                    AgentId = turnCtx.AgentId,
+                    AgentName = turnCtx.AgentName,
                     SessionId = turnCtx.SessionId,
                     ThreadId = turnCtx.ThreadId,
-                    TurnIndex = turnCtx.TurnIndex,
+                    MessageTurnId = turnCtx.MessageTurnId,
                     Result = result,
                 }, ct).ConfigureAwait(false);
             }
         }
     }
 
-    private static double? GetPrimaryScore(EvaluationResult result)
+    /// <summary>Keeps the checks. That they cannot be kept is told, and fails nothing.</summary>
+    private async Task StoreAsync(
+        LiveEvaluationExecutionSnapshot runtime, string evaluatorName, TurnEvaluationContext turnCtx, IReadOnlyList<EvaluationCheckRecord> checks)
     {
-        var first = result.Metrics.FirstOrDefault();
-        return first.Value switch
-        {
-            NumericMetric nm => nm.Value,
-            BooleanMetric bm => bm.Value.HasValue ? (bm.Value.Value ? 1.0 : 0.0) : null,
-            _ => null,
-        };
+        if (Store is null || checks.Count == 0)
+            return;
+        try { await Store.WriteChecksAsync(checks).ConfigureAwait(false); }
+        catch (Exception ex) { await PublishPersistenceFailureAsync(runtime, evaluatorName, checks[0].Source, turnCtx, ex).ConfigureAwait(false); }
     }
 
     private IReadOnlyList<EvaluatorRegistration> BuildRegistrations(AgentRunConfig runConfig)
@@ -484,12 +432,10 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
 
     private async Task WaitForAnnotationResponseAsync(
         string annotationId,
-        string triggerEvaluatorName,
-        string triggerEvaluatorVersion,
+        CheckResult trigger,
         TurnEvaluationContext turnCtx,
         AnnotationRequestedEvent request,
-        LiveEvaluationExecutionSnapshot runtime,
-        CancellationToken ct)
+        LiveEvaluationExecutionSnapshot runtime)
     {
         if (AnnotationQueue is null)
             return;
@@ -515,53 +461,10 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             response.Score,
             response.Comment);
 
-        if (ScoreStore is null)
-            return;
-
-        var evaluatorName = string.IsNullOrWhiteSpace(response.EvaluatorName)
-            ? triggerEvaluatorName
-            : response.EvaluatorName!;
-        var metricName = string.IsNullOrWhiteSpace(response.MetricName)
-            ? evaluatorName
-            : response.MetricName!;
-        var result = BuildHumanAnnotationResult(annotationId, metricName, response);
-
-        var record = new ScoreRecord
-        {
-            Id = Guid.NewGuid().ToString(),
-            EvaluatorName = evaluatorName,
-            EvaluatorVersion = triggerEvaluatorVersion,
-            Result = result,
-            Source = EvaluationSource.Human,
-            SessionId = turnCtx.SessionId,
-            ThreadId = turnCtx.ThreadId,
-            TurnIndex = turnCtx.TurnIndex,
-            AgentName = turnCtx.AgentName,
-            ProviderKey = turnCtx.ProviderKey,
-            ModelId = turnCtx.ModelId,
-            ResponseModelId = turnCtx.ResponseModelId,
-            TurnUsage = turnCtx.TurnUsage,
-            TurnDuration = turnCtx.Duration,
-            Attributes = turnCtx.Attributes,
-            Metrics = turnCtx.Metrics,
-            SamplingRate = 1.0,
-            Policy = EvalPolicy.TrackTrend,
-            CreatedAt = DateTimeOffset.UtcNow,
-        };
-
-        try
-        {
-            await ScoreStore.WriteScoreAsync(record, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await PublishPersistenceFailureAsync(
-                runtime,
-                evaluatorName,
-                EvaluationSource.Human,
-                turnCtx,
-                ex).ConfigureAwait(false);
-        }
+        var checkId = string.IsNullOrWhiteSpace(response.CheckId) ? trigger.CheckId : response.CheckId;
+        var metric = BuildHumanAnnotation(annotationId, checkId, response);
+        await StoreAsync(runtime, checkId, turnCtx, EvaluationCheckRecord.Of(
+            turnCtx, [new CheckResult(checkId, trigger.Version, EvalPolicy.TrackTrend, metric.GetStatus(), metric, [])], EvaluationSource.Human)).ConfigureAwait(false);
     }
 
     private static async Task PublishPersistenceFailureAsync(
@@ -577,9 +480,11 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
             {
                 EvaluatorName = evaluatorName,
                 Source = source,
+                AgentId = turnCtx.AgentId,
+                AgentName = turnCtx.AgentName,
                 SessionId = turnCtx.SessionId,
                 ThreadId = turnCtx.ThreadId,
-                TurnIndex = turnCtx.TurnIndex,
+                MessageTurnId = turnCtx.MessageTurnId,
                 ErrorMessage = exception.Message,
                 Exception = exception,
             }, CancellationToken.None).ConfigureAwait(false);
@@ -590,7 +495,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         }
     }
 
-    internal static EvaluationResult BuildHumanAnnotationResult(
+    internal static EvaluationMetric BuildHumanAnnotation(
         string annotationId,
         string metricName,
         AnnotationResponseEvent response)
@@ -624,7 +529,7 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         metric.AddOrUpdateMetadata("annotation-id", annotationId);
         metric.AddOrUpdateMetadata("reviewer-id", response.ReviewerId);
         metric.AddOrUpdateMetadata("human-label", response.Label);
-        return new EvaluationResult(metric);
+        return metric;
     }
 
     internal static IReadOnlyList<ChatMessage> BuildConversationHistoryForEvaluation(

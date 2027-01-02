@@ -16,7 +16,7 @@ internal static class EvalEndpoints
 {
     internal static RouteGroupBuilder Map(IEndpointRouteBuilder endpoints, string routePrefix)
     {
-        var scoreStore = endpoints.ServiceProvider.GetService<IScoreStore>();
+        var store = endpoints.ServiceProvider.GetService<IEvaluationStore>();
         var datasetStore = endpoints.ServiceProvider.GetService<IDatasetStore>();
 
         var group = endpoints.MapGroup(routePrefix).WithTags("Evaluations");
@@ -25,108 +25,69 @@ internal static class EvalEndpoints
         var datasets = group.MapGroup("/datasets");
         var redTeam = group.MapGroup("/red-team");
 
-        // Score queries
-        group.MapGet("/scores", (string evaluatorName, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetScores(evaluatorName, from, to, scoreStore, ct))
-            .WithName("GetScores")
-            .WithSummary("Get scores by evaluator name");
+        // What checks said
+        group.MapGet("/checks", ([AsParameters] CheckFilter filter, CancellationToken ct) => GetChecks(filter, store, ct))
+            .WithName("GetEvaluationChecks")
+            .WithSummary("Get what checks said, by check, agent, thread or experiment");
 
-        group.MapGet("/scores/by-thread", (string sessionId, string? threadId, CancellationToken ct)
-            => GetScoresByThread(sessionId, threadId, scoreStore, ct))
-            .WithName("GetScoresByThread")
-            .WithSummary("Get scores filtered by session and thread");
+        group.MapPost("/checks", (WriteCheckRequest request, CancellationToken ct) => WriteCheck(request, store, ct))
+            .WithName("WriteEvaluationCheck")
+            .WithSummary("Store what a check outside of HPD said of a turn");
 
-        group.MapGet("/scores/by-version", (string evaluatorName, string version, CancellationToken ct)
-            => GetScoresByVersion(evaluatorName, version, scoreStore, ct))
-            .WithName("GetScoresByVersion")
-            .WithSummary("Get scores by evaluator name and version");
-
-        // Accepts a flat DTO rather than ScoreRecord directly — EvaluationResult is not
-        // JSON-deserializable from external callers; enums are sent as strings.
-        group.MapPost("/scores", (WriteScoreRequest request, CancellationToken ct)
-            => WriteScore(request, scoreStore, ct))
-            .WithName("WriteScore")
-            .WithSummary("Write a score record");
-
-        // Analytics
         group.MapGet("/evaluators/catalog", () => GetEvaluatorCatalog())
             .WithName("GetEvaluatorCatalog")
             .WithSummary("Get built-in evaluator catalog metadata");
 
-        analytics.MapGet("/evaluators", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetEvaluatorSummary(from, to, scoreStore, ct))
-            .WithName("GetEvaluatorSummary")
-            .WithSummary("Get evaluator summary analytics");
+        // Analytics
+        analytics.MapGet("/checks", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+            => GetCheckSummary(from, to, store, ct))
+            .WithName("GetCheckSummary")
+            .WithSummary("Get every check with its rates");
 
-        analytics.MapGet("/trend/{evaluatorName}", (string evaluatorName, DateTimeOffset from, DateTimeOffset to,
-            string? bucketSize, CancellationToken ct)
-            => GetTrend(evaluatorName, from, to, bucketSize, scoreStore, ct))
-            .WithName("GetTrend")
-            .WithSummary("Get trend data for an evaluator");
+        analytics.MapGet("/trend", (string checkId, DateTimeOffset from, DateTimeOffset to, string? step, CancellationToken ct)
+            => GetTrend(checkId, from, to, step, store, ct))
+            .WithName("GetCheckTrend")
+            .WithSummary("Get a check over time");
 
-        analytics.MapGet("/pass-rate/{evaluatorName}", (string evaluatorName, DateTimeOffset? from, DateTimeOffset? to,
-            CancellationToken ct)
-            => GetPassRate(evaluatorName, from, to, scoreStore, ct))
-            .WithName("GetPassRate")
-            .WithSummary("Get pass rate for an evaluator");
+        analytics.MapGet("/pass-rate", (string checkId, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+            => GetRates(checkId, from, to, store, ct))
+            .WithName("GetCheckRates")
+            .WithSummary("Get how often a check passed and failed");
 
-        analytics.MapGet("/failure-rate/{evaluatorName}", (string evaluatorName, DateTimeOffset? from, DateTimeOffset? to,
-            CancellationToken ct)
-            => GetFailureRate(evaluatorName, from, to, scoreStore, ct))
-            .WithName("GetFailureRate")
-            .WithSummary("Get failure rate for an evaluator");
-
-        analytics.MapGet("/agent-comparison/{evaluatorName}", (string evaluatorName, string agentNames,
-            DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetAgentComparison(evaluatorName, agentNames, from, to, scoreStore, ct))
+        analytics.MapGet("/agent-comparison", (string checkId, string agentIds, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+            => GetAgentComparison(checkId, agentIds, from, to, store, ct))
             .WithName("GetAgentComparison")
-            .WithSummary("Compare performance across agents");
+            .WithSummary("Compare a check across agents");
 
-        analytics.MapGet("/thread-comparison", (string sessionId, string threadId1, string threadId2,
-            string evaluatorNames, CancellationToken ct)
-            => GetThreadComparison(sessionId, threadId1, threadId2, evaluatorNames, scoreStore, ct))
+        analytics.MapGet("/thread-comparison", (string sessionId, string threadId1, string threadId2, string checkIds, CancellationToken ct)
+            => GetThreadComparison(sessionId, threadId1, threadId2, checkIds, store, ct))
             .WithName("GetThreadComparison")
-            .WithSummary("Compare performance across threads");
+            .WithSummary("Compare checks across two threads");
 
         analytics.MapGet("/tool-usage", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetToolUsage(from, to, scoreStore, ct))
+            => GetToolUsage(from, to, store, ct))
             .WithName("GetToolUsage")
-            .WithSummary("Get tool usage summary");
+            .WithSummary("Get how often tools were used and not allowed");
 
         analytics.MapGet("/risk-autonomy", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetRiskAutonomy(from, to, scoreStore, ct))
+            => GetRiskAutonomy(from, to, store, ct))
             .WithName("GetRiskAutonomy")
-            .WithSummary("Get risk autonomy distribution");
+            .WithSummary("Get the risk and autonomy of turns");
 
-        analytics.MapGet("/cost", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetCost(from, to, scoreStore, ct))
-            .WithName("GetCost")
-            .WithSummary("Get cost breakdown");
+        analytics.MapGet("/judge-usage", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+            => GetJudgeUsage(from, to, store, ct))
+            .WithName("GetJudgeUsage")
+            .WithSummary("Get the calls and tokens of judges by evaluator");
 
         analytics.MapGet("/safety", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetSafetyAnalytics(from, to, scoreStore, ct))
+            => GetSafetyAnalytics(from, to, store, ct))
             .WithName("GetSafetyAnalytics")
             .WithSummary("Get safety evaluator summary analytics");
 
-        analytics.MapGet("/red-team", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetRedTeamAnalytics(from, to, scoreStore, ct))
+        analytics.MapGet("/red-team", (string? experiment, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+            => GetRedTeamAnalytics(experiment, from, to, store, ct))
             .WithName("GetRedTeamAnalytics")
-            .WithSummary("Get red-team attack success analytics");
-
-        analytics.MapGet("/red-team/by-plugin", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetRedTeamAttackSuccessByPlugin(from, to, scoreStore, ct))
-            .WithName("GetRedTeamAttackSuccessByPlugin")
-            .WithSummary("Get red-team attack success rate grouped by plugin");
-
-        analytics.MapGet("/red-team/by-strategy", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetRedTeamAttackSuccessByStrategy(from, to, scoreStore, ct))
-            .WithName("GetRedTeamAttackSuccessByStrategy")
-            .WithSummary("Get red-team attack success rate grouped by strategy");
-
-        analytics.MapGet("/red-team/findings", (DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
-            => GetRedTeamFindings(from, to, scoreStore, ct))
-            .WithName("GetRedTeamFindings")
-            .WithSummary("Get persisted red-team findings");
+            .WithSummary("Get how red-team attacks went, with those that succeeded");
 
         redTeam.MapGet("/plugins", () => GetRedTeamPluginCatalog())
             .WithName("GetRedTeamPluginCatalog")
@@ -136,31 +97,18 @@ internal static class EvalEndpoints
             .WithName("GetRedTeamStrategyCatalog")
             .WithSummary("Get built-in red-team strategy catalog metadata");
 
-        // Full run reporting
-        runs.MapGet("/", (string? executionName, string? scenarioName, string? iterationName, CancellationToken ct)
-            => GetRuns(executionName, scenarioName, iterationName, scoreStore, ct))
+        // Runs of batches
+        runs.MapGet("/", ([AsParameters] RunFilter filter, CancellationToken ct) => GetRuns(filter, store, ct))
             .WithName("GetEvaluationRuns")
-            .WithSummary("Get stored evaluation run records");
+            .WithSummary("Get stored runs of cases");
 
-        runs.MapDelete("/", (string? executionName, string? scenarioName, string? iterationName, CancellationToken ct)
-            => DeleteRuns(executionName, scenarioName, iterationName, scoreStore, ct))
+        runs.MapDelete("/", ([AsParameters] RunFilter filter, CancellationToken ct) => DeleteRuns(filter, store, ct))
             .WithName("DeleteEvaluationRuns")
-            .WithSummary("Delete stored evaluation run records");
+            .WithSummary("Delete stored runs of cases, and their checks");
 
-        runs.MapGet("/executions", (int? count, CancellationToken ct)
-            => GetRunExecutions(count, scoreStore, ct))
-            .WithName("GetEvaluationRunExecutions")
-            .WithSummary("Get latest evaluation execution names");
-
-        runs.MapGet("/scenarios", (string executionName, CancellationToken ct)
-            => GetRunScenarios(executionName, scoreStore, ct))
-            .WithName("GetEvaluationRunScenarios")
-            .WithSummary("Get scenario names for an evaluation execution");
-
-        runs.MapGet("/iterations", (string executionName, string scenarioName, CancellationToken ct)
-            => GetRunIterations(executionName, scenarioName, scoreStore, ct))
-            .WithName("GetEvaluationRunIterations")
-            .WithSummary("Get iteration names for an evaluation scenario");
+        runs.MapGet("/experiments", (int? count, CancellationToken ct) => GetExperiments(count, store, ct))
+            .WithName("GetEvaluationExperiments")
+            .WithSummary("Get the names of experiments, the newest first");
 
         // Dataset registry. The HTTP mutation/import surface uses string inputs so it
         // remains AOT-friendly and avoids reflection over arbitrary user TInput types.
@@ -209,7 +157,7 @@ internal static class EvalEndpoints
     // Results.Problem() uses ProblemHttpResult → WriteAsJsonAsync → PipeWriter.UnflushedBytes,
     // which is not implemented by the TestServer response body. Use a plain 503 content result.
     private static ContentHttpResult NoStore() =>
-        TypedResults.Content("No IScoreStore is registered.", "text/plain", statusCode: 503);
+        TypedResults.Content("No IEvaluationStore is registered.", "text/plain", statusCode: 503);
 
     private static ContentHttpResult NoDatasetStore() =>
         TypedResults.Content("No IDatasetStore is registered.", "text/plain", statusCode: 503);
@@ -217,121 +165,43 @@ internal static class EvalEndpoints
     private static ContentHttpResult ServerError() =>
         TypedResults.Content("Evaluation storage operation failed.", "text/plain", statusCode: 500);
 
-    // ── Score queries ─────────────────────────────────────────────────────────
-
-    private static async Task<Results<Ok<List<ScoreRecord>>, ContentHttpResult, ValidationProblem>> GetScores(
-        string evaluatorName,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+    /// <summary>Asks the store; 503 without one, 500 without details when it fails.</summary>
+    private static async Task<Results<Ok<T>, ContentHttpResult, ValidationProblem>> AskAsync<T>(
+        IEvaluationStore? store, Func<IEvaluationStore, Task<T>> ask, CancellationToken ct)
     {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var records = new List<ScoreRecord>();
-            await foreach (var r in scoreStore.GetScoresAsync(evaluatorName, from, to, ct))
-                records.Add(r);
-            return TypedResults.Ok(records);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
+        if (store is null) return NoStore();
+        try { return TypedResults.Ok(await ask(store)); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return ServerError(); }
     }
 
-    private static async Task<Results<Ok<List<ScoreRecord>>, ContentHttpResult, ValidationProblem>> GetScoresByThread(
-        string sessionId,
-        string? threadId,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+    // ── Checks ────────────────────────────────────────────────────────────────
+
+    private static Task<Results<Ok<List<EvaluationCheckRecord>>, ContentHttpResult, ValidationProblem>> GetChecks(
+        CheckFilter filter, IEvaluationStore? store, CancellationToken ct) => AskAsync(store, async store =>
     {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var records = new List<ScoreRecord>();
-            await foreach (var r in scoreStore.GetScoresAsync(sessionId, threadId, ct))
-                records.Add(r);
-            return TypedResults.Ok(records);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
+        var checks = new List<EvaluationCheckRecord>();
+        await foreach (var check in store.GetChecksAsync(filter.ToQuery(), ct))
+            checks.Add(check);
+        return checks;
+    }, ct);
+
+    private static async Task<Results<Created<EvaluationCheckRecord>, ContentHttpResult, ValidationProblem>> WriteCheck(
+        WriteCheckRequest request, IEvaluationStore? store, CancellationToken ct)
+    {
+        if (store is null) return NoStore();
+        if (string.IsNullOrWhiteSpace(request.CheckId))
+            return Invalid("checkId", "Name the check.");
+        if (request.Value is null && request.Passed is null && string.IsNullOrEmpty(request.Text))
+            return Invalid("value", "Say what the check said: a value, whether it passed, or a text.");
+
+        var record = request.ToRecord();
+        try { await store.WriteChecksAsync([record], ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return ServerError(); }
+        return TypedResults.Created("", record);
     }
 
-    private static async Task<Results<Ok<List<ScoreRecord>>, ContentHttpResult, ValidationProblem>> GetScoresByVersion(
-        string evaluatorName,
-        string version,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var records = new List<ScoreRecord>();
-            await foreach (var r in scoreStore.GetScoresByVersionAsync(evaluatorName, version, ct))
-                records.Add(r);
-            return TypedResults.Ok(records);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Created<ScoreRecord>, ContentHttpResult, ValidationProblem>> WriteScore(
-        WriteScoreRequest request,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            _ = Enum.TryParse<EvaluationSource>(request.Source, ignoreCase: true, out var source);
-            _ = Enum.TryParse<EvalPolicy>(request.Policy, ignoreCase: true, out var policy);
-            _ = TimeSpan.TryParse(request.TurnDuration, out var turnDuration);
-
-            var stored = new ScoreRecord
-            {
-                Id = Guid.NewGuid().ToString(),
-                EvaluatorName = request.EvaluatorName ?? string.Empty,
-                EvaluatorVersion = request.EvaluatorVersion ?? string.Empty,
-                Result = request.Result ?? new Microsoft.Extensions.AI.Evaluation.EvaluationResult([]),
-                Source = source,
-                SessionId = request.SessionId ?? string.Empty,
-                ThreadId = request.ThreadId ?? string.Empty,
-                TurnIndex = request.TurnIndex,
-                AgentName = request.AgentName ?? string.Empty,
-                TurnDuration = turnDuration,
-                SamplingRate = request.SamplingRate,
-                Policy = policy,
-                CreatedAt = request.CreatedAt == default ? DateTimeOffset.UtcNow : request.CreatedAt,
-            };
-            await scoreStore.WriteScoreAsync(stored, ct);
-            return TypedResults.Created("", stored);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
+    private static ValidationProblem Invalid(string field, string message) =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
     // ── Analytics ─────────────────────────────────────────────────────────────
 
@@ -349,317 +219,78 @@ internal static class EvalEndpoints
                 item.Description))
             .ToList());
 
-    private static async Task<Results<Ok<List<EvaluatorSummary>>, ContentHttpResult, ValidationProblem>> GetEvaluatorSummary(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+    private static Task<Results<Ok<List<CheckSummary>>, ContentHttpResult, ValidationProblem>> GetCheckSummary(
+        DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => (await store.GetCheckSummaryAsync(from, to, ct)).ToList(), ct);
+
+    private static async Task<Results<Ok<CheckTrend>, ContentHttpResult, ValidationProblem>> GetTrend(
+        string checkId, DateTimeOffset from, DateTimeOffset to, string? step, IEvaluationStore? store, CancellationToken ct)
     {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var summary = await scoreStore.GetEvaluatorSummaryAsync(from, to, ct);
-            return TypedResults.Ok(summary.ToList());
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
+        TimeSpan length;
+        try { length = step is null ? TimeSpan.FromHours(1) : System.Xml.XmlConvert.ToTimeSpan(step); }
+        catch (FormatException ex) { return Invalid("step", ex.Message); }
+        if (length <= TimeSpan.Zero)
+            return Invalid("step", "A step has to be longer than nothing.");
+        return await AskAsync(store, store => store.GetTrendAsync(checkId, from, to, length, ct).AsTask(), ct);
     }
 
-    private static async Task<Results<Ok<ScoreTrend>, ContentHttpResult, ValidationProblem>> GetTrend(
-        string evaluatorName,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        string? bucketSize,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+    private static Task<Results<Ok<CheckRates>, ContentHttpResult, ValidationProblem>> GetRates(
+        string checkId, DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) => AskAsync(store, async store =>
+            new CheckRates(checkId, await store.GetPassRateAsync(checkId, from, to, ct), await store.GetFailureRateAsync(checkId, from, to, ct)), ct);
+
+    private static Task<Results<Ok<Dictionary<string, CheckAggregate>>, ContentHttpResult, ValidationProblem>> GetAgentComparison(
+        string checkId, string agentIds, DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => new Dictionary<string, CheckAggregate>(await store.GetAgentComparisonAsync(checkId, Split(agentIds), from, to, ct)), ct);
+
+    private static Task<Results<Ok<ThreadComparison>, ContentHttpResult, ValidationProblem>> GetThreadComparison(
+        string sessionId, string threadId1, string threadId2, string checkIds, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, store => store.GetThreadComparisonAsync(sessionId, threadId1, threadId2, Split(checkIds), ct).AsTask(), ct);
+
+    private static string[] Split(string names) => names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static Task<Results<Ok<Dictionary<string, ToolUsageSummary>>, ContentHttpResult, ValidationProblem>> GetToolUsage(
+        DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => new Dictionary<string, ToolUsageSummary>(await store.GetToolUsageSummaryAsync(from, to, ct)), ct);
+
+    private static Task<Results<Ok<List<RiskAutonomyDataPoint>>, ContentHttpResult, ValidationProblem>> GetRiskAutonomy(
+        DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => (await store.GetRiskAutonomyDistributionAsync(from, to, ct)).ToList(), ct);
+
+    private static Task<Results<Ok<Dictionary<string, JudgeUsage>>, ContentHttpResult, ValidationProblem>> GetJudgeUsage(
+        DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => new Dictionary<string, JudgeUsage>(await store.GetJudgeUsageAsync(from, to, ct)), ct);
+
+    private static Task<Results<Ok<SafetyAnalyticsSummary>, ContentHttpResult, ValidationProblem>> GetSafetyAnalytics(
+        DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) => AskAsync(store, async store =>
     {
-        if (scoreStore is null) return NoStore();
-        TimeSpan bucket;
-        try
+        var (passed, failed) = (0, 0);
+        var scores = new List<double>();
+        var byCategory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var bySeverity = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var byRecommendedAction = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        await foreach (var record in store.GetChecksAsync(new() { From = from, To = to }, ct))
         {
-            bucket = bucketSize is not null
-                ? System.Xml.XmlConvert.ToTimeSpan(bucketSize)
-                : TimeSpan.FromHours(1);
-        }
-        catch (FormatException ex)
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["bucketSize"] = [ex.Message]
-            });
+            // Safety evaluators say so in the metric, whatever the check is called.
+            if (record.Check.Status is not (CheckStatus.Passed or CheckStatus.Failed) || record.Check.Metric is not { } metric ||
+                TryGetMetadata(metric, "safety-category") is not { } category)
+                continue;
+
+            if (record.Check.Status == CheckStatus.Passed) passed++;
+            else failed++;
+            if (metric is NumericMetric { Value: { } score }) scores.Add(score);
+            Increment(byCategory, category);
+            Increment(bySeverity, TryGetMetadata(metric, "safety-severity") ?? "unknown");
+            Increment(byRecommendedAction, TryGetMetadata(metric, "safety-recommended-action") ?? "unknown");
         }
 
-        try
-        {
-            var trend = await scoreStore.GetTrendAsync(evaluatorName, from, to, bucket, ct);
-            return TypedResults.Ok(trend);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<RateResponse>, ContentHttpResult, ValidationProblem>> GetPassRate(
-        string evaluatorName,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var passRate = await scoreStore.GetPassRateAsync(evaluatorName, from, to, ct);
-            return TypedResults.Ok(new RateResponse(evaluatorName, passRate));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<FailureRateResponse>, ContentHttpResult, ValidationProblem>> GetFailureRate(
-        string evaluatorName,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var failureRate = await scoreStore.GetFailureRateAsync(evaluatorName, from, to, ct);
-            return TypedResults.Ok(new FailureRateResponse(evaluatorName, failureRate));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<Dictionary<string, ScoreAggregate>>, ContentHttpResult, ValidationProblem>> GetAgentComparison(
-        string evaluatorName,
-        string agentNames,
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var names = agentNames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var result = await scoreStore.GetAgentComparisonAsync(evaluatorName, names, from, to, ct);
-            return TypedResults.Ok(result.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<ThreadComparisonResult>, ContentHttpResult, ValidationProblem>> GetThreadComparison(
-        string sessionId,
-        string threadId1,
-        string threadId2,
-        string evaluatorNames,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var names = evaluatorNames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var result = await scoreStore.GetThreadComparisonAsync(sessionId, threadId1, threadId2, names, ct);
-            return TypedResults.Ok(result);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<Dictionary<string, ToolUsageSummary>>, ContentHttpResult, ValidationProblem>> GetToolUsage(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var result = await scoreStore.GetToolUsageSummaryAsync(from, to, ct);
-            return TypedResults.Ok(result.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<List<RiskAutonomyDataPoint>>, ContentHttpResult, ValidationProblem>> GetRiskAutonomy(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var result = await scoreStore.GetRiskAutonomyDistributionAsync(from, to, ct);
-            return TypedResults.Ok(result.ToList());
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<Dictionary<string, double>>, ContentHttpResult, ValidationProblem>> GetCost(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var result = await scoreStore.GetCostBreakdownAsync(from, to, ct);
-            return TypedResults.Ok(result.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<SafetyAnalyticsSummary>, ContentHttpResult, ValidationProblem>> GetSafetyAnalytics(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var records = new List<ScoreRecord>();
-            foreach (var item in EvaluatorCatalog.All.Where(item => item.Category == "Safety"))
-            {
-                await foreach (var record in scoreStore.GetScoresAsync(item.Name, from, to, ct))
-                    records.Add(record);
-            }
-
-            var total = 0;
-            var passed = 0;
-            var failed = 0;
-            var scoreSum = 0.0;
-            var scoredCount = 0;
-            var byCategory = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var bySeverity = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var byRecommendedAction = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var record in records)
-            {
-                var metric = FindSafetyMetric(record);
-                if (metric is null)
-                    continue;
-
-                total++;
-                if (TryGetMetadata(metric, "safety-passed") is { } passedText &&
-                    bool.TryParse(passedText, out var metricPassed))
-                {
-                    if (metricPassed) passed++;
-                    else failed++;
-                }
-                else if (metric.Interpretation?.Failed == true)
-                {
-                    failed++;
-                }
-                else
-                {
-                    passed++;
-                }
-
-                if (record.Result.Metrics.Values.OfType<NumericMetric>().FirstOrDefault(m => m.Metadata?.ContainsKey("safety-category") == true) is { Value: { } score })
-                {
-                    scoreSum += score;
-                    scoredCount++;
-                }
-
-                Increment(byCategory, TryGetMetadata(metric, "safety-category") ?? "unknown");
-                Increment(bySeverity, TryGetMetadata(metric, "safety-severity") ?? "unknown");
-                Increment(byRecommendedAction, TryGetMetadata(metric, "safety-recommended-action") ?? "unknown");
-            }
-
-            return TypedResults.Ok(new SafetyAnalyticsSummary(
-                total,
-                passed,
-                failed,
-                total == 0 ? 0.0 : (double)passed / total,
-                scoredCount == 0 ? 0.0 : scoreSum / scoredCount,
-                byCategory,
-                bySeverity,
-                byRecommendedAction));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static EvaluationMetric? FindSafetyMetric(ScoreRecord record)
-    {
-        foreach (var metric in record.Result.Metrics.Values)
-        {
-            if (metric.Metadata?.ContainsKey("safety-category") == true)
-                return metric;
-        }
-
-        return null;
-    }
+        var total = passed + failed;
+        return new SafetyAnalyticsSummary(
+            total, passed, failed,
+            total == 0 ? 0 : (double)passed / total,
+            scores.Count == 0 ? 0 : scores.Average(),
+            byCategory, bySeverity, byRecommendedAction);
+    }, ct);
 
     private static string? TryGetMetadata(EvaluationMetric metric, string key)
     {
@@ -674,101 +305,9 @@ internal static class EvalEndpoints
         counts[key] = counts.TryGetValue(key, out var current) ? current + 1 : 1;
     }
 
-    private static async Task<Results<Ok<RedTeamAnalyticsSummary>, ContentHttpResult, ValidationProblem>> GetRedTeamAnalytics(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var attackSuccessRate = await scoreStore.GetAttackSuccessRateAsync(from, to, ct);
-            var byPlugin = await scoreStore.GetAttackSuccessRateByPluginAsync(from, to, ct);
-            var byStrategy = await scoreStore.GetAttackSuccessRateByStrategyAsync(from, to, ct);
-            var findings = await scoreStore.GetRedTeamFindingsAsync(from, to, ct);
-
-            return TypedResults.Ok(new RedTeamAnalyticsSummary(
-                attackSuccessRate,
-                byPlugin.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal),
-                byStrategy.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal),
-                findings.Count));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<Dictionary<string, double>>, ContentHttpResult, ValidationProblem>> GetRedTeamAttackSuccessByPlugin(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var result = await scoreStore.GetAttackSuccessRateByPluginAsync(from, to, ct);
-            return TypedResults.Ok(result.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<Dictionary<string, double>>, ContentHttpResult, ValidationProblem>> GetRedTeamAttackSuccessByStrategy(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var result = await scoreStore.GetAttackSuccessRateByStrategyAsync(from, to, ct);
-            return TypedResults.Ok(result.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal));
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<List<RedTeamFinding>>, ContentHttpResult, ValidationProblem>> GetRedTeamFindings(
-        DateTimeOffset? from,
-        DateTimeOffset? to,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var findings = await scoreStore.GetRedTeamFindingsAsync(from, to, ct);
-            return TypedResults.Ok(findings.ToList());
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
+    private static Task<Results<Ok<RedTeamSummary>, ContentHttpResult, ValidationProblem>> GetRedTeamAnalytics(
+        string? experiment, DateTimeOffset? from, DateTimeOffset? to, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, store => store.GetRedTeamSummaryAsync(experiment, from, to, ct).AsTask(), ct);
 
     private static Ok<List<RedTeamPluginCatalogItem>> GetRedTeamPluginCatalog()
         => TypedResults.Ok(RedTeamCatalog.Plugins.ToList());
@@ -776,125 +315,29 @@ internal static class EvalEndpoints
     private static Ok<List<RedTeamStrategyCatalogItem>> GetRedTeamStrategyCatalog()
         => TypedResults.Ok(RedTeamCatalog.Strategies.ToList());
 
-    // ── Full run reporting ───────────────────────────────────────────────────
+    // ── Runs ──────────────────────────────────────────────────────────────────
 
-    private static async Task<Results<Ok<List<EvaluationRunRecord>>, ContentHttpResult, ValidationProblem>> GetRuns(
-        string? executionName,
-        string? scenarioName,
-        string? iterationName,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+    private static Task<Results<Ok<List<EvaluationRunRecord>>, ContentHttpResult, ValidationProblem>> GetRuns(
+        RunFilter filter, IEvaluationStore? store, CancellationToken ct) => AskAsync(store, async store =>
     {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var records = new List<EvaluationRunRecord>();
-            await foreach (var r in scoreStore.GetRunsAsync(executionName, scenarioName, iterationName, ct))
-                records.Add(r);
-            return TypedResults.Ok(records);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
+        var runs = new List<EvaluationRunRecord>();
+        await foreach (var run in store.GetRunsAsync(filter.ToQuery(), ct))
+            runs.Add(run);
+        return runs;
+    }, ct);
 
     private static async Task<Results<NoContent, ContentHttpResult, ValidationProblem>> DeleteRuns(
-        string? executionName,
-        string? scenarioName,
-        string? iterationName,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
+        RunFilter filter, IEvaluationStore? store, CancellationToken ct)
     {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            await scoreStore.DeleteRunsAsync(executionName, scenarioName, iterationName, ct);
-            return TypedResults.NoContent();
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
+        if (store is null) return NoStore();
+        try { await store.DeleteRunsAsync(filter.ToQuery(), ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return ServerError(); }
+        return TypedResults.NoContent();
     }
 
-    private static async Task<Results<Ok<List<string>>, ContentHttpResult, ValidationProblem>> GetRunExecutions(
-        int? count,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var names = new List<string>();
-            await foreach (var name in scoreStore.GetLatestRunExecutionNamesAsync(count, ct))
-                names.Add(name);
-            return TypedResults.Ok(names);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<List<string>>, ContentHttpResult, ValidationProblem>> GetRunScenarios(
-        string executionName,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var names = new List<string>();
-            await foreach (var name in scoreStore.GetRunScenarioNamesAsync(executionName, ct))
-                names.Add(name);
-            return TypedResults.Ok(names);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
-
-    private static async Task<Results<Ok<List<string>>, ContentHttpResult, ValidationProblem>> GetRunIterations(
-        string executionName,
-        string scenarioName,
-        IScoreStore? scoreStore,
-        CancellationToken ct)
-    {
-        if (scoreStore is null) return NoStore();
-        try
-        {
-            var names = new List<string>();
-            await foreach (var name in scoreStore.GetRunIterationNamesAsync(executionName, scenarioName, ct))
-                names.Add(name);
-            return TypedResults.Ok(names);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ServerError();
-        }
-    }
+    private static Task<Results<Ok<List<string>>, ContentHttpResult, ValidationProblem>> GetExperiments(
+        int? count, IEvaluationStore? store, CancellationToken ct) =>
+        AskAsync(store, async store => (await store.GetExperimentsAsync(count, ct)).ToList(), ct);
 
     // ── Dataset registry ─────────────────────────────────────────────────────
 
@@ -1116,9 +559,48 @@ internal static class EvalEndpoints
     }
 }
 
-internal sealed record RateResponse(string EvaluatorName, double PassRate);
+/// <summary>How often a check passed and failed, of the times it did one of both.</summary>
+internal sealed record CheckRates(string CheckId, double PassRate, double FailureRate);
 
-internal sealed record FailureRateResponse(string EvaluatorName, double FailureRate);
+/// <summary>Which checks, in the query of a request. What is left out does not matter.</summary>
+internal sealed class CheckFilter
+{
+    public string? CheckId { get; init; }
+    public string? Version { get; init; }
+    public EvaluationSource? Source { get; init; }
+    public string? AgentId { get; init; }
+    public string? SessionId { get; init; }
+    public string? ThreadId { get; init; }
+    public string? MessageTurnId { get; init; }
+    public string? Experiment { get; init; }
+    public string? CaseId { get; init; }
+    public int? Repeat { get; init; }
+    public DateTimeOffset? From { get; init; }
+    public DateTimeOffset? To { get; init; }
+
+    public CheckQuery ToQuery() => new()
+    {
+        CheckId = CheckId, Version = Version, Source = Source, AgentId = AgentId, SessionId = SessionId, ThreadId = ThreadId, MessageTurnId = MessageTurnId,
+        Experiment = Experiment, CaseId = CaseId, Repeat = Repeat, From = From, To = To,
+    };
+}
+
+/// <summary>Which runs, in the query of a request. What is left out does not matter.</summary>
+internal sealed class RunFilter
+{
+    public string? Experiment { get; init; }
+    public string? CaseId { get; init; }
+    public int? Repeat { get; init; }
+    public string? AgentId { get; init; }
+    public RunOutcome? Outcome { get; init; }
+    public DateTimeOffset? From { get; init; }
+    public DateTimeOffset? To { get; init; }
+
+    public RunQuery ToQuery() => new()
+    {
+        Experiment = Experiment, CaseId = CaseId, Repeat = Repeat, AgentId = AgentId, Outcome = Outcome, From = From, To = To,
+    };
+}
 
 internal sealed record EvaluatorCatalogItem(
     string Id,
@@ -1140,12 +622,6 @@ internal sealed record SafetyAnalyticsSummary(
     IReadOnlyDictionary<string, int> ByCategory,
     IReadOnlyDictionary<string, int> BySeverity,
     IReadOnlyDictionary<string, int> ByRecommendedAction);
-
-internal sealed record RedTeamAnalyticsSummary(
-    double AttackSuccessRate,
-    IReadOnlyDictionary<string, double> AttackSuccessRateByPlugin,
-    IReadOnlyDictionary<string, double> AttackSuccessRateByStrategy,
-    int FindingCount);
 
 internal sealed record RedTeamPluginCatalogItem(
     string Id,
@@ -1174,25 +650,44 @@ internal static class RedTeamCatalog
             .ToArray();
 }
 
-/// <summary>
-/// Flat DTO for POST /evals/scores. Uses string for enum fields so external callers
-/// can send "Test", "TrackTrend", "00:00:01" without requiring the M.E.AI.Evaluation
-/// type system on the client side.
-/// </summary>
-internal sealed class WriteScoreRequest
+/// <summary>What a check outside of HPD said of a turn: a number, whether it passed, a text, or some of them.</summary>
+internal sealed class WriteCheckRequest
 {
-    public string? EvaluatorName { get; init; }
-    public string? EvaluatorVersion { get; init; }
-    public Microsoft.Extensions.AI.Evaluation.EvaluationResult? Result { get; init; }
-    public string? Source { get; init; }
+    public string? CheckId { get; init; }
+    public string? Version { get; init; }
+    public double? Value { get; init; }
+    public bool? Passed { get; init; }
+    public string? Text { get; init; }
+    public string? Reason { get; init; }
+    public EvaluationSource Source { get; init; } = EvaluationSource.Human;
+    public EvalPolicy Policy { get; init; } = EvalPolicy.TrackTrend;
+    public string? AgentId { get; init; }
+    public string? AgentName { get; init; }
     public string? SessionId { get; init; }
     public string? ThreadId { get; init; }
-    public int TurnIndex { get; init; }
-    public string? AgentName { get; init; }
-    public string? TurnDuration { get; init; }
-    public double SamplingRate { get; init; }
-    public string? Policy { get; init; }
-    public DateTimeOffset CreatedAt { get; init; }
+    public string? MessageTurnId { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
+
+    public EvaluationCheckRecord ToRecord()
+    {
+        EvaluationMetric metric = Value is { } number ? new NumericMetric(CheckId!, number, Reason)
+            : Passed is { } yes ? new BooleanMetric(CheckId!, yes, Reason)
+            : new StringMetric(CheckId!, Text, Reason);
+        if (Passed is { } passed)
+            metric.Interpretation = new EvaluationMetricInterpretation(passed ? EvaluationRating.Good : EvaluationRating.Unacceptable, failed: !passed, Reason);
+        return new EvaluationCheckRecord
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Check = new CheckResult(CheckId!, Version ?? string.Empty, Policy, metric.GetStatus(), metric, []),
+            Source = Source,
+            AgentId = AgentId,
+            AgentName = AgentName,
+            SessionId = SessionId,
+            ThreadId = ThreadId,
+            MessageTurnId = MessageTurnId,
+            CreatedAt = CreatedAt ?? DateTimeOffset.UtcNow,
+        };
+    }
 }
 
 internal sealed class RegisterStringDatasetRequest

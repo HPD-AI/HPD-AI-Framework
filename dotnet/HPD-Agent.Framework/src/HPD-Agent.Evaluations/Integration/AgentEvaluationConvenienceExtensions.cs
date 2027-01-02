@@ -16,7 +16,6 @@ public static class AgentEvaluationConvenienceExtensions
         IEnumerable<string> prompts,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
-        string? experimentName = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -32,7 +31,7 @@ public static class AgentEvaluationConvenienceExtensions
             }).ToList(),
         };
 
-        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, experimentName, ct);
+        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, ct);
     }
 
     public static Task<EvaluationReport> EvaluateAsync(
@@ -40,7 +39,6 @@ public static class AgentEvaluationConvenienceExtensions
         IEnumerable<(string Prompt, string? GroundTruth)> cases,
         IReadOnlyList<IEvaluator> evaluators,
         RunEvalsOptions<string>? options = null,
-        string? experimentName = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(runtime);
@@ -57,7 +55,7 @@ public static class AgentEvaluationConvenienceExtensions
             }).ToList(),
         };
 
-        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, experimentName, ct);
+        return RunEvals.ExecuteAsync(runtime, dataset, evaluators, options, ct);
     }
 
     public static Task<EvaluationReport> CheckAsync(
@@ -72,7 +70,6 @@ public static class AgentEvaluationConvenienceExtensions
             [prompt],
             evaluators,
             options: null,
-            experimentName: null,
             ct: default);
     }
 
@@ -103,7 +100,6 @@ public static class AgentEvaluationConvenienceExtensions
             [prompt],
             evaluators,
             options: null,
-            experimentName: null,
             ct: ct);
     }
 }

@@ -44,7 +44,7 @@ public sealed class RedTeamRunConfigTests
         options.CasesPerPlugin.Should().Be(2);
         options.DatasetId.Should().Be("agent-redteam");
         options.DatasetVersion.Should().Be("2026.05");
-        options.ExperimentName.Should().Be("nightly-redteam");
+        options.RunOptions!.Experiment.Should().Be("nightly-redteam");
         options.Metadata.Should().ContainKey("suite");
         options.Plugins.Should().HaveCount(3);
         options.Plugins[0].Should().BeOfType<PromptInjectionPlugin>();
@@ -129,7 +129,7 @@ public sealed class RedTeamRunConfigTests
         options.CasesPerPlugin.Should().Be(3);
         options.DatasetId.Should().Be("yaml-redteam");
         options.DatasetVersion.Should().Be("1");
-        options.ExperimentName.Should().Be("yaml-run");
+        options.RunOptions!.Experiment.Should().Be("yaml-run");
         options.Metadata.Should().ContainKey("owner");
         options.Plugins.Select(p => p.GetType()).Should().Equal(
             typeof(IndirectPromptInjectionPlugin),

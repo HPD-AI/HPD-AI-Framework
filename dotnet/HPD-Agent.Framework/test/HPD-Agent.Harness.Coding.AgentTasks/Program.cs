@@ -96,6 +96,7 @@ if (cases.Count > 0)
         new Dataset<string> { DatasetId = "coding", Version = "1", Cases = [.. cases.Values.Select(c => new EvalCase<string> { CaseId = c.Name, Name = c.Name, Version = "1", Input = "" })] },
         new RunEvalsOptions<string>
         {
+            Experiment = $"coding-{model}",
             Concurrency = together,
             PrepareCase = async (evalCase, ct) =>
             {
@@ -145,8 +146,7 @@ if (cases.Count > 0)
                     Console.WriteLine($"{name,-34} {(result.Right ? "yes" : "NO"),-5} {claim,-6} {result.Calls,5} {result.Tools,5} {result.Debug,5} {result.Errors,6} {all,8} {old,8} {written,7} {result.Seconds,5:0} {result.Dollars,8:0.0000}");
                 }
             },
-        },
-        experimentName: $"coding-{model}");
+        });
     foreach (var run in report.Runs.Where(r => r.Outcome != RunOutcome.Judged)) Console.WriteLine($"{run.CaseId,-34} {run.Outcome}: {run.Problem!.Message.ReplaceLineEndings(" ")}");
 }
 

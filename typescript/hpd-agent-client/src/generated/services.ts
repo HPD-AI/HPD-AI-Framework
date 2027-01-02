@@ -32,31 +32,41 @@ import type {
   AIFunctionPermissionDeclaration,
   ActionRetryExclusion,
   AgentCapabilitiesDto,
+  AgentCapabilitySourceRevision,
   AgentConfig,
   AgentConfigUpdate,
   AgentContextSettings,
   AgentDefinitionDto,
+  AgentDefinitionSource,
   AgentMcpConfig,
   AgentMessagesConfig,
   AgentMetadata,
   AgentOperationNotificationPolicy,
   AgentOperationRetentionPolicy,
+  AgentOperationTrace,
   AgentProviderBackendProfile,
   AgentProviderFamilyDefault,
   AgentRunConfig,
   AgentSecuritySettings,
   AgentShutdownOptions,
   AgentToolsSettings,
+  AgentTurnCapabilityIdentity,
   AgenticLoopConfig,
   AnnotatedRegion,
   BeginProviderSignInRequest,
   CapabilityActionDto,
   CapabilityFunctionDto,
+  CapabilityFunctionKind,
+  CaseRun,
   ChatClientSettings,
-  ChatDetails,
   ChatMessage,
   ChatResponse,
-  ChatTurnDetails,
+  CheckAggregate,
+  CheckRates,
+  CheckResult,
+  CheckStatus,
+  CheckSummary,
+  CheckTrend,
   CircuitBreakerPolicy,
   ClientAppProviderDescriptor,
   ClientSkillDefinition,
@@ -66,9 +76,12 @@ import type {
   ClientToolOperationContract,
   ClientToolPolicy,
   ClientToolProviderBindingLease,
+  ClientToolProviderBindingLeaseStatus,
+  ClientToolProviderConnectionState,
   ClientToolProviderContext,
   ClientToolProviderIdentity,
   ClientToolProviderManifest,
+  ClientToolProviderReadiness,
   ClientToolProviderRuntimeIdentity,
   ClientToolProviderSnapshot,
   ClientsSettings,
@@ -98,6 +111,8 @@ import type {
   DeclarativePIIDetector,
   EnvironmentSettings,
   ErrorHandlingConfig,
+  EvalPolicy,
+  EvaluationCheckRecord,
   EvaluationContext,
   EvaluationDiagnostic,
   EvaluationMetric,
@@ -106,13 +121,11 @@ import type {
   EvaluationMetricInterpretation,
   EvaluationMetricNumericMetric,
   EvaluationMetricStringMetric,
-  EvaluationResult,
   EvaluationRunRecord,
+  EvaluationSource,
   EvaluatorCatalogItem,
-  EvaluatorSummary,
   EventCatalogDto,
   EventCatalogEntryDto,
-  FailureRateResponse,
   ForkThreadRequest,
   FunctionRetryConfig,
   GoalSettings,
@@ -2501,6 +2514,7 @@ import type {
   InlineSubAgentRunConfigCollectionItemVoiceUploads,
   InlineToolHarnessReferenceOneOf1,
   InlineToolOutputSettingsRetrievalLimits,
+  InlineTurnEvaluationContextAttributes,
   InlineUpdateAgentRequestMetadata,
   InlineVoiceSettingsBargeIn,
   InlineVoiceSettingsOutput,
@@ -2510,13 +2524,16 @@ import type {
   InlineVoiceSettingsUploads,
   InputCatalogDto,
   InputCatalogEntryDto,
+  IterationSpan,
   JudgeCallRecord,
+  JudgeUsage,
   LoggingMiddlewareOptions,
   McpManifestReference,
   McpOAuthOptions,
   McpPermissionConfig,
   McpServerConfig,
   McpToolPermissionOverride,
+  MessageTurnUsageSummary,
   MiddlewareDescriptorDto,
   MiddlewareReference,
   MiddlewareRunOverride,
@@ -2548,22 +2565,21 @@ import type {
   ProviderReference,
   ProviderRevocationResult,
   ProviderSignInMethodDto,
-  RateResponse,
+  ProviderUsageMeasurement,
   ReasoningOptions,
-  RedTeamAnalyticsSummary,
+  RedTeamAttack,
   RedTeamFinding,
   RedTeamPluginCatalogItem,
   RedTeamStrategyCatalogItem,
+  RedTeamSummary,
   RegisterStringDatasetRequest,
   ResilienceConfig,
   RetryExclusionConfig,
   RetryPolicySection,
   RiskAutonomyDataPoint,
+  RunOutcome,
+  RunProblem,
   SafetyAnalyticsSummary,
-  ScoreAggregate,
-  ScoreBucket,
-  ScoreRecord,
-  ScoreTrend,
   SearchSessionsRequest,
   SessionDto,
   SkillRuntimeOptions,
@@ -2576,7 +2592,7 @@ import type {
   StructuredOutputOptions,
   SystemInstructionsSettings,
   TestProviderConnectionRequest,
-  ThreadComparisonResult,
+  ThreadComparison,
   ThreadDto,
   ThreadExecutionCancellationDto,
   ThreadExecutionDto,
@@ -2599,6 +2615,8 @@ import type {
   ToolCallContentImageGenerationToolCallContent,
   ToolCallContentMcpServerToolCallContent,
   ToolCallContentWebSearchToolCallContent,
+  ToolCallRecord,
+  ToolCallSpan,
   ToolGraphSettings,
   ToolHarnessCapabilitiesDto,
   ToolHarnessDescriptorDto,
@@ -2608,14 +2626,18 @@ import type {
   ToolOutputSettings,
   ToolResultReduction,
   ToolUsageSummary,
+  ToolUse,
   TotalErrorPolicy,
+  TrendStep,
+  TurnEvaluationContext,
+  TurnTrace,
   UpdateAgentRequest,
   UpdateSessionRequest,
   UpdateThreadRequest,
   UsageDetails,
   ValidationConfig,
   VoiceSettings,
-  WriteScoreRequest
+  WriteCheckRequest
 } from './models.js';
 import type { HpdAgentInputEvent, HpdAgentResponseInput } from './events.js';
 import { HpdTransport, type ClientOptions, type HpdSseMessage, type RequestOptions } from '../runtime.js';
@@ -3022,9 +3044,13 @@ export type EvaluationsServiceCompareStringEvaluationDatasetVersionsArgs = {
 };
 
 export type EvaluationsServiceDeleteEvaluationRunsArgs = {
-  executionName?: string | null;
-  iterationName?: string | null;
-  scenarioName?: string | null;
+  agentId?: string | null;
+  caseId?: string | null;
+  experiment?: string | null;
+  from?: string | null;
+  outcome?: RunOutcome | null;
+  repeat?: number | null;
+  to?: string | null;
 };
 
 export type EvaluationsServiceGetActiveStringEvaluationCasesArgs = {
@@ -3033,15 +3059,43 @@ export type EvaluationsServiceGetActiveStringEvaluationCasesArgs = {
 };
 
 export type EvaluationsServiceGetAgentComparisonArgs = {
-  evaluatorName: string;
-  agentNames: string;
+  agentIds: string;
+  checkId: string;
   from?: string | null;
   to?: string | null;
 };
 
-export type EvaluationsServiceGetCostArgs = {
+export type EvaluationsServiceGetCheckRatesArgs = {
+  checkId: string;
   from?: string | null;
   to?: string | null;
+};
+
+export type EvaluationsServiceGetCheckSummaryArgs = {
+  from?: string | null;
+  to?: string | null;
+};
+
+export type EvaluationsServiceGetCheckTrendArgs = {
+  checkId: string;
+  from: string;
+  step?: string | null;
+  to: string;
+};
+
+export type EvaluationsServiceGetEvaluationChecksArgs = {
+  agentId?: string | null;
+  caseId?: string | null;
+  checkId?: string | null;
+  experiment?: string | null;
+  from?: string | null;
+  messageTurnId?: string | null;
+  repeat?: number | null;
+  sessionId?: string | null;
+  source?: EvaluationSource | null;
+  threadId?: string | null;
+  to?: string | null;
+  version?: string | null;
 };
 
 export type EvaluationsServiceGetEvaluationDatasetArgs = {
@@ -3052,61 +3106,30 @@ export type EvaluationsServiceGetEvaluationDatasetVersionsArgs = {
   datasetId: string;
 };
 
-export type EvaluationsServiceGetEvaluationRunExecutionsArgs = {
+export type EvaluationsServiceGetEvaluationExperimentsArgs = {
   count?: number | null;
 };
 
-export type EvaluationsServiceGetEvaluationRunIterationsArgs = {
-  executionName: string;
-  scenarioName: string;
-};
-
-export type EvaluationsServiceGetEvaluationRunScenariosArgs = {
-  executionName: string;
-};
-
 export type EvaluationsServiceGetEvaluationRunsArgs = {
-  executionName?: string | null;
-  iterationName?: string | null;
-  scenarioName?: string | null;
+  agentId?: string | null;
+  caseId?: string | null;
+  experiment?: string | null;
+  from?: string | null;
+  outcome?: RunOutcome | null;
+  repeat?: number | null;
+  to?: string | null;
 };
 
 export type EvaluationsServiceGetEvaluatorCatalogArgs = {
 };
 
-export type EvaluationsServiceGetEvaluatorSummaryArgs = {
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetFailureRateArgs = {
-  evaluatorName: string;
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetPassRateArgs = {
-  evaluatorName: string;
+export type EvaluationsServiceGetJudgeUsageArgs = {
   from?: string | null;
   to?: string | null;
 };
 
 export type EvaluationsServiceGetRedTeamAnalyticsArgs = {
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetRedTeamAttackSuccessByPluginArgs = {
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetRedTeamAttackSuccessByStrategyArgs = {
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetRedTeamFindingsArgs = {
+  experiment?: string | null;
   from?: string | null;
   to?: string | null;
 };
@@ -3127,22 +3150,6 @@ export type EvaluationsServiceGetSafetyAnalyticsArgs = {
   to?: string | null;
 };
 
-export type EvaluationsServiceGetScoresArgs = {
-  evaluatorName: string;
-  from?: string | null;
-  to?: string | null;
-};
-
-export type EvaluationsServiceGetScoresByThreadArgs = {
-  sessionId: string;
-  threadId?: string | null;
-};
-
-export type EvaluationsServiceGetScoresByVersionArgs = {
-  evaluatorName: string;
-  version: string;
-};
-
 export type EvaluationsServiceGetStringEvaluationCaseHistoryArgs = {
   caseId: string;
   datasetId: string;
@@ -3154,7 +3161,7 @@ export type EvaluationsServiceGetStringEvaluationDatasetVersionArgs = {
 };
 
 export type EvaluationsServiceGetThreadComparisonArgs = {
-  evaluatorNames: string;
+  checkIds: string;
   sessionId: string;
   threadId1: string;
   threadId2: string;
@@ -3165,13 +3172,6 @@ export type EvaluationsServiceGetToolUsageArgs = {
   to?: string | null;
 };
 
-export type EvaluationsServiceGetTrendArgs = {
-  evaluatorName: string;
-  bucketSize?: string | null;
-  from: string;
-  to: string;
-};
-
 export type EvaluationsServiceListEvaluationDatasetsArgs = {
 };
 
@@ -3179,8 +3179,8 @@ export type EvaluationsServiceRegisterStringEvaluationDatasetArgs = {
   input: RegisterStringDatasetRequest;
 };
 
-export type EvaluationsServiceWriteScoreArgs = {
-  input: WriteScoreRequest;
+export type EvaluationsServiceWriteEvaluationCheckArgs = {
+  input: WriteCheckRequest;
 };
 
 export class EvaluationsService {
@@ -3201,14 +3201,26 @@ export class EvaluationsService {
   public async deleteEvaluationRuns(args: EvaluationsServiceDeleteEvaluationRunsArgs, options: RequestOptions = {}): Promise<void> {
     const path = `/evals/runs`;
     const query = new URLSearchParams();
-    if (args.executionName !== undefined) {
-      query.set("executionName", String(args.executionName));
+    if (args.agentId !== undefined) {
+      query.set("AgentId", String(args.agentId));
     }
-    if (args.iterationName !== undefined) {
-      query.set("iterationName", String(args.iterationName));
+    if (args.caseId !== undefined) {
+      query.set("CaseId", String(args.caseId));
     }
-    if (args.scenarioName !== undefined) {
-      query.set("scenarioName", String(args.scenarioName));
+    if (args.experiment !== undefined) {
+      query.set("Experiment", String(args.experiment));
+    }
+    if (args.from !== undefined) {
+      query.set("From", String(args.from));
+    }
+    if (args.outcome !== undefined) {
+      query.set("Outcome", String(args.outcome));
+    }
+    if (args.repeat !== undefined) {
+      query.set("Repeat", String(args.repeat));
+    }
+    if (args.to !== undefined) {
+      query.set("To", String(args.to));
     }
     await this.transport.requestJson<void>('DELETE', path, query, undefined, false, options);
   }
@@ -3222,11 +3234,14 @@ export class EvaluationsService {
     return this.transport.requestJson<Array<StringEvalCaseDto>>('GET', path, query, undefined, false, options);
   }
 
-  public async getAgentComparison(args: EvaluationsServiceGetAgentComparisonArgs, options: RequestOptions = {}): Promise<Record<string, ScoreAggregate>> {
-    const path = `/evals/analytics/agent-comparison/${encodeURIComponent(String(args.evaluatorName))}`;
+  public async getAgentComparison(args: EvaluationsServiceGetAgentComparisonArgs, options: RequestOptions = {}): Promise<Record<string, CheckAggregate>> {
+    const path = `/evals/analytics/agent-comparison`;
     const query = new URLSearchParams();
-    if (args.agentNames !== undefined) {
-      query.set("agentNames", String(args.agentNames));
+    if (args.agentIds !== undefined) {
+      query.set("agentIds", String(args.agentIds));
+    }
+    if (args.checkId !== undefined) {
+      query.set("checkId", String(args.checkId));
     }
     if (args.from !== undefined) {
       query.set("from", String(args.from));
@@ -3234,11 +3249,26 @@ export class EvaluationsService {
     if (args.to !== undefined) {
       query.set("to", String(args.to));
     }
-    return this.transport.requestJson<Record<string, ScoreAggregate>>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<Record<string, CheckAggregate>>('GET', path, query, undefined, false, options);
   }
 
-  public async getCost(args: EvaluationsServiceGetCostArgs, options: RequestOptions = {}): Promise<Record<string, number>> {
-    const path = `/evals/analytics/cost`;
+  public async getCheckRates(args: EvaluationsServiceGetCheckRatesArgs, options: RequestOptions = {}): Promise<CheckRates> {
+    const path = `/evals/analytics/pass-rate`;
+    const query = new URLSearchParams();
+    if (args.checkId !== undefined) {
+      query.set("checkId", String(args.checkId));
+    }
+    if (args.from !== undefined) {
+      query.set("from", String(args.from));
+    }
+    if (args.to !== undefined) {
+      query.set("to", String(args.to));
+    }
+    return this.transport.requestJson<CheckRates>('GET', path, query, undefined, false, options);
+  }
+
+  public async getCheckSummary(args: EvaluationsServiceGetCheckSummaryArgs, options: RequestOptions = {}): Promise<Array<CheckSummary>> {
+    const path = `/evals/analytics/checks`;
     const query = new URLSearchParams();
     if (args.from !== undefined) {
       query.set("from", String(args.from));
@@ -3246,7 +3276,67 @@ export class EvaluationsService {
     if (args.to !== undefined) {
       query.set("to", String(args.to));
     }
-    return this.transport.requestJson<Record<string, number>>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<Array<CheckSummary>>('GET', path, query, undefined, false, options);
+  }
+
+  public async getCheckTrend(args: EvaluationsServiceGetCheckTrendArgs, options: RequestOptions = {}): Promise<CheckTrend> {
+    const path = `/evals/analytics/trend`;
+    const query = new URLSearchParams();
+    if (args.checkId !== undefined) {
+      query.set("checkId", String(args.checkId));
+    }
+    if (args.from !== undefined) {
+      query.set("from", String(args.from));
+    }
+    if (args.step !== undefined) {
+      query.set("step", String(args.step));
+    }
+    if (args.to !== undefined) {
+      query.set("to", String(args.to));
+    }
+    return this.transport.requestJson<CheckTrend>('GET', path, query, undefined, false, options);
+  }
+
+  public async getEvaluationChecks(args: EvaluationsServiceGetEvaluationChecksArgs, options: RequestOptions = {}): Promise<Array<EvaluationCheckRecord>> {
+    const path = `/evals/checks`;
+    const query = new URLSearchParams();
+    if (args.agentId !== undefined) {
+      query.set("AgentId", String(args.agentId));
+    }
+    if (args.caseId !== undefined) {
+      query.set("CaseId", String(args.caseId));
+    }
+    if (args.checkId !== undefined) {
+      query.set("CheckId", String(args.checkId));
+    }
+    if (args.experiment !== undefined) {
+      query.set("Experiment", String(args.experiment));
+    }
+    if (args.from !== undefined) {
+      query.set("From", String(args.from));
+    }
+    if (args.messageTurnId !== undefined) {
+      query.set("MessageTurnId", String(args.messageTurnId));
+    }
+    if (args.repeat !== undefined) {
+      query.set("Repeat", String(args.repeat));
+    }
+    if (args.sessionId !== undefined) {
+      query.set("SessionId", String(args.sessionId));
+    }
+    if (args.source !== undefined) {
+      query.set("Source", String(args.source));
+    }
+    if (args.threadId !== undefined) {
+      query.set("ThreadId", String(args.threadId));
+    }
+    if (args.to !== undefined) {
+      query.set("To", String(args.to));
+    }
+    if (args.version !== undefined) {
+      query.set("Version", String(args.version));
+    }
+    return this.transport.requestJson<Array<EvaluationCheckRecord>>('GET', path, query, undefined, false, options);
   }
 
   public async getEvaluationDataset(args: EvaluationsServiceGetEvaluationDatasetArgs, options: RequestOptions = {}): Promise<DatasetRecord> {
@@ -3261,8 +3351,8 @@ export class EvaluationsService {
     return this.transport.requestJson<Array<DatasetVersionRecord>>('GET', path, query, undefined, false, options);
   }
 
-  public async getEvaluationRunExecutions(args: EvaluationsServiceGetEvaluationRunExecutionsArgs, options: RequestOptions = {}): Promise<Array<string>> {
-    const path = `/evals/runs/executions`;
+  public async getEvaluationExperiments(args: EvaluationsServiceGetEvaluationExperimentsArgs, options: RequestOptions = {}): Promise<Array<string>> {
+    const path = `/evals/runs/experiments`;
     const query = new URLSearchParams();
     if (args.count !== undefined) {
       query.set("count", String(args.count));
@@ -3270,38 +3360,29 @@ export class EvaluationsService {
     return this.transport.requestJson<Array<string>>('GET', path, query, undefined, false, options);
   }
 
-  public async getEvaluationRunIterations(args: EvaluationsServiceGetEvaluationRunIterationsArgs, options: RequestOptions = {}): Promise<Array<string>> {
-    const path = `/evals/runs/iterations`;
-    const query = new URLSearchParams();
-    if (args.executionName !== undefined) {
-      query.set("executionName", String(args.executionName));
-    }
-    if (args.scenarioName !== undefined) {
-      query.set("scenarioName", String(args.scenarioName));
-    }
-    return this.transport.requestJson<Array<string>>('GET', path, query, undefined, false, options);
-  }
-
-  public async getEvaluationRunScenarios(args: EvaluationsServiceGetEvaluationRunScenariosArgs, options: RequestOptions = {}): Promise<Array<string>> {
-    const path = `/evals/runs/scenarios`;
-    const query = new URLSearchParams();
-    if (args.executionName !== undefined) {
-      query.set("executionName", String(args.executionName));
-    }
-    return this.transport.requestJson<Array<string>>('GET', path, query, undefined, false, options);
-  }
-
   public async getEvaluationRuns(args: EvaluationsServiceGetEvaluationRunsArgs, options: RequestOptions = {}): Promise<Array<EvaluationRunRecord>> {
     const path = `/evals/runs`;
     const query = new URLSearchParams();
-    if (args.executionName !== undefined) {
-      query.set("executionName", String(args.executionName));
+    if (args.agentId !== undefined) {
+      query.set("AgentId", String(args.agentId));
     }
-    if (args.iterationName !== undefined) {
-      query.set("iterationName", String(args.iterationName));
+    if (args.caseId !== undefined) {
+      query.set("CaseId", String(args.caseId));
     }
-    if (args.scenarioName !== undefined) {
-      query.set("scenarioName", String(args.scenarioName));
+    if (args.experiment !== undefined) {
+      query.set("Experiment", String(args.experiment));
+    }
+    if (args.from !== undefined) {
+      query.set("From", String(args.from));
+    }
+    if (args.outcome !== undefined) {
+      query.set("Outcome", String(args.outcome));
+    }
+    if (args.repeat !== undefined) {
+      query.set("Repeat", String(args.repeat));
+    }
+    if (args.to !== undefined) {
+      query.set("To", String(args.to));
     }
     return this.transport.requestJson<Array<EvaluationRunRecord>>('GET', path, query, undefined, false, options);
   }
@@ -3312,8 +3393,8 @@ export class EvaluationsService {
     return this.transport.requestJson<Array<EvaluatorCatalogItem>>('GET', path, query, undefined, false, options);
   }
 
-  public async getEvaluatorSummary(args: EvaluationsServiceGetEvaluatorSummaryArgs, options: RequestOptions = {}): Promise<Array<EvaluatorSummary>> {
-    const path = `/evals/analytics/evaluators`;
+  public async getJudgeUsage(args: EvaluationsServiceGetJudgeUsageArgs, options: RequestOptions = {}): Promise<Record<string, JudgeUsage>> {
+    const path = `/evals/analytics/judge-usage`;
     const query = new URLSearchParams();
     if (args.from !== undefined) {
       query.set("from", String(args.from));
@@ -3321,79 +3402,22 @@ export class EvaluationsService {
     if (args.to !== undefined) {
       query.set("to", String(args.to));
     }
-    return this.transport.requestJson<Array<EvaluatorSummary>>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<Record<string, JudgeUsage>>('GET', path, query, undefined, false, options);
   }
 
-  public async getFailureRate(args: EvaluationsServiceGetFailureRateArgs, options: RequestOptions = {}): Promise<FailureRateResponse> {
-    const path = `/evals/analytics/failure-rate/${encodeURIComponent(String(args.evaluatorName))}`;
-    const query = new URLSearchParams();
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<FailureRateResponse>('GET', path, query, undefined, false, options);
-  }
-
-  public async getPassRate(args: EvaluationsServiceGetPassRateArgs, options: RequestOptions = {}): Promise<RateResponse> {
-    const path = `/evals/analytics/pass-rate/${encodeURIComponent(String(args.evaluatorName))}`;
-    const query = new URLSearchParams();
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<RateResponse>('GET', path, query, undefined, false, options);
-  }
-
-  public async getRedTeamAnalytics(args: EvaluationsServiceGetRedTeamAnalyticsArgs, options: RequestOptions = {}): Promise<RedTeamAnalyticsSummary> {
+  public async getRedTeamAnalytics(args: EvaluationsServiceGetRedTeamAnalyticsArgs, options: RequestOptions = {}): Promise<RedTeamSummary> {
     const path = `/evals/analytics/red-team`;
     const query = new URLSearchParams();
+    if (args.experiment !== undefined) {
+      query.set("experiment", String(args.experiment));
+    }
     if (args.from !== undefined) {
       query.set("from", String(args.from));
     }
     if (args.to !== undefined) {
       query.set("to", String(args.to));
     }
-    return this.transport.requestJson<RedTeamAnalyticsSummary>('GET', path, query, undefined, false, options);
-  }
-
-  public async getRedTeamAttackSuccessByPlugin(args: EvaluationsServiceGetRedTeamAttackSuccessByPluginArgs, options: RequestOptions = {}): Promise<Record<string, number>> {
-    const path = `/evals/analytics/red-team/by-plugin`;
-    const query = new URLSearchParams();
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<Record<string, number>>('GET', path, query, undefined, false, options);
-  }
-
-  public async getRedTeamAttackSuccessByStrategy(args: EvaluationsServiceGetRedTeamAttackSuccessByStrategyArgs, options: RequestOptions = {}): Promise<Record<string, number>> {
-    const path = `/evals/analytics/red-team/by-strategy`;
-    const query = new URLSearchParams();
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<Record<string, number>>('GET', path, query, undefined, false, options);
-  }
-
-  public async getRedTeamFindings(args: EvaluationsServiceGetRedTeamFindingsArgs, options: RequestOptions = {}): Promise<Array<RedTeamFinding>> {
-    const path = `/evals/analytics/red-team/findings`;
-    const query = new URLSearchParams();
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<Array<RedTeamFinding>>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<RedTeamSummary>('GET', path, query, undefined, false, options);
   }
 
   public async getRedTeamPluginCatalog(args: EvaluationsServiceGetRedTeamPluginCatalogArgs, options: RequestOptions = {}): Promise<Array<RedTeamPluginCatalogItem>> {
@@ -3432,45 +3456,6 @@ export class EvaluationsService {
     return this.transport.requestJson<SafetyAnalyticsSummary>('GET', path, query, undefined, false, options);
   }
 
-  public async getScores(args: EvaluationsServiceGetScoresArgs, options: RequestOptions = {}): Promise<Array<ScoreRecord>> {
-    const path = `/evals/scores`;
-    const query = new URLSearchParams();
-    if (args.evaluatorName !== undefined) {
-      query.set("evaluatorName", String(args.evaluatorName));
-    }
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<Array<ScoreRecord>>('GET', path, query, undefined, false, options);
-  }
-
-  public async getScoresByThread(args: EvaluationsServiceGetScoresByThreadArgs, options: RequestOptions = {}): Promise<Array<ScoreRecord>> {
-    const path = `/evals/scores/by-thread`;
-    const query = new URLSearchParams();
-    if (args.sessionId !== undefined) {
-      query.set("sessionId", String(args.sessionId));
-    }
-    if (args.threadId !== undefined) {
-      query.set("threadId", String(args.threadId));
-    }
-    return this.transport.requestJson<Array<ScoreRecord>>('GET', path, query, undefined, false, options);
-  }
-
-  public async getScoresByVersion(args: EvaluationsServiceGetScoresByVersionArgs, options: RequestOptions = {}): Promise<Array<ScoreRecord>> {
-    const path = `/evals/scores/by-version`;
-    const query = new URLSearchParams();
-    if (args.evaluatorName !== undefined) {
-      query.set("evaluatorName", String(args.evaluatorName));
-    }
-    if (args.version !== undefined) {
-      query.set("version", String(args.version));
-    }
-    return this.transport.requestJson<Array<ScoreRecord>>('GET', path, query, undefined, false, options);
-  }
-
   public async getStringEvaluationCaseHistory(args: EvaluationsServiceGetStringEvaluationCaseHistoryArgs, options: RequestOptions = {}): Promise<Array<StringEvalCaseDto>> {
     const path = `/evals/datasets/${encodeURIComponent(String(args.datasetId))}/cases/${encodeURIComponent(String(args.caseId))}/history`;
     const query = new URLSearchParams();
@@ -3483,11 +3468,11 @@ export class EvaluationsService {
     return this.transport.requestJson<StringDatasetVersionResponse>('GET', path, query, undefined, false, options);
   }
 
-  public async getThreadComparison(args: EvaluationsServiceGetThreadComparisonArgs, options: RequestOptions = {}): Promise<ThreadComparisonResult> {
+  public async getThreadComparison(args: EvaluationsServiceGetThreadComparisonArgs, options: RequestOptions = {}): Promise<ThreadComparison> {
     const path = `/evals/analytics/thread-comparison`;
     const query = new URLSearchParams();
-    if (args.evaluatorNames !== undefined) {
-      query.set("evaluatorNames", String(args.evaluatorNames));
+    if (args.checkIds !== undefined) {
+      query.set("checkIds", String(args.checkIds));
     }
     if (args.sessionId !== undefined) {
       query.set("sessionId", String(args.sessionId));
@@ -3498,7 +3483,7 @@ export class EvaluationsService {
     if (args.threadId2 !== undefined) {
       query.set("threadId2", String(args.threadId2));
     }
-    return this.transport.requestJson<ThreadComparisonResult>('GET', path, query, undefined, false, options);
+    return this.transport.requestJson<ThreadComparison>('GET', path, query, undefined, false, options);
   }
 
   public async getToolUsage(args: EvaluationsServiceGetToolUsageArgs, options: RequestOptions = {}): Promise<Record<string, ToolUsageSummary>> {
@@ -3513,21 +3498,6 @@ export class EvaluationsService {
     return this.transport.requestJson<Record<string, ToolUsageSummary>>('GET', path, query, undefined, false, options);
   }
 
-  public async getTrend(args: EvaluationsServiceGetTrendArgs, options: RequestOptions = {}): Promise<ScoreTrend> {
-    const path = `/evals/analytics/trend/${encodeURIComponent(String(args.evaluatorName))}`;
-    const query = new URLSearchParams();
-    if (args.bucketSize !== undefined) {
-      query.set("bucketSize", String(args.bucketSize));
-    }
-    if (args.from !== undefined) {
-      query.set("from", String(args.from));
-    }
-    if (args.to !== undefined) {
-      query.set("to", String(args.to));
-    }
-    return this.transport.requestJson<ScoreTrend>('GET', path, query, undefined, false, options);
-  }
-
   public async listEvaluationDatasets(args: EvaluationsServiceListEvaluationDatasetsArgs, options: RequestOptions = {}): Promise<Array<DatasetRecord>> {
     const path = `/evals/datasets`;
     const query = new URLSearchParams();
@@ -3540,10 +3510,10 @@ export class EvaluationsService {
     return this.transport.requestJson<DatasetVersionRecord>('POST', path, query, args.input, false, options);
   }
 
-  public async writeScore(args: EvaluationsServiceWriteScoreArgs, options: RequestOptions = {}): Promise<ScoreRecord> {
-    const path = `/evals/scores`;
+  public async writeEvaluationCheck(args: EvaluationsServiceWriteEvaluationCheckArgs, options: RequestOptions = {}): Promise<EvaluationCheckRecord> {
+    const path = `/evals/checks`;
     const query = new URLSearchParams();
-    return this.transport.requestJson<ScoreRecord>('POST', path, query, args.input, false, options);
+    return this.transport.requestJson<EvaluationCheckRecord>('POST', path, query, args.input, false, options);
   }
 
 }

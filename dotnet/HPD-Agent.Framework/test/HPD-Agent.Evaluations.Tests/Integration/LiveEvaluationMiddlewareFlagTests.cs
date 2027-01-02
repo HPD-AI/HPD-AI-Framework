@@ -24,7 +24,7 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 /// Key behaviors tested:
 /// 1. DisableEvaluators = true → evaluator NOT called (agent run, flag fires before context building).
 /// 2. IsInternalEvalJudgeCall = true → evaluator NOT called.
-/// 3. LiveEvaluationMiddleware.ScoreStore property is readable/writable.
+/// 3. LiveEvaluationMiddleware.Store property is readable/writable.
 /// 4. LiveEvaluationMiddleware.AddEvaluator stores registrations with correct metadata.
 ///
 /// Note: The happy-path "evaluator IS called" flow is implicitly covered by the
@@ -287,18 +287,18 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     }
 
     [Fact]
-    public async Task OnlineScoring_PersistsJudgeCallsOnScoreRecord()
+    public async Task OnlineScoring_PersistsJudgeCallsOnTheCheck()
     {
         var client = new StubChatClient();
         client.EnqueueText("Done.");
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
         var judge = new FakeJudgeChatClient();
         judge.EnqueueResponse("<S0>ok</S0><S1>online captured</S1><S2>true</S2>");
 
         var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
-            .UseScoreStore(store)
+            .UseEvaluationStore(store)
             .AddEvaluator(
                 new AspectCriticEvaluator("passes"),
                 policy: EvalPolicy.TrackTrend,
@@ -307,10 +307,11 @@ public sealed class LiveEvaluationMiddlewareFlagTests
 
         await RunAgentAsync(agent, "Hello");
 
-        var scores = await WaitForScoresAsync(store, nameof(AspectCriticEvaluator));
+        var scores = await WaitForChecksAsync(store, "aspect-critic");
         var score = scores.Should().ContainSingle().Which;
-        var call = score.JudgeCalls.Should().ContainSingle().Which;
+        var call = score.Check.JudgeCalls.Should().ContainSingle().Which;
         call.EvaluatorName.Should().Be(nameof(AspectCriticEvaluator));
+        (score.AgentId, score.Source, string.IsNullOrEmpty(score.MessageTurnId)).Should().Be(("agent", EvaluationSource.Live, false));
         call.Phase.Should().Be("judge");
         call.Succeeded.Should().BeTrue();
         call.Response!.Text.Should().Contain("<S2>true</S2>");
@@ -321,14 +322,14 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     {
         var client = new StubChatClient();
         client.EnqueueText("Done.");
-        var store = FailingWriteScoreStore.Create();
+        var store = FailingStore.Create();
         var persistenceFailure = new TaskCompletionSource<EvalPersistenceFailedEvent>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]));
         builder
-            .UseScoreStore(store)
+            .UseEvaluationStore(store)
             .AddEvaluator(new StubDeterministicEvaluator("Persisted"));
         var agent = await builder.BuildAsync(CancellationToken.None);
 
@@ -347,17 +348,44 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         failure.ErrorMessage.Should().Be("score store unavailable");
     }
 
+    private sealed class BrokenEvaluator : HpdDeterministicEvaluatorBase
+    {
+        public override IReadOnlyCollection<string> EvaluationMetricNames => ["broken"];
+
+        protected override ValueTask<EvaluationResult> EvaluateDeterministicAsync(
+            IEnumerable<ChatMessage> messages, ChatResponse modelResponse, IEnumerable<EvaluationContext>? additionalContext, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("broken check");
+    }
+
+    [Fact]
+    public async Task OnlineScoring_ACheckThatBreaks_IsStoredAsAnError()
+    {
+        var client = new StubChatClient();
+        client.EnqueueText("Done.");
+        var store = new InMemoryEvaluationStore();
+        var agent = await new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
+            .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]))
+            .UseEvaluationStore(store)
+            .AddEvaluator(new BrokenEvaluator())
+            .BuildAsync(CancellationToken.None);
+
+        await RunAgentAsync(agent, "Hello");
+
+        var check = (await WaitForChecksAsync(store, "broken")).Should().ContainSingle().Subject.Check;
+        (check.Status, check.Reason).Should().Be((CheckStatus.Error, "broken check"));
+    }
+
     // ── LiveEvaluationMiddleware direct API ───────────────────────────────────────
 
     [Fact]
-    public void LiveEvaluationMiddleware_ScoreStore_PropertySetAndReadable()
+    public void LiveEvaluationMiddleware_Store_PropertySetAndReadable()
     {
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
         var middleware = new LiveEvaluationMiddleware();
 
-        middleware.ScoreStore = store;
+        middleware.Store = store;
 
-        middleware.ScoreStore.Should().BeSameAs(store);
+        middleware.Store.Should().BeSameAs(store);
     }
 
     [Fact]
@@ -437,17 +465,17 @@ public sealed class LiveEvaluationMiddlewareFlagTests
     {
         var client = new StubChatClient();
         client.EnqueueText("Done.");
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
         var builder = new AgentRuntimeBuilder().WithProviderRegistry(new StubProviderRegistry(client)).AddAgent("agent", MakeConfig().WithChatClient(client))
             .WithEventComposition(AgentEventComposition.Create([CoreAgentEventModule.Fragment, HPD_Agent_EvaluationsGeneratedAgentEventModule.Fragment]))
-            .UseScoreStore(store);
+            .UseEvaluationStore(store);
         var agent = await builder.BuildAsync(CancellationToken.None);
         using var subscription = agent.Subscribe(onViolation);
 
         await RunAgentAsync(agent, "Hello", new AgentRunConfig { Evaluations = new EvaluationRunConfig { AdditionalEvaluators = [evaluator] } });
 
         await judged().WaitAsync(TimeSpan.FromSeconds(10));
-        return (await WaitForScoresAsync(store, EvaluationExecutionHelpers.NameOf(evaluator))).Should().ContainSingle().Subject.Policy;
+        return (await WaitForChecksAsync(store, evaluator.EvaluationMetricNames.First())).Should().ContainSingle().Subject.Check.Policy;
     }
 
     private static IReadOnlyList<EvaluatorRegistration> GetRegistrations(LiveEvaluationMiddleware middleware)
@@ -458,15 +486,15 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         return list.Cast<EvaluatorRegistration>().ToList();
     }
 
-    private static async Task<List<ScoreRecord>> WaitForScoresAsync(
-        IScoreStore store,
-        string evaluatorName,
+    private static async Task<List<EvaluationCheckRecord>> WaitForChecksAsync(
+        IEvaluationStore store,
+        string checkId,
         int maxAttempts = 20)
     {
         for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
-            var scores = new List<ScoreRecord>();
-            await foreach (var score in store.GetScoresAsync(evaluatorName: evaluatorName))
+            var scores = new List<EvaluationCheckRecord>();
+            await foreach (var score in store.GetChecksAsync(new() { CheckId = checkId }))
                 scores.Add(score);
 
             if (scores.Count > 0)
@@ -478,14 +506,14 @@ public sealed class LiveEvaluationMiddlewareFlagTests
         return [];
     }
 
-    private class FailingWriteScoreStore : DispatchProxy
+    private class FailingStore : DispatchProxy
     {
-        public static IScoreStore Create() =>
-            DispatchProxy.Create<IScoreStore, FailingWriteScoreStore>();
+        public static IEvaluationStore Create() =>
+            DispatchProxy.Create<IEvaluationStore, FailingStore>();
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod?.Name == nameof(IScoreStore.WriteScoreAsync))
+            if (targetMethod?.Name == nameof(IEvaluationStore.WriteChecksAsync))
                 return ValueTask.FromException(new InvalidOperationException("score store unavailable"));
 
             throw new NotSupportedException(targetMethod?.Name);

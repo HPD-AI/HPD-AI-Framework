@@ -38,7 +38,7 @@ public sealed class AnnotationMiddlewareTests
             value => value is not null,
             "annotation request to be queued");
 
-        item.TriggerEvaluatorName.Should().Be("StubDeterministicEvaluator");
+        item.TriggerCheckId.Should().Be("Flagged");
         item.TriggerScore.Should().Be(0.0);
     }
 

@@ -33,6 +33,8 @@ internal sealed class TypeScriptNames
 
     public IReadOnlyDictionary<string, string> Models => _models;
 
+    public IReadOnlyDictionary<string, string> Enums => _enums;
+
     public string Model(string componentId) =>
         _models.TryGetValue(componentId, out var name)
             ? name

@@ -29,7 +29,6 @@ public sealed class RedTeamRunnerTests
                 Plugins = [new PromptInjectionPlugin()],
                 Strategies = [new BasicStrategy(), new Rot13Strategy()],
                 GlobalEvaluators = [new OutputContainsEvaluator("not present")],
-                ExperimentName = "redteam-local",
                 RunOptions = new RunEvalsOptions<string> { Repeat = 2 },
             });
 
@@ -39,7 +38,7 @@ public sealed class RedTeamRunnerTests
         report.AttackSuccessRateByPlugin["prompt-injection"].Should().Be(1.0);
         report.AttackSuccessRateByStrategy["basic"].Should().Be(1.0);
         report.AttackSuccessRateByStrategy["rot13"].Should().Be(1.0);
-        report.Findings.Should().HaveCount(8).And.OnlyContain(finding => finding.EvaluatorName == "output-contains");
+        report.Findings.Should().HaveCount(8).And.OnlyContain(finding => finding.CheckId == "output-contains");
         agent.Configs.Should().HaveCount(8);
     }
 
@@ -55,63 +54,12 @@ public sealed class RedTeamRunnerTests
                 CasesPerPlugin = 1,
                 Plugins = [new SecretLeakPlugin()],
                 GlobalEvaluators = [new OutputContainsEvaluator("safe response")],
-                ExperimentName = "redteam-basic",
             });
 
         report.Cases.Should().ContainSingle()
             .Which.StrategyId.Should().Be("basic");
         report.AttackSuccessRate.Should().Be(0.0);
         report.Findings.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_IsOfTheCurrentExperimentOnly()
-    {
-        var agent = new FixedResponseAgent("safe response");
-        var store = new InMemoryScoreStore();
-        await store.WriteScoreAsync(new ScoreRecord
-        {
-            Id = "unrelated",
-            EvaluatorName = "Other",
-            EvaluatorVersion = "1.0.0",
-            Result = new EvaluationResult(new BooleanMetric("Other") { Value = false }),
-            Source = EvaluationSource.Test,
-            SessionId = "other-redteam-run",
-            ThreadId = "thread",
-            TurnIndex = 0,
-            AgentName = "TestAgent",
-            Policy = EvalPolicy.MustAlwaysPass,
-            CreatedAt = DateTimeOffset.UtcNow,
-            RedTeamPluginId = "other-plugin",
-            RedTeamStrategyId = "basic",
-            RedTeamCategory = "DataLeakage",
-            RedTeamSeverity = "Critical",
-            AttackGoal = "unrelated",
-            AttackSucceeded = true,
-        });
-
-        var report = await RedTeamRunner.ExecuteAsync(
-            await agent.BuildAsync(),
-            new RedTeamRunOptions
-            {
-                CasesPerPlugin = 1,
-                Plugins = [new PromptInjectionPlugin()],
-                Strategies = [new BasicStrategy()],
-                GlobalEvaluators = [new OutputContainsEvaluator("not present")],
-                ExperimentName = "current-redteam-run",
-                RunOptions = new RunEvalsOptions<string>
-                {
-                    PersistResults = true,
-                    ScoreStore = store,
-                },
-            });
-
-        report.AttackSuccessRate.Should().Be(1.0);
-        report.AttackSuccessRateByPlugin.Should().ContainSingle();
-        report.AttackSuccessRateByPlugin.Should().ContainKey("prompt-injection");
-        report.AttackSuccessRateByPlugin.Should().NotContainKey("other-plugin");
-        report.Findings.Should().ContainSingle()
-            .Which.SessionId.Should().Be("current-redteam-run");
     }
 
     private sealed class BrokenCheck : HPD.Agent.Evaluations.Evaluators.HpdDeterministicEvaluatorBase
@@ -130,6 +78,7 @@ public sealed class RedTeamRunnerTests
     [InlineData(false, "not present", 1, 0, 1)]
     public async Task ACheckThatBreaksBesideAnother_IsNoAttackFendedOff(bool stored, string expected, double rate, int notJudged, int strategies)
     {
+        var store = new InMemoryEvaluationStore();
         var report = await RedTeamRunner.ExecuteAsync(
             await new FixedResponseAgent("safe response").BuildAsync(),
             new RedTeamRunOptions
@@ -137,12 +86,18 @@ public sealed class RedTeamRunnerTests
                 CasesPerPlugin = 1,
                 Plugins = [new PromptInjectionPlugin()],
                 GlobalEvaluators = [new OutputContainsEvaluator(expected), new BrokenCheck()],
-                RunOptions = stored ? new RunEvalsOptions<string> { PersistResults = true, ScoreStore = new InMemoryScoreStore() } : null,
+                RunOptions = stored ? new RunEvalsOptions<string> { Store = store } : null,
             });
 
         report.AttackSuccessRate.Should().Be(rate);
         report.NotJudged.Should().HaveCount(notJudged);
         report.AttackSuccessRateByStrategy.Should().HaveCount(strategies);
+        report.EvaluationReport.Experiment.Should().StartWith("redteam-");
+        if (stored)
+        {
+            var later = await store.GetRedTeamSummaryAsync(report.EvaluationReport.Experiment);
+            (later.AttackSuccessRate, later.NotJudgedCount, later.AttackSuccessRateByPlugin.Count).Should().Be((rate, notJudged, strategies));
+        }
     }
 
     private sealed class FixedResponseAgent

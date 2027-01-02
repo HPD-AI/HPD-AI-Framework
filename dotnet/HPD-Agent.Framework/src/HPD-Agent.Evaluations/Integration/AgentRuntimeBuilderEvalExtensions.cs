@@ -11,7 +11,7 @@ using Microsoft.Extensions.AI.Evaluation;
 namespace HPD.Agent.Evaluations.Integration;
 
 /// <summary>
-/// Registers evaluators, score stores, and judge configs on a runtime: evaluation observes every agent's runs and scores into one store.
+/// Registers evaluators, stores, and judge configs on a runtime: evaluation observes every agent's runs and scores into one store.
 /// All evaluators added to the same builder share one LiveEvaluationMiddleware instance.
 /// </summary>
 public static class AgentRuntimeBuilderEvalExtensions
@@ -53,16 +53,12 @@ public static class AgentRuntimeBuilderEvalExtensions
         return builder;
     }
 
-    /// <summary>
-    /// Sets the IScoreStore that LiveEvaluationMiddleware writes results to after each turn.
-    /// If not called, scores are emitted as EvalScoreEvents but not persisted.
-    /// </summary>
-    public static AgentRuntimeBuilder UseScoreStore(this AgentRuntimeBuilder builder, IScoreStore store)
+    /// <summary>Keeps what the checks say of each turn. Without a store they are only emitted as <see cref="EvalScoreEvent"/>.</summary>
+    public static AgentRuntimeBuilder UseEvaluationStore(this AgentRuntimeBuilder builder, IEvaluationStore store)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(store);
-        var middleware = GetOrCreateMiddleware(builder);
-        middleware.ScoreStore = store;
+        GetOrCreateMiddleware(builder).Store = store;
         return builder;
     }
 

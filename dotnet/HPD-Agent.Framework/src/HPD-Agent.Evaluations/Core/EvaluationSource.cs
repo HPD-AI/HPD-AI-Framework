@@ -4,8 +4,9 @@
 namespace HPD.Agent.Evaluations;
 
 /// <summary>
-/// Identifies the origin of an evaluation score stored in IScoreStore.
+/// Identifies the origin of an evaluation score stored in an IEvaluationStore.
 /// </summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<EvaluationSource>))]
 public enum EvaluationSource
 {
     /// <summary>Scored online by LiveEvaluationMiddleware during a live agent run.</summary>

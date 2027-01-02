@@ -78,10 +78,11 @@ internal sealed class TestContextBuilder
 
         return new TurnEvaluationContext
         {
+            AgentId = _agentName,
             AgentName = _agentName,
             SessionId = _sessionId,
             ThreadId = _threadId,
-            TurnIndex = _turnIndex,
+            MessageTurnId = "msg-" + _turnIndex,
             UserInput = _userInput,
             ConversationHistory = _conversationHistory,
             OutputText = _outputText,

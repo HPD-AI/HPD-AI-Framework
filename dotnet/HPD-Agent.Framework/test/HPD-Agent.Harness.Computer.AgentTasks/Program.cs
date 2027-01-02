@@ -128,6 +128,7 @@ var report = await RunEvals.ExecuteAsync(
     },
     new RunEvalsOptions<string>
     {
+        Experiment = $"computer-{model}",
         PrepareCase = async (evalCase, ct) =>
         {
             var desk = await Desk.OpenAsync(tasks.Single(t => t.Name == evalCase.Name), mcp, ct);
@@ -186,8 +187,7 @@ var report = await RunEvals.ExecuteAsync(
             log.AppendLine($"## Answer ({turn?.StopKind})\n{turn?.OutputText}\n\n## State\n{run.StateAsync().GetAwaiter().GetResult()}");
             File.WriteAllText(Path.Combine(outDir, $"{evalCase.Name}.{model}.md"), log.ToString());
         },
-    },
-    experimentName: $"computer-{model}");
+    });
 foreach (var lost in report.Runs.Where(r => r.Outcome is RunOutcome.ConfigurationError or RunOutcome.InfrastructureError))
 {
     Console.WriteLine($"{lost.CaseId,-14} NO     {lost.Outcome}: {lost.Problem!.Message.ReplaceLineEndings(" ")}");

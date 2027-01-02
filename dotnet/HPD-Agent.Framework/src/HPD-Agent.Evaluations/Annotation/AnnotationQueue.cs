@@ -53,8 +53,8 @@ public sealed class AnnotationItem
     public string AnnotationId { get; init; } = Guid.NewGuid().ToString();
     public string SessionId { get; init; } = string.Empty;
     public string ThreadId { get; init; } = string.Empty;
-    public int TurnIndex { get; init; }
-    public string? TriggerEvaluatorName { get; init; }
+    public string MessageTurnId { get; init; } = string.Empty;
+    public string? TriggerCheckId { get; init; }
     public double? TriggerScore { get; init; }
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public AnnotationStatus Status { get; internal set; } = AnnotationStatus.Pending;
@@ -105,8 +105,8 @@ public sealed class AnnotationQueue
     /// Returns the annotation id, or null when it was not queued.
     /// </summary>
     internal string? TryEnqueueFailed(
-        string sessionId, string threadId, int turnIndex,
-        string evaluatorName, double score)
+        string sessionId, string threadId, string messageTurnId,
+        string checkId, double? score)
     {
         if (!_options.QueueFailed)
             return null;
@@ -115,8 +115,8 @@ public sealed class AnnotationQueue
         {
             SessionId = sessionId,
             ThreadId = threadId,
-            TurnIndex = turnIndex,
-            TriggerEvaluatorName = evaluatorName,
+            MessageTurnId = messageTurnId,
+            TriggerCheckId = checkId,
             TriggerScore = score,
         };
 

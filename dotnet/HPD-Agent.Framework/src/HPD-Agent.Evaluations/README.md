@@ -41,7 +41,7 @@ var report = await runtime.EvaluateAsync(
         ("List the mitigating controls.", "Controls list"),
     ],
     [new HPD.Agent.Evaluations.Evaluators.LlmJudge.AnswerSimilarityEvaluator()],
-    experimentName: "nightly-support");
+    new RunEvalsOptions<string> { Experiment = "nightly-support" });
 
 report.Print();
 await report.WriteHtmlAsync("artifacts/evaluations.html");
@@ -76,8 +76,8 @@ var report = await RunEvals.ExecuteAsync(
         Concurrency = 2,
         EvaluatorConcurrency = 2,
         Repeat = 1,
-    },
-    experimentName: "refund-regression");
+        Experiment = "refund-regression",
+    });
 ```
 
 ## Structured Dataset Inputs
@@ -201,7 +201,7 @@ response. Set `samplingRate` to control judge cost.
 using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Storage;
 
-var scores = new InMemoryScoreStore();
+var store = new InMemoryEvaluationStore();
 
 await using var runtime = await new AgentRuntimeBuilder()
     .AddEvaluator(Eval.Contains("refund"))
@@ -213,7 +213,7 @@ await using var runtime = await new AgentRuntimeBuilder()
     {
         Timeout = TimeSpan.FromSeconds(45),
     })
-    .UseScoreStore(scores)
+    .UseEvaluationStore(store)
     .AddAgent("assistant", config)
     .BuildAsync();
 ```
@@ -222,17 +222,49 @@ await using var runtime = await new AgentRuntimeBuilder()
 model-judged or custom evaluators to `TrackTrend`. A per-evaluator judge config
 takes precedence over `UseEvaluationJudgeConfig`.
 
-Without `UseScoreStore`, scores are still published as `EvalScoreEvent`.
+Without `UseEvaluationStore`, scores are still published as `EvalScoreEvent`.
 Subscribe to `EvalScoreEvent`, `EvalFailedEvent`, `EvalPersistenceFailedEvent`,
 and `EvalPolicyViolationEvent` for live monitoring.
 
 ## Storage
 
-`InMemoryScoreStore` and `InMemoryDatasetStore` are for development and tests.
+A store keeps the runs of batches and what every check said, and of whom: the
+agent's id, the session, thread and turn, and in a batch its experiment, case and
+repeat. Setting one is all it takes:
+
+```csharp
+var report = await RunEvals.ExecuteAsync(runtime, dataset, evaluators,
+    new RunEvalsOptions<string> { Store = store, Experiment = "nightly-0102" });
+
+var rate = await store.GetPassRateAsync("output-contains");
+var agents = await store.GetAgentComparisonAsync("output-contains", ["support", "sales"]);
+```
+
+`EvaluationAnalytics` has the rates, trends, comparisons and red team results, for
+every store. `store.AsResultStore()` shows the runs to the tools of
+`Microsoft.Extensions.AI.Evaluation`.
+
+### Going on with a batch
+
+Each run is stored when it is done. A batch that was cut off, or lost runs to the
+machine, goes on with `Continue`:
+
+```csharp
+new RunEvalsOptions<string> { Store = store, Experiment = "nightly-0102", Continue = true }
+```
+
+Only runs are done that are missing, were not tested, or whose case has another
+`Version`, input or checks now. A crashed agent is a result and is kept. Raise the
+case's `Version` when something else changes, such as its ground truth.
+
+There is one batch of a name in a store. Without `Continue` a new one takes the
+place of the last, so give each batch that you want to keep a name of its own.
+
+`InMemoryEvaluationStore` and `InMemoryDatasetStore` are for development and tests.
 They lose all data when the process exits.
 
 For durable production storage, use `HPD-Agent.Evaluations.HpdBase` on
-`net10.0`, or implement `IScoreStore`, `IDatasetStore`, or both. The analytics
+`net10.0`, or implement `IEvaluationStore`, `IDatasetStore`, or both. The analytics
 endpoints use these interfaces and return `503` when the required store is not
 registered.
 
@@ -376,8 +408,7 @@ var report = await RunEvals.ExecuteAsync(
     runtime,
     dataset,
     evaluators,
-    new RunEvalsOptions<string> { Concurrency = 4 },
-    experimentName: "pull-request");
+    new RunEvalsOptions<string> { Concurrency = 4, Experiment = "pull-request" });
 
 report.Print();
 report.ThrowIfFailed();

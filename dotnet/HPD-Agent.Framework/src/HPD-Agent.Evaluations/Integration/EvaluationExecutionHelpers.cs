@@ -81,48 +81,6 @@ internal static class EvaluationExecutionHelpers
     internal static string ResolveEvaluatorVersion(IEvaluator evaluator) =>
         evaluator is IHpdEvaluator hpd ? hpd.Version : "ms-builtin";
 
-    internal static (string? modelId, UsageDetails? usage, TimeSpan? duration) ExtractJudgeMetadata(
-        EvaluationResult result)
-    {
-        foreach (var (_, metric) in result.Metrics)
-        {
-            string? modelId = TryGetMetadata(metric, "eval-model");
-            var duration = TryGetMetadata(metric, "eval-duration-ms") is { } durationText &&
-                           double.TryParse(durationText, out var durationMs)
-                ? TimeSpan.FromMilliseconds(durationMs)
-                : (TimeSpan?)null;
-
-            var input = TryParseLong(TryGetMetadata(metric, "eval-input-tokens"));
-            var output = TryParseLong(TryGetMetadata(metric, "eval-output-tokens"));
-            var total = TryParseLong(TryGetMetadata(metric, "eval-total-tokens"));
-
-            UsageDetails? usage = input.HasValue || output.HasValue || total.HasValue
-                ? new UsageDetails
-                {
-                    InputTokenCount = input,
-                    OutputTokenCount = output,
-                    TotalTokenCount = total ?? ((input ?? 0) + (output ?? 0)),
-                }
-                : null;
-
-            if (modelId is not null || usage is not null || duration is not null)
-                return (modelId, usage, duration);
-        }
-
-        return (null, null, null);
-    }
-
-    private static string? TryGetMetadata(EvaluationMetric metric, string key)
-    {
-        if (metric.Metadata?.TryGetValue(key, out var value) != true)
-            return null;
-
-        return value?.ToString();
-    }
-
-    private static long? TryParseLong(string? value) =>
-        long.TryParse(value, out var parsed) ? parsed : null;
-
     internal static bool IsProviderUnavailable(Exception ex)
     {
         var msg = ex.Message.ToLowerInvariant();

@@ -46,7 +46,8 @@ public static class RedTeamRunConfig
                              5,
             DatasetId = GetString(root, "dataset_id") ?? GetString(root, "datasetId") ?? "red-team",
             DatasetVersion = GetString(root, "dataset_version") ?? GetString(root, "datasetVersion"),
-            ExperimentName = GetString(root, "experiment_name") ?? GetString(root, "experimentName"),
+            RunOptions = (GetString(root, "experiment_name") ?? GetString(root, "experimentName")) is { } experiment
+                ? new RunEvalsOptions<string> { Experiment = experiment } : null,
             Plugins = CreatePlugins(GetArray(root, "plugins")),
             Strategies = CreateStrategies(GetArray(root, "strategies")),
             GlobalEvaluators = CreateEvaluators(GetArray(root, "evaluators")),

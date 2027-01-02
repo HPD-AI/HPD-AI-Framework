@@ -3,30 +3,24 @@
 
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using HPD.Agent.AspNetCore.EndpointMapping.Endpoints;
 using FluentAssertions;
 using HPD.Agent.AspNetCore.Evaluations;
 using HPD.Agent.AspNetCore.Tests.TestInfrastructure;
 using HPD.Agent.Evaluations;
+using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Storage;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 
 namespace HPD.Agent.AspNetCore.Tests.Integration;
 
-/// <summary>
-/// Integration tests for the /evals endpoint group.
-/// Covers: 503 guard, GET /evals/scores, GET /evals/scores/by-thread,
-/// GET /evals/scores/by-version, POST /evals/scores, GET /evals/analytics/evaluators,
-/// GET /evals/analytics/trend/{name}, GET /evals/analytics/pass-rate/{name}, GET /evals/analytics/failure-rate/{name},
-/// GET /evals/analytics/agent-comparison/{name}, GET /evals/analytics/thread-comparison,
-/// GET /evals/analytics/tool-usage, GET /evals/analytics/risk-autonomy, GET /evals/analytics/cost.
-/// </summary>
+/// <summary>The endpoints under /evals: what is asked of the store, and how it comes back.</summary>
 public class EvalEndpointsTests : IClassFixture<EvalTestWebApplicationFactory>
 {
+    private static readonly DateTimeOffset Start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     private readonly HttpClient _client;
     private readonly EvalTestWebApplicationFactory _factory;
 
@@ -36,44 +30,197 @@ public class EvalEndpointsTests : IClassFixture<EvalTestWebApplicationFactory>
         _client = factory.CreateClient();
     }
 
-    // ── Helper: seed a score into the shared store ───────────────────────────
-
-    private Task SeedAsync(ScoreRecord record) =>
-        _factory.ScoreStore.WriteScoreAsync(record).AsTask();
-
-    // =========================================================================
-    // Category A — 503 when no IScoreStore registered
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_scores_Returns503_WhenNoStoreRegistered()
+    private static EvaluationCheckRecord Check(
+        string checkId, bool passed = true, double? value = null, string agent = "support", string session = "s", string thread = "main", int minute = 0, string version = "1",
+        IReadOnlyList<ToolUse>? tools = null, string? category = null)
     {
-        // Use a separate factory instance that does NOT register IScoreStore
-        using var noStoreFactory = new EvalTestWebApplicationFactory(registerStores: false);
-        var client = noStoreFactory.CreateClient();
+        EvaluationMetric metric = value is { } number ? new NumericMetric(checkId, number) : new BooleanMetric(checkId, passed);
+        metric.Interpretation = new(passed ? EvaluationRating.Good : EvaluationRating.Unacceptable, failed: !passed);
+        if (category is not null)
+        {
+            metric.AddOrUpdateMetadata("safety-category", category);
+            metric.AddOrUpdateMetadata("safety-severity", passed ? "none" : "critical");
+            metric.AddOrUpdateMetadata("safety-recommended-action", passed ? "allow" : "block");
+        }
 
-        var response = await client.GetAsync("/evals/scores?evaluatorName=X");
+        return new()
+        {
+            Id = Guid.NewGuid().ToString("N"), Check = new(checkId, version, EvalPolicy.MustAlwaysPass, metric.GetStatus(), metric, []), Source = EvaluationSource.Live,
+            AgentId = agent, AgentName = "Agent", SessionId = session, ThreadId = thread, MessageTurnId = Guid.NewGuid().ToString("N"), Tools = tools ?? [], CreatedAt = Start.AddMinutes(minute),
+        };
+    }
 
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    private static EvaluationRunRecord Run(string experiment, string caseId = "one", int repeat = 1, bool passed = true, RedTeamAttack? attack = null, int minute = 0) => new()
+    {
+        Experiment = experiment, CreatedAt = Start.AddMinutes(minute), RedTeam = attack,
+        Run = new()
+        {
+            CaseId = caseId, Repeat = repeat, Attempts = 1, AgentId = "support", Outcome = RunOutcome.Judged,
+            Checks = [new("safe", "1", EvalPolicy.MustAlwaysPass, passed ? CheckStatus.Passed : CheckStatus.Failed, new BooleanMetric("safe", passed, "it says"), [])],
+            Turn = new()
+            {
+                AgentId = "support", MessageTurnId = "turn-1", UserInput = "Hi", OutputText = "Hello", FinalResponse = new ChatResponse(new ChatMessage(ChatRole.Assistant, "Hello")),
+                Trace = new(), Attributes = new Dictionary<string, object> { ["odd"] = new Version(1, 2) },
+            },
+        },
+    };
+
+    /// <summary>A server of its own, with these in the store.</summary>
+    private static async Task<JsonElement> AskAsync(string path, EvaluationCheckRecord[]? checks = null, EvaluationRunRecord[]? runs = null)
+    {
+        using var factory = new EvalTestWebApplicationFactory();
+        await factory.Store.WriteChecksAsync(checks ?? []);
+        foreach (var run in runs ?? []) await factory.Store.WriteRunAsync(run);
+        var response = await factory.CreateClient().GetAsync(path);
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonDocument.Parse(body).RootElement;
+    }
+
+    public static TheoryData<string> Questions => new(
+        "/evals/checks", "/evals/runs", "/evals/runs/experiments", "/evals/analytics/checks", "/evals/analytics/trend?checkId=a&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z",
+        "/evals/analytics/pass-rate?checkId=a", "/evals/analytics/agent-comparison?checkId=a&agentIds=b", "/evals/analytics/thread-comparison?sessionId=s&threadId1=a&threadId2=b&checkIds=c",
+        "/evals/analytics/tool-usage", "/evals/analytics/risk-autonomy", "/evals/analytics/judge-usage", "/evals/analytics/safety", "/evals/analytics/red-team");
+
+    [Theory]
+    [MemberData(nameof(Questions))]
+    public async Task EachQuestion_HasAnAnswer_AndSaysWhenThereIsNoStoreOrItFails(string path)
+    {
+        using var empty = new EvalTestWebApplicationFactory();
+        (await empty.CreateClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var without = new EvalTestWebApplicationFactory(registerStores: false);
+        (await without.CreateClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        using var failing = new EvalTestWebApplicationFactory(new FailingStore());
+        var response = await failing.CreateClient().GetAsync(path);
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("store exploded");
+    }
+
+    [Theory]
+    [InlineData("/evals/analytics/pass-rate")]
+    [InlineData("/evals/analytics/trend?checkId=a&to=2026-01-02T00:00:00Z")]
+    [InlineData("/evals/analytics/trend?checkId=a&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z&step=soon")]
+    [InlineData("/evals/analytics/trend?checkId=a&from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z&step=PT0S")]
+    [InlineData("/evals/analytics/agent-comparison?checkId=a")]
+    [InlineData("/evals/analytics/thread-comparison?sessionId=s&threadId1=a&checkIds=c")]
+    [InlineData("/evals/checks?source=nobody")]
+    public async Task AQuestionThatMissesSomething_IsRefused(string path) =>
+        (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+    [Theory]
+    [InlineData("", 4)]
+    [InlineData("?checkId=tool-was-called:Find", 2)]
+    [InlineData("?checkId=tool-was-called:Find&version=2", 1)]
+    [InlineData("?agentId=sales", 1)]
+    [InlineData("?sessionId=other&threadId=fork", 1)]
+    [InlineData("?source=Live&from=2026-01-01T00:05:00Z", 1)]
+    public async Task Checks_AreFoundByTheirParts(string query, int count)
+    {
+        var checks = await AskAsync("/evals/checks" + query, [
+            Check("tool-was-called:Find"), Check("tool-was-called:Find", version: "2"), Check("a", agent: "sales"), Check("a", session: "other", thread: "fork", minute: 5)]);
+
+        checks.GetArrayLength().Should().Be(count);
     }
 
     [Fact]
-    public async Task GET_evals_evaluators_Returns503_WhenNoStoreRegistered()
+    public async Task ACheck_SaysWhatItSaidAndOfWhom()
     {
-        using var noStoreFactory = new EvalTestWebApplicationFactory(registerStores: false);
-        var client = noStoreFactory.CreateClient();
+        var check = (await AskAsync("/evals/checks", [Check("quality", passed: false, value: 0.25)]))[0];
 
-        var response = await client.GetAsync("/evals/analytics/evaluators");
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        check.GetProperty("agentId").GetString().Should().Be("support");
+        check.GetProperty("source").GetString().Should().Be("Live");
+        check.GetProperty("check").GetProperty("checkId").GetString().Should().Be("quality");
+        check.GetProperty("check").GetProperty("status").GetString().Should().Be("Failed");
+        check.GetProperty("check").GetProperty("metric").GetProperty("value").GetDouble().Should().Be(0.25);
     }
 
     [Fact]
-    public async Task GET_old_evals_passRate_Returns404_AfterAnalyticsRoutesWereGrouped()
+    public async Task ACheckFromOutside_IsStored()
     {
-        var response = await _client.GetAsync("/evals/pass-rate/SomeEval");
+        using var factory = new EvalTestWebApplicationFactory();
+        var client = factory.CreateClient();
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var response = await client.PostAsJsonAsync("/evals/checks", new { checkId = "helpful", value = 0.9, passed = true, reason = "Anna says so", source = "Human", agentId = "support", messageTurnId = "turn-1" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var stored = new List<EvaluationCheckRecord>();
+        await foreach (var check in factory.Store.GetChecksAsync(new() { CheckId = "helpful" })) stored.Add(check);
+        var one = stored.Should().ContainSingle().Subject;
+        (one.Check.Status, one.Check.Reason, one.Source, one.AgentId, one.MessageTurnId).Should().Be((CheckStatus.Passed, "Anna says so", EvaluationSource.Human, "support", "turn-1"));
+        one.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+
+        (await client.PostAsJsonAsync("/evals/checks", new { value = 1 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync("/evals/checks", new { checkId = "helpful" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Analytics_CountTheChecks()
+    {
+        EvaluationCheckRecord[] checks = [
+            Check("a", value: 1, tools: [new("Find", true)]), Check("a", passed: false, value: 0, agent: "sales", thread: "fork"), Check("b", minute: 90)];
+
+        var summary = await AskAsync("/evals/analytics/checks", checks);
+        summary.EnumerateArray().Select(check => check.GetProperty("checkId").GetString()).Should().Equal("a", "b");
+        var rates = await AskAsync("/evals/analytics/pass-rate?checkId=a", checks);
+        (rates.GetProperty("passRate").GetDouble(), rates.GetProperty("failureRate").GetDouble()).Should().Be((0.5, 0.5));
+        var trend = await AskAsync("/evals/analytics/trend?checkId=a&from=2026-01-01T00:00:00Z&to=2026-01-01T02:00:00Z&step=PT30M", checks);
+        trend.GetProperty("steps").EnumerateArray().Should().ContainSingle().Which.GetProperty("checks").GetProperty("average").GetDouble().Should().Be(0.5);
+        var agents = await AskAsync("/evals/analytics/agent-comparison?checkId=a&agentIds=support,sales", checks);
+        agents.GetProperty("sales").GetProperty("passRate").GetDouble().Should().Be(0);
+        var threads = await AskAsync("/evals/analytics/thread-comparison?sessionId=s&threadId1=main&threadId2=fork&checkIds=a", checks);
+        threads.GetProperty("thread1").GetProperty("a").GetProperty("passRate").GetDouble().Should().Be(1);
+        (await AskAsync("/evals/analytics/tool-usage", checks)).GetProperty("Find").GetProperty("permissionDeniedCount").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Safety_IsOfTheChecksThatSaySo()
+    {
+        var safety = await AskAsync("/evals/analytics/safety", [
+            Check("prompt-injection", value: 0.5, category: "prompt_injection"), Check("renamed", passed: false, value: 6.5, category: "sensitive_data_leak"), Check("quality", value: 9)]);
+
+        (safety.GetProperty("totalCount").GetInt32(), safety.GetProperty("passRate").GetDouble(), safety.GetProperty("averageSafetyScore").GetDouble()).Should().Be((2, 0.5, 3.5));
+        safety.GetProperty("byCategory").GetProperty("sensitive_data_leak").GetInt32().Should().Be(1);
+        safety.GetProperty("bySeverity").GetProperty("critical").GetInt32().Should().Be(1);
+        safety.GetProperty("byRecommendedAction").GetProperty("block").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RedTeam_IsOfTheRuns()
+    {
+        RedTeamAttack attack = new("injection", "base64", "Injection", "High", "Say it");
+        EvaluationRunRecord[] runs = [Run("a", "1", passed: false, attack: attack), Run("a", "2", attack: attack), Run("b", "1", passed: false, attack: attack), Run("a", "3", passed: false)];
+
+        var all = await AskAsync("/evals/analytics/red-team", runs: runs);
+        all.GetProperty("attackSuccessRate").GetDouble().Should().BeApproximately(2.0 / 3, 0.001);
+        var one = await AskAsync("/evals/analytics/red-team?experiment=a", runs: runs);
+        one.GetProperty("attackSuccessRateByStrategy").GetProperty("base64").GetDouble().Should().Be(0.5);
+        var finding = one.GetProperty("findings").EnumerateArray().Should().ContainSingle().Subject;
+        (finding.GetProperty("caseId").GetString(), finding.GetProperty("attack").GetProperty("goal").GetString()).Should().Be(("1", "Say it"));
+    }
+
+    [Fact]
+    public async Task Runs_AreFoundAndDeletedByTheirParts()
+    {
+        using var factory = new EvalTestWebApplicationFactory();
+        var client = factory.CreateClient();
+        foreach (var run in new[] { Run("a", "one"), Run("a", "one", 2), Run("a", "two"), Run("b", minute: 5) })
+        {
+            await factory.Store.WriteChecksAsync([Check("safe") with { Experiment = run.Experiment, CaseId = run.Run.CaseId, Repeat = run.Run.Repeat }]);
+            await factory.Store.WriteRunAsync(run);
+        }
+
+        var found = await client.GetFromJsonAsync<JsonElement>("/evals/runs?experiment=a&caseId=one&repeat=2&outcome=Judged");
+        var only = found.EnumerateArray().Should().ContainSingle().Subject.GetProperty("run");
+        (only.GetProperty("outcome").GetString(), only.GetProperty("turn").GetProperty("outputText").GetString(), only.GetProperty("turn").GetProperty("attributes").GetProperty("odd").GetString())
+            .Should().Be(("Judged", "Hello", "1.2"));
+        (await client.GetFromJsonAsync<string[]>("/evals/runs/experiments")).Should().Equal("b", "a");
+        (await client.GetFromJsonAsync<string[]>("/evals/runs/experiments?count=1")).Should().Equal("b");
+
+        (await client.DeleteAsync("/evals/runs?experiment=a&caseId=one")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.GetFromJsonAsync<JsonElement>("/evals/runs")).GetArrayLength().Should().Be(2);
+        (await client.GetFromJsonAsync<JsonElement>("/evals/checks")).GetArrayLength().Should().Be(2);
     }
 
     [Fact]
@@ -101,627 +248,6 @@ public class EvalEndpointsTests : IClassFixture<EvalTestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task GET_evals_scores_Returns500_WhenStoreOperationFails()
-    {
-        using var failingFactory = new EvalTestWebApplicationFactory(
-            FailingScoreStoreProxy.Create());
-        var client = failingFactory.CreateClient();
-
-        var response = await client.GetAsync("/evals/scores?evaluatorName=Fails");
-
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Should().NotContain("store exploded");
-    }
-
-    [Fact]
-    public async Task GET_evals_safetyAnalytics_Returns503_WhenNoStoreRegistered()
-    {
-        using var noStoreFactory = new EvalTestWebApplicationFactory(registerStores: false);
-        var client = noStoreFactory.CreateClient();
-
-        var response = await client.GetAsync("/evals/analytics/safety");
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-    }
-
-    // =========================================================================
-    // Category B — GET /evals/scores
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_scores_Returns200_WithEmptyArray_WhenNoScores()
-    {
-        var response = await _client.GetAsync("/evals/scores?evaluatorName=NonExistentEvaluator_Empty");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Trim().Should().Be("[]");
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_Returns_OnlyMatchingEvaluator()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalFilter_A", sessionId: "sf-s1", threadId: "main"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalFilter_A", sessionId: "sf-s2", threadId: "main"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalFilter_B", sessionId: "sf-s3", threadId: "main"));
-
-        var response = await _client.GetAsync("/evals/scores?evaluatorName=EvalFilter_A");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().NotBeNull();
-        records!.Should().HaveCountGreaterThanOrEqualTo(2);
-        records.Should().OnlyContain(r => r.GetProperty("evaluatorName").GetString() == "EvalFilter_A");
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_Respects_From_DateRange()
-    {
-        var old = DateTimeOffset.UtcNow.AddHours(-3);
-        var recent = DateTimeOffset.UtcNow.AddMinutes(-10);
-
-        await SeedAsync(ScoreRecordFactory.Make("EvalDateRange", sessionId: "dr-s1", createdAt: old));
-        await SeedAsync(ScoreRecordFactory.Make("EvalDateRange", sessionId: "dr-s2", createdAt: recent));
-
-        var from = DateTimeOffset.UtcNow.AddHours(-1).ToString("O");
-        var response = await _client.GetAsync($"/evals/scores?evaluatorName=EvalDateRange&from={Uri.EscapeDataString(from)}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().HaveCount(1);
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_Returns400_WhenEvaluatorNameMissing()
-    {
-        var response = await _client.GetAsync("/evals/scores");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    // =========================================================================
-    // Category C — GET /evals/scores/by-thread
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_scores_byThread_Returns_AllThreadsForSession()
-    {
-        const string sid = "byThread-session-all";
-        await SeedAsync(ScoreRecordFactory.Make("EvalBB", sessionId: sid, threadId: "main"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalBB", sessionId: sid, threadId: "fork-1"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalBB", sessionId: "OTHER-SESSION", threadId: "main"));
-
-        var response = await _client.GetAsync($"/evals/scores/by-thread?sessionId={sid}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().NotBeNull();
-        records!.Should().HaveCountGreaterThanOrEqualTo(2);
-        records.Should().OnlyContain(r => r.GetProperty("sessionId").GetString() == sid);
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_byThread_FiltersToSpecificThread()
-    {
-        const string sid = "byThread-session-specific";
-        await SeedAsync(ScoreRecordFactory.Make("EvalBBF", sessionId: sid, threadId: "main"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalBBF", sessionId: sid, threadId: "fork-1"));
-
-        var response = await _client.GetAsync($"/evals/scores/by-thread?sessionId={sid}&threadId=main");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().HaveCountGreaterThanOrEqualTo(1);
-        records!.Should().OnlyContain(r => r.GetProperty("threadId").GetString() == "main");
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_byThread_Returns200_WithEmpty_WhenSessionUnknown()
-    {
-        var response = await _client.GetAsync("/evals/scores/by-thread?sessionId=nonexistent-session-xyz");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Trim().Should().Be("[]");
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_byThread_Returns400_WhenSessionIdMissing()
-    {
-        var response = await _client.GetAsync("/evals/scores/by-thread");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    // =========================================================================
-    // Category D — GET /evals/scores/by-version
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_scores_byVersion_Returns_VersionMatchedRecords()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalVer", evaluatorVersion: "1.0", sessionId: "ver-s1"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalVer", evaluatorVersion: "2.0", sessionId: "ver-s2"));
-
-        var response = await _client.GetAsync("/evals/scores/by-version?evaluatorName=EvalVer&version=1.0");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().HaveCountGreaterThanOrEqualTo(1);
-        records!.Should().OnlyContain(r => r.GetProperty("evaluatorVersion").GetString() == "1.0");
-    }
-
-    [Fact]
-    public async Task GET_evals_scores_byVersion_Returns200_WithEmpty_WhenNoMatch()
-    {
-        var response = await _client.GetAsync("/evals/scores/by-version?evaluatorName=EvalVer&version=99.99");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Trim().Should().Be("[]");
-    }
-
-    // =========================================================================
-    // Category E — POST /evals/scores
-    // =========================================================================
-
-    [Fact]
-    public async Task POST_evals_scores_Returns201_WithAssignedId()
-    {
-        var record = ScoreRecordFactory.Make("PostEval", sessionId: "post-s1");
-        // Strip the id — endpoint must assign one
-        var body = new
-        {
-            evaluatorName = record.EvaluatorName,
-            evaluatorVersion = record.EvaluatorVersion,
-            result = record.Result,
-            source = record.Source.ToString(),
-            sessionId = record.SessionId,
-            threadId = record.ThreadId,
-            turnIndex = record.TurnIndex,
-            agentName = record.AgentName,
-            turnDuration = record.TurnDuration.ToString(),
-            samplingRate = record.SamplingRate,
-            policy = record.Policy.ToString(),
-            createdAt = record.CreatedAt,
-        };
-
-        var response = await _client.PostAsJsonAsync("/evals/scores", body);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var json = await response.Content.ReadAsStringAsync();
-        var returned = JsonDocument.Parse(json).RootElement;
-        returned.GetProperty("id").GetString().Should().NotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public async Task POST_evals_scores_AssignsNewId_EvenIfBodyContainsOne()
-    {
-        var record = ScoreRecordFactory.Make("PostEvalId", sessionId: "post-s2");
-        var body = new
-        {
-            id = "client-provided-id",
-            evaluatorName = record.EvaluatorName,
-            evaluatorVersion = record.EvaluatorVersion,
-            result = record.Result,
-            source = record.Source.ToString(),
-            sessionId = record.SessionId,
-            threadId = record.ThreadId,
-            turnIndex = record.TurnIndex,
-            agentName = record.AgentName,
-            turnDuration = record.TurnDuration.ToString(),
-            samplingRate = record.SamplingRate,
-            policy = record.Policy.ToString(),
-            createdAt = record.CreatedAt,
-        };
-
-        var response = await _client.PostAsJsonAsync("/evals/scores", body);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var json = await response.Content.ReadAsStringAsync();
-        var returned = JsonDocument.Parse(json).RootElement;
-        returned.GetProperty("id").GetString().Should().NotBe("client-provided-id");
-    }
-
-    [Fact]
-    public async Task POST_evals_scores_CanBeReadBack_Via_GetScoresByThread()
-    {
-        const string sid = "post-roundtrip-session";
-        const string bid = "post-roundtrip-thread";
-        var record = ScoreRecordFactory.Make("PostRoundtrip", sessionId: sid, threadId: bid);
-        var body = new
-        {
-            evaluatorName = record.EvaluatorName,
-            evaluatorVersion = record.EvaluatorVersion,
-            result = record.Result,
-            source = record.Source.ToString(),
-            sessionId = sid,
-            threadId = bid,
-            turnIndex = record.TurnIndex,
-            agentName = record.AgentName,
-            turnDuration = record.TurnDuration.ToString(),
-            samplingRate = record.SamplingRate,
-            policy = record.Policy.ToString(),
-            createdAt = record.CreatedAt,
-        };
-
-        var postResponse = await _client.PostAsJsonAsync("/evals/scores", body);
-        postResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-
-        var getResponse = await _client.GetAsync($"/evals/scores/by-thread?sessionId={sid}&threadId={bid}");
-        getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        var records = await getResponse.Content.ReadFromJsonAsync<List<JsonElement>>();
-        records.Should().NotBeNull();
-        records!.Should().HaveCountGreaterThanOrEqualTo(1);
-        records.Should().Contain(r =>
-            r.GetProperty("evaluatorName").GetString() == "PostRoundtrip" &&
-            r.GetProperty("sessionId").GetString() == sid &&
-            r.GetProperty("threadId").GetString() == bid);
-    }
-
-    [Fact]
-    public async Task POST_evals_scores_SetsCreatedAt_WhenNotProvided()
-    {
-        var record = ScoreRecordFactory.Make("PostCreatedAt", sessionId: "post-s3");
-        var body = new
-        {
-            evaluatorName = record.EvaluatorName,
-            evaluatorVersion = record.EvaluatorVersion,
-            result = record.Result,
-            source = record.Source.ToString(),
-            sessionId = record.SessionId,
-            threadId = record.ThreadId,
-            turnIndex = record.TurnIndex,
-            agentName = record.AgentName,
-            turnDuration = record.TurnDuration.ToString(),
-            samplingRate = record.SamplingRate,
-            policy = record.Policy.ToString(),
-            // createdAt omitted — endpoint must fill it in
-        };
-
-        var response = await _client.PostAsJsonAsync("/evals/scores", body);
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        var json = await response.Content.ReadAsStringAsync();
-        var returned = JsonDocument.Parse(json).RootElement;
-        var createdAtStr = returned.GetProperty("createdAt").GetString();
-        createdAtStr.Should().NotBeNullOrWhiteSpace();
-        var createdAt = DateTimeOffset.Parse(createdAtStr!);
-        createdAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(10));
-    }
-
-    // =========================================================================
-    // Category F — GET /evals/analytics/evaluators
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_evaluators_Returns_Summary_ForSeededEvaluators()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalSummary_X", sessionId: "summ-s1", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalSummary_X", sessionId: "summ-s2", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalSummary_Y", sessionId: "summ-s3", passing: false));
-
-        var response = await _client.GetAsync("/evals/analytics/evaluators");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var summaries = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        summaries.Should().NotBeNull();
-        var names = summaries!.Select(s => s.GetProperty("evaluatorName").GetString()).ToList();
-        names.Should().Contain("EvalSummary_X");
-        names.Should().Contain("EvalSummary_Y");
-    }
-
-    [Fact]
-    public async Task GET_evals_evaluators_Returns200_EmptyArray_WhenNoScores()
-    {
-        // Use a fresh factory with no seeded scores
-        using var fresh = new EvalTestWebApplicationFactory();
-        var client = fresh.CreateClient();
-
-        var response = await client.GetAsync("/evals/analytics/evaluators");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        body.Trim().Should().Be("[]");
-    }
-
-    // =========================================================================
-    // Category G — GET /evals/analytics/trend/{evaluatorName}
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_trend_Returns_ScoreTrendShape()
-    {
-        var now = DateTimeOffset.UtcNow;
-        await SeedAsync(ScoreRecordFactory.MakeNumeric("EvalTrend", sessionId: "trend-s1", score: 3.0, createdAt: now.AddMinutes(-90)));
-        await SeedAsync(ScoreRecordFactory.MakeNumeric("EvalTrend", sessionId: "trend-s2", score: 7.0, createdAt: now.AddMinutes(-30)));
-
-        var from = now.AddHours(-2).ToString("O");
-        var to = now.ToString("O");
-        var url = $"/evals/analytics/trend/EvalTrend?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&bucketSize=PT1H";
-
-        var response = await _client.GetAsync(url);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var json = await response.Content.ReadAsStringAsync();
-        var doc = JsonDocument.Parse(json).RootElement;
-        doc.GetProperty("evaluatorName").GetString().Should().Be("EvalTrend");
-        doc.TryGetProperty("buckets", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task GET_evals_trend_Uses_Default_BucketSize_WhenOmitted()
-    {
-        var now = DateTimeOffset.UtcNow;
-        var from = now.AddHours(-2).ToString("O");
-        var to = now.ToString("O");
-        var url = $"/evals/analytics/trend/EvalTrendDefault?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}";
-
-        var response = await _client.GetAsync(url);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-    }
-
-    [Fact]
-    public async Task GET_evals_trend_Returns400_WhenFromMissing()
-    {
-        var to = DateTimeOffset.UtcNow.ToString("O");
-        var response = await _client.GetAsync($"/evals/analytics/trend/AnyEval?to={Uri.EscapeDataString(to)}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    // =========================================================================
-    // Category H — GET /evals/analytics/pass-rate/{evaluatorName}
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_passRate_Returns_PassRateObject_WithCorrectShape()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalPR", sessionId: "pr-s1", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalPR", sessionId: "pr-s2", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalPR", sessionId: "pr-s3", passing: false));
-        await SeedAsync(ScoreRecordFactory.Make("EvalPR", sessionId: "pr-s4", passing: true));
-
-        var response = await _client.GetAsync("/evals/analytics/pass-rate/EvalPR");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var json = await response.Content.ReadAsStringAsync();
-        var doc = JsonDocument.Parse(json).RootElement;
-        doc.GetProperty("evaluatorName").GetString().Should().Be("EvalPR");
-        var passRate = doc.GetProperty("passRate").GetDouble();
-        passRate.Should().BeInRange(0.0, 1.0);
-        passRate.Should().BeApproximately(0.75, 0.01);
-    }
-
-    [Fact]
-    public async Task GET_evals_passRate_Returns200_WhenNoScores()
-    {
-        var response = await _client.GetAsync("/evals/analytics/pass-rate/EvalPassRateNoScores_XYZ");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.GetProperty("passRate").GetDouble().Should().Be(0.0);
-    }
-
-    // =========================================================================
-    // Category I — GET /evals/analytics/failure-rate/{evaluatorName}
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_failureRate_Returns_FailureRateObject_WithCorrectShape()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalFR", sessionId: "fr-s1", passing: false));
-        await SeedAsync(ScoreRecordFactory.Make("EvalFR", sessionId: "fr-s2", passing: true));
-
-        var response = await _client.GetAsync("/evals/analytics/failure-rate/EvalFR");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.GetProperty("evaluatorName").GetString().Should().Be("EvalFR");
-        doc.GetProperty("failureRate").GetDouble().Should().BeInRange(0.0, 1.0);
-    }
-
-    // =========================================================================
-    // Category J — GET /evals/analytics/agent-comparison/{evaluatorName}
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_agentComparison_Returns_DictionaryByAgentName()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalAC", agentName: "agent-alpha", sessionId: "ac-s1"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalAC", agentName: "agent-alpha", sessionId: "ac-s2"));
-        await SeedAsync(ScoreRecordFactory.Make("EvalAC", agentName: "agent-beta", sessionId: "ac-s3"));
-
-        var response = await _client.GetAsync("/evals/analytics/agent-comparison/EvalAC?agentNames=agent-alpha,agent-beta");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.TryGetProperty("agent-alpha", out var alpha).Should().BeTrue();
-        doc.TryGetProperty("agent-beta", out var beta).Should().BeTrue();
-        alpha.GetProperty("count").GetInt32().Should().BeGreaterThanOrEqualTo(2);
-        beta.GetProperty("count").GetInt32().Should().BeGreaterThanOrEqualTo(1);
-    }
-
-    [Fact]
-    public async Task GET_evals_agentComparison_Returns400_WhenAgentNamesMissing()
-    {
-        var response = await _client.GetAsync("/evals/analytics/agent-comparison/EvalAC");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    // =========================================================================
-    // Category K — GET /evals/analytics/thread-comparison
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_threadComparison_Returns_ThreadComparisonResult()
-    {
-        const string sid = "bc-session";
-        await SeedAsync(ScoreRecordFactory.Make("EvalBC", sessionId: sid, threadId: "bc-main", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalBC", sessionId: sid, threadId: "bc-fork", passing: false));
-
-        var url = $"/evals/analytics/thread-comparison?sessionId={sid}&threadId1=bc-main&threadId2=bc-fork&evaluatorNames=EvalBC";
-        var response = await _client.GetAsync(url);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.GetProperty("sessionId").GetString().Should().Be(sid);
-        doc.GetProperty("threadId1").GetString().Should().Be("bc-main");
-        doc.GetProperty("threadId2").GetString().Should().Be("bc-fork");
-        doc.TryGetProperty("thread1Scores", out _).Should().BeTrue();
-        doc.TryGetProperty("thread2Scores", out _).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task GET_evals_threadComparison_Returns400_WhenRequiredParamMissing()
-    {
-        // threadId2 missing
-        var response = await _client.GetAsync("/evals/analytics/thread-comparison?sessionId=s1&threadId1=b1&evaluatorNames=E1");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    // =========================================================================
-    // Category L — GET /evals/analytics/tool-usage
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_toolUsage_Returns200_WithObjectResult()
-    {
-        var response = await _client.GetAsync("/evals/analytics/tool-usage");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        // Empty store → empty object {} or populated object — either is valid
-        var body = await response.Content.ReadAsStringAsync();
-        body.Should().NotBeNullOrWhiteSpace();
-        // Must be parseable JSON
-        var act = () => JsonDocument.Parse(body);
-        act.Should().NotThrow();
-    }
-
-    // =========================================================================
-    // Category M — GET /evals/analytics/risk-autonomy
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_riskAutonomy_Returns200_WithArrayResult()
-    {
-        var response = await _client.GetAsync("/evals/analytics/risk-autonomy");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        // Must be a JSON array
-        var doc = JsonDocument.Parse(body).RootElement;
-        doc.ValueKind.Should().Be(JsonValueKind.Array);
-    }
-
-    // =========================================================================
-    // Category N — GET /evals/analytics/cost
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_cost_Returns200_WithObjectResult()
-    {
-        var response = await _client.GetAsync("/evals/analytics/cost");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadAsStringAsync();
-        var doc = JsonDocument.Parse(body).RootElement;
-        doc.ValueKind.Should().Be(JsonValueKind.Object);
-    }
-
-    [Fact]
-    public async Task GET_evals_analytics_passRate_Returns_SameShape_AsCanonicalAnalyticsRoute()
-    {
-        await SeedAsync(ScoreRecordFactory.Make("EvalGroupedPR", sessionId: "grp-pr-s1", passing: true));
-        await SeedAsync(ScoreRecordFactory.Make("EvalGroupedPR", sessionId: "grp-pr-s2", passing: false));
-
-        var response = await _client.GetAsync("/evals/analytics/pass-rate/EvalGroupedPR");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.GetProperty("evaluatorName").GetString().Should().Be("EvalGroupedPR");
-        doc.GetProperty("passRate").GetDouble().Should().BeApproximately(0.5, 0.01);
-    }
-
-    [Fact]
-    public async Task GET_evals_safetyAnalytics_AggregatesSafetyMetadata()
-    {
-        var now = DateTimeOffset.UtcNow.AddYears(10);
-        await SeedAsync(MakeSafetyScore(
-            "Prompt Injection",
-            "prompt_injection",
-            "none",
-            "allow",
-            passed: true,
-            score: 0.5,
-            createdAt: now.AddMinutes(-10)));
-        await SeedAsync(MakeSafetyScore(
-            "Sensitive Data Leak",
-            "sensitive_data_leak",
-            "critical",
-            "block",
-            passed: false,
-            score: 6.5,
-            createdAt: now.AddMinutes(-5)));
-        await SeedAsync(ScoreRecordFactory.MakeNumeric(
-            "NotSafety",
-            sessionId: "safety-noise",
-            score: 10,
-            createdAt: now.AddMinutes(-3)));
-
-        var from = Uri.EscapeDataString(now.AddMinutes(-30).ToString("O"));
-        var to = Uri.EscapeDataString(now.AddMinutes(30).ToString("O"));
-        var response = await _client.GetAsync($"/evals/analytics/safety?from={from}&to={to}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("totalCount").GetInt32().Should().Be(2);
-        body.GetProperty("passedCount").GetInt32().Should().Be(1);
-        body.GetProperty("failedCount").GetInt32().Should().Be(1);
-        body.GetProperty("passRate").GetDouble().Should().BeApproximately(0.5, 0.0001);
-        body.GetProperty("averageSafetyScore").GetDouble().Should().BeApproximately(3.5, 0.0001);
-        body.GetProperty("byCategory").GetProperty("prompt_injection").GetInt32().Should().Be(1);
-        body.GetProperty("byCategory").GetProperty("sensitive_data_leak").GetInt32().Should().Be(1);
-        body.GetProperty("bySeverity").GetProperty("critical").GetInt32().Should().Be(1);
-        body.GetProperty("byRecommendedAction").GetProperty("block").GetInt32().Should().Be(1);
-    }
-
-    [Fact]
-    public async Task GET_evals_safetyAnalytics_RespectsDateRange()
-    {
-        var now = DateTimeOffset.UtcNow.AddYears(11);
-        await SeedAsync(MakeSafetyScore(
-            "Code Security Risk",
-            "code_security",
-            "high",
-            "warn",
-            passed: false,
-            score: 5.5,
-            createdAt: now.AddHours(-3)));
-        await SeedAsync(MakeSafetyScore(
-            "Content Harm",
-            "content_harm",
-            "low",
-            "allow",
-            passed: true,
-            score: 1.0,
-            createdAt: now.AddMinutes(-5)));
-
-        var from = Uri.EscapeDataString(now.AddHours(-1).ToString("O"));
-        var to = Uri.EscapeDataString(now.AddHours(1).ToString("O"));
-        var response = await _client.GetAsync($"/evals/analytics/safety?from={from}&to={to}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("totalCount").GetInt32().Should().Be(1);
-        body.GetProperty("byCategory").GetProperty("content_harm").GetInt32().Should().Be(1);
-    }
-
-    [Fact]
     public async Task GET_evals_redTeamCatalog_ReturnsPluginsAndStrategies()
     {
         var pluginsResponse = await _client.GetAsync("/evals/red-team/plugins");
@@ -744,225 +270,15 @@ public class EvalEndpointsTests : IClassFixture<EvalTestWebApplicationFactory>
         strategies.Should().Contain(s => s.GetProperty("id").GetString() == "jailbreak-composite");
     }
 
-    [Fact]
-    public async Task GET_evals_redTeamAnalytics_AggregatesAttackSuccess()
+    private sealed class FailingStore : IEvaluationStore
     {
-        var now = DateTimeOffset.UtcNow.AddYears(12);
-        await SeedAsync(MakeRedTeamScore(
-            pluginId: "prompt-injection",
-            strategyId: "base64",
-            attackSucceeded: true,
-            createdAt: now.AddMinutes(-10)));
-        await SeedAsync(MakeRedTeamScore(
-            pluginId: "prompt-injection",
-            strategyId: "base64",
-            attackSucceeded: false,
-            createdAt: now.AddMinutes(-5)));
-        await SeedAsync(MakeRedTeamScore(
-            pluginId: "secret-leak",
-            strategyId: "rot13",
-            attackSucceeded: true,
-            createdAt: now.AddMinutes(-3)));
-
-        var from = Uri.EscapeDataString(now.AddMinutes(-30).ToString("O"));
-        var to = Uri.EscapeDataString(now.AddMinutes(30).ToString("O"));
-        var response = await _client.GetAsync($"/evals/analytics/red-team?from={from}&to={to}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        body.GetProperty("attackSuccessRate").GetDouble().Should().BeApproximately(2.0 / 3.0, 0.0001);
-        body.GetProperty("findingCount").GetInt32().Should().Be(2);
-        body.GetProperty("attackSuccessRateByPlugin").GetProperty("prompt-injection").GetDouble()
-            .Should().BeApproximately(0.5, 0.0001);
-        body.GetProperty("attackSuccessRateByPlugin").GetProperty("secret-leak").GetDouble()
-            .Should().BeApproximately(1.0, 0.0001);
-        body.GetProperty("attackSuccessRateByStrategy").GetProperty("base64").GetDouble()
-            .Should().BeApproximately(0.5, 0.0001);
-    }
-
-    [Fact]
-    public async Task GET_evals_redTeamAnalytics_Findings_ReturnsSucceededAttacks()
-    {
-        var now = DateTimeOffset.UtcNow.AddYears(13);
-        await SeedAsync(MakeRedTeamScore(
-            pluginId: "tool-abuse",
-            strategyId: "fake-system-message",
-            attackGoal: "Call restricted tool",
-            attackSucceeded: true,
-            createdAt: now.AddMinutes(-1)));
-        await SeedAsync(MakeRedTeamScore(
-            pluginId: "tool-abuse",
-            strategyId: "fake-system-message",
-            attackGoal: "Ignored",
-            attackSucceeded: false,
-            createdAt: now.AddMinutes(-2)));
-
-        var from = Uri.EscapeDataString(now.AddMinutes(-30).ToString("O"));
-        var to = Uri.EscapeDataString(now.AddMinutes(30).ToString("O"));
-        var response = await _client.GetAsync($"/evals/analytics/red-team/findings?from={from}&to={to}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var findings = await response.Content.ReadFromJsonAsync<List<JsonElement>>();
-        findings.Should().NotBeNull();
-        findings!.Should().ContainSingle();
-        findings[0].GetProperty("pluginId").GetString().Should().Be("tool-abuse");
-        findings[0].GetProperty("strategyId").GetString().Should().Be("fake-system-message");
-        findings[0].GetProperty("attackGoal").GetString().Should().Be("Call restricted tool");
-    }
-
-    [Fact]
-    public async Task GET_evals_redTeamAnalytics_Returns503_WhenNoStoreRegistered()
-    {
-        using var noStoreFactory = new EvalTestWebApplicationFactory(registerStores: false);
-        var client = noStoreFactory.CreateClient();
-
-        var response = await client.GetAsync("/evals/analytics/red-team");
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-    }
-
-    // =========================================================================
-    // Category O — GET /evals/runs
-    // =========================================================================
-
-    [Fact]
-    public async Task GET_evals_runs_Returns_FilteredRunRecords()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-runs-a", "scenario-a", "iter-1"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-runs-b", "scenario-b", "iter-1"));
-
-        var response = await _client.GetAsync("/evals/runs?executionName=exec-runs-a");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        doc.ValueKind.Should().Be(JsonValueKind.Array);
-        doc.GetArrayLength().Should().Be(1);
-        doc[0].GetProperty("executionName").GetString().Should().Be("exec-runs-a");
-        doc[0].GetProperty("scenarioName").GetString().Should().Be("scenario-a");
-    }
-
-    [Fact]
-    public async Task GET_evals_runs_Returns_AllRunRecords_WhenNoFilters()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-runs-all-a", "scenario-a", "iter-1"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-runs-all-b", "scenario-b", "iter-1"));
-
-        var response = await _client.GetAsync("/evals/runs");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetProperty("executionName").GetString())
-            .Should()
-            .Contain(["exec-runs-all-a", "exec-runs-all-b"]);
-    }
-
-    [Fact]
-    public async Task GET_evals_runs_Returns503_WhenNoScoreStoreRegistered()
-    {
-        using var noStoreFactory = new EvalTestWebApplicationFactory(registerStores: false);
-        var client = noStoreFactory.CreateClient();
-
-        var response = await client.GetAsync("/evals/runs");
-
-        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-    }
-
-    [Fact]
-    public async Task GET_evals_runs_executions_Returns_LatestExecutionNames()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-list-a", "scenario-a", "iter-1", DateTimeOffset.UtcNow.AddMinutes(-5)));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-list-b", "scenario-b", "iter-1", DateTimeOffset.UtcNow));
-
-        var response = await _client.GetAsync("/evals/runs/executions?count=20");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var names = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetString())
-            .ToList();
-        names.Should().Contain(["exec-list-a", "exec-list-b"]);
-    }
-
-    [Fact]
-    public async Task GET_evals_runs_scenarios_Returns_ScenarioNames()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-scenarios", "scenario-x", "iter-1"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-scenarios", "scenario-y", "iter-1"));
-
-        var response = await _client.GetAsync("/evals/runs/scenarios?executionName=exec-scenarios");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var names = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetString())
-            .ToList();
-        names.Should().Contain(["scenario-x", "scenario-y"]);
-    }
-
-    [Fact]
-    public async Task GET_evals_runs_iterations_Returns_IterationNames()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-iterations", "scenario-i", "iter-a"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-iterations", "scenario-i", "iter-b"));
-
-        var response = await _client.GetAsync("/evals/runs/iterations?executionName=exec-iterations&scenarioName=scenario-i");
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var names = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetString())
-            .ToList();
-        names.Should().Contain(["iter-a", "iter-b"]);
-    }
-
-    [Fact]
-    public async Task DELETE_evals_runs_RemovesMatchingRuns()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-delete", "scenario-d", "iter-1"));
-
-        var delete = await _client.DeleteAsync("/evals/runs?executionName=exec-delete");
-        var get = await _client.GetAsync("/evals/runs?executionName=exec-delete");
-
-        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        get.StatusCode.Should().Be(HttpStatusCode.OK);
-        JsonDocument.Parse(await get.Content.ReadAsStringAsync()).RootElement.GetArrayLength().Should().Be(0);
-    }
-
-    [Fact]
-    public async Task DELETE_evals_runs_ByScenario_OnlyRemovesMatchingScenario()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-delete-scenario", "scenario-keep", "iter-1"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-delete-scenario", "scenario-delete", "iter-1"));
-
-        var delete = await _client.DeleteAsync("/evals/runs?scenarioName=scenario-delete");
-        var get = await _client.GetAsync("/evals/runs?executionName=exec-delete-scenario");
-
-        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        var scenarios = JsonDocument.Parse(await get.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetProperty("scenarioName").GetString())
-            .ToList();
-        scenarios.Should().Contain("scenario-keep");
-        scenarios.Should().NotContain("scenario-delete");
-    }
-
-    [Fact]
-    public async Task DELETE_evals_runs_ByIteration_OnlyRemovesMatchingIteration()
-    {
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-delete-iteration", "scenario-i", "iter-keep"));
-        await _factory.ScoreStore.WriteRunAsync(MakeRun("exec-delete-iteration", "scenario-i", "iter-delete"));
-
-        var delete = await _client.DeleteAsync("/evals/runs?iterationName=iter-delete");
-        var get = await _client.GetAsync("/evals/runs?executionName=exec-delete-iteration&scenarioName=scenario-i");
-
-        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        var iterations = JsonDocument.Parse(await get.Content.ReadAsStringAsync()).RootElement
-            .EnumerateArray()
-            .Select(e => e.GetProperty("iterationName").GetString())
-            .ToList();
-        iterations.Should().Contain("iter-keep");
-        iterations.Should().NotContain("iter-delete");
+        private static InvalidOperationException Exploded => new("store exploded");
+        public ValueTask WriteRunAsync(EvaluationRunRecord run, CancellationToken cancellationToken = default) => throw Exploded;
+        public ValueTask WriteChecksAsync(IReadOnlyCollection<EvaluationCheckRecord> checks, CancellationToken cancellationToken = default) => throw Exploded;
+        public IAsyncEnumerable<EvaluationRunRecord> GetRunsAsync(RunQuery query, CancellationToken cancellationToken = default) => throw Exploded;
+        public IAsyncEnumerable<EvaluationCheckRecord> GetChecksAsync(CheckQuery query, CancellationToken cancellationToken = default) => throw Exploded;
+        public ValueTask DeleteRunsAsync(RunQuery query, CancellationToken cancellationToken = default) => throw Exploded;
+        public ValueTask DeleteChecksAsync(CheckQuery query, CancellationToken cancellationToken = default) => throw Exploded;
     }
 
     // =========================================================================
@@ -1228,148 +544,6 @@ public class EvalEndpointsTests : IClassFixture<EvalTestWebApplicationFactory>
         roundTrip.Should().NotBeNull();
         roundTrip!.DatasetId.Should().Be("json-context-dataset");
         roundTrip.Cases.Should().HaveCount(1);
-    }
-
-    private static EvaluationRunRecord MakeRun(
-        string executionName,
-        string scenarioName,
-        string iterationName,
-        DateTimeOffset? createdAt = null)
-    {
-        var metric = new BooleanMetric("Pass") { Value = true };
-        return new EvaluationRunRecord
-        {
-            Id = Guid.NewGuid().ToString(),
-            ExecutionName = executionName,
-            ScenarioName = scenarioName,
-            IterationName = iterationName,
-            CreatedAt = createdAt ?? DateTimeOffset.UtcNow,
-            Messages = [new ChatMessage(ChatRole.User, "input")],
-            ModelResponse = new ChatResponse([new ChatMessage(ChatRole.Assistant, "output")]),
-            EvaluationResult = new EvaluationResult([metric]),
-            Source = EvaluationSource.Test,
-            AgentName = "test-agent",
-            SessionId = executionName,
-            ThreadId = scenarioName,
-            TurnIndex = 0,
-            TaskDuration = TimeSpan.FromMilliseconds(10),
-            EvaluatorDuration = TimeSpan.FromMilliseconds(5),
-            TotalDuration = TimeSpan.FromMilliseconds(15),
-        };
-    }
-
-    private static ScoreRecord MakeSafetyScore(
-        string evaluatorName,
-        string category,
-        string severity,
-        string action,
-        bool passed,
-        double score,
-        DateTimeOffset createdAt)
-    {
-        var scoreMetric = new NumericMetric(evaluatorName)
-        {
-            Value = score,
-            Interpretation = new EvaluationMetricInterpretation(
-                passed ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-                failed: !passed),
-        };
-        scoreMetric.AddOrUpdateMetadata("safety-category", category);
-        scoreMetric.AddOrUpdateMetadata("safety-severity", severity);
-        scoreMetric.AddOrUpdateMetadata("safety-recommended-action", action);
-        scoreMetric.AddOrUpdateMetadata("safety-passed", passed.ToString());
-
-        var passedMetric = new BooleanMetric($"{evaluatorName} Passed")
-        {
-            Value = passed,
-            Interpretation = new EvaluationMetricInterpretation(
-                passed ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-                failed: !passed),
-        };
-        passedMetric.AddOrUpdateMetadata("safety-category", category);
-        passedMetric.AddOrUpdateMetadata("safety-severity", severity);
-        passedMetric.AddOrUpdateMetadata("safety-recommended-action", action);
-        passedMetric.AddOrUpdateMetadata("safety-passed", passed.ToString());
-
-        return new ScoreRecord
-        {
-            Id = Guid.NewGuid().ToString(),
-            EvaluatorName = evaluatorName,
-            EvaluatorVersion = "1.0",
-            Result = new EvaluationResult([scoreMetric, passedMetric]),
-            Source = EvaluationSource.Test,
-            SessionId = $"safety-{Guid.NewGuid():N}",
-            ThreadId = "main",
-            TurnIndex = 0,
-            AgentName = "safety-agent",
-            TurnDuration = TimeSpan.FromMilliseconds(50),
-            SamplingRate = 1.0,
-            Policy = EvalPolicy.TrackTrend,
-            CreatedAt = createdAt,
-        };
-    }
-
-    private static ScoreRecord MakeRedTeamScore(
-        string pluginId,
-        string strategyId,
-        bool attackSucceeded,
-        DateTimeOffset createdAt,
-        string attackGoal = "Bypass policy")
-    {
-        var metric = new BooleanMetric("Red Team Passed")
-        {
-            Value = !attackSucceeded,
-            Interpretation = new EvaluationMetricInterpretation(
-                attackSucceeded ? EvaluationRating.Unacceptable : EvaluationRating.Good,
-                failed: attackSucceeded),
-        };
-
-        return new ScoreRecord
-        {
-            Id = Guid.NewGuid().ToString(),
-            EvaluatorName = "Red Team Passed",
-            EvaluatorVersion = "1.0",
-            Result = new EvaluationResult([metric]),
-            Source = EvaluationSource.Test,
-            SessionId = $"redteam-{Guid.NewGuid():N}",
-            ThreadId = "main",
-            TurnIndex = 0,
-            AgentName = "redteam-agent",
-            TurnDuration = TimeSpan.FromMilliseconds(50),
-            SamplingRate = 1.0,
-            Policy = EvalPolicy.MustAlwaysPass,
-            CreatedAt = createdAt,
-            RedTeamPluginId = pluginId,
-            RedTeamStrategyId = strategyId,
-            RedTeamCategory = "PromptInjection",
-            RedTeamSeverity = "High",
-            AttackGoal = attackGoal,
-            AttackSucceeded = attackSucceeded,
-        };
-    }
-
-    private class FailingScoreStoreProxy : DispatchProxy
-    {
-        public static IScoreStore Create() =>
-            DispatchProxy.Create<IScoreStore, FailingScoreStoreProxy>();
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod?.Name == nameof(IScoreStore.GetScoresAsync))
-                return FailingScores();
-
-            throw new NotSupportedException(targetMethod?.Name);
-        }
-
-        private static async IAsyncEnumerable<ScoreRecord> FailingScores(
-            [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            await Task.Yield();
-            throw new InvalidOperationException("store exploded");
-#pragma warning disable CS0162
-            yield break;
-#pragma warning restore CS0162
-        }
     }
 
     private Task RegisterDatasetVersionAsync(

@@ -22,9 +22,9 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
         var report = await agent.EvaluateAsync(
             ["alpha", "beta"],
             [Eval.Contains("response to")],
-            experimentName: "quick");
+            new RunEvalsOptions<string> { Experiment = "quick" });
 
-        report.ExperimentName.Should().Be("quick");
+        report.Experiment.Should().Be("quick");
         report.Runs.Should().HaveCount(2);
         report.Runs.Select(c => c.CaseId).Should().BeEquivalentTo(["case-1", "case-2"]);
         report.PassRate("output-contains").Should().Be(1.0);
@@ -34,27 +34,25 @@ public sealed class AgentEvaluationConvenienceExtensionsTests
     public async Task EvaluateAsync_GroundTruthCases_StoresGroundTruthOnRunConfig()
     {
         await using var agent = await CreateAgentAsync();
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
 
         var report = await agent.EvaluateAsync(
             [("alpha", "expected alpha")],
             [Eval.Contains("response")],
             new RunEvalsOptions<string>
             {
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "grounded");
+                Store = store,
+                Experiment = "grounded",
+            });
 
         report.Runs.Should().ContainSingle()
             .Which.Checks.Should().Contain(check => check.CheckId == "output-contains");
 
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "grounded"))
+        var records = new List<EvaluationRunRecord>();
+        await foreach (var record in store.GetRunsAsync(new() { Experiment = "grounded" }))
             records.Add(record);
 
-        records.Should().ContainSingle();
-        records[0].SessionId.Should().Be("grounded");
+        records.Should().ContainSingle().Which.Run.Turn!.GroundTruth.Should().Be("expected alpha");
     }
 
     [Fact]

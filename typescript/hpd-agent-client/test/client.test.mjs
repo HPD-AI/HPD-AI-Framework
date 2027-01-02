@@ -382,6 +382,10 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
       if (url.pathname.endsWith('/executions')) return Response.json([]);
       if (url.pathname.endsWith('/context-usage')) return Response.json({ inputTokenCount: 1 });
       if (url.pathname === '/evals/evaluators/catalog') return Response.json([]);
+      if (url.pathname === '/evals/analytics/agent-comparison') {
+        assert.equal(url.searchParams.get('agentIds'), 'support,sales');
+        return Response.json({});
+      }
       if (url.pathname === '/agents') {
         return Response.json([
           { id: 'helper', source: 'Code', config: { name: 'Helper' }, processLocal: [], owner: 'runtime', isDefault: false, isEditable: false },
@@ -403,6 +407,7 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
   await thread.contextUsage();
   await thread.withAgent('helper').executions.list();
   await client.evaluations.catalog();
+  await client.evaluations.compareAgents('tool-was-called:find', ['support', 'sales']);
 
   assert.deepEqual(paths, [
     '/sessions/s',
@@ -417,6 +422,7 @@ test('resource facades preserve agent, thread, content, execution, and evaluatio
     '/sessions/s/threads/main/context-usage',
     '/sessions/s/threads/main/executions',
     '/evals/evaluators/catalog',
+    '/evals/analytics/agent-comparison',
   ]);
 });
 

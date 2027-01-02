@@ -158,11 +158,16 @@ internal sealed class FakeSessionStore : ISessionStore
 
     public HPD.Agent.Serialization.AgentEventCodec EventCodec => _inner.EventCodec;
 
-    public void AddThread(string sessionId, Thread thread)
+    /// <param name="agentId">Who answered each turn; null for a thread that does not say.</param>
+    public void AddThread(string sessionId, Thread thread, string? agentId = "agent")
     {
         if (_inner.LoadSessionAsync(sessionId).GetAwaiter().GetResult() is null)
             _inner.SaveSessionAsync(new Session(sessionId)).GetAwaiter().GetResult();
         _inner.SaveInitialThreadAsync(sessionId, thread).GetAwaiter().GetResult();
+        if (agentId is null) return;
+        var turns = thread.Messages.Select(static message => message.AdditionalProperties?[MessageTurnIdProperty.Key] as string).OfType<string>().Distinct();
+        foreach (var turn in turns)
+            _inner.AppendThreadEventsAsync(new ThreadKey(sessionId, thread.Id), [new MessageTurnStartedEvent(turn, agentId, "The agent")]).AsTask().GetAwaiter().GetResult();
     }
 
     public Task<Session?> LoadSessionAsync(string sessionId, CancellationToken ct = default) => _inner.LoadSessionAsync(sessionId, ct);
@@ -224,8 +229,16 @@ internal sealed class ThreadBuilder
         return this;
     }
 
+    /// <summary>Stamps the messages as an agent does: each message of the user begins a turn.</summary>
     public Thread Build()
     {
+        var turn = 0;
+        foreach (var message in _messages)
+        {
+            if (message.Role == ChatRole.User) turn++;
+            MessageTurnIdProperty.StampIfAbsent(message, $"turn-{turn}");
+        }
+
         // Use internal Thread(sessionId, threadId) constructor (accessible via InternalsVisibleTo)
         var thread = new Thread(_sessionId, _threadId);
         thread.Messages.AddRange(_messages);

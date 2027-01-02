@@ -287,10 +287,14 @@ internal sealed class EvalTurnCapture
             TimeSpan duration,
             MessageTurnUsageSummary? terminalUsage) => new()
         {
+            AgentId = source.AgentId,
             AgentName = source.AgentName,
             SessionId = source.SessionId,
             ThreadId = source.ThreadId,
-            TurnIndex = source.TurnIndex,
+            MessageTurnId = source.MessageTurnId,
+            Experiment = source.Experiment,
+            CaseId = source.CaseId,
+            Repeat = source.Repeat,
             UserInput = source.UserInput,
             UserInputMessages = source.UserInputMessages.Select(CloneMessage).ToArray(),
             RuntimeContextMessages = source.RuntimeContextMessages.Select(CloneMessage).ToArray(),

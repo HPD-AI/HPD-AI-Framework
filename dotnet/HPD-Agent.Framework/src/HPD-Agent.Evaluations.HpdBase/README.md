@@ -1,6 +1,6 @@
 # HPD-Agent.Evaluations.HpdBase
 
-Durable HPD Base-backed score, run, dataset, history, and analytics storage for
+Durable HPD Base-backed check, run, dataset, history, and analytics storage for
 HPD Agent evaluations.
 
 This package targets `net10.0`, matching the current HPD Base target.
@@ -21,11 +21,13 @@ services.AddHpdBaseDatasetStore(options =>
         MyJsonContext.Default.MyInput)));
 ```
 
-The adapter stores the complete `ScoreRecord` and `EvaluationRunRecord` payload
-plus indexed provenance used by direct queries. The initial analytics
-implementation loads a bounded score snapshot and reuses the validated
-in-memory analytics behavior; relational query optimization can be added
-without changing the public storage contract.
+The store keeps each `EvaluationCheckRecord` and `EvaluationRunRecord` whole, with
+what is asked for most in fields of its own. `EvaluationAnalytics` counts over what
+it finds.
+
+Scores of the former `HpdBaseScoreStore` are not read: they do not say which agent or which
+check they are of. Their collections, `hpd.evaluation.scores` and
+`hpd.evaluation.runs`, are left as they are.
 
 Dataset versions require an input codec because the store must reconstruct the
 generic `TInput` without reflection. Register the codec at service

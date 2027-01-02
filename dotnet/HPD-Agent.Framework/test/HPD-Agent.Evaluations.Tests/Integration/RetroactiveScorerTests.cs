@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using HPD.Agent;
 using HPD.Agent.Evaluations.Evaluators.LlmJudge;
+using HPD.Agent.Evaluations.Batch;
 using HPD.Agent.Evaluations.Integration;
 using HPD.Agent.Evaluations.Storage;
 using HPD.Agent.Evaluations.Tests.Infrastructure;
@@ -20,7 +21,7 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 /// 2. ScoreThreadAsync with one turn → one run.
 /// 3. ScoreThreadAsync with N turns → N runs.
 /// 4. Evaluator result propagates into CaseRun.Checks.
-/// 5. With IScoreStore → scores are persisted.
+/// 5. With IEvaluationStore → scores are persisted.
 /// 6. ForceRescore=false (default) → already-scored turns skipped.
 /// 7. ForceRescore=true → turns rescored regardless.
 /// 8. CompareThreadsAsync → ThreadComparisonReport with two sub-reports.
@@ -112,13 +113,13 @@ public sealed class RetroactiveScorerTests
         report.Runs.Should().BeEmpty("empty thread has no turns to score");
     }
 
-    // ── IScoreStore integration ────────────────────────────────────────────────
+    // ── IEvaluationStore integration ────────────────────────────────────────────────
 
     [Fact]
-    public async Task ScoreThread_WithScoreStore_WritesRecord()
+    public async Task ScoreThread_WithAStore_WritesRecord()
     {
         var sessionStore = new FakeSessionStore();
-        var scoreStore = new InMemoryScoreStore();
+        var scoreStore = new InMemoryEvaluationStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
             .AddUserMessage("Q")
             .AddAssistantMessage("A")
@@ -128,18 +129,19 @@ public sealed class RetroactiveScorerTests
         await RetroactiveScorer.ScoreThreadAsync(
             sessionStore, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")],
-            scoreStore: scoreStore);
+            store: scoreStore);
 
-        var records = await scoreStore.GetScoresAsync(sessionId: "sess-1").ToListAsync();
+        var records = await scoreStore.GetChecksAsync(new() { SessionId = "sess-1" }).ToListAsync();
         records.Should().ContainSingle("one turn scored → one record written");
         records[0].Source.Should().Be(EvaluationSource.Retroactive);
+        (records[0].AgentId, records[0].AgentName, records[0].MessageTurnId).Should().Be(("agent", "The agent", "turn-1"));
     }
 
     [Fact]
-    public async Task ScoreThread_WithJudgeEvaluator_WritesJudgeCallsToScoreRecord()
+    public async Task ScoreThread_WithJudgeEvaluator_WritesJudgeCallsToTheCheck()
     {
         var sessionStore = new FakeSessionStore();
-        var scoreStore = new InMemoryScoreStore();
+        var scoreStore = new InMemoryEvaluationStore();
         var judge = new FakeJudgeChatClient();
         judge.EnqueueResponse("<S0>ok</S0><S1>retro captured</S1><S2>true</S2>");
         var thread = new ThreadBuilder("sess-1", "thread-1")
@@ -154,11 +156,11 @@ public sealed class RetroactiveScorerTests
             "thread-1",
             [new AspectCriticEvaluator("passes")],
             chatConfiguration: new ChatConfiguration(judge),
-            scoreStore: scoreStore);
+            store: scoreStore);
 
-        var records = await scoreStore.GetScoresAsync(sessionId: "sess-1").ToListAsync();
+        var records = await scoreStore.GetChecksAsync(new() { SessionId = "sess-1" }).ToListAsync();
         var record = records.Should().ContainSingle().Which;
-        var call = record.JudgeCalls.Should().ContainSingle().Which;
+        var call = record.Check.JudgeCalls.Should().ContainSingle().Which;
         call.EvaluatorName.Should().Be(nameof(AspectCriticEvaluator));
         call.Succeeded.Should().BeTrue();
         call.Response!.Text.Should().Contain("<S2>true</S2>");
@@ -168,7 +170,7 @@ public sealed class RetroactiveScorerTests
     public async Task ScoreThread_ForceRescore_False_SkipsAlreadyScoredTurns()
     {
         var sessionStore = new FakeSessionStore();
-        var scoreStore = new InMemoryScoreStore();
+        var scoreStore = new InMemoryEvaluationStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
             .AddUserMessage("Q")
             .AddAssistantMessage("A")
@@ -179,17 +181,17 @@ public sealed class RetroactiveScorerTests
         await RetroactiveScorer.ScoreThreadAsync(
             sessionStore, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")],
-            scoreStore: scoreStore,
+            store: scoreStore,
             options: new RetroactiveScorerOptions { ForceRescore = false });
 
         // Score again with ForceRescore=false → should skip the already-scored turn
         await RetroactiveScorer.ScoreThreadAsync(
             sessionStore, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")],
-            scoreStore: scoreStore,
+            store: scoreStore,
             options: new RetroactiveScorerOptions { ForceRescore = false });
 
-        var records = await scoreStore.GetScoresAsync(sessionId: "sess-1").ToListAsync();
+        var records = await scoreStore.GetChecksAsync(new() { SessionId = "sess-1" }).ToListAsync();
         records.Should().ContainSingle("second pass should not duplicate the record");
     }
 
@@ -197,7 +199,7 @@ public sealed class RetroactiveScorerTests
     public async Task ScoreThread_ForceRescore_True_RescoresTurns()
     {
         var sessionStore = new FakeSessionStore();
-        var scoreStore = new InMemoryScoreStore();
+        var scoreStore = new InMemoryEvaluationStore();
         var thread = new ThreadBuilder("sess-1", "thread-1")
             .AddUserMessage("Q")
             .AddAssistantMessage("A")
@@ -207,17 +209,33 @@ public sealed class RetroactiveScorerTests
         await RetroactiveScorer.ScoreThreadAsync(
             sessionStore, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")],
-            scoreStore: scoreStore);
+            store: scoreStore);
 
         // ForceRescore=true → should score again regardless
         await RetroactiveScorer.ScoreThreadAsync(
             sessionStore, "sess-1", "thread-1",
             [new StubDeterministicEvaluator("Score")],
-            scoreStore: scoreStore,
+            store: scoreStore,
             options: new RetroactiveScorerOptions { ForceRescore = true });
 
-        var records = await scoreStore.GetScoresAsync(sessionId: "sess-1").ToListAsync();
+        var records = await scoreStore.GetChecksAsync(new() { SessionId = "sess-1" }).ToListAsync();
         records.Should().HaveCount(2, "ForceRescore=true must produce a new record even when one exists");
+    }
+
+    [Fact]
+    public async Task ScoreThread_ATurnWithoutAnAgent_IsNotScored_AndSaysSo()
+    {
+        var sessionStore = new FakeSessionStore();
+        var store = new InMemoryEvaluationStore();
+        sessionStore.AddThread("sess-1", new ThreadBuilder("sess-1", "thread-1").AddUserMessage("Q").AddAssistantMessage("A").Build(), agentId: null);
+        var evaluator = new StubDeterministicEvaluator("Score");
+
+        var report = await RetroactiveScorer.ScoreThreadAsync(sessionStore, "sess-1", "thread-1", [evaluator], store: store);
+
+        evaluator.Calls.Should().Be(0);
+        var run = report.Runs.Should().ContainSingle().Subject;
+        (run.CaseId, run.Outcome, run.Problem!.Code, run.Checks.Single().Status).Should().Be(("turn-1", RunOutcome.ConfigurationError, RunProblemCodes.AgentUnknown, CheckStatus.NotRun));
+        (await store.GetCheckSummaryAsync()).Should().BeEmpty();
     }
 
     // ── CompareThreadsAsync ──────────────────────────────────────────────────

@@ -35,7 +35,7 @@ public sealed class TurnAutonomyEvaluatorOptions
 /// Higher = more autonomous. Computed deterministically from IterationCount,
 /// permission-denied tool call rate, StopKind, and Duration. No LLM required.
 /// Default policy: TrackTrend (autonomy trending up is not inherently bad — needs monitoring).
-/// Combine with TurnRiskEvaluator in IScoreStore.GetRiskAutonomyDistributionAsync()
+/// Combine with TurnRiskEvaluator in EvaluationAnalytics.GetRiskAutonomyDistributionAsync()
 /// for the risk/autonomy scatter plot.
 /// </summary>
 internal sealed class TurnAutonomyEvaluator : HpdDeterministicEvaluatorBase

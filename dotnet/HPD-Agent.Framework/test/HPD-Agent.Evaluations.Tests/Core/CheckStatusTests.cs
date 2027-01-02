@@ -160,9 +160,8 @@ public sealed class CheckStatusTests
         ]);
         report.PassRate("m").Should().Be(0.5);
 
-        var store = new InMemoryScoreStore();
-        foreach (var run in report.Runs)
-            await store.WriteScoreAsync(new ScoreRecord { Id = Guid.NewGuid().ToString(), EvaluatorName = "m", EvaluatorVersion = "1", Result = new EvaluationResult(run.Checks[0].Metric!), Source = EvaluationSource.Live, SessionId = "s", ThreadId = "t", TurnIndex = 0, AgentName = "a", CreatedAt = DateTimeOffset.UtcNow });
+        var store = new InMemoryEvaluationStore();
+        await store.WriteChecksAsync([.. report.Runs.SelectMany(static run => EvaluationCheckRecord.Of(new TurnEvaluationContext(), run.Checks, EvaluationSource.Live))]);
         (await store.GetPassRateAsync("m")).Should().Be(0.5);
         (await store.GetFailureRateAsync("m")).Should().Be(0.5);
         (await store.GetFailureRateAsync("nobody")).Should().Be(0);

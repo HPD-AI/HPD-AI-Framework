@@ -8,6 +8,7 @@ namespace HPD.Agent.Evaluations;
 /// or a soft trend signal. Maps to the ALWAYS_PASSES / USUALLY_PASSES distinction
 /// used by production coding agent teams (e.g. Gemini CLI).
 /// </summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<EvalPolicy>))]
 public enum EvalPolicy
 {
     /// <summary>
@@ -21,7 +22,7 @@ public enum EvalPolicy
     MustAlwaysPass,
 
     /// <summary>
-    /// This evaluator tracks quality over time. Failures are recorded in IScoreStore
+    /// This evaluator tracks quality over time. Failures are recorded in the IEvaluationStore
     /// and surface in dashboards but never fail CI or throw in RunEvals.
     /// Appropriate for: LLM-as-judge scores, hallucination rates, coherence metrics
     /// that are probabilistic by nature.

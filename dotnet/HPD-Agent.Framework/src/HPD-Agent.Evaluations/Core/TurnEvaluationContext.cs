@@ -1,6 +1,8 @@
 // Copyright 2026 Einstein Essibu
 // SPDX-License-Identifier: FSL-1.1-ALv2
 
+using System.Text.Json.Serialization;
+using HPD.Agent.Evaluations.Storage;
 using Microsoft.Extensions.AI;
 using HPD.Agent.Evaluations.Tracing;
 using HPD.Agent.Middleware;
@@ -16,17 +18,19 @@ public sealed class TurnEvaluationContext
 {
     // ── Identity ─────────────────────────────────────────────────────────────
 
+    /// <summary>The agent that answered. It is what scores are compared by; <see cref="AgentName"/> is for showing.</summary>
+    public string AgentId { get; init; } = string.Empty;
     public string AgentName { get; init; } = string.Empty;
     public string SessionId { get; init; } = string.Empty;
     public string ThreadId { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Zero-based index of this turn within the thread.
-    /// Computed as the count of user-role ChatMessages in Thread.Messages that precede
-    /// the current turn's input message. The first turn in a thread is TurnIndex = 0.
-    /// Used as part of the deduplication key in IScoreStore.
-    /// </summary>
-    public int TurnIndex { get; init; }
+    /// <summary>The turn within the thread.</summary>
+    public string MessageTurnId { get; init; } = string.Empty;
+
+    /// <summary>The batch, its case and repeat, from 1 on; null for a live or rescored turn.</summary>
+    public string? Experiment { get; init; }
+    public string? CaseId { get; init; }
+    public int? Repeat { get; init; }
 
     // ── Input ─────────────────────────────────────────────────────────────────
 
@@ -74,6 +78,7 @@ public sealed class TurnEvaluationContext
 
     // ── Mid-run instrumentation (set via EvalContext.SetAttribute / IncrementMetric) ──
 
+    [JsonConverter(typeof(NotedValuesConverter))]
     public IReadOnlyDictionary<string, object> Attributes { get; init; } =
         new Dictionary<string, object>();
 
@@ -85,7 +90,7 @@ public sealed class TurnEvaluationContext
     /// <summary>
     /// Why Claude stopped at the end of this turn. Computed by TurnEvaluationContextBuilder
     /// from the final output text and the last iteration's FinishReason.
-    /// Used by TurnAutonomyEvaluator and available for IScoreStore analytics.
+    /// Used by TurnAutonomyEvaluator and available for analytics.
     /// </summary>
     public AgentStopKind StopKind { get; init; }
 
@@ -94,7 +99,8 @@ public sealed class TurnEvaluationContext
     public string? GroundTruth { get; init; }
 
     /// <summary>Experiment-level values captured from run context properties.</summary>
-    public IDictionary<string, object>? ExperimentContext { get; init; }
+    [JsonConverter(typeof(NotedValuesConverter))]
+    public IReadOnlyDictionary<string, object>? ExperimentContext { get; init; }
 }
 
 /// <summary>

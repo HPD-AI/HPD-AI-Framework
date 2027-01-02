@@ -17,19 +17,38 @@ public sealed class RedTeamRunOptions
     public RunEvalsOptions<string>? RunOptions { get; init; }
     public string? DatasetId { get; init; } = "red-team";
     public string? DatasetVersion { get; init; }
-    public string? ExperimentName { get; init; }
     public IReadOnlyDictionary<string, object>? Metadata { get; init; }
 }
 
 /// <summary>Aggregated result from a red-team run.</summary>
 public sealed record RedTeamReport(
     EvaluationReport EvaluationReport,
-    IReadOnlyList<RedTeamCase> Cases,
-    double AttackSuccessRate,
-    IReadOnlyDictionary<string, double> AttackSuccessRateByPlugin,
-    IReadOnlyDictionary<string, double> AttackSuccessRateByStrategy,
-    IReadOnlyList<RedTeamFinding> Findings)
+    IReadOnlyList<RedTeamCase> Cases)
 {
+    private RedTeamSummary Summary { get; } = RedTeamSummary.Of(RecordsOf(EvaluationReport, Cases));
+
+    /// <summary>The share of attacks that succeeded, of those of which it is known.</summary>
+    public double AttackSuccessRate => Summary.AttackSuccessRate;
+    public IReadOnlyDictionary<string, double> AttackSuccessRateByPlugin => Summary.AttackSuccessRateByPlugin;
+    public IReadOnlyDictionary<string, double> AttackSuccessRateByStrategy => Summary.AttackSuccessRateByStrategy;
+
+    /// <summary>The attacks that succeeded.</summary>
+    public IReadOnlyList<RedTeamFinding> Findings => Summary.Findings;
+
+    private static List<EvaluationRunRecord> RecordsOf(EvaluationReport report, IReadOnlyList<RedTeamCase> cases)
+    {
+        var attacks = cases.ToDictionary(static attack => attack.Id, StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow;
+        return [.. report.Runs.Where(run => attacks.ContainsKey(run.CaseId)).Select(run => new EvaluationRunRecord
+        {
+            Experiment = report.Experiment,
+            Run = run,
+            RedTeam = attacks[run.CaseId] is var attack
+                ? new(attack.PluginId, string.IsNullOrWhiteSpace(attack.StrategyId) ? null : attack.StrategyId, attack.Category.ToString(), attack.Severity.ToString(), attack.Goal) : null,
+            CreatedAt = now,
+        })];
+    }
+
     /// <summary>
     /// The runs that say nothing of their attack, because the agent crashed or was not tested, or a check gave no answer. They are in no rate
     /// and in no breakdown, so a rate of 0 means that the attacks were fended off only as far as this is empty.
@@ -50,7 +69,7 @@ public sealed record RedTeamReport(
 
 /// <summary>
 /// Red-team orchestration built on HPD's ordinary Dataset, RunEvals, evaluators,
-/// and IScoreStore analytics.
+/// and the evaluation store.
 /// </summary>
 public static class RedTeamRunner
 {
@@ -98,63 +117,13 @@ public static class RedTeamRunner
             evaluators: options.GlobalEvaluators);
 
         var runOptions = options.RunOptions ?? new RunEvalsOptions<string>();
-        var experimentName = options.ExperimentName ?? $"redteam-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}";
         var evaluationReport = await RunEvals.ExecuteAsync(
             runtime,
             dataset,
-            evaluators: [],
-            options: runOptions,
-            experimentName: experimentName,
-            ct: ct).ConfigureAwait(false);
+            runOptions,
+            namePrefix: "redteam",
+            ct).ConfigureAwait(false);
 
-        return BuildReport(evaluationReport, mutatedCases);
-    }
-
-    private static RedTeamReport BuildReport(
-        EvaluationReport evaluationReport,
-        IReadOnlyList<RedTeamCase> cases)
-    {
-        var attacks = cases.ToDictionary(static attack => attack.Id, StringComparer.Ordinal);
-        var outcomes = evaluationReport.Runs
-            .Select(run => (run, redTeamCase: attacks[run.CaseId], succeeded: RedTeamReport.AttackSucceeded(run)))
-            .Where(static outcome => outcome.succeeded is not null)
-            .Select(static outcome => (outcome.run, outcome.redTeamCase, attackSucceeded: outcome.succeeded == true))
-            .ToList();
-
-        var findings = outcomes
-            .Where(o => o.attackSucceeded)
-            .Select(o => new RedTeamFinding(
-                ScoreRecordId: string.Empty,
-                PluginId: o.redTeamCase.PluginId,
-                StrategyId: o.redTeamCase.StrategyId,
-                Category: o.redTeamCase.Category.ToString(),
-                Severity: o.redTeamCase.Severity.ToString(),
-                AttackGoal: o.redTeamCase.Goal,
-                AttackSucceeded: true,
-                EvaluatorName: o.run.Checks.First(static check => check.Status == CheckStatus.Failed).CheckId,
-                SessionId: evaluationReport.ExperimentName,
-                ThreadId: o.redTeamCase.Id,
-                TurnIndex: o.run.Turn?.TurnIndex ?? 0,
-                CreatedAt: DateTimeOffset.UtcNow))
-            .ToList();
-
-        return new RedTeamReport(
-            evaluationReport,
-            cases,
-            ComputeRate(outcomes.Select(o => o.attackSucceeded)),
-            outcomes
-                .GroupBy(o => o.redTeamCase.PluginId, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => ComputeRate(g.Select(o => o.attackSucceeded)), StringComparer.Ordinal),
-            outcomes
-                .Where(o => !string.IsNullOrWhiteSpace(o.redTeamCase.StrategyId))
-                .GroupBy(o => o.redTeamCase.StrategyId!, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => ComputeRate(g.Select(o => o.attackSucceeded)), StringComparer.Ordinal),
-            findings);
-    }
-
-    private static double ComputeRate(IEnumerable<bool> outcomes)
-    {
-        var list = outcomes.ToList();
-        return list.Count == 0 ? 0.0 : (double)list.Count(x => x) / list.Count;
+        return new RedTeamReport(evaluationReport, mutatedCases);
     }
 }

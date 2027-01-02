@@ -13,19 +13,19 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HPD.Agent.AspNetCore.Tests.TestInfrastructure;
 
 /// <summary>
-/// Test web application factory that registers an InMemoryScoreStore as IScoreStore,
+/// Test web application factory that registers an InMemoryEvaluationStore as IEvaluationStore,
 /// enabling integration tests for the /evals endpoint group.
 /// </summary>
 public class EvalTestWebApplicationFactory : IDisposable
 {
     private readonly bool _registerStores;
-    private readonly IScoreStore? _scoreStoreOverride;
+    private readonly IEvaluationStore? _storeOverride;
     private TestServer? _server;
     private HttpClient? _client;
     private readonly FakeChatClient _fakeChatClient = new();
 
-    /// <summary>The in-memory score store shared between all requests in this test instance.</summary>
-    public InMemoryScoreStore ScoreStore { get; } = new InMemoryScoreStore();
+    /// <summary>The in-memory evaluation store shared between all requests in this test instance.</summary>
+    public InMemoryEvaluationStore Store { get; } = new InMemoryEvaluationStore();
 
     /// <summary>The in-memory dataset store shared between all requests in this test instance.</summary>
     public InMemoryDatasetStore DatasetStore { get; } = new InMemoryDatasetStore();
@@ -38,9 +38,9 @@ public class EvalTestWebApplicationFactory : IDisposable
     internal EvalTestWebApplicationFactory(bool registerStores) =>
         _registerStores = registerStores;
 
-    internal EvalTestWebApplicationFactory(IScoreStore scoreStore)
+    internal EvalTestWebApplicationFactory(IEvaluationStore store)
         : this(registerStores: true) =>
-        _scoreStoreOverride = scoreStore;
+        _storeOverride = store;
 
     public HttpClient CreateClient()
     {
@@ -71,7 +71,7 @@ public class EvalTestWebApplicationFactory : IDisposable
                 if (_registerStores)
                 {
                     // Register the shared stores so non-guard evaluation tests can resolve them.
-                    services.AddSingleton<IScoreStore>(_scoreStoreOverride ?? ScoreStore);
+                    services.AddSingleton<IEvaluationStore>(_storeOverride ?? Store);
                     services.AddSingleton<IDatasetStore>(DatasetStore);
                 }
                 services.AddHPDAgentEvaluations();

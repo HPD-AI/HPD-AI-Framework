@@ -280,6 +280,8 @@ public sealed class TypeScriptSdkGenerator
             .AppendLine("  " + string.Join(
                 ",\n  ",
                 names.Models.Values
+                    // A query can have an enumeration as well.
+                    .Concat(names.Enums.Values)
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(static name => name, StringComparer.Ordinal)))
             .AppendLine("} from './models.js';")

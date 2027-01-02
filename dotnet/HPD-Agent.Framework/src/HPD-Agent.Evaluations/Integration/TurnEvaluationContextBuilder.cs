@@ -36,17 +36,13 @@ internal static class TurnEvaluationContextBuilder
         // StopKind from output text and finish reason
         var stopKind = InferStopKind(context.FinalResponse);
 
-        var attributes = new Dictionary<string, object>(evalData.Attributes)
-        {
-            ["tool_calls"] = toolCalls,
-        };
-
         return new TurnEvaluationContext
         {
+            AgentId = context.AgentId ?? string.Empty,
             AgentName = context.AgentName,
             SessionId = context.Session?.Id ?? string.Empty,
             ThreadId = context.Thread?.Id ?? string.Empty,
-            TurnIndex = CountPriorUserMessages(context.Thread),
+            MessageTurnId = context.MessageTurnId,
             UserInput = userInput,
             UserInputMessages = context.UserInputMessages.ToArray(),
             RuntimeContextMessages = context.RuntimeContextMessages.ToArray(),
@@ -67,7 +63,7 @@ internal static class TurnEvaluationContextBuilder
             ModelId = context.RunConfig.Clients.Chat?.ModelName ?? context.FinalResponse.ModelId,
             ResponseModelId = context.FinalResponse.ModelId,
             ProviderKey = context.RunConfig.Clients.Chat?.Provider?.Key,
-            Attributes = attributes,
+            Attributes = new Dictionary<string, object>(evalData.Attributes),
             Metrics = new Dictionary<string, double>(evalData.Metrics),
             StopKind = stopKind,
             GroundTruth = groundTruth,
@@ -333,13 +329,13 @@ internal static class TurnEvaluationContextBuilder
     /// Each user→assistant exchange in the thread becomes one TurnEvaluationContext.
     /// Token usage and trace data are unavailable in retroactive contexts (left null/empty).
     /// </summary>
-    internal static IReadOnlyList<TurnEvaluationContext> FromThread(Thread thread, string agentName)
+    /// <param name="agents">Who answered each turn, by the turn's id. A turn that is not in it has no agent id.</param>
+    internal static IReadOnlyList<TurnEvaluationContext> FromThread(Thread thread, IReadOnlyDictionary<string, (string Id, string Name)> agents)
     {
         var results = new List<TurnEvaluationContext>();
         var messages = thread.Messages;
 
         // Walk the message list, grouping each user message with the assistant reply that follows it
-        int turnIndex = 0;
         for (int i = 0; i < messages.Count; i++)
         {
             if (!messages[i].IsFromUser()) continue;
@@ -384,13 +380,16 @@ internal static class TurnEvaluationContextBuilder
             toolCalls = BuildToolCallRecordsFromMessages(turnMessages);
 
             var stopKind = InferStopKind(finalResponse);
+            var turnId = TurnIdOf(assistantMsg) ?? TurnIdOf(userMessage);
+            var agent = turnId is null ? default : agents.GetValueOrDefault(turnId);
 
             results.Add(new TurnEvaluationContext
             {
-                AgentName = agentName,
+                AgentId = agent.Id ?? string.Empty,
+                AgentName = agent.Name ?? string.Empty,
                 SessionId = thread.SessionId,
                 ThreadId = thread.Id,
-                TurnIndex = turnIndex,
+                MessageTurnId = turnId ?? string.Empty,
                 UserInput = userInput,
                 ConversationHistory = history,
                 OutputText = assistantMsg.Text ?? string.Empty,
@@ -399,8 +398,8 @@ internal static class TurnEvaluationContextBuilder
                 ToolCalls = toolCalls,
                 Trace = new HPD.Agent.Evaluations.Tracing.TurnTrace
                 {
-                    MessageTurnId = string.Empty,
-                    AgentName = agentName,
+                    MessageTurnId = turnId ?? string.Empty,
+                    AgentName = agent.Name ?? string.Empty,
                     StartedAt = DateTimeOffset.MinValue,
                     Duration = TimeSpan.Zero,
                     Iterations = [],
@@ -419,11 +418,13 @@ internal static class TurnEvaluationContextBuilder
                 ExperimentContext = null,
             });
 
-            turnIndex++;
         }
 
         return results;
     }
+
+    private static string? TurnIdOf(ChatMessage message) =>
+        message.AdditionalProperties?.TryGetValue<string>(MessageTurnIdProperty.Key, out var id) == true ? id : null;
 
     private static IReadOnlyList<ToolCallRecord> BuildToolCallRecordsFromMessages(List<ChatMessage> messages)
     {
@@ -454,11 +455,5 @@ internal static class TurnEvaluationContextBuilder
             }
         }
         return records;
-    }
-
-    private static int CountPriorUserMessages(Thread? thread)
-    {
-        if (thread is null) return 0;
-        return thread.Messages.Count(static message => message.IsFromUser());
     }
 }

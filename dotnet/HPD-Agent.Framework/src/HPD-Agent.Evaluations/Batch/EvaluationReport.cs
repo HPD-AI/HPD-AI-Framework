@@ -50,7 +50,7 @@ public sealed class EvaluationReport
 {
     private const string NothingChecked = "nothing was checked: no check passed or failed";
 
-    public string ExperimentName { get; }
+    public string Experiment { get; }
 
     /// <summary>Every run, in the order of the dataset, those that were not tested included.</summary>
     public IReadOnlyList<CaseRun> Runs { get; }
@@ -61,9 +61,9 @@ public sealed class EvaluationReport
     /// <summary>The share of runs, from 0 to 1, that may be lost to the infrastructure before <see cref="ThrowIfFailed"/> throws.</summary>
     public double AllowedInfrastructureErrors { get; init; }
 
-    public EvaluationReport(string experimentName, IReadOnlyList<CaseRun> runs, IReadOnlyList<ReportAnalysis>? analyses = null)
+    public EvaluationReport(string experiment, IReadOnlyList<CaseRun> runs, IReadOnlyList<ReportAnalysis>? analyses = null)
     {
-        ExperimentName = experimentName;
+        Experiment = experiment;
         Runs = runs;
         Analyses = analyses ?? [];
     }
@@ -100,9 +100,13 @@ public sealed class EvaluationReport
     /// <summary>The mean of what the check measured.</summary>
     public double AverageScore(string checkId) => Scores(checkId) is { Count: > 0 } scores ? scores.Average() : 0;
 
-    public ScoreAggregate GetAggregate(string checkId) => Scores(checkId) is { Count: > 0 } scores
-        ? new ScoreAggregate(Average: scores.Average(), Min: scores.Min(), Max: scores.Max(), Count: scores.Count, PassRate: PassRate(checkId))
-        : new ScoreAggregate(0, 0, 0, 0, 0);
+    /// <summary>What the check said in all runs together.</summary>
+    public CheckAggregate GetAggregate(string checkId)
+    {
+        var scores = Scores(checkId);
+        return new CheckAggregate(Checks(checkId).Count(), PassRate(checkId),
+            scores.Count == 0 ? null : scores.Average(), scores.Count == 0 ? null : scores.Min(), scores.Count == 0 ? null : scores.Max());
+    }
 
     // ── The gate ──────────────────────────────────────────────────────────────
 
@@ -212,7 +216,7 @@ public sealed class EvaluationReport
     public void Print(EvaluationReport? baseline = null)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"=== {ExperimentName} ===");
+        sb.AppendLine($"=== {Experiment} ===");
 
         foreach (var id in CheckIds.Where(id => Checks(id).Any()))
         {
@@ -236,7 +240,7 @@ public sealed class EvaluationReport
 
     public string ToJson() => new JsonObject
     {
-        ["experiment"] = ExperimentName,
+        ["experiment"] = Experiment,
         ["infrastructureErrorRate"] = InfrastructureErrorRate,
         ["failureReasons"] = new JsonArray([.. FailureReasons.Select(static reason => (JsonNode)reason)]),
         ["runs"] = new JsonArray([.. Runs.Select(static run => (JsonNode)new JsonObject
@@ -292,7 +296,7 @@ public sealed class EvaluationReport
         sb.AppendLine(".tag-pass{background:#d4edda;color:#1a7a1a}.tag-fail{background:#f8d7da;color:#c0392b}.tag-none{background:#eee;color:#555}");
         sb.AppendLine("</style></head><body>");
 
-        sb.AppendLine($"<h1>Evaluation Report: {HtmlEncode(ExperimentName)}</h1>");
+        sb.AppendLine($"<h1>Evaluation Report: {HtmlEncode(Experiment)}</h1>");
         sb.AppendLine($"<p>Generated: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC &nbsp;|&nbsp; " +
                       $"Runs: {Runs.Count} &nbsp;|&nbsp; Not tested: {Runs.Count(static run => !run.Counts)}</p>");
 

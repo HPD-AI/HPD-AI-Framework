@@ -22,6 +22,9 @@ public sealed record CaseRun
     /// <summary>The agent that ran; null when it is not known which.</summary>
     public string? AgentId { get; init; }
 
+    /// <summary>Its name, for showing.</summary>
+    public string? AgentName { get; init; }
+
     public required RunOutcome Outcome { get; init; }
 
     /// <summary>Why it was not judged; null when it was.</summary>

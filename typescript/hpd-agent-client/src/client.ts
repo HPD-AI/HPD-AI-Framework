@@ -1,4 +1,8 @@
-import { AgentClient as EndpointClient } from './generated/services.js';
+import {
+  AgentClient as EndpointClient,
+  type EvaluationsServiceGetEvaluationChecksArgs,
+  type EvaluationsServiceGetEvaluationRunsArgs,
+} from './generated/services.js';
 import type {
   HpdAgentInputEvent,
   HpdAgentResponseInput,
@@ -656,60 +660,64 @@ export class Evaluations {
     return this.api.evaluations.getEvaluatorCatalog({}, options);
   }
 
+  /** Every check with how often it passed. */
   summary(range: EvaluationRange = {}, options: RequestOptions = {}) {
-    return this.api.evaluations.getEvaluatorSummary(range, options);
+    return this.api.evaluations.getCheckSummary(range, options);
   }
 
-  scores(evaluatorName: string, range: EvaluationRange = {}, options: RequestOptions = {}) {
-    return this.api.evaluations.getScores({ evaluatorName, ...range }, options);
+  /** What checks said: by check, agent, thread, turn or experiment. */
+  checks(query: EvaluationsServiceGetEvaluationChecksArgs = {}, options: RequestOptions = {}) {
+    return this.api.evaluations.getEvaluationChecks(query, options);
   }
 
-  runs(
-    query: { executionName?: string; iterationName?: string; scenarioName?: string } = {},
-    options: RequestOptions = {},
-  ) {
+  /** The names of the stored batches, the newest first. */
+  experiments(count?: number, options: RequestOptions = {}) {
+    return this.api.evaluations.getEvaluationExperiments({ count }, options);
+  }
+
+  /** The runs of batches: by experiment, case, repeat, agent or outcome. */
+  runs(query: EvaluationsServiceGetEvaluationRunsArgs = {}, options: RequestOptions = {}) {
     return this.api.evaluations.getEvaluationRuns(query, options);
   }
 
-  passRate(evaluatorName: string, range: EvaluationRange = {}, options: RequestOptions = {}) {
-    return this.api.evaluations.getPassRate({ evaluatorName, ...range }, options);
+  /** How often a check passed and failed. */
+  rates(checkId: string, range: EvaluationRange = {}, options: RequestOptions = {}) {
+    return this.api.evaluations.getCheckRates({ checkId, ...range }, options);
   }
 
-  failureRate(evaluatorName: string, range: EvaluationRange = {}, options: RequestOptions = {}) {
-    return this.api.evaluations.getFailureRate({ evaluatorName, ...range }, options);
-  }
-
+  /** A check over time. The step is an ISO 8601 duration, an hour when it is left out. */
   trend(
-    evaluatorName: string,
+    checkId: string,
     range: Required<Pick<EvaluationRange, 'from' | 'to'>>,
-    bucketSize?: string,
+    step?: string,
     options: RequestOptions = {},
   ) {
-    return this.api.evaluations.getTrend({ evaluatorName, ...range, bucketSize }, options);
+    return this.api.evaluations.getCheckTrend({ checkId, ...range, step }, options);
   }
 
-  cost(range: EvaluationRange = {}, options: RequestOptions = {}) {
-    return this.api.evaluations.getCost(range, options);
+  /** The calls and tokens of judges, by evaluator. */
+  judgeUsage(range: EvaluationRange = {}, options: RequestOptions = {}) {
+    return this.api.evaluations.getJudgeUsage(range, options);
   }
 
   compareAgents(
-    evaluatorName: string,
-    agentNames: string,
+    checkId: string,
+    agentIds: readonly string[],
     range: EvaluationRange = {},
     options: RequestOptions = {},
   ) {
-    return this.api.evaluations.getAgentComparison({ evaluatorName, agentNames, ...range }, options);
+    return this.api.evaluations.getAgentComparison({ checkId, agentIds: agentIds.join(','), ...range }, options);
   }
 
   compareThreads(
-    evaluatorNames: string,
+    checkIds: readonly string[],
     sessionId: string,
     threadId1: string,
     threadId2: string,
     options: RequestOptions = {},
   ) {
     return this.api.evaluations.getThreadComparison(
-      { evaluatorNames, sessionId, threadId1, threadId2 },
+      { checkIds: checkIds.join(','), sessionId, threadId1, threadId2 },
       options);
   }
 
@@ -719,5 +727,10 @@ export class Evaluations {
 
   safety(range: EvaluationRange = {}, options: RequestOptions = {}) {
     return this.api.evaluations.getSafetyAnalytics(range, options);
+  }
+
+  /** How the attacks of red team batches went. */
+  redTeam(query: EvaluationRange & { experiment?: string } = {}, options: RequestOptions = {}) {
+    return this.api.evaluations.getRedTeamAnalytics(query, options);
   }
 }

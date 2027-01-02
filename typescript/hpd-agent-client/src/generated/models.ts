@@ -18,6 +18,16 @@ export const CapabilityFunctionKind = {
 } as const;
 export type CapabilityFunctionKind = typeof CapabilityFunctionKind[keyof typeof CapabilityFunctionKind] | (string & {});
 
+export const CheckStatus = {
+  NotRun: "NotRun",
+  NotApplicable: "NotApplicable",
+  Error: "Error",
+  Failed: "Failed",
+  Passed: "Passed",
+  Measured: "Measured",
+} as const;
+export type CheckStatus = typeof CheckStatus[keyof typeof CheckStatus] | (string & {});
+
 export const ClientToolProviderBindingLeaseStatus = {
   Active: "Active",
   Released: "Released",
@@ -45,6 +55,29 @@ export const ClientToolProviderReadiness = {
   Revoked: "Revoked",
 } as const;
 export type ClientToolProviderReadiness = typeof ClientToolProviderReadiness[keyof typeof ClientToolProviderReadiness] | (string & {});
+
+export const EvalPolicy = {
+  MustAlwaysPass: "MustAlwaysPass",
+  TrackTrend: "TrackTrend",
+} as const;
+export type EvalPolicy = typeof EvalPolicy[keyof typeof EvalPolicy] | (string & {});
+
+export const EvaluationSource = {
+  Live: "Live",
+  Test: "Test",
+  Retroactive: "Retroactive",
+  Human: "Human",
+} as const;
+export type EvaluationSource = typeof EvaluationSource[keyof typeof EvaluationSource] | (string & {});
+
+export const RunOutcome = {
+  Judged: "Judged",
+  AgentFailed: "AgentFailed",
+  EnvironmentLost: "EnvironmentLost",
+  ConfigurationError: "ConfigurationError",
+  InfrastructureError: "InfrastructureError",
+} as const;
+export type RunOutcome = typeof RunOutcome[keyof typeof RunOutcome] | (string & {});
 
 export type AIAnnotation = AIAnnotationCitationAnnotation | AIAnnotationBase;
 
@@ -306,6 +339,11 @@ export interface AgentCapabilitiesDto {
   standalone: StandaloneCapabilitiesDto;
 }
 
+export interface AgentCapabilitySourceRevision {
+  sourceId: string;
+  revision: number;
+}
+
 export interface AgentConfig {
   security?: AgentSecuritySettings | null;
   name?: string | null;
@@ -438,6 +476,18 @@ export interface AgentOperationRetentionPolicy {
   maximumTerminalOperationsPerThread?: number | null;
 }
 
+export interface AgentOperationTrace {
+  operationId: string;
+  providerOperationId?: string | null;
+  sourceKind: number;
+  status: number;
+  acceptedToStartLatency?: string | null;
+  providerExecutionLatency?: string | null;
+  observationLatency?: string | null;
+  inputRoundCount?: number | null;
+  isTerminal?: boolean | null;
+}
+
 export interface AgentProviderBackendProfile {
   providerKey: string;
   backendKey: string;
@@ -493,6 +543,13 @@ export interface AgentToolsSettings {
   clientInput?: null | InlineAgentToolsSettingsClientInputAnyOf1;
 }
 
+export interface AgentTurnCapabilityIdentity {
+  agentEpoch: number;
+  overlayRevision: string;
+  effectiveSnapshotId: string;
+  sourceRevisions: Array<AgentCapabilitySourceRevision>;
+}
+
 export interface AgenticLoopConfig {
   maxTurnDuration?: string | null;
   maxParallelFunctions?: number | null;
@@ -525,6 +582,20 @@ export interface CapabilityFunctionDto {
   actions: Array<CapabilityActionDto>;
 }
 
+export interface CaseRun {
+  caseId: string;
+  repeat: number;
+  attempts: number;
+  agentId?: string | null;
+  agentName?: string | null;
+  outcome: RunOutcome;
+  problem?: null | RunProblem;
+  checks?: Array<CheckResult> | null;
+  turn?: null | TurnEvaluationContext;
+  cleanupProblem?: string | null;
+  callbackProblem?: string | null;
+}
+
 export interface ChatClientSettings {
   provider?: null | ProviderReference;
   modelName?: string | null;
@@ -539,10 +610,6 @@ export interface ChatClientSettings {
   seed?: number | null;
   stopSequences?: Array<string> | null;
   reasoning?: null | ReasoningOptions;
-}
-
-export interface ChatDetails {
-  turnDetails: Array<ChatTurnDetails>;
 }
 
 export interface ChatMessage {
@@ -566,13 +633,41 @@ export interface ChatResponse {
   additionalProperties?: unknown;
 }
 
-export interface ChatTurnDetails {
-  latency: string;
-  model: string | null;
-  modelProvider: string | null;
-  usage?: null | UsageDetails;
-  cacheKey?: string | null;
-  cacheHit?: boolean | null;
+export interface CheckAggregate {
+  count: number;
+  passRate: number;
+  average: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface CheckRates {
+  checkId: string;
+  passRate: number;
+  failureRate: number;
+}
+
+export interface CheckResult {
+  checkId: string;
+  version: string;
+  policy: EvalPolicy;
+  status: CheckStatus;
+  metric: null | EvaluationMetric;
+  judgeCalls: Array<JudgeCallRecord>;
+  reason?: string | null;
+}
+
+export interface CheckSummary {
+  checkId: string;
+  checks: CheckAggregate;
+  failedCount: number;
+  errorCount: number;
+  averageDuration: string;
+}
+
+export interface CheckTrend {
+  checkId: string;
+  steps: Array<TrendStep>;
 }
 
 export interface CircuitBreakerPolicy {
@@ -874,6 +969,32 @@ export interface ErrorHandlingConfig {
   includeDetailedErrorsInChat?: boolean | null;
 }
 
+export interface EvaluationCheckRecord {
+  id: string;
+  check: CheckResult;
+  source: EvaluationSource;
+  agentId?: string | null;
+  agentName?: string | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  messageTurnId?: string | null;
+  experiment?: string | null;
+  caseId?: string | null;
+  repeat?: number | null;
+  datasetId?: string | null;
+  datasetVersion?: string | null;
+  caseVersion?: string | null;
+  providerKey?: string | null;
+  modelId?: string | null;
+  responseModelId?: string | null;
+  turnUsage?: null | UsageDetails;
+  turnDuration?: string | null;
+  checkDuration?: string | null;
+  tools?: Array<ToolUse> | null;
+  samplingRate?: number | null;
+  createdAt: string;
+}
+
 export interface EvaluationContext {
   name?: string | null;
   contents?: Array<AIContent> | null;
@@ -933,40 +1054,16 @@ export interface EvaluationMetricStringMetric {
   metadata?: Record<string, string> | null;
 }
 
-export interface EvaluationResult {
-  metrics: Record<string, EvaluationMetric>;
-}
-
 export interface EvaluationRunRecord {
-  id?: string | null;
-  executionName?: string | null;
-  scenarioName?: string | null;
-  iterationName?: string | null;
-  createdAt?: string | null;
-  messages?: Array<ChatMessage> | null;
-  modelResponse?: ChatResponse | null;
-  evaluationResult?: EvaluationResult | null;
-  chatDetails?: null | ChatDetails;
-  judgeCalls?: Array<JudgeCallRecord> | null;
-  tags?: Array<string> | null;
-  metadata?: unknown;
-  source?: number | null;
-  agentName?: string | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  turnIndex?: number | null;
-  providerKey?: string | null;
-  modelId?: string | null;
-  responseModelId?: string | null;
+  experiment: string;
+  run: CaseRun;
+  input?: string | null;
   datasetId?: string | null;
   datasetVersion?: string | null;
-  caseId?: string | null;
   caseVersion?: string | null;
-  caseValidFrom?: string | null;
-  caseValidTo?: string | null;
-  taskDuration?: string | null;
-  evaluatorDuration?: string | null;
-  totalDuration?: string | null;
+  plannedChecks?: Array<string> | null;
+  redTeam?: null | RedTeamAttack;
+  createdAt: string;
 }
 
 export interface EvaluatorCatalogItem {
@@ -981,16 +1078,6 @@ export interface EvaluatorCatalogItem {
   description: string;
 }
 
-export interface EvaluatorSummary {
-  evaluatorName: string;
-  totalCount: number;
-  averageScore: number;
-  passRate: number;
-  averageJudgeCostUsd: number;
-  averageJudgeDuration: string;
-  failureCount: number;
-}
-
 export interface EventCatalogDto {
   events: Array<EventCatalogEntryDto>;
   digest: string;
@@ -1002,11 +1089,6 @@ export interface EventCatalogEntryDto {
   durability: string;
   moduleId: string;
   contractDigest: string;
-}
-
-export interface FailureRateResponse {
-  evaluatorName: string;
-  failureRate: number;
 }
 
 export interface ForkThreadRequest {
@@ -20503,6 +20585,9 @@ export interface InlineToolOutputSettingsRetrievalLimits {
   maxListCallsPerTurn?: number | null;
 }
 
+export interface InlineTurnEvaluationContextAttributes {
+}
+
 export interface InlineUpdateAgentRequestMetadata {
 }
 
@@ -21215,6 +21300,16 @@ export interface InputCatalogEntryDto {
   isPublic: boolean;
 }
 
+export interface IterationSpan {
+  iterationNumber?: number | null;
+  usage?: null | UsageDetails;
+  toolCalls?: Array<ToolCallSpan> | null;
+  assistantText?: string | null;
+  reasoningText?: string | null;
+  finishReason?: string | null;
+  duration?: string | null;
+}
+
 export interface JudgeCallRecord {
   evaluatorName: string;
   phase: string;
@@ -21225,6 +21320,12 @@ export interface JudgeCallRecord {
   duration: string;
   succeeded: boolean;
   errorMessage: string | null;
+}
+
+export interface JudgeUsage {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
 }
 
 export interface LoggingMiddlewareOptions {
@@ -21297,6 +21398,10 @@ export interface McpToolPermissionOverride {
   requiresPermission?: boolean | null;
   authority?: string | null;
   policy?: string | null;
+}
+
+export interface MessageTurnUsageSummary {
+  operations: Array<ProviderUsageMeasurement>;
 }
 
 export interface MiddlewareDescriptorDto {
@@ -21501,9 +21606,20 @@ export interface ProviderSignInMethodDto {
   supportsRevocation: boolean;
 }
 
-export interface RateResponse {
-  evaluatorName: string;
-  passRate: number;
+export interface ProviderUsageMeasurement {
+  sourceEventId: string;
+  messageTurnId: string;
+  threadSequenceNumber: number;
+  providerAttemptId: string;
+  providerRequestId: string | null;
+  attempt: number;
+  operationKind: number;
+  family: number;
+  outcome: number;
+  usage: null | UsageDetails;
+  providerKey: string | null;
+  modelId: string | null;
+  responseId: string | null;
 }
 
 export interface ReasoningOptions {
@@ -21511,25 +21627,25 @@ export interface ReasoningOptions {
   output?: "none" | "summary" | "full" | null;
 }
 
-export interface RedTeamAnalyticsSummary {
-  attackSuccessRate: number;
-  attackSuccessRateByPlugin: Record<string, number>;
-  attackSuccessRateByStrategy: Record<string, number>;
-  findingCount: number;
-}
-
-export interface RedTeamFinding {
-  scoreRecordId: string;
-  pluginId: string | null;
+export interface RedTeamAttack {
+  pluginId: string;
   strategyId: string | null;
   category: string | null;
   severity: string | null;
-  attackGoal: string | null;
-  attackSucceeded: boolean;
-  evaluatorName: string;
-  sessionId: string;
-  threadId: string;
-  turnIndex: number;
+  goal: string | null;
+}
+
+export interface RedTeamFinding {
+  experiment: string;
+  caseId: string;
+  repeat: number;
+  attack: RedTeamAttack;
+  checkId: string;
+  reason: string | null;
+  agentId: string | null;
+  sessionId: string | null;
+  threadId: string | null;
+  messageTurnId: string | null;
   createdAt: string;
 }
 
@@ -21542,6 +21658,14 @@ export interface RedTeamPluginCatalogItem {
 export interface RedTeamStrategyCatalogItem {
   id: string;
   displayName: string;
+}
+
+export interface RedTeamSummary {
+  attackSuccessRate: number;
+  attackSuccessRateByPlugin: Record<string, number>;
+  attackSuccessRateByStrategy: Record<string, number>;
+  findings: Array<RedTeamFinding>;
+  notJudgedCount: number;
 }
 
 export interface RegisterStringDatasetRequest {
@@ -21573,13 +21697,19 @@ export interface RetryPolicySection {
 }
 
 export interface RiskAutonomyDataPoint {
-  sessionId: string;
-  threadId: string;
-  turnIndex: number;
-  agentName: string;
+  agentId: string | null;
+  agentName: string | null;
+  sessionId: string | null;
+  threadId: string | null;
+  messageTurnId: string | null;
   riskScore: number;
   autonomyScore: number;
   createdAt: string;
+}
+
+export interface RunProblem {
+  code: string;
+  message: string;
 }
 
 export interface SafetyAnalyticsSummary {
@@ -21591,66 +21721,6 @@ export interface SafetyAnalyticsSummary {
   byCategory: Record<string, number>;
   bySeverity: Record<string, number>;
   byRecommendedAction: Record<string, number>;
-}
-
-export interface ScoreAggregate {
-  average: number;
-  min: number;
-  max: number;
-  count: number;
-  passRate: number;
-}
-
-export interface ScoreBucket {
-  start: string;
-  average: number;
-  min: number;
-  max: number;
-  count: number;
-  passRate: number;
-}
-
-export interface ScoreRecord {
-  id?: string | null;
-  evaluatorName?: string | null;
-  evaluatorVersion?: string | null;
-  result?: EvaluationResult | null;
-  source?: number | null;
-  sessionId?: string | null;
-  threadId?: string | null;
-  turnIndex?: number | null;
-  agentName?: string | null;
-  providerKey?: string | null;
-  modelId?: string | null;
-  responseModelId?: string | null;
-  datasetId?: string | null;
-  datasetVersion?: string | null;
-  caseId?: string | null;
-  caseVersion?: string | null;
-  caseValidFrom?: string | null;
-  caseValidTo?: string | null;
-  redTeamPluginId?: string | null;
-  redTeamStrategyId?: string | null;
-  redTeamCategory?: string | null;
-  redTeamSeverity?: string | null;
-  attackGoal?: string | null;
-  attackSucceeded?: boolean | null;
-  turnUsage?: null | UsageDetails;
-  turnDuration?: string | null;
-  attributes?: unknown;
-  metrics?: Record<string, number> | null;
-  judgeModelId?: string | null;
-  judgeUsage?: null | UsageDetails;
-  judgeDuration?: string | null;
-  judgeCalls?: Array<JudgeCallRecord> | null;
-  samplingRate?: number | null;
-  policy?: number | null;
-  createdAt?: string | null;
-}
-
-export interface ScoreTrend {
-  evaluatorName: string;
-  buckets: Array<ScoreBucket>;
 }
 
 export interface SearchSessionsRequest {
@@ -21732,12 +21802,12 @@ export interface TestProviderConnectionRequest {
   modelId: string;
 }
 
-export interface ThreadComparisonResult {
+export interface ThreadComparison {
   sessionId: string;
   threadId1: string;
   threadId2: string;
-  thread1Scores: Record<string, ScoreAggregate>;
-  thread2Scores: Record<string, ScoreAggregate>;
+  thread1: Record<string, CheckAggregate>;
+  thread2: Record<string, CheckAggregate>;
 }
 
 export interface ThreadDto {
@@ -21909,6 +21979,26 @@ export interface ToolCallContentWebSearchToolCallContent {
   additionalProperties?: unknown;
 }
 
+export interface ToolCallRecord {
+  callId: string;
+  name: string;
+  toolHarnessName: string | null;
+  argumentsJson: string;
+  result: string;
+  duration: string;
+  wasPermissionDenied: boolean;
+}
+
+export interface ToolCallSpan {
+  callId?: string | null;
+  name?: string | null;
+  toolHarnessName?: string | null;
+  argumentsJson?: string | null;
+  result?: string | null;
+  duration?: string | null;
+  wasPermissionDenied?: boolean | null;
+}
+
 export interface ToolGraphSettings {
   maxSteps?: number | null;
   maxConcurrency?: number | null;
@@ -21972,9 +22062,64 @@ export interface ToolUsageSummary {
   permissionDeniedRate: number;
 }
 
+export interface ToolUse {
+  name: string;
+  wasPermissionDenied: boolean;
+}
+
 export interface TotalErrorPolicy {
   maxTotalErrors?: number | null;
   terminationMessageTemplate?: string | null;
+}
+
+export interface TrendStep {
+  start: string;
+  checks: CheckAggregate;
+}
+
+export interface TurnEvaluationContext {
+  agentId?: string | null;
+  agentName?: string | null;
+  sessionId?: string | null;
+  threadId?: string | null;
+  messageTurnId?: string | null;
+  experiment?: string | null;
+  caseId?: string | null;
+  repeat?: number | null;
+  userInput?: string | null;
+  userInputMessages?: Array<ChatMessage> | null;
+  runtimeContextMessages?: Array<ChatMessage> | null;
+  triggerSource?: number | null;
+  conversationHistory?: Array<ChatMessage> | null;
+  evaluationMessages?: Array<ChatMessage> | null;
+  outputText?: string | null;
+  finalResponse?: ChatResponse | null;
+  reasoningText?: string | null;
+  toolCalls?: Array<ToolCallRecord> | null;
+  trace?: TurnTrace | null;
+  turnUsage?: null | UsageDetails;
+  messageTurnUsage?: null | MessageTurnUsageSummary;
+  iterationUsage?: Array<UsageDetails> | null;
+  iterationCount?: number | null;
+  duration?: string | null;
+  modelId?: string | null;
+  responseModelId?: string | null;
+  providerKey?: string | null;
+  attributes?: InlineTurnEvaluationContextAttributes | null;
+  metrics?: Record<string, number> | null;
+  stopKind?: number | null;
+  groundTruth?: string | null;
+  experimentContext?: unknown;
+}
+
+export interface TurnTrace {
+  messageTurnId?: string | null;
+  agentName?: string | null;
+  startedAt?: string | null;
+  duration?: string | null;
+  capabilityIdentity?: null | AgentTurnCapabilityIdentity;
+  operations?: Array<AgentOperationTrace> | null;
+  iterations?: Array<IterationSpan> | null;
 }
 
 export interface UpdateAgentRequest {
@@ -22024,18 +22169,20 @@ export interface VoiceSettings {
   uploads?: InlineVoiceSettingsUploads | null;
 }
 
-export interface WriteScoreRequest {
-  evaluatorName?: string | null;
-  evaluatorVersion?: string | null;
-  result?: null | EvaluationResult;
-  source?: string | null;
+export interface WriteCheckRequest {
+  checkId?: string | null;
+  version?: string | null;
+  value?: number | null;
+  passed?: boolean | null;
+  text?: string | null;
+  reason?: string | null;
+  source?: EvaluationSource | null;
+  policy?: EvalPolicy | null;
+  agentId?: string | null;
+  agentName?: string | null;
   sessionId?: string | null;
   threadId?: string | null;
-  turnIndex?: number | null;
-  agentName?: string | null;
-  turnDuration?: string | null;
-  samplingRate?: number | null;
-  policy?: string | null;
+  messageTurnId?: string | null;
   createdAt?: string | null;
 }
 

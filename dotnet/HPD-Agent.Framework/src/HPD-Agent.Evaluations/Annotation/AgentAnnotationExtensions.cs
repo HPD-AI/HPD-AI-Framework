@@ -18,8 +18,7 @@ public static class AgentAnnotationExtensions
         string label,
         double? score = null,
         string? comment = null,
-        string? evaluatorName = null,
-        string? metricName = null,
+        string? checkId = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(agent);
@@ -31,8 +30,7 @@ public static class AgentAnnotationExtensions
             Label = label,
             Score = score,
             Comment = comment,
-            EvaluatorName = evaluatorName,
-            MetricName = metricName,
+            CheckId = checkId,
         }, cancellationToken);
     }
 

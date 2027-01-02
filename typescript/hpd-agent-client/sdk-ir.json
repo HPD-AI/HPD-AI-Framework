@@ -1,7 +1,7 @@
 {
   "irVersion": "1.0",
   "generatorVersion": "0.1.0",
-  "sourceOpenApiSha256": "sha256:a132a98d6c66494701e429c979c1804ba5fea1fad2ea16cc599ead93ae55b0fa",
+  "sourceOpenApiSha256": "sha256:47b3f66bb5fa8ad5b572bc14269e2d693cde24eb48a746cfbf394a457d211a1d",
   "eventDigest": "5d325545c740c63cf2107491c359a0bec9094aedab14f590d752eb11e9be2e5e",
   "inputDigest": "sha256:ee51e51b01558baa0f71e851c629fd436ef407364aa1ea7b054077e82178a9f5",
   "api": {
@@ -2086,6 +2086,42 @@
       }
     },
     {
+      "componentId": "AgentCapabilitySourceRevision",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "sourceId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "revision",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "revision",
+          "sourceId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "AgentConfig",
       "schema": {
         "kind": "object",
@@ -3371,6 +3407,14 @@
       }
     },
     {
+      "componentId": "AgentOperationProviderStatus",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
       "componentId": "AgentOperationRetentionPolicy",
       "schema": {
         "kind": "object",
@@ -3413,6 +3457,123 @@
               }
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "AgentOperationSourceKind",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "componentId": "AgentOperationTrace",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "operationId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "providerOperationId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sourceKind",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/AgentOperationSourceKind"
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/AgentOperationProviderStatus"
+            }
+          },
+          {
+            "name": "acceptedToStartLatency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "providerExecutionLatency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "observationLatency",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "inputRoundCount",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "isTerminal",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "operationId",
+          "sourceKind",
+          "status"
         ],
         "objectModel": true
       }
@@ -3861,6 +4022,14 @@
       }
     },
     {
+      "componentId": "AgentStopKind",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
       "componentId": "AgentToolsSettings",
       "schema": {
         "kind": "object",
@@ -3917,6 +4086,74 @@
           }
         ],
         "objectModel": true
+      }
+    },
+    {
+      "componentId": "AgentTurnCapabilityIdentity",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "agentEpoch",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "overlayRevision",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "effectiveSnapshotId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "sourceRevisions",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/AgentCapabilitySourceRevision"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "agentEpoch",
+          "effectiveSnapshotId",
+          "overlayRevision",
+          "sourceRevisions"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "AgentTurnTriggerSource",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
       }
     },
     {
@@ -4172,6 +4409,157 @@
       }
     },
     {
+      "componentId": "CaseRun",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "caseId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "repeat",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "attempts",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "agentId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "outcome",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/RunOutcome"
+            }
+          },
+          {
+            "name": "problem",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/RunProblem"
+                }
+              ]
+            }
+          },
+          {
+            "name": "checks",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/CheckResult"
+              }
+            }
+          },
+          {
+            "name": "turn",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/TurnEvaluationContext"
+                }
+              ]
+            }
+          },
+          {
+            "name": "cleanupProblem",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "callbackProblem",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requiredProperties": [
+          "attempts",
+          "caseId",
+          "outcome",
+          "repeat"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ChatClientSettings",
       "schema": {
         "kind": "object",
@@ -4384,32 +4772,6 @@
       }
     },
     {
-      "componentId": "ChatDetails",
-      "schema": {
-        "kind": "object",
-        "nullable": true,
-        "properties": [
-          {
-            "name": "turnDetails",
-            "required": true,
-            "type": {
-              "kind": "array",
-              "nullable": false,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/ChatTurnDetails"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "turnDetails"
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "ChatFinishReason",
       "schema": {
         "kind": "any-json",
@@ -4489,7 +4851,7 @@
       "componentId": "ChatResponse",
       "schema": {
         "kind": "object",
-        "nullable": false,
+        "nullable": true,
         "properties": [
           {
             "name": "messages",
@@ -4625,47 +4987,185 @@
       }
     },
     {
-      "componentId": "ChatTurnDetails",
+      "componentId": "CheckAggregate",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "latency",
+            "name": "count",
             "required": true,
             "type": {
               "kind": "primitive",
-              "primitive": "string",
+              "primitive": "integer",
+              "format": "int32",
               "nullable": false,
               "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
             }
           },
           {
-            "name": "model",
+            "name": "passRate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "average",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "min",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "max",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "average",
+          "count",
+          "max",
+          "min",
+          "passRate"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "CheckRates",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "checkId",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": false
             }
           },
           {
-            "name": "modelProvider",
+            "name": "passRate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "failureRate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "checkId",
+          "failureRate",
+          "passRate"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "CheckResult",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "checkId",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": false
             }
           },
           {
-            "name": "usage",
-            "required": false,
+            "name": "version",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "policy",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/EvalPolicy"
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/CheckStatus"
+            }
+          },
+          {
+            "name": "metric",
+            "required": true,
             "type": {
               "kind": "union",
-              "nullable": true,
+              "nullable": false,
               "composition": "oneOf",
               "branches": [
                 {
@@ -4676,34 +5176,165 @@
                 {
                   "kind": "reference",
                   "nullable": false,
-                  "reference": "#/components/schemas/UsageDetails"
+                  "reference": "#/components/schemas/EvaluationMetric"
                 }
               ]
             }
           },
           {
-            "name": "cacheKey",
+            "name": "judgeCalls",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/JudgeCallRecord"
+              }
+            }
+          },
+          {
+            "name": "reason",
             "required": false,
             "type": {
               "kind": "primitive",
               "primitive": "string",
               "nullable": true
             }
-          },
+          }
+        ],
+        "requiredProperties": [
+          "checkId",
+          "judgeCalls",
+          "metric",
+          "policy",
+          "status",
+          "version"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "CheckStatus",
+      "schema": {
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "NotRun",
+          "NotApplicable",
+          "Error",
+          "Failed",
+          "Passed",
+          "Measured"
+        ]
+      }
+    },
+    {
+      "componentId": "CheckSummary",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
           {
-            "name": "cacheHit",
-            "required": false,
+            "name": "checkId",
+            "required": true,
             "type": {
               "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "checks",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/CheckAggregate"
+            }
+          },
+          {
+            "name": "failedCount",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "errorCount",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "averageDuration",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
             }
           }
         ],
         "requiredProperties": [
-          "latency",
-          "model",
-          "modelProvider"
+          "averageDuration",
+          "checkId",
+          "checks",
+          "errorCount",
+          "failedCount"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "CheckTrend",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "checkId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "steps",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/TrendStep"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "checkId",
+          "steps"
         ],
         "objectModel": true
       }
@@ -7376,9 +8007,266 @@
     {
       "componentId": "EvalPolicy",
       "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "MustAlwaysPass",
+          "TrackTrend"
+        ]
+      }
+    },
+    {
+      "componentId": "EvaluationCheckRecord",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "id",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "check",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/CheckResult"
+            }
+          },
+          {
+            "name": "source",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/EvaluationSource"
+            }
+          },
+          {
+            "name": "agentId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "messageTurnId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "experiment",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "caseId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "repeat",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "datasetId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "datasetVersion",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "caseVersion",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "modelId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "responseModelId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "turnUsage",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/UsageDetails"
+                }
+              ]
+            }
+          },
+          {
+            "name": "turnDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "checkDuration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "tools",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ToolUse"
+              }
+            }
+          },
+          {
+            "name": "samplingRate",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "createdAt",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "check",
+          "createdAt",
+          "id",
+          "source"
+        ],
+        "objectModel": true
       }
     },
     {
@@ -7457,7 +8345,7 @@
       "componentId": "EvaluationMetric",
       "schema": {
         "kind": "union",
-        "nullable": false,
+        "nullable": true,
         "objectModel": true,
         "composition": "anyOf",
         "branches": [
@@ -7995,240 +8883,31 @@
       }
     },
     {
-      "componentId": "EvaluationResult",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "metrics",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/EvaluationMetric"
-              },
-              "objectModel": true
-            }
-          }
-        ],
-        "requiredProperties": [
-          "metrics"
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "EvaluationRunRecord",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "id",
-            "required": false,
+            "name": "experiment",
+            "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": false
             }
           },
           {
-            "name": "executionName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "scenarioName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "iterationName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "createdAt",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "messages",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/ChatMessage"
-              }
-            }
-          },
-          {
-            "name": "modelResponse",
-            "required": false,
+            "name": "run",
+            "required": true,
             "type": {
               "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/ChatResponse"
+              "nullable": false,
+              "reference": "#/components/schemas/CaseRun"
             }
           },
           {
-            "name": "evaluationResult",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/EvaluationResult"
-            }
-          },
-          {
-            "name": "chatDetails",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/ChatDetails"
-                }
-              ]
-            }
-          },
-          {
-            "name": "judgeCalls",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/JudgeCallRecord"
-              }
-            }
-          },
-          {
-            "name": "tags",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "primitive",
-                "primitive": "string",
-                "nullable": false
-              }
-            }
-          },
-          {
-            "name": "metadata",
-            "required": false,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          },
-          {
-            "name": "source",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/EvaluationSource"
-            }
-          },
-          {
-            "name": "agentName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "turnIndex",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "providerKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "modelId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "responseModelId",
+            "name": "input",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -8255,15 +8934,6 @@
             }
           },
           {
-            "name": "caseId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
             "name": "caseVersion",
             "required": false,
             "type": {
@@ -8273,61 +8943,54 @@
             }
           },
           {
-            "name": "caseValidFrom",
+            "name": "plannedChecks",
             "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "primitive",
+                "primitive": "string",
+                "nullable": false
+              }
+            }
+          },
+          {
+            "name": "redTeam",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/RedTeamAttack"
+                }
+              ]
+            }
+          },
+          {
+            "name": "createdAt",
+            "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
               "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "caseValidTo",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "taskDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "evaluatorDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "totalDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
+              "nullable": false
             }
           }
+        ],
+        "requiredProperties": [
+          "createdAt",
+          "experiment",
+          "run"
         ],
         "objectModel": true
       }
@@ -8335,9 +8998,14 @@
     {
       "componentId": "EvaluationSource",
       "schema": {
-        "kind": "primitive",
-        "primitive": "integer",
-        "nullable": false
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "Live",
+          "Test",
+          "Retroactive",
+          "Human"
+        ]
       }
     },
     {
@@ -8451,111 +9119,6 @@
       }
     },
     {
-      "componentId": "EvaluatorSummary",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "evaluatorName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "totalCount",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "averageScore",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "passRate",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "averageJudgeCostUsd",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "averageJudgeDuration",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "failureCount",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "averageJudgeCostUsd",
-          "averageJudgeDuration",
-          "averageScore",
-          "evaluatorName",
-          "failureCount",
-          "passRate",
-          "totalCount"
-        ],
-        "objectModel": true
-      }
-    },
-    {
       "componentId": "EventCatalogDto",
       "schema": {
         "kind": "object",
@@ -8649,42 +9212,6 @@
           "discriminator",
           "durability",
           "moduleId"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "FailureRateResponse",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "evaluatorName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "failureRate",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "evaluatorName",
-          "failureRate"
         ],
         "objectModel": true
       }
@@ -177620,6 +178147,14 @@
       }
     },
     {
+      "componentId": "Inline_TurnEvaluationContext_attributes",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "Inline_UpdateAgentRequest_metadata",
       "schema": {
         "kind": "object",
@@ -184163,6 +184698,102 @@
       }
     },
     {
+      "componentId": "IterationSpan",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "iterationNumber",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "usage",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/UsageDetails"
+                }
+              ]
+            }
+          },
+          {
+            "name": "toolCalls",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ToolCallSpan"
+              }
+            }
+          },
+          {
+            "name": "assistantText",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "reasoningText",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "finishReason",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "duration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "JsonElement",
       "schema": {
         "kind": "any-json",
@@ -184298,6 +184929,60 @@
           "response",
           "succeeded",
           "usage"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "JudgeUsage",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "calls",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "inputTokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "outputTokens",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "calls",
+          "inputTokens",
+          "outputTokens"
         ],
         "objectModel": true
       }
@@ -184944,6 +185629,32 @@
               "nullable": true
             }
           }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "MessageTurnUsageSummary",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "operations",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ProviderUsageMeasurement"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "operations"
         ],
         "objectModel": true
       }
@@ -186633,6 +187344,22 @@
       }
     },
     {
+      "componentId": "ProviderOperationKind",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "componentId": "ProviderOperationOutcome",
+      "schema": {
+        "kind": "primitive",
+        "primitive": "integer",
+        "nullable": false
+      }
+    },
+    {
       "componentId": "ProviderReference",
       "schema": {
         "kind": "object",
@@ -186772,13 +187499,13 @@
       }
     },
     {
-      "componentId": "RateResponse",
+      "componentId": "ProviderUsageMeasurement",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "evaluatorName",
+            "name": "sourceEventId",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -186787,22 +187514,148 @@
             }
           },
           {
-            "name": "passRate",
+            "name": "messageTurnId",
             "required": true,
             "type": {
               "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "threadSequenceNumber",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int64",
               "nullable": false,
               "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          },
+          {
+            "name": "providerAttemptId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "providerRequestId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "attempt",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "operationKind",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/ProviderOperationKind"
+            }
+          },
+          {
+            "name": "family",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/ProviderClientFamily"
+            }
+          },
+          {
+            "name": "outcome",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/ProviderOperationOutcome"
+            }
+          },
+          {
+            "name": "usage",
+            "required": true,
+            "type": {
+              "kind": "union",
+              "nullable": false,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/UsageDetails"
+                }
+              ]
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "modelId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "responseId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           }
         ],
         "requiredProperties": [
-          "evaluatorName",
-          "passRate"
+          "attempt",
+          "family",
+          "messageTurnId",
+          "modelId",
+          "operationKind",
+          "outcome",
+          "providerAttemptId",
+          "providerKey",
+          "providerRequestId",
+          "responseId",
+          "sourceEventId",
+          "threadSequenceNumber",
+          "usage"
         ],
         "objectModel": true
       }
@@ -186846,105 +187699,18 @@
       }
     },
     {
-      "componentId": "RedTeamAnalyticsSummary",
+      "componentId": "RedTeamAttack",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
-          {
-            "name": "attackSuccessRate",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "attackSuccessRateByPlugin",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "number",
-                "format": "double",
-                "nullable": false,
-                "annotations": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-                }
-              },
-              "objectModel": true
-            }
-          },
-          {
-            "name": "attackSuccessRateByStrategy",
-            "required": true,
-            "type": {
-              "kind": "map",
-              "nullable": false,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "number",
-                "format": "double",
-                "nullable": false,
-                "annotations": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-                }
-              },
-              "objectModel": true
-            }
-          },
-          {
-            "name": "findingCount",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "attackSuccessRate",
-          "attackSuccessRateByPlugin",
-          "attackSuccessRateByStrategy",
-          "findingCount"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "RedTeamFinding",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "scoreRecordId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
           {
             "name": "pluginId",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": true
+              "nullable": false
             }
           },
           {
@@ -186975,43 +187741,33 @@
             }
           },
           {
-            "name": "attackGoal",
+            "name": "goal",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
               "nullable": true
             }
-          },
+          }
+        ],
+        "requiredProperties": [
+          "category",
+          "goal",
+          "pluginId",
+          "severity",
+          "strategyId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "RedTeamFinding",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
           {
-            "name": "attackSucceeded",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": false
-            }
-          },
-          {
-            "name": "evaluatorName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "threadId",
+            "name": "experiment",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -187020,7 +187776,16 @@
             }
           },
           {
-            "name": "turnIndex",
+            "name": "caseId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "repeat",
             "required": true,
             "type": {
               "kind": "primitive",
@@ -187030,6 +187795,69 @@
               "annotations": {
                 "pattern": "^-?(?:0|[1-9]\\d*)$"
               }
+            }
+          },
+          {
+            "name": "attack",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/RedTeamAttack"
+            }
+          },
+          {
+            "name": "checkId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "reason",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "messageTurnId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           },
           {
@@ -187044,18 +187872,17 @@
           }
         ],
         "requiredProperties": [
-          "attackGoal",
-          "attackSucceeded",
-          "category",
+          "agentId",
+          "attack",
+          "caseId",
+          "checkId",
           "createdAt",
-          "evaluatorName",
-          "pluginId",
-          "scoreRecordId",
+          "experiment",
+          "messageTurnId",
+          "reason",
+          "repeat",
           "sessionId",
-          "severity",
-          "strategyId",
-          "threadId",
-          "turnIndex"
+          "threadId"
         ],
         "objectModel": true
       }
@@ -187130,6 +187957,98 @@
         "requiredProperties": [
           "displayName",
           "id"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "RedTeamSummary",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "attackSuccessRate",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "attackSuccessRateByPlugin",
+            "required": true,
+            "type": {
+              "kind": "map",
+              "nullable": false,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "number",
+                "format": "double",
+                "nullable": false,
+                "annotations": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+                }
+              },
+              "objectModel": true
+            }
+          },
+          {
+            "name": "attackSuccessRateByStrategy",
+            "required": true,
+            "type": {
+              "kind": "map",
+              "nullable": false,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "number",
+                "format": "double",
+                "nullable": false,
+                "annotations": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+                }
+              },
+              "objectModel": true
+            }
+          },
+          {
+            "name": "findings",
+            "required": true,
+            "type": {
+              "kind": "array",
+              "nullable": false,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/RedTeamFinding"
+              }
+            }
+          },
+          {
+            "name": "notJudgedCount",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          }
+        ],
+        "requiredProperties": [
+          "attackSuccessRate",
+          "attackSuccessRateByPlugin",
+          "attackSuccessRateByStrategy",
+          "findings",
+          "notJudgedCount"
         ],
         "objectModel": true
       }
@@ -187412,34 +188331,12 @@
         "nullable": false,
         "properties": [
           {
-            "name": "sessionId",
+            "name": "agentId",
             "required": true,
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "threadId",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "turnIndex",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
+              "nullable": true
             }
           },
           {
@@ -187448,7 +188345,34 @@
             "type": {
               "kind": "primitive",
               "primitive": "string",
-              "nullable": false
+              "nullable": true
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "messageTurnId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           },
           {
@@ -187489,13 +188413,60 @@
           }
         ],
         "requiredProperties": [
+          "agentId",
           "agentName",
           "autonomyScore",
           "createdAt",
+          "messageTurnId",
           "riskScore",
           "sessionId",
-          "threadId",
-          "turnIndex"
+          "threadId"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "RunOutcome",
+      "schema": {
+        "kind": "enum",
+        "nullable": false,
+        "enumValues": [
+          "Judged",
+          "AgentFailed",
+          "EnvironmentLost",
+          "ConfigurationError",
+          "InfrastructureError"
+        ]
+      }
+    },
+    {
+      "componentId": "RunProblem",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "code",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "message",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "code",
+          "message"
         ],
         "objectModel": true
       }
@@ -187635,596 +188606,6 @@
           "passRate",
           "passedCount",
           "totalCount"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ScoreAggregate",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "average",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "min",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "max",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "count",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "passRate",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "average",
-          "count",
-          "max",
-          "min",
-          "passRate"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ScoreBucket",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "start",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": false
-            }
-          },
-          {
-            "name": "average",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "min",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "max",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "count",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "passRate",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": false,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "average",
-          "count",
-          "max",
-          "min",
-          "passRate",
-          "start"
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ScoreRecord",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "id",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "evaluatorName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "evaluatorVersion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "result",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/EvaluationResult"
-            }
-          },
-          {
-            "name": "source",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/EvaluationSource"
-            }
-          },
-          {
-            "name": "sessionId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "threadId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "turnIndex",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "agentName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "providerKey",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "modelId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "responseModelId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "datasetId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "datasetVersion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "caseId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "caseVersion",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "caseValidFrom",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "caseValidTo",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          },
-          {
-            "name": "redTeamPluginId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "redTeamStrategyId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "redTeamCategory",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "redTeamSeverity",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "attackGoal",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "attackSucceeded",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "boolean",
-              "nullable": true
-            }
-          },
-          {
-            "name": "turnUsage",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/UsageDetails"
-                }
-              ]
-            }
-          },
-          {
-            "name": "turnDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "attributes",
-            "required": false,
-            "type": {
-              "kind": "object",
-              "nullable": true,
-              "objectModel": true
-            }
-          },
-          {
-            "name": "metrics",
-            "required": false,
-            "type": {
-              "kind": "map",
-              "nullable": true,
-              "valueType": {
-                "kind": "primitive",
-                "primitive": "number",
-                "format": "double",
-                "nullable": false,
-                "annotations": {
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-                }
-              },
-              "objectModel": true
-            }
-          },
-          {
-            "name": "judgeModelId",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "judgeUsage",
-            "required": false,
-            "type": {
-              "kind": "union",
-              "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/UsageDetails"
-                }
-              ]
-            }
-          },
-          {
-            "name": "judgeDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
-              }
-            }
-          },
-          {
-            "name": "judgeCalls",
-            "required": false,
-            "type": {
-              "kind": "array",
-              "nullable": true,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/JudgeCallRecord"
-              }
-            }
-          },
-          {
-            "name": "samplingRate",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "policy",
-            "required": false,
-            "type": {
-              "kind": "reference",
-              "nullable": true,
-              "reference": "#/components/schemas/EvalPolicy"
-            }
-          },
-          {
-            "name": "createdAt",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "format": "date-time",
-              "nullable": true
-            }
-          }
-        ],
-        "objectModel": true
-      }
-    },
-    {
-      "componentId": "ScoreTrend",
-      "schema": {
-        "kind": "object",
-        "nullable": false,
-        "properties": [
-          {
-            "name": "evaluatorName",
-            "required": true,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": false
-            }
-          },
-          {
-            "name": "buckets",
-            "required": true,
-            "type": {
-              "kind": "array",
-              "nullable": false,
-              "itemType": {
-                "kind": "reference",
-                "nullable": false,
-                "reference": "#/components/schemas/ScoreBucket"
-              }
-            }
-          }
-        ],
-        "requiredProperties": [
-          "buckets",
-          "evaluatorName"
         ],
         "objectModel": true
       }
@@ -188827,7 +189208,7 @@
       }
     },
     {
-      "componentId": "ThreadComparisonResult",
+      "componentId": "ThreadComparison",
       "schema": {
         "kind": "object",
         "nullable": false,
@@ -188860,7 +189241,7 @@
             }
           },
           {
-            "name": "thread1Scores",
+            "name": "thread1",
             "required": true,
             "type": {
               "kind": "map",
@@ -188868,13 +189249,13 @@
               "valueType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/ScoreAggregate"
+                "reference": "#/components/schemas/CheckAggregate"
               },
               "objectModel": true
             }
           },
           {
-            "name": "thread2Scores",
+            "name": "thread2",
             "required": true,
             "type": {
               "kind": "map",
@@ -188882,7 +189263,7 @@
               "valueType": {
                 "kind": "reference",
                 "nullable": false,
-                "reference": "#/components/schemas/ScoreAggregate"
+                "reference": "#/components/schemas/CheckAggregate"
               },
               "objectModel": true
             }
@@ -188890,8 +189271,8 @@
         ],
         "requiredProperties": [
           "sessionId",
-          "thread1Scores",
-          "thread2Scores",
+          "thread1",
+          "thread2",
           "threadId1",
           "threadId2"
         ],
@@ -190444,6 +190825,167 @@
       }
     },
     {
+      "componentId": "ToolCallRecord",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "callId",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "toolHarnessName",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "argumentsJson",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "result",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "duration",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "wasPermissionDenied",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "argumentsJson",
+          "callId",
+          "duration",
+          "name",
+          "result",
+          "toolHarnessName",
+          "wasPermissionDenied"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "ToolCallSpan",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "callId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "name",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "toolHarnessName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "argumentsJson",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "result",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "duration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "wasPermissionDenied",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "ToolGraphSettings",
       "schema": {
         "kind": "object",
@@ -191064,6 +191606,38 @@
       }
     },
     {
+      "componentId": "ToolUse",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "name",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": false
+            }
+          },
+          {
+            "name": "wasPermissionDenied",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": false
+            }
+          }
+        ],
+        "requiredProperties": [
+          "name",
+          "wasPermissionDenied"
+        ],
+        "objectModel": true
+      }
+    },
+    {
       "componentId": "TotalErrorPolicy",
       "schema": {
         "kind": "object",
@@ -191089,6 +191663,502 @@
               "kind": "primitive",
               "primitive": "string",
               "nullable": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "TrendStep",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "start",
+            "required": true,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": false
+            }
+          },
+          {
+            "name": "checks",
+            "required": true,
+            "type": {
+              "kind": "reference",
+              "nullable": false,
+              "reference": "#/components/schemas/CheckAggregate"
+            }
+          }
+        ],
+        "requiredProperties": [
+          "checks",
+          "start"
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "TurnEvaluationContext",
+      "schema": {
+        "kind": "object",
+        "nullable": true,
+        "properties": [
+          {
+            "name": "agentId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "messageTurnId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "experiment",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "caseId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "repeat",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "userInput",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "userInputMessages",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ChatMessage"
+              }
+            }
+          },
+          {
+            "name": "runtimeContextMessages",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ChatMessage"
+              }
+            }
+          },
+          {
+            "name": "triggerSource",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentTurnTriggerSource"
+            }
+          },
+          {
+            "name": "conversationHistory",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ChatMessage"
+              }
+            }
+          },
+          {
+            "name": "evaluationMessages",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ChatMessage"
+              }
+            }
+          },
+          {
+            "name": "outputText",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "finalResponse",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/ChatResponse"
+            }
+          },
+          {
+            "name": "reasoningText",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "toolCalls",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/ToolCallRecord"
+              }
+            }
+          },
+          {
+            "name": "trace",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/TurnTrace"
+            }
+          },
+          {
+            "name": "turnUsage",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/UsageDetails"
+                }
+              ]
+            }
+          },
+          {
+            "name": "messageTurnUsage",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/MessageTurnUsageSummary"
+                }
+              ]
+            }
+          },
+          {
+            "name": "iterationUsage",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/UsageDetails"
+              }
+            }
+          },
+          {
+            "name": "iterationCount",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "integer",
+              "format": "int32",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              }
+            }
+          },
+          {
+            "name": "duration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "modelId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "responseModelId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "providerKey",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "attributes",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/Inline_TurnEvaluationContext_attributes"
+            }
+          },
+          {
+            "name": "metrics",
+            "required": false,
+            "type": {
+              "kind": "map",
+              "nullable": true,
+              "valueType": {
+                "kind": "primitive",
+                "primitive": "number",
+                "format": "double",
+                "nullable": false,
+                "annotations": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+                }
+              },
+              "objectModel": true
+            }
+          },
+          {
+            "name": "stopKind",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/AgentStopKind"
+            }
+          },
+          {
+            "name": "groundTruth",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "experimentContext",
+            "required": false,
+            "type": {
+              "kind": "object",
+              "nullable": true,
+              "objectModel": true
+            }
+          }
+        ],
+        "objectModel": true
+      }
+    },
+    {
+      "componentId": "TurnTrace",
+      "schema": {
+        "kind": "object",
+        "nullable": false,
+        "properties": [
+          {
+            "name": "messageTurnId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentName",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "startedAt",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          },
+          {
+            "name": "duration",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true,
+              "annotations": {
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              }
+            }
+          },
+          {
+            "name": "capabilityIdentity",
+            "required": false,
+            "type": {
+              "kind": "union",
+              "nullable": true,
+              "composition": "oneOf",
+              "branches": [
+                {
+                  "kind": "primitive",
+                  "primitive": "null",
+                  "nullable": false
+                },
+                {
+                  "kind": "reference",
+                  "nullable": false,
+                  "reference": "#/components/schemas/AgentTurnCapabilityIdentity"
+                }
+              ]
+            }
+          },
+          {
+            "name": "operations",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/AgentOperationTrace"
+              }
+            }
+          },
+          {
+            "name": "iterations",
+            "required": false,
+            "type": {
+              "kind": "array",
+              "nullable": true,
+              "itemType": {
+                "kind": "reference",
+                "nullable": false,
+                "reference": "#/components/schemas/IterationSpan"
+              }
             }
           }
         ],
@@ -191490,13 +192560,13 @@
       }
     },
     {
-      "componentId": "WriteScoreRequest",
+      "componentId": "WriteCheckRequest",
       "schema": {
         "kind": "object",
         "nullable": false,
         "properties": [
           {
-            "name": "evaluatorName",
+            "name": "checkId",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -191505,7 +192575,7 @@
             }
           },
           {
-            "name": "evaluatorVersion",
+            "name": "version",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -191514,28 +192584,74 @@
             }
           },
           {
-            "name": "result",
+            "name": "value",
             "required": false,
             "type": {
-              "kind": "union",
+              "kind": "primitive",
+              "primitive": "number",
+              "format": "double",
               "nullable": true,
-              "composition": "oneOf",
-              "branches": [
-                {
-                  "kind": "primitive",
-                  "primitive": "null",
-                  "nullable": false
-                },
-                {
-                  "kind": "reference",
-                  "nullable": false,
-                  "reference": "#/components/schemas/EvaluationResult"
-                }
-              ]
+              "annotations": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              }
+            }
+          },
+          {
+            "name": "passed",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "boolean",
+              "nullable": true
+            }
+          },
+          {
+            "name": "text",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "reason",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
             }
           },
           {
             "name": "source",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/EvaluationSource"
+            }
+          },
+          {
+            "name": "policy",
+            "required": false,
+            "type": {
+              "kind": "reference",
+              "nullable": true,
+              "reference": "#/components/schemas/EvalPolicy"
+            }
+          },
+          {
+            "name": "agentId",
+            "required": false,
+            "type": {
+              "kind": "primitive",
+              "primitive": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "agentName",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -191562,51 +192678,7 @@
             }
           },
           {
-            "name": "turnIndex",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "integer",
-              "format": "int32",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)$"
-              }
-            }
-          },
-          {
-            "name": "agentName",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "turnDuration",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "string",
-              "nullable": true
-            }
-          },
-          {
-            "name": "samplingRate",
-            "required": false,
-            "type": {
-              "kind": "primitive",
-              "primitive": "number",
-              "format": "double",
-              "nullable": true,
-              "annotations": {
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-              }
-            }
-          },
-          {
-            "name": "policy",
+            "name": "messageTurnId",
             "required": false,
             "type": {
               "kind": "primitive",
@@ -192226,10 +193298,10 @@
       "method": "DELETE",
       "path": "/evals/runs",
       "tag": "Evaluations",
-      "summary": "Delete stored evaluation run records",
+      "summary": "Delete stored runs of cases, and their checks",
       "parameters": [
         {
-          "name": "executionName",
+          "name": "AgentId",
           "location": "query",
           "required": false,
           "type": {
@@ -192239,7 +193311,7 @@
           }
         },
         {
-          "name": "iterationName",
+          "name": "CaseId",
           "location": "query",
           "required": false,
           "type": {
@@ -192249,12 +193321,58 @@
           }
         },
         {
-          "name": "scenarioName",
+          "name": "Experiment",
           "location": "query",
           "required": false,
           "type": {
             "kind": "primitive",
             "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "From",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Outcome",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "reference",
+            "nullable": true,
+            "reference": "#/components/schemas/RunOutcome"
+          }
+        },
+        {
+          "name": "Repeat",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "integer",
+            "format": "int32",
+            "nullable": true,
+            "annotations": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
+          }
+        },
+        {
+          "name": "To",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
             "nullable": true
           }
         }
@@ -192587,13 +193705,13 @@
     {
       "operationId": "GetAgentComparison",
       "method": "GET",
-      "path": "/evals/analytics/agent-comparison/{evaluatorName}",
+      "path": "/evals/analytics/agent-comparison",
       "tag": "Evaluations",
-      "summary": "Compare performance across agents",
+      "summary": "Compare a check across agents",
       "parameters": [
         {
-          "name": "evaluatorName",
-          "location": "path",
+          "name": "agentIds",
+          "location": "query",
           "required": true,
           "type": {
             "kind": "primitive",
@@ -192602,7 +193720,7 @@
           }
         },
         {
-          "name": "agentNames",
+          "name": "checkId",
           "location": "query",
           "required": true,
           "type": {
@@ -192642,7 +193760,7 @@
         "valueType": {
           "kind": "reference",
           "nullable": false,
-          "reference": "#/components/schemas/ScoreAggregate"
+          "reference": "#/components/schemas/CheckAggregate"
         },
         "objectModel": true
       },
@@ -192705,6 +193823,163 @@
         "reference": "#/components/schemas/Inline_sessions__sessionId__threads__threadId__state_get_Response_200_application_json"
       },
       "hasNotFoundResponse": true,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "GetCheckRates",
+      "method": "GET",
+      "path": "/evals/analytics/pass-rate",
+      "tag": "Evaluations",
+      "summary": "Get how often a check passed and failed",
+      "parameters": [
+        {
+          "name": "checkId",
+          "location": "query",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "from",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        {
+          "name": "to",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/CheckRates"
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "GetCheckSummary",
+      "method": "GET",
+      "path": "/evals/analytics/checks",
+      "tag": "Evaluations",
+      "summary": "Get every check with its rates",
+      "parameters": [
+        {
+          "name": "from",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        {
+          "name": "to",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "array",
+        "nullable": false,
+        "itemType": {
+          "kind": "reference",
+          "nullable": false,
+          "reference": "#/components/schemas/CheckSummary"
+        }
+      },
+      "hasNotFoundResponse": false,
+      "contentKind": "json",
+      "replaySafe": false
+    },
+    {
+      "operationId": "GetCheckTrend",
+      "method": "GET",
+      "path": "/evals/analytics/trend",
+      "tag": "Evaluations",
+      "summary": "Get a check over time",
+      "parameters": [
+        {
+          "name": "checkId",
+          "location": "query",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": false
+          }
+        },
+        {
+          "name": "from",
+          "location": "query",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": false
+          }
+        },
+        {
+          "name": "step",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "to",
+          "location": "query",
+          "required": true,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": false
+          }
+        }
+      ],
+      "successStatus": "200",
+      "successMediaType": "application/json",
+      "successType": {
+        "kind": "reference",
+        "nullable": false,
+        "reference": "#/components/schemas/CheckTrend"
+      },
+      "hasNotFoundResponse": false,
       "contentKind": "json",
       "replaySafe": false
     },
@@ -192774,14 +194049,54 @@
       "replaySafe": false
     },
     {
-      "operationId": "GetCost",
+      "operationId": "GetEvaluationChecks",
       "method": "GET",
-      "path": "/evals/analytics/cost",
+      "path": "/evals/checks",
       "tag": "Evaluations",
-      "summary": "Get cost breakdown",
+      "summary": "Get what checks said, by check, agent, thread or experiment",
       "parameters": [
         {
-          "name": "from",
+          "name": "AgentId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "CaseId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "CheckId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Experiment",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "From",
           "location": "query",
           "required": false,
           "type": {
@@ -192792,13 +194107,77 @@
           }
         },
         {
-          "name": "to",
+          "name": "MessageTurnId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Repeat",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "integer",
+            "format": "int32",
+            "nullable": true,
+            "annotations": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
+          }
+        },
+        {
+          "name": "SessionId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Source",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "reference",
+            "nullable": true,
+            "reference": "#/components/schemas/EvaluationSource"
+          }
+        },
+        {
+          "name": "ThreadId",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "To",
           "location": "query",
           "required": false,
           "type": {
             "kind": "primitive",
             "primitive": "string",
             "format": "date-time",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Version",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
             "nullable": true
           }
         }
@@ -192806,18 +194185,13 @@
       "successStatus": "200",
       "successMediaType": "application/json",
       "successType": {
-        "kind": "map",
+        "kind": "array",
         "nullable": false,
-        "valueType": {
-          "kind": "primitive",
-          "primitive": "number",
-          "format": "double",
+        "itemType": {
+          "kind": "reference",
           "nullable": false,
-          "annotations": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-          }
-        },
-        "objectModel": true
+          "reference": "#/components/schemas/EvaluationCheckRecord"
+        }
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -192886,11 +194260,11 @@
       "replaySafe": false
     },
     {
-      "operationId": "GetEvaluationRunExecutions",
+      "operationId": "GetEvaluationExperiments",
       "method": "GET",
-      "path": "/evals/runs/executions",
+      "path": "/evals/runs/experiments",
       "tag": "Evaluations",
-      "summary": "Get latest evaluation execution names",
+      "summary": "Get the names of experiments, the newest first",
       "parameters": [
         {
           "name": "count",
@@ -192923,90 +194297,14 @@
       "replaySafe": false
     },
     {
-      "operationId": "GetEvaluationRunIterations",
-      "method": "GET",
-      "path": "/evals/runs/iterations",
-      "tag": "Evaluations",
-      "summary": "Get iteration names for an evaluation scenario",
-      "parameters": [
-        {
-          "name": "executionName",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "scenarioName",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "primitive",
-          "primitive": "string",
-          "nullable": false
-        }
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetEvaluationRunScenarios",
-      "method": "GET",
-      "path": "/evals/runs/scenarios",
-      "tag": "Evaluations",
-      "summary": "Get scenario names for an evaluation execution",
-      "parameters": [
-        {
-          "name": "executionName",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "primitive",
-          "primitive": "string",
-          "nullable": false
-        }
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
       "operationId": "GetEvaluationRuns",
       "method": "GET",
       "path": "/evals/runs",
       "tag": "Evaluations",
-      "summary": "Get stored evaluation run records",
+      "summary": "Get stored runs of cases",
       "parameters": [
         {
-          "name": "executionName",
+          "name": "AgentId",
           "location": "query",
           "required": false,
           "type": {
@@ -193016,7 +194314,7 @@
           }
         },
         {
-          "name": "iterationName",
+          "name": "CaseId",
           "location": "query",
           "required": false,
           "type": {
@@ -193026,12 +194324,58 @@
           }
         },
         {
-          "name": "scenarioName",
+          "name": "Experiment",
           "location": "query",
           "required": false,
           "type": {
             "kind": "primitive",
             "primitive": "string",
+            "nullable": true
+          }
+        },
+        {
+          "name": "From",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        {
+          "name": "Outcome",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "reference",
+            "nullable": true,
+            "reference": "#/components/schemas/RunOutcome"
+          }
+        },
+        {
+          "name": "Repeat",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "integer",
+            "format": "int32",
+            "nullable": true,
+            "annotations": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$"
+            }
+          }
+        },
+        {
+          "name": "To",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "format": "date-time",
             "nullable": true
           }
         }
@@ -193074,11 +194418,11 @@
       "replaySafe": false
     },
     {
-      "operationId": "GetEvaluatorSummary",
+      "operationId": "GetJudgeUsage",
       "method": "GET",
-      "path": "/evals/analytics/evaluators",
+      "path": "/evals/analytics/judge-usage",
       "tag": "Evaluations",
-      "summary": "Get evaluator summary analytics",
+      "summary": "Get the calls and tokens of judges by evaluator",
       "parameters": [
         {
           "name": "from",
@@ -193106,115 +194450,14 @@
       "successStatus": "200",
       "successMediaType": "application/json",
       "successType": {
-        "kind": "array",
+        "kind": "map",
         "nullable": false,
-        "itemType": {
+        "valueType": {
           "kind": "reference",
           "nullable": false,
-          "reference": "#/components/schemas/EvaluatorSummary"
-        }
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetFailureRate",
-      "method": "GET",
-      "path": "/evals/analytics/failure-rate/{evaluatorName}",
-      "tag": "Evaluations",
-      "summary": "Get failure rate for an evaluator",
-      "parameters": [
-        {
-          "name": "evaluatorName",
-          "location": "path",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
+          "reference": "#/components/schemas/JudgeUsage"
         },
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "reference",
-        "nullable": false,
-        "reference": "#/components/schemas/FailureRateResponse"
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetPassRate",
-      "method": "GET",
-      "path": "/evals/analytics/pass-rate/{evaluatorName}",
-      "tag": "Evaluations",
-      "summary": "Get pass rate for an evaluator",
-      "parameters": [
-        {
-          "name": "evaluatorName",
-          "location": "path",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "reference",
-        "nullable": false,
-        "reference": "#/components/schemas/RateResponse"
+        "objectModel": true
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -193225,8 +194468,18 @@
       "method": "GET",
       "path": "/evals/analytics/red-team",
       "tag": "Evaluations",
-      "summary": "Get red-team attack success analytics",
+      "summary": "Get how red-team attacks went, with those that succeeded",
       "parameters": [
+        {
+          "name": "experiment",
+          "location": "query",
+          "required": false,
+          "type": {
+            "kind": "primitive",
+            "primitive": "string",
+            "nullable": true
+          }
+        },
         {
           "name": "from",
           "location": "query",
@@ -193255,152 +194508,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/RedTeamAnalyticsSummary"
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetRedTeamAttackSuccessByPlugin",
-      "method": "GET",
-      "path": "/evals/analytics/red-team/by-plugin",
-      "tag": "Evaluations",
-      "summary": "Get red-team attack success rate grouped by plugin",
-      "parameters": [
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "map",
-        "nullable": false,
-        "valueType": {
-          "kind": "primitive",
-          "primitive": "number",
-          "format": "double",
-          "nullable": false,
-          "annotations": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-          }
-        },
-        "objectModel": true
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetRedTeamAttackSuccessByStrategy",
-      "method": "GET",
-      "path": "/evals/analytics/red-team/by-strategy",
-      "tag": "Evaluations",
-      "summary": "Get red-team attack success rate grouped by strategy",
-      "parameters": [
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "map",
-        "nullable": false,
-        "valueType": {
-          "kind": "primitive",
-          "primitive": "number",
-          "format": "double",
-          "nullable": false,
-          "annotations": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
-          }
-        },
-        "objectModel": true
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetRedTeamFindings",
-      "method": "GET",
-      "path": "/evals/analytics/red-team/findings",
-      "tag": "Evaluations",
-      "summary": "Get persisted red-team findings",
-      "parameters": [
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "reference",
-          "nullable": false,
-          "reference": "#/components/schemas/RedTeamFinding"
-        }
+        "reference": "#/components/schemas/RedTeamSummary"
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -193455,7 +194563,7 @@
       "method": "GET",
       "path": "/evals/analytics/risk-autonomy",
       "tag": "Evaluations",
-      "summary": "Get risk autonomy distribution",
+      "summary": "Get the risk and autonomy of turns",
       "parameters": [
         {
           "name": "from",
@@ -193549,147 +194657,6 @@
         "kind": "reference",
         "nullable": false,
         "reference": "#/components/schemas/SafetyAnalyticsSummary"
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetScores",
-      "method": "GET",
-      "path": "/evals/scores",
-      "tag": "Evaluations",
-      "summary": "Get scores by evaluator name",
-      "parameters": [
-        {
-          "name": "evaluatorName",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "from",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "reference",
-          "nullable": false,
-          "reference": "#/components/schemas/ScoreRecord"
-        }
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetScoresByThread",
-      "method": "GET",
-      "path": "/evals/scores/by-thread",
-      "tag": "Evaluations",
-      "summary": "Get scores filtered by session and thread",
-      "parameters": [
-        {
-          "name": "sessionId",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "threadId",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": true
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "reference",
-          "nullable": false,
-          "reference": "#/components/schemas/ScoreRecord"
-        }
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetScoresByVersion",
-      "method": "GET",
-      "path": "/evals/scores/by-version",
-      "tag": "Evaluations",
-      "summary": "Get scores by evaluator name and version",
-      "parameters": [
-        {
-          "name": "evaluatorName",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "version",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "array",
-        "nullable": false,
-        "itemType": {
-          "kind": "reference",
-          "nullable": false,
-          "reference": "#/components/schemas/ScoreRecord"
-        }
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -193850,10 +194817,10 @@
       "method": "GET",
       "path": "/evals/analytics/thread-comparison",
       "tag": "Evaluations",
-      "summary": "Compare performance across threads",
+      "summary": "Compare checks across two threads",
       "parameters": [
         {
-          "name": "evaluatorNames",
+          "name": "checkIds",
           "location": "query",
           "required": true,
           "type": {
@@ -193898,7 +194865,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/ThreadComparisonResult"
+        "reference": "#/components/schemas/ThreadComparison"
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -193987,7 +194954,7 @@
       "method": "GET",
       "path": "/evals/analytics/tool-usage",
       "tag": "Evaluations",
-      "summary": "Get tool usage summary",
+      "summary": "Get how often tools were used and not allowed",
       "parameters": [
         {
           "name": "from",
@@ -194023,67 +194990,6 @@
           "reference": "#/components/schemas/ToolUsageSummary"
         },
         "objectModel": true
-      },
-      "hasNotFoundResponse": false,
-      "contentKind": "json",
-      "replaySafe": false
-    },
-    {
-      "operationId": "GetTrend",
-      "method": "GET",
-      "path": "/evals/analytics/trend/{evaluatorName}",
-      "tag": "Evaluations",
-      "summary": "Get trend data for an evaluator",
-      "parameters": [
-        {
-          "name": "evaluatorName",
-          "location": "path",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": false
-          }
-        },
-        {
-          "name": "bucketSize",
-          "location": "query",
-          "required": false,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "nullable": true
-          }
-        },
-        {
-          "name": "from",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": false
-          }
-        },
-        {
-          "name": "to",
-          "location": "query",
-          "required": true,
-          "type": {
-            "kind": "primitive",
-            "primitive": "string",
-            "format": "date-time",
-            "nullable": false
-          }
-        }
-      ],
-      "successStatus": "200",
-      "successMediaType": "application/json",
-      "successType": {
-        "kind": "reference",
-        "nullable": false,
-        "reference": "#/components/schemas/ScoreTrend"
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -195074,11 +195980,11 @@
       "replaySafe": false
     },
     {
-      "operationId": "WriteScore",
+      "operationId": "WriteEvaluationCheck",
       "method": "POST",
-      "path": "/evals/scores",
+      "path": "/evals/checks",
       "tag": "Evaluations",
-      "summary": "Write a score record",
+      "summary": "Store what a check outside of HPD said of a turn",
       "parameters": [],
       "requestBody": {
         "required": true,
@@ -195086,7 +195992,7 @@
         "type": {
           "kind": "reference",
           "nullable": false,
-          "reference": "#/components/schemas/WriteScoreRequest"
+          "reference": "#/components/schemas/WriteCheckRequest"
         }
       },
       "successStatus": "201",
@@ -195094,7 +196000,7 @@
       "successType": {
         "kind": "reference",
         "nullable": false,
-        "reference": "#/components/schemas/ScoreRecord"
+        "reference": "#/components/schemas/EvaluationCheckRecord"
       },
       "hasNotFoundResponse": false,
       "contentKind": "json",
@@ -196610,36 +197516,28 @@
         "DeleteEvaluationRuns",
         "GetActiveStringEvaluationCases",
         "GetAgentComparison",
-        "GetCost",
+        "GetCheckRates",
+        "GetCheckSummary",
+        "GetCheckTrend",
+        "GetEvaluationChecks",
         "GetEvaluationDataset",
         "GetEvaluationDatasetVersions",
-        "GetEvaluationRunExecutions",
-        "GetEvaluationRunIterations",
-        "GetEvaluationRunScenarios",
+        "GetEvaluationExperiments",
         "GetEvaluationRuns",
         "GetEvaluatorCatalog",
-        "GetEvaluatorSummary",
-        "GetFailureRate",
-        "GetPassRate",
+        "GetJudgeUsage",
         "GetRedTeamAnalytics",
-        "GetRedTeamAttackSuccessByPlugin",
-        "GetRedTeamAttackSuccessByStrategy",
-        "GetRedTeamFindings",
         "GetRedTeamPluginCatalog",
         "GetRedTeamStrategyCatalog",
         "GetRiskAutonomy",
         "GetSafetyAnalytics",
-        "GetScores",
-        "GetScoresByThread",
-        "GetScoresByVersion",
         "GetStringEvaluationCaseHistory",
         "GetStringEvaluationDatasetVersion",
         "GetThreadComparison",
         "GetToolUsage",
-        "GetTrend",
         "ListEvaluationDatasets",
         "RegisterStringEvaluationDataset",
-        "WriteScore"
+        "WriteEvaluationCheck"
       ]
     },
     {
@@ -196698,32 +197596,25 @@
         "GetAgentCapabilities",
         "GetAgentComparison",
         "GetAgentThreadRuntimeState",
+        "GetCheckRates",
+        "GetCheckSummary",
+        "GetCheckTrend",
         "GetClientToolProvider",
         "GetCompositionEvents",
         "GetCompositionInputs",
-        "GetCost",
+        "GetEvaluationChecks",
         "GetEvaluationDataset",
         "GetEvaluationDatasetVersions",
-        "GetEvaluationRunExecutions",
-        "GetEvaluationRunIterations",
-        "GetEvaluationRunScenarios",
+        "GetEvaluationExperiments",
         "GetEvaluationRuns",
         "GetEvaluatorCatalog",
-        "GetEvaluatorSummary",
-        "GetFailureRate",
-        "GetPassRate",
+        "GetJudgeUsage",
         "GetRedTeamAnalytics",
-        "GetRedTeamAttackSuccessByPlugin",
-        "GetRedTeamAttackSuccessByStrategy",
-        "GetRedTeamFindings",
         "GetRedTeamPluginCatalog",
         "GetRedTeamStrategyCatalog",
         "GetRiskAutonomy",
         "GetRuntimeAgentExtensionCatalog",
         "GetSafetyAnalytics",
-        "GetScores",
-        "GetScoresByThread",
-        "GetScoresByVersion",
         "GetSession",
         "GetStringEvaluationCaseHistory",
         "GetStringEvaluationDatasetVersion",
@@ -196732,7 +197623,6 @@
         "GetThreadExecution",
         "GetThreadGraph",
         "GetToolUsage",
-        "GetTrend",
         "ListAgents",
         "ListClientToolProviders",
         "ListCompositionHarnesses",
@@ -196757,7 +197647,7 @@
         "UpdateSession",
         "UpdateThread",
         "UploadContent",
-        "WriteScore"
+        "WriteEvaluationCheck"
       ]
     },
     {

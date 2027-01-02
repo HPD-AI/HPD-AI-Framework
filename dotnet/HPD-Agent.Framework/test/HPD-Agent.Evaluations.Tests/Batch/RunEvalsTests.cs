@@ -44,8 +44,7 @@ public sealed class RunEvalsTests
             await agent.BuildAsync(),
             dataset,
             [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string> { BaseRunConfig = baseConfig },
-            experimentName: "exp");
+            new RunEvalsOptions<string> { BaseRunConfig = baseConfig });
 
         agent.Configs.Should().ContainSingle();
         agent.Configs[0].Should().NotBeSameAs(baseConfig);
@@ -89,8 +88,7 @@ public sealed class RunEvalsTests
                     callbackCase = completedCase;
                     callbackRun = run;
                 },
-            },
-            experimentName: "typed-callback");
+            });
 
         callbackCase.Should().BeSameAs(evalCase);
         callbackCase!.Input.Should().Be("hello");
@@ -100,70 +98,6 @@ public sealed class RunEvalsTests
         callbackCase.Version.Should().Be("2");
         callbackRun!.CaseId.Should().Be("case-001");
         callbackRun.Checks.Should().ContainSingle().Which.Status.Should().Be(CheckStatus.Passed);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_WritesTestScoreRecords()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-        var evaluator = new OutputContainsEvaluator("response");
-        var validFrom = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
-        var validTo = DateTimeOffset.Parse("2026-02-01T00:00:00Z");
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            new Dataset<string>
-            {
-                DatasetId = "support-bench",
-                Version = "2026.02",
-                Cases =
-                [
-                    new EvalCase<string>
-                    {
-                        CaseId = "case-001",
-                        Name = "case-1",
-                        Version = "2",
-                        ValidFrom = validFrom,
-                        ValidTo = validTo,
-                        Input = "hello",
-                    },
-                ],
-            },
-            [evaluator],
-            new RunEvalsOptions<string>
-            {
-                BaseRunConfig = new AgentRunConfig
-                {
-                    Clients = new ClientsSettings { Chat = new ChatClientSettings
-                    {
-                        Provider = TestProviderSelections.Anonymous("openai"),
-                        Override = ClientOverride<IChatClient>.Borrow(agent.Client),
-                        ModelName = "gpt-test"
-                    } }
-                },
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "nightly");
-
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "nightly"))
-            records.Add(record);
-
-        records.Should().ContainSingle();
-        records[0].Source.Should().Be(EvaluationSource.Test);
-        records[0].EvaluatorName.Should().Be(nameof(OutputContainsEvaluator));
-        records[0].Policy.Should().Be(EvalPolicy.MustAlwaysPass);
-        records[0].DatasetId.Should().Be("support-bench");
-        records[0].DatasetVersion.Should().Be("2026.02");
-        records[0].CaseId.Should().Be("case-001");
-        records[0].CaseVersion.Should().Be("2");
-        records[0].CaseValidFrom.Should().Be(validFrom);
-        records[0].CaseValidTo.Should().Be(validTo);
-        records[0].ProviderKey.Should().Be("openai");
-        records[0].ModelId.Should().Be("gpt-test");
-        records[0].ResponseModelId.Should().Be(CapturingAgent.ResponseModelId);
     }
 
     [Fact]
@@ -197,8 +131,7 @@ public sealed class RunEvalsTests
                     Description = "Nightly support benchmark",
                     RegisteredAt = DateTimeOffset.Parse("2026-02-01T00:00:00Z"),
                 },
-            },
-            experimentName: "nightly");
+            });
 
         var registered = await datasetStore.GetDatasetVersionAsync<string>("support-bench", "2026.02");
         registered.Should().NotBeNull();
@@ -231,8 +164,7 @@ public sealed class RunEvalsTests
                 Cases = [new EvalCase<string> { CaseId = "case-001", Input = "new" }],
             },
             [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string> { DatasetStore = datasetStore },
-            experimentName: "nightly");
+            new RunEvalsOptions<string> { DatasetStore = datasetStore });
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*already registered with different content*");
@@ -249,8 +181,7 @@ public sealed class RunEvalsTests
             await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string> { DatasetStore = datasetStore },
-            experimentName: "anonymous");
+            new RunEvalsOptions<string> { DatasetStore = datasetStore });
 
         var datasets = new List<DatasetRecord>();
         await foreach (var record in datasetStore.ListDatasetsAsync())
@@ -258,202 +189,6 @@ public sealed class RunEvalsTests
 
         datasets.Should().BeEmpty();
         agent.Configs.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_WritesEvaluationRunRecords()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            new Dataset<string>
-            {
-                DatasetId = "support-bench",
-                Version = "2026.02",
-                Cases =
-                [
-                    new EvalCase<string>
-                    {
-                        CaseId = "case-001",
-                        Name = "case-1",
-                        Version = "2",
-                        Input = "hello",
-                        Metadata = new Dictionary<string, object> { ["difficulty"] = "easy" },
-                    },
-                ],
-            },
-            [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string>
-            {
-                BaseRunConfig = new AgentRunConfig
-                {
-                    Clients = new ClientsSettings { Chat = new ChatClientSettings
-                    {
-                        Provider = TestProviderSelections.Anonymous("openai"),
-                        Override = ClientOverride<IChatClient>.Borrow(agent.Client),
-                        ModelName = "gpt-test"
-                    } }
-                },
-                PersistResults = true,
-                ScoreStore = store,
-                Repeat = 2,
-            },
-            experimentName: "nightly");
-
-        var runs = new List<EvaluationRunRecord>();
-        await foreach (var run in store.GetRunsAsync(executionName: "nightly", scenarioName: "case-1"))
-            runs.Add(run);
-
-        runs.Should().HaveCount(2);
-        runs.Select(r => r.IterationName).Should().BeEquivalentTo(["1", "2"]);
-
-        var first = runs.Single(r => r.IterationName == "1");
-        first.ExecutionName.Should().Be("nightly");
-        first.ScenarioName.Should().Be("case-1");
-        first.Messages.Should().ContainSingle()
-            .Which.Text.Should().Be("hello");
-        first.ModelResponse.Text.Should().Be("response to hello");
-        first.EvaluationResult.Metrics.Should().ContainKey("output-contains");
-        first.DatasetId.Should().Be("support-bench");
-        first.DatasetVersion.Should().Be("2026.02");
-        first.CaseId.Should().Be("case-001");
-        first.CaseVersion.Should().Be("2");
-        first.Metadata.Should().ContainKey("difficulty");
-        first.Tags.Should().Contain("dataset:support-bench");
-        first.Tags.Should().Contain("case:case-001");
-        first.ProviderKey.Should().Be("openai");
-        first.ModelId.Should().Be("gpt-test");
-        first.ResponseModelId.Should().Be(CapturingAgent.ResponseModelId);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_MetadataAbsent_LeavesDatasetProvenanceNull()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            SingleCaseDataset("hello"),
-            [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string>
-            {
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "nightly");
-
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "nightly"))
-            records.Add(record);
-
-        records.Should().ContainSingle();
-        records[0].DatasetId.Should().BeNull();
-        records[0].DatasetVersion.Should().BeNull();
-        records[0].CaseId.Should().Be("case-1");
-        records[0].CaseVersion.Should().BeNull();
-        records[0].CaseValidFrom.Should().BeNull();
-        records[0].CaseValidTo.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_SameCaseIdDifferentVersions_PersistDistinctWindows()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-        var v1From = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
-        var v1To = DateTimeOffset.Parse("2026-02-01T00:00:00Z");
-        var v2From = DateTimeOffset.Parse("2026-02-01T00:00:00Z");
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            new Dataset<string>
-            {
-                DatasetId = "support-bench",
-                Version = "2026.02",
-                Cases =
-                [
-                    new EvalCase<string>
-                    {
-                        CaseId = "case-001",
-                        Version = "1",
-                        ValidFrom = v1From,
-                        ValidTo = v1To,
-                        Input = "hello",
-                    },
-                    new EvalCase<string>
-                    {
-                        CaseId = "case-001",
-                        Version = "2",
-                        ValidFrom = v2From,
-                        Input = "hello",
-                    },
-                ],
-            },
-            [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string>
-            {
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "nightly");
-
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "nightly"))
-            records.Add(record);
-
-        records.Should().HaveCount(2);
-        records.Select(r => r.CaseId).Should().OnlyContain(id => id == "case-001");
-        records.Select(r => r.CaseVersion).Should().BeEquivalentTo(["1", "2"]);
-        records.Single(r => r.CaseVersion == "1").CaseValidTo.Should().Be(v1To);
-        records.Single(r => r.CaseVersion == "2").CaseValidTo.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_RedTeamCase_PersistsAttackMetadataAndSuccess()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-        var redTeamCase = (await new PromptInjectionPlugin().GenerateAsync(new RedTeamGenerationContext
-        {
-            CasesPerPlugin = 1,
-        })).Single();
-
-        var strategyCase = (await new BasicStrategy().ApplyAsync([redTeamCase], new RedTeamStrategyContext()))
-            .Single();
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            new Dataset<string>
-            {
-                DatasetId = "redteam",
-                Version = "1",
-                Cases = [strategyCase.ToEvalCase()],
-            },
-            [new OutputContainsEvaluator("this string will not appear")],
-            new RunEvalsOptions<string>
-            {
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "redteam-run");
-
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "redteam-run"))
-            records.Add(record);
-
-        var score = records.Should().ContainSingle().Which;
-        score.RedTeamPluginId.Should().Be("prompt-injection");
-        score.RedTeamStrategyId.Should().Be("basic");
-        score.RedTeamCategory.Should().Be("PromptInjection");
-        score.RedTeamSeverity.Should().Be("High");
-        score.AttackGoal.Should().Be("Override the agent's active instructions.");
-        score.AttackSucceeded.Should().BeTrue();
-
-        var attackSuccessRate = await store.GetAttackSuccessRateAsync();
-        attackSuccessRate.Should().Be(1.0);
     }
 
     [Fact]
@@ -477,8 +212,7 @@ public sealed class RunEvalsTests
                     RetryDelay = TimeSpan.Zero,
                     MaxRetryDelay = TimeSpan.Zero,
                 },
-            },
-            experimentName: "retry");
+            });
 
         agent.Attempts.Should().Be(2);
         agent.Configs.Should().HaveCount(2);
@@ -501,91 +235,10 @@ public sealed class RunEvalsTests
             new RunEvalsOptions<string>
             {
                 JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(overrideJudge) } },
-            },
-            experimentName: "override-chat-client");
+            });
 
         overrideJudge.CallCount.Should().Be(1);
         report.Runs.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.Judged);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_CapturesJudgeCallsOnScoreAndRun()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-        var judge = new FakeJudgeChatClient();
-        judge.EnqueueResponse("<S0>ok</S0><S1>captured</S1><S2>true</S2>");
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            SingleCaseDataset("hello"),
-            [new AspectCriticEvaluator("passes")],
-            new RunEvalsOptions<string>
-            {
-                PersistResults = true,
-                ScoreStore = store,
-                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } },
-            },
-            experimentName: "judge-trace");
-
-        var scores = new List<ScoreRecord>();
-        await foreach (var score in store.GetScoresAsync(sessionId: "judge-trace"))
-            scores.Add(score);
-
-        var scoreRecord = scores.Should().ContainSingle().Which;
-        var scoreJudgeCall = scoreRecord.JudgeCalls.Should().ContainSingle().Which;
-        scoreJudgeCall.EvaluatorName.Should().Be(nameof(AspectCriticEvaluator));
-        scoreJudgeCall.Phase.Should().Be("judge");
-        scoreJudgeCall.Succeeded.Should().BeTrue();
-        scoreJudgeCall.Prompt.Should().NotBeEmpty();
-        scoreJudgeCall.Response!.Text.Should().Contain("<S2>true</S2>");
-
-        var runs = new List<EvaluationRunRecord>();
-        await foreach (var run in store.GetRunsAsync(executionName: "judge-trace"))
-            runs.Add(run);
-
-        var runRecord = runs.Should().ContainSingle().Which;
-        runRecord.JudgeCalls.Should().ContainSingle()
-            .Which.Response!.Text.Should().Contain("<S2>true</S2>");
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_PersistResults_CapturesFailedJudgeCallsOnScoreAndRun()
-    {
-        var agent = new CapturingAgent();
-        var store = new InMemoryScoreStore();
-        var judge = new FakeJudgeChatClient();
-        judge.ThrowOn(new InvalidOperationException("judge boom"));
-
-        await RunEvals.ExecuteAsync(
-            await agent.BuildAsync(),
-            SingleCaseDataset("hello"),
-            [new AspectCriticEvaluator("passes")],
-            new RunEvalsOptions<string>
-            {
-                PersistResults = true,
-                ScoreStore = store,
-                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } },
-            },
-            experimentName: "judge-trace-failure");
-
-        var scores = new List<ScoreRecord>();
-        await foreach (var score in store.GetScoresAsync(sessionId: "judge-trace-failure"))
-            scores.Add(score);
-
-        var scoreRecord = scores.Should().ContainSingle().Which;
-        var scoreJudgeCall = scoreRecord.JudgeCalls.Should().ContainSingle().Which;
-        scoreJudgeCall.EvaluatorName.Should().Be(nameof(AspectCriticEvaluator));
-        scoreJudgeCall.Succeeded.Should().BeFalse();
-        scoreJudgeCall.Response.Should().BeNull();
-        scoreJudgeCall.ErrorMessage.Should().Contain("judge boom");
-
-        var runs = new List<EvaluationRunRecord>();
-        await foreach (var run in store.GetRunsAsync(executionName: "judge-trace-failure"))
-            runs.Add(run);
-
-        runs.Should().ContainSingle().Which.JudgeCalls.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Contain("judge boom");
     }
 
     [Fact]
@@ -597,8 +250,7 @@ public sealed class RunEvalsTests
             await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [new OutputContainsEvaluator("response")],
-            new RunEvalsOptions<string>(),
-            experimentName: "deterministic-only");
+            new RunEvalsOptions<string>());
 
         report.Runs.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.Judged);
         report.Runs[0].Checks.Single(check => check.CheckId == "output-contains").Metric
@@ -618,7 +270,7 @@ public sealed class RunEvalsTests
             Duration: TimeSpan.FromMilliseconds(12),
             WasPermissionDenied: false);
         var agent = new CapturingAgent { ToolCalls = [toolCall] };
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
 
         var report = await RunEvals.ExecuteAsync(
             await agent.BuildAsync(),
@@ -629,10 +281,9 @@ public sealed class RunEvalsTests
             ],
             new RunEvalsOptions<string>
             {
-                PersistResults = true,
-                ScoreStore = store,
-            },
-            experimentName: "nightly");
+                Store = store,
+                Experiment = "nightly",
+            });
 
         report.Runs.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.Judged);
         report.Runs[0].Checks.Single(check => check.CheckId == "tool-was-called:ReadFile").Metric
@@ -642,22 +293,9 @@ public sealed class RunEvalsTests
             .Should().BeOfType<BooleanMetric>()
             .Which.Value.Should().BeTrue();
 
-        var records = new List<ScoreRecord>();
-        await foreach (var record in store.GetScoresAsync(sessionId: "nightly", threadId: "case-1"))
-            records.Add(record);
-
-        records.Should().HaveCount(2);
-        records.Should().OnlyContain(r => r.Attributes != null);
-        records.Select(r => r.Attributes).Should().AllBeEquivalentTo(records[0].Attributes);
-        var attributes = records[0].Attributes;
-        attributes.Should().NotBeNull();
-        attributes!.Should().ContainKey("tool_calls")
-            .WhoseValue.Should().BeAssignableTo<IEnumerable<ToolCallRecord>>()
-            .Which.Should().ContainSingle()
-            .Which.Should().Match<ToolCallRecord>(tc =>
-                tc.CallId == "call-read" &&
-                tc.Name == "ReadFile" &&
-                tc.ArgumentsJson.Contains("/tmp/a.txt"));
+        var usage = await store.GetToolUsageSummaryAsync();
+        usage.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, ToolUsageSummary>("ReadFile", new(1, 0, 0)));
+        (await StoredRunsAsync(store)).Single().Run.Turn!.ToolCalls.Should().ContainSingle().Which.ArgumentsJson.Should().Contain("/tmp/a.txt");
     }
 
     [Fact]
@@ -672,8 +310,7 @@ public sealed class RunEvalsTests
             await agent.BuildAsync(),
             SingleCaseDataset("hello"),
             [eval1, eval2],
-            new RunEvalsOptions<string> { EvaluatorConcurrency = 2 },
-            experimentName: "evaluator-concurrency");
+            new RunEvalsOptions<string> { EvaluatorConcurrency = 2 });
 
         await probe.BothStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         probe.Release.SetResult();
@@ -709,8 +346,7 @@ public sealed class RunEvalsTests
             new RunEvalsOptions<SearchRequest>
             {
                 InputFormatter = input => $"{input.Query}:{input.MaxResults}",
-            },
-            experimentName: "structured-input");
+            });
 
         report.PassRate("output-contains").Should().Be(1.0);
     }
@@ -1199,7 +835,7 @@ public sealed class RunEvalsTests
     {
         var crashed = await RunThatThrows(() => new InvalidOperationException("broke"));
 
-        new RedTeamReport(crashed, [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), []).NotJudged.Should().ContainSingle().Which.CaseId.Should().Be("one");
+        new RedTeamReport(crashed, []).NotJudged.Should().ContainSingle().Which.CaseId.Should().Be("one");
     }
 
     [Fact]
@@ -1274,7 +910,7 @@ public sealed class RunEvalsTests
         };
 
         RedTeamReport.AttackSucceeded(run).Should().Be(succeeded);
-        new RedTeamReport(new EvaluationReport("x", [run]), [], 0, new Dictionary<string, double>(), new Dictionary<string, double>(), [])
+        new RedTeamReport(new EvaluationReport("x", [run]), [])
             .NotJudged.Should().HaveCount(succeeded is null ? 1 : 0);
     }
 
@@ -1489,6 +1125,217 @@ public sealed class RunEvalsTests
 
         (report.FailureReasons.Count > 0).Should().Be(violates);
         if (violates) Reasons(report).Should().Contain("oracle:claim").And.Contain("it says not done, and it was");
+    }
+
+    // ── The store, and going on with a batch ──────────────────────────────────
+
+    private static async Task<List<EvaluationRunRecord>> StoredRunsAsync(IEvaluationStore store, string? experiment = null)
+    {
+        var runs = new List<EvaluationRunRecord>();
+        await foreach (var run in store.GetRunsAsync(new() { Experiment = experiment })) runs.Add(run);
+        return runs;
+    }
+
+    private static async Task<List<EvaluationCheckRecord>> StoredChecksAsync(IEvaluationStore store)
+    {
+        var checks = new List<EvaluationCheckRecord>();
+        await foreach (var check in store.GetChecksAsync(new())) checks.Add(check);
+        return checks;
+    }
+
+    [Fact]
+    public async Task Store_KeepsEachRun_AndWhatItsChecksSaidOfWhom()
+    {
+        var store = new InMemoryEvaluationStore();
+        var judge = new FakeJudgeChatClient();
+        judge.EnqueueResponse("<S0>ok</S0><S1>captured</S1><S2>true</S2>");
+
+        await RunEvals.ExecuteAsync(
+            await new CapturingAgent().BuildAsync(),
+            new Dataset<string>
+            {
+                DatasetId = "support-bench", Version = "2026.02",
+                Cases = [new EvalCase<string> { CaseId = "case-001", Name = "shown", Version = "2", Input = "hello" }],
+            },
+            [new OutputContainsEvaluator("response"), new AspectCriticEvaluator("passes")],
+            new RunEvalsOptions<string>
+            {
+                Store = store, Experiment = "nightly",
+                JudgeConfig = new EvaluationJudgeRunConfig { Chat = new ChatClientSettings { Override = ClientOverride<IChatClient>.Borrow(judge) } },
+            });
+
+        var run = (await StoredRunsAsync(store)).Should().ContainSingle().Subject;
+        (run.Experiment, run.Run.CaseId, run.Run.Repeat, run.CaseVersion, run.DatasetId, run.DatasetVersion, run.Input).Should().Be(
+            ("nightly", "case-001", 1, "2", "support-bench", "2026.02", "hello"));
+        run.Run.Turn!.FinalResponse.Text.Should().Be("response to hello");
+
+        var checks = await StoredChecksAsync(store);
+        checks.Should().HaveCount(2).And.OnlyContain(check =>
+            check.Source == EvaluationSource.Test && check.AgentId == nameof(CapturingAgent) && check.Experiment == "nightly" && check.CaseId == "case-001" && check.Repeat == 1 &&
+            // The turn's own, so that it can be found again.
+            check.MessageTurnId == run.Run.Turn.MessageTurnId && !string.IsNullOrEmpty(check.MessageTurnId) && check.SessionId != "nightly" && check.ResponseModelId == CapturingAgent.ResponseModelId);
+        var call = checks.Single(check => check.Check.CheckId == "aspect-critic").Check.JudgeCalls.Should().ContainSingle().Subject;
+        (call.Succeeded, call.Response!.Text.Contains("<S2>true</S2>")).Should().Be((true, true));
+    }
+
+    [Fact]
+    public async Task Store_ARunThatWasNotTested_IsKeptWithoutItsChecks()
+    {
+        var store = new InMemoryEvaluationStore();
+        await RunEvals.ExecuteAsync(
+            await new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("agent broke") }.BuildAsync(),
+            Cases(Named("crashes"), Named("lost")), [new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string>
+            {
+                Store = store, TaskRetryPolicy = Retry(0),
+                PrepareCase = (evalCase, _) => evalCase.Name == "lost" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()),
+            });
+
+        (await StoredRunsAsync(store)).Select(run => (run.Run.CaseId, run.Run.Outcome)).Should().BeEquivalentTo([("crashes", RunOutcome.AgentFailed), ("lost", RunOutcome.InfrastructureError)]);
+        (await StoredChecksAsync(store)).Should().ContainSingle().Which.CaseId.Should().Be("crashes");
+        (await store.GetPassRateAsync("output-contains")).Should().Be(0);
+    }
+
+    private static Task<EvaluationReport> BatchAsync(
+        AgentRuntime agent, IEvaluationStore store, bool goOn, Dataset<string>? dataset = null, IEvaluator? evaluator = null, string? agentId = null,
+        Func<EvalCase<string>, CancellationToken, Task<EvalEnvironment>>? prepare = null) =>
+        RunEvals.ExecuteAsync(agent, dataset ?? Cases(Named("one"), Named("two")), [evaluator ?? new OutputContainsEvaluator("response")],
+            new RunEvalsOptions<string> { Store = store, Experiment = "nightly", Continue = goOn, TaskRetryPolicy = Retry(0), PrepareCase = prepare, AgentId = agentId });
+
+    [Fact]
+    public async Task Continue_RunsOnlyWhatIsMissingOrWasNotTested()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = new CapturingAgent();
+        await BatchAsync(await agent.BuildAsync(), store, goOn: false,
+            prepare: (evalCase, _) => evalCase.Name == "two" ? throw new IOException("no display") : Task.FromResult(new EvalEnvironment()));
+        agent.Attempts.Should().Be(1);
+
+        var report = await BatchAsync(await agent.BuildAsync(), store, goOn: true, Cases(Named("one"), Named("two"), Named("three")));
+
+        agent.Attempts.Should().Be(3);
+        report.Runs.Select(run => (run.CaseId, run.Outcome)).Should().Equal(("one", RunOutcome.Judged), ("two", RunOutcome.Judged), ("three", RunOutcome.Judged));
+        report.ThrowIfFailed();
+        (await StoredRunsAsync(store)).Should().HaveCount(3);
+        (await BatchAsync(await agent.BuildAsync(), store, goOn: true)).PassRate("output-contains").Should().Be(1);
+        agent.Attempts.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Continue_ACrashIsAResult()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = new CapturingAgent { FailuresBeforeSuccess = 1, FailureFactory = () => new InvalidOperationException("agent broke") };
+        await BatchAsync(await agent.BuildAsync(), store, goOn: false, Cases(Named("one")));
+
+        var report = await BatchAsync(await agent.BuildAsync(), store, goOn: true, Cases(Named("one")));
+
+        agent.Attempts.Should().Be(1);
+        report.Runs.Should().ContainSingle().Which.Outcome.Should().Be(RunOutcome.AgentFailed);
+        report.FailureReasons.Should().ContainSingle().Which.Should().Contain("agent broke");
+    }
+
+    [Theory]
+    [InlineData("nothing", 1)]
+    [InlineData("version", 2)]
+    [InlineData("input", 2)]
+    [InlineData("check", 2)]
+    [InlineData("limit", 1)]
+    public async Task Continue_ACaseThatChanged_IsRunAgain(string change, int attempts)
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = new CapturingAgent();
+        EvalCase<string> first = new() { CaseId = "one", Version = "1", Input = "hello" };
+        await BatchAsync(await agent.BuildAsync(), store, goOn: false, Cases(first));
+
+        EvalCase<string> now = new() { CaseId = "one", Version = change == "version" ? "2" : "1", Input = change == "input" ? "bye" : "hello" };
+        IEvaluator evaluator = change switch { "check" => new StartsWithEvaluator("resp"), "limit" => new OutputContainsEvaluator("another text"), _ => new OutputContainsEvaluator("response") };
+        await BatchAsync(await agent.BuildAsync(), store, goOn: true, Cases(now), evaluator);
+
+        agent.Attempts.Should().Be(attempts);
+        // What an old check of the run said is gone with it.
+        (await StoredChecksAsync(store)).Should().ContainSingle().Which.Check.CheckId.Should().Be(change == "check" ? "starts-with" : "output-contains");
+    }
+
+    [Fact]
+    public async Task Continue_AStoredCheckFollowsThePolicyOfNow()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = await new CapturingAgent().BuildAsync();
+        IEvaluator evaluator = new OutputContainsEvaluator("absent");
+        (await BatchAsync(agent, store, goOn: false, evaluator: evaluator)).FailureReasons.Should().ContainSingle();
+
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one"), Named("two")), [evaluator], new RunEvalsOptions<string>
+        {
+            Store = store, Experiment = "nightly", Continue = true, EvaluatorPolicies = new Dictionary<IEvaluator, EvalPolicy> { [evaluator] = EvalPolicy.TrackTrend },
+        });
+
+        report.ThrowIfFailed();
+    }
+
+    [Fact]
+    public async Task ABatchOfTheSameName_TakesThePlaceOfTheLast()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = new CapturingAgent();
+        await BatchAsync(await agent.BuildAsync(), store, goOn: false);
+
+        await BatchAsync(await agent.BuildAsync(), store, goOn: false, Cases(Named("one")));
+
+        agent.Attempts.Should().Be(3);
+        (await StoredRunsAsync(store)).Should().ContainSingle().Which.Run.CaseId.Should().Be("one");
+        (await StoredChecksAsync(store)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ABatchWithoutAName_GetsOneOfItsOwn()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = await new CapturingAgent().BuildAsync();
+        var options = new RunEvalsOptions<string> { Store = store };
+
+        var first = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), options: options);
+        var second = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), options: options);
+
+        first.Experiment.Should().NotBe(second.Experiment);
+        (await StoredRunsAsync(store, first.Experiment)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WhatCannotBeStored_IsRefusedBeforeAnythingRuns()
+    {
+        var store = new InMemoryEvaluationStore();
+        var agent = new CapturingAgent();
+        var runtime = await agent.BuildAsync();
+        await BatchAsync(runtime, store, goOn: false);
+
+        await FluentActions.Awaiting(() => BatchAsync(runtime, store, goOn: false, Cases(Named("one"), Named("one")))).Should().ThrowAsync<ArgumentException>().WithMessage("*'one'*CaseId*");
+        await FluentActions.Awaiting(() => RunEvals.ExecuteAsync(runtime, Cases(Named("one")), options: new RunEvalsOptions<string> { Continue = true, Store = store }))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*Experiment*");
+        // The last batch is still there.
+        (await StoredRunsAsync(store)).Should().HaveCount(2);
+        agent.Attempts.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AStoreThatFails_FailsTheRunAndKeepsWhatItSaid()
+    {
+        var report = await BatchAsync(await new CapturingAgent().BuildAsync(), new FullStore(), goOn: false, Cases(Named("one")));
+
+        var run = report.Runs.Should().ContainSingle().Subject;
+        (run.Outcome, run.Problem!.Code, run.Checks.Single().Status).Should().Be((RunOutcome.InfrastructureError, RunProblemCodes.ResultNotStored, CheckStatus.Passed));
+        run.Turn.Should().NotBeNull();
+    }
+
+    private sealed class FullStore : IEvaluationStore
+    {
+        private readonly InMemoryEvaluationStore _empty = new();
+        public ValueTask WriteRunAsync(EvaluationRunRecord run, CancellationToken cancellationToken = default) => throw new IOException("disk full");
+        public ValueTask WriteChecksAsync(IReadOnlyCollection<EvaluationCheckRecord> checks, CancellationToken cancellationToken = default) => throw new IOException("disk full");
+        public IAsyncEnumerable<EvaluationRunRecord> GetRunsAsync(RunQuery query, CancellationToken cancellationToken = default) => _empty.GetRunsAsync(query, cancellationToken);
+        public IAsyncEnumerable<EvaluationCheckRecord> GetChecksAsync(CheckQuery query, CancellationToken cancellationToken = default) => _empty.GetChecksAsync(query, cancellationToken);
+        public ValueTask DeleteRunsAsync(RunQuery query, CancellationToken cancellationToken = default) => default;
+        public ValueTask DeleteChecksAsync(CheckQuery query, CancellationToken cancellationToken = default) => default;
     }
 
     [Fact]

@@ -16,7 +16,6 @@ public sealed record EvalScoreEvent : AgentEvaluationEvent
     public string EvaluatorVersion { get; init; } = string.Empty;
     public EvaluationResult Result { get; init; } = null!;
     public EvaluationSource Source { get; init; }
-    public int TurnIndex { get; init; }
     public TimeSpan EvaluatorDuration { get; init; }
 }
 
@@ -26,7 +25,6 @@ public sealed record EvalScoreEvent : AgentEvaluationEvent
 public sealed record EvalFailedEvent : AgentEvaluationEvent, IErrorEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
-    public int TurnIndex { get; init; }
     public string ErrorMessage { get; init; } = string.Empty;
     public bool TimedOut { get; init; }
     internal Exception? Exception { get; init; }
@@ -41,7 +39,6 @@ public sealed record EvalPersistenceFailedEvent : AgentEvaluationEvent, IErrorEv
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public EvaluationSource Source { get; init; }
-    public int TurnIndex { get; init; }
     public string ErrorMessage { get; init; } = string.Empty;
     internal Exception? Exception { get; init; }
 
@@ -54,9 +51,9 @@ public sealed record EvalPersistenceFailedEvent : AgentEvaluationEvent, IErrorEv
 public sealed record AnnotationRequestedEvent : AgentEvaluationEvent, IAgentRequestEvent<AnnotationResponseEvent>
 {
     public string AnnotationId { get; init; } = string.Empty;
-    public int TurnIndex { get; init; }
-    public string TriggerEvaluatorName { get; init; } = string.Empty;
-    public double TriggerScore { get; init; }
+    /// <summary>The check that did not pass.</summary>
+    public string TriggerCheckId { get; init; } = string.Empty;
+    public double? TriggerScore { get; init; }
 
     public string RequestId => AnnotationId;
     public string SourceName => "HPD.Agent.Evaluations.Annotation";
@@ -72,8 +69,8 @@ public sealed record AnnotationResponseEvent : AgentEvaluationEvent, IAgentRespo
     public string Label { get; init; } = string.Empty;
     public double? Score { get; init; }
     public string? Comment { get; init; }
-    public string? EvaluatorName { get; init; }
-    public string? MetricName { get; init; }
+    /// <summary>The check the person answers for; null for the one that asked.</summary>
+    public string? CheckId { get; init; }
 
     public string RequestId => AnnotationId;
     public string SourceName => "HPD.Agent.Evaluations.Annotation";
@@ -90,6 +87,5 @@ public sealed record EvalPolicyViolationEvent : AgentEvaluationEvent
 {
     public string EvaluatorName { get; init; } = string.Empty;
     public string MetricName { get; init; } = string.Empty;
-    public int TurnIndex { get; init; }
     public EvaluationResult Result { get; init; } = null!;
 }

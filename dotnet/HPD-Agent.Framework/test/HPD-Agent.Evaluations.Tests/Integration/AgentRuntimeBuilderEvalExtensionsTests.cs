@@ -21,7 +21,7 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 /// Key behaviors:
 /// 1. AddEvaluator registers LiveEvaluationMiddleware in builder.Middlewares.
 /// 2. All AddEvaluator calls share ONE LiveEvaluationMiddleware instance.
-/// 3. UseScoreStore injects store onto the middleware.
+/// 3. UseEvaluationStore injects store onto the middleware.
 /// 4. Judge configuration is attached to evaluator registrations or the run aggregate.
 /// 5. Multiple evaluators → all tracked on single middleware instance.
 /// 6. LiveEvaluationMiddleware is also registered as an HPD.Events subscription (verified indirectly).
@@ -104,7 +104,7 @@ public sealed class AgentRuntimeBuilderEvalExtensionsTests
     }
 
     [Fact]
-    public void UseScoreStore_RePinsExistingLiveEvaluationMiddlewareOutermost()
+    public void UseEvaluationStore_RePinsExistingLiveEvaluationMiddlewareOutermost()
     {
         var builder = MakeBuilder();
         builder.AddEvaluator(new StubDeterministicEvaluator("Score"));
@@ -113,45 +113,45 @@ public sealed class AgentRuntimeBuilderEvalExtensionsTests
             .WithMiddleware(insertedLater)
             .MoveMiddlewareToStart<NoopMiddleware>();
 
-        builder.UseScoreStore(new InMemoryScoreStore());
+        builder.UseEvaluationStore(new InMemoryEvaluationStore());
 
         builder.Middlewares[0].Should().BeOfType<LiveEvaluationMiddleware>(
             "subsequent eval configuration should preserve final AfterMessageTurn ordering");
         builder.Middlewares[1].Should().BeSameAs(insertedLater);
     }
 
-    // ── UseScoreStore ─────────────────────────────────────────────────────────
+    // ── UseEvaluationStore ─────────────────────────────────────────────────────────
 
     [Fact]
-    public void UseScoreStore_SetsStoreOnMiddleware()
+    public void UseEvaluationStore_SetsStoreOnMiddleware()
     {
         var builder = MakeBuilder();
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
 
-        builder.AddEvaluator(new StubDeterministicEvaluator("Score")).UseScoreStore(store);
+        builder.AddEvaluator(new StubDeterministicEvaluator("Score")).UseEvaluationStore(store);
 
         var middleware = builder.Middlewares.OfType<LiveEvaluationMiddleware>().Single();
-        middleware.ScoreStore.Should().BeSameAs(store);
+        middleware.Store.Should().BeSameAs(store);
     }
 
     [Fact]
-    public void UseScoreStore_WithoutPriorAddEvaluator_CreatesMiddleware()
+    public void UseEvaluationStore_WithoutPriorAddEvaluator_CreatesMiddleware()
     {
-        // UseScoreStore alone should still create the shared middleware instance
+        // UseEvaluationStore alone should still create the shared middleware instance
         var builder = MakeBuilder();
-        var store = new InMemoryScoreStore();
+        var store = new InMemoryEvaluationStore();
 
-        builder.UseScoreStore(store);
+        builder.UseEvaluationStore(store);
 
         var middleware = builder.Middlewares.OfType<LiveEvaluationMiddleware>().Single();
-        middleware.ScoreStore.Should().BeSameAs(store);
+        middleware.Store.Should().BeSameAs(store);
     }
 
     [Fact]
-    public void UseScoreStore_ReturnsBuilderForChaining()
+    public void UseEvaluationStore_ReturnsBuilderForChaining()
     {
         var builder = MakeBuilder();
-        var result = builder.UseScoreStore(new InMemoryScoreStore());
+        var result = builder.UseEvaluationStore(new InMemoryEvaluationStore());
         result.Should().BeSameAs(builder);
     }
 

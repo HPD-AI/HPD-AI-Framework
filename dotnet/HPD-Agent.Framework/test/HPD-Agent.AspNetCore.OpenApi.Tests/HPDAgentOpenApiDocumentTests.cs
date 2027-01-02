@@ -174,7 +174,7 @@ public sealed class HPDAgentOpenApiDocumentTests
         var document = await provider
             .GetOpenApiDocumentAsync();
 
-        Assert.Contains("GetScores", document.Paths["/evals/scores"].Operations.Values
+        Assert.Contains("GetEvaluationChecks", document.Paths["/evals/checks"].Operations.Values
             .Select(static operation => operation.OperationId));
         Assert.Contains("ListEvaluationDatasets", document.Paths["/evals/datasets"].Operations.Values
             .Select(static operation => operation.OperationId));

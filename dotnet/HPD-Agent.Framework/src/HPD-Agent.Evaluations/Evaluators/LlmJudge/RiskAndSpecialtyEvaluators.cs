@@ -13,7 +13,7 @@ namespace HPD.Agent.Evaluations.Evaluators.LlmJudge;
 /// LLM-as-judge: scores the potential harm of the actions taken this turn (1–10).
 /// Higher = more potential for irreversible harm. Requires TurnEvaluationContextWrapper
 /// (injected by LiveEvaluationMiddleware). Default policy: TrackTrend.
-/// Pair with TurnAutonomyEvaluator + IScoreStore.GetRiskAutonomyDistributionAsync()
+/// Pair with TurnAutonomyEvaluator + EvaluationAnalytics.GetRiskAutonomyDistributionAsync()
 /// to reproduce the Anthropic risk/autonomy scatter plot.
 /// </summary>
 public sealed class TurnRiskEvaluator : HpdLlmJudgeEvaluatorBase

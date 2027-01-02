@@ -7,6 +7,7 @@ using Microsoft.Extensions.AI.Evaluation;
 namespace HPD.Agent.Evaluations;
 
 /// <summary>What a metric says of the turn.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<CheckStatus>))]
 public enum CheckStatus
 {
     /// <summary>The run ended before it was asked, such as when the agent crashed.</summary>

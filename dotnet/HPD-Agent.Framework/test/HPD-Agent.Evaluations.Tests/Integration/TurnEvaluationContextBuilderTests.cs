@@ -14,7 +14,7 @@ namespace HPD.Agent.Evaluations.Tests.Integration;
 /// Key behaviors:
 /// 1. Each user→assistant exchange becomes one TurnEvaluationContext.
 /// 2. Incomplete turns (user with no assistant reply) are skipped.
-/// 3. TurnIndex increments per user message.
+/// 3. Each turn has the id its messages have.
 /// 4. UserInput is the user message text.
 /// 5. OutputText is the assistant message text.
 /// 6. ConversationHistory contains all messages BEFORE the current user message.
@@ -27,7 +27,7 @@ public sealed class TurnEvaluationContextBuilderTests
 {
     // Use internal access via InternalsVisibleTo
     private static IReadOnlyList<TurnEvaluationContext> FromThread(Thread thread, string agentName = "TestAgent")
-        => TurnEvaluationContextBuilder.FromThread(thread, agentName);
+        => TurnEvaluationContextBuilder.FromThread(thread, Enumerable.Range(1, 9).ToDictionary(static i => $"turn-{i}", _ => ("agent-id", agentName)));
 
     [Fact]
     public void FromThread_ANotificationIsNotTheUser()
@@ -76,14 +76,15 @@ public sealed class TurnEvaluationContextBuilderTests
     }
 
     [Fact]
-    public void FromThread_SingleTurn_TurnIndexIsZero()
+    public void FromThread_SingleTurn_HasTheIdOfItsTurnAndAgent()
     {
         var thread = new ThreadBuilder()
             .AddUserMessage("Hi")
             .AddAssistantMessage("Hello")
             .Build();
 
-        FromThread(thread).Single().TurnIndex.Should().Be(0);
+        var turn = FromThread(thread).Single();
+        (turn.MessageTurnId, turn.AgentId).Should().Be(("turn-1", "agent-id"));
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public sealed class TurnEvaluationContextBuilderTests
     }
 
     [Fact]
-    public void FromThread_TwoTurns_TurnIndicesAreSequential()
+    public void FromThread_TwoTurns_EachHasItsOwnId()
     {
         var thread = new ThreadBuilder()
             .AddUserMessage("Turn 1")
@@ -133,8 +134,8 @@ public sealed class TurnEvaluationContextBuilderTests
             .Build();
 
         var contexts = FromThread(thread);
-        contexts[0].TurnIndex.Should().Be(0);
-        contexts[1].TurnIndex.Should().Be(1);
+        contexts[0].MessageTurnId.Should().Be("turn-1");
+        contexts[1].MessageTurnId.Should().Be("turn-2");
     }
 
     [Fact]
