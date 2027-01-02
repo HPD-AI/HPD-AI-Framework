@@ -4,6 +4,7 @@ using HPD.Agent.ToolHarness.Computer.LiveSmoke;
 using HPD.Agent.ToolHarness.Computer;
 using HPD.Agent.ToolHarness.Computer.MacOS;
 using HPD.Agent.ToolHarness.Computer.Remote;
+using HPD.Environment.Runtime;
 
 // macOS live smoke: the AppKit fixture (fixtures/ax_fixture.swift) through the AX backend, checked
 // against FixtureSpec (HPD-Agent.Harness.Computer.LiveSmoke.Shared). Needs the Accessibility permission.
@@ -105,7 +106,7 @@ internal static class Main
         }
         finally
         {
-            try { app.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try { app.KillTree(); } catch (InvalidOperationException) { }
         }
     }
 

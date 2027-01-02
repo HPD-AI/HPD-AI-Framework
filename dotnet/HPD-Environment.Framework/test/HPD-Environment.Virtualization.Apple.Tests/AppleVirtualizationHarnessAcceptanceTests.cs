@@ -1,5 +1,6 @@
 namespace HPD.Environment.Virtualization.Apple.Tests;
 
+using HPD.Environment.Runtime;
 using HPD.Environment.Virtualization.GuestAgent;
 
 using System.Diagnostics;
@@ -850,7 +851,7 @@ public sealed class AppleVirtualizationToolHarnessAcceptanceTests
             {
                 if (!_process.HasExited)
                 {
-                    _process.Kill(entireProcessTree: true);
+                    _process.KillTree();
                 }
             }
             finally

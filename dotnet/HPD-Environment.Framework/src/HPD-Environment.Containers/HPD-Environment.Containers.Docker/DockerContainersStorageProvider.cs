@@ -1623,7 +1623,7 @@ internal sealed class DockerContainersStorageProvider :
         if (!process.WaitForExit(
                 (int)TimeSpan.FromSeconds(5).TotalMilliseconds))
         {
-            process.Kill(entireProcessTree: true);
+            process.KillTree();
             throw new InvalidOperationException(
                 "DockerContainers.StorageMeasurementFailed: allocated-byte measurement exceeded its deadline.");
         }

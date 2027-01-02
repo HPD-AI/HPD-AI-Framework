@@ -6,6 +6,7 @@ using HPD.Agent.ToolHarness.Coding.Debugging;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol;
 using HPD.Agent.ToolHarness.Coding.Debugging.Protocol.Generated;
 using HPD.Environment.Contracts;
+using HPD.Environment.Runtime;
 
 namespace HPD.Agent.ToolHarness.Coding.Tests;
 
@@ -275,7 +276,7 @@ public sealed class DebugRealAdapterQualificationTests
         finally
         {
             if (!runner.HasExited)
-                runner.Kill(entireProcessTree: true);
+                runner.KillTree();
         }
     }
 
@@ -463,7 +464,7 @@ public sealed class DebugRealAdapterQualificationTests
 
         public ValueTask StopAsync(DebugTransportStopRequest request, CancellationToken cancellationToken = default)
         {
-            if (!_process.HasExited) _process.Kill(entireProcessTree: true);
+            if (!_process.HasExited) _process.KillTree();
             return ValueTask.CompletedTask;
         }
 
@@ -533,7 +534,7 @@ public sealed class DebugRealAdapterQualificationTests
             catch
             {
                 client.Dispose();
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                if (!process.HasExited) process.KillTree();
                 process.Dispose();
                 throw;
             }
@@ -570,7 +571,7 @@ public sealed class DebugRealAdapterQualificationTests
 
         public ValueTask StopAsync(DebugTransportStopRequest request, CancellationToken cancellationToken = default)
         {
-            if (!_process.HasExited) _process.Kill(entireProcessTree: true);
+            if (!_process.HasExited) _process.KillTree();
             return ValueTask.CompletedTask;
         }
 

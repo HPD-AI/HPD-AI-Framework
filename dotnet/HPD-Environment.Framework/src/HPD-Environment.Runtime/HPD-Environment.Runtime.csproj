@@ -27,5 +27,10 @@
     <InternalsVisibleTo Include="HPD-Environment.HostProcess.Tests" />
     <InternalsVisibleTo Include="HPD-Environment.Containers.Docker.Tests" />
     <InternalsVisibleTo Include="HPD-Environment.Virtualization.Apple.Tests" />
+    <InternalsVisibleTo Include="HPD-Environment.Sandboxing.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.MCP" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Coding.Tests" />
+    <InternalsVisibleTo Include="HPD-Agent.Harness.Computer.MacOS.LiveSmoke" />
   </ItemGroup>
 </Project>
