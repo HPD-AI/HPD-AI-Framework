@@ -274,14 +274,9 @@ internal sealed class LiveEvaluationMiddleware : IAgentMiddleware
         var version = EvaluationExecutionHelpers.ResolveEvaluatorVersion(registration.Evaluator);
 
         // Build additional context including TurnEvaluationContextWrapper
-        var additionalContext = new List<EvaluationContext>
-        {
-            new TurnEvaluationContextWrapper(turnCtx),
-        };
-        if (conversationHistory.Count > 0)
-        {
-            additionalContext.Add(new ConversationHistoryContext(conversationHistory));
-        }
+        var additionalContext = EvaluationExecutionHelpers.ContextOf(turnCtx, conversationHistory);
+        if (!EvaluationExecutionHelpers.Applies(registration.Evaluator, additionalContext))
+            return;
 
         // Resolve judge ChatConfiguration if needed
         ChatConfiguration? chatConfig = null;

@@ -47,7 +47,7 @@ public static class RetroactiveScorer
     {
         options ??= new();
         chatConfiguration = chatConfiguration is not null
-            ? EvaluationExecutionHelpers.WithTracing(chatConfiguration)
+            ? EvaluationExecutionHelpers.WithTracing(chatConfiguration, judgeConfig)
             : EvaluationExecutionHelpers.BuildChatConfiguration(judgeConfig);
 
         var thread = await sessionStore.ProjectThreadAsync(sessionId, threadId, ThreadProjectionPurpose.Evaluation, ct).ConfigureAwait(false)
@@ -149,10 +149,7 @@ public static class RetroactiveScorer
 
         foreach (var turnCtx in turnContexts)
         {
-            var additionalContext = new List<EvaluationContext>
-            {
-                new TurnEvaluationContextWrapper(turnCtx),
-            };
+            var additionalContext = EvaluationExecutionHelpers.ContextOf(turnCtx, turnCtx.ConversationHistory);
 
             var messages = turnCtx.ConversationHistory
                 .Append(new ChatMessage(ChatRole.User, turnCtx.UserInput))
@@ -161,7 +158,7 @@ public static class RetroactiveScorer
             var evalResults = new List<EvaluationResult>();
             var failures = new List<EvaluatorFailure>();
 
-            foreach (var evaluator in evaluators)
+            foreach (var evaluator in evaluators.Where(evaluator => EvaluationExecutionHelpers.Applies(evaluator, additionalContext)))
             {
                 var evaluatorName = evaluator.GetType().Name;
                 var version = (evaluator as IHpdEvaluator)?.Version ?? "1.0.0";

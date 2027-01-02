@@ -238,22 +238,19 @@ public sealed class NotEvaluator : HpdEvaluatorBase
             return result;
         }
 
-        var innerPassed = IsPassing(innerMetric);
+        // No answer is not the opposite of one.
+        if (innerMetric is NumericMetric { Value: null } or BooleanMetric { Value: null } or StringMetric or { Interpretation.Rating: EvaluationRating.Inconclusive })
+        {
+            metric.Reason = $"Inner metric '{innerMetric.Name}' gave no answer. {innerMetric.Interpretation?.Reason ?? innerMetric.Reason ?? innerMetric.Diagnostics?.FirstOrDefault()?.Message}".TrimEnd();
+            return result;
+        }
+
+        var innerPassed = EvaluationMetricSemantics.IsPassing(innerMetric);
         metric.Value = !innerPassed;
         metric.Reason = $"Inner metric '{innerMetric.Name}' {(innerPassed ? "passed" : "failed")}; inverted result is {metric.Value}. {innerMetric.Reason}";
         metric.MarkAsHpdBuiltIn();
         return result;
     }
-
-    private static bool IsPassing(EvaluationMetric metric) => metric switch
-    {
-        { Interpretation.Failed: false } => true,
-        { Interpretation.Failed: true } => false,
-        BooleanMetric bm => bm.Value == true,
-        NumericMetric nm => nm.Value.HasValue && nm.Value.Value > 0,
-        StringMetric sm => !string.IsNullOrWhiteSpace(sm.Value),
-        _ => false,
-    };
 }
 
 // ── SemanticFieldEqualityEvaluator ───────────────────────────────────────────

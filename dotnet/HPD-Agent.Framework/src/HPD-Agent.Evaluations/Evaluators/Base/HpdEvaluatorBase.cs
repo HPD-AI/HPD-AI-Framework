@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.Evaluations.Integration;
 
 namespace HPD.Agent.Evaluations.Evaluators;
 
@@ -30,6 +31,19 @@ public abstract class HpdEvaluatorBase : IHpdEvaluator
     public virtual string Version => "1.0.0";
 
     public abstract IReadOnlyCollection<string> EvaluationMetricNames { get; }
+
+    /// <summary>Whether it judges the turn against the ones before it, so that there is nothing to judge in the first.</summary>
+    internal virtual bool NeedsPriorTurns => false;
+
+    /// <summary>Says so in <paramref name="result"/> when there is nothing to judge: a judge that is told of no earlier turns gives a score all the same.</summary>
+    internal bool HasNothingToJudge(EvaluationResult result, IEnumerable<EvaluationContext>? additionalContext)
+    {
+        if (!NeedsPriorTurns || EvaluationExecutionHelpers.HasPriorTurns(additionalContext))
+            return false;
+        foreach (var metric in result.Metrics.Values)
+            metric.Interpretation = new(EvaluationRating.Inconclusive, failed: true, "There are no earlier turns to judge it against.");
+        return true;
+    }
 
     public abstract ValueTask<EvaluationResult> EvaluateAsync(
         IEnumerable<ChatMessage> messages,

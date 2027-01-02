@@ -5,7 +5,9 @@ using System.Runtime.CompilerServices;
 using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
+using HPD.Agent.ErrorHandling;
 using HPD.Agent.Evaluations.Batch;
+using HPD.Agent.Evaluations.Contexts;
 using HPD.Agent.Evaluations.Evaluators;
 using HPD.Agent.Evaluations.Storage;
 
@@ -16,7 +18,7 @@ internal static class EvaluationExecutionHelpers
     internal static ChatConfiguration? BuildChatConfiguration(EvaluationJudgeRunConfig? config)
     {
         if (config?.Chat?.Override is { } chatOverride)
-            return new ChatConfiguration(new TracingEvalChatClient(chatOverride.Client));
+            return new ChatConfiguration(new TracingEvalChatClient(chatOverride.Client, config));
 
         return null;
     }
@@ -26,11 +28,11 @@ internal static class EvaluationExecutionHelpers
         IChatClient? resolvedClient)
     {
         if (resolvedClient is not null)
-            return new ChatConfiguration(new TracingEvalChatClient(resolvedClient));
+            return new ChatConfiguration(new TracingEvalChatClient(resolvedClient, config));
         return BuildChatConfiguration(config);
     }
 
-    internal static ChatConfiguration? WithTracing(ChatConfiguration? chatConfiguration)
+    internal static ChatConfiguration? WithTracing(ChatConfiguration? chatConfiguration, EvaluationJudgeRunConfig? config = null)
     {
         if (chatConfiguration is null)
             return null;
@@ -38,8 +40,24 @@ internal static class EvaluationExecutionHelpers
         if (chatConfiguration.ChatClient is TracingEvalChatClient)
             return chatConfiguration;
 
-        return new ChatConfiguration(new TracingEvalChatClient(chatConfiguration.ChatClient));
+        return new ChatConfiguration(new TracingEvalChatClient(chatConfiguration.ChatClient, config));
     }
+
+    /// <summary>What every evaluator is told of the turn, whichever way the turn is evaluated.</summary>
+    internal static List<EvaluationContext> ContextOf(TurnEvaluationContext turn, IReadOnlyList<ChatMessage> history)
+    {
+        List<EvaluationContext> context = [new TurnEvaluationContextWrapper(turn)];
+        if (history.Count > 0)
+            context.Add(new ConversationHistoryContext(history));
+        return context;
+    }
+
+    internal static bool HasPriorTurns(IEnumerable<EvaluationContext>? context) =>
+        context?.OfType<ConversationHistoryContext>().Any(static known => known.History.Any(static message => message.Role == ChatRole.Assistant)) == true;
+
+    /// <summary>Whether the evaluator has something to judge in the turn. One that compares it with earlier turns has not in the first.</summary>
+    internal static bool Applies(IEvaluator evaluator, IEnumerable<EvaluationContext> context) =>
+        evaluator is not HpdEvaluatorBase { NeedsPriorTurns: true } || HasPriorTurns(context);
 
     internal static string ResolveEvaluatorVersion(IEvaluator evaluator) =>
         evaluator is IHpdEvaluator hpd ? hpd.Version : "ms-builtin";
@@ -97,7 +115,8 @@ internal static class EvaluationExecutionHelpers
     }
 }
 
-internal sealed class TracingEvalChatClient(IChatClient inner) : IChatClient
+/// <summary>The client of a judge: each call is recorded, ends after a time, and is tried again when the provider could not answer.</summary>
+internal sealed class TracingEvalChatClient(IChatClient inner, EvaluationJudgeRunConfig? config = null) : IChatClient
 {
     public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> chatMessages,
@@ -105,14 +124,48 @@ internal sealed class TracingEvalChatClient(IChatClient inner) : IChatClient
         CancellationToken cancellationToken = default)
     {
         var messages = chatMessages.ToList();
+        var retry = config?.Retry ?? new ModelRetryConfig { MaxRetries = 2 };
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await CallAsync(messages, options, cancellationToken).ConfigureAwait(false); }
+            catch (Exception ex) when (attempt < retry.MaxRetries && !cancellationToken.IsCancellationRequested && MayPass(ex))
+            {
+                var delay = Math.Min(retry.RetryDelay.TotalMilliseconds * Math.Pow(retry.BackoffMultiplier, attempt), retry.MaxRetryDelay.TotalMilliseconds);
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
 
+    // A call that took too long is not tried again: it would only make a batch wait longer.
+    private static bool MayPass(Exception error) =>
+        error is HttpRequestException { StatusCode: null } || EvaluationExecutionHelpers.IsProviderUnavailable(error) ||
+        new GenericErrorHandler().ParseError(error)?.Category is ErrorCategory.RateLimitRetryable or ErrorCategory.ServerError or ErrorCategory.Transient;
+
+    private async Task<ChatResponse> AskAsync(List<ChatMessage> messages, ChatOptions? options, CancellationToken cancellationToken)
+    {
+        var limit = config?.Timeout ?? new EvaluationJudgeRunConfig().Timeout;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(limit);
+        try
+        {
+            // Not every client gives up when it is told to.
+            return await inner.GetResponseAsync(messages, options, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The judge did not answer within {limit.TotalSeconds:0.###} seconds.");
+        }
+    }
+
+    private async Task<ChatResponse> CallAsync(List<ChatMessage> messages, ChatOptions? options, CancellationToken cancellationToken)
+    {
         if (EvalTraceContext.CurrentEvaluatorName is not { } evaluatorName)
-            return await inner.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
+            return await AskAsync(messages, options, cancellationToken).ConfigureAwait(false);
 
         var sw = Stopwatch.StartNew();
         try
         {
-            var response = await inner.GetResponseAsync(messages, options, cancellationToken)
+            var response = await AskAsync(messages, options, cancellationToken)
                 .ConfigureAwait(false);
             sw.Stop();
 

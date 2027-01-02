@@ -59,6 +59,9 @@ public abstract class HpdLlmJudgeEvaluatorBase : HpdEvaluatorBase
             return result;
         }
 
+        if (HasNothingToJudge(result, additionalContext))
+            return result;
+
         var prompt = BuildJudgePrompt(messages, modelResponse, additionalContext);
 
         var sw = Stopwatch.StartNew();

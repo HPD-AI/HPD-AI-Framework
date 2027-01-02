@@ -17,13 +17,25 @@ public sealed class EvaluationJudgeRunConfig
     /// <summary>Gets the optional judge-specific Chat configuration.</summary>
     public ChatClientSettings? Chat { get; init; }
 
-    /// <summary>Gets the maximum duration of one judge call.</summary>
+    /// <summary>
+    /// Gets the maximum duration of one judge call. In live evaluation it is also that of the whole evaluator, however often it calls.
+    /// </summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets how often a judge call is tried again when the provider is overloaded or cannot be reached. Null: twice.</summary>
+    public ModelRetryConfig? Retry { get; init; }
 
     internal EvaluationJudgeRunConfig Snapshot() => new()
     {
         Inheritance = Inheritance,
         Chat = Chat is null ? null : (ChatClientSettings)ProviderClientConfigSnapshot.Clone(Chat),
-        Timeout = Timeout
+        Timeout = Timeout,
+        Retry = Retry is null ? null : new ModelRetryConfig
+        {
+            MaxRetries = Retry.MaxRetries,
+            RetryDelay = Retry.RetryDelay,
+            MaxRetryDelay = Retry.MaxRetryDelay,
+            BackoffMultiplier = Retry.BackoffMultiplier,
+        }
     };
 }

@@ -442,14 +442,14 @@ public static class RunEvals
             .ToList();
 
         // Build additional context
-        var additionalContext = new List<EvaluationContext>();
+        var additionalContext = EvaluationExecutionHelpers.ContextOf(turnCtx, turnCtx.ConversationHistory);
         var groundTruth = turnCtx.GroundTruth ?? evalCase.GroundTruth;
         if (groundTruth is not null)
             additionalContext.Add(new GroundTruthContext(groundTruth));
-        additionalContext.Add(new TurnEvaluationContextWrapper(turnCtx));
 
         var evalStart = DateTimeOffset.UtcNow;
-        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment);
+        var caseEvaluators = CaseEvaluators(evaluators, evalCase, scope.Environment)
+            .Where(check => EvaluationExecutionHelpers.Applies(check.Evaluator, additionalContext)).ToList();
 
         var evaluatorResults = new EvaluationResult?[caseEvaluators.Count];
         var evaluatorJudgeCalls = new IReadOnlyList<JudgeCallRecord>?[caseEvaluators.Count];

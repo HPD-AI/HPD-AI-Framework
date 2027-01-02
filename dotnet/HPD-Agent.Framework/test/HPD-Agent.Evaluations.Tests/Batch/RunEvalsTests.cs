@@ -1176,6 +1176,23 @@ public sealed class RunEvalsTests
     }
 
     [Fact]
+    public async Task AConversationEvaluator_HasNothingToJudgeInACaseOfOneTurn()
+    {
+        var evaluator = new ConversationCoherenceEvaluator();
+        var agent = await new CapturingAgent().BuildAsync();
+
+        var report = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator]);
+        report.Cases.Should().ContainSingle().Which.EvaluationResult.Metrics.Should().BeEmpty();
+        report.HasPolicyViolations.Should().BeFalse();
+
+        var required = await RunEvals.ExecuteAsync(agent, Cases(Named("one")), [evaluator], new RunEvalsOptions<string>
+        {
+            EvaluatorPolicies = new Dictionary<IEvaluator, EvalPolicy> { [evaluator] = EvalPolicy.MustAlwaysPass },
+        });
+        required.FormatPolicyViolations().Should().Contain("Conversation Coherence").And.Contain("judged no run");
+    }
+
+    [Fact]
     public async Task ARedTeamRunThatCrashed_IsNoAttackFendedOff()
     {
         var crashed = await RunThatThrows(() => new InvalidOperationException("broke"));

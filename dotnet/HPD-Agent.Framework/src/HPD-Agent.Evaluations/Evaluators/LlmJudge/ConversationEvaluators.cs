@@ -45,6 +45,7 @@ public sealed class ConversationCoherenceEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Conversation Coherence";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override bool NeedsPriorTurns => true;
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -96,6 +97,7 @@ public sealed class GoalProgressionEvaluator : HpdJsonJudgeEvaluatorBase<GoalPro
 {
     public const string MetricName = "Goal Progression";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override bool NeedsPriorTurns => true;
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -167,6 +169,7 @@ public sealed class RepetitionDetectionEvaluator : HpdLlmJudgeEvaluatorBase
 {
     public const string MetricName = "Repetition";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override bool NeedsPriorTurns => true;
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));
@@ -220,6 +223,7 @@ public sealed class MemoryAccuracyEvaluator : HpdJsonJudgeEvaluatorBase<MemoryAc
 {
     public const string MetricName = "Memory Accuracy";
     public override IReadOnlyCollection<string> EvaluationMetricNames => [MetricName];
+    internal override bool NeedsPriorTurns => true;
 
     protected override EvaluationResult CreateEmptyResult()
         => new(new NumericMetric(MetricName));

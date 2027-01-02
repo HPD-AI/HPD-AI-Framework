@@ -2,10 +2,10 @@
   "TypeCount": 166,
   "MethodCount": 457,
   "ConstructorCount": 122,
-  "PropertyCount": 532,
+  "PropertyCount": 533,
   "FieldCount": 93,
   "EventCount": 0,
-  "Fingerprint": "0ba1824e83ad98352ef67c38a5c1f64314d212801e1f4e6864a41ffa6dd44b7b",
+  "Fingerprint": "708a250f8c8ae52c1e22e3cfcdc3d873c6284bfbfde7ccc335eca4687423e929",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -948,6 +948,7 @@
       "Properties": [
         "System.String[]HPD.Agent.ChatClientSettings? Chat { get; init; }",
         "System.String[]HPD.Agent.ClientFamilyInheritanceMode Inheritance { get; init; }",
+        "System.String[]HPD.Agent.ModelRetryConfig? Retry { get; init; }",
         "System.String[]System.TimeSpan Timeout { get; init; }"
       ],
       "Fields": [],
