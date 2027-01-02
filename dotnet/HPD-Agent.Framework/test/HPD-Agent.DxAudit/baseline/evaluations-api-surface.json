@@ -2,10 +2,10 @@
   "TypeCount": 166,
   "MethodCount": 457,
   "ConstructorCount": 122,
-  "PropertyCount": 531,
+  "PropertyCount": 532,
   "FieldCount": 93,
   "EventCount": 0,
-  "Fingerprint": "070b9c491ecc19a0ca0c663db4c39763b283824a0cb9a7e57235b6594c7e6381",
+  "Fingerprint": "0ba1824e83ad98352ef67c38a5c1f64314d212801e1f4e6864a41ffa6dd44b7b",
   "Types": [
     {
       "FullName": "HPD.Agent.AspNetCore.Evaluations.HPDAgentEvaluationEndpointRouteBuilderExtensions",
@@ -2690,6 +2690,7 @@
         "System.String[]System.Collections.Generic.IReadOnlyDictionary\u003CSystem.String,System.Double\u003E AttackSuccessRateByStrategy { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.RedTeam.RedTeamCase\u003E Cases { get; init; }",
         "System.String[]System.Collections.Generic.IReadOnlyList\u003CHPD.Agent.Evaluations.Storage.RedTeamFinding\u003E Findings { get; init; }",
+        "System.String[]System.Collections.Generic.IReadOnlyList\u003CSystem.String\u003E NotJudged { get; }",
         "System.String[]System.Double AttackSuccessRate { get; init; }"
       ],
       "Fields": [],
