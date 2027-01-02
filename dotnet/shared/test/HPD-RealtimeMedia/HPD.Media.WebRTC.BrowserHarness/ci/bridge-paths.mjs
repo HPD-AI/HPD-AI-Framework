@@ -383,13 +383,21 @@ export function bridgePaths(tools) {
     await post('/net/cut?media=false&signaling=false');
     const { a, b, close } = await pair({ endpoint: '/shaped/video/sharp/offer' }, { endpoint: '/video/sharp/offer' });
     try {
-      await sleep(8000);
       const bytes = async () => {
         const report = await a.report(), other = await b.report();
         return { at: Date.now(), up: video(report, 'outbound-rtp').bytesSent ?? 0, down: video(report, 'inbound-rtp').bytesReceived ?? 0,
           across: video(other, 'inbound-rtp').bytesReceived ?? 0 };
       };
       const rate = (x, y, way) => round((y[way] - x[way]) * 8 / (y.at - x.at), 0);
+      // How a connection begins, second by second: what a page that comes back with a new one is compared with.
+      const begun = [];
+      const began = Date.now();
+      for (let last = await bytes(); Date.now() - began < 7500;) {
+        await sleep(1000);
+        const next = await bytes();
+        begun.push(rate(last, next, 'up'));
+        last = next;
+      }
       const first = await bytes();
       await sleep(5000);
       const second = await bytes();
@@ -431,10 +439,14 @@ export function bridgePaths(tools) {
         { backMs, each, sameCall, page: life.state, bridgeStopped: now.completed }, backMs !== null && backMs <= limit && sameCall);
       let previous = await bytes();
       const best = { up: 0, down: 0, across: 0 }, atMs = { up: null, down: null, across: null };
-      for (const from = Date.now(); backMs !== null && Date.now() - from < 10000 && Object.values(atMs).includes(null);) {
+      const since = [];
+      // Looked at for 20 s, so that a miss says whether the bitrate is late or stays away; what begins in the first 10 s counts.
+      for (const from = Date.now(); backMs !== null && Date.now() - from < 20000;) {
+        const counts = Date.now() - from < 10000;
         await sleep(1000);
         const next = await bytes();
-        for (const way of ['up', 'down', 'across']) {
+        since.push(rate(previous, next, 'up'));
+        for (const way of counts ? ['up', 'down', 'across'] : []) {
           const kbps = rate(previous, next, way);
           best[way] = Math.max(best[way], kbps);
           if (atMs[way] === null && kbps >= 0.9 * baseline[`${way}Kbps`]) atMs[way] = next.at - from;
@@ -443,6 +455,7 @@ export function bridgePaths(tools) {
       }
       bar(`${label}: the camera is at its bitrate again, through the bridge`, '90 % of what it was, within 10 s more', { baseline, best, afterMs: atMs },
         Object.values(atMs).every(v => v !== null));
+      note(`${label}: kbit/s from the page, each second`, { begun, since });
     } finally {
       await post('/net/cut?media=false&signaling=false');
       await close();
