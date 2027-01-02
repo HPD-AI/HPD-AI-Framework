@@ -1328,4 +1328,37 @@ namespace Ns
             Assert.DoesNotContain($"JsonSerializer.Deserialize<{typeName}>(json.GetRawText())", normalizedCode);
         }
     }
+
+    /// <summary>A parameter's description can hold quotes, as an example in JSON does, and two functions can take the same type that holds itself.</summary>
+    [Fact]
+    public void Two_functions_with_one_recursive_type_and_quotes_in_a_description_compile()
+    {
+        const string source = """
+            using System.ComponentModel;
+            using HPD.Agent;
+
+            namespace Things;
+
+            [AIRecursiveContract(MaxDepth = 3)]
+            public sealed record Thing
+            {
+                public string? Name { get; init; }
+                public Thing? In { get; init; }
+            }
+
+            public sealed class ThingTools
+            {
+                [AIFunction]
+                [Description("Presses.")]
+                public string Press([Description("E.g. {\"name\": \"Pay\"}, or a \\ path.")] Thing thing) => "";
+
+                [AIFunction]
+                [Description("Reads.")]
+                public string Read([Description("What to read.")] Thing? thing = null) => "";
+            }
+            """;
+        var (generated, diagnostics) = RunGenerator(source, includeCompilationDiagnostics: true);
+        Assert.NotNull(generated);
+        Assert.Empty(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error));
+    }
 }

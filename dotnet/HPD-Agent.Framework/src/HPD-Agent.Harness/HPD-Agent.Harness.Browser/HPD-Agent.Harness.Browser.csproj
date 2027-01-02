@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The browser harness, so far without its tool:
+    The browser harness:
+      BrowserToolHarness and Tools/: what an agent is given, and the contract of it. So far the contract only.
       IBrowser, ChromeBrowser: a browser as a service of an environment.
       Connection/: speaking to one, the contexts and tabs of each conversation, and running the vocabulary's steps.
       Page/: what a page shows, read by a script of ours in the page.
@@ -18,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../../HPD-Environment.Framework/src/HPD-Environment.Contracts/HPD-Environment.Contracts.csproj" />
+    <ProjectReference Include="../../HPD-Agent/HPD-Agent.csproj" />
+    <ProjectReference Include="../../HPD-Agent.SourceGenerator/HPD-Agent.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

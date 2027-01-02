@@ -348,7 +348,7 @@ $@"HPDAIFunctionFactory.Create(
             var comma = i < paramsWithDesc.Count - 1 ? "," : "";
             var descCode = param.HasDynamicDescription
                 ? $"Resolve{Name}Parameter{param.Name}Description(context)"
-                : $"\"{param.Description}\"";
+                : $"\"{Escape(param.Description ?? string.Empty)}\"";
             descriptions.AppendLine($"                    {{ \"{param.Name}\", {descCode} }}{comma}");
         }
 

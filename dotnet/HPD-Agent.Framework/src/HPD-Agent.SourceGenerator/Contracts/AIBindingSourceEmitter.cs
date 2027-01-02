@@ -17,8 +17,13 @@ internal static class AIBindingSourceEmitter
     private const string DepthCountToken = "__HPD_CONTRACT_DEPTH_COUNT__";
 
     /// <summary>Tracks the helpers and recursive-contract counters of one emitted binder.</summary>
-    private sealed class Emission
+    private sealed class Emission(string owner)
     {
+        /// <summary>
+        /// Gets the function or contract the helpers are for. The binders of one harness are members of one class, and two functions can take the same
+        /// recursive type, so its helper is named after its owner too.
+        /// </summary>
+        public string Owner { get; } = owner;
         public HashSet<string> Helpers { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int> DefinitionIndexes { get; } = new(StringComparer.Ordinal);
 
@@ -41,7 +46,7 @@ internal static class AIBindingSourceEmitter
     public static string EmitRoot(string contractName, AIContractNode contract)
     {
         var helpers = new StringBuilder();
-        var emission = new Emission();
+        var emission = new Emission(contractName);
         var helper = EmitNodeHelper(contractName, contract, helpers, emission);
         var builder = new StringBuilder();
         builder.AppendLine($"        private static {TypeName(contract.Type)} BindAIInputContract(global::System.Text.Json.JsonElement json)");
@@ -58,7 +63,7 @@ internal static class AIBindingSourceEmitter
         var parameters = function.Parameters.Where(static parameter => parameter.IsModelFacing).ToArray();
         var builder = new StringBuilder();
         var helpers = new StringBuilder();
-        var emittedHelpers = new Emission();
+        var emittedHelpers = new Emission(function.Name);
         var entryName = "Bind" + Sanitize(function.Name) + "Arguments";
         dtoName = parameters.Length == 0 ? "object" : dtoName;
 
@@ -164,7 +169,7 @@ internal static class AIBindingSourceEmitter
                 helpers.AppendLine($"            return {EmitDefinitionHelper(recursive.DefinitionId, recursive.MaxDepth, recursive.Body, helpers, emittedHelpers)}(value, path, depths);");
                 break;
             case ContractReferenceNode reference:
-                helpers.AppendLine($"            return {DefinitionHelperName(reference.DefinitionId)}(value, path, depths);");
+                helpers.AppendLine($"            return {DefinitionHelperName(emittedHelpers.Owner, reference.DefinitionId)}(value, path, depths);");
                 break;
             case JsonValueContractNode:
                 helpers.AppendLine("            return global::HPD.Agent.HPDGeneratedToolArgumentBinder.BindJsonValue(value, path);");
@@ -177,8 +182,8 @@ internal static class AIBindingSourceEmitter
         return methodName;
     }
 
-    private static string DefinitionHelperName(string definitionId) =>
-        "BindDefinition_" + Sanitize(definitionId.Replace("global::", string.Empty)) + "_" + StableSuffix(definitionId);
+    private static string DefinitionHelperName(string owner, string definitionId) =>
+        "BindDefinition_" + Sanitize(owner) + "_" + Sanitize(definitionId.Replace("global::", string.Empty)) + "_" + StableSuffix(owner + "/" + definitionId);
 
     /// <summary>
     /// Emits the one helper shared by every occurrence of a recursive contract. It counts the nesting
@@ -191,12 +196,12 @@ internal static class AIBindingSourceEmitter
         StringBuilder helpers,
         Emission emittedHelpers)
     {
-        var methodName = DefinitionHelperName(definitionId);
+        var methodName = DefinitionHelperName(emittedHelpers.Owner, definitionId);
         if (!emittedHelpers.Helpers.Add(methodName))
             return methodName;
 
         var index = emittedHelpers.IndexOf(definitionId);
-        var bodyHelper = EmitNodeHelper("definition_" + definitionId, body, helpers, emittedHelpers);
+        var bodyHelper = EmitNodeHelper(emittedHelpers.Owner + "_definition_" + definitionId, body, helpers, emittedHelpers);
         helpers.AppendLine();
         helpers.AppendLine($"        private static {TypeName(body.Type)} {methodName}(global::System.Text.Json.JsonElement value, string path, int[] depths)");
         helpers.AppendLine("        {");

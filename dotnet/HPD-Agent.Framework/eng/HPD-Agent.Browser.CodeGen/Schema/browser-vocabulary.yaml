@@ -944,7 +944,7 @@ raw:
 # ---------------------------------------------------------------------------
 refusals:   # those of the computer harness that apply here
   shared: [policy_denied, stale_element, element_disabled, ambiguous_target, action_unsupported, delivery_uncertain, wait_timeout, no_change,
-           option_not_found, dialog_open, unsupported_key, ambiguous_key, text_dropped, secure_text, images_unsupported, user_message, replay_unknown]
+           option_not_found, dialog_open, unsupported_key, ambiguous_key, text_dropped, secure_text, images_unsupported, user_message, replay_unknown, focus_unproven, layout_changed]
   own:
     not_editable:      "It does not take text, or is read only. Nothing sent."
     element_hidden:    "It is in the page and not shown. Nothing sent."
@@ -962,6 +962,9 @@ refusals:   # those of the computer harness that apply here
     unknown_parameter: "The command has no such parameter, or not that value. The nearest are listed. Nothing sent."
     wrong_protocol:    "A command of the other protocol. This browser speaks the one named."
     browser_error:     "The browser refused the command; its own words follow."
+    invalid_step:      "It cannot be done as it is written. Nothing sent, also of the steps beside it."
+    suggestions_open:  "The field shows suggestions and none was chosen; they are listed. Choose one."
+    page_too_long:     "The page is too long for one picture; it says how long."
 
 errors:   # the browser's errors that mean one of these; all others are browser_error
   bidi:
